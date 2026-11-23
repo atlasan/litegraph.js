@@ -23,11 +23,13 @@ Graphs that use events, loops and on-request data are hard to follow: one click 
 | Phase | Option | What the user gets |
 |---|---|---|
 | 1 | **Record** (USE-34): the dispatch tap plus per-node pre and post hooks, a ring buffer of turns with value previews | timeline scrubber, values on links and slots at any past turn, cook counts and times, "why did this not run" from the drops. Works in every model, `legacy` included, and in the runner |
-| 2 | **Pause at boundaries** (USE-42): a debug scheduler overlay on the root graph (a flag, not an execution model); resumable `runStep` cursor; queued actions, host entries and data pulls as frames; virtual clock | breakpoints on nodes and links (conditional, hit counts, log points), pause, step, continue, run to node, input overrides |
+| 2 | **Pause at boundaries** (USE-42): a debug scheduler overlay on the root graph (a flag, not an execution model); resumable `runStep` cursor; queued actions and host entries as frames; **pull substeps** under `ancestors` (each ancestor a step of its own, tagged with the final node it feeds, the link chain, and `ran` / `fresh`); virtual clock | breakpoints on nodes and links (conditional, hit counts, log points), pause, step, continue, run to node, input overrides |
 | 3 | **Stack delivery:** immediate deliveries go on a depth-first stack with *flush on write*; FOR, ForEach, WHILE, Sequence, subgraph and `graph/function` get opt-in steppable (generator) forms | step into, over and out across event cascades and inside loops, with the same order as today |
 | 4 | **Runner exact mode** (optional): `Atomics.wait` in the runner's `worker_threads` Worker | exact pause anywhere for headless graphs; not for the browser (COOP/COEP, no DOM in a Worker) |
 
 **The answer to "can a native flag give real stepping?":** yes. The scheduler pauses for real at every boundary between node turns, which covers the deferred models completely and the immediate models for every node that triggers last. The one case it cannot see is a node that, after a trigger, reads state its subtree changed. The node contract closes it: trigger last, or declare `execution: { emit: "immediate" }` (the node then runs as one exact, opaque step, with the inside replayable), or provide a steppable form.
+
+Pull substeps make the upstream side fully steppable and exact (a pull fires no events), but they do not close that downstream case. Forced pulls inside a running handler (`getInputData(slot, true)`) stay one opaque, recorded step.
 
 **UI:** a breakpoint dot on the node pin and pin-menu entries (run to here, run this node, run with ancestors); the paused node and its active link lit; value labels on links and slots (reusing `drawLinkTooltip` formatting); a timeline scrubber; a "Debug" node panel section and a debug options tab (stack, queue, breakpoints); commands `debug.*` with the IDE keys (F9, F5, F10, F11, Shift+F11).
 
@@ -63,3 +65,4 @@ A branch with phase 1 plus a resumable `runStep` cursor and `pause` / `step` / `
 ## History
 
 - 2026-11-23: card created from the depth analysis ([research record](../../memories/research/2026-11-23-flow-debugger.md)); the user deferred the implementation and asked for the analysis first. Absorbs USE-34 (phase 1) and USE-42 (phase 2).
+- 2026-11-23: pull substeps added (the user's proposal): each ancestor a step, with its final node and link chain.

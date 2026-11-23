@@ -74,7 +74,7 @@ A debug session on the root graph (`graph.debugger`, off by default) makes the e
 | Between node turns in `runStep` | a `for` loop (`src/lgraph.js:665`) | `runStep` keeps a cursor (frame, index, phase: queued actions or own turn) and returns when paused; the next `step`/`continue` resumes at the cursor | yes |
 | Between queued (deferred) actions | `executePendingActions` loop (`src/lgraphnode.js:982`) | each queued action is its own frame | yes |
 | Host entries (UI click, network, timer, MIDI) | `actionDo` / `doExecute` / `triggerSlot` from outside a dispatch | while paused, a new entry is queued as a root frame and shown in the queue (as Node-RED does); the user can step it, run it or drop it | yes |
-| A data pull | `ensureFresh` recursion | each stale origin becomes a frame, children first; freshness is checked when the frame runs, not when it is queued | yes: pulls fire no events (`refreshing` drop) |
+| A data pull | `ensureFresh` recursion | each ancestor becomes a *pull substep*, deepest first, tagged with the node it feeds and the link chain (see *Pull substeps* below) | yes: pulls fire no events (`refreshing` drop) |
 | An immediate delivery, from a node whose trigger is the last thing its handler does | `triggerSlot` → `target.actionDo` on the stack | the delivery is recorded in the emitting turn's frame-local list; when the handler returns, the list is pushed on the stack in reverse, so the first link's subtree runs first | yes (see below) |
 | An immediate delivery followed by more code in the same handler | runs the subtree before the code continues | see *flush on write* and *opaque turns* | partly |
 
@@ -99,6 +99,52 @@ What stays inexact: a node **without** an `emit: "immediate"` declaration whose 
 2. Otherwise declare `execution: { emit: "immediate" }` (already defined, already used by the loops), which makes the node opaque under the debugger.
 3. Or provide a steppable form (option C) to be both exact and steppable inside.
 4. Node code calls other nodes through `triggerSlot`/`trigger`, not `doExecute`/`actionDo` on another node (those are host entries).
+
+**Pull substeps (under `ancestors`).** Steps are not only node turns: each ancestor that a pull runs is a substep of its own, and it says which node the data is for and through which links. (Proposed by the user on 2026-11-23.)
+
+*Where pulls happen.* Before a node runs, never inside it:
+- before a delivered action or trigger (`this.pull(target)`, `src/execution.js:252`, `:260`, `:274`);
+- before a host action (`src/lgraphnode.js:1106`);
+- before a step turn when the model has `frame_pull` (`src/lgraph.js:671`).
+
+Each pull is a tree walk: `requestOrigins` picks the ON_REQUEST and BYPASS origins (and an ALWAYS node with no value yet), and `ensureFresh` visits each origin's own origins first (`src/execution.js:204-227`).
+
+*What a substep carries:*
+
+| Field | Meaning |
+|---|---|
+| `for` | the path of the node that will run with this data (the final node) |
+| `reason` | why that node runs: `action`, `trigger`, `step-turn` or `entry` |
+| `via` | the link chain from the final node back to this ancestor, e.g. `[L12, L5]` |
+| `path` | the ancestor being refreshed |
+| `result` | `ran`, `fresh` (the memo was current, nothing ran), `pass-through` (a BYPASS origin), or `cycle` (the `cycle` drop) |
+
+*Order.* Node 7 receives `do` through L9 and reads node 4 through L12, which reads node 5 through L5:
+
+```
+1. pull node 5   for 7 (action "do"), via L12 ← L5   ran
+2. pull node 4   for 7 (action "do"), via L12        ran
+3. action "do" on node 7 (from L9)
+```
+
+A second consumer of node 4 in the same frame or call shows `pull node 4 … fresh`, which makes the memo visible. ComfyUI's `execution_cached` does the same.
+
+*Why it is exact.*
+- A pull fires no events: events fired while pulling are dropped as `refreshing`, `src/execution.js:237`.
+- The substeps run when the delivery is taken off the stack. That is the same moment as today relative to the final node's run, because today `pull(target)` runs just before `actionDo` / `doExecute`.
+- Freshness is checked when each substep runs, not when the pull is planned. A branch that ran in between may already have refreshed an ancestor, and it is then reported `fresh`.
+- Writes made by the emitting node after its trigger have already been flushed (flush on write), so the pulled values are today's.
+
+*What it does not fix.* Pull substeps make the upstream side (what feeds a node) fully steppable. They do not touch the downstream side: a node reading, after a trigger, state that its subtree changed (case 2 above) is a push problem and keeps the rules above.
+
+*Pulls that cannot be substeps:*
+- A forced pull inside a running handler, `getInputData(slot, true)` (`src/lgraphnode.js:648`): the handler needs the value back on the spot. It runs as one opaque step and is recorded, so the inner pulls can be replayed.
+- The legacy `refreshAncestors` path (`src/lgraphnode.js:3030`): `legacy` gets the trace only.
+
+*Stepping and UI.*
+- `step()` visits each substep, and `stepOver()` on a delivery runs its substeps and the node as one step.
+- A session option `skipFreshSubsteps` hides `fresh` results from stepping. They stay in the trace.
+- While a substep is paused, the `via` links are lit in a *pull* colour (not the event colour), the final node gets a *target* outline, and the stack panel nests the substeps under their delivery.
 
 **Model or flag?** Not a registered execution model: `ExecutionEngine.registerModel` (`src/execution.js:52-60`) accepts only `delivery`, `refresh`, `frame_pull`, `once_per_frame` and `default_mode`, and a document keeps its own model (`ancestors`, `step`, …) while it is debugged. The debugger is an **overlay** on the root graph's runtime, beside the model. The legacy model keeps its own code paths (`src/lgraphnode.js:1223` onwards) and gets the trace only (option B), not stepping.
 
@@ -175,7 +221,7 @@ Real pauses where the engine can stop between node turns, and replay inside the 
 
 **Recommendation.** The user's direction holds: a native flag with a scheduler and good events gives **real** stepping, not a simulation, at every boundary between node turns, and that covers the deferred models completely and the immediate models for every node that triggers last. The one hole (an undeclared node reading, after a trigger, state its subtree changed) cannot be detected, so it is closed by contract: the existing `emit: "immediate"` declaration makes such a node opaque (one exact step plus replay). Build it in this order, each phase useful on its own:
 1. **Trace (B):** recording, timeline, values on links, cook counts and times. This is USE-34.
-2. **Pause at boundaries (A, first half):** a resumable `runStep`, queued actions and host entries as frames, pulls as frames, breakpoints, step, continue, virtual clock.
+2. **Pause at boundaries (A, first half):** a resumable `runStep`, queued actions and host entries as frames, pull substeps (each ancestor, with its final node and link chain), breakpoints, step, continue, virtual clock.
 3. **Stack delivery (A, second half, plus C):** immediate deliveries on the stack with flush on write; steppable forms for FOR, ForEach, WHILE, Sequence, subgraph and `graph/function`; step over and step out across cascades.
 4. **Runner exact mode (D, Node only), if needed.** The browser Worker variant is not recommended.
 
@@ -194,8 +240,8 @@ dbg.detach();                        // back to normal execution; queued host en
 | Event | Detail | When |
 |---|---|---|
 | `debug-session` | `{state: "attached" \| "detached"}` | attach, detach |
-| `debug-turn` | `{seq, parent, path, kind: "execute" \| "action" \| "pull" \| "entry", input?, link?, scope, depth}` | before a turn runs |
-| `debug-step` | `{seq, path, ms, error?, outputs: [{slot, stamp, preview}], dropped?: [...]}` | after a turn ran (opaque turns carry `inner: n`) |
+| `debug-turn` | `{seq, parent, path, kind: "execute" \| "action" \| "pull" \| "entry", input?, link?, scope, depth}`; a `pull` substep adds `{for, reason, via}` | before a turn or substep runs |
+| `debug-step` | `{seq, path, ms, error?, outputs: [{slot, stamp, preview}], dropped?: [...]}`; a `pull` substep adds `result: "ran" \| "fresh" \| "pass-through" \| "cycle"` | after a turn ran (opaque turns carry `inner: n`) |
 | `debug-paused` | `{reason: "breakpoint" \| "step" \| "pause" \| "error" \| "run-to" \| "data", seq, path, link?, stack, queue}` | the scheduler stopped |
 | `debug-resumed` | `{command: "step" \| "over" \| "out" \| "continue" \| "run-to"}` | a command resumed it |
 | `debug-queue` | `{entries: [{id, path, kind, param preview}]}` | a host entry was queued or dropped while paused |
@@ -220,8 +266,8 @@ dbg.removeBreakpoint(id); dbg.enableBreakpoint(id, false); dbg.breakOnError = tr
 | Command | Meaning on the frame stack |
 |---|---|
 | `pause()` | stop at the next boundary |
-| `step()` (step into) | run one turn; pulls and subtree turns are their own steps |
-| `stepOver()` | run the current turn and every frame it pushes; stop at the next frame at the same or a lower depth |
+| `step()` (step into) | run one turn or one pull substep; subtree turns are their own steps |
+| `stepOver()` | run the current turn (with its pull substeps) and every frame it pushes; stop at the next frame at the same or a lower depth |
 | `stepOut()` | run until the parent frame resumes (out of a loop iteration, a subgraph, a function call) |
 | `continue()` | run until a breakpoint, an error (if `breakOnError`) or the end |
 | `runTo(path)` | a one-shot breakpoint on a node; replaces today's `runStep(1, false, limit)` use |
@@ -244,7 +290,7 @@ dbg.removeBreakpoint(id); dbg.enableBreakpoint(id, false); dbg.breakOnError = tr
 |---|---|---|
 | **Breakpoint mark** | the node pin (top-left title box), *planned* `drawNodePin` and pin style registry | a red dot over the pin (hollow when disabled, a small "?" for a condition, a diamond for a log point); click on the pin with a modifier toggles it; the *planned* `node-pin` menu gets "Toggle breakpoint", "Edit condition", "Run to here", "Run this node", "Run with ancestors" |
 | **Paused node** | the pin and the node outline | a yellow arrow on the pin and a thick outline; the paused turn's input slot is marked |
-| **Active link** | link rendering (`src/lgraphcanvas.js:5291`) | the link of the current delivery stays lit while paused (instead of the 1 s flash); links with frames on the stack drawn dashed; a link breakpoint is a dot at the link centre |
+| **Active link** | link rendering (`src/lgraphcanvas.js:5291`) | the link of the current delivery stays lit while paused (instead of the 1 s flash); links with frames on the stack drawn dashed; during a pull substep, its `via` links in a pull colour and its final node with a target outline; a link breakpoint is a dot at the link centre |
 | **Value labels** | links and slots | while paused (or scrubbing), a label at each link centre with the value preview, reusing `drawLinkTooltip`'s formatting (`src/lgraphcanvas.js:4788`), and next to the data slots of the selected node (as Blender's socket values); opt-in, with a zoom threshold |
 | **Timeline scrubber** | a bottom bar | one tick per turn, coloured by kind, nested by depth; dragging it replays the recording onto the canvas (pin states, lit links, values); the scrubber is read-only (no re-execution) |
 | **Node panel section** | `LiteGraph.registerPanelSection({panel: "node", ...})` (`src/litegraph.js:640`) | "Debug": breakpoint fields, last inputs and outputs, cook count, last and average time, recent records, "override input" |
