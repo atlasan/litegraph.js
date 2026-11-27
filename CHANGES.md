@@ -1,9 +1,9 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
-# Unreleased
+# 0.18.0
 
-Plan: `agents/plans/2026-11-25-next-priorities-after-0.18.0-dev.2.md`. Each track adds its entries under the headings below.
+This version includes the changes in the tagged `0.18.0-dev.2` pre-release and the additions and fixes below. See the [upgrade notes for `0.18.0-dev.2`](#0180-dev2-2026-11-23-dev-pre-release) when upgrading from older versions.
 
 ## Added
 

@@ -30,7 +30,7 @@ Routine changes build into the ignored `.lg/local-build/` package. Refresh the t
 
 ## Current priorities
 
-1. **Finish 0.18 validation.** Smoke-test the shipped quick-start commands (`lg.bat` on Windows, `lg.sh` on macOS), and run local CI on the Git-tagged release candidate. The ComfyUI fixture comparison is an optional offline interoperability check in that report.
+1. **Finish 0.18 validation.** The stable candidate is prepared on `LG/dev_release_0.18.0`. Smoke-test the shipped quick-start commands (`lg.bat` on Windows, `lg.sh` on macOS), check the exact candidate with full local CI, and review the release before tagging. The offline ComfyUI comparison uses pinned local fixtures.
 2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones.
 3. **Add a headless entry for 0.19.** Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
 4. **Review one bounded editor proposal.** Example viewport fit, Basics/events node metadata and a real pack template are the first open authoring slice from the capability audit. A small browser fixture can check discovery and one-step undo.
