@@ -656,7 +656,7 @@ function createNodeBadgeRegistry() {
 
 class LiteGraphClass {
 
-    VERSION = "0.18.0-dev.2";
+    VERSION = "0.18.0";
     /** numeric graph-document schema version written by LGraph.serialize (LiteGraph 0.4 layout, array links) */
     SERIALIZATION_VERSION = 0.4;
     /** size canvases for window.devicePixelRatio in LGraphCanvas.resize */
@@ -6640,18 +6640,22 @@ class LGraph {
         }
     }
 
-    startAsync(interval = 0) {
+    startAsync(interval = 0, options) {
         if (this.getExecutionBlockReason()) return Promise.resolve(false);
         if (this._pending_start) return this._pending_start.promise;
         const request = {};
         this._pending_start = request;
         request.promise = this.whenIdle().then(() => this.whenReady()).then(async () => {
-            // Include nodes added between readiness settlement and this continuation.
-            while (this._pending_start === request && this.hasPendingInitialization()) await this.whenReady();
-            if (this._pending_start !== request) return false;
-            request.starting = true;
-            this.start(interval);
-            return this.status === LGraph.STATUS_RUNNING;
+            while (this._pending_start === request) {
+                if (this._cleanupWait || this._pendingCleanup?.size) await this.whenIdle();
+                else if (this.hasPendingInitialization()) await this.whenReady();
+                else {
+                    request.starting = true;
+                    this.start(interval, options);
+                    return this.status === LGraph.STATUS_RUNNING;
+                }
+            }
+            return false;
         }).catch((error) => {
             if (this._pending_start !== request && !request.starting) return false;
             this.initialization_error = error;
@@ -6663,11 +6667,15 @@ class LGraph {
         return request.promise;
     }
 
-    /** Start immediately when ready, or return a Promise while dependencies load. */
-    start(interval = 0) {
+    /** Start when ready. With manual scheduling the host drives frames with runStep(). */
+    start(interval = 0, {
+        manual = false
+    } = {}) {
         if (this.getExecutionBlockReason()) return;
         if (this.status === LGraph.STATUS_RUNNING) return;
-        if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval);
+        if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval, {
+            manual
+        });
         this.initialization_error = null;
 
         this.status = LGraph.STATUS_RUNNING;
@@ -6691,6 +6699,7 @@ class LGraph {
         this.last_update_time = this.starttime;
         this._shareTiming();
         if (!this._subgraph_node) this.reportExecutionState(null, "reset");
+        if (manual) return;
 
         const onAnimationFrame = () => {
             if (this.execution_timer_id !== -1) {
