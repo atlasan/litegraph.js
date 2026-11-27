@@ -9801,7 +9801,8 @@ export class LGraph {
         if (url.constructor === File || url.constructor === Blob) {
             var reader = new FileReader();
             reader.addEventListener('load', (event) => {
-                callback?.(that._configureOpened(event.target.result, url.name || "file"));
+                const result = that._configureOpened(event.target.result, url.name || "file");
+                callback?.(result);
             });
             reader.readAsText(url);
             return;
@@ -9816,7 +9817,8 @@ export class LGraph {
                 LiteGraph.log_error("Error loading graph:", req.status, req.response);
                 return;
             }
-            callback?.(that._configureOpened(req.response, url));
+            const result = that._configureOpened(req.response, url);
+            callback?.(result);
         };
         req.onerror = (err) => {
             LiteGraph.log_error("Error loading graph:", err);
