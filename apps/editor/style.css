@@ -17,6 +17,9 @@ body {
 	background-color: #222;
 }
 
+#LGEditorTopBarSelector a {
+	color: #a9d7ff;
+}
 
 #status {
 	position: absolute;

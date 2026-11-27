@@ -53,6 +53,28 @@ function updateEditorHiPPICanvas() {
 
 var dom_demo_select;
 
+function frameDemo() {
+    const { graph, graphcanvas } = editor;
+    graphcanvas.setGraph(graph);
+    const { ds, cssWidth, cssHeight } = graphcanvas;
+    ds.reset();
+    if (graph._nodes.length && cssWidth > 96 && cssHeight > 96) {
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        const bounds = new Float32Array(4);
+        for (const node of graph._nodes) {
+            const [x, y, width, height] = node.getBounding(bounds);
+            left = Math.min(left, x);
+            top = Math.min(top, y);
+            right = Math.max(right, x + width);
+            bottom = Math.max(bottom, y + height);
+        }
+        ds.scale = Math.max(ds.min_scale, Math.min(1, (cssWidth - 96) / (right - left), (cssHeight - 96) / (bottom - top)));
+        ds.offset[0] = (cssWidth / ds.scale - left - right) / 2;
+        ds.offset[1] = (cssHeight / ds.scale - top - bottom) / 2;
+    }
+    graphcanvas.setDirty(true, true);
+}
+
 window.addEventListener("load", (event) => {
 		
 	//create scene selector
@@ -62,32 +84,46 @@ window.addEventListener("load", (event) => {
 	elem.innerHTML = "";
 	elem.innerHTML += "Demo <select><option>Empty</option></select> <button class='btn' id='save'>Save</button><button class='btn' id='load'>Load</button><button class='btn' id='download'>Download</button> | <button class='btn' id='webgl'>WebGL</button> <button class='btn' id='multiview'>Multiview</button>";
 	editor.tools.appendChild(elem);
+    const legacyLink = document.createElement("a");
+    legacyLink.href = "/editor/editor_legacy.html";
+    legacyLink.textContent = "Legacy editor";
+    elem.append(" ", legacyLink);
 	dom_demo_select = elem.querySelector("select");
     const exampleHelp = document.createElement("details");
     exampleHelp.className = "lg-example-help";
     exampleHelp.hidden = true;
     exampleHelp.open = true;
     editor.content.appendChild(exampleHelp);
-	dom_demo_select.addEventListener("change", function(e){
-		var option = this.options[this.selectedIndex];
+    let pendingDemo;
+    dom_demo_select.addEventListener("change", async function() {
+        pendingDemo?.abort();
+        const option = this.options[this.selectedIndex];
+        const url = option.dataset.url;
+        renderExampleHelp(exampleHelp, null);
+        if (url) {
+            const request = pendingDemo = new AbortController();
+            try {
+                const response = await fetch(url, { signal: request.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const text = await response.text();
+                if (request.signal.aborted || !graph._configureOpened(text, url).ok) return;
+            } catch (error) {
+                if (!request.signal.aborted) editor.graphcanvas.showExecutionNotice(`Demo could not be opened: ${error.message}`);
+                return;
+            } finally {
+                if (pendingDemo === request) pendingDemo = null;
+            }
+        } else if (option.exampleData) {
+            graph.configure(option.exampleData);
+        } else if (option.callback) {
+            option.callback();
+        } else {
+            graph.clear();
+            graph.markSaved?.();
+        }
+        frameDemo();
         renderExampleHelp(exampleHelp, option.exampleInfo);
-		var url = option.dataset["url"];
-		
-		if(url){
-			LiteGraph.log_info("Editor:","Loading",url);
-			graph.load( url );
-		}else if(option.exampleData){
-			LiteGraph.log_info("Editor:","Loading pack template",option.dataset["example"]);
-			graph.configure( option.exampleData );
-		}else if(option.callback){
-			LiteGraph.log_info("Editor:","callback");
-			option.callback();
-		}else{
-			LiteGraph.log_info("Editor:","Clearing");
-			graph.clear();
-			graph.markSaved?.();
-		}
-	});
+    });
 
 	elem.querySelector("#save").addEventListener("click",function(){
 		console.log?.("saved");

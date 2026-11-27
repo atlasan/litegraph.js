@@ -66,6 +66,12 @@ LiteGraph.properties_allow_output_binding = false; // [true!] allow create and b
  * preset's changes. One module instead of a copy per page (Wave 5c).
  */
 const PRESETS = {
+    full: {
+        actionHistory_enabled: true,
+        properties_allow_input_binding: true,
+        properties_allow_output_binding: true,
+        properties_input_binding_check_ancestors: true,
+    },
     debug: {
         logging_level: 4,
         do_add_triggers_slots: true,

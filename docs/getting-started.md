@@ -89,7 +89,7 @@ npm start             # both
 Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 
 - **Apps:** the editor, tester and runner live in `apps/editor`, `apps/tester` and `apps/runner`; their old URLs and the old `headless/graphrunner/server/index.js` path keep working.
-- **Editor:** `editor_build.html` loads the bundle with the extensions, and `index.html` loads `src/` directly.
+- **Editor:** `/` and `/editor/editor_build.html` open the full editor with extensions, undo and redo, and property bindings. Choose **Legacy editor** for the original upstream runtime and its 0.4 workflow format. `/editor/index.html` loads `src/` directly.
 - **Runner:** runs each graph in its own worker.
   - It only accepts its own page (Origin and Host checks).
   - It refuses dangerous node types; the refusal names the setting that allows them, for example `RUNNER_ALLOW_TYPES=@host-read`.

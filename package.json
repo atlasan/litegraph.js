@@ -69,6 +69,7 @@
         "js-beautify": "^1.15.1",
         "jsdoc": "^4.0.3",
         "jsdom": "^17.0.0",
+        "litegraph.js": "0.7.18",
         "nodemon": "^3.1.0",
         "typescript": "5.4.5",
         "uglify-js": "^3.0.0",

@@ -249,5 +249,6 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | Page | Notes |
 |---|---|
 | `apps/editor/index.html` | Loads `src/` modules without the extensions |
-| `apps/editor/editor_build.html` | Loads the built bundle with extensions, commands and key bindings |
+| `apps/editor/editor_build.html` | Default editor. Loads the built bundle with extensions, history, property bindings, commands and key bindings |
+| `apps/editor/editor_legacy.html` | Uses the MIT-licensed upstream `litegraph.js@0.7.18` browser runtime in its own page. Opens, runs and downloads upstream 0.4 workflow JSON |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |

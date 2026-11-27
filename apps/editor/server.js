@@ -2,11 +2,13 @@
 // pages load, read-only. Runs on Node and Bun, from any working directory.
 import express from "express";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { localBuildRoot } from "../../tools/local-build.mjs";
 
 const root = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const serve = (directory) => express.static(path.join(root, directory));
+const upstream = path.dirname(createRequire(import.meta.url).resolve("litegraph.js/package.json"));
 
 export function createEditorApp() {
     const app = express();
@@ -16,6 +18,9 @@ export function createEditorApp() {
     app.use('/external', serve('external'));
     app.use('/vendor', serve('vendor'));
     app.use('/docs', serve('docs')); // the generated API (docs/api/) and the reference pages
+    app.get(['/', '/editor/', '/apps/editor/'], (_request, response) => response.redirect('/editor/editor_build.html'));
+    app.get('/editor/legacy-runtime.js', (_request, response) => response.sendFile(path.join(upstream, 'build/litegraph.min.js')));
+    app.get('/editor/legacy-runtime.css', (_request, response) => response.sendFile(path.join(upstream, 'css/litegraph.css')));
     // the apps live in apps/; their old URLs (/editor/..., /editor_tester/...) keep working
     app.use('/apps/editor', serve('apps/editor'));
     app.use('/apps/tester', serve('apps/tester'));

@@ -7,6 +7,8 @@ This version includes the changes in the tagged `0.18.0-dev.2` pre-release and t
 
 ## Added
 
+* **Legacy editor:** `/editor/editor_legacy.html` opens, runs and saves upstream 0.4 workflows using the pinned original LiteGraph runtime. The default editor includes the fork extensions, undo and redo, and property bindings.
+
 * **Host-driven graph execution:** `graph.start(0, { manual: true })` starts the graph lifecycle without adding a second frame loop. The embedding host calls `runStep()` from its own loop. The option is supported by `startAsync()` and survives a deferred start.
 
 * **Classic browser build:** `npm run build:classic` writes `.lg/classic-build/litegraph.classic.js` for legacy hosts such as WebGLStudio. It exposes the legacy globals and runs through the same LiteGraph core as the ESM build. `npm run check` includes a classic-script smoke check. [Build and loading guide](docs/development.md#classic-browser-script)
@@ -46,6 +48,8 @@ This version includes the changes in the tagged `0.18.0-dev.2` pre-release and t
   * the `random-console` example keeps Rand ALWAYS, so the Watch and the log show the compared value.
 
 ## Fixed
+
+* **Demo loading:** workflows load even when `graph.load()` has no callback. The Demo menu frames the selected workflow and shows its guide after a successful load.
 
 * A pending graph start now waits for cleanup that begins during node initialization. Host-driven graphs resume once and keep scheduling under the host's control.
 

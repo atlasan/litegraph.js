@@ -209,11 +209,12 @@ async function main() {
         };
 
         await step(`load ${PAGE}`, async () => {
-            await browser.send('browsingContext.navigate', { context, url: origin + PAGE, wait: 'complete' }, 60000);
+            await browser.send('browsingContext.navigate', { context, url: origin + '/', wait: 'complete' }, 60000);
             await waitFor('typeof window.graph === "object" && typeof window.graphcanvas === "object" && graphcanvas.canvas.width > 0', 'the editor (window.graph, window.graphcanvas)', 15000);
             await evaluate(PAGE_HELPER);
-            // the page keeps Ctrl+Z off (js/defaults.js); the test turns the action history on
-            await evaluate('__lgSmoke.LiteGraph.actionHistory_enabled = true');
+            expect(await json(`location.pathname === ${JSON.stringify(PAGE)} && __lgSmoke.LiteGraph.actionHistory_enabled &&
+                __lgSmoke.LiteGraph.properties_allow_input_binding && __lgSmoke.LiteGraph.properties_allow_output_binding`),
+            'the root must open the full editor with undo and property bindings');
             const state = await snapshot();
             expect(state.nodes.length === 0 && state.links.length === 0, `expected an empty graph, got ${state.nodes.length} nodes and ${state.links.length} links`);
             return `Firefox ${browser.capabilities.browserVersion}`;
@@ -338,6 +339,64 @@ async function main() {
                 const expected = states[states.length - 2 - i];
                 const state = await snapshot();
                 expect(same(state, expected), `undo ${i + 1} (${labels[i]}):\n    got      ${JSON.stringify(state)}\n    expected ${JSON.stringify(expected)}`);
+            }
+        });
+
+        await step('load and frame successive demos', async () => {
+            await waitFor('document.querySelector("[data-example=essentials-boolean-toggle]") !== null', 'the Demo manifest');
+            const choose = (id) => evaluate(`(() => {
+                const option = document.querySelector('[data-example=${id}]');
+                const select = option.closest('select');
+                select.selectedIndex = option.index;
+                select.dispatchEvent(new Event('change'));
+            })()`);
+            await evaluate('graphcanvas.ds.offset.set([100000, 100000])');
+            await choose('essentials-boolean-toggle');
+            await waitFor(`graph._nodes.length === 3 && graph._nodes[0].type === 'basic/boolean' &&
+                graphcanvas.visible_nodes.length === 3 && document.querySelector('.lg-example-help summary')?.textContent === 'Boolean: value and toggle action'`,
+            'the boolean demo and guide');
+            await choose('values-math');
+            await waitFor(`graph._nodes.length === 10 && graphcanvas.visible_nodes.length === 10 &&
+                document.querySelector('.lg-example-help summary')?.textContent === 'Numbers and math'`,
+            'the replacement math demo and guide');
+        });
+
+        await step('load a graph from a URL and a file without a callback', async () => {
+            await evaluate("graph.load('examples/essentials/boolean-toggle.json')");
+            await waitFor("graph._nodes.length === 3 && graph._nodes[0].type === 'basic/boolean'", 'the callback-free URL load');
+            await evaluate("graph.load(new Blob([JSON.stringify({ nodes: [], links: [] })]))");
+            await waitFor('graph._nodes.length === 0', 'the callback-free file load');
+        });
+
+        await step('round-trip an upstream legacy workflow', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/editor/editor_legacy.html', wait: 'complete' });
+                const response = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    document.querySelector('#demo').click();
+                    const saved = graph.serialize();
+                    graph.clear();
+                    const input = document.querySelector('#file');
+                    const transfer = new DataTransfer();
+                    transfer.items.add(new File([JSON.stringify(saved)], 'upstream.json', { type: 'application/json' }));
+                    input.files = transfer.files;
+                    input.dispatchEvent(new Event('change'));
+                    for (let i = 0; i < 50 && graph._nodes.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 20));
+                    document.querySelector('#step').click();
+                    return JSON.stringify({
+                        upstream: window.LiteGraph.VERSION === 0.4 && graph.constructor === window.LGraph && !window.LiteGraph.allow_scripts,
+                        version: graph.serialize().version,
+                        links: graph.serialize().links.length,
+                        value: graph._nodes[1]?.value,
+                        status: document.querySelector('#status').textContent,
+                    });
+                })()` });
+                if (response.type === 'exception') throw new StepFailure(`legacy editor threw: ${response.exceptionDetails.text}`);
+                const result = JSON.parse(response.result.value);
+                expect(result.upstream && result.version === 0.4 && result.links === 1 && result.value === 42 && result.status === 'Workflow opened',
+                    `legacy editor round-trip failed: ${JSON.stringify(result)}`);
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
             }
         });
     } catch (error) {
