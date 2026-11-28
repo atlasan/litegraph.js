@@ -1,0 +1,361 @@
+{
+  "id": "32013157-b186-485b-bc7a-c4dc549a9cc0",
+  "revision": 9,
+  "last_node_id": 5,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 2,
+      "type": "basic/watch",
+      "pos": [
+        530,
+        170
+      ],
+      "size": [
+        215,
+        70
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": 0,
+          "link": 2,
+          "label": ""
+        }
+      ],
+      "outputs": [],
+      "title": "Watch A",
+      "properties": {
+        "display": "value"
+      }
+    },
+    {
+      "id": 3,
+      "type": "85734e09-ca64-4742-8adf-5477de124f43",
+      "pos": [
+        145,
+        150
+      ],
+      "size": [
+        215,
+        70
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "number",
+          "link": null,
+          "widget": {
+            "name": "value"
+          },
+          "_promoted_slot": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "value",
+          "type": "number",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "Linked instance A",
+      "properties": {
+        "enabled": true,
+        "subgraph_id": "85734e09-ca64-4742-8adf-5477de124f43"
+      },
+      "widgets_values": [
+        7
+      ]
+    },
+    {
+      "id": 4,
+      "type": "85734e09-ca64-4742-8adf-5477de124f43",
+      "pos": [
+        150,
+        330
+      ],
+      "size": [
+        215,
+        70
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "number",
+          "link": null,
+          "widget": {
+            "name": "value"
+          },
+          "_promoted_slot": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "value",
+          "type": "number",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "Linked instance B",
+      "properties": {
+        "enabled": true,
+        "subgraph_id": "85734e09-ca64-4742-8adf-5477de124f43"
+      },
+      "widgets_values": [
+        3
+      ]
+    },
+    {
+      "id": 5,
+      "type": "basic/watch",
+      "pos": [
+        530,
+        320
+      ],
+      "size": [
+        215,
+        70
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": 0,
+          "link": 3,
+          "label": ""
+        }
+      ],
+      "outputs": [],
+      "title": "Watch B",
+      "properties": {
+        "display": "value"
+      }
+    }
+  ],
+  "links": [
+    [
+      2,
+      3,
+      0,
+      2,
+      0,
+      "number"
+    ],
+    [
+      3,
+      4,
+      0,
+      5,
+      0,
+      "number"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "Two instances share a definition. Edit each outer widget separately.",
+      "bounding": [
+        65,
+        75,
+        735,
+        390
+      ],
+      "color": "#3f789e",
+      "font_size": 24
+    }
+  ],
+  "config": {
+    "align_to_grid": true,
+    "links_ontop": false,
+    "execution": "ancestors"
+  },
+  "extra": {},
+  "version": 0.4,
+  "litegraph_version": "0.18.0",
+  "litegraph_modes": 2,
+  "state": {
+    "lastNodeId": 5,
+    "lastLinkId": 3,
+    "lastGroupId": 1,
+    "lastRerouteId": 0
+  },
+  "definitions": {
+    "subgraphs": [
+      {
+        "id": "85734e09-ca64-4742-8adf-5477de124f43",
+        "revision": 1,
+        "groups": [],
+        "config": {
+          "align_to_grid": true,
+          "links_ontop": false
+        },
+        "extra": {
+          "litegraph": {
+            "io": {
+              "e96f3351-29fb-4dc7-bc4b-8c6d20cd6101": {
+                "pos": [
+                  -110,
+                  160
+                ],
+                "size": [
+                  180,
+                  90
+                ],
+                "flags": {},
+                "mode": 0,
+                "properties": {
+                  "name": "value",
+                  "type": "number",
+                  "value": 3,
+                  "slot_id": "e96f3351-29fb-4dc7-bc4b-8c6d20cd6101"
+                }
+              },
+              "4ab2a0cd-41e0-4f69-a2af-b90a4cb7fb5c": {
+                "pos": [
+                  429.89398193359375,
+                  160
+                ],
+                "size": [
+                  180,
+                  60
+                ],
+                "flags": {},
+                "mode": 0,
+                "properties": {
+                  "name": "value",
+                  "type": "number",
+                  "slot_id": "4ab2a0cd-41e0-4f69-a2af-b90a4cb7fb5c"
+                }
+              }
+            }
+          }
+        },
+        "version": 1,
+        "litegraph_modes": 2,
+        "state": {
+          "lastNodeId": 3,
+          "lastLinkId": 2,
+          "lastGroupId": 0,
+          "lastRerouteId": 0
+        },
+        "name": "Linked instance A",
+        "inputNode": {
+          "id": -10,
+          "bounding": [
+            -110,
+            160,
+            180,
+            90
+          ]
+        },
+        "outputNode": {
+          "id": -20,
+          "bounding": [
+            429.89398193359375,
+            160,
+            180,
+            60
+          ]
+        },
+        "inputs": [
+          {
+            "id": "e96f3351-29fb-4dc7-bc4b-8c6d20cd6101",
+            "name": "value",
+            "type": "number",
+            "linkIds": [
+              2
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "id": "4ab2a0cd-41e0-4f69-a2af-b90a4cb7fb5c",
+            "name": "value",
+            "type": "number",
+            "linkIds": [
+              1
+            ]
+          }
+        ],
+        "widgets": [],
+        "nodes": [
+          {
+            "id": 1,
+            "type": "basic/const",
+            "pos": [
+              150,
+              160
+            ],
+            "size": [
+              199.8939971923828,
+              32
+            ],
+            "flags": {},
+            "order": 1,
+            "mode": 5,
+            "inputs": [
+              {
+                "name": "value",
+                "type": "number",
+                "link": 2,
+                "widget": {
+                  "name": "value"
+                }
+              }
+            ],
+            "outputs": [
+              {
+                "name": "value",
+                "type": "number",
+                "links": [
+                  1
+                ]
+              }
+            ],
+            "title": "Value inside the definition",
+            "properties": {
+              "value": 3,
+              "precision": 12,
+              "step": 1,
+              "min": 0,
+              "max": 9007199254740991
+            }
+          }
+        ],
+        "links": [
+          {
+            "id": 1,
+            "origin_id": 1,
+            "origin_slot": 0,
+            "target_id": -20,
+            "target_slot": 0,
+            "type": "number"
+          },
+          {
+            "id": 2,
+            "origin_id": -10,
+            "origin_slot": 0,
+            "target_id": 1,
+            "target_slot": 0,
+            "type": "number"
+          }
+        ]
+      }
+    ]
+  }
+}

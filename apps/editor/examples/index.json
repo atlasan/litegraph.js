@@ -3,6 +3,10 @@
   "version": 1,
   "categories": [
     {
+      "id": "editor-lessons",
+      "title": "Editor lessons"
+    },
+    {
       "id": "basics",
       "title": "Basics"
     },
@@ -70,7 +74,7 @@
       "file": "basics/widgets_watch.json",
       "title": "Widgets to Watch",
       "description": "Knob, slider, number, toggle, combo and text nodes, each into a Watch, and the slider into a progress bar.",
-      "category": "basics",
+      "category": "editor-lessons",
       "profile": "dataflow",
       "flow": "dataflow",
       "tags": [
@@ -82,7 +86,16 @@
         "interface",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Step and try the knob, slider, toggle, combo and text widgets. Step again to see the latest values.",
+          "Double-click a node to open its details. Find the Widgets and Properties sections, then edit a value.",
+          "Right-click empty canvas and choose Options to explore the Graph, Canvas and Settings tabs.",
+          "Open Nodes, search for Watch and drag a result onto the canvas. “Starter workflow” previews a full pack or section."
+        ],
+        "expected": "The controls and the node panel edit the same graph; Watch and the progress bar show the values after each Step."
+      }
     },
     {
       "id": "button-counter",
@@ -358,7 +371,7 @@
       "file": "node_execution_modes.JSON",
       "title": "Node execution modes",
       "description": "One box per node mode (Always, On Event, On Trigger, On Request, Never, Bypass), each with a counter of its own executions, and a note on the execution models.",
-      "category": "flows/mixed",
+      "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
@@ -372,7 +385,19 @@
         "basic",
         "math"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Click the model chip at the top left of the canvas. Start and stop the graph from its menu.",
+          "Click a node’s title pin to inspect its mode. Compare Always, Bypass and Never on a small connected path.",
+          "Double-click a node and open its Execution section to inspect its status."
+        ],
+        "expected": "The chip follows the graph’s model and run state. Node pins follow the active mode and execution state.",
+        "extensions": [
+          "litegraph.graph_status",
+          "litegraph.node_pin"
+        ]
+      }
     },
     {
       "id": "subgraph",
@@ -391,7 +416,18 @@
         "core",
         "math"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Open the subgraph with its title-bar arrow. Find its input and output nodes and follow their links.",
+          "Use the canvas breadcrumb to return to the root. Step the parent graph to see its Watch values.",
+          "Select a small set of connected nodes on the root canvas and find Convert selection to subgraph in the canvas menu. Undo after trying it."
+        ],
+        "expected": "The parent graph sees inputs and outputs while the implementation has its own canvas.",
+        "extensions": [
+          "litegraph.subgraph_tools"
+        ]
+      }
     },
     {
       "id": "check-subgraph",
@@ -414,7 +450,18 @@
         "core",
         "logic"
       ],
-      "level": "advanced"
+      "level": "advanced",
+      "guide": {
+        "steps": [
+          "Open the subgraph and trace its event input to the inner nodes.",
+          "Return to the root with the breadcrumb. Press Play and follow the document’s on-canvas instructions.",
+          "Open the subgraph again to compare the inner and outer event paths."
+        ],
+        "expected": "Events can cross the subgraph boundary through its exposed slots.",
+        "extensions": [
+          "litegraph.subgraph_tools"
+        ]
+      }
     },
     {
       "id": "function-replication",
@@ -434,7 +481,15 @@
         "core",
         "math"
       ],
-      "level": "intermediate"
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Inspect the function node’s function dropdown and see which definition it calls.",
+          "Use the Call button on a function node and inspect its outputs.",
+          "Compare the other function instance using the same definition."
+        ],
+        "expected": "Calling one instance runs the shared definition with that instance’s inputs and state."
+      }
     },
     {
       "id": "features",
@@ -485,7 +540,7 @@
       "file": "copypaste.json",
       "title": "Copy and paste",
       "description": "Copy and paste that keeps links: Ctrl+C / Ctrl+Shift+V, Alt-drag to clone, Alt+Shift-drag to clone with the input links, on nodes with many slots.",
-      "category": "ui",
+      "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
@@ -495,14 +550,25 @@
       "packs": [
         "interface"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Select connected nodes with Ctrl+click, then press Ctrl+C.",
+          "Move the pointer to an empty spot and press Ctrl+V.",
+          "Select a copied node and press F2 to give it a new title. Undo with Ctrl+Z."
+        ],
+        "expected": "The copied nodes have independent titles and preserve links within the selection.",
+        "extensions": [
+          "litegraph.renamer"
+        ]
+      }
     },
     {
       "id": "autoconnect",
       "file": "features/extension_autoconnect.JSON",
       "title": "Autoconnect extension",
       "description": "The autoconnect extension (editor_build.html): press \"a\" on selected nodes, click a target, and matching slots are linked.",
-      "category": "ui",
+      "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
@@ -510,7 +576,18 @@
         "autoconnect"
       ],
       "packs": [],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Select source nodes with Ctrl+click.",
+          "Press A, then click the node that should receive their compatible outputs.",
+          "Focus the canvas and press Ctrl+Z to undo the connection edit."
+        ],
+        "expected": "Compatible inputs receive links in one undoable edit.",
+        "extensions": [
+          "litegraph.autoconnect"
+        ]
+      }
     },
     {
       "id": "html-nodes",
@@ -987,7 +1064,7 @@
       "file": "essentials/widget-input.json",
       "title": "Widget input: linked value",
       "description": "A number link supplies a widget row while preserving its local fallback.",
-      "category": "ui",
+      "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
@@ -1016,7 +1093,7 @@
       "file": "essentials/bypass.json",
       "title": "Bypass: pass a value through",
       "description": "Compare a calculation with its bypassed version.",
-      "category": "ui",
+      "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
@@ -1038,6 +1115,9 @@
         "settings": [
           "ABS → Mode: Bypass or Always",
           "Ctrl+B toggles bypass in the built editor"
+        ],
+        "extensions": [
+          "litegraph.node_pin"
         ]
       }
     },
@@ -1046,7 +1126,7 @@
       "file": "essentials/slot-icons.json",
       "title": "Slot icons: readable and compact",
       "description": "Optional glyph labels decorate slots without renaming them.",
-      "category": "ui",
+      "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
@@ -1067,6 +1147,169 @@
         "settings": [
           "Canvas → Slot labels",
           "Slot label_mode overrides the node and canvas"
+        ]
+      }
+    },
+    {
+      "id": "reroutes",
+      "file": "features/reroutes.json",
+      "title": "Reroutes and link labels",
+      "description": "Move the path of a connected number while preserving its source and destination.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "reroutes",
+        "links"
+      ],
+      "packs": [
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Step and check that Watch reads 42.",
+          "Drag either dot along the wire. Click a link midpoint and choose Add Reroute to insert another.",
+          "Right-click empty canvas and toggle Link labels. Undo a reroute edit with Ctrl+Z."
+        ],
+        "expected": "The wire path changes and Watch still reads 42.",
+        "settings": [
+          "Canvas menu → Link labels"
+        ],
+        "extensions": [
+          "litegraph.view_tools"
+        ]
+      }
+    },
+    {
+      "id": "groups-and-layout",
+      "file": "features/groups-and-layout.json",
+      "title": "Groups, keyboard and layout",
+      "description": "Move nodes as a group and organize a graph without changing its links.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "groups",
+        "layout"
+      ],
+      "packs": [
+        "basic",
+        "math"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Drag the group title to move its two nodes. Drag the empty body to pan the view.",
+          "Select a node and press Tab to follow a connected node. Press F with a node selected to center it.",
+          "Select two nodes with Ctrl+click and press Ctrl+G to group them. Use Ctrl+Z to undo.",
+          "Press Alt+M for the minimap. To arrange the graph offline, set the auto-layout engine to layered in Options → Settings, then choose Arrange all nodes from the canvas menu."
+        ],
+        "expected": "The viewport and node positions change while the data links stay connected.",
+        "settings": [
+          "Options → Settings → search “layout engine”"
+        ],
+        "extensions": [
+          "litegraph.keyboard_helper",
+          "litegraph.view_tools"
+        ]
+      }
+    },
+    {
+      "id": "quick-connect",
+      "file": "features/quick-connect.json",
+      "title": "Quick connect on an empty drop",
+      "description": "Insert a compatible node by dragging a numeric output into empty space.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "links",
+        "search"
+      ],
+      "packs": [
+        "basic",
+        "math"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Hold Shift and drag the source’s output into the empty middle of the canvas.",
+          "Search for Absolute and choose math/abs. The new node receives the input link.",
+          "Connect its output to Watch and press Step."
+        ],
+        "expected": "The inserted node is already connected to the source. When the chain is complete, Watch reads 7.",
+        "settings": [
+          "Options → Settings → Link released on empty space"
+        ],
+        "extensions": [
+          "litegraph.quickconnect"
+        ]
+      }
+    },
+    {
+      "id": "replace-legacy-node",
+      "file": "features/replace-legacy-node.json",
+      "title": "Node packs and missing-node repair",
+      "description": "Open a workflow with an old selector node and repair it using the catalog mapping.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "packs",
+        "migration"
+      ],
+      "packs": [
+        "basic",
+        "html"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Find jquery/select in the Missing nodes panel. The panel names html/dom_selector as its replacement.",
+          "Click Replace 1 node and confirm that the selector text link survives.",
+          "Focus the canvas and undo once to restore the original missing node."
+        ],
+        "expected": "The supported replacement retains the source link. Undo restores the saved old node.",
+        "settings": [
+          "Options → Settings → Show the missing-nodes panel"
+        ],
+        "extensions": [
+          "litegraph.node_packs"
+        ]
+      },
+      "missingNode": {
+        "type": "jquery/select",
+        "replacement": "html/dom_selector"
+      }
+    },
+    {
+      "id": "linked-widget",
+      "file": "features/linked-widget.json",
+      "title": "Linked subgraphs and promoted widgets",
+      "description": "Two instances share one subgraph definition and keep separate widget values.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "subgraphs",
+        "widgets",
+        "definitions"
+      ],
+      "packs": [
+        "graph",
+        "basic"
+      ],
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Press Step and compare Watch A and Watch B.",
+          "Edit the value widget on instance A and press Step again. The other instance keeps its own value.",
+          "Open a subgraph with its title-bar arrow. The inner Number has a promoted value widget. Its node menu offers Unpromote widget “value”. Return with the breadcrumb."
+        ],
+        "expected": "Watch A starts at 7 and Watch B at 3. Editing a promoted value changes only that instance.",
+        "extensions": [
+          "litegraph.subgraph_tools"
         ]
       }
     }

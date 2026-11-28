@@ -121,6 +121,10 @@ window.addEventListener("load", (event) => {
             graph.clear();
             graph.markSaved?.();
         }
+        if (option.exampleInfo && LiteGraph.actionHistory_enabled) {
+            graph.onGraphChanged({ action: "openDemo" });
+            graph.markSaved();
+        }
         frameDemo();
         renderExampleHelp(exampleHelp, option.exampleInfo);
     });

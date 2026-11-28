@@ -1,0 +1,138 @@
+{
+  "id": "802ef749-c2d9-4bcb-a148-332480a50ff5",
+  "revision": 6,
+  "last_node_id": 2,
+  "last_link_id": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "basic/const",
+      "pos": [
+        100,
+        150
+      ],
+      "size": [
+        180,
+        54
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 5,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "value",
+          "type": "number",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "Value · 42",
+      "properties": {
+        "value": 42,
+        "precision": 12,
+        "step": 1,
+        "min": 0,
+        "max": 9007199254740991
+      }
+    },
+    {
+      "id": 2,
+      "type": "basic/watch",
+      "pos": [
+        670,
+        150
+      ],
+      "size": [
+        180,
+        54
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": 0,
+          "link": 1,
+          "label": ""
+        }
+      ],
+      "outputs": [],
+      "title": "Watch the routed value",
+      "properties": {
+        "display": "value"
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "number"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "Follow the wire through the two reroutes",
+      "bounding": [
+        55,
+        70,
+        830,
+        235
+      ],
+      "color": "#3f789e",
+      "font_size": 24
+    }
+  ],
+  "config": {
+    "align_to_grid": true,
+    "links_ontop": false,
+    "execution": "ancestors"
+  },
+  "extra": {
+    "reroutes": [
+      {
+        "id": 1,
+        "pos": [
+          350,
+          245
+        ],
+        "linkIds": [
+          1
+        ]
+      },
+      {
+        "id": 2,
+        "pos": [
+          560,
+          245
+        ],
+        "linkIds": [
+          1
+        ],
+        "parentId": 1
+      }
+    ],
+    "linkExtensions": [
+      {
+        "id": 1,
+        "parentId": 2
+      }
+    ]
+  },
+  "version": 0.4,
+  "litegraph_version": "0.18.0",
+  "litegraph_modes": 2,
+  "state": {
+    "lastNodeId": 2,
+    "lastLinkId": 1,
+    "lastGroupId": 1,
+    "lastRerouteId": 2
+  }
+}

@@ -7,6 +7,8 @@ This version includes the changes in the tagged `0.18.0-dev.2` pre-release and t
 
 ## Added
 
+* **Guided editor lessons:** the Demo menu has workflows and step-by-step guides for all nine modern editor extensions, with focused lessons on reroutes, groups, widgets and subgraphs. The legacy editor offers a single upstream-compatible number demo.
+
 * **Legacy editor:** `/editor/editor_legacy.html` opens, runs and saves upstream 0.4 workflows using the pinned original LiteGraph runtime. The default editor includes the fork extensions, undo and redo, and property bindings.
 
 * **Host-driven graph execution:** `graph.start(0, { manual: true })` starts the graph lifecycle without adding a second frame loop. The embedding host calls `runStep()` from its own loop. The option is supported by `startAsync()` and survives a deferred start.

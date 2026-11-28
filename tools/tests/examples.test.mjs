@@ -113,7 +113,16 @@ for (const ex of runnable) {
                 graph.events.on('node-error', (e) => problems.push(`error: ${(e.detail ?? e).error?.message ?? 'node error'}`));
                 const model = doc.config?.execution;
                 assert.ok(model && LiteGraph.ExecutionEngine.getModel(model), `explicit execution model (config.execution: ${model})`);
-                assert.equal(graph.configure(doc), false, 'configure');
+                assert.equal(graph.configure(doc), Boolean(ex.missingNode), 'configure');
+                if (ex.missingNode) {
+                    const [entry] = graph.getMissingNodes();
+                    assert.equal(entry?.type, ex.missingNode.type);
+                    assert.equal(entry?.replacement?.type, ex.missingNode.replacement);
+                    const { replaced } = graph.replaceNodes();
+                    assert.equal(replaced.length, 1);
+                    assert.equal(replaced[0].to, ex.missingNode.replacement);
+                    assert.deepEqual(replaced[0].dropped, [], 'replacement keeps the original links');
+                }
                 assert.deepEqual(graph.getMissingNodes().map((m) => m.type), [], 'missing nodes');
                 assert.equal(graph.executionModel, model);
                 assert.deepEqual(graph.checkExecution().issues.map((i) => `${i.path ?? i.node.id} ${i.node.type} ${i.code}`), [], 'checkExecution under its own model');

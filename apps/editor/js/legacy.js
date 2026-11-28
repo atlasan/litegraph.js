@@ -28,7 +28,7 @@ document.querySelector("#demo").addEventListener("click", () => {
     value.connect(0, watch, 0);
     graphcanvas.ds.reset();
     graphcanvas.setDirty(true, true);
-    status.textContent = "Demo loaded";
+    status.textContent = "Press Step to see 42 in Watch.";
 });
 
 document.querySelector("#step").addEventListener("click", () => graph.runStep());

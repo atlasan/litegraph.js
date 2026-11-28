@@ -1,8 +1,25 @@
 # Examples and starter workflows
 
-The editor's **Demo** menu lists examples by category. Choose one to load it and show a collapsible explanation at the bottom left. The six essentials lessons include steps, an expected result and relevant settings. Older examples and pack templates show their existing descriptions. Selecting another example replaces the current graph; save or download your work first.
+Run `npm run editor` and open `/editor/editor_build.html`. In the **Demo** menu, start with **Editor lessons**. Selecting a lesson loads the workflow and opens a collapsible guide with steps and an expected result. Save or download your graph before switching demos.
 
-Use `npm run editor` and open `/editor/editor_build.html` for the extensions and key bindings. **Step** runs one graph cycle; **Play** runs continuously. Network and audio examples have external prerequisites; an organized inventory of arbitrary nodes is not necessarily a runnable graph.
+**Step** runs one graph cycle. **Play** runs continuously. Network and audio examples have their own prerequisites.
+
+## Editor lessons
+
+The modern editor loads all nine editor extensions. These lessons show where to find their tools and give you a workflow to practice with.
+
+| Lesson | Tools to try |
+|---|---|
+| Reroutes and link labels | Move a reroute without changing the connection. Toggle link labels from the canvas menu. |
+| Groups, keyboard and layout | Move a group by its title, follow connected nodes with Tab, toggle the minimap with Alt+M, and arrange the graph. |
+| Widgets to Watch and Widget input | Edit canvas widgets or open node details. Try the node palette and see how a linked input takes over a widget. |
+| Subgraph and Linked subgraphs and promoted widgets | Enter a subgraph, use the breadcrumb to return, and edit the independent promoted values on two linked instances. |
+| Quick connect on an empty drop and Autoconnect extension | Drop a link with Shift to search for a compatible node. Press A to connect a selection to a target. |
+| Copy and paste | Duplicate connected nodes and use F2 to rename the copy. |
+| Node execution modes and Bypass | Use the graph status chip, inspect the node pin and try a different execution mode. |
+| Node packs and missing-node repair | Replace an old selector through the Missing nodes panel while keeping its input link. |
+
+The [legacy editor](getting-started.md#the-apps-in-this-repository) offers one upstream 0.4-compatible number demo. **Load number demo**, then **Step** to see 42 in Watch. It runs on the upstream runtime with its own node set and workflow format.
 
 ## Basics and flow categories
 
@@ -32,18 +49,9 @@ In the editor an event output links to one input (`allow_multi_output_for_events
 
 The source graphs are in `apps/editor/examples/essentials/`. Their manifest entries in `apps/editor/examples/index.json` carry `guide.steps`, `guide.expected` and `guide.settings`. The editor renders this metadata as plain text. Pack templates retain the existing `description` field.
 
-## Coverage and next additions
+## Verification
 
-| Feature | Current example coverage | Remaining opportunity |
-|---|---|---|
-| Boolean values/actions, watch displays and linked widget fallback | Six essentials lessons above | More common-node recipes and boundary cases |
-| Execution modes and ancestors/event flows | Node execution modes; Event chain reads fresh values; WHILE loop; Timer, random and branch | Focused explanations for every execution model |
-| Subgraphs and function nodes | Subgraph; Events across subgraph boundaries; Function nodes | Explain promoted widgets, linked definitions and updates |
-| Editor widgets, clipboard and autoconnect | Node features; Copy and paste; Autoconnect extension | Focused groups/reroutes, panels and undo lessons |
-| Audio, MIDI, graphics, network | Existing category examples | Broader per-pack examples with explicit environment prerequisites |
-| Current and expanding node packs | Starter workflow tool enumerates the live registry | Curated connected examples and updates to edited generated graphs |
-
-The integration suite loads every visible example and checks execution declarations. Each example must state its model with the model's node modes applied, check clean under it, have no node smaller than `computeSize()` and a note; runnable examples step, get every Button pressed once, and compare link-value snapshots; network, audio and MIDI examples load and check without contacting services. `npm run test:integration` runs these checks. The six essentials also have focused interaction checks in Jest and browser acceptance recorded under `agents/executions/`.
+The integration suite loads every visible workflow, checks its execution model and compares the outputs of runnable examples with saved snapshots. The missing-node lesson checks the expected placeholder and applies its replacement before execution. Network, audio and MIDI workflows load without contacting services. The Firefox smoke test checks that every enabled editor extension has a guide and exercises reroutes, linked widgets and the missing-node replacement.
 
 ## Generate a starter from a section or pack
 
