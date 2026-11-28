@@ -16,8 +16,20 @@ beforeAll(async () => {
     class Src { constructor() { this.addOutput('v', 'number'); this.addProperty('v', 3); } onExecute() { this.setOutputData(0, this.properties.v); } }
     // reads its property (not getWidgetValue): the promoted value must reach it anyway
     class Scale {
-        constructor() { this.addInput('x', 'number'); this.addOutput('y', 'number'); this.addProperty('k', 2); this.addWidget('number', 'k', 2, null, { property: 'k', precision: 0 }); }
-        onExecute() { this.setOutputData(0, (this.getInputData(0) ?? 0) * this.properties.k); }
+        constructor() {
+            this.addInput('x', 'number');
+            this.addOutput('y', 'number');
+            this.addOutput('raw', 'number');
+            this.addProperty('k', 2);
+            this.addProperty('offset', 0);
+            this.addWidget('number', 'k', 2, null, { property: 'k', precision: 0 });
+            this.addWidget('number', 'offset', 0, null, { property: 'offset', precision: 0 });
+        }
+        onExecute() {
+            const x = this.getInputData(0) ?? 0;
+            this.setOutputData(0, x * this.properties.k + this.properties.offset);
+            this.setOutputData(1, x);
+        }
     }
     class Sink { constructor() { this.addInput('in', 'number'); this.value = undefined; } onExecute() { this.value = this.getInputData(0); } }
     for (const [type, cls] of Object.entries({ src: Src, scale: Scale, sink: Sink })) LiteGraph.registerNodeType(`sgp/${type}`, cls);
@@ -80,6 +92,64 @@ test('linked instances each own their value; the definition keeps the default', 
     expect(loaded.getNodeById(a.id).widgets.find((w) => w.name === 'k').value).toBe(5);
     run(loaded);
     expect(loaded._nodes.filter((n) => n.type === 'sgp/sink').map((n) => n.value)).toEqual([15, 6]);
+});
+
+test('renamed and reordered linked ports keep their wires and instance widget values after reopen', () => {
+    const { graph, src, a, b, sinkA, sinkB } = twins();
+    a.promoteWidget(scaleOf(a), 'k');
+    a.promoteWidget(scaleOf(a), 'offset');
+    const raw = a.exposeSlot(scaleOf(a), 1, true);
+    a.commitDefinition();
+    const widget = (node, name) => node.widgets.find((item) => item.name === name);
+    widget(a, 'k').value = 5;
+    widget(a, 'offset').value = 1;
+    widget(b, 'k').value = 7;
+    widget(b, 'offset').value = 4;
+
+    const rawSinkA = make(graph, 'sink');
+    const rawSinkB = make(graph, 'sink');
+    a.connect(1, rawSinkA, 0);
+    b.connect(1, rawSinkB, 0);
+    const definitionId = a.properties.subgraph_id;
+    const original = a.getDefinition();
+    const ids = (ports) => ports.map((slot) => slot.id);
+    const inputIds = ids(original.inputs);
+    const outputIds = ids(original.outputs);
+
+    const factor = a.subgraph._nodes.find((node) => node.type === 'graph/input' && node.properties.name === 'k');
+    factor.setProperty('name', 'factor');
+    raw.setProperty('name', 'original');
+    expect(a.moveInterfaceSlot(true, 'offset', -1)).toBe(true);
+    expect(a.moveInterfaceSlot(true, 'offset', -1)).toBe(true);
+    expect(a.moveInterfaceSlot(false, 'original', -1)).toBe(true);
+    expect(a.commitDefinition()).toBe(true);
+
+    const expectInstances = (model) => {
+        const definition = model.subgraphs.get(definitionId);
+        expect(ids(definition.inputs)).toEqual([inputIds[2], inputIds[0], inputIds[1]]);
+        expect(ids(definition.outputs)).toEqual([outputIds[1], outputIds[0]]);
+        run(model);
+        for (const [instance, scaled, originalSink, values, result] of [
+            [a, sinkA, rawSinkA, [1, 5], 16],
+            [b, sinkB, rawSinkB, [4, 7], 25],
+        ]) {
+            const node = model.getNodeById(instance.id);
+            expect(node.properties.subgraph_id).toBe(definitionId);
+            expect(node.inputs.map((slot) => slot.name)).toEqual(['offset', 'x', 'factor']);
+            expect(node.outputs.map((slot) => slot.name)).toEqual(['original', 'y']);
+            expect(node.widgets.map((item) => [item.name, item.value])).toEqual([['offset', values[0]], ['factor', values[1]]]);
+            expect(model.links[node.inputs[1].link]).toMatchObject({ origin_id: src.id, target_id: node.id, target_slot: 1 });
+            expect(model.links[node.outputs[0].links[0]]).toMatchObject({ origin_id: node.id, origin_slot: 0, target_id: originalSink.id });
+            expect(model.links[node.outputs[1].links[0]]).toMatchObject({ origin_id: node.id, origin_slot: 1, target_id: scaled.id });
+            expect(model.getNodeById(scaled.id).value).toBe(result);
+            expect(model.getNodeById(originalSink.id).value).toBe(3);
+        }
+        expect(model.validateLinks().ok).toBe(true);
+    };
+    expectInstances(graph);
+    const reopened = new LGraph();
+    expect(reopened.configure(JSON.parse(JSON.stringify(graph.serialize({ format: 'definitions' }))))).toBe(false);
+    expectInstances(reopened);
 });
 
 test('a link into the promoted input wins over the widget', () => {

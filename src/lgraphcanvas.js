@@ -829,7 +829,7 @@ export class LGraphCanvas {
         this.hideMinimap();
         if (this.canvas && typeof document !== "undefined") {
             this.closePanels?.();
-            this.search_box?.close?.();
+            this.search_box?.close?.(false);
         }
         this._emit("disposed", { canvas: this });
         if (this.graph) {
@@ -8029,8 +8029,6 @@ export class LGraphCanvas {
             type_filter_out: false,
             show_general_if_none_on_typefilter: true,
             show_general_after_typefiltered: true,
-            hide_on_mouse_leave: LiteGraph.search_hide_on_mouse_leave,
-            hide_on_mouse_leave_time: LiteGraph.search_hide_on_mouse_leave_time,
             show_all_if_empty: true,
             show_all_on_open: LiteGraph.search_show_all_on_open,
         };
@@ -8044,115 +8042,49 @@ export class LGraphCanvas {
         }
         LiteGraph.log_debug("lgraphcanvas","showSearchBox",event,options);
 
-        if(typeof(that)=="undefined"){
-            var that = this;
-        }else{
-            LiteGraph.log_debug("lgraphcanvas","showSearchBox","using already present graphcanvas reference",that,"this is other?",this);
-        }
+        const that = this;
+        const graphcanvas = this;
+        const canvas = graphcanvas.canvas;
+        const root_document = canvas.ownerDocument;
+        this.search_box?.close(false);
 
-        var graphcanvas = LGraphCanvas.active_canvas;
-        var canvas = graphcanvas.canvas;
-        var root_document = canvas.ownerDocument || document;
-
-        var dialog = document.createElement("div");
+        var dialog = root_document.createElement("div");
         dialog.className = "litegraph litesearchbox graphdialog rounded";
         dialog.innerHTML = "<span class='name'>Search</span> <input autofocus type='text' class='value rounded'/>";
         if (options.do_type_filter) {
             dialog.innerHTML += "<select class='slot_in_type_filter'><option value=''></option></select>";
             dialog.innerHTML += "<select class='slot_out_type_filter'><option value=''></option></select>";
         }
-        if(options.show_close_button) {
-            dialog.innerHTML += "<button class='close_searchbox close'>X</button>";
-        }
-        dialog.innerHTML += "<div class='helper'></div>";
+        dialog.innerHTML += "<button type='button' class='close_searchbox close' aria-label='Close node search'>✕</button><div class='helper'></div>";
 
-        if( root_document.fullscreenElement )
-            root_document.fullscreenElement.appendChild(dialog);
-        else {
-            root_document.body.appendChild(dialog);
-            root_document.body.style.overflow = "hidden";
-        }
-        // dialog element has been appended
+        const parent = root_document.fullscreenElement || root_document.body;
+        const bodyOverflow = root_document.body.style.overflow;
+        parent.appendChild(dialog);
+        if (parent === root_document.body) root_document.body.style.overflow = "hidden";
 
-        if (options.do_type_filter) {
-            var selIn = dialog.querySelector(".slot_in_type_filter");
-            var selOut = dialog.querySelector(".slot_out_type_filter");
-        }
-
-        dialog.close = function() {
-            that.search_box = null;
-            // pending helper refresh must not run against a closed dialog
-            if (timeout) {
-                clearTimeout(timeout);
-                timeout = null;
-            }
-            this.blur();
-            canvas.focus();
-            root_document.body.style.overflow = "";
-
-            setTimeout(function() {
-                that.canvas?.focus();
-                if(!that.canvas){
-                    LiteGraph.log_debug("lgraphcanvas","showSearchBox","dont have reference to canvas",that,"this is other?",this);
-                }
-            }, 20); // important, if canvas loses focus keys wont be captured
-            if (dialog.parentNode) {
-                dialog.parentNode.removeChild(dialog);
-            }
+        var selIn = dialog.querySelector(".slot_in_type_filter");
+        var selOut = dialog.querySelector(".slot_out_type_filter");
+        const dismissOutside = (pointer) => {
+            if (!pointer.composedPath().includes(dialog)) dialog.close(false);
         };
-
-        if(typeof(that.ds)!=="undefined"){
-            if (that.ds.scale > 1) {
-                dialog.style.transform = `scale(${that.ds.scale})`;
-            }
-        }else{
-            LiteGraph.log_debug("lgraphcanvas","showSearchBox","ds reference not found, is this graphcanvas or what","that",that,"this",this);
-        }
-
-        // hide on mouse leave
-        if(options.hide_on_mouse_leave) {
-            var prevent_timeout = false;
-            var timeout_close = null;
-            dialog.addEventListener("pointerenter", function(_event) {
-                if (timeout_close) {
-                    clearTimeout(timeout_close);
-                    timeout_close = null;
-                }
-            });
-            dialog.addEventListener("pointerleave", function(_event) {
-                if (prevent_timeout) {
-                    return;
-                }
-                timeout_close = setTimeout(function() {
-                    dialog.close();
-                }, options.hide_on_mouse_leave_time);
-            });
-            // if filtering, check focus changed to comboboxes and prevent closing
-            if (options.do_type_filter) {
-                selIn.addEventListener("click", function(_event) {
-                    prevent_timeout++;
-                });
-                selIn.addEventListener("blur", function(_event) {
-                    prevent_timeout = 0;
-                });
-                selIn.addEventListener("change", function(_event) {
-                    prevent_timeout = -1;
-                });
-                selOut.addEventListener("click", function(_event) {
-                    prevent_timeout++;
-                });
-                selOut.addEventListener("blur", function(_event) {
-                    prevent_timeout = 0;
-                });
-                selOut.addEventListener("change", function(_event) {
-                    prevent_timeout = -1;
-                });
-            }
-        }
-
-        if (that.search_box) {
-            that.search_box.close();
-        }
+        root_document.addEventListener("pointerdown", dismissOutside, true);
+        dialog.close = function(restoreFocus = true) {
+            if (that.search_box !== dialog) return;
+            that.search_box = null;
+            root_document.removeEventListener("pointerdown", dismissOutside, true);
+            clearTimeout(timeout);
+            dialog.remove();
+            if (parent === root_document.body) root_document.body.style.overflow = bodyOverflow;
+            if (restoreFocus) canvas.focus();
+        };
+        dialog.querySelector(".close").addEventListener("click", () => dialog.close());
+        dialog.addEventListener("keydown", (key) => {
+            if (key.key !== "Escape") return;
+            key.preventDefault();
+            key.stopPropagation();
+            dialog.close();
+        });
+        if (that.ds.scale > 1) dialog.style.transform = `scale(${that.ds.scale})`;
         that.search_box = dialog;
 
         var helper = dialog.querySelector(".helper");
@@ -8163,10 +8095,6 @@ export class LGraphCanvas {
 
         var input = dialog.querySelector("input");
         if (input) {
-            input.addEventListener("blur", function(_event) {
-                if(that.search_box)
-                    this.focus();
-            });
             input.addEventListener("keydown", function(e) {
                 if (e.keyCode == 38) { // @TODO: deprecated
                     // UP
@@ -8174,9 +8102,9 @@ export class LGraphCanvas {
                 } else if (e.keyCode == 40) {
                     // DOWN
                     changeSelection(true);
-                } else if (e.keyCode == 27) {
-                    // ESC
-                    dialog.close();
+                } else if (e.key === "Escape") {
+                    // The dialog handles Escape for the input and its other controls.
+                    return;
                 } else if (e.keyCode == 13) {
                     refreshHelper();
                     if (selected) {
@@ -8213,7 +8141,7 @@ export class LGraphCanvas {
                     options.type_filter_in = "*";*/
 
                 for (let iK=0; iK<nSlots; iK++) {
-                    let opt = document.createElement('option');
+                    let opt = root_document.createElement('option');
                     opt.value = aSlots[iK];
                     opt.innerHTML = aSlots[iK];
                     selIn.appendChild(opt);
@@ -8240,7 +8168,7 @@ export class LGraphCanvas {
                     options.type_filter_out = "*";*/
 
                 for (let iK = 0; iK < nSlots; iK++) {
-                    let opt = document.createElement('option');
+                    let opt = root_document.createElement('option');
                     opt.value = aSlots[iK];
                     opt.innerHTML = aSlots[iK];
                     selOut.appendChild(opt);
@@ -8256,11 +8184,6 @@ export class LGraphCanvas {
                     refreshHelper();
                 });
             }
-        }
-
-        if(options.show_close_button) {
-            var button = dialog.querySelector(".close");
-            button.addEventListener("click", dialog.close);
         }
 
         // compute best position
@@ -8297,7 +8220,7 @@ export class LGraphCanvas {
 
         input.focus();
         // Firefox can drop focus requested in the same frame the dialog is attached (Comfy 6f121fc)
-        (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => input.focus());
+        (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => { if (that.search_box === dialog) input.focus(); });
         if (options.show_all_on_open) refreshHelper();
 
         function select(name) {

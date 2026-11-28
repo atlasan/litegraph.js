@@ -481,9 +481,10 @@ export class PanelBuilder {
         if (options.width) root.style.width = options.width + (options.width.constructor === Number ? "px" : "");
         if (options.height) root.style.height = options.height + (options.height.constructor === Number ? "px" : "");
         if (options.closable) {
-            const close = panelEl(doc, "span", "close", "✕");
+            const close = panelEl(doc, "button", "close", "✕");
+            close.type = "button";
             close.title = "Close (Esc)";
-            close.setAttribute("role", "button");
+            close.setAttribute("aria-label", "Close panel");
             close.addEventListener("click", () => root.close());
             root.header.appendChild(close);
         }
@@ -499,6 +500,7 @@ export class PanelBuilder {
         };
         /** runs fn when the panel closes (event subscriptions, timers) */
         root.addDisposer = (fn) => { if (typeof fn === "function") root._disposers.push(fn); };
+        if (options.closable) root.addDisposer(PanelBuilder.watchDismissal(root, root.close));
 
         root.toggleAltContent = function(force) {
             const show = force !== undefined ? !!force : root.alt_content.style.display != "block";
@@ -947,6 +949,40 @@ export class PanelBuilder {
 
         if (root.onOpen && typeof root.onOpen == "function") root.onOpen();
         return root;
+    }
+
+    /** Applies the shared auto-hide preference until the returned disposer runs. */
+    static watchDismissal(root, close) {
+        const doc = root.ownerDocument;
+        const mode = () => panelSetting("LiteGraph.Panel.AutoHide", "none");
+        let timer;
+        const cancel = () => clearTimeout(timer);
+        const start = () => {
+            cancel();
+            const delay = panelSetting("LiteGraph.Panel.AutoHideDelay", 1200);
+            timer = setTimeout(() => {
+                if (root.isConnected && mode() === "focus-loss") close();
+            }, Number.isFinite(delay) ? Math.min(60000, Math.max(0, delay)) : 1200);
+        };
+        const onFocusOut = (event) => {
+            const next = event.relatedTarget;
+            if (mode() === "focus-loss" && (!next?.nodeType || !root.contains(next))) start();
+        };
+        const onClick = (event) => {
+            if (!root.isConnected) return;
+            if (event.composedPath().includes(root)) cancel();
+            else if (mode() === "outside-click") close();
+            else if (mode() === "focus-loss") start();
+        };
+        doc.addEventListener("click", onClick, true);
+        root.addEventListener("focusout", onFocusOut);
+        root.addEventListener("focusin", cancel);
+        return () => {
+            cancel();
+            doc.removeEventListener("click", onClick, true);
+            root.removeEventListener("focusout", onFocusOut);
+            root.removeEventListener("focusin", cancel);
+        };
     }
 
     /** Wraps the matched terms of an element's text in <mark> (text only, nothing parsed). */

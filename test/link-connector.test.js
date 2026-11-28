@@ -150,3 +150,44 @@ test('moved and restored links keep their reroutes', () => {
     expect(graph.getRerouteLinkIds().get(reroute.id)).toEqual([linkOf(d2, 0).id]);
     graph.clear();
 });
+
+test('one branch of a shared reroute reconnects in one undo step and survives reopen', () => {
+    const { graph, s1, d1, d2 } = setup();
+    const connector = new LinkConnector();
+    s1.connect(0, d1, 0);
+    const shared = graph.addReroute([50, 50], linkOf(d1, 0));
+    expect(connector.startFromReroute(shared, graph)).toBe(true);
+    const branchLink = connector.dropOnNode(d2, 0);
+    const branch = graph.addReroute([100, 70], branchLink);
+    graph.onGraphChanged({ action: 'baseline' });
+    const before = entries(graph);
+
+    const expectRoutes = (model, branchSlot) => {
+        const first = model.getNodeById(d1.id);
+        const second = model.getNodeById(d2.id);
+        const sharedLink = linkOf(first, 0);
+        const movedLink = linkOf(second, branchSlot);
+        expect(sharedLink).toMatchObject({ origin_id: s1.id, origin_slot: 0, target_id: d1.id, target_slot: 0, parentId: shared.id });
+        expect(movedLink).toMatchObject({ origin_id: s1.id, origin_slot: 0, target_id: d2.id, target_slot: branchSlot, parentId: branch.id });
+        expect(second.inputs[1 - branchSlot].link).toBeNull();
+        expect(model.getRerouteChain(sharedLink).map((r) => r.id)).toEqual([shared.id]);
+        expect(model.getRerouteChain(movedLink).map((r) => r.id)).toEqual([shared.id, branch.id]);
+        expect(model.reroutes.get(branch.id).parentId).toBe(shared.id);
+        expect(model.floating_links.size).toBe(0);
+        expect(model.validateLinks().ok).toBe(true);
+    };
+
+    expectRoutes(graph, 0);
+    expect(connector.moveInputLink(d2, 0)).toBe(true);
+    expect(connector.dropOnNode(d2, 1)).toBeTruthy();
+    expectRoutes(graph, 1);
+    expect(entries(graph)).toBe(before + 1);
+    const saved = JSON.parse(JSON.stringify(graph.serialize()));
+    graph.actionHistoryBack();
+    expectRoutes(graph, 0);
+    const reopened = new LGraph();
+    expect(reopened.configure(saved)).toBe(false);
+    expectRoutes(reopened, 1);
+    graph.clear();
+    reopened.clear();
+});

@@ -316,6 +316,8 @@ Each edit is one undo step, and a drag (scrub, slider, colour picker) is one ste
 - **Canvas:** this canvas's options with labels, tooltips and categories (`LGraphCanvas.optionInfo`). "Save canvas as defaults" writes them to `LiteGraph.Canvas.Defaults`, which new canvases apply.
 - **Settings:** every `LiteGraph.settings` definition, grouped by category.
 
+Under **Options → Settings**, search for **Panel auto-hide**. **Manual close** keeps panels open until you close them. **Click outside** closes when you click elsewhere. **After losing focus** waits for the **Panel focus-loss timeout** (1,200 ms by default). Returning to the panel cancels the timer. The preference also applies to the node palette and the starter workflow panel.
+
 **Both panels** have:
 - search (across all tabs), sorting (category or declared order, A–Z, modified first), and a "Modified" filter;
 - reset to default (↺) and a "?" toggle that shows the description and examples;
@@ -449,7 +451,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Working inside subgraphs:**
 - **Navigation:** the ▼ title button or a double click opens a subgraph. The path at the top ("Root › Outer › Inner") is clickable: a click on an outer level leaves down to it.
-- **Interface:** inside a subgraph, dropping a link from a slot on empty space offers "Add subgraph input" or "Add subgraph output". `graph/input` and `graph/output` nodes have "Move up/down in the interface", and a name already used by another slot is refused. Outer links follow renames and reorders, and so do the other linked instances.
+- **Interface:** inside a subgraph, dropping a link from a slot on empty space offers "Add subgraph input" or "Add subgraph output". `graph/input` and `graph/output` nodes have "Move up/down in the interface", and a name already used by another slot is refused. Outer links follow renames and reorders, and so do the other linked instances. Promoted controls keep each instance’s value when their interface input is renamed or moved.
 - **Promoted widgets:** "Promote widget" in an inner node's menu shows that widget on the subgraph node. Its value belongs to that instance, and a link into the input overrides it. The definition keeps the inner widget's default.
 - **Commands:** the `subgraph_tools` extension adds `litegraph.subgraph.open`, `close`, `closeAll`, `convert`, `unpack`, `makeUnique` and `removeUnusedDefinitions`.
 - **Paths:** `node.getPath()` addresses a node from the root ("3:7:2"), and `graph.resolvePath(path)` finds it. `node-error` events carry the innermost failing node and its `path`.
@@ -474,7 +476,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Clipboard and fragments:** `canvas.serializeSelection()` returns a fragment: nodes, their links, reroute chains and the selected groups. `canvas.insertFragment(fragment, pos)` inserts it with fresh ids as one undo step, so snippets and templates use the same path as paste.
 
-**Search:** every word must match, and results are ranked from best to weakest match: exact, prefix, whole word, alias, description. Filters can be added to the words:
+**Search:** use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match, and results are ranked from best to weakest match: exact, prefix, whole word, alias, description. Filters can be added to the words:
 
 | Filter | Keeps nodes |
 |---|---|

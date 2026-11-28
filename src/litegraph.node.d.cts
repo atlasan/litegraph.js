@@ -28,7 +28,7 @@ export interface DraftStorage { getItem(key: string): string | null; setItem(key
 export interface Draft { time: number; id: string; revision: number; doc: { nodes: object[]; [key: string]: unknown } }
 /** The Editor's node palette panel (drag to the canvas, favourites, recent, preview). */
 export declare class NodePalettePanel {
-    constructor(graphcanvas: LGraphCanvas, container: HTMLElement);
+    constructor(graphcanvas: LGraphCanvas, container: HTMLElement, close?: () => void);
     root: HTMLDivElement;
     query: string;
     favoritesOnly: boolean;

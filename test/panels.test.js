@@ -77,6 +77,55 @@ function withHistory(graph, fn) {
 PanelProbe.desc = '<img src=x onerror="window.__xss=1">desc';
 beforeAll(() => LiteGraph.registerNodeType('panel/probe', PanelProbe));
 
+test('panels can close manually or on an outside click', () => {
+    const canvas = makeCanvas();
+    const close = jest.fn();
+    const panel = canvas.createPanel('Dismissal', { closable: true, onClose: close });
+    document.querySelector('main').append(panel);
+    canvas.canvas.click();
+    expect(panel.isConnected).toBe(true);
+    LiteGraph.settings.set('LiteGraph.Panel.AutoHide', 'outside-click');
+    panel.content.click();
+    expect(panel.isConnected).toBe(true);
+    canvas.canvas.click();
+    expect(panel.isConnected).toBe(false);
+    canvas.canvas.click();
+    expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('focus-loss dismissal waits, cancels on return, and releases its timer on close', () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] });
+    try {
+        const canvas = makeCanvas();
+        const close = jest.fn();
+        const panel = canvas.createPanel('Dismissal', { closable: true, onClose: close });
+        document.querySelector('main').append(panel);
+        LiteGraph.settings.set('LiteGraph.Panel.AutoHide', 'focus-loss');
+        LiteGraph.settings.set('LiteGraph.Panel.AutoHideDelay', 500);
+        panel.focus();
+        canvas.canvas.tabIndex = 0;
+        canvas.canvas.focus();
+        jest.advanceTimersByTime(499);
+        expect(panel.isConnected).toBe(true);
+        panel.focus();
+        jest.advanceTimersByTime(500);
+        expect(panel.isConnected).toBe(true);
+        canvas.canvas.focus();
+        jest.advanceTimersByTime(500);
+        expect(panel.isConnected).toBe(false);
+        expect(close).toHaveBeenCalledTimes(1);
+        const manual = canvas.createPanel('Close early', { closable: true, onClose: close });
+        document.querySelector('main').append(manual);
+        manual.focus();
+        canvas.canvas.focus();
+        manual.querySelector('button.close').click();
+        jest.advanceTimersByTime(500);
+        expect(close).toHaveBeenCalledTimes(2);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 describe('createPanel compatibility contract', () => {
     test('keeps the former element API and the addWidget callback order', () => {
         const canvas = makeCanvas();

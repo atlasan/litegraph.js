@@ -510,6 +510,9 @@ export class LGShaderContext {
 }
 
 
+// Let classic-script hosts compile a shader graph into their own material template.
+LGShaders.ShaderContext = LGShaderContext;
+
 // applies a shader graph to texture, it can be uses as an example
 class LGraphShaderGraph {
     constructor() {

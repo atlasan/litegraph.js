@@ -7,6 +7,8 @@ This version includes the changes in the tagged `0.18.0-dev.2` pre-release and t
 
 ## Added
 
+* **Panel dismissal:** choose manual close, outside click, or a configurable focus-loss timeout. Node search has an X and dismisses on an outside click while staying open when the pointer moves away.
+
 * **Guided editor lessons:** the Demo menu has workflows and step-by-step guides for all nine modern editor extensions, with focused lessons on reroutes, groups, widgets and subgraphs. The legacy editor offers a single upstream-compatible number demo.
 
 * **Legacy editor:** `/editor/editor_legacy.html` opens, runs and saves upstream 0.4 workflows using the pinned original LiteGraph runtime. The default editor includes the fork extensions, undo and redo, and property bindings.
@@ -14,6 +16,8 @@ This version includes the changes in the tagged `0.18.0-dev.2` pre-release and t
 * **Host-driven graph execution:** `graph.start(0, { manual: true })` starts the graph lifecycle without adding a second frame loop. The embedding host calls `runStep()` from its own loop. The option is supported by `startAsync()` and survives a deferred start.
 
 * **Classic browser build:** `npm run build:classic` writes `.lg/classic-build/litegraph.classic.js` for legacy hosts such as WebGLStudio. It exposes the legacy globals and runs through the same LiteGraph core as the ESM build. `npm run check` includes a classic-script smoke check. [Build and loading guide](docs/development.md#classic-browser-script)
+
+* **Host material shaders:** the shader node pack exposes `LiteGraph.Shaders.ShaderContext` so hosts such as WebGLStudio can generate GLSL for their existing material templates. The classic build smoke check exercises this API. [Build and loading guide](docs/development.md#classic-browser-script)
 
 * **`LiteGraph.Hooks.StrictHandled`** (setting, off by default; [decision 0007](agents/memories/decisions/0007-hook-handled-rule.md)): when on, every hook site counts only `true` or `{return_value: true}` as handled. Eight sites accept more today (node `onMouseDown`, `onDblClick`, `onDropItem`, `onDropFile`, `onAddPropertyToPanel`; canvas `onDropItem`, `onShowNodePanel`); `CallbackHandler.handledAt(name, result, legacy)` is their shared rule. See `docs/callbacks.md`.
 * **Generated callback tables:** the hook and typed-event tables of `docs/callbacks.md` are generated from the maps in `src/litegraph.d.cts` (`npm run docs:callbacks`, `tools/hook-docs.mjs`), with the handler arguments and event payloads; a test fails when they are stale.
@@ -26,6 +30,8 @@ This version includes the changes in the tagged `0.18.0-dev.2` pre-release and t
 
 * **Validated loader for untrusted graphs** (`src/graphloader.js`, plan `agents/plans/2026-11-25-graph-loader.md`, idea X-04): `LiteGraph.validateGraphData(data, {repair, limits, allowType})` checks a serialized graph before any node is constructed and returns `{ok, data, report}`. It bounds node, link, group and definition counts, subgraph and value nesting, string, properties and document sizes and coordinates (settings `LiteGraph.Loader.*`), drops runtime-only fields (private keys, prototype keys, class members, `on…` callbacks, runtime state), reports malformed links, and asks a type hook about every node type. `graph.configureValidated(data, options)` validates and loads, and emits `load-report`. `GraphLoader` is exported with the defaults and `formatReport`.
 * **Browser smoke test** (`npm run check:browser`, USE-09): `apps/editor/editor_build.html` in a headless Firefox through WebDriver BiDi, with real pointer and key input. It loads the page and the built bundles, links two nodes by dragging, drags a node, adds a reroute from the link menu and drags it, inserts a node from the search box with Enter, then undoes each step with Ctrl+Z, checking the graph every time; any page error fails it. It needs no npm dependency (Node's built-in `WebSocket`, `tools/browser/firefox-bidi.mjs`) and skips with a message when no Firefox is found (`LG_FIREFOX` picks one, `LG_BROWSER_SMOKE=require` makes it mandatory). The local CI summary shows its count (`browser 9/9`, or `browser skip`).
+
+* **Shared reroute regression:** the browser smoke test reconnects one branch with Shift-drag, checks one-step undo, and reopens the saved workflow.
 
 * **Browser and Node execution parity:** `npm run check:execution-parity` compares saved graphs across stop/start and reopen, including WaitAll state and explicit deferred queue clearing in linked subgraph instances.
 
@@ -50,6 +56,8 @@ This version includes the changes in the tagged `0.18.0-dev.2` pre-release and t
   * the `random-console` example keeps Rand ALWAYS, so the Watch and the log show the compared value.
 
 ## Fixed
+
+* **Linked subgraph widgets:** renaming and reordering exposed ports preserves each linked instance’s promoted widget values through commit and reopen.
 
 * **Demo loading:** workflows load even when `graph.load()` has no callback. The Demo menu frames the selected workflow and shows its guide after a successful load.
 

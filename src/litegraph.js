@@ -216,8 +216,8 @@ export class LiteGraphClass {
     click_do_break_link_to = false; // [false!]prefer false, way too easy to break links
 
     search_filter_enabled = false; // [true!] enable filtering slots type in the search widget, !requires auto_load_slot_types or manual set registered_slot_[in/out]_types and slot_types_[in/out]
-    search_hide_on_mouse_leave = true; // [false on mobile] better true if not touch device, TODO add an helper/listener to close if false
-    search_hide_on_mouse_leave_time = 1200; // time before hiding
+    search_hide_on_mouse_leave = false; // retained for hosts that set the former search preference
+    search_hide_on_mouse_leave_time = 1200;
     search_show_all_on_open = true; // [true!] opens the results list when opening the search widget
 
     show_node_tooltip = false; // [true!] show a tooltip with node property "tooltip" over the selected node
@@ -800,6 +800,15 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Panel.Width", name: "Side panel width (px)", type: "number", default: null, hidden: true });
             this.settings.define({ id: "LiteGraph.Panel.Collapsed", type: "json", name: "Collapsed panel sections", default: () => ({}), hidden: true });
             this.settings.define({ id: "LiteGraph.Panel.FollowSelection", name: "The node panel follows the selection", default: false, tooltip: "Selecting another node shows it in the open node panel. The ⌖ button in the panel toggles it." });
+            this.settings.define({
+                id: "LiteGraph.Panel.AutoHide", name: "Panel auto-hide", type: "combo", default: "none",
+                options: [
+                    { value: "none", label: "Manual close" },
+                    { value: "outside-click", label: "Click outside" },
+                    { value: "focus-loss", label: "After losing focus" },
+                ],
+            });
+            this.settings.define({ id: "LiteGraph.Panel.AutoHideDelay", name: "Panel focus-loss timeout", type: "number", default: 1200, min: 0, max: 60000, step: 100, unit: "ms" });
             this.settings.define({ id: "LiteGraph.Panel.PropertySort", name: "Node panel property order", type: "combo", options: ["declared", "az", "modified"], default: "declared", tooltip: "declared: as the node type lists them; az: alphabetical; modified: changed values first." });
             this.settings.define({ id: "LiteGraph.Canvas.Defaults", type: "json", name: "Canvas option defaults", default: () => ({}), hidden: true, tooltip: "Written by \"Save canvas as defaults\" in the options panel; applied to new canvases." });
         }

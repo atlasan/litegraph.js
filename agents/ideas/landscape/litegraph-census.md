@@ -2,7 +2,7 @@
 
 > **Updated** 2026-11-19 · **Kind** idea area · **Status** living
 
-Ideas `USE-01`–`USE-45`.
+Ideas `USE-01`–`USE-45`. For a source-pinned guide to downstream projects, forks, and optional checks, see [LiteGraph projects and forks](../../../docs/ecosystem.md).
 
 **Question:** who builds on litegraph (jagenjo's original, Comfy-Org's standalone, litegraph.ts, litegraph-tsx and other forks)? For which purpose, and what did they add on top?
 

@@ -517,6 +517,12 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     default_execution_model: string;
     /** the execution engine and model registry (Wave 6) */
     ExecutionEngine: typeof ExecutionEngine;
+    /** Available when the WebGL shader node pack is loaded. */
+    Shaders?: {
+        ShaderContext: new () => {
+            computeCodeBlocks(graph: LGraph, extraUniforms?: Record<string, string>): Record<string, string> | null;
+        };
+    };
     registerExecutionModel(name: string, rules?: ExecutionModelRules): ExecutionModel;
     getExecutionModel(name: string): ExecutionModel | null;
     /** create exec slots when an event link is dropped on a node; unassigned, the setting and the model decide (ExecutionEngine.execSlotsFor) */
@@ -3315,6 +3321,7 @@ export interface PanelElement extends HTMLDivElement {
 /** Builds side panels (see LGraphCanvas.createPanel). */
 export declare class PanelBuilder {
     static create(title: string, options?: PanelOptions & { canvas?: LGraphCanvas }): PanelElement;
+    static watchDismissal(root: HTMLElement, close: () => void): () => void;
     static highlight(el: HTMLElement | null, query: string): void;
     /** builds the graph options panel of a canvas */
     static showGraphOptions(canvas: LGraphCanvas): PanelElement;

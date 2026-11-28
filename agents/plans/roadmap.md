@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-11-27 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-11-28 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -30,7 +30,7 @@ Routine changes build into the ignored `.lg/local-build/` package. Refresh the t
 
 ## Current priorities
 
-1. **Finish 0.18 validation.** The stable candidate is prepared on `LG/dev_release_0.18.0`, with [guided lessons](../../docs/examples.md#editor-lessons) for all nine modern editor extensions and a single upstream-compatible legacy demo. Smoke-test the quick-start commands on Windows and macOS, check the exact candidate with full local CI, and review the release before tagging. The offline ComfyUI comparison uses pinned local fixtures.
+1. **Finish 0.18 validation.** The stable candidate is prepared on `LG/dev_release_0.18.0`, with [guided lessons](../../docs/examples.md#editor-lessons) for all nine modern editor extensions and a single upstream-compatible legacy demo. [Panel dismissal and search behavior](../../docs/guide.md#panels) are documented in the editor guide. Smoke-test the quick-start commands on Windows and macOS, check the exact candidate with full local CI, and review the release before tagging. The offline ComfyUI comparison uses pinned local fixtures. The [fork follow-up cards](2026-11-28-fork-follow-up.md) put shared reroute and linked port regression checks in 0.18 and schedule widget, flow and packaging work for later.
 2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones.
 3. **Add a headless entry for 0.19.** Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
 4. **Review one bounded editor proposal.** Example viewport fit, Basics/events node metadata and a real pack template are the first open authoring slice from the capability audit. A small browser fixture can check discovery and one-step undo.
@@ -41,7 +41,7 @@ See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) f
 
 | Wave | Theme | Status |
 |---|---|---|
-| Track | [Legacy project compatibility and 3D editor integration](2026-11-27-legacy-projects-and-editor-integration.md) | **In progress.** The classic build and WebGLStudio editor compatibility fixes pass the two-runtime fixture comparison ([verification](../executions/2026-11-27-classic-browser-webglstudio.md)). nunuStudio has a prototype-format import, graph tab, and host-driven playback ([verification](../executions/2026-11-27-nunustudio-litegraph.md)). Legacy export to the older WebGLStudio runtime and shader materials remain open. |
+| Track | [Legacy project compatibility and 3D editor integration](2026-11-27-legacy-projects-and-editor-integration.md) | **In progress.** WebGLStudio’s bundled and Atlasan classic runtimes pass the same code, material shader, and integration suites. The host’s `test/legacy-compat/modern-comparison.json` records the results. nunuStudio has a prototype-format import, graph tab, and host-driven playback ([verification](../executions/2026-11-27-nunustudio-litegraph.md)). Reverse export and the separate nunuStudio shader pilot remain open. |
 | Track | [Browser and Node execution parity](2026-11-27-browser-node-execution-parity.md) | Trace comparison covers linked instance state and deferred queues across stop/start, reopen, and explicit clearing, plus paused inspection for unavailable models |
 | 0 | Safety and correctness | **Done**: [PR #5](https://github.com/atlasan/litegraph.js/pull/5) merged into `master`; follow-up [PR #6](https://github.com/atlasan/litegraph.js/pull/6) merged into `master` and `LG/dev` |
 | 1 | Platform layer | **Done** (`LG/wave1_platform` + `LG/wave1_finish`), merged into `LG/dev` and `master` ([PR #8](https://github.com/atlasan/litegraph.js/pull/8)) |

@@ -90,6 +90,6 @@ The original library and editor are by **Javi Agenjo** ([jagenjo](https://github
 
 Contributors include atlasan, kriffe, rappestad, InventivetalentDev, NateScarlet, coderofsalvation, ilyabesk, gausszhou and daniel-lewis-ab.
 
-Projects built on litegraph include [ComfyUI](https://github.com/comfyanonymous/ComfyUI), WebGLStudio, MOI Elephant and MyNodes; there are [many more](agents/ideas/landscape/litegraph-census.md).
+The [LiteGraph ecosystem guide](docs/ecosystem.md) lists applications and forks, with source links and optional compatibility, node, and workflow investigations.
 
 MIT licensed; see [LICENSE](LICENSE).

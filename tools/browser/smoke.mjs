@@ -342,6 +342,37 @@ async function main() {
             }
         });
 
+        await step('dismiss node search by X or outside click', async () => {
+            const open = async () => {
+                await doubleClick(await toClient([180, 520]));
+                await waitFor('!!document.querySelector(".litesearchbox input")', 'node search to open');
+            };
+            await evaluate('__lgSmoke.LiteGraph.search_hide_on_mouse_leave = true');
+            await open();
+            const closeAt = await json(`(() => {
+                const button = document.querySelector('.litesearchbox button[aria-label="Close node search"]');
+                const rect = button.getBoundingClientRect();
+                return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
+            })()`);
+            await mouse([move(closeAt), move([12, 12])]);
+            await delay(1350);
+            expect(await json('!!document.querySelector(".litesearchbox")'), 'pointer exit must leave search open');
+            await click(closeAt);
+            expect(await json('!document.querySelector(".litesearchbox")'), 'clicking X must close search');
+            await open();
+            await evaluate(`(() => {
+                const button = document.createElement('button');
+                button.id = 'search-outside-target';
+                button.textContent = 'Outside';
+                button.style.cssText = 'position:fixed;top:5px;right:5px;z-index:10000';
+                document.body.append(button);
+            })()`);
+            await click([1250, 15]);
+            expect(await json('!document.querySelector(".litesearchbox") && document.activeElement.id === "search-outside-target"'),
+                'clicking outside should close search and let the target take focus');
+            await evaluate('document.getElementById("search-outside-target").remove()');
+        });
+
         const chooseDemo = (id) => evaluate(`(() => {
             const option = document.querySelector('[data-example=${id}]');
             const select = option.closest('select');
@@ -400,6 +431,59 @@ async function main() {
             await waitFor("graph._nodes.length === 3 && graph._nodes[0].type === 'basic/boolean'", 'the callback-free URL load');
             await evaluate("graph.load(new Blob([JSON.stringify({ nodes: [], links: [] })]))");
             await waitFor('graph._nodes.length === 0', 'the callback-free file load');
+        });
+
+        await step('reconnect one shared reroute branch, undo and reopen', async () => {
+            const fixture = await json(`(() => {
+                const { LiteGraph } = __lgSmoke;
+                const source = LiteGraph.createNode('basic/const');
+                const [first, branch, destination] = Array.from({ length: 3 }, () => LiteGraph.createNode('basic/watch'));
+                graph.transact('rerouteFixture', () => {
+                    for (const [node, pos] of [[source, [100, 160]], [first, [650, 160]], [branch, [650, 325]], [destination, [650, 490]]]) {
+                        node.pos = pos;
+                        graph.add(node);
+                    }
+                    const firstLink = source.connect(0, first, 0);
+                    const branchLink = source.connect(0, branch, 0);
+                    const shared = graph.addReroute([330, 210], firstLink);
+                    graph.routeLink(branchLink, shared.id);
+                    graph.addReroute([450, 325], branchLink);
+                });
+                graphcanvas.ds.reset();
+                graphcanvas.canvas.focus();
+                graphcanvas.setDirty(true, true);
+                return {
+                    oldTarget: branch.id, newTarget: destination.id,
+                    from: Array.from(branch.getConnectionPos(true, 0)),
+                    to: Array.from(destination.getConnectionPos(true, 0)),
+                };
+            })()`);
+            await frame();
+            const before = await snapshot();
+            const [from, to] = await Promise.all([toClient(fixture.from), toClient(fixture.to)]);
+            expect(before.links.length === 2 && before.reroutes.length === 2, 'the fixture needs two branches and two reroutes');
+            const originalBranch = before.links.find((link) => link.to[0] === fixture.oldTarget);
+            const sibling = before.links.find((link) => link !== originalBranch);
+            const shift = '\uE008';
+            await keys([{ type: 'keyDown', value: shift }]);
+            try {
+                await drag(from, to);
+            } finally {
+                await keys([{ type: 'keyUp', value: shift }]);
+            }
+            const moved = await snapshot();
+            const movedBranch = moved.links.find((link) => link.to[0] === fixture.newTarget);
+            expect(moved.links.length === 2 && movedBranch &&
+                same(movedBranch.to, [fixture.newTarget, 0]) && same(movedBranch.from, originalBranch.from) &&
+                movedBranch.parentId === originalBranch.parentId &&
+                moved.links.some((link) => same(link, sibling)) && same(moved.reroutes, before.reroutes),
+            'the moved branch must keep its route and leave the other branch intact');
+            await evaluate('window.__lgRerouteSave = new Blob([JSON.stringify(graph.serialize())])');
+            await ctrl('z');
+            expect(same(await snapshot(), before), 'one undo must restore both branches and their original routes');
+            await evaluate('graph.load(window.__lgRerouteSave)');
+            await waitFor(`__lgSmoke.links().some(link => link.target_id === ${fixture.newTarget})`, 'the saved branch to reopen');
+            expect(same(await snapshot(), moved), 'reopening must restore the moved endpoint and the full shared route');
         });
 
         await step('round-trip an upstream legacy workflow', async () => {

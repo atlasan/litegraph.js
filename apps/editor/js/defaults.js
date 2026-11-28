@@ -15,7 +15,6 @@ LiteGraph.dialog_close_on_mouse_leave = true; // [false on mobile] better true i
 LiteGraph.dialog_close_on_mouse_leave_delay = 500;
 LiteGraph.shift_click_do_break_link_from = false; // [false!] prefer false if results too easy to break links
 LiteGraph.click_do_break_link_to = false; // [false!]prefer false; way too easy to break links
-LiteGraph.search_hide_on_mouse_leave = true; // [false on mobile] better true if not touch device;
 LiteGraph.search_filter_enabled = true; // [true!] enable filtering slots type in the search widget; !requires auto_load_slot_types or manual set registered_slot_[in/out]_types and slot_types_[in/out]
 LiteGraph.search_show_all_on_open = true; // [true!] opens the results list when opening the search widget
 LiteGraph.show_node_tooltip = true; // [true!] show a tooltip with node property "tooltip" over the selected node
@@ -87,7 +86,6 @@ const PRESETS = {
         logging_level: 2,
         allow_scripts: false,
         dialog_close_on_mouse_leave: false,
-        search_hide_on_mouse_leave: false,
         do_add_triggers_slots: true,
         pointerevents_method: "pointer",
         two_fingers_opens_menu: true,

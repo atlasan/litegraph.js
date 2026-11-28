@@ -34,7 +34,20 @@ assert.equal(run(`
     })()
 `), 42);
 
+assert.match(run(`
+    (() => {
+        const graph = new LGraph();
+        const constant = LiteGraph.createNode("shader::const/const");
+        const output = LiteGraph.createNode("shader::output/fragcolor");
+        graph.add(constant);
+        graph.add(output);
+        constant.setProperty("value", 0.5);
+        constant.connect(0, output, 0);
+        return new LiteGraph.Shaders.ShaderContext().computeCodeBlocks(graph).fs_code;
+    })()
+`), /fragcolor = vec4\(link_\d+_0\)/, 'Classic hosts can generate fragment code for their own material templates');
+
 const registry = browser.LiteGraph;
 assert.throws(() => script.runInContext(browser), /only LiteGraph build/);
 assert.equal(browser.LiteGraph, registry);
-console.log('Classic script exposes a single LiteGraph registry, runs a graph, and leaves unrelated globals alone.');
+console.log('Classic script exposes a single LiteGraph registry, runs a graph, compiles shader fragments, and leaves unrelated globals alone.');

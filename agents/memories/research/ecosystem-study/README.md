@@ -19,6 +19,7 @@ Implementation and comparative browser validation remain follow-on work. The [sa
 | 7 | [ComfyUI core harvest](2026-11-19-comfy-core-harvest.md) (2026-11-19) | Which subgraph, widget, link, rendering, group and selection features exist in Comfy's core, and are they available under MIT? |
 | 8 | [ComfyUI application layer](2026-11-19-comfy-app-layer.md) (2026-11-19) | How do Comfy's extension API, command/keybinding/settings registries, node definitions, library, packages and workspace work? |
 | 9 | [Plugin and litegraph UI survey](2026-11-19-plugin-ui-survey.md) (2026-11-19) | What do other custom-node UIs and litegraph-based apps add, and which core hooks do they keep monkey-patching? |
+| 10 | [Fork reuse and compatibility](2026-11-28-fork-reuse-and-compatibility.md) (2026-11-28) | Which fork ideas fit Atlasan, and what worked in the optional workflow, flow and host checks? |
 
 These three reports feed the [feature harvest plan](../../../plans/2026-11-19-feature-harvest-and-priorities.md) and the [roadmap](../../../plans/roadmap.md).
 

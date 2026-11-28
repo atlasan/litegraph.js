@@ -391,17 +391,19 @@ export class Subgraph {
 
     /**
      * Builds the promoted widgets of this instance. Values: `values` (stored widgets_values, in
-     * order), else the current promoted value, else the definition's default.
+     * order), else the current value for the stable interface slot, else the definition's default.
      */
     _syncPromotedWidgets(values) {
-        const previous = new Map((this._promoted ?? []).map((entry) => [entry.name, entry.widget.value]));
+        const keyOf = (entry) => entry.io.properties.slot_id || entry.name;
+        const previous = new Map((this._promoted ?? []).map((entry) => [keyOf(entry), entry.widget.value]));
         const definition = this.getDefinition?.();
         this.widgets = (this.widgets ?? []).filter((widget) => !widget._promoted);
         for (const input of this.inputs ?? []) if (input.widget && input._promoted_slot) { delete input.widget; delete input._promoted_slot; }
         this._promoted = this._findPromotions().map((entry, index) => {
             const stored = definition?.nodes?.find((node) => node.id === entry.node.id)?.widgets_values?.[entry.widgetIndex];
             const fallback = stored !== undefined ? stored : entry.innerWidget.value;
-            const value = values && index < values.length ? values[index] : (previous.has(entry.name) ? previous.get(entry.name) : fallback);
+            const key = keyOf(entry);
+            const value = values && index < values.length ? values[index] : (previous.has(key) ? previous.get(key) : fallback);
             const options = LiteGraph.cloneObject(entry.innerWidget.options ?? {});
             delete options.property; delete options.socket;
             const widget = this.addWidget(entry.innerWidget.type, entry.name, value, () => this._applyPromoted(promoted), options);

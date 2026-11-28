@@ -2,6 +2,7 @@ import { LGraphCanvas } from "./lgraphcanvas.js";
 import { LGraph } from "./lgraph.js";
 import { LiteGraph } from "./litegraph.js";
 import { GraphLoader } from "./graphloader.js";
+import { PanelBuilder } from "./panels.js";
 
 // Creates an interface to access extra features from a graph (like play, stop, live, etc)
 export class Editor {
@@ -161,7 +162,7 @@ export class Editor {
             this.palette_panel?.dispose();
             this.palette_panel = null;
         } else if (!this.palette_panel) {
-            this.palette_panel = new NodePalettePanel(this.graphcanvas, this.content);
+            this.palette_panel = new NodePalettePanel(this.graphcanvas, this.content, () => this.togglePalette(false));
         }
         LiteGraph.settings?.set("LiteGraph.Editor.Palette", !!this.palette_panel);
         return !!this.palette_panel;
@@ -169,7 +170,7 @@ export class Editor {
 
     /** The existing editor's section/pack starter generator; previews use registry metadata only. */
     showStarterGenerator() {
-        this.starter_panel?.remove();
+        this.starter_panel?.close();
         const panel = this.starter_panel = document.createElement("section");
         panel.className = "lg-starter-panel";
         panel.setAttribute("aria-label", "Starter workflow generator");
@@ -182,7 +183,13 @@ export class Editor {
         const heading = el("div", "");
         el("h2", "Starter workflow", heading);
         const close = el("button", "Close", heading);
-        close.onclick = () => { panel.remove(); this.starter_panel = null; };
+        const stopDismissal = PanelBuilder.watchDismissal(panel, () => panel.close());
+        panel.close = () => {
+            stopDismissal();
+            panel.remove();
+            this.starter_panel = null;
+        };
+        close.onclick = panel.close;
         el("p", "Explore a whole section or pack. Add an organized inventory of nodes to your graph, then build examples from it.");
         const packLabel = el("label", "Node pack ");
         const pack = el("select", "", packLabel);
@@ -668,7 +675,7 @@ export class DraftAutosave {
  */
 export class NodePalettePanel {
 
-    constructor(graphcanvas, container) {
+    constructor(graphcanvas, container, close = () => this.dispose()) {
         this.graphcanvas = graphcanvas;
         this.query = "";
         this.favoritesOnly = false;
@@ -680,10 +687,13 @@ export class NodePalettePanel {
         root.innerHTML = `<div style="display:flex;gap:4px;padding:6px;border-bottom:1px solid #444">
                 <input class="palette-search" type="search" placeholder="Search nodes" style="flex:1;min-width:0;background:#111;color:#ddd;border:1px solid #555;border-radius:3px;padding:3px 5px">
                 <button class="palette-favorites btn" title="Favourites only" style="padding:0 6px">☆</button>
+                <button type="button" class="palette-close btn" aria-label="Close node palette" style="padding:0 6px">✕</button>
             </div>
             <div class="palette-list" style="flex:1;overflow:auto;padding:4px 0"></div>`;
         this.list = root.querySelector(".palette-list");
         const search = root.querySelector(".palette-search");
+        root.querySelector(".palette-close").addEventListener("click", close, { signal });
+        this._stopDismissal = PanelBuilder.watchDismissal(root, close);
         search.addEventListener("input", () => { this.query = search.value.trim(); this.render(); }, { signal });
         const favButton = root.querySelector(".palette-favorites");
         favButton.addEventListener("click", () => {
@@ -818,6 +828,7 @@ export class NodePalettePanel {
 
     dispose() {
         this._abort.abort();
+        this._stopDismissal();
         this.root.remove();
         this.preview.remove();
     }

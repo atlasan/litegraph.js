@@ -802,8 +802,8 @@ export class LiteGraphClass {
     click_do_break_link_to = false; // [false!]prefer false, way too easy to break links
 
     search_filter_enabled = false; // [true!] enable filtering slots type in the search widget, !requires auto_load_slot_types or manual set registered_slot_[in/out]_types and slot_types_[in/out]
-    search_hide_on_mouse_leave = true; // [false on mobile] better true if not touch device, TODO add an helper/listener to close if false
-    search_hide_on_mouse_leave_time = 1200; // time before hiding
+    search_hide_on_mouse_leave = false; // retained for hosts that set the former search preference
+    search_hide_on_mouse_leave_time = 1200;
     search_show_all_on_open = true; // [true!] opens the results list when opening the search widget
 
     show_node_tooltip = false; // [true!] show a tooltip with node property "tooltip" over the selected node
@@ -1487,6 +1487,35 @@ export class LiteGraphClass {
                 name: "The node panel follows the selection",
                 default: false,
                 tooltip: "Selecting another node shows it in the open node panel. The ⌖ button in the panel toggles it."
+            });
+            this.settings.define({
+                id: "LiteGraph.Panel.AutoHide",
+                name: "Panel auto-hide",
+                type: "combo",
+                default: "none",
+                options: [{
+                        value: "none",
+                        label: "Manual close"
+                    },
+                    {
+                        value: "outside-click",
+                        label: "Click outside"
+                    },
+                    {
+                        value: "focus-loss",
+                        label: "After losing focus"
+                    },
+                ],
+            });
+            this.settings.define({
+                id: "LiteGraph.Panel.AutoHideDelay",
+                name: "Panel focus-loss timeout",
+                type: "number",
+                default: 1200,
+                min: 0,
+                max: 60000,
+                step: 100,
+                unit: "ms"
             });
             this.settings.define({
                 id: "LiteGraph.Panel.PropertySort",
@@ -2947,6 +2976,7 @@ if (!getGlobalVariable("LiteGraph")) {
     // LGInst.log_info("LiteGraph initialized",LGInst.getTime());
 }
 export const LiteGraph = getGlobalVariable("LiteGraph");
+
 // the legacy flags (LEGACY_EXECUTION_FLAGS) are defined with their accessors in litegraph.js
 
 /**
@@ -10972,7 +11002,7 @@ export class LGraphCanvas {
         this.hideMinimap();
         if (this.canvas && typeof document !== "undefined") {
             this.closePanels?.();
-            this.search_box?.close?.();
+            this.search_box?.close?.(false);
         }
         this._emit("disposed", {
             canvas: this
@@ -18480,8 +18510,6 @@ export class LGraphCanvas {
             type_filter_out: false,
             show_general_if_none_on_typefilter: true,
             show_general_after_typefiltered: true,
-            hide_on_mouse_leave: LiteGraph.search_hide_on_mouse_leave,
-            hide_on_mouse_leave_time: LiteGraph.search_hide_on_mouse_leave_time,
             show_all_if_empty: true,
             show_all_on_open: LiteGraph.search_show_all_on_open,
         };
@@ -18495,115 +18523,49 @@ export class LGraphCanvas {
         }
         LiteGraph.log_debug("lgraphcanvas", "showSearchBox", event, options);
 
-        if (typeof(that) == "undefined") {
-            var that = this;
-        } else {
-            LiteGraph.log_debug("lgraphcanvas", "showSearchBox", "using already present graphcanvas reference", that, "this is other?", this);
-        }
+        const that = this;
+        const graphcanvas = this;
+        const canvas = graphcanvas.canvas;
+        const root_document = canvas.ownerDocument;
+        this.search_box?.close(false);
 
-        var graphcanvas = LGraphCanvas.active_canvas;
-        var canvas = graphcanvas.canvas;
-        var root_document = canvas.ownerDocument || document;
-
-        var dialog = document.createElement("div");
+        var dialog = root_document.createElement("div");
         dialog.className = "litegraph litesearchbox graphdialog rounded";
         dialog.innerHTML = "<span class='name'>Search</span> <input autofocus type='text' class='value rounded'/>";
         if (options.do_type_filter) {
             dialog.innerHTML += "<select class='slot_in_type_filter'><option value=''></option></select>";
             dialog.innerHTML += "<select class='slot_out_type_filter'><option value=''></option></select>";
         }
-        if (options.show_close_button) {
-            dialog.innerHTML += "<button class='close_searchbox close'>X</button>";
-        }
-        dialog.innerHTML += "<div class='helper'></div>";
+        dialog.innerHTML += "<button type='button' class='close_searchbox close' aria-label='Close node search'>✕</button><div class='helper'></div>";
 
-        if (root_document.fullscreenElement)
-            root_document.fullscreenElement.appendChild(dialog);
-        else {
-            root_document.body.appendChild(dialog);
-            root_document.body.style.overflow = "hidden";
-        }
-        // dialog element has been appended
+        const parent = root_document.fullscreenElement || root_document.body;
+        const bodyOverflow = root_document.body.style.overflow;
+        parent.appendChild(dialog);
+        if (parent === root_document.body) root_document.body.style.overflow = "hidden";
 
-        if (options.do_type_filter) {
-            var selIn = dialog.querySelector(".slot_in_type_filter");
-            var selOut = dialog.querySelector(".slot_out_type_filter");
-        }
-
-        dialog.close = function() {
-            that.search_box = null;
-            // pending helper refresh must not run against a closed dialog
-            if (timeout) {
-                clearTimeout(timeout);
-                timeout = null;
-            }
-            this.blur();
-            canvas.focus();
-            root_document.body.style.overflow = "";
-
-            setTimeout(function() {
-                that.canvas?.focus();
-                if (!that.canvas) {
-                    LiteGraph.log_debug("lgraphcanvas", "showSearchBox", "dont have reference to canvas", that, "this is other?", this);
-                }
-            }, 20); // important, if canvas loses focus keys wont be captured
-            if (dialog.parentNode) {
-                dialog.parentNode.removeChild(dialog);
-            }
+        var selIn = dialog.querySelector(".slot_in_type_filter");
+        var selOut = dialog.querySelector(".slot_out_type_filter");
+        const dismissOutside = (pointer) => {
+            if (!pointer.composedPath().includes(dialog)) dialog.close(false);
         };
-
-        if (typeof(that.ds) !== "undefined") {
-            if (that.ds.scale > 1) {
-                dialog.style.transform = `scale(${that.ds.scale})`;
-            }
-        } else {
-            LiteGraph.log_debug("lgraphcanvas", "showSearchBox", "ds reference not found, is this graphcanvas or what", "that", that, "this", this);
-        }
-
-        // hide on mouse leave
-        if (options.hide_on_mouse_leave) {
-            var prevent_timeout = false;
-            var timeout_close = null;
-            dialog.addEventListener("pointerenter", function(_event) {
-                if (timeout_close) {
-                    clearTimeout(timeout_close);
-                    timeout_close = null;
-                }
-            });
-            dialog.addEventListener("pointerleave", function(_event) {
-                if (prevent_timeout) {
-                    return;
-                }
-                timeout_close = setTimeout(function() {
-                    dialog.close();
-                }, options.hide_on_mouse_leave_time);
-            });
-            // if filtering, check focus changed to comboboxes and prevent closing
-            if (options.do_type_filter) {
-                selIn.addEventListener("click", function(_event) {
-                    prevent_timeout++;
-                });
-                selIn.addEventListener("blur", function(_event) {
-                    prevent_timeout = 0;
-                });
-                selIn.addEventListener("change", function(_event) {
-                    prevent_timeout = -1;
-                });
-                selOut.addEventListener("click", function(_event) {
-                    prevent_timeout++;
-                });
-                selOut.addEventListener("blur", function(_event) {
-                    prevent_timeout = 0;
-                });
-                selOut.addEventListener("change", function(_event) {
-                    prevent_timeout = -1;
-                });
-            }
-        }
-
-        if (that.search_box) {
-            that.search_box.close();
-        }
+        root_document.addEventListener("pointerdown", dismissOutside, true);
+        dialog.close = function(restoreFocus = true) {
+            if (that.search_box !== dialog) return;
+            that.search_box = null;
+            root_document.removeEventListener("pointerdown", dismissOutside, true);
+            clearTimeout(timeout);
+            dialog.remove();
+            if (parent === root_document.body) root_document.body.style.overflow = bodyOverflow;
+            if (restoreFocus) canvas.focus();
+        };
+        dialog.querySelector(".close").addEventListener("click", () => dialog.close());
+        dialog.addEventListener("keydown", (key) => {
+            if (key.key !== "Escape") return;
+            key.preventDefault();
+            key.stopPropagation();
+            dialog.close();
+        });
+        if (that.ds.scale > 1) dialog.style.transform = `scale(${that.ds.scale})`;
         that.search_box = dialog;
 
         var helper = dialog.querySelector(".helper");
@@ -18614,10 +18576,6 @@ export class LGraphCanvas {
 
         var input = dialog.querySelector("input");
         if (input) {
-            input.addEventListener("blur", function(_event) {
-                if (that.search_box)
-                    this.focus();
-            });
             input.addEventListener("keydown", function(e) {
                 if (e.keyCode == 38) { // @TODO: deprecated
                     // UP
@@ -18625,9 +18583,9 @@ export class LGraphCanvas {
                 } else if (e.keyCode == 40) {
                     // DOWN
                     changeSelection(true);
-                } else if (e.keyCode == 27) {
-                    // ESC
-                    dialog.close();
+                } else if (e.key === "Escape") {
+                    // The dialog handles Escape for the input and its other controls.
+                    return;
                 } else if (e.keyCode == 13) {
                     refreshHelper();
                     if (selected) {
@@ -18664,7 +18622,7 @@ export class LGraphCanvas {
                     options.type_filter_in = "*";*/
 
                 for (let iK = 0; iK < nSlots; iK++) {
-                    let opt = document.createElement('option');
+                    let opt = root_document.createElement('option');
                     opt.value = aSlots[iK];
                     opt.innerHTML = aSlots[iK];
                     selIn.appendChild(opt);
@@ -18691,7 +18649,7 @@ export class LGraphCanvas {
                     options.type_filter_out = "*";*/
 
                 for (let iK = 0; iK < nSlots; iK++) {
-                    let opt = document.createElement('option');
+                    let opt = root_document.createElement('option');
                     opt.value = aSlots[iK];
                     opt.innerHTML = aSlots[iK];
                     selOut.appendChild(opt);
@@ -18707,11 +18665,6 @@ export class LGraphCanvas {
                     refreshHelper();
                 });
             }
-        }
-
-        if (options.show_close_button) {
-            var button = dialog.querySelector(".close");
-            button.addEventListener("click", dialog.close);
         }
 
         // compute best position
@@ -18748,7 +18701,9 @@ export class LGraphCanvas {
 
         input.focus();
         // Firefox can drop focus requested in the same frame the dialog is attached (Comfy 6f121fc)
-        (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => input.focus());
+        (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => {
+            if (that.search_box === dialog) input.focus();
+        });
         if (options.show_all_on_open) refreshHelper();
 
         function select(name) {
@@ -26720,10 +26675,11 @@ export class Subgraph {
 
     /**
      * Builds the promoted widgets of this instance. Values: `values` (stored widgets_values, in
-     * order), else the current promoted value, else the definition's default.
+     * order), else the current value for the stable interface slot, else the definition's default.
      */
     _syncPromotedWidgets(values) {
-        const previous = new Map((this._promoted ?? []).map((entry) => [entry.name, entry.widget.value]));
+        const keyOf = (entry) => entry.io.properties.slot_id || entry.name;
+        const previous = new Map((this._promoted ?? []).map((entry) => [keyOf(entry), entry.widget.value]));
         const definition = this.getDefinition?.();
         this.widgets = (this.widgets ?? []).filter((widget) => !widget._promoted);
         for (const input of this.inputs ?? [])
@@ -26734,7 +26690,8 @@ export class Subgraph {
         this._promoted = this._findPromotions().map((entry, index) => {
             const stored = definition?.nodes?.find((node) => node.id === entry.node.id)?.widgets_values?.[entry.widgetIndex];
             const fallback = stored !== undefined ? stored : entry.innerWidget.value;
-            const value = values && index < values.length ? values[index] : (previous.has(entry.name) ? previous.get(entry.name) : fallback);
+            const key = keyOf(entry);
+            const value = values && index < values.length ? values[index] : (previous.has(key) ? previous.get(key) : fallback);
             const options = LiteGraph.cloneObject(entry.innerWidget.options ?? {});
             delete options.property;
             delete options.socket;
@@ -30653,9 +30610,10 @@ export class PanelBuilder {
         if (options.width) root.style.width = options.width + (options.width.constructor === Number ? "px" : "");
         if (options.height) root.style.height = options.height + (options.height.constructor === Number ? "px" : "");
         if (options.closable) {
-            const close = panelEl(doc, "span", "close", "✕");
+            const close = panelEl(doc, "button", "close", "✕");
+            close.type = "button";
             close.title = "Close (Esc)";
-            close.setAttribute("role", "button");
+            close.setAttribute("aria-label", "Close panel");
             close.addEventListener("click", () => root.close());
             root.header.appendChild(close);
         }
@@ -30677,6 +30635,7 @@ export class PanelBuilder {
         root.addDisposer = (fn) => {
             if (typeof fn === "function") root._disposers.push(fn);
         };
+        if (options.closable) root.addDisposer(PanelBuilder.watchDismissal(root, root.close));
 
         root.toggleAltContent = function(force) {
             const show = force !== undefined ? !!force : root.alt_content.style.display != "block";
@@ -31186,6 +31145,40 @@ export class PanelBuilder {
 
         if (root.onOpen && typeof root.onOpen == "function") root.onOpen();
         return root;
+    }
+
+    /** Applies the shared auto-hide preference until the returned disposer runs. */
+    static watchDismissal(root, close) {
+        const doc = root.ownerDocument;
+        const mode = () => panelSetting("LiteGraph.Panel.AutoHide", "none");
+        let timer;
+        const cancel = () => clearTimeout(timer);
+        const start = () => {
+            cancel();
+            const delay = panelSetting("LiteGraph.Panel.AutoHideDelay", 1200);
+            timer = setTimeout(() => {
+                if (root.isConnected && mode() === "focus-loss") close();
+            }, Number.isFinite(delay) ? Math.min(60000, Math.max(0, delay)) : 1200);
+        };
+        const onFocusOut = (event) => {
+            const next = event.relatedTarget;
+            if (mode() === "focus-loss" && (!next?.nodeType || !root.contains(next))) start();
+        };
+        const onClick = (event) => {
+            if (!root.isConnected) return;
+            if (event.composedPath().includes(root)) cancel();
+            else if (mode() === "outside-click") close();
+            else if (mode() === "focus-loss") start();
+        };
+        doc.addEventListener("click", onClick, true);
+        root.addEventListener("focusout", onFocusOut);
+        root.addEventListener("focusin", cancel);
+        return () => {
+            cancel();
+            doc.removeEventListener("click", onClick, true);
+            root.removeEventListener("focusout", onFocusOut);
+            root.removeEventListener("focusin", cancel);
+        };
     }
 
     /** Wraps the matched terms of an element's text in <mark> (text only, nothing parsed). */
@@ -48413,6 +48406,9 @@ export class LGShaderContext {
 }
 
 
+// Let classic-script hosts compile a shader graph into their own material template.
+LGShaders.ShaderContext = LGShaderContext;
+
 // applies a shader graph to texture, it can be uses as an example
 class LGraphShaderGraph {
     constructor() {
@@ -61271,7 +61267,7 @@ export class Editor {
             this.palette_panel?.dispose();
             this.palette_panel = null;
         } else if (!this.palette_panel) {
-            this.palette_panel = new NodePalettePanel(this.graphcanvas, this.content);
+            this.palette_panel = new NodePalettePanel(this.graphcanvas, this.content, () => this.togglePalette(false));
         }
         LiteGraph.settings?.set("LiteGraph.Editor.Palette", !!this.palette_panel);
         return !!this.palette_panel;
@@ -61279,7 +61275,7 @@ export class Editor {
 
     /** The existing editor's section/pack starter generator; previews use registry metadata only. */
     showStarterGenerator() {
-        this.starter_panel?.remove();
+        this.starter_panel?.close();
         const panel = this.starter_panel = document.createElement("section");
         panel.className = "lg-starter-panel";
         panel.setAttribute("aria-label", "Starter workflow generator");
@@ -61292,10 +61288,13 @@ export class Editor {
         const heading = el("div", "");
         el("h2", "Starter workflow", heading);
         const close = el("button", "Close", heading);
-        close.onclick = () => {
+        const stopDismissal = PanelBuilder.watchDismissal(panel, () => panel.close());
+        panel.close = () => {
+            stopDismissal();
             panel.remove();
             this.starter_panel = null;
         };
+        close.onclick = panel.close;
         el("p", "Explore a whole section or pack. Add an organized inventory of nodes to your graph, then build examples from it.");
         const packLabel = el("label", "Node pack ");
         const pack = el("select", "", packLabel);
@@ -61838,7 +61837,7 @@ export class DraftAutosave {
  */
 export class NodePalettePanel {
 
-    constructor(graphcanvas, container) {
+    constructor(graphcanvas, container, close = () => this.dispose()) {
         this.graphcanvas = graphcanvas;
         this.query = "";
         this.favoritesOnly = false;
@@ -61850,10 +61849,15 @@ export class NodePalettePanel {
         root.innerHTML = `<div style="display:flex;gap:4px;padding:6px;border-bottom:1px solid #444">
                 <input class="palette-search" type="search" placeholder="Search nodes" style="flex:1;min-width:0;background:#111;color:#ddd;border:1px solid #555;border-radius:3px;padding:3px 5px">
                 <button class="palette-favorites btn" title="Favourites only" style="padding:0 6px">☆</button>
+                <button type="button" class="palette-close btn" aria-label="Close node palette" style="padding:0 6px">✕</button>
             </div>
             <div class="palette-list" style="flex:1;overflow:auto;padding:4px 0"></div>`;
         this.list = root.querySelector(".palette-list");
         const search = root.querySelector(".palette-search");
+        root.querySelector(".palette-close").addEventListener("click", close, {
+            signal
+        });
+        this._stopDismissal = PanelBuilder.watchDismissal(root, close);
         search.addEventListener("input", () => {
             this.query = search.value.trim();
             this.render();
@@ -62023,6 +62027,7 @@ export class NodePalettePanel {
 
     dispose() {
         this._abort.abort();
+        this._stopDismissal();
         this.root.remove();
         this.preview.remove();
     }
