@@ -512,3 +512,44 @@ describe('reporting and flag-independent fixes', () => {
         expect(warn).not.toHaveBeenCalled();
     });
 });
+
+test('compact Sequence layout and manual slots survive changing orientation and saving', () => {
+    const g = setup('ancestors');
+    const seq = make(g, 'events/sequence');
+    const emitter = make(g, 'evm/src');
+    expect(seq.horizontal).toBe(false);
+    expect([...seq.size]).toEqual([28, 28]);
+    seq.setProperty('layout', 'top-bottom');
+    expect(seq.horizontal).toBe(true);
+    expect([...seq.size]).toEqual([40, 12]);
+    seq.setProperty('auto_slots', false);
+    emitter.connect(0, seq, 1);
+    expect(seq.inputs).toHaveLength(2);
+    const options = seq.getExtraMenuOptions()[0].submenu.options;
+    options.find((entry) => entry.content === 'Add input').callback();
+    expect(seq.inputs).toHaveLength(3);
+    const loaded = new LGraph(g.serialize()).getNodeById(seq.id);
+    expect(loaded.properties).toMatchObject({ layout: 'top-bottom', auto_slots: false });
+    expect(loaded.inputs).toHaveLength(3);
+    expect(loaded.horizontal).toBe(true);
+});
+
+test('delay reads its wired duration on the action and restores the saved duration after disconnect', () => {
+    const graph = new LGraph();
+    const delay = LiteGraph.createNode('events/delay');
+    const source = LiteGraph.createNode('basic/const');
+    graph.add(source);
+    graph.add(delay);
+    delay.addInput('time_in_ms', 'number');
+    source.connect(0, delay, 1);
+    source.setOutputData(0, undefined);
+    delay.onAction('event', 'missing');
+    expect(delay._pending).toEqual([]);
+    source.setOutputData(0, 7);
+    delay.onAction('event', 'wired');
+    delay.onExecute();
+    expect(delay.properties.time_in_ms).toBe(1000);
+    delay.disconnectInput(1);
+    delay.onAction('event', 'local');
+    expect(delay._pending.at(-1)).toEqual([1000, 'local']);
+});

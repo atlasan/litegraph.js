@@ -4,6 +4,7 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 
 | Date | Audit | Scope |
 |---|---|---|
+| 2026-11-29 | [0.18.1 node families](2026-11-29-node-families.md) | Built-in and optional source inventory, host boundaries, input and diagnostic review findings |
 | 2026-11-23 | [Editor examples](2026-11-23-editor-examples.md) | The 34 editor examples in the browser: model, `checkExecution`, sizes, observability, purpose; 3 library findings |
 | 2026-11-23 | [State audit](2026-11-23-state-audit.md) | Whole project after Waves 6–7, flows and panels: delivered work, open items classified (MUST, FIX, NICE, IDEA, DECISION), record inconsistencies, release readiness |
 | 2026-11-22 | [Wave 7 review](2026-11-22-wave7-review.md) | Independent review of the event core: differential fuzz against the old CallbackHandler, call-site equivalence; 5 findings fixed in `0f5bf77` |

@@ -138,3 +138,27 @@ test('DragAndScale wheel zoom keeps the point under the cursor fixed', () => {
     expect(after[0]).toBeCloseTo(before[0], 5);
     expect(after[1]).toBeCloseTo(before[1], 5);
 });
+
+test('nested context menus filter, open and return with the keyboard', () => {
+    const apply = jest.fn();
+    const menu = new ContextMenu([
+        { content: 'Separate', disabled: true },
+        { content: 'Edit value', has_submenu: true, submenu: { options: ['Reset', { content: 'Apply value', callback: apply }] } },
+    ]);
+    const press = (target, key) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    press(menu.keyboardTarget, 'ArrowRight');
+    const child = menu.current_submenu;
+    expect(child).toBeTruthy();
+    child.keyboardTarget.value = 'apply';
+    child.keyboardTarget.dispatchEvent(new window.Event('input', { bubbles: true }));
+    expect(child.menu_elements[0].hidden).toBe(true);
+    press(child.keyboardTarget, 'ArrowLeft');
+    expect(menu.current_submenu).toBeNull();
+    press(menu.keyboardTarget, 'ArrowRight');
+    const reopened = menu.current_submenu;
+    reopened.keyboardTarget.value = 'apply';
+    reopened.keyboardTarget.dispatchEvent(new window.Event('input', { bubbles: true }));
+    press(reopened.keyboardTarget, 'Enter');
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.litecontextmenu')).toBeNull();
+});

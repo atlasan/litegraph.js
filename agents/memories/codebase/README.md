@@ -164,7 +164,8 @@ Listed in build order (`build.py` `lib_js_files`):
   - `drawFrontCanvas`: nodes, overlays, tooltips.
   - Widgets are drawn by `drawNodeWidgets`; changes emit `widget-changed`.
 - **Panels:** `createPanel`, `showShowGraphOptionsPanel` and `showShowNodePanel` delegate to `src/panels.js`. `openNodePanel(node)` runs the `onShowNodePanel` callback first (double click, follow selection in `processNodeSelected`). The widget write path is `applyWidgetValue` (pointer edits and the node panel). `LGraphCanvas.optionInfo` describes the canvas options. The constructor applies the `LiteGraph.Canvas.Defaults` setting.
-- **Search and menus:** `showSearchBox` matches titles, aliases and descriptions. The canvas and node menus collect `LiteGraph.menus` contributions.
+- **Search and menus:** `showSearchBox` and the Nodes palette share `NodeSearch` filters. `ContextMenu` handles keyboard search and navigation, including nested menus. The canvas and node menus collect `LiteGraph.menus` contributions.
+- **Node authoring:** `renameNodes` handles title double-click, the node menu, and F2. `LGraphNode` manages typed slot and property widget bindings, and `drawNodeWidgets` renders the primary widget in compact collapsed nodes. `drawNodeTooltip` resolves custom text or node definition help and draws the overlay.
 
 ## Runner
 

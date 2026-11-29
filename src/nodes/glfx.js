@@ -9,8 +9,16 @@ LiteGraph.packs.open({ id: "litegraph/glfx", version: LiteGraph.VERSION, title: 
 
 // Works with Litegl.js to create WebGL nodes
 
+// Invalid wire values use a finite shader default while the authored property stays intact.
+function effectParameter(node, property) {
+    const value = node.getInputOrProperty(node.constructor.inputProperties[property], property);
+    return Number.isFinite(value) ? value : 1;
+}
+
 // Texture Lens
 class LGraphFXLens {
+    static inputProperties = { aberration: "Aberration", distortion: "Distortion", blur: "Blur" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Aberration", "number");
@@ -62,14 +70,11 @@ class LGraphFXLens {
             this.properties.precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : this.properties.precision,
         );
 
-        var aberration = this.getInputData(1);
-        if (!Number.isFinite(aberration)) aberration = Number.isFinite(this.properties.aberration) ? this.properties.aberration : 1;
+        const aberration = effectParameter(this, "aberration");
 
-        var distortion = this.getInputData(2);
-        if (!Number.isFinite(distortion)) distortion = Number.isFinite(this.properties.distortion) ? this.properties.distortion : 1;
+        const distortion = effectParameter(this, "distortion");
 
-        var blur = this.getInputData(3);
-        if (!Number.isFinite(blur)) blur = Number.isFinite(this.properties.blur) ? this.properties.blur : 1;
+        const blur = effectParameter(this, "blur");
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -242,6 +247,8 @@ LiteGraph.registerNodeType("fx/DOF", LGraphDepthOfField );
 //* ******************************************************
 
 class LGraphFXBokeh {
+    static inputProperties = { threshold: "Threshold" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Blurred", "Texture");
@@ -269,14 +276,15 @@ class LGraphFXBokeh {
             this.setOutputData(0, tex || null);
             return;
         }
-        var shape_tex = this.getInputData(4) || (this.properties.shape && LGraphTexture.getTexture(this.properties.shape));
+        const shapeSlot = this.findInputSlot("Shape");
+        const shape_tex = shapeSlot >= 0 && this.isInputConnected(shapeSlot) ? this.getInputData(shapeSlot) :
+            this.properties.shape && LGraphTexture.getTexture(this.properties.shape);
         if (!shape_tex || shape_tex.texture_type !== gl.TEXTURE_2D) {
             this.setOutputData(0, tex);
             return;
         }
         var blurred_tex = this.getInputData(1) || tex;
-        var threshold = this.getInputData(3);
-        if (!Number.isFinite(threshold)) threshold = Number.isFinite(this.properties.threshold) ? this.properties.threshold : 1;
+        const threshold = effectParameter(this, "threshold");
 
         var precision = gl.UNSIGNED_BYTE;
         if (this.properties.high_precision) {
@@ -479,6 +487,8 @@ LiteGraph.registerNodeType("fx/bokeh", LGraphFXBokeh);
 
 
 class LGraphFXGeneric {
+    static inputProperties = { value1: "value1", value2: "value2" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("value1", "number");
@@ -523,10 +533,8 @@ class LGraphFXGeneric {
 
         this._tex = LGraphTexture.getTargetTexture(tex, this._tex,
             precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : precision);
-        var value1 = this.getInputData(1);
-        var value2 = this.getInputData(2);
-        if (!Number.isFinite(value1)) value1 = Number.isFinite(this.properties.value1) ? this.properties.value1 : 1;
-        if (!Number.isFinite(value2)) value2 = Number.isFinite(this.properties.value2) ? this.properties.value2 : 1;
+        let value1 = effectParameter(this, "value1");
+        let value2 = effectParameter(this, "value2");
         if (fx !== "halftone" && fx !== "noise" && value1 === 0) value1 = 1;
         if (fx === "pixelate" && value2 === 0) value2 = 1;
 
@@ -651,6 +659,8 @@ LiteGraph.registerNodeType("fx/generic", LGraphFXGeneric);
 
 
 class LGraphFXVigneting {
+    static inputProperties = { intensity: "intensity" };
+
     constructor() {
         this.addInput("Tex.", "Texture");
         this.addInput("intensity", "number");
@@ -701,8 +711,7 @@ class LGraphFXVigneting {
             this.properties.precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : this.properties.precision,
         );
 
-        var intensity = this.getInputData(1);
-        if (!Number.isFinite(intensity)) intensity = Number.isFinite(this.properties.intensity) ? this.properties.intensity : 1;
+        const intensity = effectParameter(this, "intensity");
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);

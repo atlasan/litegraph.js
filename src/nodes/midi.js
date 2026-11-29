@@ -325,7 +325,7 @@ class MIDIInterface {
             if (on_error) {
                 on_error("Not supported");
             } else {
-                console.error?.("MIDI NOT SUPPORTED, enable by chrome://flags");
+                LiteGraph.logDiagnostic("error", "litegraph/midi", "MIDI NOT SUPPORTED, enable by chrome://flags");
             }
             return;
         }
@@ -348,9 +348,9 @@ class MIDIInterface {
     }
 
     onMIDISuccess(midiAccess) {
-        console.log?.("MIDI ready!");
+        LiteGraph.logDiagnostic("trace", "litegraph/midi", "MIDI ready!");
         if(LiteGraph.debug)
-            console.log?.(midiAccess);
+            LiteGraph.logDiagnostic("trace", "litegraph/midi", midiAccess);
         this.midi = midiAccess; // store in the global (in real usage, would probably keep in an object instance)
         this.updatePorts();
 
@@ -374,7 +374,7 @@ class MIDIInterface {
             let port_info = it_value.value;
             this.input_ports_info.push(port_info);
             if(LiteGraph.debug)
-                console.log?.("Input port [type:'" +
+                LiteGraph.logDiagnostic("trace", "litegraph/midi", "Input port [type:'" +
                     port_info.type +
                     "'] id:'" +
                     port_info.id +
@@ -397,7 +397,7 @@ class MIDIInterface {
             let port_info = it_value.value;
             this.output_ports_info.push(port_info);
             if(LiteGraph.debug)
-                console.log?.("Output port [type:'" +
+                LiteGraph.logDiagnostic("trace", "litegraph/midi", "Output port [type:'" +
                     port_info.type +
                     "'] id:'" +
                     port_info.id +
@@ -415,7 +415,7 @@ class MIDIInterface {
     }
 
     onMIDIFailure(msg) {
-        console.error?.("Failed to get MIDI access - " + msg);
+        LiteGraph.logDiagnostic("error", "litegraph/midi", "Failed to get MIDI access - " + msg);
     }
 
     openInputPort(port, callback) {
@@ -436,7 +436,7 @@ class MIDIInterface {
                 MIDIInterface.on_message(a.data, midi_event);
             }
         };
-        console.log?.("port open: ", input_port);
+        LiteGraph.logDiagnostic("trace", "litegraph/midi", "port open: ", input_port);
         return true;
     }
 
@@ -1278,7 +1278,7 @@ class LGMIDIFromFile {
         this._playing = false;
 
         if (typeof MidiParser == "undefined") {
-            console.error?.("midi-parser.js not included, LGMidiPlay requires that library: https://raw.githubusercontent.com/colxi/midi-parser-js/master/src/main.js");
+            LiteGraph.logDiagnostic("error", "midi/fromFile", "midi-parser.js not included, LGMidiPlay requires that library: https://raw.githubusercontent.com/colxi/midi-parser-js/master/src/main.js");
             this.boxcolor = "red";
         }
     }
@@ -1376,7 +1376,7 @@ class LGMIDIPlay {
         this.addOutput("note", LiteGraph.EVENT);
 
         if (typeof AudioSynth == "undefined") {
-            console.error?.("Audiosynth.js not included, LGMidiPlay requires that library");
+            LiteGraph.logDiagnostic("error", "midi/play", "Audiosynth.js not included, LGMidiPlay requires that library");
             this.boxcolor = "red";
         } else {
             var Synth = (this.synth = new AudioSynth());

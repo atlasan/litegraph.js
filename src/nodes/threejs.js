@@ -87,7 +87,7 @@ class ThreeJsObject {
         if(scl) this._object.scale.set(scl[0], scl[1], scl[2]);
 
         // Parent linking
-        let parent = this.getInputData(0);
+        let parent = this.getInputOrProperty("parent");
         if (parent && parent instanceof THREE.Object3D && parent !== this._object.parent) {
             parent.add(this._object);
         }
@@ -429,7 +429,7 @@ class ThreeJsAddObject {
 
         // Ensure both are valid Three.js objects
         if (!(object instanceof THREE.Object3D) || !(parent instanceof THREE.Object3D)) {
-            console.warn("Invalid Three.js objects provided.");
+            LiteGraph.logDiagnostic("warn", this.type, "Invalid Three.js objects provided.");
             return;
         }
 
@@ -546,6 +546,7 @@ LiteGraph.registerNodeType("threejs/material", ThreeJsMaterial);
 
 
 class ThreeJsTexture {
+    static inputProperties = { url: "url" };
     static title = "3js Texture";
     static desc = "Load and preview a texture for Three.js materials";
 
@@ -577,7 +578,7 @@ class ThreeJsTexture {
     }
 
     onExecute() {
-        let url = this.getInputData(0) || this.properties.url;
+        const url = this.getInputOrProperty("url");
 
         if (!url || url === this._lastUrl) {
             this.setOutputData(0, this._texture);
@@ -619,14 +620,14 @@ class ThreeJsTexture {
         this.boxcolor = "#F95";
 
         this._image.onload = () => {
-            console.log?.(`Texture loaded: ${this._image.width}x${this._image.height}`);
+            LiteGraph.logDiagnostic("trace", this.type, `Texture loaded: ${this._image.width}x${this._image.height}`);
             this._texture = this.createThreeJsTexture(url);
             this.boxcolor = "#9F9";
             this.setDirtyCanvas(true);
         };
 
         this._image.onerror = () => {
-            console.log?.(`Error loading texture: ${url}`);
+            LiteGraph.logDiagnostic("warn", this.type, `Error loading texture: ${url}`);
         };
     }
 
@@ -739,7 +740,7 @@ class ThreeJsLoadModelNode {
         const format = this.getInputOrProperty("format");
 
         if (!url) {
-            console.warn("LoadModelNode: No URL provided.");
+            LiteGraph.logDiagnostic("warn", this.type, "LoadModelNode: No URL provided.");
             return;
         }
 
@@ -751,15 +752,16 @@ class ThreeJsLoadModelNode {
         } else if (format === "fbx") {
             loader = new THREE.FBXLoader();
         } else {
-            console.error("LoadModelNode: Unsupported format:", format);
+            LiteGraph.logDiagnostic("error", this.type, "LoadModelNode: Unsupported format:", format);
             return;
         }
 
         loader.load(url, (result) => {
             this.model = format === "gltf" ? result.scene : result;
+            this.setOutputData("model", this.model);
             this.triggerSlot(1, this.model); // Trigger onLoaded event
             this.setDirtyCanvas(true);
-            console.log("Model loaded:", this.model);
+            LiteGraph.logDiagnostic("trace", this.type, "Model loaded:", this.model);
         });
     }
 
@@ -796,7 +798,7 @@ class ThreeJsExportModelNode {
         const format = this.getInputOrProperty("format");
 
         if (!model) {
-            console.warn("ExportModelNode: No model to export.");
+            LiteGraph.logDiagnostic("warn", this.type, "ExportModelNode: No model to export.");
             return;
         }
 
@@ -809,11 +811,11 @@ class ThreeJsExportModelNode {
                 link.download = "model.gltf";
                 link.click();
 
-                console.log("Model exported successfully.");
+                LiteGraph.logDiagnostic("trace", this.type, "Model exported successfully.");
                 this.triggerSlot(0, model); // Trigger onExported event
             });
         } else {
-            console.error("ExportModelNode: Unsupported format:", format);
+            LiteGraph.logDiagnostic("error", this.type, "ExportModelNode: Unsupported format:", format);
         }
     }
 }
@@ -834,7 +836,7 @@ class ThreeJsFindObjectAtPositionNode {
         const scene = this.getInputData(1);
         const position = this.getInputData(2);
 
-        if (!scene || !position) return console.warn("FindObjectNode: Missing inputs.");
+        if (!scene || !position) return LiteGraph.logDiagnostic("warn", this.type, "FindObjectNode: Missing inputs.");
 
         let closest = null;
         let minDist = Infinity;
@@ -908,6 +910,7 @@ LiteGraph.registerNodeType("threejs/CheckCollision", ThreeJsCheckCollisionNode);
 
 
 class ThreeJsLerpVec3Node {
+    static inputProperties = { t: "t" };
     constructor() {
         this.title = "3jsLerpVec3";
         // Inputs
@@ -922,16 +925,19 @@ class ThreeJsLerpVec3Node {
         this.addProperty("t", 0.5, "number");
 
         // Internal storage
-        this.result = null; //new THREE.Vector3();
+        this.result = null;
         this.libraries = ["threejs"];
     }
 
     onExecute() {
         const start = this.getInputData(0);
         const end = this.getInputData(1);
-        const t = this.getInputData(2) ?? this.properties.t;
+        const t = this.getInputOrProperty("t");
 
-        if (!start || !end) return;
+        if (!start || !end || t == null) return this.setOutputData(0, undefined);
+        const THREE = ThreeJsHelper.checkLib();
+        if (!THREE) return;
+        this.result ??= new THREE.Vector3();
 
         // Perform linear interpolation
         this.result.lerpVectors(start, end, Math.max(0, Math.min(1, t)));
@@ -944,6 +950,7 @@ LiteGraph.registerNodeType("threejs/LerpVec3", ThreeJsLerpVec3Node);
 
 
 class ThreeJsLerpTransformNode {
+    static inputProperties = { t: "T" };
     constructor() {
         this.title = "3jsLerpTransform";
         // Inputs
@@ -958,11 +965,7 @@ class ThreeJsLerpTransformNode {
         this.addProperty("t", 0.5, "number");
 
         // Internal storage
-        this.result = null; /*{
-            position: new THREE.Vector3(),
-            rotation: new THREE.Quaternion(),
-            scale: new THREE.Vector3(),
-        };*/
+        this.result = null;
         this.libraries = ["threejs"];
     }
 
@@ -972,21 +975,22 @@ class ThreeJsLerpTransformNode {
 
         const start = this.getInputData(0);
         const end = this.getInputData(1);
-        const t = this.getInputData(2) ?? this.properties.t;
+        const t = this.getInputOrProperty("T", "t");
 
-        if (!start || !end) return;
+        if (!start || !end || t == null) return this.setOutputData(0, undefined);
+        this.result ??= {};
 
         // Lerp Position
-        this.result.position = new THREE.Vector3();
+        this.result.position ??= new THREE.Vector3();
         this.result.position.lerpVectors(start.position, end.position, Math.max(0, Math.min(1, t)));
 
         // Slerp Rotation (Quaternion interpolation)
-        this.result.rotation = new THREE.Quaternion();
+        this.result.rotation ??= new THREE.Quaternion();
         this.result.rotation.copy(start.quaternion);
         this.result.rotation.slerp(end.quaternion, Math.max(0, Math.min(1, t)));
 
         // Lerp Scale
-        this.result.scale = new THREE.Vector3();
+        this.result.scale ??= new THREE.Vector3();
         this.result.scale.lerpVectors(start.scale, end.scale, Math.max(0, Math.min(1, t)));
 
         // Output the result transform
@@ -1033,7 +1037,7 @@ class ThreeJsObjectPropertiesGet {
         if (!obj) return;
 
         // Set output for selected properties
-        this.outputs.forEach((output, index) => {
+        this.outputs?.forEach((output, index) => {
             const prop = output.name;
             if (obj[prop] !== undefined) {
                 this.setOutputData(index, obj[prop]);
@@ -1043,7 +1047,7 @@ class ThreeJsObjectPropertiesGet {
 
     onGetOutputs() {
         // Filter out already present outputs
-        const existingOutputs = this.outputs.map((o) => o.name);
+        const existingOutputs = (this.outputs ?? []).map((o) => o.name);
         return this.availableProperties
             .filter((prop) => !existingOutputs.includes(prop))
             .map((prop) => [prop, "any"]);
@@ -1077,7 +1081,7 @@ class ThreeJsObjectPropertiesSet {
 
     onAction() {
         const obj = this.getInputData(0);
-        if (!obj) return console.warn("ObjectPropertiesSet: No object to update.");
+        if (!obj) return LiteGraph.logDiagnostic("warn", this.type, "ObjectPropertiesSet: No object to update.");
 
         let updated = false;
 
@@ -1103,7 +1107,7 @@ class ThreeJsObjectPropertiesSet {
 
         if (updated) {
             this.triggerSlot(0, obj); // Fire onUpdated event
-            console.log("Object updated:", obj);
+            LiteGraph.logDiagnostic("trace", this.type, "Object updated:", obj);
         }
     }
 

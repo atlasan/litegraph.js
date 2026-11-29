@@ -66,13 +66,13 @@ class BaseServer {
 
     // Logging helpers
     log(...args) {
-        console.log(`[${this._getServerName()}]`, ...args);
+        LiteGraph.logDiagnostic("trace", "litegraph/nodejs-network", `[${this._getServerName()}]`, ...args);
     }
     warn(...args) {
-        console.warn(`[${this._getServerName()}]`, ...args);
+        LiteGraph.logDiagnostic("warn", "litegraph/nodejs-network", `[${this._getServerName()}]`, ...args);
     }
     error(...args) {
-        console.error(`[${this._getServerName()}]`, ...args);
+        LiteGraph.logDiagnostic("error", "litegraph/nodejs-network", `[${this._getServerName()}]`, ...args);
     }
     log_once(first) {
         if (!this._logged_once.includes(first)) {

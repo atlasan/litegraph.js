@@ -25,10 +25,19 @@ window.addEventListener("resize", function() {
   	updateEditorHiPPICanvas();
 });
 //window.addEventListener("keydown", editor.graphcanvas.processKey.bind(editor.graphcanvas) );
-window.onbeforeunload = function(){
-	var data = JSON.stringify( graph.serialize() );
-	localStorage.setItem("litegraphg demo backup", data );
+const confirmExit = (event) => {
+    event.preventDefault();
+    event.returnValue = true;
+};
+function updateExitWarning() {
+    if (editor.graph.isModified) window.addEventListener("beforeunload", confirmExit);
+    else window.removeEventListener("beforeunload", confirmExit);
 }
+editor.graph.events.on("modified-changed", updateExitWarning);
+updateExitWarning();
+window.addEventListener("pagehide", () => {
+    localStorage.setItem("litegraphg demo backup", JSON.stringify(editor.graph.serialize()));
+});
 
 function updateEditorHiPPICanvas() {
   	const ratio = window.devicePixelRatio;
@@ -78,6 +87,7 @@ window.addEventListener("load", (event) => {
 	const elem = document.createElement("span");
 	elem.id = "LGEditorTopBarSelector";
 	elem.innerHTML = `
+        <button class="btn" id="new-workflow" type="button">New</button>
         <button class="btn" id="save" type="button">Save</button>
         <button class="btn" id="load" type="button">Load</button>
         <button class="btn" id="download" type="button">Download</button>
@@ -133,35 +143,71 @@ window.addEventListener("load", (event) => {
             if (data) graph.configure(JSON.parse(data));
         } },
     ]);
+    const starter = editor.root.querySelector("#starter_button");
+    if (starter) elem.querySelector(".lg-demo-menu").after(starter);
     setDemoGroups([]);
 
-	elem.querySelector("#save").addEventListener("click",function(){
-		console.log?.("saved");
-		localStorage.setItem( "graphdemo_save", JSON.stringify( graph.serialize() ) );
-		graph.markSaved?.();
-	});
+    elem.querySelector("#new-workflow").addEventListener("click", () => {
+        if (graph.isModified && !window.confirm("Discard unsaved changes and start a new workflow?")) return;
+        pendingDemo?.abort();
+        graph.stop();
+        graph.clear();
+        graph.markSaved();
+        editor.draft_bar?.remove();
+        editor.draft_bar = null;
+        renderExampleHelp(exampleHelp, null);
+        frameDemo();
+    });
 
-	elem.querySelector("#load").addEventListener("click",function(){
-		var data = localStorage.getItem( "graphdemo_save" );
-		if(data)
-			graph.configure( JSON.parse( data ) );
-		console.log?.("loaded");
-	});
+    const askWorkflowName = () => window.prompt("Workflow name", graph.extra?.workflowName ?? "Workflow")?.trim();
+    const serializeNamed = (name) => {
+        (graph.extra ??= {}).workflowName = name;
+        return JSON.stringify(graph.serialize(), null, 2);
+    };
+    elem.querySelector("#save").addEventListener("click", () => {
+        const name = askWorkflowName();
+        if (!name) return;
+        try {
+            const data = serializeNamed(name);
+            localStorage.setItem(`litegraph.workflow:${name}`, data);
+            localStorage.setItem("graphdemo_save", data);
+            graph.markSaved();
+        } catch (error) {
+            editor.graphcanvas.showExecutionNotice(`Could not save the workflow. ${error.message}`);
+        }
+    });
 
-	elem.querySelector("#download").addEventListener("click",function(){
-		var data = JSON.stringify( graph.serialize() );
-		var file = new Blob( [ data ] );
-		var url = URL.createObjectURL( file );
-		var element = document.createElement("a");
-		element.setAttribute('href', url);
-		element.setAttribute('download', "graph.JSON" );
-		element.style.display = 'none';
-		document.body.appendChild(element);
-		element.click();
-		document.body.removeChild(element);
-		graph.markSaved?.();
-		setTimeout( function(){ URL.revokeObjectURL( url ); }, 1000*60 ); //wait one minute to revoke url	
-	});
+    elem.querySelector("#load").addEventListener("click", () => {
+        const latest = localStorage.getItem("graphdemo_save");
+        if (!latest) return;
+        const defaultName = JSON.parse(latest).extra?.workflowName ?? "";
+        const name = window.prompt("Name of saved workflow", defaultName);
+        if (name === null) return;
+        const data = name.trim() ? localStorage.getItem(`litegraph.workflow:${name.trim()}`) : latest;
+        if (!data) {
+            editor.graphcanvas.showExecutionNotice("No saved workflow with that name.");
+            return;
+        }
+        if (graph.isModified && !window.confirm("Discard unsaved changes and open this workflow?")) return;
+        pendingDemo?.abort();
+        if (graph._configureOpened(data, name || "saved workflow").ok) {
+            renderExampleHelp(exampleHelp, null);
+            frameDemo();
+        }
+    });
+
+    elem.querySelector("#download").addEventListener("click", () => {
+        const name = askWorkflowName();
+        if (!name) return;
+        const file = new Blob([serializeNamed(name)], { type: "application/json" });
+        const url = URL.createObjectURL(file);
+        const element = document.createElement("a");
+        element.href = url;
+        element.download = name.replace(/[\\/:*?"<>|]/g, "-").replace(/\.json$/i, "") + ".json";
+        element.click();
+        graph.markSaved();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
 
 	elem.querySelector("#webgl").addEventListener("click", enableWebGL );
 	var is_multi_view = false;

@@ -429,14 +429,15 @@ export class Subgraph {
     }
 
     /** writes a promoted value into the inner widget (and its property), as the canvas would */
-    _applyPromoted(promoted, value = promoted.widget.value) {
+    _applyPromoted(promoted, value) {
+        if (arguments.length < 2) value = promoted.widget.value;
         const { node, innerWidget } = promoted;
         if (innerWidget.value === value) return;
         const old = innerWidget.value;
         innerWidget.value = value;
         node.processCallbackHandlers?.("onWidgetChanged", { def_cb: node.onWidgetChanged }, innerWidget.name, value, old, innerWidget);
         const property = innerWidget.options?.property;
-        if (property && node.properties?.[property] !== undefined) node.properties[property] = value;
+        if (property && Object.hasOwn(node.properties ?? {}, property)) node.properties[property] = value;
         innerWidget.callback?.(value, null, node, null, null, value);
     }
 
@@ -1408,7 +1409,7 @@ export class GraphInput {
 
         this.setOutputData(
             0,
-            data.value !== undefined ? data.value : this.properties.value,
+            Object.hasOwn(data, "value") ? data.value : this.properties.value,
         );
     }
 

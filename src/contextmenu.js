@@ -27,14 +27,14 @@ export class ContextMenu {
         this.setTitle(this.options.title);
         this.addItems(values);
         this.#insertMenu();
+        const keyboard = LiteGraph.settings?.get("LiteGraph.Menu.Keyboard") ?? "search";
+        if (keyboard !== "off") this.#enableKeyboard(keyboard === "search" && options.filter_enabled);
         this.#calculateBestPosition();
-        if(LiteGraph.context_menu_filter_enabled && options.filter_enabled){
-            this.createFilter(values, options);
-        }
     }
 
     #createRoot() {
-        const root = this.root = document.createElement("div");
+        const doc = this.parentMenu?.root.ownerDocument ?? this.options.event?.target?.ownerDocument ?? document;
+        const root = this.root = doc.createElement("div");
         if (this.options.className) {
             root.className = this.options.className;
         }
@@ -75,13 +75,6 @@ export class ContextMenu {
                 e.preventDefault();
                 return true;
             }
-        });
-        root.addEventListener("wheel", (e) => {
-            var pos = parseInt(root.style.top);
-            root.style.top =
-                (pos + e.deltaY * this.options.scroll_speed).toFixed() + "px";
-            e.preventDefault();
-            return true;
         });
         root.addEventListener("pointerenter", (_event) => {
             // LiteGraph.log?.("pointerevents: ContextMenu enter");
@@ -126,148 +119,67 @@ export class ContextMenu {
         }
     }
 
-    createFilter(values, options){
-        if(!values || !values.length || values.length == 1) return;
-
-        const filter = document.createElement("input");
-        filter.classList.add("context-menu-filter");
-        filter.placeholder = "Filter list";
-        this.root.prepend(filter);
-
-        const items = Array.from(this.root.querySelectorAll(".litemenu-entry"));
-        let displayedItems = [...items];
-        let itemCount = displayedItems.length;
-
-        console.info(options);
-
-        // We must request an animation frame for the current node of the active canvas to update.
-        requestAnimationFrame(() => {
-            const currentNode = options.extra; //LGraphCanvas.active_canvas.current_node;
-            const clickedComboValue = currentNode?.widgets
-                ?.filter(w => w.type === "combo" && w.options.values.length === values.length)
-                .find(w => w.options.values.every((v, i) => v === values[i]))
-                ?.value;
-
-            let selectedIndex = clickedComboValue ? values.findIndex(v => v === clickedComboValue) : 0;
-            if (selectedIndex < 0) {
-                selectedIndex = 0;
-            } 
-            let selectedItem = displayedItems[selectedIndex];
-            updateSelected();
-
-            // Apply highlighting to the selected item
-            function updateSelected() {
-                selectedItem?.style.setProperty("background-color", "");
-                selectedItem?.style.setProperty("color", "");
-                selectedItem = displayedItems[selectedIndex];
-                selectedItem?.style.setProperty("background-color", "#ccc", "important");
-                selectedItem?.style.setProperty("color", "#000", "important");
+    #enableKeyboard(search) {
+        const root = this.root;
+        const doc = root.ownerDocument;
+        const filter = search ? doc.createElement("input") : null;
+        if (filter) {
+            filter.type = "search";
+            filter.className = "context-menu-filter";
+            filter.placeholder = "Filter menu";
+            filter.setAttribute("aria-label", "Filter menu");
+            root.prepend(filter);
+        } else {
+            root.tabIndex = -1;
+        }
+        this.keyboardTarget = filter ?? root;
+        this.previousFocus = this.parentMenu?.previousFocus ?? doc.activeElement;
+        let selected;
+        const selectable = () => this.menu_elements.filter((item) => item.do_click && !item.hidden);
+        const highlight = (item, scroll = false) => {
+            selected?.classList.remove("selected");
+            selected = item;
+            item?.classList.add("selected");
+            if (scroll) item?.scrollIntoView?.({ block: "nearest" });
+        };
+        highlight(selectable()[0]);
+        filter?.addEventListener("input", () => {
+            const terms = filter.value.toLocaleLowerCase().trim().split(/\s+/);
+            for (const item of this.menu_elements) {
+                item.hidden = !!filter.value && (!item.value || !terms.every((term) => item.textContent.toLocaleLowerCase().includes(term)));
             }
-
-            const positionList = () => {
-                const rect = this.root.getBoundingClientRect();
-
-                // If the top is off-screen then shift the element with scaling applied
-                if (rect.top < 0) {
-                    const scale = 1 - this.root.getBoundingClientRect().height / this.root.clientHeight;
-                    const shift = (this.root.clientHeight * scale) / 2;
-                    this.root.style.top = -shift + "px";
-                }
+            const items = selectable();
+            highlight(items.includes(selected) ? selected : items[0]);
+            this.#calculateBestPosition();
+        });
+        root.addEventListener("pointermove", (event) => {
+            const item = event.target.closest(".litemenu-entry");
+            if (item?.do_click && item !== selected) highlight(item);
+        });
+        root.addEventListener("keydown", (event) => {
+            const items = selectable();
+            const index = items.indexOf(selected);
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                const direction = event.key === "ArrowDown" ? 1 : -1;
+                highlight(items[(index + direction + items.length) % items.length], true);
+            } else if (event.key === "Escape" || (event.key === "ArrowLeft" && this.parentMenu && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey)) {
+                this.close(event, true);
+                if (this.parentMenu) this.parentMenu.keyboardTarget?.focus({ preventScroll: true });
+                else if (doc.activeElement === doc.body) this.previousFocus?.focus({ preventScroll: true });
+            } else if (event.key === "Enter" || (event.key === "ArrowRight" && selected?.classList.contains("has_submenu"))) {
+                selected?.click();
+            } else {
+                if (filter && event.key !== "Tab") event.stopPropagation();
+                return;
             }
-
-            // Arrow up/down to select items
-            filter.addEventListener("keydown", (event) => {
-                switch (event.key) {
-                    case "ArrowUp":
-                        event.preventDefault();
-                        if (selectedIndex === 0) {
-                            selectedIndex = itemCount - 1;
-                        } else {
-                            selectedIndex--;
-                        }
-                        updateSelected();
-                        break;
-                    case "ArrowRight":
-                        /* event.preventDefault();
-                        selectedIndex = itemCount - 1;
-                        updateSelected(); */
-                        selectedItem?.do_click(event); //click();
-                        break;
-                    case "ArrowDown":
-                        event.preventDefault();
-                        if (selectedIndex === itemCount - 1) {
-                            selectedIndex = 0;
-                        } else {
-                            selectedIndex++;
-                        }
-                        updateSelected();
-                        break;
-                    case "ArrowLeft": {
-                        const parentMenu = this.parentMenu;
-                        this.close(event, true);
-                        if(parentMenu){
-                            const parentFilter = Array.from(parentMenu.root.querySelectorAll(".context-menu-filter"));
-                            if(parentFilter && parentFilter.length){
-                                parentFilter[0].style.display = "block";
-                                parentFilter[0].focus();
-                            }
-                        }
-                        /* event.preventDefault();
-                        selectedIndex = 0;
-                        updateSelected(); */
-                        break;
-                    }
-                    case "Enter":
-                        selectedItem?.do_click(event); //click();
-                        break;
-                    case "Escape":
-                        this.close();
-                        break;
-                }
-            });
-
-            filter.addEventListener("input", () => {
-                // Hide all items that don't match our filter
-                const term = filter.value.toLocaleLowerCase();
-                // When filtering, recompute which items are visible for arrow up/down and maintain selection.
-                displayedItems = items.filter(item => {
-                    const isVisible = !term || item.textContent.toLocaleLowerCase().includes(term);
-                    item.style.display = isVisible ? "block" : "none";
-                    return isVisible;
-                });
-
-                selectedIndex = 0;
-                if (displayedItems.includes(selectedItem)) {
-                    selectedIndex = displayedItems.findIndex(d => d === selectedItem);
-                }
-                itemCount = displayedItems.length;
-
-                updateSelected();
-
-                // If we have an event then we can try and position the list under the source
-                if (options.event) {
-                    let top = options.event.clientY - 10;
-
-                    const bodyRect = document.body.getBoundingClientRect();
-                    const rootRect = this.root.getBoundingClientRect();
-                    if (bodyRect.height && top > bodyRect.height - rootRect.height - 10) {
-                        top = Math.max(0, bodyRect.height - rootRect.height - 10);
-                    }
-
-                    this.root.style.top = top + "px";
-                    positionList();
-                }
-            });
-
-            requestAnimationFrame(() => {
-                // Focus the filter box when opening
-                filter.focus();
-
-                positionList();
-            });
-        })
+            event.preventDefault();
+            event.stopPropagation();
+        });
+        (doc.defaultView.requestAnimationFrame ?? queueMicrotask)(() => {
+            if (root.isConnected && !this.current_submenu) this.keyboardTarget.focus({ preventScroll: true });
+        });
     }
-    
+
     /**
      * Creates a title element if it doesn't have one.
      * Sets the title of the menu.
@@ -305,7 +217,7 @@ export class ContextMenu {
     }
 
     #insertMenu() {
-        const doc = this.options.event?.target.ownerDocument ?? document;
+        const doc = this.parentMenu?.root.ownerDocument ?? this.options.event?.target?.ownerDocument ?? document;
         const parent = doc.fullscreenElement ?? doc.body;
         const root = this.root;
         const that = this;
@@ -316,46 +228,34 @@ export class ContextMenu {
         const options = this.options;
         const root = this.root;
 
-        let left = options.left || 0;
-        let top = options.top || 0;
-        this.top_original = top;
-
-        if (options.event) {
-            left = options.event.clientX - 10;
-            top = options.event.clientY - 10;
-
-            if (options.title) {
-                top -= 20;
-            }
-            this.top_original = top;
-
-            if (options.parentMenu) {
-                const rect = options.parentMenu.root.getBoundingClientRect();
-                left = rect.left + rect.width;
-            }
-
-            const body_rect = document.body.getBoundingClientRect();
-            const root_rect = root.getBoundingClientRect();
-            if(body_rect.height === 0)
-                LiteGraph.log_error("document.body height is 0. That is dangerous, set html,body { height: 100%; }");
-
-            if (body_rect.width && left > body_rect.width - root_rect.width - 10) {
-                left = body_rect.width - root_rect.width - 10;
-            }
-            if (body_rect.height && top > body_rect.height - root_rect.height - 10) {
-                top = body_rect.height - root_rect.height - 10;
-            }
-        }else{
-            LiteGraph.log_debug("contextmenu", "calculateBestPosition", "has no event");
+        const doc = root.ownerDocument;
+        const viewport = doc.documentElement;
+        const width = viewport.clientWidth || doc.defaultView.innerWidth;
+        const height = viewport.clientHeight || doc.defaultView.innerHeight;
+        if (options.scale) {
+            // Quarter steps keep the menu text on the pixel grid (Comfy 0b161c1).
+            root.style.transform = `scale(${Math.round(options.scale * 4) * 0.25})`;
+            root.style.transformOrigin = "top left";
         }
+        const rect = root.getBoundingClientRect();
+        const event = options.event;
+        let left = options.left ?? ((event?.clientX ?? 10) - 10);
+        let top = options.top ?? ((event?.clientY ?? 10) - (options.title ? 30 : 10));
+        if (this.parentMenu) {
+            const parent = this.parentMenu.root.getBoundingClientRect();
+            const anchor = this.parentMenu.activeEntry?.getBoundingClientRect();
+            const right = parent.right + 2;
+            const availableLeft = parent.left - 2;
+            left = right + rect.width <= width || width - right >= availableLeft ? right : availableLeft - rect.width;
+            top = anchor?.top ?? top;
+        }
+        left = Math.max(0, Math.min(left, width - rect.width - 4));
+        top = Math.max(0, Math.min(top, height - rect.height - 4));
+        this.top_original = top;
 
         root.style.left = `${left}px`;
         root.style.top = `${top}px`;
 
-        if (options.scale) {
-            // quarter steps keep text on the pixel grid (blurry fonts otherwise, Comfy 0b161c1)
-            root.style.transform = `scale(${Math.round(options.scale * 4) * 0.25})`;
-        }
     }
 
     /**
@@ -449,18 +349,17 @@ export class ContextMenu {
 
         function handleMenuItemClick(event) {
             const value = this.value;
+            that.activeEntry = this;
+            if (event?.type === "click" && event.detail === 0) {
+                const rect = this.getBoundingClientRect();
+                event = new this.ownerDocument.defaultView.MouseEvent("click", { clientX: rect.right, clientY: rect.top + rect.height / 2 });
+            }
             let closeParent = true;
 
             LiteGraph.log_debug("contextmenu", "handleMenuItemClick", "process", value,event,options,closeParent,this.current_submenu,this);
 
             // Close any current submenu
             that.current_submenu?.close(event);
-
-            // Hide filter
-            const thisFilter = Array.from(that.root.querySelectorAll(".context-menu-filter"));
-            if(thisFilter && thisFilter.length){
-                thisFilter[0].style.display = "none";
-            }
 
             // Execute global callback
             if (options.callback) {
@@ -502,6 +401,7 @@ export class ContextMenu {
                         title: value.submenu.title,
                         extra: value.submenu.extra,
                         autoopen: options.autoopen,
+                        filter_enabled: value.submenu.filter_enabled ?? options.filter_enabled,
                     });
                     closeParent = false;
                 }
@@ -525,16 +425,14 @@ export class ContextMenu {
      * @param {boolean} [ignore_parent_menu=false] - Whether to ignore the parent menu when closing.
      */
     close(e, ignore_parent_menu) {
-        if (this.parentMenu && !ignore_parent_menu) {
+        if (this.parentMenu) {
             this.parentMenu.lock = false;
             this.parentMenu.current_submenu = null;
-            if (e === undefined) {
-                this.parentMenu.close();
-            } else if (
-                e &&
-                !ContextMenu.isCursorOverElement(e, this.parentMenu.root)
-            ) {
-                ContextMenu.trigger(this.parentMenu.root, "pointerleave", e);
+            if (!ignore_parent_menu) {
+                if (e === undefined) this.parentMenu.close();
+                else if (!ContextMenu.isCursorOverElement(e, this.parentMenu.root)) {
+                    ContextMenu.trigger(this.parentMenu.root, "pointerleave", e);
+                }
             }
         }
         this.current_submenu?.close(e, true);

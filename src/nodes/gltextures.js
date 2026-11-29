@@ -530,6 +530,8 @@ LiteGraph.registerNodeType("texture/save", LGraphTextureSave);
 //* ***************************************************
 
 class LGraphTextureOperation {
+    static inputProperties = { value: "value" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("TextureB", "Texture");
@@ -699,12 +701,8 @@ class LGraphTextureOperation {
 
         if (!this._shader) return;
 
-        var value = this.getInputData(2);
-        if (value != null) {
-            this.properties.value = value;
-        } else {
-            value = parseFloat(this.properties.value);
-        }
+        const value = this.getInputOrProperty("value");
+        if (value == null) return this.setOutputData(0, undefined);
 
         var time = this.graph.getTime();
 
@@ -1087,6 +1085,8 @@ LiteGraph.registerNodeType("texture/shader", LGraphTextureShader);
 
 // Texture Scale Offset
 class LGraphTextureScaleOffset {
+    static inputProperties = { scale: "scale", offset: "offset" };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("scale", "vec2");
@@ -1153,21 +1153,9 @@ class LGraphTextureScaleOffset {
             );
         }
 
-        var scale = this.getInputData(1);
-        if (scale) {
-            this.properties.scale[0] = scale[0];
-            this.properties.scale[1] = scale[1];
-        } else {
-            scale = this.properties.scale;
-        }
-
-        var offset = this.getInputData(2);
-        if (offset) {
-            this.properties.offset[0] = offset[0];
-            this.properties.offset[1] = offset[1];
-        } else {
-            offset = this.properties.offset;
-        }
+        const scale = this.getInputOrProperty("scale");
+        const offset = this.getInputOrProperty("offset");
+        if (!scale || !offset) return this.setOutputData(0, undefined);
 
         this._tex.drawTo(function () {
             gl.disable(gl.DEPTH_TEST);
@@ -1207,6 +1195,8 @@ LiteGraph.registerNodeType("texture/scaleOffset", LGraphTextureScaleOffset);
 
 
 class LGraphTextureWarp {
+    static inputProperties = { factor: "factor" };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("warp", "Texture");
@@ -1290,12 +1280,8 @@ class LGraphTextureWarp {
             );
         }
 
-        var factor = this.getInputData(2);
-        if (factor != null) {
-            this.properties.factor = factor;
-        } else {
-            factor = parseFloat(this.properties.factor);
-        }
+        const factor = this.getInputOrProperty("factor");
+        if (factor == null) return this.setOutputData(0, undefined);
         var uniforms = this._uniforms;
         uniforms.u_factor = factor;
         uniforms.u_scale.set(this.properties.scale);
@@ -1339,6 +1325,8 @@ LiteGraph.registerNodeType("texture/warp", LGraphTextureWarp);
 
 
 class LGraphTextureToViewport {
+    static inputProperties = { gamma: "gamma" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.properties = {
@@ -1379,8 +1367,8 @@ class LGraphTextureToViewport {
         if (!tex || tex.texture_type !== gl.TEXTURE_2D) return;
         var rect = this.properties.viewport || [0, 0, 1, 1];
         if (rect.length !== 4 || !Array.prototype.every.call(rect, Number.isFinite) || rect[2] <= 0 || rect[3] <= 0) return;
-        var linkedGamma = this.getInputData(1);
-        var gamma = Number.isFinite(linkedGamma) && linkedGamma > 0 ? linkedGamma : this.properties.gamma;
+        const gamma = this.getInputOrProperty("gamma");
+        if (gamma == null) return;
         var inverseGamma = Number.isFinite(gamma) && gamma > 0 ? 1 / gamma : 1;
         var type = this.properties.antialiasing ? "aa" : "gamma";
         var shader = LGraphTextureToViewport["_" + type + "_shader"];
@@ -2060,6 +2048,8 @@ LiteGraph.registerNodeType("texture/minmax", LGraphTextureMinMax);
 
 
 class LGraphTextureTemporalSmooth {
+    static inputProperties = { factor: "factor" };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("factor", "Number");
@@ -2323,7 +2313,7 @@ class LGraphImageToTexture {
         try {
             this._temp_texture.uploadImage(img);
         } catch (err) {
-            console.error?.("image comes from an unsafe location, cannot be uploaded to webgl: "+err);
+            LiteGraph.logDiagnostic("error", "texture/imageToTexture", "image comes from an unsafe location, cannot be uploaded to webgl: "+err);
             this.setOutputData(0, null);
             return;
         }
@@ -2335,6 +2325,8 @@ LiteGraph.registerNodeType("texture/imageToTexture", LGraphImageToTexture);
 
 
 class LGraphTextureLUT {
+    static inputProperties = { intensity: "Intensity" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("LUT", "Texture");
@@ -2402,10 +2394,8 @@ class LGraphTextureLUT {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.bindTexture(gl.TEXTURE_2D, null);
 
-        var intensity = this.properties.intensity;
-        if (this.isInputConnected(2)) {
-            this.properties.intensity = intensity = this.getInputData(2);
-        }
+        const intensity = this.getInputOrProperty("Intensity", "intensity");
+        if (intensity == null) return this.setOutputData(0, undefined);
 
         this._tex = LGraphTexture.getTargetTexture(
             tex,
@@ -2924,6 +2914,8 @@ LiteGraph.registerNodeType("texture/color", LGraphTextureColor);
 
 
 class LGraphTextureGradient {
+    static inputProperties = { A: "A", B: "B", angle: "angle", scale: "scale" };
+
     constructor() {
         this.addInput("A", "color");
         this.addInput("B", "color");
@@ -2969,28 +2961,15 @@ class LGraphTextureGradient {
         var mesh = GL.Mesh.getScreenQuad();
         var shader = LGraphTextureGradient._shader;
 
-        var A = this.getInputData(0);
-        if (!A) {
-            A = this.properties.A;
-        }
-        var B = this.getInputData(1);
-        if (!B) {
-            B = this.properties.B;
-        }
-
-        // angle and scale
-        for (var i = 2; i < this.inputs.length; i++) {
-            var input = this.inputs[i];
-            var v = this.getInputData(i);
-            if (v === undefined) {
-                continue;
-            }
-            this.properties[input.name] = v;
-        }
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
+        const angle = this.getInputOrProperty("angle");
+        const scale = this.getInputOrProperty("scale");
+        if (!A || !B || angle == null || scale == null) return this.setOutputData(0, undefined);
 
         var uniforms = this._uniforms;
-        this._uniforms.u_angle = this.properties.angle * DEG2RAD;
-        this._uniforms.u_scale = this.properties.scale;
+        uniforms.u_angle = angle * DEG2RAD;
+        uniforms.u_scale = scale;
         vec3.copy(uniforms.u_colorA, A);
         vec3.copy(uniforms.u_colorB, B);
 
@@ -3044,6 +3023,8 @@ LiteGraph.registerNodeType("texture/gradient", LGraphTextureGradient);
 
 
 class LGraphTextureMix {
+    static inputProperties = { factor: "factor" };
+
     constructor() {
         this.addInput("A", "Texture");
         this.addInput("B", "Texture");
@@ -3093,7 +3074,7 @@ class LGraphTextureMix {
 
         var texMix = this.getInputData(2);
 
-        var factor = this.getInputData(3);
+        const factor = this.getInputOrProperty("factor");
 
         this._tex = LGraphTexture.getTargetTexture(
             this.properties.size_from_biggest && texB.width > texA.width
@@ -3126,8 +3107,8 @@ class LGraphTextureMix {
                     LGraphTextureMix.pixel_shader,
                 );
             }
-            var f = factor == null ? this.properties.factor : factor;
-            uniforms.u_mix.set([f, f, f, f]);
+            if (factor == null) return this.setOutputData(0, undefined);
+            uniforms.u_mix.set([factor, factor, factor, factor]);
         }
 
         var invert = this.properties.invert;
@@ -3284,6 +3265,8 @@ LiteGraph.registerNodeType("texture/edges", LGraphTextureEdges);
 
 
 class LGraphTextureDepthRange {
+    static inputProperties = { distance: "Distance", range: "Range" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Distance", "number");
@@ -3338,17 +3321,11 @@ class LGraphTextureDepthRange {
         var uniforms = this._uniforms;
 
         // iterations
-        var distance = this.properties.distance;
-        if (this.isInputConnected(1)) {
-            distance = this.getInputData(1);
-            this.properties.distance = distance;
-        }
+        const distance = this.getInputOrProperty("Distance", "distance");
+        if (distance == null) return this.setOutputData(0, undefined);
 
-        var range = this.properties.range;
-        if (this.isInputConnected(2)) {
-            range = this.getInputData(2);
-            this.properties.range = range;
-        }
+        const range = this.getInputOrProperty("Range", "range");
+        if (range == null) return this.setOutputData(0, undefined);
 
         uniforms.u_distance = distance;
         uniforms.u_range = range;
@@ -3547,6 +3524,8 @@ LiteGraph.registerNodeType("texture/linear_depth", LGraphTextureLinearDepth);
 
 
 class LGraphTextureBlur {
+    static inputProperties = { iterations: "Iterations", intensity: "Intensity" };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Iterations", "number");
@@ -3601,11 +3580,8 @@ class LGraphTextureBlur {
         }
 
         // iterations
-        var iterations = this.properties.iterations;
-        if (this.isInputConnected(1)) {
-            iterations = this.getInputData(1);
-            this.properties.iterations = iterations;
-        }
+        let iterations = this.getInputOrProperty("Iterations", "iterations");
+        if (iterations == null) return this.setOutputData(0, undefined);
         iterations = Math.min(
             Math.floor(iterations),
             LGraphTextureBlur.max_iterations,
@@ -3616,11 +3592,8 @@ class LGraphTextureBlur {
             return;
         }
 
-        var intensity = this.properties.intensity;
-        if (this.isInputConnected(2)) {
-            intensity = this.getInputData(2);
-            this.properties.intensity = intensity;
-        }
+        const intensity = this.getInputOrProperty("Intensity", "intensity");
+        if (intensity == null) return this.setOutputData(0, undefined);
 
         // blur sometimes needs an aspect correction
         var aspect = LiteGraph.camera_aspect;
@@ -4535,6 +4508,8 @@ LiteGraph.registerNodeType("texture/webcam", LGraphTextureWebcam);
 
 // from https://github.com/spite/Wagner
 class LGraphLensFX {
+    static inputProperties = { factor: "f" };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("f", "number");
@@ -4598,10 +4573,8 @@ class LGraphLensFX {
             );
         }
 
-        var factor = this.getInputData(1);
-        if (factor == null) {
-            factor = this.properties.factor;
-        }
+        const factor = this.getInputOrProperty("f", "factor");
+        if (factor == null) return this.setOutputData(0, undefined);
 
         var uniforms = this._uniforms;
         uniforms.u_factor = factor;
@@ -5039,6 +5012,8 @@ LiteGraph.registerNodeType("texture/curve", LGraphTextureCurve);
 
 // simple exposition, but plan to expand it to support different gamma curves
 class LGraphExposition {
+    static inputProperties = { exposition: "exp" };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("exp", "number");
@@ -5087,13 +5062,10 @@ class LGraphExposition {
             );
         }
 
-        // @BUG: It isn't actually *using* exp or exp_input in execution.
-        var exp = this.properties.exposition;
-        var exp_input = this.getInputData(1);
-        if (exp_input != null) {
-            exp = this.properties.exposition = exp_input;
-        }
-        var uniforms = this._uniforms;
+        const exposition = this.getInputOrProperty("exp", "exposition");
+        if (exposition == null) return this.setOutputData(0, undefined);
+        const uniforms = this._uniforms;
+        uniforms.u_exposition = exposition;
 
         // apply shader
         temp.drawTo(function () {
@@ -5121,6 +5093,8 @@ LiteGraph.registerNodeType("texture/exposition", LGraphExposition);
 
 
 class LGraphToneMapping {
+    static inputProperties = { average_lum: "avg" };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("avg", "number,Texture");
@@ -5185,17 +5159,14 @@ class LGraphToneMapping {
             });
         }
 
-        var avg = this.getInputData(1);
-        if (avg == null) {
-            avg = this.properties.average_lum;
-        }
+        const avg = this.getInputOrProperty("avg", "average_lum");
+        if (avg == null) return this.setOutputData(0, undefined);
 
         var uniforms = this._uniforms;
         var shader = null;
 
         if (avg.constructor === Number) {
-            this.properties.average_lum = avg;
-            uniforms.u_average_lum = this.properties.average_lum;
+            uniforms.u_average_lum = avg;
             shader = LGraphToneMapping._shader;
             if (!shader) {
                 shader = LGraphToneMapping._shader = new GL.Shader(
@@ -5503,8 +5474,8 @@ class LGraphTextureCanvas2D {
             this.boxcolor = "#00FF00";
         } catch (err) {
             this.boxcolor = "#FF0000";
-            console.error?.("Error parsing script");
-            console.error?.(err);
+            LiteGraph.logDiagnostic("error", "texture/canvas2D", "Error parsing script");
+            LiteGraph.logDiagnostic("error", "texture/canvas2D", err);
         }
     }
 
@@ -5596,8 +5567,8 @@ class LGraphTextureCanvas2D {
                     that.boxcolor = "#00FF00";
                 } catch (err) {
                     that.boxcolor = "#FF0000";
-                    console.error?.("Error executing script");
-                    console.error?.(err);
+                    LiteGraph.logDiagnostic("error", "texture/canvas2D", "Error executing script");
+                    LiteGraph.logDiagnostic("error", "texture/canvas2D", err);
                 }
                 gl.finish2D();
             });
@@ -5623,8 +5594,8 @@ class LGraphTextureCanvas2D {
                 this.boxcolor = "#00FF00";
             } catch (err) {
                 this.boxcolor = "#FF0000";
-                console.error?.("Error executing script");
-                console.error?.(err);
+                LiteGraph.logDiagnostic("error", "texture/canvas2D", "Error executing script");
+                LiteGraph.logDiagnostic("error", "texture/canvas2D", err);
             } finally {
                 ctx.restore();
             }

@@ -32,6 +32,13 @@ afterEach(() => jest.restoreAllMocks());
 
 // Runs onExecute with fixed input values, the way the tester drives a node.
 function runWith(node, values) {
+    if (node.type === 'basic/CompareValues' || node.type === 'math/operation') {
+        node.graph = new LiteGraph.LGraph();
+        node.inputs.forEach((input, slot) => {
+            input.link = slot in values ? slot + 1 : null;
+            if (input.link != null) node.graph.links[input.link] = { data: values[slot] };
+        });
+    }
     node.getInputData = (slot) => values[slot];
     node.onExecute();
     return node;
@@ -227,14 +234,14 @@ describe('audio nodes guard AudioParam and AudioNode writes', () => {
         expect(self.audionode.gain.value).toBe(0.8);
 
         self.inputs = [{ name: 'in', link: 1 }, { name: 'gain', link: 2 }];
-        self.getInputData = () => Infinity;
+        self.getInputOrProperty = () => Infinity;
         expect(() => proto('audio/gain').onExecute.call(self)).not.toThrow();
         expect(self.audionode.gain.value).toBe(0.8);
     });
 
     test('audio/source keeps its gain on non-finite input', () => {
-        const self = { audionode: { gain: new FakeAudioParam() }, _audionodes: [], properties: {},
-            inputs: [{ name: 'gain', link: 1 }], getInputData: () => NaN };
+        const self = { audionode: { gain: new FakeAudioParam() }, _audionodes: [], properties: { gain: 0.5 },
+            inputs: [{ name: 'gain', link: 1 }], getInputOrProperty: () => NaN };
         expect(() => proto('audio/source').onExecute.call(self)).not.toThrow();
         expect(self.audionode.gain.value).toBe(0.5);
     });
@@ -259,4 +266,40 @@ describe('audio nodes guard AudioParam and AudioNode writes', () => {
         onPropertyChanged.call(self, 'fftSize', 1024);
         expect(audionode.fftSize).toBe(1024);
     });
+});
+
+test('vec3 interpolation accepts a scalar link and restores its saved factor', () => {
+    const graph = new LiteGraph.LGraph();
+    const node = LiteGraph.createNode('math3d/vec3-lerp');
+    const source = LiteGraph.createNode('basic/const');
+    graph.add(node);
+    graph.add(source);
+    expect(node.inputs[2].type).toBe('number');
+    node.inputs[0].localValue = [0, 0, 0];
+    node.inputs[1].localValue = [8, 4, 2];
+    source.connect(0, node, 2);
+    source.setOutputData(0, undefined);
+    node.onExecute();
+    expect(node.getOutputData(0)).toBeUndefined();
+    source.setOutputData(0, 1);
+    node.onExecute();
+    expect(Array.from(node.getOutputData(0))).toEqual([8, 4, 2]);
+    node.disconnectInput(2);
+    node.onExecute();
+    expect(Array.from(node.getOutputData(0))).toEqual([4, 2, 1]);
+});
+
+test('audio visualization never saves a wire as its marker position', () => {
+    const graph = new LiteGraph.LGraph();
+    const node = LiteGraph.createNode('audio/visualization');
+    const source = LiteGraph.createNode('basic/const');
+    graph.add(node);
+    graph.add(source);
+    source.connect(0, node, 1);
+    source.setOutputData(0, 17);
+    node.onExecute();
+    expect(node.getInputOrProperty('mark')).toBe(17);
+    expect(node.serialize().properties.mark).toBe(-1);
+    node.disconnectInput(1);
+    expect(node.getInputOrProperty('mark')).toBe(-1);
 });

@@ -32,7 +32,7 @@ class CDNLibInclude {
         const that = this;
         let name = this.getInputOrProperty("name");
     
-        this.setProperty("name", name);
+        if (!name) return;
 
         LiteGraph.LibraryManager?.loadLibrary(name, () => {
             that.on_loaded(name);
@@ -40,7 +40,7 @@ class CDNLibInclude {
     }
 
     on_loaded(name) {
-        console.debug?.("Loaded library", name);
+        LiteGraph.logDiagnostic("trace", "libraries/load", "Loaded library", name);
         this.trigger("ready");
         this.boxcolor = "#0F0";
     }
@@ -48,7 +48,7 @@ class CDNLibInclude {
     on_error(name, e) {
         this.trigger("error");
         this.boxcolor = "#F00";
-        console.warn?.("Lib loading failed", name, e);
+        LiteGraph.logDiagnostic("warn", "libraries/load", "Lib loading failed", name, e);
     }
 
     onAction(evt) {
@@ -109,9 +109,7 @@ class CDNLibRegister {
             }
         }
 
-        if (lib_spec.latest) {
-            this.setProperty("name", name);
-            this.setProperty("url", url);
+        if (lib_spec?.latest) {
 
             LiteGraph.LibraryManager?.registerLibrary({ key: name, version: "latest", globalObject: name, browser: { remote: url } });
             
@@ -121,7 +119,7 @@ class CDNLibRegister {
     }
 
     on_loaded(lib_spec) {
-        console.debug?.("Loaded library", lib_spec);
+        LiteGraph.logDiagnostic("trace", "libraries/register", "Loaded library", lib_spec);
         if (lib_spec && lib_spec.name) {
             this.trigger("ready");
             this.boxcolor = "#0F0";
@@ -133,7 +131,7 @@ class CDNLibRegister {
     on_error(lib_spec, e) {
         this.trigger("error");
         this.boxcolor = "#F00";
-        console.warn?.("Lib registration failed", lib_spec, e);
+        LiteGraph.logDiagnostic("warn", "libraries/register", "Lib registration failed", lib_spec, e);
     }
 
     onAction(evt) {
@@ -225,7 +223,7 @@ class CDNLibSearch {
                 that.trigger("ready");
             })
             .catch((error) => {
-                console.error("CDN Search error:", error);
+                LiteGraph.logDiagnostic("error", "libraries/search_CDN_lib", "CDN Search error:", error);
                 that.boxcolor = "#F00";
                 that.trigger("error");
             });

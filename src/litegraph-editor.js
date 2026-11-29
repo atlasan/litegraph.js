@@ -32,6 +32,14 @@ export class Editor {
 
         // keep settings and user key bindings across reloads (embedders may opt out)
         if (!options.skip_persistence) LiteGraph.persistPlatformState?.();
+        if (LiteGraph.settings && !LiteGraph.settings.has("LiteGraph.Diagnostics.Level")) {
+            LiteGraph.settings.define({
+                id: "LiteGraph.Diagnostics.Level", name: "Diagnostic logging", type: "combo",
+                bind: { target: LiteGraph, key: "debug_level" },
+                options: ["Off", "Errors", "Warnings and errors", "Info", "Log", "Trace", "Verbose"]
+                    .map((text, index) => ({ text, value: index - 1 })),
+            });
+        }
         // the Editor shows execution problems as badges by default (a stored choice wins)
         const badgeSetting = LiteGraph.settings?.getDefinition("LiteGraph.Node.ExecutionBadge");
         if (badgeSetting) badgeSetting.default = true;
@@ -109,6 +117,9 @@ export class Editor {
                 this.onFullscreenButton.bind(this),
                 ".tools-right",
             );
+            const fullscreen = root.querySelector("#maximize_button");
+            fullscreen.title = "Fullscreen";
+            fullscreen.setAttribute("aria-label", "Fullscreen");
         }
         if (options.miniwindow) {
             this.addMiniWindow(300, 200);
@@ -125,16 +136,24 @@ export class Editor {
         graph.onPlayEvent = () => {
             const button = this.root.querySelector("#playnode_button");
             button.innerHTML = `<img src="imgs/icon-stop.png"/> Stop`;
+            button.dataset.running = "true";
         };
 
         graph.onStopEvent = () => {
             const button = this.root.querySelector("#playnode_button");
             button.innerHTML = `<img src="imgs/icon-play.png"/> Play`;
+            delete button.dataset.running;
         };
 
         // node palette (setting LiteGraph.Editor.Palette remembers whether it is open)
         if (!options.skip_palette) this.setupPalette();
-        this.addToolsButton("starter_button", "Starter workflow", "imgs/icon-gear.png", () => this.showStarterGenerator(), ".tools-left");
+        this.addToolsButton("node_details_button", "Details", null, () => {
+            if (this.graphcanvas.node_panel) return this.graphcanvas.node_panel.close();
+            const node = Object.values(this.graphcanvas.selected_nodes)[0];
+            if (node) this.graphcanvas.showShowNodePanel(node);
+            else this.graphcanvas.showExecutionNotice("Select a node to show its details.");
+        }, ".tools-left");
+        this.addToolsButton("starter_button", "Starter", null, () => this.showStarterGenerator(), ".tools-left");
 
         // modified marker and draft autosave (settings LiteGraph.Editor.Autosave / AutosaveDelay)
         this.setupModifiedMarker();
@@ -190,7 +209,7 @@ export class Editor {
             this.starter_panel = null;
         };
         close.onclick = panel.close;
-        el("p", "Explore a whole section or pack. Add an organized inventory of nodes to your graph, then build examples from it.");
+        el("p", "Choose a pack or section to add its nodes.");
         const packLabel = el("label", "Node pack ");
         const pack = el("select", "", packLabel);
         pack.setAttribute("aria-label", "Node pack");
@@ -207,7 +226,7 @@ export class Editor {
         const insert = el("button", "Add nodes to workflow", actions);
         const refresh = el("button", "Refresh packs", actions);
         const download = el("button", "Export metadata", actions);
-        el("p", "Nodes are grouped by section and added below existing content. Connections are left for you to build. Stop playback before adding nodes. Types needing devices, DOM, network or other setup are listed as skipped.");
+        el("p", "Stop playback before adding nodes.");
         let entries = [];
         const render = () => {
             entries = LiteGraph.palette.starterPreview(scope());
@@ -410,6 +429,7 @@ export class Editor {
         button.innerHTML = !is_live_mode
             ? `<img src="imgs/icon-record.png"/> Live`
             : `<img src="imgs/icon-gear.png"/> Edit`;
+        button.toggleAttribute("data-live", is_live_mode);
     }
 
     onDropItem(e) {
@@ -691,7 +711,27 @@ export class NodePalettePanel {
             </div>
             <div class="palette-list" style="flex:1;overflow:auto;padding:4px 0"></div>`;
         this.list = root.querySelector(".palette-list");
+        this.closedSections = new Set();
         const search = root.querySelector(".palette-search");
+        const controls = document.createElement("div");
+        controls.className = "palette-sections";
+        for (const [label, open] of [["Expand all", true], ["Collapse all", false]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn";
+            button.dataset.sections = open ? "expand" : "collapse";
+            button.title = label;
+            button.setAttribute("aria-label", label);
+            button.addEventListener("click", () => {
+                for (const section of this.list.querySelectorAll("details")) {
+                    section.open = open;
+                    if (open) this.closedSections.delete(section.dataset.section);
+                    else this.closedSections.add(section.dataset.section);
+                }
+            }, { signal });
+            controls.appendChild(button);
+        }
+        search.after(controls);
         root.querySelector(".palette-close").addEventListener("click", close, { signal });
         this._stopDismissal = PanelBuilder.watchDismissal(root, close);
         search.addEventListener("input", () => { this.query = search.value.trim(); this.render(); }, { signal });
@@ -717,28 +757,36 @@ export class NodePalettePanel {
         const palette = LiteGraph.palette;
         this.list.innerHTML = "";
         if (!palette) return;
-        const section = (title) => {
-            const header = document.createElement("div");
+        this.preview.style.display = "none";
+        const section = (key, title, parent = this.list) => {
+            const details = document.createElement("details");
+            details.dataset.section = key;
+            details.open = !!this.query || !this.closedSections.has(key);
+            const header = document.createElement("summary");
             header.textContent = title;
-            header.style.cssText = "padding:6px 8px 2px;color:#8ab;font-weight:bold;text-transform:uppercase;font-size:10px";
-            this.list.appendChild(header);
+            details.appendChild(header);
+            details.addEventListener("toggle", () => {
+                if (!details.isConnected || this.query) return;
+                if (details.open) this.closedSections.delete(key);
+                else this.closedSections.add(key);
+            });
+            parent.appendChild(details);
+            return details;
         };
         if (!this.query && !this.favoritesOnly) {
             const recent = palette.recent().map((type) => LiteGraph.getNodeDefinition(type)).filter(Boolean);
             if (recent.length) {
-                section("Recent");
-                for (const def of recent) this.list.appendChild(this.item({ ...def, favorite: palette.isFavorite(def.type) }));
+                const group = section("recent", "Recent");
+                for (const def of recent) group.appendChild(this.item({ ...def, favorite: palette.isFavorite(def.type) }));
             }
         }
         const groups = palette.groups({ query: this.query, favoritesOnly: this.favoritesOnly });
         for (const group of groups) {
-            section(group.pack.title);
+            const pack = section(group.pack.id, group.pack.title);
             for (const { category, items } of group.categories) {
-                const label = document.createElement("div");
-                label.textContent = category || "(no category)";
-                label.style.cssText = "padding:3px 10px 1px;color:#888";
-                this.list.appendChild(label);
-                for (const def of items) this.list.appendChild(this.item(def));
+                const key = `${group.pack.id}:${category}`;
+                const categorySection = section(key, category || "Uncategorized", pack);
+                for (const def of items) categorySection.appendChild(this.item(def));
             }
         }
         if (!groups.length) {

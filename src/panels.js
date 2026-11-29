@@ -128,7 +128,7 @@ export function defaultPanelEditors() {
         readonly: {
             create(ctx) {
                 const element = panelEl(ctx.doc, "span", "lg-readonly");
-                const set = (value) => { element.textContent = LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value); };
+                const set = (value) => { element.textContent = value == null ? String(value) : LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value); };
                 set(ctx.value);
                 if (!ctx.valueType && ctx.type && !["object", "array"].includes(ctx.type)) element.title = `No editor is registered for type "${ctx.type}"`;
                 return { element, set };
@@ -1145,6 +1145,19 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
             if (pendingModes) panel.addNote(`${pendingModes} node(s) use a mode other than the one this model declares for their type. "Apply the model's node modes" below changes them (one undo step).`, "lg-note lg-warn");
         }
         panel.addSection("Document", { id: "graph-document" });
+        if (root?.config) {
+            panel.addRow({
+                name: "Automatic input widgets",
+                value: root.config.autoInputWidgets == null ? "Use editor default" : root.config.autoInputWidgets ? "Show" : "Hide",
+                info: { type: "enum", values: ["Use editor default", "Show", "Hide"] },
+                commit: (choice) => root.transact("inputWidgetVisibility", () => {
+                    if (choice === "Use editor default") delete root.config.autoInputWidgets;
+                    else root.config.autoInputWidgets = choice === "Show";
+                    root.onGraphChanged({ action: "inputWidgetVisibility" });
+                    graphcanvas.setDirty(true, true);
+                }),
+            });
+        }
         const count = (graph, fn) => graph?._nodes?.reduce((n, node) => n + fn(node) + (node.subgraph ? count(node.subgraph, fn) : 0), 0) ?? 0;
         const facts = [
             ["Nodes", root?._nodes?.length ?? 0, "Nodes in this graph (subgraph contents not included)"],
@@ -1249,6 +1262,7 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                         commit: (v) => {
                             try {
                                 settings.set(def.id, v);
+                                if (def.id === "LiteGraph.Node.AutoInputWidgets") graphcanvas.node_panel?.refresh();
                             } catch (error) {
                                 graphcanvas.showExecutionNotice(error.message);
                                 return false;
@@ -1317,10 +1331,11 @@ function panelSlotColor(canvas, type) {
 /** A signature of what the node panel's layout depends on (rebuilt when it changes). */
 function panelNodeSignature(node) {
     return JSON.stringify([
+        node.getAutoInputWidgetsVisible?.(),
         Object.keys(node.properties ?? {}),
         (node.widgets ?? []).map((w) => [w?.name, w?.type]),
-        (node.inputs ?? []).map((s) => [s.name, s.type, s.link != null]),
-        (node.outputs ?? []).map((s) => [s.name, s.type, s.links?.length ?? 0]),
+        (node.inputs ?? []).map((s) => [s.name, s.type, s.link != null, s.property, s.widget?.name, s.widget?.visibility]),
+        (node.outputs ?? []).map((s) => [s.name, s.type, s.links?.length ?? 0, s.property, s.widget?.name, s.widget?.visibility]),
         node.mode,
     ]);
 }
@@ -1456,6 +1471,15 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const rowFor = (name) => panel._rows.find((row) => row.dataset.property === name && row.closest(".lg-section")?.dataset.section === "properties")
         ?? panel._rows.find((row) => row.dataset.property === name);
 
+    const linkedPropertyInput = (name) => node.inputs?.find((input) => input.link != null &&
+        (input.property === name || node.constructor.inputProperties?.[name] === input.name ||
+            node.getWidgetFromSlot(input)?.options?.property === name ||
+            (LiteGraph.properties_allow_input_binding && input.param_bind && input.name === name)));
+    const propertyValue = (name) => {
+        const input = linkedPropertyInput(name);
+        return input ? node.getInputData(node.inputs.indexOf(input)) : node.properties[name];
+    };
+
     function inner_refresh() {
         const scroll = panel.content.scrollTop;
         const query = panel.filter_state.query;
@@ -1468,6 +1492,14 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         // General
         panel.addSection("General", { id: "general" });
         panel.addRow({ name: "Title", value: node.title, info: { type: "string", tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
+        panel.addRow({
+            name: "node-tooltip", label: "Tooltip",
+            value: node.tooltip ?? node.properties?.tooltip ?? "",
+            info: { type: "text", tooltip: "Custom text shown over the node. Clear it to use the node's built-in explanation." },
+            commit: (value) => edit("Edit tooltip", () => { node.tooltip = value.trim(); }),
+        });
+        const description = graphcanvas.getNodeTooltipText(node);
+        if (description) panel.addNote(description, "lg-note");
         const validModes = LiteGraph.getValidNodeModes?.(node) ?? LiteGraph.NODE_MODES.map((_, i) => i);
         const invalid = LiteGraph.NODE_MODES.filter((_, i) => !validModes.includes(i));
         panel.addRow({
@@ -1497,10 +1529,27 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         panel.addRow({ name: "Collapsed", value: !!node.flags?.collapsed, info: { type: "boolean", tooltip: "Show only the title bar" }, commit: (v) => edit("Collapse", () => { if (!!node.flags.collapsed !== v) node.collapse(true); }) });
         panel.addRow({ name: "Pinned", value: !!node.flags?.pinned, info: { type: "boolean", tooltip: "Pinned nodes cannot be moved or resized" }, commit: (v) => edit("Pin", () => node.pin(v)) });
 
+        const bindingButtons = (row, actions) => {
+            if (!actions.length) return;
+            const controls = panelEl(doc, "span", "lg-slot-actions");
+            for (const entry of actions) {
+                const button = panelEl(doc, "button", "lg-btn", entry.content);
+                button.type = "button";
+                button.disabled = !!entry.disabled;
+                button.title = entry.title ?? entry.content;
+                button.addEventListener("click", entry.callback);
+                controls.appendChild(button);
+            }
+            row.appendChild(controls);
+        };
+
         // Properties
         const props = Object.keys(node.properties ?? {});
         if (props.length) {
             panel.addSection("Properties", { id: "properties" });
+            const bulk = panelEl(doc, "div", "lg-expose-all", "Expose all");
+            bindingButtons(bulk, graphcanvas.getBulkExposureOptions(node));
+            panel._target.appendChild(bulk);
             const entries = props.map((pName, index) => ({ pName, index, info: node.getPropertyInfo(pName) ?? {} }))
                 .filter((entry) => !entry.info.hidden);
             const sortMode = panelSetting("LiteGraph.Panel.PropertySort", "declared");
@@ -1522,7 +1571,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     panel._target = body;
                 }
                 for (const { pName, info } of list) {
-                    const value = node.properties[pName];
+                    const value = propertyValue(pName);
                     // in case the node wants control over its panel row
                     // (registered handlers too; its own rule: any truthy result, a {return_value} counting by its value;
                     // strict with LiteGraph.Hooks.StrictHandled)
@@ -1530,14 +1579,16 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                         ? node.processCallbackHandlers("onAddPropertyToPanel", { def_cb: node.onAddPropertyToPanel }, pName, panel, value, info, fUpdate)
                         : node.onAddPropertyToPanel?.(pName, panel, value, info, fUpdate);
                     if (CallbackHandler.handledAt("onAddPropertyToPanel", r, panelRowHandled)) continue;
-                    panel.addRow({
+                    const connected = !!linkedPropertyInput(pName);
+                    const row = panel.addRow({
                         name: pName,
                         value,
-                        info: { ...info, type: info.type ?? (typeof value === "number" ? "number" : undefined) },
+                        info: { ...info, readonly: !!(info.readonly || connected), ...(connected ? { editor: "readonly" } : {}), type: info.type ?? (typeof value === "number" ? "number" : undefined) },
                         target: node,
                         commit: (v) => commitEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
                         preview: (v) => previewEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
                     });
+                    bindingButtons(row, graphcanvas.getValueExposureOptions(node, pName));
                 }
             }
             panel._target = body;
@@ -1545,7 +1596,8 @@ PanelBuilder.showNode = function(graphcanvas, node) {
 
         // Widgets that no property backs
         const bound = new Set(props);
-        const widgets = (node.widgets ?? []).filter((w) => w && !(w.options?.property && bound.has(w.options.property)) && !bound.has(w.name));
+        const widgets = (node.widgets ?? []).filter((w) => w && node.isSlotWidgetVisible(w) &&
+            !(w.options?.property && bound.has(w.options.property)) && !bound.has(w.name));
         if (widgets.length) {
             panel.addSection("Widgets", { id: "widgets" });
             for (const w of widgets) {
@@ -1566,25 +1618,32 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 const linked = node.isWidgetLinked?.(w);
                 const opts = { ...(w.options ?? {}) };
                 delete opts.property;
-                panel.addRow({
+                const row = panel.addRow({
                     name: w.name ?? "",
                     label: w.label || w.name,
-                    value: w.value,
-                    info: { ...opts, widget: w.type === "text" && !opts.multiline ? "string" : w.type, type: w.type, map_stores: "key", readonly: !!(w.disabled || linked), tooltip: w.tooltip ?? opts.tooltip ?? (linked ? "Driven by its linked input" : undefined) },
+                    value: node.getSlotWidgetValue(w),
+                    info: { ...opts, widget: w.type === "text" && !opts.multiline ? "string" : w.type, type: w.type, map_stores: "key", readonly: !!(w.disabled || linked), ...(linked ? { editor: "readonly" } : {}), tooltip: w.tooltip ?? opts.tooltip ?? (linked ? "Driven by its linked input" : undefined) },
                     target: w,
                     keywords: ["widget"],
                     commit: (v) => commitEdit(`Edit ${w.name}`, () => graphcanvas.applyWidgetValue(node, w, v)),
                     preview: (v) => previewEdit(`Edit ${w.name}`, () => graphcanvas.applyWidgetValue(node, w, v)),
-                }).dataset.widget = "1";
+                });
+                row.dataset.widget = "1";
+                bindingButtons(row, graphcanvas.getValueExposureOptions(node, w.name, w));
             }
         }
 
         // Inputs and outputs
         const slotRows = (title, id, slots, isInput) => {
-            if (!slots?.length) return;
             panel.addSection(title, { id, collapsed: false });
+            if (!isInput || node.constructor.allowCustomInputs === true) {
+                const create = panelEl(doc, "button", "lg-btn", isInput ? "Create input" : "Create output");
+                create.type = "button";
+                create.addEventListener("click", (event) => graphcanvas.showNewSlotMenu(node, isInput, event));
+                panel._target.appendChild(create);
+            }
             const slotDefs = (isInput ? def?.inputs : def?.outputs) ?? [];
-            slots.forEach((slot, index) => {
+            (slots ?? []).forEach((slot, index) => {
                 const row = panelEl(doc, "div", "property lg-row lg-slot");
                 row.dataset.property = slot.name ?? String(index);
                 row.dataset.order = String(panel._row_counter++);
@@ -1615,7 +1674,31 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     value.append(go);
                 }
                 if (!links.length) value.append(panelEl(doc, "span", "lg-muted", slot.optional ? "optional, not connected" : "not connected"));
+                const autoWidget = isInput && node.getAutoInputWidget?.(slot);
+                if (autoWidget) {
+                    const connected = slot.link != null;
+                    const editor = panel.addRow({
+                        name: slot.name,
+                        label: slot.label || slot.name,
+                        value: node.getSlotWidgetValue(autoWidget),
+                        info: { ...autoWidget.options, type: autoWidget.type, ...(connected ? { readonly: true, editor: "readonly" } : {}) },
+                        commit: (next) => commitEdit("Edit input value", () => graphcanvas.applyWidgetValue(node, autoWidget, next)),
+                    });
+                    editor.dataset.autoInput = String(index);
+                    editor.appendChild(value);
+                    return;
+                }
                 row.append(name, value);
+                const widgetOptions = graphcanvas.getSlotWidgetMenu(node, isInput, index);
+                if (widgetOptions.length) {
+                    const control = panelEl(doc, "button", "lg-btn", node.getWidgetFromSlot(slot) ? "Widget…" : "Add typed widget");
+                    control.type = "button";
+                    control.addEventListener("click", (event) => {
+                        if (!node.getWidgetFromSlot(slot)) widgetOptions[0].callback();
+                        else LiteGraph.ContextMenu(widgetOptions, { event }, graphcanvas.getCanvasWindow());
+                    });
+                    value.appendChild(control);
+                }
                 row.dataset.search = [slot.name, slot.label, slot.type].filter(Boolean).join(" ").toLowerCase();
                 row.setValue = () => {};
                 panel._target.append(row);
@@ -1769,6 +1852,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 if (!panel.parentNode && !panel.isConnected) return;
                 if (panelNodeSignature(node) !== signature) { if (!panelIsEditing(panel)) inner_refresh(); return; }
                 rowFor("Title")?.setValue(node.title);
+                rowFor("node-tooltip")?.setValue(node.tooltip ?? node.properties?.tooltip ?? "");
                 panel.title_element.textContent = node.title || "";
                 rowFor("Mode")?.setValue(LiteGraph.NODE_MODES[node.mode]);
                 rowFor("Color")?.setValue(panelNodeColorName(node));
@@ -1776,8 +1860,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 rowFor("Pinned")?.setValue(!!node.flags?.pinned);
                 rowFor("pos")?.setValue([...node.pos]);
                 rowFor("size")?.setValue([...node.size]);
-                for (const w of node.widgets ?? []) panel._rows.find((r) => r.dataset.widget && r.dataset.property === w?.name)?.setValue(w.value);
-                for (const name of Object.keys(node.properties ?? {})) rowFor(name)?.setValue(node.properties[name]);
+                for (const w of node.widgets ?? []) panel._rows.find((r) => r.dataset.widget && r.dataset.property === w?.name)?.setValue(node.getSlotWidgetValue(w));
+                for (const row of panel._rows) {
+                    if (row.dataset.autoInput === undefined) continue;
+                    const widget = node.getAutoInputWidget(node.inputs[Number(row.dataset.autoInput)]);
+                    if (widget) row.setValue(node.getSlotWidgetValue(widget));
+                }
+                for (const name of Object.keys(node.properties ?? {})) rowFor(name)?.setValue(propertyValue(name));
             }, 30);
         };
         panel.addDisposer(events.on("node-property-changed", (e) => { if (e.detail?.node === node) rowFor(e.detail.name)?.setValue(e.detail.value); }));
@@ -1785,6 +1874,9 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         panel.addDisposer(events.on("node-removed", (e) => { if (e.detail?.node === node) panel.close(); }));
         panel.addDisposer(events.on("graph-changed", soon));
         panel.addDisposer(events.on("changed", soon));
+        panel.addDisposer(events.on("execution-step", () => {
+            if (node.inputs?.some((slot) => slot.link != null && (slot.widget || node.getAutoInputWidget?.(slot)))) soon();
+        }));
         panel.addDisposer(() => clearTimeout(timer));
         const root = graph.rootGraph ?? graph;
         if (root !== graph && root.events?.on) panel.addDisposer(root.events.on("execution-state", () => { if (!panelIsEditing(panel)) soon(); }));

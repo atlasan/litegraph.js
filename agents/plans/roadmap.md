@@ -54,6 +54,12 @@ See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) f
 - **Canvas context menu.** Remove the `(execution: …)` suffix from the right-click **Options** item. The execution model remains accessible from the Options panel and graph status control.
 - **Function nodes example.** Reproduce the reported warning when opening or running **Function nodes** (`function-replication`), fix its cause, and verify that each instance runs independently through its `call` input and produces the expected Watch value without a warning.
 
+**Current editor follow-up.** Compact Sequence layouts, typed slot and widget bindings with bulk property exposure and opt-in custom inputs, named workflow saves, the collapsible Nodes palette, keyboard context menus, and link-drag panning are implemented in the 0.18.1 release candidate. Expanded title renaming, compact collapsed controls, and configurable node help are also included. See the [editor guide](../../docs/guide.md#node-titles-controls-and-tooltips).
+
+The [typed inputs as widgets plan](2026-11-29-input-widgets.md) records the shared value contract, optional property exposure, and the audit of all 25 base-pack nodes.
+
+The release includes automatic typed input editors, reviewed base and math bindings, and registry-wide compatibility checks. [Peer review and rollout plan](2026-11-29-automatic-input-widget-review.md)
+
 ## Status at a glance
 
 | Wave | Theme | Status |

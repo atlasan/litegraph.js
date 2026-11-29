@@ -52,3 +52,26 @@ test('an H.Slider that was never drawn outputs its value property, not -1', () =
     slider.onExecute();
     expect(slider.getOutputData(0)).toBeCloseTo(0.6);
 });
+
+test('exposing toggle value reuses its unnamed native input and preserves the local value', () => {
+    const graph = new LGraph();
+    const toggle = LiteGraph.createNode('widget/toggle');
+    const source = LiteGraph.createNode('widget/toggle');
+    graph.add(source);
+    graph.add(toggle);
+    const native = toggle.inputs[0];
+    const count = toggle.inputs.length;
+    expect(toggle.exposeSlotValue(true, 'value')).toBe(native);
+    expect(toggle.inputs).toHaveLength(count);
+    source.connect(0, toggle, 0);
+    source.setOutputData(0, true);
+    toggle.onExecute();
+    expect(toggle.getOutputData(0)).toBe(true);
+    expect(toggle.properties.value).toBe(false);
+    source.setOutputData(0, undefined);
+    toggle.onExecute();
+    expect(toggle.getOutputData(0)).toBeUndefined();
+    toggle.disconnectInput(0);
+    toggle.onExecute();
+    expect(toggle.getOutputData(0)).toBe(false);
+});

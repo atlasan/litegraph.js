@@ -1,7 +1,7 @@
 import { LiteGraph } from "../../../src/litegraph.js";
 
 LiteGraph.debug = true; // enable logging
-LiteGraph.logging_set_level(-1); // -1 is none, 0 is error level, 5 is all up to debug, more is for verbose : will set LiteGraph.debug_level
+LiteGraph.logging_set_level(1); // surface warnings and errors when opening a workflow
 
 LiteGraph.catch_exceptions = true;
 LiteGraph.throw_errors = true;
@@ -83,7 +83,7 @@ const PRESETS = {
         properties_input_binding_check_ancestors: true,
     },
     mobile: {
-        logging_level: 2,
+        logging_level: 1,
         allow_scripts: false,
         dialog_close_on_mouse_leave: false,
         do_add_triggers_slots: true,

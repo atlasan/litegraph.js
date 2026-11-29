@@ -19,6 +19,30 @@ test('every registered type is created (browser types with jsdom, Web Audio and 
     assert.deepEqual(failed, []);
 });
 
+test('automatic editor discovery preserves the ports, properties and widget order of every shipped node', async () => {
+    const layout = (node) => ({
+        inputs: (node.inputs ?? []).map((slot) => [slot.name, slot.type, slot.link]),
+        outputs: (node.outputs ?? []).map((slot) => [slot.name, slot.type, slot.links]),
+        properties: Object.keys(node.properties ?? {}),
+        widgets: (node.widgets ?? []).map((widget) => widget.name),
+        size: Array.from(node.size),
+    });
+    for (const type of types) {
+        const node = await createForReference(LiteGraph, type);
+        assert.ok(node, type);
+        const before = layout(node);
+        node.flags.autoInputWidgets = true;
+        for (const input of node.inputs ?? []) {
+            const widget = node.getAutoInputWidget(input);
+            if (input.type === LiteGraph.ACTION) assert.equal(widget, null, type);
+            if (widget) assert.equal(node.getSlotFromWidget(widget), input, type);
+        }
+        node.flags.autoInputWidgets = false;
+        for (const input of node.inputs ?? []) assert.equal(node.getAutoInputWidget(input), null, type);
+        assert.deepEqual(layout(node), before, type);
+    }
+});
+
 test('every type has a title and a description, and belongs to a builtin pack with a description', () => {
     const missing = [];
     for (const type of types) {
@@ -61,6 +85,6 @@ test('pages: one per pack with nodes, linked from the README, one table per cate
     assert.equal(Object.keys(pages).length, json.packs.length + 1);
     // a known row: math/operation shows its slots and its declaration
     const math = pages['math.md'];
-    assert.match(math, /\| `math\/operation` \| Operation \| .* \| A:number,array,object, B:number \| =:number \| pure; default ancestors: On Request/);
+    assert.match(math, /\| `math\/operation` \| Operation \| .* \| A:number,array,object, B:number \| =:number,array,object \| pure; default ancestors: On Request/);
     assert.match(pages['events.md'], /\| `events\/timer` \|.*ticks/);
 });

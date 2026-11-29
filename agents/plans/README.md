@@ -24,6 +24,8 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
+| 2026-11-29 | [Peer review and automatic widgets for typed inputs](2026-11-29-automatic-input-widget-review.md) | accepted for 0.18.1 |
+| 2026-11-29 | [Typed inputs as widgets](2026-11-29-input-widgets.md) | implemented |
 | 2026-11-28 | [Fork follow-up roadmap cards](2026-11-28-fork-follow-up.md) | 0.18 regression checks passed on the working tree, later work proposed |
 | 2026-11-27 | [Pipeline and priority review](2026-11-27-pipeline-priority-review.md): release gates, host tracks, library work, proposals, cards and decisions | current |
 | 2026-11-27 | [Legacy project compatibility and 3D editor integration](2026-11-27-legacy-projects-and-editor-integration.md): downstream browser checks, classic-script bundle, WebGLStudio upgrade, and nunuStudio integration | in progress |

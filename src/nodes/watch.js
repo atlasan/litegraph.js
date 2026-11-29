@@ -76,7 +76,7 @@ class WatchValue {
         }
     }
     onMouseDown(e, pos, node){
-        console.debug(this.title,this.id,"onMouseDown",arguments);
+        LiteGraph.logDiagnostic("trace", "litegraph/watch", this.title,this.id,"onMouseDown",arguments);
         this.handleClick(pos);
     }
     onConnectionsChange(connection, slot, connected, link_info) {
@@ -348,7 +348,7 @@ class WatchValue {
 
             Object.keys(data).forEach((key, index) => {
                 const childNodeId = `${nodeId}-${key}`;
-                console.debug(currentDepth+"::"+childNodeId);
+                LiteGraph.logDiagnostic("trace", "litegraph/watch", currentDepth+"::"+childNodeId);
                 this.expandUpToDepth(data[key], maxDepth, currentDepth + 1, childNodeId);
             });
         }

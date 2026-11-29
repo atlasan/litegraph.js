@@ -85,3 +85,12 @@ test.each(['html/event_listener', 'html/event_listener_remove', 'html/create_ele
     expect(LiteGraph.ON_ACTION).toBeUndefined();
     expect(LiteGraph.createNode(type).mode).toBe(LiteGraph.ON_EVENT);
 });
+
+test('create_element keeps content, class and ID independent', () => {
+    const node = LiteGraph.createNode('html/create_element');
+    Object.assign(node.properties, { type: 'div', content: '<b>Hello</b>', id: 'demo', class: 'tile' });
+    node.onAction();
+    const element = node.getOutputData(0);
+    expect([element.tagName, element.innerHTML, element.id, element.className])
+        .toEqual(['DIV', '<b>Hello</b>', 'demo', 'tile']);
+});

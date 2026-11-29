@@ -56,21 +56,21 @@ class LGGraph{
         this.triggerSlot(1, param, null, options);
     }
     onAction(action, param, options){
-        console.debug("GraphAction",action);
+        LiteGraph.logDiagnostic("trace", "litegraph/graph", "GraphAction",action);
         switch(action){
             case "start":
                 this.graph.start();
-                console.debug("this.graph.start();",this,this.graph);
+                LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.start();",this,this.graph);
             break;
             case "stop":
                 this.graph.stop();
-                console.debug("this.graph.stop();",this,this.graph);
+                LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.stop();",this,this.graph);
             break;
             case "step":
                 if(this.graph.onBeforeStep)
                     this.graph.onBeforeStep();
                 this.graph.runStep(1, !this.graph.catch_errors);
-                console.debug("this.graph.runStep(1, !this.graph.catch_errors);",this,this.graph);
+                LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.runStep(1, !this.graph.catch_errors);",this,this.graph);
                 if(this.graph.onAfterStep)
                     this.graph.onAfterStep();
             break;

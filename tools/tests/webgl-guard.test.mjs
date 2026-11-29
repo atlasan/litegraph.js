@@ -6,7 +6,7 @@ import fs from 'node:fs';
 
 // The editor loads gl-matrix as a global script before LiteGraph; do the same.
 new Function(fs.readFileSync(new URL('../../vendor/gl-matrix-min.js', import.meta.url), 'utf8')).call(globalThis);
-const { LiteGraph, LGraphTexture } = await import('../../.lg/local-build/build/litegraph.js');
+const { LiteGraph, LGraph, LGraphTexture } = await import('../../.lg/local-build/build/litegraph.js');
 
 const GL_TYPES = Object.keys(LiteGraph.registered_node_types).filter((t) => /^(texture|fx)\//.test(t));
 const BAD = [null, undefined, NaN, Infinity, {}, [], 'x', 42];
@@ -92,6 +92,32 @@ test('with WebGL, constructors initialize shared shaders without allocating a le
     });
 });
 
+test('texture/exposition sends the effective factor to the shader and preserves the local exposure', () => {
+    const graph = new LGraph();
+    const node = graph.add(LiteGraph.createNode('texture/exposition'));
+    const source = graph.add(LiteGraph.createNode('basic/const'));
+    const image = graph.add(LiteGraph.createNode('basic/const'));
+    image.outputs[0].type = 'Texture';
+    image.connect(0, node, 0);
+    image.setOutputData(0, { width: 5, height: 5, type: 1 });
+    node.isOutputConnected = () => true;
+    node._temp_texture = { width: 5, height: 5, type: 1, drawTo() {} };
+    node.setProperty('exposition', 2);
+    source.connect(0, node, 1);
+    withFakeWebGL(() => {
+        source.setOutputData(0, 0);
+        node.onExecute();
+        assert.equal(node._uniforms.u_exposition, 0);
+        assert.equal(node.properties.exposition, 2);
+        source.setOutputData(0, undefined);
+        node.onExecute();
+        assert.equal(node.getOutputData(0), undefined);
+        node.disconnectInput(1);
+        node.onExecute();
+        assert.equal(node._uniforms.u_exposition, 2);
+    });
+});
+
 test('shaderGraph created without WebGL gets its vertex template on first use', () => {
     const node = LiteGraph.createNode('texture/shaderGraph');
     assert.equal(node._context.vs_template, '');
@@ -139,4 +165,80 @@ test('property changes skipped without WebGL are applied once WebGL is up', () =
         node.onExecute();
     });
     assert.deepEqual(applied, [['code', 'saved'], ['execute'], ['execute']], 'replayed once, before running');
+});
+
+test('FX controls keep authored properties across wired uniforms and disconnects', () => {
+    withFakeWebGL(() => {
+        globalThis.gl.disable = () => {};
+        globalThis.GL.Mesh = { getScreenQuad: () => ({}) };
+        const texture = { bind() {}, width: 8, height: 8 };
+        const previousTarget = LGraphTexture.getTargetTexture;
+        LGraphTexture.getTargetTexture = () => ({ drawTo: draw => draw() });
+        try {
+            for (const [type, property, uniform] of [
+                ['fx/lens', 'aberration', 'u_aberration'],
+                ['fx/generic', 'value1', 'u_value1'],
+                ['fx/vigneting', 'intensity', 'u_intensity'],
+            ]) {
+                const graph = new LiteGraph.LGraph();
+                const node = graph.add(LiteGraph.createNode(type));
+                const source = graph.add(LiteGraph.createNode('basic/cast'));
+                const image = graph.add(LiteGraph.createNode('basic/cast'));
+                const output = graph.add(LiteGraph.createNode('basic/watch'));
+                node.connect(0, output, 0);
+                image.connect(0, node, 0);
+                image.setOutputData(0, texture);
+                node.setProperty(property, 7);
+                const input = node.exposeSlotValue(true, property);
+                const slot = node.inputs.indexOf(input);
+                assert.equal(slot, 1);
+                let uniforms;
+                const shader = { uniforms(values) { uniforms = values; return this; }, draw() {} };
+                const lookup = type === 'fx/generic' ? node.constructor.shaders : node.constructor;
+                const key = type === 'fx/generic' ? node.properties.fx : '_shader';
+                const previous = lookup[key];
+                lookup[key] = shader;
+                try {
+                    assert.ok(source.connect(0, node, slot));
+                    for (const [incoming, expected] of [[0, 0], [undefined, 1], [null, 1]]) {
+                        source.setOutputData(0, incoming);
+                        node.onExecute();
+                        assert.equal(uniforms[uniform], expected, type);
+                    }
+                    node.disconnectInput(slot);
+                    node.onExecute();
+                    assert.equal(uniforms[uniform], 7);
+                } finally { lookup[key] = previous; }
+            }
+        } finally { LGraphTexture.getTargetTexture = previousTarget; }
+    });
+});
+
+test('bokeh uses a local shape asset only while its optional texture slot is disconnected', () => {
+    withFakeWebGL(() => {
+        const graph = new LiteGraph.LGraph();
+        const node = graph.add(LiteGraph.createNode('fx/bokeh'));
+        const source = graph.add(LiteGraph.createNode('basic/cast'));
+        const image = graph.add(LiteGraph.createNode('basic/cast'));
+        const output = graph.add(LiteGraph.createNode('basic/watch'));
+        node.connect(0, output, 0);
+        image.connect(0, node, 0);
+        image.connect(0, node, 2);
+        image.setOutputData(0, {});
+        assert.equal(node.exposeSlotValue(true, 'threshold'), node.inputs[3]);
+        node.addInput('Shape', 'Texture');
+        node.properties.shape = 'star';
+        const original = LGraphTexture.getTexture;
+        const lookups = [];
+        LGraphTexture.getTexture = name => { lookups.push(name); return null; };
+        try {
+            source.connect(0, node, 4);
+            source.setOutputData(0, undefined);
+            node.onExecute();
+            assert.deepEqual(lookups, []);
+            node.disconnectInput(4);
+            node.onExecute();
+            assert.deepEqual(lookups, ['star']);
+        } finally { LGraphTexture.getTexture = original; }
+    });
 });

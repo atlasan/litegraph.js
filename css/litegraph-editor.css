@@ -210,3 +210,46 @@
 #LGEditorTopBarSelector select { max-width:210px; font-size:14px; }
 .lg-starter-panel [role="status"] { max-height:80px; overflow:auto; overflow-wrap:anywhere; }
 .litegraph-editor .header > .tools-left > * { flex-shrink:0; }
+
+.litegraph-editor .header :where(button, a, summary)::before {
+    content: var(--toolbar-icon-content, none);
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    flex: none;
+    background: currentColor;
+    mask: var(--toolbar-icon) center / contain no-repeat;
+    vertical-align: -2px;
+    margin-inline-end: 5px;
+}
+.litegraph-editor .header :where(button, a, summary):is(#new-workflow, #save, #load, #download, #webgl, #multiview, .lg-editor-switch, .lg-demo-menu > summary, #starter_button, #palette_button, #node_details_button, #playnode_button, #playstepnode_button, #livemode_button, #maximize_button) { --toolbar-icon-content: ""; }
+.litegraph-editor .header :is(#palette_button, #playnode_button, #playstepnode_button, #livemode_button, #maximize_button) img { display: none; }
+.litegraph-editor .header #maximize_button::before { margin-inline-end: 0; }
+.litegraph-editor .header .lg-demo-menu > summary { list-style: none; }
+.litegraph-editor .header :where(#new-workflow) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 2v12M2 8h12' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#save) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2h10l2 2v10H2zM5 2v4h6V2M5 14V9h6v5' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#load) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 12V3h5l2 2h5v2M2 13l2-6h11l-2 6z' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#download) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1v9M5 7l3 3 3-3M2 10v4h12v-4' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#webgl) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l6 3v8l-6 3-6-3V4zM2 4l6 3 6-3M8 7v8' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#multiview, #node_details_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 2.5h13v11h-13zM8 3v10' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(.lg-editor-switch) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 5h12m-3-3 3 3-3 3M14 11H2m3-3-3 3 3 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(.lg-demo-menu > summary, #palette_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3h2v2H2zm0 4h2v2H2zm0 4h2v2H2zm4-8h8v2H6zm0 4h8v2H6zm0 4h8v2H6z'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#starter_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l1.8 4.2L14 7l-4.2 1.8L8 13 6.2 8.8 2 7l4.2-1.8zM13 10v5m-2.5-2.5h5' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#playnode_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2l10 6-10 6z'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#playnode_button[data-running]) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 3h10v10H3z'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#playstepnode_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3l8 5-8 5zm10 0h2v10h-2z'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#livemode_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8z' fill='none' stroke='black' stroke-width='1.4'/%3E%3Ccircle cx='8' cy='8' r='1.8'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#livemode_button[data-live]) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 14l1-4 8-8 3 3-8 8zM9 4l3 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#maximize_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 2H2v4m8-4h4v4m0 4v4h-4m-8-4v4h4' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
+
+.palette-sections { display: flex; gap: 2px; }
+.litegraph-editor .palette-sections .btn { display: grid; place-items: center; inline-size: 22px; min-inline-size: 22px; block-size: 24px; padding: 0; }
+.palette-sections .btn::before { content: ""; width: 12px; height: 12px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l4 3 4-3M2 7l4 3 4-3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E"); }
+.palette-sections .btn[data-sections="collapse"]::before { transform: rotate(180deg); }
+.palette-list summary { padding: 4px 8px; cursor: pointer; color: #aed0e8; }
+.palette-list details details { margin-left: 9px; }
+
+.lg-slot-actions { display: flex; flex-wrap: wrap; gap: 3px; margin-inline-start: auto; }
+.lg-starter-panel { right: max(8px, env(safe-area-inset-right)); width: min(360px, calc(100% - 16px)); }
+.lg-expose-all { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.lg-slot-actions .lg-btn { font-size: 11px; line-height: 16px; padding: 1px 5px; }

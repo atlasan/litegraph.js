@@ -25,7 +25,7 @@ class LGAudio {
             }
             return true;
         } catch (e) {
-            console.warn?.("LGAudio: cannot set " + name, value, e.message);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGAudio: cannot set " + name, value, e.message);
             return false;
         }
     }
@@ -33,26 +33,26 @@ class LGAudio {
     static getAudioContext() {
         if (!this._audio_context) {
             window.AudioContext = window.AudioContext || window.webkitAudioContext;
-            console.debug("LGAudio","init _audio_context",window.AudioContext);
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","init _audio_context",window.AudioContext);
             if (!window.AudioContext) {
-                console.error?.("AudioContext not supported by browser");
+                LiteGraph.logDiagnostic("error", "litegraph/audio", "AudioContext not supported by browser");
                 return null;
             }
             try {
                 this._audio_context = new AudioContext();
             }catch(e){
-                console.error("LGAudio","_audio_context failed",this._audio_context);
+                LiteGraph.logDiagnostic("error", "litegraph/audio", "LGAudio","_audio_context failed",this._audio_context);
                 this._audio_context = false;
             }
             if(this._audio_context) {
                 this._audio_context.onmessage = function (msg) {
-                    console.log?.("msg", msg);
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "msg", msg);
                 };
                 this._audio_context.onended = function (msg) {
-                    console.log?.("ended", msg);
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "ended", msg);
                 };
                 this._audio_context.oncomplete = function (msg) {
-                    console.log?.("complete", msg);
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "complete", msg);
                 };
             }
         }
@@ -67,9 +67,9 @@ class LGAudio {
         try {
             audionodeA.connect(audionodeB);
             this.audios_connected[audionodeA] = audionodeB;
-            console.debug("LGraphAudio:","audioNodesConnected", audionodeA, audionodeB);
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:","audioNodesConnected", audionodeA, audionodeB);
         } catch (err) {
-            console.warn?.("LGraphAudio:","connect", err);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGraphAudio:","connect", err);
         }
     }
 
@@ -78,12 +78,12 @@ class LGAudio {
             if(this.audios_connected[audionodeA]){
                 audionodeA.disconnect(audionodeB);
                 this.audios_connected[audionodeA] = false;
-                console.debug("LGraphAudio:","audioNodesDisconnected", audionodeA, audionodeB);
+                LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:","audioNodesDisconnected", audionodeA, audionodeB);
             }else{
-                console.debug("LGraphAudio:","Not disconnecting unexisting connection",this.audios_connected, audionodeA, audionodeB);
+                LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:","Not disconnecting unexisting connection",this.audios_connected, audionodeA, audionodeB);
             }
         } catch (err) {
-            console.warn?.("LGraphAudio:","disconnect", err);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGraphAudio:","disconnect", err);
         }
     }
 
@@ -156,11 +156,11 @@ class LGAudio {
 
     // used by many nodes
     static onConnectionsChange(connection, slot, connected, link_info) {
-        console.debug("LGAudio","onConnectionsChange",connection, slot, connected, link_info);
+        LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange",connection, slot, connected, link_info);
 
         // only process the outputs events
         if (connection != LiteGraph.OUTPUT) {
-            console.debug("LGAudio","onConnectionsChange","skip checking INPUT"); // inputs are handled by the output side
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange","skip checking INPUT"); // inputs are handled by the output side
             return;
         }
 
@@ -170,7 +170,7 @@ class LGAudio {
         }
 
         if (!target_node) {
-            console.warn("LGAudio","onConnectionsChange","no target_node");
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGAudio","onConnectionsChange","no target_node");
             return;
         }
 
@@ -193,10 +193,10 @@ class LGAudio {
         // do the connection/disconnection
         if (connected) {
             LGAudio.connect(local_audionode, target_audionode);
-            console.debug("LGAudio","onConnectionsChange","CONNECT");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange","CONNECT");
         } else {
             LGAudio.disconnect(local_audionode, target_audionode);
-            console.debug("LGAudio","onConnectionsChange","DISCONNECT");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange","DISCONNECT");
         }
     }
 
@@ -218,7 +218,7 @@ class LGAudio {
 
         class_object.prototype.onConnectionsChange = LGAudio.onConnectionsChange;
         class_object.prototype.onConfigure = function(that){
-            console.debug(that.type,that.id,"audio node configured");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", that.type,that.id,"audio node configured");
         };
     }
 
@@ -246,11 +246,11 @@ class LGAudio {
 
         // Decode asynchronously
         request.onload = function () {
-            console.log?.("AudioSource loaded");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "AudioSource loaded");
             context.decodeAudioData(
                 request.response,
                 function (buffer) {
-                    console.log?.("AudioSource decoded");
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "AudioSource decoded");
                     LGAudio.cached_audios[url] = buffer;
                     if (on_complete) {
                         on_complete(buffer);
@@ -262,7 +262,7 @@ class LGAudio {
         request.send();
 
         function onError(err) {
-            console.log?.("Audio loading sample error:", err);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "Audio loading sample error:", err);
             if (on_error) {
                 on_error(err);
             }
@@ -274,6 +274,7 @@ class LGAudio {
 
 
 class LGAudioSource {
+    static inputProperties = { src: "src", gain: "gain", playbackRate: "playbackRate" };
 
     static title = "Source";
     static desc = "Plays an audio file";
@@ -369,18 +370,15 @@ class LGAudioSource {
         if (this.inputs) {
             for (let i = 0; i < this.inputs.length; ++i) {
                 let input = this.inputs[i];
-                if (input.link == null) {
-                    continue;
-                }
-                let v = this.getInputData(i);
-                if (v === undefined) {
+                if (!Object.hasOwn(this.properties, input.name)) continue;
+                let v = this.getInputOrProperty(input.name);
+                if (v == null && input.name !== "src") {
                     continue;
                 }
                 if (input.name == "gain") LGAudio.setNodeValue(this.audionode, "gain", v);
                 else if (input.name == "src") {
-                    this.setProperty("src", v);
+                    if (v !== this._effectiveSrc) this.loadSound(v);
                 } else if (input.name == "playbackRate") {
-                    this.properties.playbackRate = v;
                     for (let j = 0; j < this._audionodes.length; ++j) {
                         LGAudio.setNodeValue(this._audionodes[j], "playbackRate", v);
                     }
@@ -430,7 +428,7 @@ class LGAudioSource {
         audionode.graphnode = this;
         audionode.buffer = buffer;
         audionode.loop = this.properties.loop;
-        audionode.playbackRate.value = this.properties.playbackRate;
+        LGAudio.setNodeValue(audionode, "playbackRate", this.getInputOrProperty("playbackRate"));
         this._audionodes.push(audionode);
         audionode.connect(this.audionode); // connect to gain
 
@@ -456,6 +454,7 @@ class LGAudioSource {
     }
 
     loadSound(url) {
+        this._effectiveSrc = url;
         var that = this;
 
         // kill previous load
@@ -522,6 +521,7 @@ LiteGraph.registerNodeType("audio/source", LGAudioSource);
 //* ***************************************************
 
 class LGAudioMediaSource {
+    static inputProperties = { gain: "gain" };
 
     static title = "MediaSource";
     static desc = "Plays microphone";
@@ -582,7 +582,7 @@ class LGAudioMediaSource {
 
     openStream() {
         if (!navigator.mediaDevices) {
-            console.log?.("getUserMedia() is not supported in your browser, use chrome and enable WebRTC from about://flags");
+            LiteGraph.logDiagnostic("warn", "audio/media_source", "Media capture is unavailable in this browser");
             return;
         }
 
@@ -596,7 +596,7 @@ class LGAudioMediaSource {
 
         var that = this;
         function onFailSoHard(err) {
-            console.log?.("Media rejected", err);
+            LiteGraph.logDiagnostic("warn", "audio/media_source", "Media rejected", err);
             that._media_stream = false;
             that.boxcolor = "red";
         }
@@ -622,27 +622,15 @@ class LGAudioMediaSource {
             this.openStream();
         }
 
-        if (this.inputs) {
-            for (var i = 0; i < this.inputs.length; ++i) {
-                var input = this.inputs[i];
-                if (input.link == null) {
-                    continue;
-                }
-                var v = this.getInputData(i);
-                if (v === undefined) {
-                    continue;
-                }
-                if (input.name == "gain" && LGAudio.setNodeValue(this.audionode, "gain", v)) {
-                    this.properties.gain = v;
-                }
-            }
-        }
+        if (!this._muted) LGAudio.setNodeValue(this.audionode, "gain", this.getInputOrProperty("gain"));
     }
 
     onAction(event) {
         if (event == "Play") {
-            this.audionode.gain.value = this.properties.gain;
+            this._muted = false;
+            LGAudio.setNodeValue(this.audionode, "gain", this.getInputOrProperty("gain"));
         } else if (event == "Stop") {
+            this._muted = true;
             this.audionode.gain.value = 0;
         }
     }
@@ -667,6 +655,7 @@ LiteGraph.registerNodeType("audio/media_source", LGAudioMediaSource);
 
 
 class LGAudioAnalyser {
+    static inputProperties = { minDecibels: "minDecibels", maxDecibels: "maxDecibels", smoothingTimeConstant: "smoothingTimeConstant" };
 
     static title = "Analyser";
     static desc = "Audio Analyser";
@@ -727,11 +716,8 @@ class LGAudioAnalyser {
         // properties
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -759,6 +745,7 @@ LiteGraph.registerNodeType("audio/analyser", LGAudioAnalyser);
 
 
 class LGAudioGain {
+    static inputProperties = { gain: "gain" };
 
     static title = "Gain";
     static desc = "Audio gain";
@@ -780,8 +767,8 @@ class LGAudioGain {
 
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -855,7 +842,7 @@ class LGAudioConvolver {
         function inner(buffer) {
             that._impulse_buffer = buffer;
             that.audionode.buffer = buffer;
-            console.log?.("Impulse signal set");
+            LiteGraph.logDiagnostic("trace", "audio/convolver", "Impulse signal set");
             that._loading_impulse = false;
         }
     }
@@ -865,6 +852,7 @@ LiteGraph.registerNodeType("audio/convolver", LGAudioConvolver);
 
 
 class LGAudioDynamicsCompressor {
+    static inputProperties = { threshold: "threshold", knee: "knee", ratio: "ratio", attack: "attack", release: "release" };
 
     static title = "DynamicsCompressor";
     static desc = "Dynamics Compressor";
@@ -891,11 +879,8 @@ class LGAudioDynamicsCompressor {
         }
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null && input.name !== "reduction") {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -952,6 +937,7 @@ LGAudio.createAudioNodeWrapper(LGAudioWaveShaper);
 
 
 class LGAudioMixer {
+    static inputProperties = { gain1: "in1 gain", gain2: "in2 gain" };
 
     static title = "Mixer";
     static desc = "Audio mixer";
@@ -1005,11 +991,11 @@ class LGAudioMixer {
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
 
-            if (input.link == null || input.type == "audio") {
+            if (input.type == "audio") {
                 continue;
             }
 
-            var v = this.getInputData(i);
+            var v = this.getInputOrProperty(input.name, i === 1 ? "gain1" : "gain2");
             if (v === undefined) {
                 continue;
             }
@@ -1027,6 +1013,7 @@ LiteGraph.registerNodeType("audio/mixer", LGAudioMixer);
 
 
 class LGAudioADSR {
+    static inputProperties = { A: "A", D: "D", S: "S", R: "R" };
 
     static title = "ADSR";
     static desc = "Audio envelope";
@@ -1060,6 +1047,7 @@ class LGAudioADSR {
         var S = this.getInputOrProperty("S");
         var R = this.getInputOrProperty("R");
 
+        if ([A, D, S, R].some((value) => !Number.isFinite(value))) return;
         if (!this.gate && current_gate) {
             gain.cancelScheduledValues(0);
             gain.setValueAtTime(0, now);
@@ -1088,6 +1076,7 @@ LiteGraph.registerNodeType("audio/adsr", LGAudioADSR);
 
 
 class LGAudioDelay {
+    static inputProperties = { delayTime: "time" };
 
     static title = "Delay";
     static desc = "Audio delay";
@@ -1104,7 +1093,7 @@ class LGAudioDelay {
     }
 
     onExecute() {
-        var v = this.getInputData(1);
+        var v = this.getInputOrProperty("time", "delayTime");
         if (v !== undefined) {
             LGAudio.setNodeValue(this.audionode, "delayTime", v);
         }
@@ -1115,6 +1104,7 @@ LiteGraph.registerNodeType("audio/delay", LGAudioDelay);
 
 
 class LGAudioBiquadFilter {
+    static inputProperties = { frequency: "frequency", detune: "detune", Q: "Q" };
 
     static title = "BiquadFilter";
     static desc = "Audio filter";
@@ -1154,11 +1144,8 @@ class LGAudioBiquadFilter {
 
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -1177,6 +1164,7 @@ LiteGraph.registerNodeType("audio/biquadfilter", LGAudioBiquadFilter);
 
 
 class LGAudioOscillatorNode {
+    static inputProperties = { frequency: "frequency", detune: "detune", type: "type" };
 
     static title = "Oscillator";
     static desc = "Oscillator";
@@ -1215,7 +1203,7 @@ class LGAudioOscillatorNode {
             try {
                 this.audionode.start();
             } catch (error) {
-                console.warn?.(error);
+                LiteGraph.logDiagnostic("warn", "audio/oscillator", error);
             }
         }
     }
@@ -1242,11 +1230,8 @@ class LGAudioOscillatorNode {
 
         for (var i = 0; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -1265,6 +1250,7 @@ LiteGraph.registerNodeType("audio/oscillator", LGAudioOscillatorNode);
 
 
 class LGAudioVisualization {
+    static inputProperties = { mark: "mark" };
 
     static title = "Visualization";
     static desc = "Audio Visualization";
@@ -1283,10 +1269,6 @@ class LGAudioVisualization {
 
     onExecute() {
         this._last_buffer = this.getInputData(0);
-        var v = this.getInputData(1);
-        if (v !== undefined) {
-            this.properties.mark = v;
-        }
         this.setDirtyCanvas(true, false);
     }
 
@@ -1322,10 +1304,11 @@ class LGAudioVisualization {
         }
         ctx.stroke();
 
-        if (this.properties.mark >= 0) {
+        const mark = this.getInputOrProperty("mark");
+        if (mark != null && mark >= 0) {
             var samplerate = LGAudio.getAudioContext().sampleRate;
             var binfreq = samplerate / buffer.length;
-            x = (2 * (this.properties.mark / binfreq)) / delta;
+            x = (2 * (mark / binfreq)) / delta;
             if (x >= this.size[0]) {
                 x = this.size[0] - 1;
             }
@@ -1341,6 +1324,7 @@ LiteGraph.registerNodeType("audio/visualization", LGAudioVisualization);
 
 
 class LGAudioBandSignal {
+    static inputProperties = { band: "band" };
 
     static title = "Signal";
     static desc = "extract the signal of some frequency";
@@ -1362,16 +1346,13 @@ class LGAudioBandSignal {
             return;
         }
 
-        var band = this.properties.band;
-        var v = this.getInputData(1);
-        if (v !== undefined) {
-            band = v;
-        }
+        var band = this.getInputOrProperty("band");
+        if (band == null) return this.setOutputData(0, band);
 
         var samplerate = LGAudio.getAudioContext().sampleRate;
         var binfreq = samplerate / this._freqs.length;
         var index = 2 * (band / binfreq);
-        v = 0;
+        var v = 0;
         if (index < 0) {
             v = this._freqs[0];
         }
@@ -1416,7 +1397,7 @@ class LGAudioScript {
         if (ctx.createScriptProcessor) {
             this.audionode = ctx.createScriptProcessor(4096, 1, 1);
         } else { // buffer size, input channels, output channels
-            console.warn?.("ScriptProcessorNode deprecated");
+            LiteGraph.logDiagnostic("warn", "audio/script", "ScriptProcessorNode deprecated");
             this.audionode = ctx.createGain(); // bypass audio
         }
 
@@ -1467,7 +1448,7 @@ class LGAudioScript {
             this._old_code = this.properties.code;
             this._callback = this._script.onaudioprocess;
         } catch (err) {
-            console.error?.("Error in onaudioprocess code", err);
+            LiteGraph.logDiagnostic("error", "audio/script", "Error in onaudioprocess code", err);
             this._callback = LGAudioScript._bypass_function;
             this.audionode.onaudioprocess = this._callback;
         }

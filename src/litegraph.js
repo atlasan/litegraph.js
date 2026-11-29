@@ -303,7 +303,7 @@ export class LiteGraphClass {
     log_methods = ['error', 'warn', 'info', 'log', 'debug'];
 
     debug = true; // enable/disable logging :: in this.debug_level is stored the actual numeric value
-    debug_level = 2; // set via this.logging_set_level
+    debug_level = 1; // warnings and errors by default
 
     constructor(){
         // if exporting stripping include for a bundle will trow error because not yet instantiated other classes
@@ -803,6 +803,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Panel.Side", name: "Side panels dock on the", type: "combo", options: ["left", "right"], default: "left", tooltip: "Where the options and node panels open. The ⇆ button in a panel switches it." });
             this.settings.define({ id: "LiteGraph.Panel.Width", name: "Side panel width (px)", type: "number", default: null, hidden: true });
             this.settings.define({ id: "LiteGraph.Panel.Collapsed", type: "json", name: "Collapsed panel sections", default: () => ({}), hidden: true });
+            this.settings.define({ id: "LiteGraph.Menu.Keyboard", name: "Context menu keyboard controls", type: "combo", options: ["search", "navigate", "off"], default: "search", tooltip: "Search and navigate menus, navigate without a filter, or use pointer controls only." });
             this.settings.define({ id: "LiteGraph.Panel.FollowSelection", name: "The node panel follows the selection", default: false, tooltip: "Selecting another node shows it in the open node panel. The ⌖ button in the panel toggles it." });
             this.settings.define({
                 id: "LiteGraph.Panel.AutoHide", name: "Panel auto-hide", type: "combo", default: "none",
@@ -902,6 +903,20 @@ export class LiteGraphClass {
         this.linkRouters ??= new LinkRouterRegistry();
         this.linkStyles ??= new LinkStyleRegistry();
         this.RenderLink ??= RenderLink;
+        if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
+            this.settings.define({ id: "LiteGraph.Node.AutoInputWidgets", name: "Show automatic input widgets", default: true });
+        }
+        if (!this.settings.has("LiteGraph.Node.TooltipMode")) {
+            this.settings.define({ id: "LiteGraph.Node.TooltipMode", name: "Node tooltips", type: "combo", options: ["hover", "selected", "off"], default: "hover" });
+            this.settings.define({ id: "LiteGraph.Node.TooltipUsage", name: "Include usage in node tooltips", default: true });
+            this.settings.define({ id: "LiteGraph.Node.TooltipFontSize", name: "Node tooltip font size", type: "number", default: 12, min: 9, max: 18, step: 1, unit: "px" });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.LinkPan.Enabled")) {
+            this.settings.define({ id: "LiteGraph.Canvas.LinkPan.Enabled", name: "Pan at the edge while dragging a link", default: true });
+            this.settings.define({ id: "LiteGraph.Canvas.LinkPan.Distance", name: "Link pan edge distance", type: "number", default: 48, min: 0, max: 240, step: 1, unit: "px" });
+            this.settings.define({ id: "LiteGraph.Canvas.LinkPan.Acceleration", name: "Link pan acceleration", type: "number", default: 1800, min: 0, max: 10000, step: 50, unit: "px/s²", tooltip: "Zero reaches the target speed immediately." });
+            this.settings.define({ id: "LiteGraph.Canvas.LinkPan.MaxSpeed", name: "Link pan maximum speed", type: "number", default: 640, min: 0, max: 3000, step: 10, unit: "px/s" });
+        }
         if (!this.settings.has("LiteGraph.Canvas.LinkStyles")) {
             this.settings.define({ id: "LiteGraph.Canvas.LinkStyles", type: "json", name: "Active link styles, in order (spotlight, dim-by-type, hidden, labelled, or registered ones)", default: () => ["labelled"] });
             this.settings.define({ id: "LiteGraph.Canvas.HiddenLinkTypes", type: "json", name: "Slot types whose links the \"hidden\" link style does not draw", default: () => [] });
@@ -926,16 +941,21 @@ export class LiteGraphClass {
         this.debug_level = Number(v);
     }
 
+    /** Report a library diagnostic through the host's existing level-controlled logging sink. */
+    logDiagnostic(severity, source, message, ...details) {
+        const level = severity === "error" ? 0 : severity === "warn" ? 1 : 4;
+        if (level > (this.debug ? this.debug_level : Math.min(this.debug_level, 0))) return;
+        const record = { severity, source, message: typeof message === "string" ? message : message?.message ?? source };
+        // Traces may contain node values. Keep them out of normal warning and error reports.
+        if (this.debug && this.debug_level >= 4) record.details = typeof message === "string" ? details : [message, ...details];
+        this.logging(level, record);
+    }
+
     // entrypoint to debug log
     // pass 0 (error) to 4 (debug), (or more for verbose logging)
     logging(lvl/**/) { // arguments
 
-        if(!this.debug && this.debug_level>0) {
-            // force only errors
-            this.debug_level = 0;
-        }
-        
-        if(lvl > this.debug_level){
+        if (lvl > (this.debug ? this.debug_level : Math.min(this.debug_level, 0))) {
             return; // -- break, log only below or equal current --
         }
 
@@ -1353,8 +1373,7 @@ export class LiteGraphClass {
             try {
                 node = new base_class(title);
             } catch (err) {
-                console.warn("[ERR] createNode",err);
-                this.log_error("createNode",err);
+                this.logDiagnostic("error", "graph/create", `Failed to construct node type ${type}`, err);
                 return null;
             }
         } else {

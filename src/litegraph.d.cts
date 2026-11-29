@@ -72,15 +72,29 @@ export interface ExecSlotLayout {
     vertical?: { trigger?: ExecSlotPlacement; executed?: ExecSlotPlacement };
 }
 
+export interface SlotWidgetBinding {
+    name: string;
+    type?: string;
+    options?: Record<string, unknown>;
+    value?: unknown;
+    fallback?: boolean;
+    visibility?: "value" | "hide-connected" | "hide-unconnected";
+}
+
 export interface INodeInputSlot extends INodeSlot {
+    autoInputWidget?: string | false;
+    localValue?: unknown;
     link: LLink["id"] | null;
     /** set on an input attached to a widget (see LGraphNode.addWidgetInput) */
-    widget?: { name: string };
+    widget?: SlotWidgetBinding;
+    property?: string;
     /** an ACTION input that re-runs the node and restamps its outputs (ExecutionEngine.addRefreshInput) */
     refresh?: boolean;
 }
 export interface INodeOutputSlot extends INodeSlot {
     links: LLink["id"][] | null;
+    widget?: SlotWidgetBinding;
+    property?: string;
 }
 
 export type WidgetCallback<T extends IWidget = IWidget> = (
@@ -546,6 +560,7 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     properties_allow_output_binding: boolean;
     formatNumber(value: number | string, precision?: number): string;
     logging_set_level(level: number): void;
+    logDiagnostic(severity: "trace" | "warn" | "error", source: string, message: unknown, ...details: unknown[]): void;
     uuidv4(): string;
     isBrowser: typeof isBrowser;
     getGlobalVariable: typeof getGlobalVariable;
@@ -637,7 +652,7 @@ export declare class LGraph {
     filter: string;
     catch_errors: boolean;
     /** custom data */
-    config: object;
+    config: { autoInputWidgets?: boolean; [key: string]: any };
     elapsed_time: number;
     fixedtime: number;
     fixedtime_lapse: number;
@@ -961,6 +976,12 @@ export type SerializedLGraphNode<T extends LGraphNode = LGraphNode> = {
 
 /** https://github.com/jagenjo/litegraph.js/blob/master/guides/README.md#lgraphnode */
 export declare class LGraphNode {
+    /** Allow users to create arbitrary named input slots in the editor. Defaults to false. */
+    static allowCustomInputs?: boolean;
+    refreshAutoInputWidgets(): void;
+    getAutoInputWidgetsVisible(): boolean;
+    getAutoInputWidget(slot: INodeInputSlot): IWidget | null;
+    static inputProperties?: Record<string, string>;
     /** Resolves when initialization and declared library loading complete. */
     ready: Promise<this>;
     initialization_state: "loading" | "ready" | "error";
@@ -1002,6 +1023,7 @@ export declare class LGraphNode {
     properties_info: any[];
 
     flags: Partial<{
+        autoInputWidgets: boolean;
         collapsed: boolean
     }>;
 
@@ -1101,7 +1123,7 @@ export declare class LGraphNode {
     /** returns the node connected in the input slot */
     getInputNode(slot: number): LGraphNode | null;
     /** returns the value of an input with this name, otherwise checks if there is a property with that name */
-    getInputOrProperty<T = any>(name: string): T;
+    getInputOrProperty<T = any>(name: string, property?: string): T;
     /** tells you the last output data that went in that slot */
     getOutputData<T = any>(slot: number): T | null;
     /** tells you info about an output connection (which node, type, etc) */
@@ -1234,19 +1256,26 @@ export declare class LGraphNode {
     static isExecSlot(slot: unknown): 'trigger' | 'executed' | null;
     /** this node's exec-slot layout name or spec; overrides LiteGraph.exec_slot_layout and the setting */
     exec_slot_layout?: string | ExecSlotLayout;
+    tooltip?: string;
     getExecSlotLayout(): ExecSlotLayout | null;
     getExecSlotPlacement(is_input: boolean, slot: INodeSlot | undefined): ExecSlotPlacement | null;
     /** an exec slot's position relative to the node, or null when it sits in the slot rows */
     getExecSlotPos(is_input: boolean, slot_number: number, out?: number[]): number[] | null;
     /** the side links attach to a slot (an exec placement's dir, the slot's dir, or the default) */
     getSlotDir(is_input: boolean, slot_number: number): number;
-    getWidgetFromSlot(slot: INodeInputSlot): IWidget | null;
+    getWidgetFromSlot(slot: INodeInputSlot | INodeOutputSlot): IWidget | null;
     getSlotFromWidget(widget: IWidget): INodeInputSlot | null;
     isWidgetLinked(widget: IWidget): boolean;
+    getOutputFromWidget(widget: IWidget): INodeOutputSlot | undefined;
+    getSlotWidgetValue(widget: IWidget, mapLocal?: (value: any) => unknown): unknown;
+    isSlotWidgetVisible(widget: IWidget): boolean;
+    attachSlotWidget(input: boolean, index: number, options?: { widget?: IWidget; type?: string; value?: unknown }): IWidget | null;
+    exposeSlotValue(input: boolean, name: string, widget?: IWidget, slotType?: string): INodeInputSlot | INodeOutputSlot | null;
+    bindPropertyWidget(property: string, widget?: IWidget): IWidget | null;
     /** adds an input on the widget's row; while linked the widget is disabled and the link drives it */
     addWidgetInput(widgetOrName: IWidget | string, type?: string): INodeInputSlot | null;
     /** the linked input's data when connected, else the widget value */
-    getWidgetValue(name: string): any;
+    getWidgetValue(name: string, mapLocal?: (value: any) => unknown): any;
 
     /**
      * returns the bounding of the object, used for rendering purposes
@@ -2200,11 +2229,16 @@ export declare class LGraphCanvas {
     /** draws floating links, dashed and dimmed */
     drawFloatingLinks(ctx: CanvasRenderingContext2D): void;
     showLinkReleaseAction(action: "context-menu" | "search-box" | "none", dropped: { node: LGraphNode; output?: INodeOutputSlot | null; input?: INodeInputSlot | null }, e: any): boolean;
+    renameNodes(nodes: LGraphNode[], event?: MouseEvent): boolean;
+    getNodeTooltipText(node: LGraphNode): string;
+    setSelectedInputWidgetVisibility(node: LGraphNode, visible?: boolean): void;
+    editNodeTooltip(node: LGraphNode, event?: MouseEvent): void;
     prompt(
         title: string,
         value: any,
         callback: Function,
-        event: any
+        event?: any,
+        multiline?: boolean
     ): HTMLDivElement;
     showSearchBox(event?: MouseEvent): void;
     showEditPropertyValue(node: LGraphNode, property: any, options: any): void;
@@ -3340,6 +3374,7 @@ export declare function defaultPanelEditors(): Record<string, PanelEditor>;
 
 /** A value type definition (see LiteGraph.registerValueType). Every field is optional. */
 export interface ValueTypeDefinition {
+    autoInputWidget?: string | boolean;
     /** a type whose fields are inherited; options are merged, the base's first */
     base?: string;
     aliases?: string[];
@@ -3383,6 +3418,7 @@ export declare class ValueTypeRegistry {
     resolveEditor(info: Record<string, any> | null | undefined, value?: any, editors?: Record<string, any>): { editor: string; type: string | null; options: Record<string, any>; valueType: Readonly<ResolvedValueType> | null };
     /** the canvas widget class for a type: a registered widget type wins, then the value type's widget */
     resolveWidgetClass(type: string, widgetTypes?: Record<string, typeof BaseWidget>): { cls: typeof BaseWidget; options: Record<string, any>; valueType: Readonly<ResolvedValueType> | null } | null;
+    autoInputWidget(type: string): string | null;
     static formatAny(value: any): string;
     static clampNumber(value: number, options?: { min?: number; max?: number }): number;
     static builtins(): Record<string, ValueTypeDefinition>;

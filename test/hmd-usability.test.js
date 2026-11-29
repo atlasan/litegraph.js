@@ -89,6 +89,24 @@ test('number widget input reads the link without overwriting the saved fallback'
     expect(target.getOutputData(0)).toBe(2);
 });
 
+test('the shared widget reader converts a legacy local number and preserves a wired undefined', () => {
+    const graph = new LGraph();
+    const source = add(graph, 'basic/const');
+    const target = add(graph, 'basic/const');
+    target.properties.value = '2.5';
+    target.onExecute();
+    expect(target.getOutputData(0)).toBe(2.5);
+    const input = target.addWidgetInput('value', 'number');
+    source.connect(0, target, target.inputs.indexOf(input));
+    source.setOutputData(0, undefined);
+    target.onExecute();
+    expect(target.getOutputData(0)).toBeUndefined();
+    expect(target.serialize().properties.value).toBe('2.5');
+    target.disconnectInput(0);
+    target.onExecute();
+    expect(target.getOutputData(0)).toBe(2.5);
+});
+
 test('automatic watch distinguishes declared and observed types and bounds object inspection', () => {
     const graph = new LGraph(); const source = add(graph, 'basic/const'), watch = add(graph, 'basic/watch');
     watch.setProperty('display', 'auto'); watch.onExecute();

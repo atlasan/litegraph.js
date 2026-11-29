@@ -204,6 +204,13 @@ export class ValueTypeRegistry {
         return cls ? { cls, options: { ...valueType.options }, valueType } : null;
     }
 
+    /** Resolve an automatic input editor through the same type aliases and base types as panel editors. */
+    autoInputWidget(type) {
+        const def = this.get(type);
+        if (typeof def?.autoInputWidget === "string") return def.autoInputWidget;
+        return def?.autoInputWidget === true ? def.name : null;
+    }
+
     /** Text for any value: numbers trimmed, objects as JSON. */
     static formatAny(value) {
         if (value === undefined) return "";
@@ -275,6 +282,7 @@ export class ValueTypeRegistry {
         });
         return {
             boolean: {
+                autoInputWidget: true,
                 label: "On / off",
                 aliases: ["bool", "toggle", "BOOLEAN", "checkbox"],
                 widget: "toggle",
@@ -285,6 +293,7 @@ export class ValueTypeRegistry {
                 parse: (text) => !["", "false", "0", "off", "no"].includes(String(text).trim().toLowerCase()),
             },
             number: {
+                autoInputWidget: true,
                 label: "Number",
                 description: "A number. Arithmetic is allowed when typing (2*8+1, pi/2).",
                 examples: ["1.5", "2*8+1"],
@@ -314,6 +323,7 @@ export class ValueTypeRegistry {
                 options: { min: 0, max: 1 },
             },
             string: {
+                autoInputWidget: true,
                 label: "Text",
                 aliases: ["str", "STRING"],
                 widget: "text",
@@ -331,6 +341,7 @@ export class ValueTypeRegistry {
                 options: { multiline: true },
             },
             enum: {
+                autoInputWidget: true,
                 label: "Choice",
                 description: "One of a list of values.",
                 aliases: ["combo", "COMBO", "select", "choice"],
@@ -345,6 +356,7 @@ export class ValueTypeRegistry {
                 },
             },
             color: {
+                autoInputWidget: true,
                 label: "Colour",
                 description: "A CSS colour: #rrggbb, #rrggbbaa, rgb(...) or a name.",
                 examples: ["#ff8800", "#33669980", "rebeccapurple"],

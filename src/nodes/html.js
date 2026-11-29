@@ -111,6 +111,7 @@ LiteGraph.registerNodeReplacement({
 });
 
 export class HtmlNode {
+    static inputProperties = { html: "html" };
 
     static title = "Html Node";
     static size = [210, 130];
@@ -131,7 +132,7 @@ export class HtmlNode {
             try{
                 this.setHtml?.(sHtml); // this._html = sHtml;
             }catch(e) {
-                console.log(this, "failed setting html content");
+                LiteGraph.logDiagnostic("trace", "html/node_html", this, "failed setting html content");
                 this.setHtml?.(""); // this._html = "";
             }
         }else{
@@ -174,7 +175,7 @@ export class JsonViewerNode{
                 // this._el_cont.innerHTML = sHtml;
             }catch(e) {
                 this.setHtml?.("");
-                console.log(this, "failed setting html content");
+                LiteGraph.logDiagnostic("trace", "html/json_viewer", this, "failed setting html content");
             }
         }else{
             this.setHtml?.("");
@@ -234,7 +235,7 @@ function htmlJsonViewerHelper(json, collapsed=false, max_depth=6) {
                 }
                 element = element.replace('%TYPE%', type);
             }catch(e){
-                console.warn("html createItem error", type, value, e);
+                LiteGraph.logDiagnostic("warn", "litegraph/html", "html createItem error", type, value, e);
                 element = element.replace('%VALUE%', "[ERR]");
                 element = element.replace('%TYPE%', type);
             }
@@ -342,7 +343,7 @@ export class DOMSelectorAll {
             try {
                 res = document.querySelectorAll(sSel);
             } catch (e) {
-                console.warn?.("DOMSelectorAll: invalid selector", sSel, e.message);
+                LiteGraph.logDiagnostic("warn", "html/dom_selector_all", "DOMSelectorAll: invalid selector", sSel, e.message);
             }
         }
         this.setOutputData(0,res);
@@ -352,6 +353,7 @@ LiteGraph.registerNodeType("html/dom_selector_all", DOMSelectorAll);
 
 
 export class HtmlEventListener {
+    static inputProperties = { eventType: "eventType" };
 
     static title = "HTML Listener";
     static desc = "Add an event listener on an html element";
@@ -409,12 +411,12 @@ export class HtmlEventListener {
                         fEv = sSel.attributes["data-listener-"+eventType];
                     }
                     res = {element: sSel, function: fEv, event: eventType};
-                    console.debug("event listener added", res);
+                    LiteGraph.logDiagnostic("trace", "html/event_listener", "event listener added", res);
                     this.setOutputData(0,res);
                     break;
             }
         }else{
-            console.log?.("no el to add event");
+            LiteGraph.logDiagnostic("trace", "html/event_listener", "no el to add event");
             // this.setOutputData(2,null); // clean ?
         }
     }
@@ -451,7 +453,7 @@ export class HtmlEventListenerRemove {
             oLis.element.removeEventListener(oLis.event, oLis.function);
             res = true;
         }else{
-            console.log?.("bad element to remove listener");
+            LiteGraph.logDiagnostic("trace", "html/event_listener_remove", "bad element to remove listener");
         }
         this.setOutputData(0,res);
     }
@@ -499,6 +501,7 @@ LiteGraph.registerNodeType("html/element_value", HtmlValue);
 
 
 export class HtmlValueSet {
+    static inputProperties = { value: "value" };
 
     static title = "HTML SET Value";
     static desc = "Set the value (or the text content) of an HTML element";
@@ -529,7 +532,7 @@ export class HtmlValueSet {
                     el.textContent = sVal+"";
                     res = true;
                 }else{
-                    console.log?.("unkonwn element to set value");
+                    LiteGraph.logDiagnostic("trace", "html/element_value_set", "unkonwn element to set value");
                 }
                 /* switch(el.constructor.name){
                 }*/
@@ -545,6 +548,7 @@ LiteGraph.registerNodeType("html/element_value_set", HtmlValueSet);
 
 
 export class HtmlCreateElement {
+    static inputProperties = { type: "type", content: "content", id: "id", class: "class" };
 
     static title = "HTML Create El";
     static desc = "Create an HTML element";
@@ -574,9 +578,9 @@ export class HtmlCreateElement {
 
     onAction() {
         var sType = this.getInputOrProperty("type"); // this.getInputData(1);
-        var sId = this.getInputOrProperty("id"); // getInputData(2);
-        var sClass = this.getInputOrProperty("class"); // getInputData(3);
-        var sContent = this.getInputOrProperty("class"); // getInputData(3);
+        var sId = this.getInputOrProperty("id");
+        var sClass = this.getInputOrProperty("class");
+        var sContent = this.getInputOrProperty("content");
         var res = null;
         if (sType) {
             var el = document.createElement(sType);
@@ -666,6 +670,7 @@ LiteGraph.registerNodeType("html/remove_element", HtmlRemoveElement);
 
 
 export class HtmlElementStyle {
+    static inputProperties = { cssProperty: "cssProperty", cssValue: "cssValue" };
 
     static title = "HTML Css";
     static desc = "HTML Element apply Css Style";
@@ -709,9 +714,9 @@ export class HtmlElementStyle {
         var cssValue = this.getInputOrProperty("cssValue");
         if (element && element.style) {
             res = element.style[cssProperty] = cssValue;
-            console.log?.("applied",cssProperty,cssValue,"to",element);
+            LiteGraph.logDiagnostic("trace", "html/apply_element_css", "applied",cssProperty,cssValue,"to",element);
         }else{
-            console.log?.("no el to apply css");
+            LiteGraph.logDiagnostic("trace", "html/apply_element_css", "no el to apply css");
         }
         this.setOutputData(0,res);
     }

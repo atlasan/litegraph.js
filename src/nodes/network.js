@@ -46,7 +46,7 @@ class LGWebSocket {
     onExecute() {
         // If no websocket exists or if it is closed, attempt to connect.
         if (!this._ws || this._ws.readyState === WebSocket.CLOSED) {
-            console.debug("WSClient try to connect", this._ws?.readyState, this._ws);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WSClient try to connect", this._ws?.readyState, this._ws);
             this.connectSocket();
         }
 
@@ -74,7 +74,7 @@ class LGWebSocket {
                     if (room) payload.room = room;
                     payload = JSON.stringify(payload);
                 } catch (err) {
-                    console.error("Error stringifying data:", err);
+                    LiteGraph.logDiagnostic("error", "network/websocket", "Error stringifying data:", err);
                     continue;
                 }
 
@@ -84,9 +84,9 @@ class LGWebSocket {
                 this._last_sent_data[i] = payload;
                 try {
                     this._ws.send(payload);
-                    console.log("WS sent by execute:", i, payload);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent by execute:", i, payload);
                 } catch (err) {
-                    console.error("Error sending data:", err);
+                    LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data:", err);
                 }
             }
         }
@@ -102,7 +102,7 @@ class LGWebSocket {
         if (typeof process !== "undefined" && process.versions && process.versions.node) {
             if (!this.properties.runOnServerToo) {
                 if (!this._hasWarned) {
-                    console.warn("WsClient: not allowed to run on the server. Set 'runOnServerToo' to true to enable.");
+                    LiteGraph.logDiagnostic("warn", "network/websocket", "WsClient: not allowed to run on the server. Set 'runOnServerToo' to true to enable.");
                     this._hasWarned = true;
                 }
                 return;
@@ -122,12 +122,12 @@ class LGWebSocket {
             try {
                 WSConstructor = require("ws");
             } catch (err) {
-                console.error("WebSocket is not available: install the optional package with npm install ws", err);
+                LiteGraph.logDiagnostic("error", "network/websocket", "WebSocket is not available: install the optional package with npm install ws", err);
                 return;
             }
         }
         if (!WSConstructor) {
-            console.error("WebSocket is not available in this environment.");
+            LiteGraph.logDiagnostic("error", "network/websocket", "WebSocket is not available in this environment.");
             return;
         }
 
@@ -136,37 +136,37 @@ class LGWebSocket {
         try {
             this._ws = new WSConstructor(url);
         } catch (err) {
-            console.error("Error creating WebSocket:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "Error creating WebSocket:", err);
             return;
         }
 
         this._ws.onopen = () => {
-            console.log("WS ready");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS ready");
             this.boxcolor = "#6C6";
         };
 
         this._ws.onmessage = (e) => {
             this.boxcolor = "#AFA";
-            console.info("WS on message:", e.data);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS on message:", e.data);
             let data = e.data;
 
             if (typeof data === "string") {
                 try {
                     data = JSON.parse(data);
                 } catch (err) {
-                    console.warn("Received non-JSON data:", data);
+                    LiteGraph.logDiagnostic("warn", "network/websocket", "Received non-JSON data:", data);
                 }
             } else if (data instanceof ArrayBuffer) {
-                console.log("Received binary data");
+                LiteGraph.logDiagnostic("trace", "network/websocket", "Received binary data");
                 const byteArray = new Uint8Array(data);
                 const binaryString = new TextDecoder("utf-8").decode(byteArray);
-                console.log("Binary data as string:", binaryString);
+                LiteGraph.logDiagnostic("trace", "network/websocket", "Binary data as string:", binaryString);
                 // Optionally, you can also convert binary data to Base64.
                 data = binaryString;
             }
 
             if (data.room && data.room !== this.properties.room) {
-                console.debug("WS: received message for different room");
+                LiteGraph.logDiagnostic("trace", "network/websocket", "WS: received message for different room");
                 return;
             }
 
@@ -180,26 +180,26 @@ class LGWebSocket {
                 if (data.data && data.data.object_class && LiteGraph[data.data.object_class]) {
                     try {
                         const obj = new LiteGraph[data.data.object_class](data.data);
-                        console.debug("WS created temporary LG object:", obj);
+                        LiteGraph.logDiagnostic("trace", "network/websocket", "WS created temporary LG object:", obj);
                         dataX = obj;
                     } catch (err) {
-                        console.error("WS Error creating object:", err);
+                        LiteGraph.logDiagnostic("error", "network/websocket", "WS Error creating object:", err);
                     }
                 } else if (dataDefined) {
-                    console.debug("WS type1 received data:", data.data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS type1 received data:", data.data);
                     dataX = data.data;
                 } else {
-                    console.debug("WS type1 received UNKNOWN data:", data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS type1 received UNKNOWN data:", data);
                 }
             } else {
                 if (dataDefined) {
-                    console.debug("WS received channel data:", data.channel, data.data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS received channel data:", data.channel, data.data);
                 } else {
-                    console.debug("WS received UNKNOWN data:", data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS received UNKNOWN data:", data);
                 }
             }
             this._last_received_data[channelX] = dataX;
-            console.debug("WS updating data and triggers:", "channel", channelX, "data:", dataX, "slot:", slotX);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS updating data and triggers:", "channel", channelX, "data:", dataX, "slot:", slotX);
             // Set default output (dataRec)
             this.setOutputData("dataRec", dataX);
             // Set dynamic output if defined (for channel-specific data)
@@ -215,13 +215,13 @@ class LGWebSocket {
         };
 
         this._ws.onerror = (err) => {
-            console.error("WS connection error:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "WS connection error:", err);
             this.boxcolor = "#E88";
         };
 
         const socket = this._ws;
         this._ws.onclose = () => {
-            console.log("WS connection closed");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS connection closed");
             this.boxcolor = "#000";
             // auto-reconnect only a socket that was not closed on purpose (disconnectSocket, a new
             // connectSocket or the node's removal replace or clear this._ws first)
@@ -230,7 +230,7 @@ class LGWebSocket {
                 this._reconnect_timer = setTimeout(() => {
                     this._reconnect_timer = null;
                     if (this._ws === socket && socket.readyState === WebSocket.CLOSED) {
-                        console.log("Attempting to reconnect WS...");
+                        LiteGraph.logDiagnostic("trace", "network/websocket", "Attempting to reconnect WS...");
                         this.connectSocket();
                     }
                 }, this.properties.reconnectInterval);
@@ -242,12 +242,12 @@ class LGWebSocket {
         clearTimeout(this._reconnect_timer);
         this._reconnect_timer = null;
         if (this._ws) {
-            console.log("WS close connection");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS close connection");
             const socket = this._ws;
             this._ws = null;
             socket.close();
         } else {
-            console.log("WS no connection to close");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS no connection to close");
         }
     }
 
@@ -259,9 +259,9 @@ class LGWebSocket {
         const msg = JSON.stringify(msgObj);
         try {
             this._ws.send(msg);
-            console.log("WS sent:", msg);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent:", msg);
         } catch (err) {
-            console.error("Error sending data:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data:", err);
         }
     }
 
@@ -278,9 +278,9 @@ class LGWebSocket {
         const msg = JSON.stringify(oMsg);
         try {
             this._ws.send(msg);
-            console.log("WS sent by Action:", oMsg, action, param);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent by Action:", oMsg, action, param);
         } catch (err) {
-            console.error("Error sending data by action:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data by action:", err);
         }
     }
 
@@ -307,6 +307,7 @@ LiteGraph.registerNodeType("network/websocket", LGWebSocket);
 
 // HTTP Request
 class HTTPRequestNode {
+    static inputProperties = { url: "url" };
 
     static title = "HTTP Request";
     static desc = "Fetch data through HTTP";
@@ -397,7 +398,7 @@ class WebRTCNode {
 
     createPeerConnection() {
         if (!this.properties.stunServer || (!this.properties.turnServer && (this.properties.username || this.properties.credential))) {
-            console.warn("Incomplete WebRTC configuration. Ensure stunServer and (optionally) turnServer with username and credential are set.");
+            LiteGraph.logDiagnostic("warn", "network/webrtc", "Incomplete WebRTC configuration. Ensure stunServer and (optionally) turnServer with username and credential are set.");
             return;
         }
 
@@ -427,7 +428,7 @@ class WebRTCNode {
 
             this.peerConnection.onicecandidate = (event) => {
                 if (event.candidate) {
-                    console.debug("ICE candidate:", event.candidate);
+                    LiteGraph.logDiagnostic("trace", "network/webrtc", "ICE candidate:", event.candidate);
                 } else {
                     if (this.peerConnection.localDescription.type === "offer") {
                         this.setOutputData(0, JSON.stringify(this.peerConnection.localDescription));
@@ -442,9 +443,9 @@ class WebRTCNode {
 
             this.peerConnection.createOffer()
                 .then(offer => this.peerConnection.setLocalDescription(offer))
-                .catch(error => console.error("Error creating offer:", error));
+                .catch(error => LiteGraph.logDiagnostic("error", "network/webrtc", "Error creating offer:", error));
         } catch (error) {
-            console.error("Error creating peer connection:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Error creating peer connection:", error);
         }
     }
 
@@ -452,12 +453,12 @@ class WebRTCNode {
         if (!this.dataChannel) return;
 
         this.dataChannel.onopen = () => {
-            console.debug("Data channel open");
+            LiteGraph.logDiagnostic("trace", "network/webrtc", "Data channel open");
             this.boxcolor = "#00FF00";
         };
 
         this.dataChannel.onclose = () => {
-            console.debug("Data channel closed");
+            LiteGraph.logDiagnostic("trace", "network/webrtc", "Data channel closed");
             this.boxcolor = "#990000";
         };
 
@@ -467,14 +468,14 @@ class WebRTCNode {
                 this._lastReceivedData = receivedData;
                 this.setOutputData(3, receivedData);
                 this.triggerSlot(2, receivedData);
-                console.debug("Data received:", event.data);
+                LiteGraph.logDiagnostic("trace", "network/webrtc", "Data received:", event.data);
             } catch (error) {
-                console.error("Error parsing received data:", error);
+                LiteGraph.logDiagnostic("error", "network/webrtc", "Error parsing received data:", error);
             }
         };
 
         this.dataChannel.onerror = (error) => {
-            console.error("Data channel error:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Data channel error:", error);
             this.boxcolor = "#FF0000";
         };
     }
@@ -489,9 +490,9 @@ class WebRTCNode {
             if (data != null) {
                 try {
                     this.dataChannel.send(JSON.stringify(data));
-                    console.debug("Data sent:", data);
+                    LiteGraph.logDiagnostic("trace", "network/webrtc", "Data sent:", data);
                 } catch (error) {
-                    console.error("Error sending data:", error);
+                    LiteGraph.logDiagnostic("error", "network/webrtc", "Error sending data:", error);
                 }
             }
         }
@@ -507,9 +508,9 @@ class WebRTCNode {
         if (this.dataChannel && this.dataChannel.readyState === "open") {
             try {
                 this.dataChannel.send(JSON.stringify(param));
-                console.debug("Data sent by action:", param);
+                LiteGraph.logDiagnostic("trace", "network/webrtc", "Data sent by action:", param);
             } catch (error) {
-                console.error("Error sending data by action:", error);
+                LiteGraph.logDiagnostic("error", "network/webrtc", "Error sending data by action:", error);
             }
         }
     }
@@ -531,7 +532,7 @@ class WebRTCNode {
             await this.peerConnection.setLocalDescription(answer);
             this.setOutputData(1, JSON.stringify(answer));
         } catch (error) {
-            console.error("Error handling offer:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Error handling offer:", error);
         }
     }
 
@@ -539,7 +540,7 @@ class WebRTCNode {
         try {
             await this.peerConnection.setRemoteDescription(new RTCSessionDescription(JSON.parse(answer)));
         } catch (error) {
-            console.error("Error handling answer:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Error handling answer:", error);
         }
     }
 

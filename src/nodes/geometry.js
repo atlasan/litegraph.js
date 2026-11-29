@@ -34,6 +34,7 @@ function generateGeometryId() {
 }
 
 class LGraphPoints3D {
+    static inputProperties = { radius: "radius" };
     constructor() {
         this.addInput("obj", "");
         this.addInput("radius", "number");
@@ -82,8 +83,12 @@ class LGraphPoints3D {
             this.must_update = true;
         }
 
-        var radius = this.getInputData(1);
-        if (radius == null) radius = this.properties.radius;
+        var radius = this.getInputOrProperty("radius");
+        if (radius == null) {
+            this.setOutputData(0, radius);
+            this.setOutputData(1, radius);
+            return;
+        }
         if (this._last_radius != radius) {
             this._last_radius = radius;
             this.must_update = true;
@@ -99,6 +104,7 @@ class LGraphPoints3D {
         this.geometry._version = this.version;
 
         this.setOutputData(0, this.geometry);
+        this.setOutputData(1, this.points);
     }
 
     updatePoints() {
@@ -113,7 +119,7 @@ class LGraphPoints3D {
                 this.normals = new Float32Array(this.points.length);
         } else this.normals = null;
 
-        var radius = this._last_radius || this.properties.radius;
+        var radius = this._last_radius ?? this.properties.radius;
         var mode = this.properties.mode;
 
         var obj = this.getInputData(0);
@@ -234,7 +240,7 @@ class LGraphPoints3D {
                 LGraphPoints3D.generateFromInsideObject(points, size, obj);
                 // if(normals)
                 //	LGraphPoints3D.generateSphericalNormals( points, normals );
-            } else console.warn?.("wrong mode in LGraphPoints3D");
+            } else LiteGraph.logDiagnostic("warn", "geometry/points3D", "wrong mode in LGraphPoints3D");
         }
         return points;
     }
@@ -1330,7 +1336,7 @@ function registerWebGLGeometryNodes() {
             if (!mesh) return;
 
             if (!LGraphRender.onRequestCameraMatrices) {
-                console.warn?.("cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
+                LiteGraph.logDiagnostic("warn", "geometry/render_mesh", "cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
                 return;
             }
 
@@ -1613,7 +1619,7 @@ function registerWebGLGeometryNodes() {
                 this.updateMesh(geometry);
 
             if (!LGraphRender.onRequestCameraMatrices) {
-                console.warn?.("cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
+                LiteGraph.logDiagnostic("warn", "geometry/render_points", "cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
                 return;
             }
 

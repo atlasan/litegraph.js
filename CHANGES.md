@@ -5,12 +5,17 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Added
 
+* Automatic typed input widgets share their local value with Details and declared property bindings. Selected nodes can show or hide these editors or inherit the graph and editor preference. The math family preserves saved operands while wired, including when a wire carries `undefined`.
+
 * Restored the **legacy editor** with its original shell and a catalog of original and new upstream-compatible demos. Both editors link to each other from the toolbar. The minimal legacy editor and canvas embed example have their own pages.
 * Both full editors have collapsible **Demo** menus. In the current editor, insert a node from either occupied slot and undo the insertion in one step.
+* The current editor can expose a typed widget or property as an input or output. Connected inputs retain undefined and restore their saved local value on disconnect. Bulk exposure reuses existing bindings and preserves native ports. Arbitrary new inputs require a node type to opt in. An unconnected input uses its editable local value, and each binding can control when its widget is visible.
+* Double-click an expanded node title to rename it. Node tooltips offer built-in help, custom text saved with the workflow, and display settings. The node menu puts common actions first and groups socket and appearance commands.
+* The editor has a **New** button, named saves, and a warning before discarding unsaved work. The Nodes palette supports category collapse and shared search filters. Context menus offer configurable keyboard navigation and search. Link dragging supports edge panning and holding Space for manual panning.
 
 ## Changed
 
-* New **Sequence** nodes start with two inputs and two outputs and size themselves as connections change. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
+* Compact **Sequence** nodes start with two inputs and two outputs, add spare ports as connections change, and offer horizontal and vertical layouts. Collapsed base nodes show an editable primary widget or a value preview where available. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
 
 ## Fixed
 

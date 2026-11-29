@@ -49,7 +49,7 @@ class ConstantNumber {
         this.addProperty("step", 1, "number");
         this.addProperty("min", 0, "number");
         this.addProperty("max", Number.MAX_SAFE_INTEGER, "number");
-        this.widget = this.addWidget("number", "value", 1, "value", { precision: this.properties.precision, step: this.properties.step, min: this.properties.min });
+        this.widget = this.addWidget("number", "value", 1, "value", { readsInput: true, precision: this.properties.precision, step: this.properties.step, min: this.properties.min });
         this.widgets_up = true;
         this.size = [180, 30];
     }
@@ -65,7 +65,7 @@ class ConstantNumber {
     }
 
     onExecute() {
-        this.setOutputData(0, parseFloat(this.isWidgetLinked(this.widget) ? this.getWidgetValue("value") : this.properties["value"]));
+        this.setOutputData(0, this.getWidgetValue("value", parseFloat));
     }
 
     getTitle() {
@@ -81,7 +81,7 @@ class ConstantNumber {
 
     onDrawBackground() {
         // show the current value
-        this.outputs[0].label = LiteGraph.formatNumber(this.isWidgetLinked(this.widget) ? this.getWidgetValue("value") : this.properties["value"],3);
+        this.outputs[0].label = LiteGraph.formatNumber(this.getWidgetValue("value"), 3);
     }
 }
 LiteGraph.registerNodeType("basic/const", ConstantNumber);
@@ -97,14 +97,14 @@ class ConstantBoolean {
     constructor() {
         this.addOutput("bool", "boolean");
         this.addProperty("value", true);
-        this.widget = this.addWidget("toggle", "value", true, "value", { on: "true", off: "false" });
+        this.widget = this.addWidget("toggle", "value", true, "value", { readsInput: true, on: "true", off: "false" });
         this.serialize_widgets = true;
         this.widgets_up = true;
         this.size = [160, 30];
     }
 
     onExecute() {
-        this.setOutputData(0, this.properties["value"]);
+        this.setOutputData(0, this.getWidgetValue("value"));
     }
 
     onConfigure() {
@@ -113,7 +113,7 @@ class ConstantBoolean {
     }
 
     onDrawBackground() {
-        this.outputs[0].label = this.properties.value ? "true" : "false";
+        this.outputs[0].label = String(this.getWidgetValue("value"));
     }
 
     onGetInputs() {
@@ -137,13 +137,13 @@ class ConstantString {
     constructor() {
         this.addOutput("string", "string");
         this.addProperty("value", "");
-        this.widget = this.addWidget("text", "value", "", "value"); // link to property value
+        this.widget = this.addWidget("text", "value", "", "value", { readsInput: true }); // link to property value
         this.widgets_up = true;
         this.size = [180, 30];
     }
 
     onExecute() {
-        this.setOutputData(0, this.properties["value"]);
+        this.setOutputData(0, this.getWidgetValue("value"));
     }
 
     onDropFile(file) {
@@ -179,6 +179,7 @@ LiteGraph.registerNodeType("basic/object", ConstantObject);
 
 
 class ConstantFile {
+    static inputProperties = { url: "url" };
 
     static title = "Const File";
     static desc = "Fetches a file from an url";
@@ -202,10 +203,10 @@ class ConstantFile {
     }
 
     onExecute() {
-        var url = this.getInputData(0) || this.properties.url;
+        var url = this.getInputOrProperty("url");
         if (url && (url != this._url || this._type != this.properties?.type))
             this.fetchFile(url);
-        this.setOutputData(0, this._data);
+        this.setOutputData(0, this.inputs[0].link != null && !url ? url : this._data);
     }
 
     fetchFile(url) {
@@ -238,7 +239,7 @@ class ConstantFile {
             .catch((_error) => {
                 that._data = null;
                 that.boxcolor = "red";
-                console.error?.("error fetching file:", url);
+                LiteGraph.logDiagnostic("error", "basic/file", "error fetching file:", url);
             });
     }
 
@@ -288,7 +289,7 @@ class JSONParse {
 
     parse() {
         // read the text now: the action can come before this node ever executed (graph stopped)
-        const str = this.getInputData(1) ?? this._str;
+        const str = this.getInputData(1);
         if (str == null || str === "") return;
         try {
             this._str = str;
@@ -333,6 +334,7 @@ class ConstantData {
     onPropertyChanged(name, value) {
         this.widget.value = value;
         if (value == null || value == "") {
+            this._value = value;
             return;
         }
 
@@ -412,14 +414,10 @@ class ConstantArray {
 
     onExecute() {
         this.processArray();
-        // clone
-        // this._value.length = v.length;
-        // for (var i = 0; i < v.length; ++i)
-        //     this._value[i] = v[i];
-        // this.changeOutputType("arrayOut", "array");
-        // TODO restart here, convert and reprocess ad array
-        this.setOutputData(0, this._value);
-        this.setOutputData(1, this._value ? this._value.length || 0 : 0);
+        const input = this.inputs[0];
+        const array = input.link != null || input.widget ? this.getInputData(0) : this._value;
+        this.setOutputData(0, array);
+        this.setOutputData(1, array?.length ?? 0);
     }
 
     onAdded(){
@@ -446,7 +444,7 @@ class ArrayLength {
         if(["array","object"].includes(typeof(arr)) && typeof(arr.length)!=="undefined") {
             this.setOutputData(0,arr.length);
         }else{
-            console.debug?.("Not an array or object",typeof(arr),arr);
+            LiteGraph.logDiagnostic("trace", "basic/array_length", "Not an array or object",typeof(arr),arr);
             this.setOutputData(0,null);
         }
     }
@@ -487,6 +485,7 @@ LiteGraph.registerNodeType("basic/set_array", SetArray);
 
 
 class ArrayElement {
+    static inputProperties = { index: "index" };
 
     static title = "Array[i]";
     static desc = "Returns an element from an array";
@@ -500,9 +499,8 @@ class ArrayElement {
 
     onExecute() {
         var array = this.getInputData(0);
-        var index = this.getInputData(1);
-        if (index == null) index = this.properties?.index;
-        if (array == null || index == null) return;
+        var index = this.getInputOrProperty("index");
+        if (array == null || index == null) return this.setOutputData(0, undefined);
         this.setOutputData(0, array[Math.floor(Number(index))]);
     }
 }
@@ -533,6 +531,7 @@ LiteGraph.registerNodeType("basic/array_append", ArrayAppend);
 
 
 class TableElement {
+    static inputProperties = { row: "row", column: "col" };
 
     static title = "Table[row][col]";
     static desc = "Returns an element from a table";
@@ -548,11 +547,9 @@ class TableElement {
 
     onExecute() {
         var table = this.getInputData(0);
-        var row = this.getInputData(1);
-        var col = this.getInputData(2);
-        if (row == null) row = this.properties?.row;
-        if (col == null) col = this.properties?.column;
-        if (table == null || row == null || col == null) return;
+        var row = this.getInputOrProperty("row");
+        var col = this.getInputOrProperty("col", "column");
+        if (table == null || row == null || col == null) return this.setOutputData(0, undefined);
         row = table[Math.floor(Number(row))];
         if (row) this.setOutputData(0, row[Math.floor(Number(col))]);
         else this.setOutputData(0, null);
@@ -975,7 +972,7 @@ class WatchAdvanced{
             var text = this.value; //WatchAdvanced.toString(this.value);
             this.contlines = LiteGraph.canvasFillTextMultiline(ctx, text, 15, LiteGraph.NODE_TITLE_HEIGHT, this.size[0], lS, 0, y/lS); // context, text, x, y, maxWidth, lineHeight, startLine, endLine
             this.changed = false;
-            console.debug("calculated multiline",this.contlines);
+            LiteGraph.logDiagnostic("trace", "litegraph/basic", "calculated multiline",this.contlines);
         }else{
             //console.debug("not changed",this.contlines);
             
@@ -1142,6 +1139,7 @@ LiteGraph.registerNodeType("basic/cast", Cast);
 
 // Show value inside the debug console
 class Console {
+    static inputProperties = { msg: "msg" };
 
     static title = "Console";
     static desc = "Show value inside the console";
@@ -1162,9 +1160,7 @@ class Console {
     onExecute(param, options) {
         // param is the action
         const action = param;
-        let msg = this.getInputData(1); // getInputDataByName("msg");
-        // if (msg == null || typeof msg == "undefined") return;
-        if (!msg) msg = this.properties?.msg;
+        const msg = this.getInputOrProperty("msg");
         if (action == "log") {
             console.log(msg,param);
         } else if (action == "warn") {
@@ -1240,18 +1236,18 @@ class NodeScript {
     onConfigure(o) {
         if (o.properties.onExecute && LiteGraph.allow_scripts)
             this.compileCode(o.properties.onExecute);
-        else console.warn?.("Script not compiled, LiteGraph.allow_scripts is false");
+        else LiteGraph.logDiagnostic("warn", "basic/script", "Script not compiled, LiteGraph.allow_scripts is false");
     }
 
     onPropertyChanged(name, value) {
         if (name == "onExecute" && LiteGraph.allow_scripts) this.compileCode(value);
-        else console.warn?.("Script not compiled, LiteGraph.allow_scripts is false");
+        else LiteGraph.logDiagnostic("warn", "basic/script", "Script not compiled, LiteGraph.allow_scripts is false");
     }
 
     compileCode(code) {
         this._func = null;
         if (code.length > 256) {
-            console.warn?.("Script too long, max 256 chars");
+            LiteGraph.logDiagnostic("warn", "basic/script", "Script too long, max 256 chars");
         } else {
             var code_low = code.toLowerCase();
             var forbidden_words = [
@@ -1264,15 +1260,15 @@ class NodeScript {
             ]; // bad security solution
             for (var i = 0; i < forbidden_words.length; ++i) {
                 if (code_low.indexOf(forbidden_words[i]) != -1) {
-                    console.warn?.("invalid script");
+                    LiteGraph.logDiagnostic("warn", "basic/script", "invalid script");
                     return;
                 }
             }
             try {
                 this._func = new Function("A", "B", "C", "DATA", "node", code);
             } catch (err) {
-                console.error?.("Error parsing script");
-                console.error?.(err);
+                LiteGraph.logDiagnostic("error", "basic/script", "Error parsing script");
+                LiteGraph.logDiagnostic("error", "basic/script", err);
             }
         }
     }
@@ -1288,8 +1284,8 @@ class NodeScript {
             var C = this.getInputData(2);
             this.setOutputData(0, this._func(A, B, C, this.data, this));
         } catch (err) {
-            console.error?.("Error in script");
-            console.error?.(err);
+            LiteGraph.logDiagnostic("error", "basic/script", "Error in script");
+            LiteGraph.logDiagnostic("error", "basic/script", err);
         }
     }
 
@@ -1303,6 +1299,7 @@ LiteGraph.registerNodeType("basic/script", NodeScript);
 
 
 class GenericCompare {
+    static inputProperties = { A: "A", B: "B" };
 
     static title = "Compare *";
     static desc = "evaluates condition between A and B";
@@ -1328,19 +1325,8 @@ class GenericCompare {
     }
 
     onExecute() {
-        var A = this.getInputData(0);
-        if (A === undefined) {
-            A = this.properties?.A;
-        } else {
-            this.properties.A = A;
-        }
-
-        var B = this.getInputData(1);
-        if (B === undefined) {
-            B = this.properties?.B;
-        } else {
-            this.properties.B = B;
-        }
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
 
         var result = false;
         if (typeof A == typeof B) {

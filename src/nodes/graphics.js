@@ -149,13 +149,13 @@ class GraphicsImage {
             if (callback) {
                 callback(this);
             }
-            console.log?.(`Image loaded, size: ${that.img.width}x${that.img.height}`);
+            LiteGraph.logDiagnostic("trace", "graphics/image", `Image loaded, size: ${that.img.width}x${that.img.height}`);
             this.dirty = true;
             that.boxcolor = "#9F9";
             that.setDirtyCanvas(true);
         };
         this.img.onerror = function () {
-            console.log?.("error loading the image:" + url);
+            LiteGraph.logDiagnostic("warn", "graphics/image", "error loading the image:" + url);
         };
     }
 
@@ -464,7 +464,7 @@ class ImageCrop {
         if (name == "scale") {
             this.properties[name] = parseFloat(value);
             if (this.properties[name] == 0) {
-                console.error?.("Error in scale");
+                LiteGraph.logDiagnostic("error", "graphics/cropImage", "Error in scale");
                 this.properties[name] = 1.0;
             }
         } else {
@@ -671,38 +671,38 @@ class ImageVideo {
         var that = this;
         this._video.addEventListener("loadedmetadata", (_event) => {
             // onload
-            console.log?.("Duration: " + this.duration + " seconds");
-            console.log?.("Size: " + this.videoWidth + "," + this.videoHeight);
+            LiteGraph.logDiagnostic("trace", "graphics/video", "Duration: " + this.duration + " seconds");
+            LiteGraph.logDiagnostic("trace", "graphics/video", "Size: " + this.videoWidth + "," + this.videoHeight);
             that.setDirtyCanvas(true);
             this.width = this.videoWidth;
             this.height = this.videoHeight;
         });
         this._video.addEventListener("progress", (_event) => {
             // onload
-            console.log?.("video loading...");
+            LiteGraph.logDiagnostic("trace", "graphics/video", "video loading...");
         });
         this._video.addEventListener("error", (_event) => {
-            console.error?.("Error loading video: " + this.src);
+            LiteGraph.logDiagnostic("error", "graphics/video", "Error loading video: " + this.src);
             if (this.error) {
                 switch (this.error.code) {
                     case this.error.MEDIA_ERR_ABORTED:
-                        console.error?.("You stopped the video.");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "You stopped the video.");
                         break;
                     case this.error.MEDIA_ERR_NETWORK:
-                        console.error?.("Network error - please try again later.");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "Network error - please try again later.");
                         break;
                     case this.error.MEDIA_ERR_DECODE:
-                        console.error?.("Video is broken..");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "Video is broken..");
                         break;
                     case this.error.MEDIA_ERR_SRC_NOT_SUPPORTED:
-                        console.error?.("Sorry, your browser can't play this video.");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "Sorry, your browser can't play this video.");
                         break;
                 }
             }
         });
 
         this._video.addEventListener("ended", (_event) => {
-            console.log?.("Video Ended.");
+            LiteGraph.logDiagnostic("trace", "graphics/video", "Video Ended.");
             this.play(); // loop
         });
         // document.body.appendChild(this.video);
@@ -747,7 +747,7 @@ class ImageVideo {
         if (!this._video) {
             return;
         }
-        console.log?.("Video paused");
+        LiteGraph.logDiagnostic("trace", "graphics/video", "Video paused");
         this._video.pause();
     }
 
@@ -798,7 +798,7 @@ class ImageWebcam {
 
     openStream() {
         if (!navigator.mediaDevices.getUserMedia) {
-            console.log?.("getUserMedia() is not supported in your browser, use chrome and enable WebRTC from about://flags");
+            LiteGraph.logDiagnostic("warn", "graphics/webcam", "Media capture is unavailable in this browser");
             return;
         }
 
@@ -818,7 +818,7 @@ class ImageWebcam {
 
         var that = this;
         function onFailSoHard(e) {
-            console.log?.("Webcam rejected", e);
+            LiteGraph.logDiagnostic("trace", "graphics/webcam", "Webcam rejected", e);
             that._webcam_stream = false;
             ImageWebcam.is_webcam_open = false;
             that.boxcolor = "red";
@@ -869,7 +869,7 @@ class ImageWebcam {
             // when video info is loaded (size and so)
             video.onloadedmetadata = function (e) {
                 // Ready to go. Do some stuff.
-                console.log?.(e);
+                LiteGraph.logDiagnostic("trace", "graphics/webcam", e);
                 ImageWebcam.is_webcam_open = true;
             };
         }

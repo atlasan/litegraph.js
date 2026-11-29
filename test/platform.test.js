@@ -272,3 +272,22 @@ describe('canvas integration', () => {
         canvas.dispose();
     });
 });
+
+test('structured diagnostics report warnings and withhold detailed traces until requested', () => {
+    const { debug, debug_level } = LiteGraph;
+    const logging = jest.spyOn(LiteGraph, 'logging').mockImplementation(() => {});
+    try {
+        LiteGraph.debug = true;
+        LiteGraph.debug_level = 1;
+        LiteGraph.logDiagnostic('warn', 'graph/load', 'Broken link', { id: 2 });
+        LiteGraph.logDiagnostic('trace', 'graph/load', 'Inspect', { id: 2 });
+        expect(logging.mock.calls).toEqual([[1, { severity: 'warn', source: 'graph/load', message: 'Broken link' }]]);
+        LiteGraph.debug_level = 4;
+        LiteGraph.logDiagnostic('trace', 'graph/load', 'Inspect', { id: 2 });
+        expect(logging).toHaveBeenLastCalledWith(4, { severity: 'trace', source: 'graph/load', message: 'Inspect', details: [{ id: 2 }] });
+    } finally {
+        LiteGraph.debug = debug;
+        LiteGraph.debug_level = debug_level;
+        logging.mockRestore();
+    }
+});

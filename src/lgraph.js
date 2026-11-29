@@ -1472,7 +1472,8 @@ export class LGraph {
         }
 
         this.beforeChange();
-        this.inputs[name] = { name: name, type: type, value: value };
+        this.inputs[name] = { name, type };
+        if (arguments.length >= 3) this.inputs[name].value = value;
         this.onGraphChanged({action: "addInput"});
         this.afterChange();
         this.processCallbackHandlers("onInputAdded",{
@@ -2992,10 +2993,10 @@ export class LGraph {
                 var n_info = nodes[i]; // stored info
                 // a renamed type (an automatic replacement) loads as a placeholder and is replaced below, quietly
                 const renamed = !LiteGraph.registered_node_types[n_info.type] && LiteGraph.getNodeReplacement?.(n_info.type)?.auto && LiteGraph.settings?.get("LiteGraph.Packs.AutoReplace") !== false;
-                var node = renamed ? null : LiteGraph.createNode(n_info.type, n_info.title);
+                var node = LiteGraph.registered_node_types[n_info.type] ? LiteGraph.createNode(n_info.type, n_info.title) : null;
                 if (!node) {
                     if (renamed) LiteGraph.log_debug("lgraph", "configure", "renamed node type", n_info.type, "->", renamed && LiteGraph.getNodeReplacement(n_info.type).new_type);
-                    else LiteGraph.log_warn("lgraph", "configure", "Node not found or has errors", n_info.type, n_info);
+                    else LiteGraph.logDiagnostic("warn", "graph/load", `Missing or invalid node type ${n_info.type} (node ${n_info.id})`);
 
                     // in case of error we create a replacement node to avoid losing info
                     node = new LiteGraph.LGraphNode();
@@ -3098,8 +3099,8 @@ export class LGraph {
         const { report } = result;
         if (!result.ok || report.issues.length) {
             const summary = GraphLoader.formatReport(report);
-            if (result.ok) LiteGraph.log_info("lgraph", "configureValidated", `loaded ${source} with fixes: ${summary}`);
-            else LiteGraph.log_warn("lgraph", "configureValidated", `refused ${source}: ${summary}`);
+            if (result.ok) LiteGraph.logDiagnostic("warn", "graph/load", `Loaded ${source} with fixes: ${summary}`, report);
+            else LiteGraph.logDiagnostic("error", "graph/load", `Refused ${source}: ${summary}`, report);
             this._emit("load-report", { report, ok: result.ok, source });
         }
         if (!result.ok) return { ok: false, error: true, report };
@@ -3114,7 +3115,7 @@ export class LGraph {
             data = typeof text === "string" ? JSON.parse(text) : text;
         } catch (error) {
             const report = GraphLoader.failure("bad-json", `not a JSON document: ${error.message}`);
-            LiteGraph.log_warn("lgraph", "load", `refused ${source}: ${report.issues[0].message}`);
+            LiteGraph.logDiagnostic("error", "graph/load", `Refused ${source}: ${report.issues[0].message}`, report);
             this._emit("load-report", { report, ok: false, source });
             return { ok: false, error: true, report };
         }

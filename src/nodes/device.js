@@ -1,7 +1,11 @@
 // src/nodes/device.js
 import { LiteGraph } from "../litegraph.js";
 
+LiteGraph.setupPlatform();
+LiteGraph.packs.open({ id: "litegraph/device", version: LiteGraph.VERSION, title: "Device", description: "Browser information and device orientation.", builtin: true });
+
 class MobileOrientationNode {
+    static desc = "Reports calibrated device orientation angles in the browser.";
     constructor() {
         this.addOutput("alpha", "number");
         this.addOutput("beta", "number");
@@ -60,10 +64,10 @@ class MobileOrientationNode {
                     if (response === "granted") {
                         this.startListening();
                     } else {
-                        console.warn("DeviceOrientation permission denied");
+                        LiteGraph.logDiagnostic("warn", "Device/MobileOrientation", "DeviceOrientation permission denied");
                     }
                 })
-                .catch(console.error);
+                .catch((error) => LiteGraph.logDiagnostic("error", "Device/MobileOrientation", "Orientation permission request failed", error));
         } else {
             this.startListening();
         }
@@ -71,7 +75,7 @@ class MobileOrientationNode {
 
     startListening() {
         if (!window.DeviceOrientationEvent) {
-            console.warn("Device orientation is not supported.");
+            LiteGraph.logDiagnostic("warn", "Device/MobileOrientation", "Device orientation is not supported.");
             return;
         }
 
@@ -147,6 +151,7 @@ LiteGraph.registerNodeType("Device/MobileOrientation", MobileOrientationNode);
 
 
 class DeviceInfoNode {
+    static desc = "Reports the browser and device information exposed by the current host.";
     constructor() {
         this.addOutput("info", "DeviceInfo|object");
         this.output = this.getDeviceInfo();
@@ -183,3 +188,5 @@ class DeviceInfoNode {
 
 LiteGraph.registerNodeType("Device/BrowserInfo", DeviceInfoNode);
 
+LiteGraph.declareCapabilities("Device/", ["browser"]);
+LiteGraph.packs.close("litegraph/device");

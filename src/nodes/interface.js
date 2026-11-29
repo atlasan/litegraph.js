@@ -17,6 +17,23 @@ class WidgetButton {
         this.addProperty("message", "");
         this.size = [84, 84];
         this.clicked = false;
+        const size = this.size;
+        this.compactWidget = this.addWidget("button", "Activate", null, () => {
+            this.clicked = true;
+            try {
+                this.doExecute();
+                this.triggerSlot(0, this.properties.message);
+            } finally {
+                this.clicked = false;
+                this.setOutputData(1, false);
+            }
+        }, { collapsedOnly: true });
+        this.compactWidget.label = String(this.properties.text);
+        this.size = size;
+    }
+
+    onPropertyChanged(name, value) {
+        if (name === "text" && this.compactWidget) this.compactWidget.label = String(value);
     }
 
     onDrawForeground(ctx) {
@@ -93,6 +110,7 @@ LiteGraph.registerNodeType("widget/button", WidgetButton);
 
 
 class WidgetToggle {
+    static inputProperties = { value: "" };
 
     static title = "Toggle";
     static desc = "Toggles between true or false";
@@ -103,6 +121,10 @@ class WidgetToggle {
         this.addOutput("v", "boolean");
         this.addOutput("e", LiteGraph.EVENT);
         this.properties = { font: "", value: false };
+        this.compactWidget = this.addWidget("toggle", "Value", false, (value) => {
+            this.setOutputData(0, value);
+            this.trigger("e", value);
+        }, { property: "value", collapsedOnly: true });
         this.size = [160, 44];
     }
 
@@ -121,7 +143,7 @@ class WidgetToggle {
         ctx.fillStyle = "#AAA";
         ctx.fillRect(x, h - size, size, size);
 
-        ctx.fillStyle = this.properties.value ? "#AEF" : "#000";
+        ctx.fillStyle = this.getInputOrProperty("", "value") ? "#AEF" : "#000";
         ctx.fillRect(
             x + size * margin,
             h - size + size * margin,
@@ -136,17 +158,13 @@ class WidgetToggle {
     }
 
     onAction(_action) {
-        this.properties.value = !this.properties.value;
-        this.setOutputData(0, this.properties.value); // fresh before the event: the "event" model does not refresh
-        this.trigger("e", this.properties.value);
+        this.setProperty("value", !this.properties.value);
+        this.setOutputData(0, this.getInputOrProperty("", "value")); // fresh before the event: the "event" model does not refresh
+        this.trigger("e", this.getOutputData(0));
     }
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v != null) {
-            this.properties.value = v;
-        }
-        this.setOutputData(0, this.properties.value);
+        this.setOutputData(0, this.getInputOrProperty("", "value"));
     }
 
     onMouseDown(e, local_pos) {
@@ -156,10 +174,10 @@ class WidgetToggle {
             local_pos[0] < this.size[0] - 2 &&
             local_pos[1] < this.size[1] - 2
         ) {
-            this.properties.value = !this.properties.value;
+            this.setProperty("value", !this.properties.value);
             this.graph._version++;
-            this.setOutputData(0, this.properties.value);
-            this.trigger("e", this.properties.value);
+            this.setOutputData(0, this.getInputOrProperty("", "value"));
+            this.trigger("e", this.getOutputData(0));
             return true;
         }
     }
@@ -180,9 +198,15 @@ class WidgetNumber {
         this._remainder = 0;
         this._precision = 0;
         this.mouse_captured = false;
+        const size = this.size;
+        this.compactWidget = this.addWidget("number", "Value", this.properties.value, null, {
+            property: "value", collapsedOnly: true, min: this.properties.min, max: this.properties.max, step: this.properties.step,
+        });
+        this.size = size;
     }
 
     onDrawForeground(ctx) {
+        if (this.flags.collapsed) return;
         var x = this.size[0] * 0.5;
         var h = this.size[1];
         if (h > 30) {
@@ -218,8 +242,9 @@ class WidgetNumber {
         return t.length > 1 ? Math.min(t[1].length, 10) : 0;
     }
 
-    onPropertyChanged(_name, _value) {
+    onPropertyChanged(name, value) {
         this._precision = WidgetNumber.precisionOf(this.properties.step);
+        if (this.compactWidget && ["min", "max", "step"].includes(name)) this.compactWidget.options[name] = value;
     }
 
     onMouseDown(e, pos) {
@@ -267,12 +292,13 @@ class WidgetNumber {
             this.properties.min,
             this.properties.max,
         );
-        this.properties.value = v;
+        this.setProperty("value", v);
         this.graph._version++;
         this.setDirtyCanvas(true);
     }
 
     onMouseUp(e, pos) {
+        if (this.flags.collapsed && !this.mouse_captured) return;
         if(this.prevent_up){
             this.prevent_up = false;
             return;
@@ -280,11 +306,11 @@ class WidgetNumber {
         if (e.click_time < 200) {
             var steps = pos[1] > this.size[1] * 0.5 ? -1 : 1;
             // TOOD use setProperty
-            this.properties.value = LiteGraph.clamp(
+            this.setProperty("value", LiteGraph.clamp(
                 this.properties.value + steps * this.properties.step,
                 this.properties.min,
                 this.properties.max,
-            );
+            ));
             this.graph._version++;
             this.setDirtyCanvas(true);
         }
@@ -633,6 +659,7 @@ LiteGraph.registerNodeType("widget/hslider", WidgetHSlider);
 
 
 class WidgetProgress {
+    static inputProperties = { value: "" };
 
     static title = "Progress";
     static desc = "Shows data in linear progress";
@@ -643,11 +670,9 @@ class WidgetProgress {
         this.properties = { min: 0, max: 1, value: 0, color: "#AAF" };
     }
 
+    // A scheduled display pulls its upstream ON_REQUEST nodes before it redraws.
     onExecute() {
-        var v = this.getInputData(0);
-        if (v != undefined) {
-            this.properties["value"] = v;
-        }
+        this.setDirtyCanvas(true);
     }
 
     onDrawForeground(ctx) {
@@ -655,7 +680,7 @@ class WidgetProgress {
         ctx.lineWidth = 1;
         ctx.fillStyle = this.properties.color;
         var v =
-            (this.properties.value - this.properties.min) /
+            (this.getInputOrProperty("", "value") - this.properties.min) /
             (this.properties.max - this.properties.min);
         v = Math.min(1, v);
         v = Math.max(0, v);
@@ -666,13 +691,14 @@ LiteGraph.registerNodeType("widget/progress", WidgetProgress);
 
 
 class WidgetText {
+    static inputProperties = { value: "" };
 
     static title = "Text";
     static desc = "Shows the input value";
     // @BUG: Will draw text straight off the node with no wrapping
 
     constructor() {
-        this.addInputs("", 0);
+        this.addInput("", 0);
         this.properties = {
             value: "...",
             font: "Arial",
@@ -684,11 +710,16 @@ class WidgetText {
         };
     }
 
+    // A scheduled display pulls its upstream ON_REQUEST nodes before it redraws.
+    onExecute() {
+        this.setDirtyCanvas(true);
+    }
+
     onDrawForeground(ctx) {
         // ctx.fillStyle="#000";
         // ctx.fillRect(0,0,100,60);
         ctx.fillStyle = this.properties["color"];
-        var v = this.properties["value"];
+        var v = this.getInputOrProperty("", "value");
 
         if (this.properties["glowSize"]) {
             ctx.shadowColor = this.properties.color;
@@ -720,14 +751,6 @@ class WidgetText {
         ctx.shadowColor = "transparent";
         this.last_ctx = ctx;
         ctx.textAlign = "left";
-    }
-
-    onExecute() {
-        var v = this.getInputData(0);
-        if (v != null) {
-            this.properties["value"] = v;
-        }
-        // this.setDirtyCanvas(true);
     }
 
     resize() {

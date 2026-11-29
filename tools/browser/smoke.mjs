@@ -545,6 +545,215 @@ async function main() {
             }
         });
 
+        await step('name a save, confirm New, and expose a property from Details', async () => {
+            const state = await json(`(() => {
+                const prompt = window.prompt, confirm = window.confirm;
+                try {
+                    graph.clear();
+                    const number = graph.add(__lgSmoke.LiteGraph.createNode('basic/const'));
+                    graphcanvas.selectNode(number);
+                    document.querySelector('#node_details_button').click();
+                    const panel = graphcanvas.node_panel;
+                    const property = [...panel._rows].find((row) => row.dataset.property === 'value');
+                    const expose = (side) => [...graphcanvas.node_panel._rows]
+                        .find((row) => row.dataset.property === 'value')
+                        .querySelectorAll('.lg-slot-actions button')[side];
+                    expose(0).click();
+                    expose(1).click();
+                    const bound = property !== null && number.inputs.some((slot) => slot.property === 'value') &&
+                        number.outputs.some((slot) => slot.property === 'value') && number.widgets.length === 1;
+                    const slotActions = (node) => graphcanvas.getNodeMenuOptions(node)
+                        .find((action) => action?.content === 'Slots and widgets').submenu.options;
+                    const customInput = (node) => slotActions(node).some((action) => action?.content === 'Create input');
+                    const fixedInputs = !customInput(number) && ![...panel.querySelectorAll('button')]
+                        .some((button) => button.textContent === 'Create input');
+                    class Flexible { static allowCustomInputs = true; }
+                    __lgSmoke.LiteGraph.registerNodeType('smoke/flexible', Flexible);
+                    const optedIn = customInput(__lgSmoke.LiteGraph.createNode('smoke/flexible'));
+                    panel.querySelector('.lg-expose-all button').click();
+                    const bulk = Object.keys(number.properties).every((name) =>
+                        number.inputs.filter((slot) => slot.property === name).length === 1);
+                    panel.close();
+                    const warns = !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+                    window.prompt = () => 'Authoring smoke workflow';
+                    document.querySelector('#save').click();
+                    const saved = JSON.parse(localStorage.getItem('litegraph.workflow:Authoring smoke workflow'));
+                    const savedWithoutWarning = window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+                    number.setProperty('value', 6);
+                    graph.markModified();
+                    window.confirm = () => false;
+                    document.querySelector('#new-workflow').click();
+                    const kept = graph._nodes.length === 1;
+                    window.confirm = () => true;
+                    document.querySelector('#new-workflow').click();
+                    return { bound, bulk, fixedInputs, optedIn, warns, savedWithoutWarning, kept, cleared: graph._nodes.length === 0,
+                        clean: !graph.isModified, savedName: saved.extra.workflowName };
+                } finally {
+                    window.prompt = prompt;
+                    window.confirm = confirm;
+                }
+            })()`);
+            expect(state.bound && state.bulk && state.fixedInputs && state.optedIn && state.warns && state.savedWithoutWarning && state.kept && state.cleared && state.clean &&
+                state.savedName === 'Authoring smoke workflow', `workflow or Details controls failed: ${JSON.stringify(state)}`);
+        });
+
+        await step('rename from the title and use a collapsed widget', async () => {
+            const id = await json(`(() => {
+                graphcanvas.ds.reset();
+                const node = __lgSmoke.LiteGraph.createNode('basic/boolean');
+                node.pos = [240, 240];
+                return graph.add(node).id;
+            })()`);
+            const node = `__lgSmoke.node(${id})`;
+            await waitFor(`graphcanvas.visible_nodes.includes(${node})`, 'the boolean node');
+            await pause();
+            await doubleClick(await toClient([293, 224]));
+            await waitFor(`graphcanvas.prompt_box?.querySelector('.name').innerText === 'Node title' &&
+                document.activeElement === graphcanvas.prompt_box.querySelector('input')`, 'the title editor');
+            await type('Ready');
+            await keys([{ type: 'keyDown', value: ENTER }, { type: 'keyUp', value: ENTER }]);
+            expect(await json(`${node}.title === 'Ready'`), 'typing did not replace the title');
+
+            await pause();
+            await click(await toClient([251, 224]));
+            await waitFor(`${node}.flags.collapsed && ${node}._collapsed_width > 100`, 'the collapsed control');
+            await pause();
+            await click(await toClient([336, 224]));
+            await waitFor(`${node}.properties.value === false`, 'the collapsed toggle to change its value');
+            const details = await json(`(() => {
+                const node = ${node};
+                const builtin = graphcanvas.getNodeTooltipText(node);
+                const menu = graphcanvas.getNodeMenuOptions(node).filter(Boolean).map((item) => item.content);
+                node.tooltip = 'Workflow-specific help';
+                const custom = graphcanvas.getNodeTooltipText(node);
+                return { builtin, menu, custom, saved: node.serialize().tooltip };
+            })()`);
+            expect(details.builtin.includes('true/false') && details.custom === 'Workflow-specific help' &&
+                details.saved === details.custom && same(details.menu.slice(0, 3), ['Rename', 'Details', 'Expand']) &&
+                details.menu.includes('Slots and widgets'), `tooltip or quick actions failed: ${JSON.stringify(details)}`);
+            await evaluate('graph.clear(); graph.markSaved()');
+        });
+
+        await step('inspect a wired undefined and restore the saved input', async () => {
+            const state = await json(`(() => {
+                const { LiteGraph } = __lgSmoke;
+                class UndefinedSource {
+                    constructor() { this.addOutput('value', 'boolean'); }
+                    onExecute() { this.setOutputData(0, undefined); }
+                }
+                LiteGraph.registerNodeType('smoke/undefined-source', UndefinedSource);
+                const source = graph.add(LiteGraph.createNode('smoke/undefined-source'));
+                const target = graph.add(LiteGraph.createNode('basic/boolean'));
+                target.exposeSlotValue(true, 'value');
+                source.connect(0, target, 0);
+                source.setOutputData(0, undefined);
+                target.doExecute();
+                graphcanvas.showShowNodePanel(target);
+                graphcanvas.draw(true, true);
+                const panel = graphcanvas.node_panel;
+                const live = [...panel._rows].some(row => row.dataset.property === 'value' && row.querySelector('.lg-readonly')?.textContent === 'undefined');
+                panel.close();
+                const wired = target.getOutputData(0) === undefined && target.getInputData(0) === undefined;
+                const copy = new LiteGraph.LGraph(JSON.parse(JSON.stringify(graph.serialize())));
+                const restored = copy.getNodeById(target.id);
+                restored.disconnectInput(0);
+                restored.doExecute();
+                graph.clear(); graph.markSaved();
+                return { live, wired, property: restored.properties.value, output: restored.getOutputData(0) };
+            })()`);
+            expect(state.live && state.wired && state.property === true && state.output === true,
+                `linked boolean display and restoration: ${JSON.stringify(state)}`);
+        });
+
+        await step('override automatic input widgets on a selection and return to the graph default', async () => {
+            const state = await json(`(() => {
+                const { LiteGraph } = __lgSmoke;
+                const a = graph.add(LiteGraph.createNode('math/operation'));
+                const b = graph.add(LiteGraph.createNode('math/operation'));
+                const key = 'LiteGraph.Node.AutoInputWidgets';
+                const saved = LiteGraph.settings.get(key);
+                try {
+                    LiteGraph.settings.set(key, false);
+                    const inherited = !a.getAutoInputWidget(a.inputs[1]);
+                    graph.config.autoInputWidgets = true;
+                    graphcanvas.selectNode(a);
+                    graphcanvas.selectNode(b, true);
+                    const items = graphcanvas.getNodeMenuOptions(a).find((o) => o?.content === 'Slots and widgets')
+                        .submenu.options.find((o) => o.content === 'Automatic input widgets').submenu.options;
+                    const action = (title) => items.find((item) => item.content === title).callback();
+                    action('Hide');
+                    const hidden = [a, b].every((node) => !node.getAutoInputWidget(node.inputs[1]));
+                    graph.config.autoInputWidgets = false;
+                    action('Show');
+                    const shown = [a, b].every((node) => !!node.getAutoInputWidget(node.inputs[1]));
+                    action('Use default');
+                    graph.config.autoInputWidgets = true;
+                    graphcanvas.showShowNodePanel(a);
+                    const panel = graphcanvas.node_panel;
+                    const details = !!panel.querySelector('[data-auto-input="1"]');
+                    panel.close();
+                    return inherited && hidden && shown && details && [a, b].every((node) =>
+                        !Object.hasOwn(node.flags, 'autoInputWidgets') && node.getAutoInputWidgetsVisible());
+                } finally {
+                    LiteGraph.settings.set(key, saved);
+                    graph.clear(); graph.markSaved();
+                }
+            })()`);
+            expect(state, 'selection, graph and editor defaults or the Details editor did not agree');
+        });
+
+        await step('edit an automatic input with a canvas click and reopen its saved value', async () => {
+            const fixture = await json(`(() => {
+                const { LiteGraph } = __lgSmoke;
+                class ToggleInput {
+                    constructor() { this.addInput('Enabled', 'boolean'); }
+                }
+                LiteGraph.registerNodeType('smoke/automatic-input', ToggleInput);
+                const node = graph.add(LiteGraph.createNode('smoke/automatic-input'));
+                node.flags.autoInputWidgets = true;
+                node.pos = [320, 220];
+                graphcanvas.ds.reset();
+                graphcanvas.draw(true, true);
+                const [x, y, width, height] = node.getAutoInputWidget(node.inputs[0])._rowBounds;
+                return { id: node.id, at: [node.pos[0] + x + width / 2, node.pos[1] + y + height / 2] };
+            })()`);
+            await pause();
+            await click(await toClient(fixture.at));
+            await waitFor(`__lgSmoke.node(${fixture.id}).getInputData(0) === true`, 'the automatic toggle to change');
+            const restored = await json(`(() => {
+                const copy = new graph.constructor(JSON.parse(JSON.stringify(graph.serialize())));
+                const node = copy.getNodeById(${fixture.id});
+                graph.clear(); graph.markSaved();
+                return node.getInputData(0) === true && node.inputs[0].localValue === true;
+            })()`);
+            expect(restored, 'the reopened input lost its authored value');
+        });
+
+        await step('show toolbar icons and compact palette controls', async () => {
+            const state = await json(`(() => {
+                const toolbar = document.querySelector('.litegraph-editor .header');
+                const demo = toolbar.querySelector('.lg-demo-menu');
+                const controls = [...toolbar.querySelectorAll('.tools > button, #LGEditorTopBarSelector > :is(button, a), .lg-demo-menu > summary')];
+                const icons = controls.length >= 14 && controls.every((control) => getComputedStyle(control, '::before').maskImage.startsWith('url('));
+                const paletteButton = toolbar.querySelector('#palette_button');
+                if (!document.querySelector('.litegraph-palette')) paletteButton.click();
+                const palette = document.querySelector('.litegraph-palette');
+                const expand = palette.querySelector('[data-sections=expand]');
+                const collapse = palette.querySelector('[data-sections=collapse]');
+                const sections = [...palette.querySelectorAll('details')];
+                collapse.click();
+                const collapsed = sections.length > 0 && sections.every((section) => !section.open);
+                expand.click();
+                const expanded = sections.every((section) => section.open);
+                const width = expand.getBoundingClientRect().width;
+                paletteButton.click();
+                return { icons, starterAfterDemo: demo.nextElementSibling.id === 'starter_button', collapsed, expanded, width,
+                    tooltipFont: __lgSmoke.LiteGraph.settings.get('LiteGraph.Node.TooltipFontSize') };
+            })()`);
+            expect(state.icons && state.starterAfterDemo && state.collapsed && state.expanded && state.width <= 24 &&
+                state.tooltipFont === 12, `toolbar or tooltip settings failed: ${JSON.stringify(state)}`);
+        });
+
         await step('round-trip a workflow in the restored legacy editor', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {

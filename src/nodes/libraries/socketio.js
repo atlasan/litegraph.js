@@ -65,11 +65,11 @@ class LGSocketIO {
         if(!this._io_client){
             if(typeof(io)=="function"){
                 this._io_client = io;
-                console.debug("Got socketio lib from io",this._io_client);
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Got socketio lib from io",this._io_client);
             // }else if(typeof(ioclient)=="function"){
             }else{
                 this._io_client = LiteGraph.getGlobalVariable("io");
-                console.debug("Got socketio lib from global",this._io_client);
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Got socketio lib from global",this._io_client);
             }
             // else if(typeof(io)=="object" && typeof(io.Socket)=="function"){
             //     this._io_client = io.Socket; // should verify this, seems not working
@@ -79,7 +79,7 @@ class LGSocketIO {
             // }
         }
         if(typeof(this._io_client)=="undefined"){
-            console.debug("SocketIo lib not ready");
+            LiteGraph.logDiagnostic("trace", "network/socketio", "SocketIo lib not ready");
             return;
         }
         if(!LiteGraph.isBrowser()){
@@ -96,18 +96,18 @@ class LGSocketIO {
             this._socket = this._io_client(this.properties.url);
             
             this._socket.on("connect", () => {
-                console.log("Connected to Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Connected to Socket.IO server");
                 if (this.properties.room) {
                     this._socket.emit("join", this.properties.room);
                 }
                 this.boxcolor = "#0F0";
 
                 const engine = this._socket.io.engine;
-                console.log(engine.transport.name); // in most cases, prints "polling"
+                LiteGraph.logDiagnostic("trace", "network/socketio", engine.transport.name); // in most cases, prints "polling"
 
                 engine.once("upgrade", () => {
                     // called when the transport is upgraded (i.e. from HTTP long-polling to WebSocket)
-                    console.log("SocketIO","upgrade",engine.transport.name); // in most cases, prints "websocket"
+                    LiteGraph.logDiagnostic("trace", "network/socketio", "SocketIO","upgrade",engine.transport.name); // in most cases, prints "websocket"
                 });
 
                 engine.on("packet", ({ type, data }) => {
@@ -138,35 +138,35 @@ class LGSocketIO {
             });
 
             this._socket.on("reconnect_attempt", () => {
-                console.log("reconnect_attempt to Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "reconnect_attempt to Socket.IO server");
                 this.boxcolor = "#07F";
             });
 
             this._socket.on("reconnect", () => {
-                console.log("reconnect to Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "reconnect to Socket.IO server");
                 this.boxcolor = "#0F3";
             });
             
             this._socket.on("disconnect", () => {
-                console.log("Disconnected from Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Disconnected from Socket.IO server");
                 this.boxcolor = "#FF0";
             });
 
             this._socket.on("connect_error", (error) => {
                 if (this._socket.active) {
                   // temporary failure, the socket will automatically try to reconnect
-                  console.log("Temporary failure Socket.IO connect, retry");
+                  LiteGraph.logDiagnostic("trace", "network/socketio", "Temporary failure Socket.IO connect, retry");
                   this.boxcolor = "#FF0";
                 } else {
                   // the connection was denied by the server
                   // in that case, `socket.connect()` must be manually called in order to reconnect
-                  console.log("Error on Socket.IO connect", error.message);
+                  LiteGraph.logDiagnostic("trace", "network/socketio", "Error on Socket.IO connect", error.message);
                   this.boxcolor = "#F00";
                 }
             });
 
         }catch(e){
-            console?.warn("network/socketio", "error", e);
+            LiteGraph.logDiagnostic("warn", "network/socketio", "network/socketio", "error", e);
             this.boxcolor = "#F00";
         }
     }

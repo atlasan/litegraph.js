@@ -7,7 +7,7 @@ LiteGraph.packs.open({ id: "litegraph/nodejs-sys", version: LiteGraph.VERSION, t
  */
 class NodeJsSysHelper {
     static logError(nodeTitle, error) {
-        console.warn(`SysUtil Error: ${nodeTitle}: ${error.message || error} (line ${error.line || "?"})`);
+        LiteGraph.logDiagnostic("warn", "litegraph/nodejs-sys", `SysUtil Error: ${nodeTitle}: ${error.message || error} (line ${error.line || "?"})`);
     }
 }
 
@@ -930,7 +930,7 @@ class SysUtil_LogNode {
         this.chalk = LiteGraph.LibraryManager.getLib("chalk");
 
         if (!this.chalk && typeof console !== "undefined") {
-            console.warn("SysUtil_LogNode: Chalk library is missing, proceeding without styling.");
+            LiteGraph.logDiagnostic("warn", "sys/log", "SysUtil_LogNode: Chalk library is missing, proceeding without styling.");
         }
 
         let message = this.getInputOrProperty("message"); // Message can be any data type
@@ -1019,7 +1019,7 @@ class SysUtil_ServiceManagerNode {
 
         // Prevent execution in browsers
         if (typeof process === "undefined" || process.browser) {
-            console.warn(`${this.title}: Running in browser. Service management is disabled.`);
+            LiteGraph.logDiagnostic("warn", "sys/serviceManager", `${this.title}: Running in browser. Service management is disabled.`);
             return;
         }
 
@@ -1053,7 +1053,7 @@ class SysUtil_ServiceManagerNode {
 
     onAction(action) {
         if (typeof process === "undefined") {
-            console.warn(`${this.title}: Running in browser. Actions are disabled.`);
+            LiteGraph.logDiagnostic("warn", "sys/serviceManager", `${this.title}: Running in browser. Actions are disabled.`);
             return;
         }
 
@@ -1151,7 +1151,7 @@ class SysUtil_ServiceListNode {
         this.properties = { filter: "" };
 
         if (typeof process === "undefined" || process.browser) {
-            console.warn(`${this.title}: Running in browser. Service listing is disabled.`);
+            LiteGraph.logDiagnostic("warn", "sys/serviceList", `${this.title}: Running in browser. Service listing is disabled.`);
             return;
         }
 
@@ -1177,7 +1177,7 @@ class SysUtil_ServiceListNode {
 
     onAction(action) {
         if (typeof process === "undefined") {
-            console.warn(`${this.title}: Running in browser. Actions are disabled.`);
+            LiteGraph.logDiagnostic("warn", "sys/serviceList", `${this.title}: Running in browser. Actions are disabled.`);
             return;
         }
 
@@ -1243,7 +1243,7 @@ class SysUtil_ServiceListNode {
                     this.fallbackListWindowsServices().then(resolve).catch(reject);
                 }
             } else {
-                console.warn(`${this.title}: node-windows not available. Using fallback method.`);
+                LiteGraph.logDiagnostic("warn", "sys/serviceList", `${this.title}: node-windows not available. Using fallback method.`);
                 this.fallbackListWindowsServices().then(resolve).catch(reject);
             }
         });

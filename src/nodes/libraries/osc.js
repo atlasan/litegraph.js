@@ -1,3 +1,6 @@
+LiteGraph.setupPlatform();
+LiteGraph.packs.open({ id: "litegraph/osc", version: LiteGraph.VERSION, title: "Browser OSC", description: "Messages and events over an OSC WebSocket bridge.", builtin: true });
+
 // Load OSC-JS library for both browser and server
 LiteGraph.LibraryManager.registerLibrary({
     key: "osc-js",
@@ -10,6 +13,7 @@ LiteGraph.LibraryManager.registerLibrary({
 // deferred LiteGraph.LibraryManager.loadLibrary("osc-js-browser");
 
 class OSCClientNode {
+    static inputProperties = { address: "address", message: "message" };
     static title = "WS Client for OSCBridge";
     static desc = "Send and receive OSC messages via and WebSocket Bridge.";
 
@@ -66,24 +70,24 @@ class OSCClientNode {
         this._osc.open({host: this.properties.host, port: this.properties.port});
 
         this._osc.on("open", () => {
-            console.log("Connected to OSC WebSocket server");
+            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Connected to OSC WebSocket server");
             this.boxcolor = "#0F0";
         });
 
         this._osc.on("message", (msg) => {
-            console.log("Received OSC message:", msg);
+            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Received OSC message:", msg);
             this._last_received_data = msg;
             this.setOutputData(1, msg);
             this.triggerSlot(0, msg);
         });
 
         this._osc.on("close", () => {
-            console.log("Disconnected from OSC server");
+            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Disconnected from OSC server");
             this.boxcolor = "#FF0";
         });
 
         this._osc.on("error", (error) => {
-            console.error("OSC WebSocket error:", error);
+            LiteGraph.logDiagnostic("error", "browser/network/osc_client", "OSC WebSocket error:", error);
             this.boxcolor = "#F00";
         });
     }
@@ -103,7 +107,7 @@ class OSCClientNode {
             }
             this._osc.send(oscMessage);
 
-            console.log("Sent OSC message:", oscMessage);
+            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Sent OSC message:", oscMessage);
         }
     }
 }
@@ -113,3 +117,5 @@ LiteGraph.registerNodeType("browser/network/osc_client", OSCClientNode);
 
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("browser/", ["browser", "network"]);
+
+LiteGraph.packs.close("litegraph/osc");

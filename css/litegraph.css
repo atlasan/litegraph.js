@@ -22,6 +22,8 @@
     box-shadow: 0 0 10px black;
     background-color: #2e2e2e;
     z-index: 10;
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
 }
 
 .litegraph.litecontextmenu.dark {
@@ -1226,3 +1228,5 @@
     .litegraph.dialog.lg-panel { --lg-panel-label-width: 38%; }
     .litegraph.dialog.lg-panel .property.lg-row { padding-left: 8px; column-gap: 6px; }
 }
+
+.litecontextmenu .litemenu-entry[hidden] { display: none; }

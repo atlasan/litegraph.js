@@ -311,3 +311,22 @@ test('inside a subgraph, the node menu offers to promote and unpromote widgets',
         expect(canvas.getNodeMenuOptions(scaleOf(a)).some((o) => o?.content === 'Unpromote widget "k"')).toBe(true);
     } finally { dom.window.close(); delete globalThis.window; delete globalThis.document; }
 });
+
+test('a promoted input carries explicit undefined and recovers its instance value', () => {
+    const { graph, a } = twins();
+    a.promoteWidget(scaleOf(a), 'k');
+    const widget = a.widgets.find((w) => w.name === 'k');
+    widget.value = 5;
+    const upstream = make(graph, 'src');
+    upstream.connect(0, a, a.findInputSlot('k'));
+    upstream.setOutputData(0, undefined);
+    a._pushInputs();
+    const boundary = a.subgraph._nodes.find((n) => n.type === 'graph/input' && n.properties.name === 'k');
+    boundary.onExecute();
+    expect(boundary.getOutputData(0)).toBeUndefined();
+    expect(scaleOf(a).properties.k).toBeUndefined();
+    expect(widget.value).toBe(5);
+    upstream.disconnectOutput(0);
+    a._pushInputs();
+    expect(scaleOf(a).properties.k).toBe(5);
+});

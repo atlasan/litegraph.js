@@ -147,7 +147,7 @@ class Math3DOperation {
                 vec3.cross(result, A, B);
                 break;
             default:
-                console.warn?.("Unknown operation: " + this.properties.OP);
+                LiteGraph.logDiagnostic("warn", "math3d/operation", "Unknown operation: " + this.properties.OP);
         }
         this.setOutputData(0, result);
     }
@@ -201,6 +201,7 @@ LiteGraph.registerNodeType("math3d/operation", Math3DOperation);
 
 
 class Math3DVec3Scale {
+    static inputProperties = { f: "f" };
 
     static title = "vec3_scale";
     static desc = "scales the components of a vec3";
@@ -218,10 +219,8 @@ class Math3DVec3Scale {
         if (v == null) {
             return;
         }
-        var f = this.getInputData(1);
-        if (f == null) {
-            f = this.properties.f;
-        }
+        var f = this.getInputOrProperty("f");
+        if (f == null) return this.setOutputData(0, f);
 
         var data = this._data;
         data[0] = v[0] * f;
@@ -284,6 +283,7 @@ LiteGraph.registerNodeType("math3d/vec3-normalize", Math3DVec3Normalize);
 
 
 class Math3DVec3Lerp {
+    static inputProperties = { f: "f" };
 
     static title = "vec3_lerp";
     static desc = "returns the interpolated vector";
@@ -291,7 +291,7 @@ class Math3DVec3Lerp {
     constructor() {
         this.addInput("A", "vec3");
         this.addInput("B", "vec3");
-        this.addInput("f", "vec3");
+        this.addInput("f", "number");
         this.addOutput("out", "vec3");
         this.properties = { f: 0.5 };
         this._data = new Float32Array(3);
@@ -307,6 +307,7 @@ class Math3DVec3Lerp {
             return;
         }
         var f = this.getInputOrProperty("f");
+        if (f == null) return this.setOutputData(0, f);
 
         var data = this._data;
         data[0] = A[0] * (1 - f) + B[0] * f;
@@ -384,6 +385,7 @@ if (typeof(glMatrix)!=="undefined") {
 
 
     class Math3DRotation {
+    static inputProperties = { angle: "degrees", axis: "axis" };
 
         static title = "Rotation";
         static desc = "quaternion rotation";
@@ -400,14 +402,10 @@ if (typeof(glMatrix)!=="undefined") {
         }
 
         onExecute() {
-            var angle = this.getInputData(0);
-            if (angle == null) {
-                angle = this.properties.angle;
-            }
-            var axis = this.getInputData(1);
-            if (axis == null) {
-                axis = this.properties.axis;
-            }
+            var angle = this.getInputOrProperty("degrees", "angle");
+            var axis = this.getInputOrProperty("axis");
+            if (angle == null) return this.setOutputData(0, angle);
+            if (axis == null) return this.setOutputData(0, axis);
 
             var R = quat.setAxisAngle(this._value, axis, angle * 0.0174532925);
             this.setOutputData(0, R);
@@ -532,6 +530,7 @@ if (typeof(glMatrix)!=="undefined") {
 
 
     class Math3DQuatSlerp {
+    static inputProperties = { factor: "factor" };
 
         static title = "Quat Slerp";
         static desc = "quaternion spherical interpolation";
@@ -557,10 +556,8 @@ if (typeof(glMatrix)!=="undefined") {
             if (B == null) {
                 return;
             }
-            var factor = this.properties.factor;
-            if (this.getInputData(2) != null) {
-                factor = this.getInputData(2);
-            }
+            var factor = this.getInputOrProperty("factor");
+            if (factor == null) return this.setOutputData(0, factor);
 
             var R = quat.slerp(this._value, A, B, factor);
             this.setOutputData(0, R);
@@ -638,7 +635,7 @@ if (typeof(glMatrix)!=="undefined") {
 
 // glMatrix
 } else if (LiteGraph.debug) {
-    console.warn?.("No glmatrix found, some Math3D nodes may not work");
+    LiteGraph.logDiagnostic("warn", "litegraph/math3d", "No glmatrix found, some Math3D nodes may not work");
 }
 
 // declaration pass (flows track): vector, quaternion and matrix math is pure (the gl-matrix types

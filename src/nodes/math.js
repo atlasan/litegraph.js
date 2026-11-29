@@ -109,7 +109,7 @@ class ToNumber {
 
     constructor() {
         this.addInput("in");
-        this.addOutput("out");
+        this.addOutput("out", "number");
     }
 
     onExecute() {
@@ -121,6 +121,7 @@ LiteGraph.registerNodeType("math/to_number", ToNumber);
 
 
 class MathRange {
+    static inputProperties = { in: "in", in_min: "in_min", in_max: "in_max", out_min: "out_min", out_max: "out_max" };
 
     static title = "Range";
     static desc = "Convert a number from one range to another";
@@ -147,40 +148,12 @@ class MathRange {
     }
 
     onExecute() {
-        let v;
-        if (this.inputs) {
-            for (let i = 0; i < this.inputs.length; i++) {
-                let input = this.inputs[i];
-                v = this.getInputData(i);
-                if (v === undefined) {
-                    continue;
-                }
-                this.properties[input.name] = v;
-            }
-        }
-
-        v = this.properties["in"];
-        if (v === undefined || v === null || v.constructor !== Number) {
-            v = 0;
-        }
-
-        var in_min = this.properties.in_min;
-        var in_max = this.properties.in_max;
-        var out_min = this.properties.out_min;
-        var out_max = this.properties.out_max;
-        /*
-        if( in_min > in_max )
-        {
-            in_min = in_max;
-            in_max = this.properties.in_min;
-        }
-        if( out_min > out_max )
-        {
-            out_min = out_max;
-            out_max = this.properties.out_min;
-        }
-        */
-
+        const operand = this.getInputOrProperty("in");
+        const v = typeof operand === "number" ? operand : 0;
+        const in_min = this.getInputOrProperty("in_min");
+        const in_max = this.getInputOrProperty("in_max");
+        const out_min = this.getInputOrProperty("out_min");
+        const out_max = this.getInputOrProperty("out_max");
         this._last_v =
             ((v - in_min) / (in_max - in_min)) * (out_max - out_min) + out_min;
         this.setOutputData(0, this._last_v);
@@ -209,6 +182,7 @@ LiteGraph.registerNodeType("math/range", MathRange);
 
 
 class MathRand {
+    static inputProperties = { min: "min", max: "max" };
 
     static title = "Rand";
     static desc = "Random number";
@@ -222,20 +196,8 @@ class MathRand {
 
     onExecute() {
         
-        // CHECK THIS, simple mixed inputOrProperty
-        if (this.inputs) {
-            for (var i = 0; i < this.inputs.length; i++) {
-                var input = this.inputs[i];
-                var v = this.getInputData(i);
-                if (v === undefined) {
-                    continue;
-                }
-                this.properties[input.name] = v;
-            }
-        }
-
-        var min = this.properties.min;
-        var max = this.properties.max;
+        const min = this.getInputOrProperty("min");
+        const max = this.getInputOrProperty("max");
         this._last_v = Math.random() * (max - min) + min;
         this.setOutputData(0, this._last_v);
     }
@@ -414,6 +376,7 @@ LiteGraph.registerNodeType("math/clamp", MathClamp);
 
 
 class MathLerp {
+    static inputProperties = { f: "f" };
 
     static title = "Lerp";
     static desc = "Linear Interpolation";
@@ -436,12 +399,7 @@ class MathLerp {
             v2 = 0;
         }
 
-        var f = this.properties.f;
-
-        var _f = this.getInputData(2);
-        if (_f !== undefined) {
-            f = _f;
-        }
+        const f = this.getInputOrProperty("f");
 
         this.setOutputData(0, v1 * (1 - f) + v2 * f);
     }
@@ -683,19 +641,26 @@ LiteGraph.registerNodeType("math/tendTo", MathTendTo);
 
 
 class MathOperation {
+    static inputProperties = { A: "A", B: "B" };
 
+    static resultType = "number,array,object";
     static title = "Operation";
     static desc = "Easy math operators";
 
     constructor() {
         this.addInput("A", "number,array,object");
         this.addInput("B", "number");
-        this.addOutput("=", "number");
+        this.addOutput("=", MathOperation.resultType);
         this.addProperty("A", 1);
         this.addProperty("B", 1);
         this.addProperty("OP", "+", "enum", { values: MathOperation.values });
         this._func = MathOperation.funcs[this.properties.OP];
         this._result = []; // only used for arrays
+    }
+
+    onConfigure() {
+        const output = this.outputs?.[0];
+        if (output?.name === "=" && output.type === "number") output.type = MathOperation.resultType;
     }
 
     getTitle() {
@@ -713,9 +678,9 @@ class MathOperation {
 
     onPropertyChanged(name, _value) {
         if (name != "OP") return;
-        this._func = MathOperation.funcs[this.properties.OP];
+        this._func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : null;
         if (!this._func) {
-            console.warn?.("Unknown operation: " + this.properties.OP);
+            LiteGraph.logDiagnostic("warn", "math/operation", "Unknown operator", { operator: this.properties.OP, nodeId: this.id });
             this._func = function (A) {
                 return A;
             };
@@ -723,35 +688,23 @@ class MathOperation {
     }
 
     onExecute() {
-        var A = this.getInputData(0);
-        var B = this.getInputData(1);
-        if (A != null) {
-            if (A.constructor === Number) this.properties["A"] = A;
-        } else {
-            A = this.properties["A"];
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
+        if (A == null || B == null) {
+            this.setOutputData(0, A == null ? A : B);
+            return;
         }
 
-        if (B != null) {
-            this.properties["B"] = B;
-        } else {
-            B = this.properties["B"];
-        }
-
-        var func = MathOperation.funcs[this.properties.OP] || this._func || ((a) => a);
-
-        var result;
-        if (A.constructor === Number) {
-            result = 0;
+        const func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : this._func;
+        let result;
+        if (typeof A === "number") {
             result = func(A, B);
-        } else if (A.constructor === Array) {
+        } else if (Array.isArray(A)) {
             result = this._result;
             result.length = A.length;
-            for (let i = 0; i < A.length; ++i)
-                result[i] = func(A[i], B);
+            for (let i = 0; i < A.length; ++i) result[i] = func(A[i], B);
         } else {
-            result = {};
-            for (let i in A)
-                result[i] = func(A[i], B);
+            result = Object.fromEntries(Object.entries(A).map(([key, value]) => [key, func(value, B)]));
         }
         this.setOutputData(0, result);
     }
@@ -827,6 +780,7 @@ LiteGraph.registerSearchboxExtra("math/operation", "MIN", {
 
 
 class MathCompare {
+    static inputProperties = { A: "A", B: "B" };
 
     static title = "Compare";
     static desc = "compares between two values";
@@ -841,11 +795,9 @@ class MathCompare {
     }
 
     onExecute() {
-        var A = Number(this.getInputOrProperty("A"));
-        var B = Number(this.getInputOrProperty("B"));
-        this.setProperty("A",A);
-        this.setProperty("B",B);
-        
+        const A = Number(this.getInputOrProperty("A"));
+        const B = Number(this.getInputOrProperty("B"));
+
         for (var i = 0, l = this.outputs.length; i < l; ++i) {
             var output = this.outputs[i];
             if (!output.links || !output.links.length) {
@@ -915,6 +867,7 @@ LiteGraph.registerSearchboxExtra("math/compare", "<=", {
 
 
 class MathCondition {
+    static inputProperties = { A: "A", B: "B" };
 
     static title = "Condition";
     static desc = "evaluates condition between A and B";
@@ -940,19 +893,8 @@ class MathCondition {
     }
 
     onExecute() {
-        var A = this.getInputData(0);
-        if (A === undefined) {
-            A = this.properties.A;
-        } else {
-            this.properties.A = A;
-        }
-
-        var B = this.getInputData(1);
-        if (B === undefined) {
-            B = this.properties.B;
-        } else {
-            this.properties.B = B;
-        }
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
 
         var result = true;
         switch (this.properties.OP) {
@@ -1025,6 +967,7 @@ LiteGraph.registerNodeType("math/branch", MathBranch);
 
 
 class MathAccumulate {
+    static inputProperties = { increment: "inc" };
 
     static title = "Accumulate";
     static desc = "Increments a value every time";
@@ -1041,12 +984,7 @@ class MathAccumulate {
             this.properties.value = 0;
         }
 
-        var inc = this.getInputData(0);
-        if (inc !== null) {
-            this.properties.value += inc;
-        } else {
-            this.properties.value += this.properties.increment;
-        }
+        this.properties.value += this.getInputOrProperty("inc", "increment");
         this.setOutputData(0, this.properties.value);
     }
 }
@@ -1054,6 +992,7 @@ LiteGraph.registerNodeType("math/accumulate", MathAccumulate);
 
 
 class MathTrigonometry {
+    static inputProperties = { amplitude: "amplitude", offset: "offset" };
 
     static title = "Trigonometry";
     static desc = "Sin Cos Tan";
@@ -1074,16 +1013,8 @@ class MathTrigonometry {
         if (v == null) {
             v = 0;
         }
-        var amplitude = this.properties["amplitude"];
-        var slot = this.findInputSlot("amplitude");
-        if (slot != -1) {
-            amplitude = this.getInputData(slot);
-        }
-        var offset = this.properties["offset"];
-        slot = this.findInputSlot("offset");
-        if (slot != -1) {
-            offset = this.getInputData(slot);
-        }
+        const amplitude = this.getInputOrProperty("amplitude");
+        const offset = this.getInputOrProperty("offset");
 
         for (var i = 0, l = this.outputs.length; i < l; ++i) {
             var output = this.outputs[i];
@@ -1148,6 +1079,7 @@ LiteGraph.registerSearchboxExtra("math/trigonometry", "TAN()", {
 
 // math library for safe math operations without eval
 class MathFormula {
+    static inputProperties = { x: "x", y: "y" };
 
     static title = "Formula";
     static desc = "Compute formula";
@@ -1161,9 +1093,7 @@ class MathFormula {
             "text",
             "F(x,y)",
             this.properties.formula,
-            function (v, canvas, node) {
-                node.properties.formula = v;
-            },
+            "formula",
         );
         this.addWidget("toggle", "allow", LiteGraph.allow_scripts, function (v) {
             LiteGraph.allow_scripts = v;
@@ -1182,19 +1112,8 @@ class MathFormula {
             return;
         }
 
-        var x = this.getInputData(0);
-        var y = this.getInputData(1);
-        if (x != null) {
-            this.properties["x"] = x;
-        } else {
-            x = this.properties["x"];
-        }
-
-        if (y != null) {
-            this.properties["y"] = y;
-        } else {
-            y = this.properties["y"];
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
 
         var value;
         try {
@@ -1256,6 +1175,7 @@ LiteGraph.registerNodeType("math3d/vec2-to-xy", Math3DVec2ToXY);
 
 
 class Math3DXYToVec2 {
+    static inputProperties = { x: "x", y: "y" };
 
     static title = "XY->Vec2";
     static desc = "components to vector2";
@@ -1271,14 +1191,8 @@ class Math3DXYToVec2 {
     }
 
     onExecute() {
-        var x = this.getInputData(0);
-        if (x == null) {
-            x = this.properties.x;
-        }
-        var y = this.getInputData(1);
-        if (y == null) {
-            y = this.properties.y;
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
 
         var data = this._data;
         data[0] = x;
@@ -1317,6 +1231,7 @@ LiteGraph.registerNodeType("math3d/vec3-to-xyz", Math3DVec3ToXYZ);
 
 
 class Math3DXYZToVec3 {
+    static inputProperties = { x: "x", y: "y", z: "z" };
 
     static title = "XYZ->Vec3";
     static desc = "components to vector3";
@@ -1333,18 +1248,9 @@ class Math3DXYZToVec3 {
     }
 
     onExecute() {
-        var x = this.getInputData(0);
-        if (x == null) {
-            x = this.properties.x;
-        }
-        var y = this.getInputData(1);
-        if (y == null) {
-            y = this.properties.y;
-        }
-        var z = this.getInputData(2);
-        if (z == null) {
-            z = this.properties.z;
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
+        const z = this.getInputOrProperty("z");
 
         var data = this._data;
         data[0] = x;
@@ -1386,6 +1292,7 @@ LiteGraph.registerNodeType("math3d/vec4-to-xyzw", Math3DVec4ToXYZW);
 
 
 class Math3DXYZWToVec4 {
+    static inputProperties = { x: "x", y: "y", z: "z", w: "w" };
 
     static title = "XYZW->Vec4";
     static desc = "components to vector4";
@@ -1403,22 +1310,10 @@ class Math3DXYZWToVec4 {
     }
 
     onExecute() {
-        var x = this.getInputData(0);
-        if (x == null) {
-            x = this.properties.x;
-        }
-        var y = this.getInputData(1);
-        if (y == null) {
-            y = this.properties.y;
-        }
-        var z = this.getInputData(2);
-        if (z == null) {
-            z = this.properties.z;
-        }
-        var w = this.getInputData(3);
-        if (w == null) {
-            w = this.properties.w;
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
+        const z = this.getInputOrProperty("z");
+        const w = this.getInputOrProperty("w");
 
         var data = this._data;
         data[0] = x;

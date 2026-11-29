@@ -139,7 +139,7 @@ Inside one scope every consumer of a volatile node sees the same value; the next
 - A project that assigns any legacy flag (`use_deferred_actions`, `refreshAncestorsOnActions`, `refreshAncestorsOnTriggers`, `ensureUniqueExecutionAndActionCall`, `ensureNodeSingleExecution`, `ensureNodeSingleAction`, `preventAncestorRecalculation`) gets `legacy` for new graphs, unless it sets `default_execution_model` itself. The flags are deprecated: each logs once when assigned, and they are removed no earlier than 0.20.
 - **Opt out** with one line: `LiteGraph.default_execution_model = "legacy";`.
 
-**Graph info:** with `LiteGraph.showCanvasOptions` (on in the Editor) the canvas menu offers "Options (execution: <model>)": an "Execution model" combo (one undo step) and, when nodes differ from the model's declared defaults, "Apply the model's node modes (N)" (another undo step; never automatic).
+**Graph info:** with `LiteGraph.showCanvasOptions` (on in the Editor) the canvas menu offers "Options": an "Execution model" combo (one undo step) and, when nodes differ from the model's declared defaults, "Apply the model's node modes (N)" (another undo step; never automatic).
 
 ### Declaring a node's execution needs
 
@@ -234,9 +234,11 @@ class Player {
 - **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`.
 - **Errors** in an event chain outside a step are reported like errors in a step (`node-error` with the path, an `error` state); outside `legacy` they are rethrown only when `LiteGraph.throw_errors`.
 
-Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes start with two inputs and two outputs and add a spare as each side fills. They trim unused trailing slots when links are removed and fire connected outputs in slot order.
+Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
 
 ## Widgets
+
+Open **Details** from the editor toolbar. Node types can opt into **Create input** with `static allowCustomInputs = true`. Declared optional inputs and property bindings are available independently. The Outputs section can create a typed port. Both sections can attach widgets to existing data ports. The Properties and Widgets sections can expose a value as an input or output, show a property widget, or bind a standalone widget to a property. The node’s right-click menu offers the same controls under **Create input**, **Create output**, and **Expose value**. Use **Expose all** to expose eligible visible properties as inputs, outputs, or widgets in one undo step. Existing bindings are reused. A same-name native port with no binding declaration keeps its own behavior and the new property port receives a distinct name. An unconnected input uses its editable local value. A connected input uses the wire even when it carries undefined, null, false, zero, or an empty string. Disconnecting restores the local value, including after saving and reopening. Node authors can declare native associations with `static inputProperties = { column: "col" }` to reuse an existing socket when exposing a property. The port’s **Slot widget** menu controls when to show the widget.
 
 ```js
 this.addWidget("slider", "Gain", 0.5, (v) => {}, { min: 0, max: 1 });
@@ -564,6 +566,10 @@ graph.applyExecutionState(messageFromRunner);
 
 ## Links and the view
 
+Hold a wire near the edge of the canvas to pan the view. Hold **Space** and move the pointer during a link drag to pan manually. **Options → Settings → Canvas / LinkPan** controls edge panning, the distance from the edge, acceleration, and maximum speed.
+
+Context menus support **↑/↓** to select, **→** to open a submenu, **←** or **Esc** to return, and **Enter** to activate. Each submenu has its own filter. Change **Context menu keyboard controls** in **Options → Settings** to navigate without the filter or turn off keyboard handling.
+
 ```js
 // routers: how a link runs ("spline", "linear", "straight" built in; canvas.link_router picks one by name)
 LiteGraph.linkRouters.register("diagonal", {
@@ -598,6 +604,16 @@ LiteGraph.layout.register("elk", LiteGraph.layout.constructor.elkEngine(new ELK(
 - **Command** `litegraph.layout.auto` ("Arrange all nodes" / "Arrange selected nodes" in the canvas menu).
 
 **Palette** (`LiteGraph.palette`): `groups({query, favoritesOnly})` (by pack, then category), `list`, `toggleFavorite` (setting `LiteGraph.Palette.Favorites`), `recent()` (`LiteGraph.Palette.Recent`), `preview(type)` and `insert(canvas, type, pos)` (one undo step). A DOM element dragged onto the canvas with the data type `LGraphCanvas.NODE_DRAG_MIME` (the value is a node type) inserts that node where it is dropped. The Editor's "Nodes" button opens a palette panel with search, favourites, recent types, previews on hover, and drag-to-canvas (setting `LiteGraph.Editor.Palette`).
+
+Expand or collapse each pack and category separately, or use the **Expand all** and **Collapse all** buttons beside the search field. The palette and node search accept the same filters, such as `c:math i:number`.
+
+## Node titles, controls and tooltips
+
+Double-click an expanded node's title to rename it. The node menu puts **Rename**, **Details**, and **Collapse** or **Expand** first, with socket and widget commands under **Slots and widgets**.
+
+Collapsed base nodes can show a live value preview. Nodes such as constants and toggles keep their primary widget in the title bar, where you can still edit the value. Click the collapse control to see the complete node again.
+
+Hover over a node to read its built-in description and usage. Use **Details** or **Appearance → Edit tooltip** to save a custom note with that node. The `LiteGraph.Node.TooltipMode` setting supports `hover`, `selected` (only for hovered selected nodes), and `off`. Adjust `LiteGraph.Node.TooltipFontSize` to change the default 12 px text. Turn off `LiteGraph.Node.TooltipUsage` to show descriptions without usage notes.
 
 ## Renamed node types
 
@@ -700,6 +716,18 @@ else console.warn(GraphLoader.formatReport(report));
 | `LiteGraph.Loader.MaxCoordinate` | 10000000 | absolute value of positions, sizes and bounds |
 | `LiteGraph.Loader.OnOpen` | `repair` | how `graph.load()` and the Editor's drop check files: `repair`, `strict`, or `off` (`configure()` as before) |
 
+When opening a workflow, the editor reports repaired links and validation errors. Missing node types appear in the missing-nodes panel so you can identify the required pack or choose a replacement.
+
+## Automatic input widgets
+
+A supported typed input has a local editor on its socket row and in Details. Edit the local value while disconnected. Connecting a wire gives its value precedence, including `undefined`, zero, false and the empty string. Disconnecting restores the local value. The wire, socket index and local value survive saving and reopening the workflow.
+
+Choose **Automatic input widgets** in the node menu to **Show**, **Hide**, or **Use default** for selected nodes. The graph option overrides the editor setting when set. **Use default** returns a node to the graph policy, or to the editor setting when the graph inherits it. The editor shows eligible widgets by default. Visibility only changes presentation.
+
+In a node, call `this.getWidgetValue("value")` to read the wire, bound property or standalone widget. A numeric constant uses `this.getWidgetValue("value", parseFloat)` to accept old numeric strings on disk. The conversion applies only to the disconnected value. Controls that change interaction while wired can query `isWidgetLinked(widget)`.
+
+Node authors can associate an existing input with a property through `inputProperties`. Packs can supply an automatic editor through the value type registry. Event sockets and types without a declared editor keep their ordinary socket. Creating arbitrary custom inputs remains an opt-in node capability.
+
 ## Everyday values and inspection
 
 `basic/boolean` is a persistent true/false value with a toggle widget. Its optional `toggle` action input inverts the stored value; it does not turn the boolean output into an event. Search for “toggle”, “bool”, “true” or “false”. The saved value is authoritative if a legacy document's widget value disagrees.
@@ -723,3 +751,7 @@ this.properties.slot_label_mode = "icon+text"; // optional per-node default
 Precedence is slot `label_mode`, node `properties.slot_label_mode`, then canvas `slot_label_mode` (default `"icon+text"`). The Canvas options panel exposes **Nodes → Slot labels**. Missing or unsupported icons fall back to text. `LiteGraph.getSlotLabel(node, slot, canvasMode)` supplies the display text used for drawing and minimum-size measurement. Original slot names, types and link anchors stay unchanged; right-click an icon-bearing socket to see its name and type. Widget inputs retain their widget labels and placed exec slots retain their existing arrow presentation.
 
 These are display-only strings, never HTML or asset URLs. Node-title icons continue to accept text/emoji or already loaded image objects through `node.icon` or `static def.icon`. SVG asset loading and an icon registry remain future work.
+
+### Diagnostic logging
+
+Graph opening reports errors, missing node types and repaired links at the default **Warnings and errors** level. Open **Settings → Diagnostic logging** to select a threshold. **Trace** includes detailed traces and diagnostic payloads. Programmatic hosts can set `LiteGraph.debug_level` to `1` for warnings and errors, `4` for detailed traces, or `-1` for silence. Packs can emit diagnostics through `LiteGraph.logDiagnostic(severity, source, message, ...details)` using `error`, `warn` or `trace` and the source node's registered type. Graph nodes that explicitly print user-supplied values keep their console behavior.

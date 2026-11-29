@@ -505,17 +505,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -575,7 +575,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -632,7 +632,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -703,7 +703,7 @@ Object {
             "5": Object {
               "mode": 0,
               "outputs": Array [
-                406,
+                "<undefined>",
               ],
               "properties": Object {
                 "A": 203,
@@ -924,17 +924,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -994,7 +994,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -1051,7 +1051,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -1125,7 +1125,7 @@ Object {
                 0,
               ],
               "properties": Object {
-                "A": 0,
+                "A": 203,
                 "B": 2,
                 "OP": "*",
               },
@@ -1343,17 +1343,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -1413,7 +1413,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -1470,7 +1470,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -1544,7 +1544,7 @@ Object {
                 0,
               ],
               "properties": Object {
-                "A": 0,
+                "A": 203,
                 "B": 2,
                 "OP": "*",
               },
@@ -1762,17 +1762,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -1832,7 +1832,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -1889,7 +1889,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -1963,7 +1963,7 @@ Object {
                 0,
               ],
               "properties": Object {
-                "A": 0,
+                "A": 203,
                 "B": 2,
                 "OP": "*",
               },
@@ -2642,7 +2642,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -3259,7 +3259,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -3876,7 +3876,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -4493,7 +4493,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -4601,7 +4601,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -4860,7 +4860,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -4951,7 +4951,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -4982,7 +4982,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -5241,7 +5241,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -5332,7 +5332,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -5363,7 +5363,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -5622,7 +5622,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -5713,7 +5713,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -5744,7 +5744,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -6003,7 +6003,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -6094,7 +6094,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -6178,7 +6178,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -6293,7 +6293,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -6408,7 +6408,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -6523,7 +6523,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -6684,7 +6684,7 @@ Object {
           -12,
         ],
         "properties": Object {
-          "A": -1,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -7073,7 +7073,7 @@ Object {
           -12,
         ],
         "properties": Object {
-          "A": -1,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -7462,7 +7462,7 @@ Object {
           -12,
         ],
         "properties": Object {
-          "A": -1,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -7851,7 +7851,7 @@ Object {
           0,
         ],
         "properties": Object {
-          "A": 0,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -8141,14 +8141,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 1,
       "6": 1,
@@ -8195,7 +8195,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -8269,7 +8269,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -8352,7 +8352,7 @@ Object {
           2,
         ],
         "properties": Object {
-          "A": 1,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },
@@ -8386,14 +8386,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 11,
       "6": 1,
@@ -8440,7 +8440,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -8514,7 +8514,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -8597,7 +8597,7 @@ Object {
           12,
         ],
         "properties": Object {
-          "A": 11,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },
@@ -8631,14 +8631,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 30,
       "6": 1,
@@ -8685,7 +8685,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -8759,7 +8759,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -8842,7 +8842,7 @@ Object {
           31,
         ],
         "properties": Object {
-          "A": 30,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },
@@ -8876,14 +8876,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 4,
       "6": 1,
@@ -8930,7 +8930,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -9004,7 +9004,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -9087,7 +9087,7 @@ Object {
           5,
         ],
         "properties": Object {
-          "A": 4,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },
@@ -12318,17 +12318,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -12388,7 +12388,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -12445,7 +12445,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -12516,7 +12516,7 @@ Object {
             "5": Object {
               "mode": 0,
               "outputs": Array [
-                406,
+                "<undefined>",
               ],
               "properties": Object {
                 "A": 203,
@@ -12737,17 +12737,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -12807,7 +12807,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -12864,7 +12864,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -12938,7 +12938,7 @@ Object {
                 0,
               ],
               "properties": Object {
-                "A": 0,
+                "A": 203,
                 "B": 2,
                 "OP": "*",
               },
@@ -13156,17 +13156,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -13226,7 +13226,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -13283,7 +13283,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -13357,7 +13357,7 @@ Object {
                 0,
               ],
               "properties": Object {
-                "A": 0,
+                "A": 203,
                 "B": 2,
                 "OP": "*",
               },
@@ -13575,17 +13575,17 @@ Object {
                   "0": "<undefined>",
                   "1": "<undefined>",
                   "2": null,
-                  "3": 406,
+                  "3": null,
                   "4": null,
                   "5": 2,
-                  "6": 432,
+                  "6": null,
                   "7": "<undefined>",
                 },
                 "nodes": Object {
                   "1": Object {
                     "mode": 0,
                     "outputs": Array [
-                      406,
+                      null,
                     ],
                     "properties": Object {
                       "A": 203,
@@ -13645,7 +13645,7 @@ Object {
                   "5": Object {
                     "mode": 0,
                     "outputs": Array [
-                      432,
+                      null,
                     ],
                     "properties": Object {
                       "A": 406,
@@ -13702,7 +13702,7 @@ Object {
               },
               "mode": 0,
               "outputs": Array [
-                432,
+                null,
                 "<undefined>",
               ],
               "properties": Object {
@@ -13776,7 +13776,7 @@ Object {
                 0,
               ],
               "properties": Object {
-                "A": 0,
+                "A": 203,
                 "B": 2,
                 "OP": "*",
               },
@@ -14455,7 +14455,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -15072,7 +15072,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -15689,7 +15689,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -16306,7 +16306,7 @@ Object {
             "6": Object {
               "mode": 0,
               "outputs": Array [
-                2,
+                null,
               ],
               "properties": Object {
                 "A": 1,
@@ -16414,7 +16414,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -16673,7 +16673,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -16764,7 +16764,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -16795,7 +16795,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -17054,7 +17054,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -17145,7 +17145,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -17176,7 +17176,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -17435,7 +17435,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -17526,7 +17526,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -17557,7 +17557,7 @@ Object {
       "22": 10,
       "23": "",
       "24": "<undefined>",
-      "25": 10,
+      "25": "<undefined>",
       "26": "<undefined>",
       "27": "<undefined>",
       "28": 1,
@@ -17816,7 +17816,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
-          "A": "NaN",
+          "A": 10,
           "B": 10,
         },
         "type": "math/compare",
@@ -17907,7 +17907,7 @@ Object {
       "fdf092f7-2f4a-4218-8cd3-3b1bdfa71984": Object {
         "mode": 0,
         "outputs": Array [
-          10,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 9,
@@ -17991,7 +17991,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -18106,7 +18106,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -18221,7 +18221,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -18336,7 +18336,7 @@ Object {
           3,
         ],
         "properties": Object {
-          "A": 2,
+          "A": 1,
           "B": 1,
           "OP": "+",
         },
@@ -18497,7 +18497,7 @@ Object {
           -12,
         ],
         "properties": Object {
-          "A": -1,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -18886,7 +18886,7 @@ Object {
           -12,
         ],
         "properties": Object {
-          "A": -1,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -19275,7 +19275,7 @@ Object {
           -12,
         ],
         "properties": Object {
-          "A": -1,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -19664,7 +19664,7 @@ Object {
           0,
         ],
         "properties": Object {
-          "A": 0,
+          "A": 1,
           "B": 12,
           "OP": "*",
         },
@@ -19954,14 +19954,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 1,
       "6": 1,
@@ -20008,7 +20008,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -20082,7 +20082,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -20165,7 +20165,7 @@ Object {
           2,
         ],
         "properties": Object {
-          "A": 1,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },
@@ -20199,14 +20199,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 11,
       "6": 1,
@@ -20253,7 +20253,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -20327,7 +20327,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -20410,7 +20410,7 @@ Object {
           12,
         ],
         "properties": Object {
-          "A": 11,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },
@@ -20444,14 +20444,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 30,
       "6": 1,
@@ -20498,7 +20498,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -20572,7 +20572,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -20655,7 +20655,7 @@ Object {
           31,
         ],
         "properties": Object {
-          "A": 30,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },
@@ -20689,14 +20689,14 @@ Object {
       "0": "<undefined>",
       "1": "<undefined>",
       "10": 1,
-      "11": 1,
+      "11": "<undefined>",
       "12": "<undefined>",
       "13": "<undefined>",
       "14": "<undefined>",
       "15": "<undefined>",
       "16": "<undefined>",
       "2": 1,
-      "3": 3,
+      "3": "<undefined>",
       "4": "<undefined>",
       "5": 4,
       "6": 1,
@@ -20743,7 +20743,7 @@ Object {
       "13": Object {
         "mode": 0,
         "outputs": Array [
-          1,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 0,
@@ -20817,7 +20817,7 @@ Object {
       "2": Object {
         "mode": 0,
         "outputs": Array [
-          3,
+          "<undefined>",
         ],
         "properties": Object {
           "A": 2,
@@ -20900,7 +20900,7 @@ Object {
           5,
         ],
         "properties": Object {
-          "A": 4,
+          "A": 5,
           "B": 1,
           "OP": "+",
         },

@@ -74,53 +74,113 @@ class EvSequence {
     static preserveSlotIndices = true;
 
     constructor() {
-        this.flags = { horizontal: true, render_box: false, sequenceHorizontal: true };
-        this.horizontal = true;
+        this.flags = { render_box: false, sequenceCompact: true };
+        this.properties = { layout: "left-right", auto_slots: true };
+        this.horizontal = false;
         for (let i = 0; i < 2; i++) {
             this.addSequenceSlot(true);
             this.addSequenceSlot(false);
         }
     }
 
-    addSequenceSlot(input) {
-        const slot = { sequenceAuto: true, locked: true, nameLocked: true };
+    addSequenceSlot(input, automatic = true) {
+        const slot = { sequenceAuto: automatic, locked: automatic, removable: !automatic, nameLocked: true };
         if (input) this.addInput("", LiteGraph.ACTION, slot);
         else this.addOutput("", LiteGraph.EVENT, slot);
     }
 
-    onConfigure() {
-        // Earlier files used flags.horizontal without setting the canvas orientation.
-        this.horizontal = !!this.flags.sequenceHorizontal;
+    static widgets_info = {
+        layout: { type: "enum", values: { "Left to right": "left-right", "Top to bottom": "top-bottom" } },
+        auto_slots: { type: "boolean" },
+    };
+
+    onConfigure(info) {
+        // Keep the orientation of workflows saved before the layout property existed.
+        if (!Object.hasOwn(info.properties ?? {}, "layout")) delete this.properties.layout;
+        if (!Object.hasOwn(info.properties ?? {}, "auto_slots")) delete this.properties.auto_slots;
+        this._legacySequenceLayout = !info.flags?.sequenceCompact;
+        if (this._legacySequenceLayout) delete this.flags.sequenceCompact;
+        this.horizontal = this.properties.layout === "top-bottom" || (!this.properties.layout && !!info.flags?.sequenceHorizontal);
+    }
+
+    onPropertyChanged(name, value) {
+        if (name === "layout") {
+            if (value !== "left-right" && value !== "top-bottom") return false;
+            this.horizontal = value === "top-bottom";
+            if (!this.graph?.isConfiguring) {
+                this.flags.sequenceCompact = true;
+                this._legacySequenceLayout = false;
+                this.autoSize();
+            }
+        }
+        if (name === "auto_slots" && value && this.graph && !this.graph.isConfiguring) {
+            this.updateSequenceSlots(true);
+            this.updateSequenceSlots(false);
+        }
+        this.setDirtyCanvas(true, true);
+    }
+
+    getExtraMenuOptions() {
+        const edit = (name, value) => () => this.graph?.transact("sequenceOptions", () => this.setProperty(name, value));
+        const add = (input) => () => this.graph?.transact("sequenceSlots", () => {
+            this.addSequenceSlot(input, false);
+            this.graph.onGraphChanged({ action: "sequenceSlots" });
+        });
+        return [{
+            content: "Sequence options",
+            submenu: { options: [
+                { content: "Left to right", disabled: !this.horizontal && !this._legacySequenceLayout, callback: edit("layout", "left-right") },
+                { content: "Top to bottom", disabled: this.horizontal && !this._legacySequenceLayout, callback: edit("layout", "top-bottom") },
+                { content: this.properties.auto_slots !== false ? "Disable automatic slots" : "Enable automatic slots", callback: edit("auto_slots", this.properties.auto_slots === false) },
+                { content: "Add input", callback: add(true) },
+                { content: "Add output", callback: add(false) },
+            ] },
+        }];
     }
 
     computeSize(out) {
-        if (!this.horizontal) return LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
         const count = (slots) => slots?.filter((slot) => !LiteGraph.LGraphNode.isExecSlot(slot)).length ?? 0;
         const size = out ?? new Float32Array(2);
-        size[0] = Math.max(2, count(this.inputs), count(this.outputs)) * 24 + 12;
-        size[1] = LiteGraph.NODE_SLOT_HEIGHT + 10;
+        if (this._legacySequenceLayout) {
+            if (!this.horizontal) return LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
+            size[0] = Math.max(2, count(this.inputs), count(this.outputs)) * 24 + 12;
+            size[1] = LiteGraph.NODE_SLOT_HEIGHT + 10;
+            return size;
+        }
+        const span = Math.max(2, count(this.inputs), count(this.outputs)) * (this.horizontal ? 20 : 14);
+        size[0] = this.horizontal ? span : 28;
+        size[1] = this.horizontal ? 12 : span;
         return size;
     }
 
     getConnectionPos(input, index, out = new Float32Array(2)) {
         const slots = input ? this.inputs : this.outputs;
-        if (!this.horizontal || this.flags.collapsed || !slots?.[index]?.sequenceAuto) {
+        const slot = slots?.[index];
+        if (this.flags.collapsed || !slot || LiteGraph.LGraphNode.isExecSlot(slot) || (this._legacySequenceLayout && !this.horizontal)) {
             return LiteGraph.LGraphNode.prototype.getConnectionPos.call(this, input, index, out);
         }
-        const column = slots.slice(0, index).filter((slot) => slot.sequenceAuto).length;
-        out[0] = this.pos[0] + 24 * (column + 1);
-        out[1] = this.pos[1] + (input ? -LiteGraph.NODE_TITLE_HEIGHT : this.size[1]);
+        const column = slots.slice(0, index).filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry)).length;
+        if (this.horizontal) {
+            out[0] = this.pos[0] + (this._legacySequenceLayout ? 24 * (column + 1) : 10 + 20 * column);
+            out[1] = this.pos[1] + (input ? (this._legacySequenceLayout ? -LiteGraph.NODE_TITLE_HEIGHT : 0) : this.size[1]);
+        } else {
+            out[0] = this.pos[0] + (input ? 0 : this.size[0]);
+            out[1] = this.pos[1] + 7 + 14 * column;
+        }
         return out;
     }
 
     onConnectionsChange(side, _index, connected, link, slot) {
-        if (!link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LiteGraph.LGraphNode.isExecSlot(slot)) return;
+        if (this.properties.auto_slots === false || !link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LiteGraph.LGraphNode.isExecSlot(slot)) return;
         if (!connected && slot === this._preservedConnectionSlot) return;
-        const input = side === LiteGraph.INPUT;
+        this.updateSequenceSlots(side === LiteGraph.INPUT);
+    }
+
+    updateSequenceSlots(input) {
         const slots = input ? this.inputs : this.outputs;
         const occupied = (entry) => input ? entry.link != null : !!entry.links?.length;
         const sequenceSlots = slots.filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry));
-        if (sequenceSlots.at(-1) && occupied(sequenceSlots.at(-1))) {
+        if (!sequenceSlots.length || occupied(sequenceSlots.at(-1))) {
             this.addSequenceSlot(input);
         } else {
             const spareAfter = slots.findLastIndex((entry) => !LiteGraph.LGraphNode.isExecSlot(entry) && occupied(entry)) + 2;
@@ -134,6 +194,10 @@ class EvSequence {
 
     getTitle() {
         return "";
+    }
+
+    get title_mode() {
+        return this._legacySequenceLayout ? LiteGraph.NORMAL_TITLE : LiteGraph.NO_TITLE;
     }
 
     onAction(action, param, options) {
@@ -213,6 +277,7 @@ LiteGraph.registerNodeType("events/waitAll", WaitAll);
 
 // Sequencer for events
 class Stepper {
+    static inputProperties = { index: "index" };
 
     static title = "Stepper";
     static desc = "Trigger events sequentially when an tick arrives";
@@ -238,7 +303,8 @@ class Stepper {
         if (this.flags?.collapsed) {
             return;
         }
-        var index = this.properties.index || 0;
+        var index = this.isInputConnected(0) ? this._wiredIndex : this.properties.index;
+        if (index == null) return;
         ctx.fillStyle = "#AFB";
         var w = this.size[0];
         var y = (index + 1) * LiteGraph.NODE_SLOT_HEIGHT + 4;
@@ -250,6 +316,11 @@ class Stepper {
     }
 
     onExecute() {
+        if (!this.isInputConnected(0)) {
+            delete this._wiredIndex;
+            this.setOutputData(0, this.properties.index);
+            return;
+        }
         var index = this.getInputData(0);
         if (index != null) {
             index = Math.floor(index);
@@ -258,22 +329,25 @@ class Stepper {
                 0,
                 this.outputs ? this.outputs.length - 2 : 0,
             );
-            if (index != this.properties.index) {
-                this.properties.index = index;
+            if (index !== (Object.hasOwn(this, "_wiredIndex") ? this._wiredIndex : this.properties.index)) {
                 this.triggerSlot(index + 1);
             }
         }
 
-        this.setOutputData(0, this.properties.index);
+        this._wiredIndex = index;
+        this.setOutputData(0, index);
     }
 
     onAction(action, param, options) {
-        if (action == "reset") this.properties.index = 0;
-        else if (action == "step") {
-            this.triggerSlot(this.properties.index + 1, param, null, options);
-            var n = this.outputs ? this.outputs.length - 1 : 0;
-            this.properties.index = (this.properties.index + 1) % n;
+        const wired = this.isInputConnected(0);
+        let index = wired ? this.getInputOrProperty("index") : this.properties.index;
+        if (action === "reset") index = 0;
+        else if (action === "step" && index != null) {
+            this.triggerSlot(index + 1, param, null, options);
+            index = (index + 1) % (this.outputs.length - 1);
         }
+        if (wired) this._wiredIndex = index;
+        else this.properties.index = index;
     }
 }
 LiteGraph.registerNodeType("events/stepper", Stepper);
@@ -425,6 +499,7 @@ LiteGraph.registerNodeType("events/counter", EventCounter);
 
 // Show value inside the debug console
 class DelayEvent {
+    static inputProperties = { time_in_ms: "time_in_ms" };
 
     static title = "Delay";
     static desc = "Delays one event";
@@ -443,7 +518,8 @@ class DelayEvent {
     }
 
     onAction(action, param, options) {
-        var time = this.properties.time_in_ms;
+        var time = this.getInputOrProperty("time_in_ms");
+        if (time == null) return;
         if (time <= 0) {
             this.trigger(null, param, options);
         } else {
@@ -453,10 +529,6 @@ class DelayEvent {
 
     onExecute(param, options) {
         var dt = this.graph.elapsed_time * 1000; // in ms
-
-        if (this.isInputConnected(1)) {
-            this.properties.time_in_ms = this.getInputData(1);
-        }
 
         for (var i = 0; i < this._pending.length; ++i) {
             var actionPass = this._pending[i];
@@ -486,6 +558,7 @@ LiteGraph.registerNodeType("events/delay", DelayEvent);
 
 // Show value inside the debug console
 class TimerEvent {
+    static inputProperties = { interval: "interval" };
 
     static title = "Timer";
     static desc = "Sends an event every N milliseconds";
@@ -522,13 +595,18 @@ class TimerEvent {
         var trigger = this.time == 0;
 
         this.time += dt;
-        this.last_interval = Math.max(1, this.getInputOrProperty("interval") | 0);
+        const interval = this.getInputOrProperty("interval");
+        if (interval == null) {
+            if (this.outputs[1]) this.setOutputData(1, false);
+            return;
+        }
+        this.last_interval = Math.max(1, interval | 0);
 
         if (
             !trigger &&
             (this.time < this.last_interval || isNaN(this.last_interval))
         ) {
-            if (this.inputs && this.inputs.length > 1 && this.inputs[1]) {
+            if (this.outputs[1]) {
                 this.setOutputData(1, false);
             }
             return;
@@ -537,7 +615,7 @@ class TimerEvent {
         this.triggered = true;
         this.time = this.time % this.last_interval;
         this.trigger("on_tick", this.properties.event);
-        if (this.inputs && this.inputs.length > 1 && this.inputs[1]) {
+        if (this.outputs[1]) {
             this.setOutputData(1, true);
         }
     }

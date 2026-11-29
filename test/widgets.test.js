@@ -279,3 +279,127 @@ describe('widgets for value types', () => {
         expect(input.value_widget.type).toBeNull();
     });
 });
+
+test('a property exposed on both sides shares a widget and keeps its local value through a wired save', () => {
+    class Binding { constructor() { this.addProperty('amount', 4, 'number'); } onExecute() {} }
+    LiteGraph.registerNodeType('wdg/property-binding', Binding);
+    const graph = new LGraph();
+    const node = graph.add(LiteGraph.createNode('wdg/property-binding'));
+    const source = graph.add(LiteGraph.createNode('wdg/property-binding'));
+    const input = node.exposeSlotValue(true, 'amount');
+    const output = node.exposeSlotValue(false, 'amount');
+    const sourceOutput = source.exposeSlotValue(false, 'amount');
+    source.setProperty('amount', 11);
+    expect(node.widgets).toHaveLength(1);
+    expect(node.getWidgetFromSlot(input)).toBe(node.getWidgetFromSlot(output));
+    expect(node.getInputData(0)).toBe(4);
+    expect(source.connect(source.outputs.indexOf(sourceOutput), node, 0)).toBeTruthy();
+    graph.runStep(1);
+    expect(node.properties.amount).toBe(11);
+    expect(node.getOutputData(0)).toBe(11);
+    expect(node.getSlotWidgetValue(node.widgets[0])).toBe(11);
+    expect(node.widgets[0].value).toBe(4);
+    input.widget.visibility = 'hide-connected';
+    expect(node.isSlotWidgetVisible(node.widgets[0])).toBe(false);
+
+    const saved = graph.serialize();
+    const reopened = new LGraph(saved);
+    const loaded = reopened.getNodeById(node.id);
+    expect(loaded.widgets).toHaveLength(1);
+    expect(loaded.widgets[0].value).toBe(4);
+    reopened.runStep(1);
+    expect(loaded.getOutputData(0)).toBe(11);
+    loaded.disconnectInput(0);
+    expect(loaded.getInputData(0)).toBe(4);
+    expect(loaded.getOutputData(0)).toBe(4);
+    expect(loaded.isSlotWidgetVisible(loaded.widgets[0])).toBe(true);
+});
+
+test('property widgets created independently of sockets and bindings to native widgets reopen', () => {
+    class Binding {
+        constructor() {
+            this.addProperty('enabled', true, 'boolean');
+            this.addWidget('number', 'gain', 3);
+        }
+    }
+    LiteGraph.registerNodeType('wdg/independent-binding', Binding);
+    const graph = new LGraph();
+    const node = graph.add(LiteGraph.createNode('wdg/independent-binding'));
+    const enabled = node.bindPropertyWidget('enabled');
+    expect(enabled.type).toBe('boolean');
+    expect(node.bindPropertyWidget('gainControl', node.widgets[0])).toBe(node.widgets[0]);
+    expect(node.bindPropertyWidget('enabled', node.widgets[0])).toBeNull();
+    const loaded = new LGraph(graph.serialize()).getNodeById(node.id);
+    expect(loaded.widgets.map((widget) => [widget.name, widget.options.property, widget.value])).toEqual([
+        ['gain', 'gainControl', 3], ['enabled', 'enabled', true],
+    ]);
+});
+
+test('property exposure preserves native outputs and reuses declared input bindings', () => {
+    class Computed {
+        constructor() {
+            this.addProperty('amount', 4, 'number');
+            this.addInput('amount', 'number', { param_bind: true });
+            this.addOutput('amount', 'number');
+        }
+        onExecute() { this.setOutputData(0, this.properties.amount * 2); }
+    }
+    LiteGraph.registerNodeType('wdg/computed-property', Computed);
+    const graph = new LGraph();
+    const node = graph.add(LiteGraph.createNode('wdg/computed-property'));
+    expect(node.exposeSlotValue(true, 'amount')).toBe(node.inputs[0]);
+    const property = node.exposeSlotValue(false, 'amount');
+    expect(node.exposeSlotValue(false, 'amount')).toBe(property);
+    expect(node.outputs[0].property).toBeUndefined();
+    const widget = node.bindPropertyWidget('amount');
+    expect(node.getWidgetFromSlot(node.inputs[0])).toBe(widget);
+    expect(node.inputs[0].property).toBe('amount');
+    expect(node.getWidgetFromSlot(property)).toBe(widget);
+    node.doExecute();
+    expect(node.getOutputData(0)).toBe(8);
+    expect(node.getOutputData(1)).toBe(4);
+});
+
+test.each([undefined, null, false, 0, ''])('a wired %p survives every widget read and disconnect restores the local value', (incoming) => {
+    class Reader {
+        constructor() { this.addProperty('v', 'local', 'string'); }
+        onPropertyChanged(_name, value) { if (this.widgets?.length) this.widgets[0].value = value; }
+    }
+    LiteGraph.registerNodeType('wdg/wire-reader', Reader);
+    const graph = new LGraph();
+    const source = graph.add(LiteGraph.createNode('wdg/wire-reader'));
+    const node = graph.add(LiteGraph.createNode('wdg/wire-reader'));
+    source.addOutput('out', 'string');
+    node.exposeSlotValue(true, 'v');
+    node.exposeSlotValue(false, 'v');
+    source.connect(0, node, 0);
+    source.setOutputData(0, incoming);
+    node.doUpdateBindedInputProperties();
+    node.doUpdateBindedOutputProperties();
+    for (const value of [node.getInputData(0), node.getInputOrProperty('v'), node.getWidgetValue('v'),
+        node.getSlotWidgetValue(node.widgets[0]), node.properties.v, node.getOutputData(0)]) expect(value).toBe(incoming);
+    expect(node.widgets[0].value).toBe('local');
+    const reopened = new LGraph(JSON.parse(JSON.stringify(graph.serialize())));
+    source.disconnectOutput(0);
+    reopened.getNodeById(node.id).disconnectInput(0);
+    for (const target of [node, reopened.getNodeById(node.id)]) {
+        expect(target.properties.v).toBe('local');
+        expect(target.getInputData(0)).toBe('local');
+        expect(target.getOutputData(0)).toBe('local');
+    }
+});
+
+test('audited native property inputs are reused from either entry point', async () => {
+    await import('../src/nodes/base.js');
+    for (const type of ['basic/file', 'basic/array[]', 'basic/table[][]', 'basic/console', 'basic/CompareValues']) {
+        const node = LiteGraph.createNode(type);
+        const count = node.inputs.length;
+        for (const [property, name] of Object.entries(node.constructor.inputProperties)) {
+            const input = node.inputs[node.findInputSlot(name)];
+            const exposed = node.exposeSlotValue(true, property);
+            expect(exposed).toBe(input);
+            expect(node.addWidgetInput(node.getWidgetFromSlot(input))).toBe(input);
+        }
+        expect(node.inputs).toHaveLength(count);
+    }
+});

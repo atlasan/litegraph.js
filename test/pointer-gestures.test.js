@@ -427,3 +427,37 @@ describe('group header toggle, lifecycle badges, reroute multi-select', () => {
         expect(canvas.selectedItems).toEqual([r1]);
     });
 });
+
+test('an active wire stays under the pointer during edge panning and Space panning', () => {
+    const { canvas, src, dst, graph } = setup();
+    canvas.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800 });
+    const frames = new Map();
+    let message = 0;
+    window.requestAnimationFrame = (callback) => { frames.set(++message, callback); return message; };
+    window.cancelAnimationFrame = (id) => frames.delete(id);
+    const tick = (now) => {
+        const callbacks = [...frames.values()];
+        frames.clear();
+        callbacks.forEach((callback) => callback(now));
+    };
+    const out = src.getConnectionPos(false, 0);
+    canvas.processMouseDown(ev(...out));
+    canvas.processMouseMove(ev(990, 300));
+    tick(0);
+    tick(20);
+    expect(canvas.ds.offset[0]).toBeLessThan(0);
+    expect(canvas.graph_mouse[0] + canvas.ds.offset[0]).toBeCloseTo(990);
+    const before = canvas.ds.offset[0];
+    canvas.processKey({ ...ev(990, 300), type: 'keydown', keyCode: 32, target: canvas.canvas });
+    canvas.processMouseMove(ev(970, 310));
+    expect(canvas.ds.offset[0]).toBeCloseTo(before - 20);
+    tick(40);
+    expect(canvas.ds.offset[0]).toBeCloseTo(before - 20);
+    canvas.processKey({ ...ev(970, 310), type: 'keyup', keyCode: 32, target: canvas.canvas });
+    const input = dst.getConnectionPos(true, 1);
+    const screen = [input[0] + canvas.ds.offset[0], input[1] + canvas.ds.offset[1]];
+    canvas.processMouseMove(ev(...screen));
+    canvas.processMouseUp(ev(...screen, { buttons: 0 }));
+    expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
+    expect(frames.size).toBe(0);
+});
