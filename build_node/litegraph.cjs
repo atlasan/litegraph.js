@@ -1816,6 +1816,52 @@ class LiteGraphClass {
         this.linkRouters ??= new LinkRouterRegistry();
         this.linkStyles ??= new LinkStyleRegistry();
         this.RenderLink ??= RenderLink;
+        if (!this.settings.has("LiteGraph.Canvas.ValueTypeColors")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.ValueTypeColors",
+                name: "Color values by slot type",
+                default: true
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.ValueTextTone",
+                name: "Value text shade",
+                type: "number",
+                default: 0.25,
+                min: -1,
+                max: 1,
+                step: 0.05,
+                tooltip: "Zero matches the socket. Positive values lighten text and negative values darken it."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.ValuePreviewZoom",
+                name: "Minimum zoom for plain values",
+                type: "number",
+                default: 0.45,
+                min: 0,
+                max: 4,
+                step: 0.05
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.OverviewNodeType",
+                name: "Show node type in the centre when zoomed out",
+                default: true
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.ConnectedValues",
+                name: "Show connected widget and socket values",
+                default: true
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.ValueDetailZoom",
+                name: "Minimum zoom for widget controls and type colors",
+                type: "number",
+                default: 0.8,
+                min: 0,
+                max: 4,
+                step: 0.1,
+                tooltip: "1 is normal zoom. Below this zoom widgets display plain values."
+            });
+        }
         if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
             this.settings.define({
                 id: "LiteGraph.Node.AutoInputWidgets",
@@ -12432,20 +12478,37 @@ class LGraphCanvas {
      * @method processMouseWheel
      **/
     processMouseWheel = (e) => {
-        if (!this.graph || !this.allow_dragcanvas) {
+        if (!this.graph) {
             return;
         }
 
-        var delta = e.wheelDeltaY != null ? e.wheelDeltaY : e.detail * -60;
+        const delta = e.deltaY ? -e.deltaY : e.wheelDeltaY ?? -e.detail;
 
         this.adjustMouseEvent(e);
 
         var x = e.clientX;
         var y = e.clientY;
         var is_inside = !this.viewport || (this.viewport && x >= this.viewport[0] && x < (this.viewport[0] + this.viewport[2]) && y >= this.viewport[1] && y < (this.viewport[1] + this.viewport[3]));
-        if (!is_inside)
-            return;
+        if (!is_inside || !delta) return;
 
+        if (!this.read_only && !this.node_widget && !this.connecting_node && !e.ctrlKey && !e.metaKey && !e.buttons) {
+            const node = this.graph.getNodeOnPos(e.canvasX, e.canvasY, this.visible_nodes);
+            const pos = [e.canvasX, e.canvasY];
+            const widget = node && this.processNodeWidgets(node, pos);
+            const control = widgetImplementation(widget);
+            if (control?.onWheel && !widget.options?.read_only && !widget.options?.readonly) {
+                this.graph.transact("widgetChanged", () => control.onWheel.call(widget, Math.sign(delta),
+                    (value) => this.applyWidgetValue(node, widget, value, {
+                        pos,
+                        event: e
+                    })));
+                this.setDirty(true);
+                e.preventDefault();
+                return false;
+            }
+        }
+
+        if (!this.allow_dragcanvas) return;
         var scale = this.ds.scale;
 
         if (delta > 0) {
@@ -15050,8 +15113,18 @@ class LGraphCanvas {
         );
         ctx.shadowColor = "transparent";
 
-        // draw foreground
-        node.processCallbackHandlers("onDrawForeground", {
+        const detail = this.widgetDetail();
+        if (detail === "overview" && !node.flags.collapsed) {
+            if (LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") && node.type) {
+                ctx.save();
+                ctx.font = `bold ${Math.min(26, Math.max(12, size[1] * 0.5))}px sans-serif`;
+                ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(node.type, size[0] / 2, size[1] / 2, Math.max(1, size[0] - 16));
+                ctx.restore();
+            }
+        } else node.processCallbackHandlers("onDrawForeground", {
             def_cb: node.onDrawForeground
         }, ctx, this, this.canvas);
 
@@ -15059,7 +15132,7 @@ class LGraphCanvas {
         ctx.textAlign = horizontal ? "center" : "left";
         ctx.font = this.inner_text_font;
 
-        var render_text = !this.lowQualityRenderingRequired(0.6);
+        var render_text = detail !== "overview" && !this.lowQualityRenderingRequired(0.6);
 
         var out_slot = this.connecting_output;
         var in_slot = this.connecting_input;
@@ -15094,6 +15167,7 @@ class LGraphCanvas {
                         this.default_connection_color_byType[slot_type] ||
                         this.default_connection_color.input_off;
 
+                    if (slot.link != null) ctx.fillStyle = this.valueTextColor(slot, slot_type, node.graph?.links[slot.link]?.data, ctx.fillStyle, false);
                     let pos = node.getConnectionPos(true, i, slot_pos);
                     pos[0] -= node.pos[0];
                     pos[1] -= node.pos[1];
@@ -15166,10 +15240,11 @@ class LGraphCanvas {
 
                     // Automatic input editors use the existing socket row and keep its anchor fixed.
                     const autoWidget = render_text && !horizontal && slot.dir !== LiteGraph.UP && node.getAutoInputWidget?.(slot);
-                    if (autoWidget) this.drawAutoInputWidget(ctx, node, slot, autoWidget, pos, i);
+                    if (autoWidget && (slot.link == null || this.showsConnectedValues())) this.drawAutoInputWidget(ctx, node, slot, autoWidget, pos, i);
                     else if (render_text && !is_widget_input && !is_exec) {
                         let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
-                        if (text) {
+                        const preview = !horizontal && slot.dir !== LiteGraph.UP && this.drawConnectedSlotValue(ctx, node, slot, true, i, pos, text);
+                        if (text && !preview) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
                             if (horizontal || slot.dir == LiteGraph.UP) {
                                 ctx.fillText(text, pos[0], pos[1] - 10);
@@ -15216,6 +15291,7 @@ class LGraphCanvas {
                         this.default_connection_color_byTypeOff[slot_type] ||
                         this.default_connection_color_byType[slot_type] ||
                         this.default_connection_color.output_off;
+                    if (slot.links?.length) ctx.fillStyle = this.valueTextColor(slot, slot_type, slot._data, ctx.fillStyle, false);
                     ctx.beginPath();
                     // ctx.rect( node.size[0] - 14,i*14,10,10);
 
@@ -15279,7 +15355,8 @@ class LGraphCanvas {
                     // render output name
                     if (render_text && !widgetOutput && !is_exec) {
                         let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
-                        if (text) {
+                        const preview = !horizontal && slot.dir !== LiteGraph.DOWN && this.drawConnectedSlotValue(ctx, node, slot, false, i, pos, text);
+                        if (text && !preview) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
                             if (horizontal || slot.dir == LiteGraph.DOWN) {
                                 ctx.fillText(text, pos[0], pos[1] - 8);
@@ -15637,9 +15714,11 @@ class LGraphCanvas {
         }
         ctx.shadowColor = "transparent";
 
-        node.processCallbackHandlers("onDrawBackground", {
-            def_cb: node.onDrawBackground
-        }, ctx, this, this.canvas, this.graph_mouse);
+        if (this.widgetDetail() !== "overview") {
+            node.processCallbackHandlers("onDrawBackground", {
+                def_cb: node.onDrawBackground
+            }, ctx, this, this.canvas, this.graph_mouse);
+        }
 
         // title bg (remember, it is rendered ABOVE the node)
         if (render_title || title_mode == LiteGraph.TRANSPARENT_TITLE) {
@@ -16519,8 +16598,9 @@ class LGraphCanvas {
                 // an image that cannot be drawn is skipped
             }
         }
-        if (node.flags?.collapsed && this.getCollapsedWidget(node)) return;
-        const title = node.flags?.collapsed ? this.getCollapsedNodeText(node) : String(node.getTitle() ?? "");
+        const overview = node.flags?.collapsed && this.widgetDetail() === "overview";
+        if (node.flags?.collapsed && !overview && this.getCollapsedWidget(node)) return;
+        const title = overview ? node.type : node.flags?.collapsed ? this.getCollapsedNodeText(node) : String(node.getTitle() ?? "");
         if (!title) return;
         ctx.fillStyle = textColor;
         if (node.flags?.collapsed) ctx.fillText(title, x, y, Math.max(0, node._collapsed_width - x - 8));
@@ -16739,9 +16819,8 @@ class LGraphCanvas {
      * @method drawNodeWidgets
      **/
     drawNodeWidgets(node, posY, ctx, active_widget, compact) {
-        if (!node.widgets || !node.widgets.length) {
-            return 0;
-        }
+        const detail = this.widgetDetail();
+        if (!node.widgets?.length || detail === "overview") return 0;
         var width = compact?.width ?? node.size[0];
         var widgets = compact ? [compact.widget] : node.widgets;
         posY += 2;
@@ -16772,8 +16851,8 @@ class LGraphCanvas {
             ctx.textAlign = "left";
             // ctx.lineWidth = 2;
             // a widget whose input is linked is driven by the link: shown disabled
-            if (w.disabled || node.isWidgetLinked?.(w))
-                ctx.globalAlpha *= 0.5;
+            const linked = node.isWidgetLinked(w);
+            if (w.disabled || linked) ctx.globalAlpha *= 0.65;
             var widget_width = compact ? width : w.width || width;
 
             // is over this widget?
@@ -16785,14 +16864,24 @@ class LGraphCanvas {
 
             // per-type drawing lives in the widget classes (src/widgets.js)
             const localValue = w.value;
-            const linked = node.isWidgetLinked(w);
             if (linked) w.value = node.getSlotWidgetValue(w);
             try {
                 const impl = widgetImplementation(w);
+                const slot = node._effectiveWidgetInput(w) ?? node.getOutputFromWidget(w);
+                const valueColor = this.valueTextColor(slot, slot?.type ?? w._valueType ?? w.type, w.value, text_color);
                 const structured = linked && typeof w.value === "object" && w.value !== null &&
                     /[,|]/.test(node._effectiveWidgetInput(w)?.type);
-                if (linked && (w.value == null || structured)) {
+                if (detail === "values" && (!linked || this.showsConnectedValues())) {
+                    ctx.fillStyle = valueColor;
+                    ctx.textAlign = "center";
+                    const text = w.type === "button" ? w.label || w.name : this.valuePreview(w.value);
+                    ctx.fillText(LGraphCanvas.fitText(ctx, text, widget_width - 12), widget_width / 2, y + H * 0.7);
+                } else if (linked && !this.showsConnectedValues()) {
                     ctx.fillStyle = secondary_text_color;
+                    ctx.textAlign = "center";
+                    if (show_text) ctx.fillText(w.label || w.name, widget_width / 2, y + H * 0.7, Math.max(1, widget_width - 16));
+                } else if (linked && (w.value == null || structured)) {
+                    ctx.fillStyle = valueColor;
                     ctx.textAlign = "center";
                     const liveText = structured ? LiteGraph.valueTypes.format(null, w.value) : String(w.value);
                     ctx.fillText(LGraphCanvas.fitText(ctx, liveText, widget_width - 16), widget_width / 2, y + H * 0.7);
@@ -16802,11 +16891,12 @@ class LGraphCanvas {
                         show_text,
                         show_label: compact ? w.type === "button" : (is_over_widget || this.options.hide_widget_label_when_small === true || this.options.hide_widget_label_when_small < width),
                         active: active_widget == w,
+                        linked,
                         margin,
                         colors: {
                             outline: outline_color,
                             background: background_color,
-                            text: text_color,
+                            text: valueColor,
                             secondary: secondary_text_color
                         },
                     });
@@ -16828,6 +16918,57 @@ class LGraphCanvas {
      * process an event on widgets, or check overed widget if no event 
      * @method processNodeWidgets
      **/
+    widgetDetail() {
+        const scale = this.ds?.scale ?? 1;
+        if (scale >= (LiteGraph.settings?.get("LiteGraph.Canvas.ValueDetailZoom") ?? 0.8)) return "controls";
+        return scale >= (LiteGraph.settings?.get("LiteGraph.Canvas.ValuePreviewZoom") ?? 0.45) ? "values" : "overview";
+    }
+
+    valuePreview(value) {
+        if (Array.isArray(value)) return "Array[" + value.length + "]";
+        if (value !== null && typeof value === "object") return "object";
+        if (typeof value === "function") return "function";
+        return typeof value === "number" ? LiteGraph.formatNumber(value, 3) : String(value).slice(0, 80);
+    }
+
+    showsConnectedValues() {
+        return this.widgetDetail() !== "overview" && LiteGraph.settings?.get("LiteGraph.Canvas.ConnectedValues");
+    }
+
+    valueTextColor(slot, type, value, fallback, forText = true) {
+        if (this.widgetDetail() !== "controls" || !LiteGraph.settings?.get("LiteGraph.Canvas.ValueTypeColors")) return fallback;
+        const palette = this.default_connection_color_byType;
+        const colors = LGraphCanvas.link_type_colors;
+        const name = LiteGraph.valueTypes?.get(type)?.name ?? String(type).toLowerCase();
+        const actual = Array.isArray(value) ? "array" : typeof value;
+        const color = slot?.color_on ?? palette?.[type] ?? colors[type] ?? palette?.[name] ?? colors[name] ??
+            palette?.[actual] ?? colors[actual];
+        if (!color) return fallback;
+        const tone = forText && LiteGraph.settings.get("LiteGraph.Canvas.ValueTextTone");
+        return tone ? `color-mix(in srgb, ${color}, ${tone > 0 ? "white" : "black"} ${Math.min(1, Math.abs(tone)) * 100}%)` : color;
+    }
+
+    drawConnectedSlotValue(ctx, node, slot, input, index, pos, label) {
+        if (slot.type === LiteGraph.EVENT || !this.showsConnectedValues()) return false;
+        const link = node.graph?.links[input ? slot.link : slot.links?.[0]];
+        if (!link) return false;
+        const value = link.data;
+        const preview = this.valuePreview(value);
+        const opposite = (input ? node.outputs : node.inputs)?.[index];
+        const width = node.size[0] * (opposite ? (input ? 0.55 : 0.4) : 1) - 16;
+        if (width < 24) return false;
+        const text = label && label !== preview ? LGraphCanvas.fitText(ctx, label, width * 0.5) : "";
+        const labelWidth = text ? ctx.measureText(text).width + 4 : 0;
+        const shown = LGraphCanvas.fitText(ctx, preview, width - labelWidth);
+        if (!shown) return false;
+        const anchor = pos[0] + (input ? 10 : -10);
+        ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
+        if (text) ctx.fillText(text, anchor, pos[1] + 5);
+        ctx.fillStyle = this.valueTextColor(slot, slot.type, value, LiteGraph.WIDGET_SECONDARY_TEXT_COLOR);
+        ctx.fillText(shown, anchor + (input ? labelWidth : -labelWidth), pos[1] + 5);
+        return true;
+    }
+
     drawAutoInputWidget(ctx, node, slot, widget, pos, index) {
         const left = pos[0] + 10;
         const width = Math.max(24, (node.size[0] - left - 6) * (node.outputs?.[index] ? 0.60 : 1));
@@ -16841,19 +16982,23 @@ class LGraphCanvas {
         const label = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
         widget._rowBounds = [left, top, width, height];
         ctx.save();
-        ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
-        ctx.fillRect(left, top, width, height);
+        if (linked) ctx.globalAlpha *= 0.65;
+        else if (this.widgetDetail() === "controls") {
+            ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
+            ctx.fillRect(left, top, width, height);
+        }
         ctx.textAlign = "left";
         ctx.fillStyle = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
         const labelWidth = label ? Math.min(ctx.measureText(label).width, (width - 9) * 0.55) : 0;
         if (labelWidth > 0) ctx.fillText(label, left + 3, pos[1] + 4, labelWidth);
-        ctx.fillStyle = LiteGraph.WIDGET_TEXT_COLOR;
+        ctx.fillStyle = this.valueTextColor(slot, slot.type, value, LiteGraph.WIDGET_TEXT_COLOR);
         ctx.textAlign = "right";
         ctx.fillText(LGraphCanvas.fitText(ctx, String(shown), width - labelWidth - 9), left + width - 3, pos[1] + 4);
         ctx.restore();
     }
 
     processNodeWidgets(node, pos, event, active_widget) {
+        if ((this.widgetDetail?.() ?? "controls") !== "controls" && !active_widget) return null;
         // if node has no widgets or not allowed interaction, return null
         const compact = node.flags?.collapsed ? this.getCollapsedWidget(node) : null;
         if (node.flags?.collapsed && !compact) return null;
@@ -21043,6 +21188,12 @@ class LGraphCanvas {
         "node": "#DCA",
         "string": "#77F",
         "boolean": "#F77",
+        "array": "#D9A76E",
+        "object": "#78BBA7",
+        "vec2": "#A994D4",
+        "vec3": "#AD89CF",
+        "vec4": "#BC84C3",
+        "color": "#D88DA6",
     };
 
     static gradients = {}; // cache of gradients
@@ -29981,11 +30132,11 @@ class SliderWidget extends BaseWidget {
 /** Shared drawing of number and combo widgets: arrows, label and right-aligned value. */
 function drawArrowsAndLabel(widget, ctx, widget_width, y, H, env, valueText) {
     const margin = env.margin;
-    BaseWidget.drawPill(ctx, widget_width, y, H, env);
+    if (!env.linked) BaseWidget.drawPill(ctx, widget_width, y, H, env);
     if (!env.show_text) return;
-    if (!widget.disabled) ctx.stroke();
+    if (!widget.disabled && !env.linked) ctx.stroke();
     ctx.fillStyle = env.colors.text;
-    if (!widget.disabled) {
+    if (!widget.disabled && !env.linked) {
         ctx.beginPath();
         ctx.moveTo(margin + 16, y + 5);
         ctx.lineTo(margin + 6, y + H * 0.5);
@@ -29998,13 +30149,19 @@ function drawArrowsAndLabel(widget, ctx, widget_width, y, H, env, valueText) {
         ctx.fill();
     }
     ctx.fillStyle = env.colors.secondary;
-    if (env.show_label) ctx.fillText(widget.label || widget.name, margin * 2 + 5, y + H * 0.7);
+    if (env.show_label) ctx.fillText(widget.label || widget.name, env.linked ? margin : margin * 2 + 5, y + H * 0.7);
     ctx.fillStyle = env.colors.text;
     ctx.textAlign = "right";
-    ctx.fillText(valueText, widget_width - margin * 2 - 20, y + H * 0.7);
+    ctx.fillText(valueText, widget_width - (env.linked ? margin : margin * 2 + 20), y + H * 0.7);
 }
 
 class NumberWidget extends BaseWidget {
+    onWheel(direction, commit) {
+        const step = this.options?.step || 1;
+        const next = Number(this.value ?? 0) + direction * step;
+        if (Number.isFinite(next)) commit(BaseWidget.clampToOptions(next, this.options ?? {}));
+    }
+
     draw(ctx, node, widget_width, y, H, env) {
         drawArrowsAndLabel(this, ctx, widget_width, y, H, env,
             LiteGraph.formatNumber(this.value, this.options.precision !== undefined ? this.options.precision : 3));
@@ -30012,31 +30169,33 @@ class NumberWidget extends BaseWidget {
 
     onPointer(event, env) {
         const options = this.options;
+        if (options.read_only || options.readonly) return;
         const old_value = env.old_value;
+        const arrowWidth = this._autoInputSlot ? 0 : Math.min(40, env.widget_width / 4);
+        const delta = env.x < arrowWidth ? -1 : env.x > env.widget_width - arrowWidth ? 1 : 0;
         if (event.type == "pointermove") {
             const deltaX = event.deltaX || event.deltax || 0;
             // drag on an unrounded copy, so rounded types (int) still move with small steps
-            const raw = (typeof this._drag_raw === "number" ? this._drag_raw : this.value) + deltaX * 0.1 * (options.step || 1);
+            const raw = (typeof this._drag_raw === "number" ? this._drag_raw : Number(this.value ?? 0)) + deltaX * 0.1 * (options.step || 1);
             this._drag_raw = BaseWidget.clampToOptions(raw, options);
             this.value = options.round ? BaseWidget.clampToOptions(Math.round(this._drag_raw / options.round) * options.round, options) : this._drag_raw;
         } else if (event.type == "pointerdown") {
-            const delta = env.x < 40 ? -1 : env.x > env.widget_width - 40 ? 1 : 0;
-            this.value = BaseWidget.clampToOptions(this.value + delta * (options.step || 1), options);
+            if (delta) this.value = BaseWidget.clampToOptions(Number(this.value ?? 0) + delta * (options.step || 1), options);
             this._drag_raw = this.value;
         } else if (event.type == "pointerup") {
-            const delta = env.x < 40 ? -1 : env.x > env.widget_width - 40 ? 1 : 0;
-            if (event.click_time < 200 && delta == 0) {
-                env.canvas.prompt("Value", this.value, (typed) => {
+            if ((event.is_click ?? event.click_time < 200) && delta === 0) {
+                const dialog = env.canvas.prompt(this.label || this.name || "Value", this.value, (typed) => {
                     // arithmetic is allowed ("2*8+1"); anything else is read as a number
                     const computed = evaluateMathExpression(typed);
                     const value = Number.isFinite(computed) ? computed : Number(typed);
                     // typed values respect the widget range like drag and arrows do (Comfy c5db2d8)
-                    this.value = LGraphCanvas.clampWidgetNumber(value, options);
-                    env.changed(this, this.value, old_value);
+                    if (!String(typed).trim() || !Number.isFinite(value)) return;
+                    env.changed(this, LGraphCanvas.clampWidgetNumber(value, options), old_value);
                 }, event);
+                dialog?.querySelector?.(".value")?.select();
             }
         }
-        if (old_value != this.value) setTimeout(() => env.changed(this, this.value, old_value), 20);
+        if (old_value !== this.value) env.changed(this, this.value, old_value);
         env.canvas.dirty_canvas = true;
     }
 }
