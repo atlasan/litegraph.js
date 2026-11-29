@@ -656,7 +656,7 @@ function createNodeBadgeRegistry() {
 
 class LiteGraphClass {
 
-    VERSION = "0.18.0";
+    VERSION = "0.18.1";
     /** numeric graph-document schema version written by LGraph.serialize (LiteGraph 0.4 layout, array links) */
     SERIALIZATION_VERSION = 0.4;
     /** size canvases for window.devicePixelRatio in LGraphCanvas.resize */
@@ -842,7 +842,7 @@ class LiteGraphClass {
 
     /**
      * The exec-slot layout for every node, a name (LiteGraph.execSlotLayouts) or a spec; when null
-     * (the default) the setting LiteGraph.Node.ExecSlotLayout decides ("rows" unless changed).
+     * (the default) the setting LiteGraph.Node.ExecSlotLayout decides ("title" by default).
      */
     exec_slot_layout = null;
 
@@ -1095,6 +1095,32 @@ class LiteGraphClass {
      * (vertical: nodes with `horizontal` slots, on top and bottom). "rows" is the classic look.
      */
     execSlotLayouts = new Map([
+        ["title", Object.freeze({
+            normal: {
+                trigger: {
+                    x: "left",
+                    y: "title",
+                    dir: 3 /* LEFT */
+                },
+                executed: {
+                    x: "right",
+                    y: "title",
+                    dir: 4 /* RIGHT */
+                }
+            },
+            vertical: {
+                trigger: {
+                    x: "pin",
+                    y: "top",
+                    dir: 1 /* UP */
+                },
+                executed: {
+                    x: "right",
+                    y: "title",
+                    dir: 4 /* RIGHT */
+                }
+            },
+        })],
         ["edges", Object.freeze({
             // on the line between title and body, at both ends; arrows point the way the flow goes
             normal: {
@@ -1153,9 +1179,9 @@ class LiteGraphClass {
     execSlotLayoutName() {
         if (this.exec_slot_layout) return this.exec_slot_layout;
         try {
-            return this.settings?.get("LiteGraph.Node.ExecSlotLayout") ?? "rows";
+            return this.settings?.get("LiteGraph.Node.ExecSlotLayout") ?? "title";
         } catch {
-            return "rows";
+            return "title";
         }
     }
 
@@ -1656,9 +1682,9 @@ class LiteGraphClass {
                 id: "LiteGraph.Node.ExecSlotLayout",
                 name: "Where the onTrigger / onExecuted slots sit",
                 type: "combo",
-                options: ["rows", "edges"],
-                default: "rows",
-                tooltip: "rows: in the slot rows, as before. edges: on the line between title and body, at both ends (vertical nodes: above the pin and at the bottom)."
+                options: ["title", "rows", "edges"],
+                default: "title",
+                tooltip: "Title: high on the node. Rows: alongside the data slots. Edges: at the upper and lower edges of the body."
             });
             this.settings.define({
                 id: "LiteGraph.Compat.UnmarkedMode4",
@@ -1787,7 +1813,7 @@ class LiteGraphClass {
                 id: "LiteGraph.Canvas.LinkStyles",
                 type: "json",
                 name: "Active link styles, in order (spotlight, dim-by-type, hidden, labelled, or registered ones)",
-                default: () => []
+                default: () => ["labelled"]
             });
             this.settings.define({
                 id: "LiteGraph.Canvas.HiddenLinkTypes",
@@ -8171,9 +8197,7 @@ class LGraph {
      * @returns {*} fn's result
      */
     transact(label, fn, options = {}) {
-        const snapshot = options.rollback && !this._transaction ? this.serialize({
-            format: "inline"
-        }) : null;
+        const snapshot = options.rollback && !this._transaction ? this._historySnapshot() : null;
         this.beginTransaction(label);
         try {
             return fn();
@@ -8183,7 +8207,7 @@ class LGraph {
                 const history = this.history;
                 this._configureReason = "rollback";
                 try {
-                    this.configure(snapshot);
+                    this._configureHistorySnapshot(snapshot);
                 } finally {
                     this._configureReason = null;
                 }
@@ -9062,6 +9086,12 @@ class LGraph {
      *   replaces instances by references (ComfyUI form). Nested graphs always serialize inline.
      */
     serialize(options = {}) {
+        // Reconcile linked instances before capturing their slots, widgets and root links.
+        if (!this._subgraph_node && options.syncSubgraphs !== false) {
+            this.registerSubgraphDefinitions({
+                sync: true
+            });
+        }
         const nodesInfo = this._nodes.map((node) => node.serialize());
         // TODO ensure and remove
         // var nodesInfo = [];
@@ -9243,6 +9273,8 @@ class LGraph {
         sync = false
     } = {}) {
         const root = this.rootGraph;
+        if (root._syncingSubgraphDefinitions) return;
+        const editedDefinitions = new Map();
         const visit = (graph, depth) => {
             if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
             for (const node of graph._nodes) {
@@ -9251,20 +9283,49 @@ class LGraph {
                 if (typeof id === "string" && id) {
                     const known = root.subgraphs.has(id);
                     const edited = known && sync && node._definition_revision !== undefined && node.subgraph.revision !== node._definition_revision;
-                    if (!known || edited) {
+                    if (edited) {
+                        editedDefinitions.set(id, {
+                            node,
+                            depth
+                        });
+                    } else if (!known) {
                         const found = new Map();
                         const definition = SubgraphDefs.definitionOf(node.serialize(), found);
-                        if (edited) definition.revision = (root.subgraphs.get(id).revision ?? 0) + 1;
                         root.subgraphs.set(id, definition);
                         for (const [key, nested] of found)
                             if (!root.subgraphs.has(key)) root.subgraphs.set(key, nested);
                     }
-                    if (!known || edited || node._definition_revision === undefined) node._definition_revision = node.subgraph.revision;
+                    if (!known || node._definition_revision === undefined) node._definition_revision = node.subgraph.revision;
                 }
                 visit(node.subgraph, depth + 1);
             }
         };
         visit(this, 0);
+        if (!editedDefinitions.size) return;
+        root._syncingSubgraphDefinitions = true;
+        try {
+            // Refresh inner definitions first, before an enclosing instance can replace its children.
+            const deepestFirst = [...editedDefinitions.values()].sort((a, b) => b.depth - a.depth);
+            for (const {
+                    node
+                }
+                of deepestFirst) {
+                const id = node.properties.subgraph_id;
+                const found = new Map();
+                const definition = SubgraphDefs.definitionOf(node.serialize(), found);
+                definition.revision = (root.subgraphs.get(id)?.revision ?? 0) + 1;
+                root.subgraphs.set(id, definition);
+                for (const [key, nested] of found)
+                    if (!root.subgraphs.has(key)) root.subgraphs.set(key, nested);
+                node._definition_revision = node.subgraph.revision;
+                node._syncPromotedWidgets?.();
+                for (const instance of root.findSubgraphInstances(id)) {
+                    if (instance !== node && instance.graph) instance.refreshFromDefinition?.();
+                }
+            }
+        } finally {
+            root._syncingSubgraphDefinitions = false;
+        }
     }
 
     /**
@@ -9411,10 +9472,6 @@ class LGraph {
 
     /** root serialize: the definition registry, and in "definitions" format references for instances */
     _serializeDefinitions(data, format) {
-        // instances edited without a commit (e.g. by code) bring their edit; siblings refresh only on commit
-        this.registerSubgraphDefinitions({
-            sync: true
-        });
         if (format === "definitions") return SubgraphDefs.toDefinitions(data, {
             definitions: this.subgraphs
         });
@@ -9821,38 +9878,52 @@ class LGraph {
      * untrusted: it is validated as the setting `LiteGraph.Loader.OnOpen` says ("repair" by default,
      * "strict", or "off" for configure() as before); see configureValidated.
      * @param {string | File | Blob} url - The URL or file to load the graph data from.
-     * @param {Function} callback - called after loading with `{ok, error, report}` (report is null with "off").
+     * @param {Function} callback - called when loading completes with `{ok, error, report}`
+     *   (report is null when validation is off and the document was read).
      */
     // @TODO implement Node.JS loading? check string for being a graph
     load(url, callback) {
-        var that = this;
+        const isBlob = typeof Blob !== "undefined" && url instanceof Blob;
+        const source = isBlob ? (url.name || "file") : url;
+        const complete = (text) => {
+            const result = this._configureOpened(text, source);
+            callback?.(result);
+        };
+        const fail = (message) => {
+            const report = GraphLoader.failure("read-failed", message);
+            LiteGraph.log_warn("lgraph", "load", `refused ${source}: ${message}`);
+            this._emit("load-report", {
+                report,
+                ok: false,
+                source
+            });
+            callback?.({
+                ok: false,
+                error: true,
+                report
+            });
+        };
 
         // from file
-        if (url.constructor === File || url.constructor === Blob) {
-            var reader = new FileReader();
-            reader.addEventListener('load', (event) => {
-                const result = that._configureOpened(event.target.result, url.name || "file");
-                callback?.(result);
-            });
+        if (isBlob) {
+            const reader = new FileReader();
+            reader.addEventListener("load", (event) => complete(event.target.result));
+            reader.addEventListener("error", () => fail("could not read the workflow file"));
+            reader.addEventListener("abort", () => fail("workflow file read was cancelled"));
             reader.readAsText(url);
             return;
         }
 
-        // is a string, then an URL
-        var req = new XMLHttpRequest();
-        req.open("GET", url, true);
-        req.send(null);
-        req.onload = (_event) => {
-            if (req.status !== 200) {
-                LiteGraph.log_error("Error loading graph:", req.status, req.response);
-                return;
-            }
-            const result = that._configureOpened(req.response, url);
-            callback?.(result);
+        const request = new XMLHttpRequest();
+        request.onload = () => {
+            if (request.status >= 200 && request.status < 300) complete(request.response);
+            else fail(`workflow request returned HTTP ${request.status}`);
         };
-        req.onerror = (err) => {
-            LiteGraph.log_error("Error loading graph:", err);
-        };
+        request.onerror = () => fail("could not reach the workflow URL");
+        request.onabort = () => fail("workflow request was cancelled");
+        request.ontimeout = () => fail("workflow request timed out");
+        request.open("GET", url, true);
+        request.send(null);
     }
 
     /**
@@ -9881,6 +9952,47 @@ class LGraph {
         LiteGraph.log_debug("onGraphLoaded", opts);
 
         this.savedVersion = this._version;
+    }
+
+    /** Undo and rollback preserve in-progress instance edits without committing the definition. */
+    _historySnapshot() {
+        const definitionRevisions = Object.create(null);
+        const visit = (graph, depth) => {
+            if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
+            for (const node of graph._nodes) {
+                if (!node.subgraph) continue;
+                if (node._definition_revision !== undefined && node.subgraph.revision !== node._definition_revision) {
+                    definitionRevisions[node.getPath()] = node._definition_revision;
+                }
+                visit(node.subgraph, depth + 1);
+            }
+        };
+        visit(this, 0);
+        return {
+            graphSave: this.serialize({
+                format: "inline",
+                syncSubgraphs: false
+            }),
+            definitionRevisions,
+            subgraphInterface: this._subgraph_node?._historyInterface?.(),
+        };
+    }
+
+    _configureHistorySnapshot({
+        graphSave,
+        definitionRevisions = {},
+        subgraphInterface
+    }) {
+        const host = this._subgraph_node;
+        if (subgraphInterface && host?._restoreHistoryInterface) {
+            host._restoreHistoryInterface(subgraphInterface, () => this.configure(graphSave));
+        } else {
+            this.configure(graphSave);
+        }
+        for (const [path, revision] of Object.entries(definitionRevisions)) {
+            const node = this.resolvePath(path);
+            if (node?.subgraph) node._definition_revision = revision;
+        }
     }
 
     /**
@@ -9927,11 +10039,7 @@ class LGraph {
             };
             if (opts.doSaveGraph) {
                 // this seems a heavy method, but the alternative is way more complex: every action has to have its contrary
-                oHistory = Object.assign(oHistory, {
-                    graphSave: this.serialize({
-                        format: "inline"
-                    })
-                });
+                oHistory = Object.assign(oHistory, this._historySnapshot());
                 LiteGraph.log_debug("LG_history", "onGraphChanged SAVED", oHistory); // debug history
             }
 
@@ -10049,7 +10157,7 @@ class LGraph {
             var tmpHistory = JSON.stringify(this.history);
             this._configureReason = "history";
             try {
-                this.configure(obH.actionHistory[opts.iVersion].graphSave);
+                this._configureHistorySnapshot(obH.actionHistory[opts.iVersion]);
             } finally {
                 this._configureReason = null;
             }
@@ -11661,7 +11769,12 @@ class LGraphCanvas {
                                 (!mClikSlot_isOut ? node_bounding[0] : node_bounding[0] + node_bounding[2]), // + node_bounding[0]/this.canvas.width*150
                                 e.canvasY - 80, // + node_bounding[0]/this.canvas.width*66 // vertical "derive"
                             ];
-                            this.createDefaultNodeForSlot({
+                            const links = this._slotInsertionLinks(mClikSlot_isOut ? {
+                                output: mClikSlot
+                            } : {
+                                input: mClikSlot
+                            });
+                            if (!this._showSlotInsertion(links, e)) this.createDefaultNodeForSlot({
                                 nodeFrom: !mClikSlot_isOut ? null : node,
                                 slotFrom: !mClikSlot_isOut ? null : mClikSlot_index,
                                 nodeTo: !mClikSlot_isOut ? node : null,
@@ -13369,8 +13482,9 @@ class LGraphCanvas {
      */
     showLinkReleaseAction(action, dropped, e) {
         if (!dropped?.node || (!dropped.output && !dropped.input)) return false;
+        if (action === "search-box" && !this.allow_searchbox) return false;
+        if (action !== "none" && this._showSlotInsertion(this._slotInsertionLinks(dropped), e)) return true;
         if (action === "search-box") {
-            if (!this.allow_searchbox) return false;
             if (dropped.output) this.showSearchBox(e, {
                 node_from: dropped.node,
                 slot_from: dropped.output,
@@ -14935,7 +15049,9 @@ class LGraphCanvas {
                     doStroke = true;
 
                     if (slot_shape === LiteGraph.BOX_SHAPE) {
-                        if (horizontal) {
+                        if (slot_type === LiteGraph.EVENT || slot_type === LiteGraph.ACTION) {
+                            ctx.rect(pos[0] - 4, pos[1] - 4, 8, 8);
+                        } else if (horizontal) {
                             ctx.rect(
                                 pos[0] - 5 + 0.5,
                                 pos[1] - 8 + 0.5,
@@ -14969,7 +15085,14 @@ class LGraphCanvas {
                         else
                             ctx.arc(pos[0], pos[1], 4, 0, Math.PI * 2);
                     }
-                    ctx.fill();
+                    if (is_exec) {
+                        ctx.strokeStyle = ctx.fillStyle;
+                        ctx.lineWidth = 1.5;
+                        ctx.stroke();
+                        ctx.lineWidth = 1;
+                    } else {
+                        ctx.fill();
+                    }
 
                     // render name (a widget input is labelled by its widget)
                     if (render_text && !is_widget_input && !is_exec) {
@@ -15033,7 +15156,9 @@ class LGraphCanvas {
                     doStroke = true;
 
                     if (slot_shape === LiteGraph.BOX_SHAPE) {
-                        if (horizontal) {
+                        if (slot_type === LiteGraph.EVENT || slot_type === LiteGraph.ACTION) {
+                            ctx.rect(pos[0] - 4, pos[1] - 4, 8, 8);
+                        } else if (horizontal) {
                             ctx.rect(
                                 pos[0] - 5 + 0.5,
                                 pos[1] - 8 + 0.5,
@@ -17934,42 +18059,120 @@ class LGraphCanvas {
         node.setDirtyCanvas(true, true);
     }
 
-    showLinkMenu(link, e) {
-        var that = this;
-        LiteGraph.log_verbose(link);
-        var node_left = that.graph.getNodeById(link.origin_id);
-        var node_right = that.graph.getNodeById(link.target_id);
-        var fromType = false;
-        if (node_left && node_left.outputs && node_left.outputs[link.origin_slot]) fromType = node_left.outputs[link.origin_slot].type;
-        var destType = false;
-        if (node_right && node_right.outputs && node_right.outputs[link.target_slot]) destType = node_right.inputs[link.target_slot].type;
+    _slotInsertionLinks(slot) {
+        if (!this.graph) return [];
+        const ids = slot.output ? slot.output.links ?? [] : [slot.input?.link];
+        return ids.map((id) => this.graph.links[id]).filter(Boolean);
+    }
 
-        var options = ["Add Node", "Add Reroute"];
+    _showSlotInsertion(links, event) {
+        if (!links.length) return false;
+        if (links.length === 1) {
+            this._showLinkInsertionSearch(links[0], event);
+        } else {
+            const entries = links.map((link) => {
+                const node = this.graph.getNodeById(link.target_id);
+                const slot = node?.inputs?.[link.target_slot];
+                const text = [node?.title || node?.type, slot?.name].filter(Boolean).join(" · ");
+                const content = text.replace(/[&<>]/g, (char) => ({
+                    "&": "&amp;",
+                    "<": "&lt;",
+                    ">": "&gt;"
+                })[char]);
+                return {
+                    content,
+                    callback: (_value, _options, click) => this._showLinkInsertionSearch(link, click)
+                };
+            });
+            LiteGraph.ContextMenu(entries, {
+                event,
+                title: "Insert node on connection"
+            });
+        }
+        return true;
+    }
+
+    _showLinkInsertionSearch(link, event) {
+        if (this.graph?.links[link.id] !== link) return;
+        const origin = this.graph.getNodeById(link.origin_id);
+        const target = this.graph.getNodeById(link.target_id);
+        this.showSearchBox(event, {
+            splice_link: link,
+            type_filter_in: origin?.outputs?.[link.origin_slot]?.type ?? false,
+            type_filter_out: target?.inputs?.[link.target_slot]?.type ?? false,
+        });
+    }
+
+    _insertNodeOnLink(link, node) {
+        const graph = this.graph;
+        if (!graph || graph.links[link.id] !== link || node.graph) return false;
+        const origin = graph.getNodeById(link.origin_id);
+        const target = graph.getNodeById(link.target_id);
+        const originSlot = origin?.outputs?.[link.origin_slot];
+        const targetSlot = target?.inputs?.[link.target_slot];
+        if (!originSlot || !targetSlot) return false;
+        const isEvent = originSlot.type === LiteGraph.EVENT && targetSlot.type === LiteGraph.ACTION;
+        let input = node.findInputSlotByType(originSlot.type);
+        let output = node.findOutputSlotByType(targetSlot.type);
+        if (isEvent && ExecutionEngine.execSlotsFor(graph)) {
+            if (input < 0 && typeof node.onExecute === "function") input = node.addOnTriggerInput();
+            if (output < 0 && (typeof node.onExecute === "function" || typeof node.onAction === "function")) output = node.addOnExecutedOutput();
+        }
+        if (input < 0 || output < 0 ||
+            !LiteGraph.isValidConnection(originSlot.type, node.inputs[input].type) ||
+            !LiteGraph.isValidConnection(node.outputs[output].type, targetSlot.type)) return false;
+
+        const start = graph.reroutes?.get(link.parentId)?.pos ?? origin.getConnectionPos(false, link.origin_slot);
+        const end = target.getConnectionPos(true, link.target_slot);
+        node.pos = [(start[0] + end[0] - node.size[0]) / 2, (start[1] + end[1] - node.size[1]) / 2];
+        const declined = new Error("Insertion connection was declined");
+        graph.beforeChange();
+        try {
+            return graph.transact("insertNodeOnLink", () => {
+                if (!graph.add(node, false, {
+                        doProcessChange: false
+                    })) throw declined;
+                // Saved event graphs can already have multiple branches on an outlet.
+                const first = origin.connect(link.origin_slot, node, input, {
+                    keepEventLinks: true
+                });
+                const second = first && node.connect(output, target, link.target_slot);
+                if (!second) throw declined;
+                graph.routeLink(first, link.parentId);
+                for (const property of ["label", "color", "hidden"]) {
+                    if (link[property] !== undefined) second[property] = link[property];
+                }
+                graph.onGraphChanged({
+                    action: "insertNodeOnLink"
+                });
+                return true;
+            }, {
+                rollback: true
+            });
+        } catch (error) {
+            if (error !== declined) throw error;
+            return false;
+        } finally {
+            graph.afterChange();
+        }
+    }
+
+    showLinkMenu(link, e) {
+        const that = this;
+        const options = ["Add Node", "Add Reroute"];
         if (link.parentId !== undefined) options.push("Remove Reroutes");
         options.push(null, "Delete", null);
 
-
-        var menu = LiteGraph.ContextMenu(options, {
+        LiteGraph.ContextMenu(options, {
             event: e,
             title: link.data != null ? link.data.constructor.name : null,
             callback: inner_clicked,
         });
 
-        function inner_clicked(v, options, e) {
+        function inner_clicked(v, _options, event) {
             switch (v) {
                 case "Add Node":
-                    LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "inner_clicked", "calling onMenuAdd");
-                    LGraphCanvas.onMenuAdd(null, null, e, menu, function(node) {
-                        if (!node.inputs || !node.inputs.length || !node.outputs || !node.outputs.length) {
-                            return;
-                        }
-                        LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "inner_clicked", "node autoconnect on add node on link");
-                        // leave the connection type checking inside connectByType
-                        if (node_left.connectByType(link.origin_slot, node, fromType)) {
-                            node.connectByType(link.target_slot, node_right, destType);
-                            node.pos[0] -= node.size[0] * 0.5;
-                        }
-                    });
+                    that._showLinkInsertionSearch(link, event);
                     break;
 
                 case "Delete":
@@ -17985,16 +18188,6 @@ class LGraphCanvas {
                         for (const reroute of that.graph.getRerouteChain(link)) that.graph.removeReroute(reroute.id);
                     });
                     break;
-                default:
-                    LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "inner_clicked", "node in the middle or other operation", ...arguments);
-                    /* var nodeCreated = createDefaultNodeForSlot({   nodeFrom: node_left
-                                                                    ,slotFrom: link.origin_slot
-                                                                    ,nodeTo: node
-                                                                    ,slotTo: link.target_slot
-                                                                    ,e: e
-                                                                    ,nodeType: "AUTO"
-                                                                });
-                    if(nodeCreated) LiteGraph.log_debug("new node in beetween "+v+" created");*/
             }
         }
 
@@ -18724,8 +18917,10 @@ class LGraphCanvas {
                     }
 
                     const insertGraph = graphcanvas.graph;
-                    insertGraph.beforeChange();
-                    insertGraph.beginTransaction("insertNode");
+                    if (!options.splice_link) {
+                        insertGraph.beforeChange();
+                        insertGraph.beginTransaction("insertNode");
+                    }
                     // every exit below (failure, early return, exception) must close the change
                     try {
                         var node = LiteGraph.createNode(name);
@@ -18736,10 +18931,12 @@ class LGraphCanvas {
                             return false;
                         }
 
-                        node.pos = graphcanvas.convertEventToCanvasOffset(event);
-                        graphcanvas.graph.add(node, false, {
-                            doProcessChange: false
-                        });
+                        if (!options.splice_link) {
+                            node.pos = graphcanvas.convertEventToCanvasOffset(event);
+                            insertGraph.add(node, false, {
+                                doProcessChange: false
+                            });
+                        }
 
                         if (extra && extra.data) {
                             if (extra.data.properties) {
@@ -18750,7 +18947,7 @@ class LGraphCanvas {
                             if (extra.data.inputs) {
                                 node.inputs = [];
                                 for (let i in extra.data.inputs) {
-                                    node.addOutput(
+                                    node.addInput(
                                         extra.data.inputs[i][0],
                                         extra.data.inputs[i][1],
                                     );
@@ -18772,6 +18969,15 @@ class LGraphCanvas {
                                 node.configure(extra.data.json);
                             }
 
+                        }
+
+                        if (options.splice_link) {
+                            if (!graphcanvas._insertNodeOnLink(options.splice_link, node)) {
+                                graphcanvas.showExecutionNotice("Choose a node that can connect to both sides of this link.");
+                                return false;
+                            }
+                            dialog.close();
+                            return true;
                         }
 
                         let iS;
@@ -18840,8 +19046,10 @@ class LGraphCanvas {
                             action: "insertNode"
                         }); // the add itself skips history
                     } finally {
-                        insertGraph.commitTransaction();
-                        insertGraph.afterChange();
+                        if (!options.splice_link) {
+                            insertGraph.commitTransaction();
+                            insertGraph.afterChange();
+                        }
                     }
                 }
             }
@@ -19960,9 +20168,8 @@ class LGraphCanvas {
             ];
             // graph info: the document's execution model and the canvas options (LiteGraph.showCanvasOptions)
             if (LiteGraph.showCanvasOptions) {
-                const model = this.graph?.executionModel;
                 options.push({
-                    content: model ? `Options (execution: ${model})` : "Options",
+                    content: "Options",
                     callback: () => this.showShowGraphOptionsPanel()
                 });
             }
@@ -20109,6 +20316,8 @@ class LGraphCanvas {
             if (outputsItem) outputsItem.disabled = false;
         }
 
+        options.push(this.getExecutionSlotMenu(node));
+
         r = node.processCallbackHandlers("getExtraMenuOptions", {
             def_cb: node.getExtraMenuOptions
         }, this, options);
@@ -20171,6 +20380,65 @@ class LGraphCanvas {
             node
         }), options);
         return options;
+    }
+
+    getExecutionSlotMenu(node) {
+        const change = (edit) => () => {
+            if (!node.graph || node.graph !== this.graph) return;
+            node.graph.transact("executionSlots", () => {
+                edit();
+                node.autoSize(true);
+                node.graph.onGraphChanged({
+                    action: "executionSlots"
+                });
+                node.setDirtyCanvas(true, true);
+            });
+        };
+        const slotEntry = (name, input) => {
+            const index = input ? node.findInputSlot(name) : node.findOutputSlot(name);
+            const slot = (input ? node.inputs : node.outputs)?.[index];
+            const dedicated = LiteGraph.LGraphNode.isExecSlot(slot);
+            return {
+                content: `${dedicated ? "Remove" : "Add"} ${name}`,
+                disabled: !!slot && !dedicated,
+                callback: change(() => {
+                    if (dedicated) {
+                        if (input) node.removeInput(index);
+                        else node.removeOutput(index);
+                    } else if (input) node.addOnTriggerInput();
+                    else node.addOnExecutedOutput();
+                }),
+            };
+        };
+        const placement = [
+            [null, "Use editor default"],
+            ["title", "Title"],
+            ["rows", "Slot rows"],
+            ["edges", "Node edges"],
+        ].map(([layout, label]) => ({
+            content: `${(node.exec_slot_layout ?? null) === layout ? "✓ " : ""}${label}`,
+            callback: change(() => {
+                node.exec_slot_layout = layout;
+            }),
+        }));
+        return {
+            content: "Execution slots",
+            has_submenu: true,
+            submenu: {
+                options: [
+                    slotEntry("onTrigger", true),
+                    slotEntry("onExecuted", false),
+                    null,
+                    {
+                        content: "Placement",
+                        has_submenu: true,
+                        submenu: {
+                            options: placement
+                        }
+                    },
+                ],
+            },
+        };
     }
 
     getGroupMenuOptions(group) {
@@ -20300,6 +20568,16 @@ class LGraphCanvas {
                             slot: slot
                         });
                 }
+            }
+            const connected = this._slotInsertionLinks(slot);
+            if (connected.length) {
+                menu_info = [...menu_info, {
+                    content: "Insert Node",
+                    callback: (_value, _options, click) => {
+                        // Let the slot menu close before focusing the node picker.
+                        queueMicrotask(() => this._showSlotInsertion(connected, click));
+                    },
+                }];
             }
             var slotOb = slot.input || slot.output;
             if (slotOb.label_icon) {
@@ -20806,6 +21084,7 @@ var margin_area = new Float32Array(4);
 var link_bounding = new Float32Array(4);
 var tempA = new Float32Array(2);
 var tempB = new Float32Array(2);
+
 class LGraphGroup {
 
     static opts = {
@@ -21265,7 +21544,7 @@ class LGraphNode {
                 return;
             }
 
-            if (LiteGraph.reprocess_slot_while_node_configure) {
+            if (LiteGraph.reprocess_slot_while_node_configure && !this.constructor.preserveSlotIndices) {
                 // process inputs and outputs, checking for name to handle node changes
                 if (key === "inputs" || key === "outputs") {
                     LiteGraph.log_debug("lgraphnode", "syncObjectByProperty", key, JSON.stringify(info[key]), JSON.stringify(this[key]));
@@ -21378,6 +21657,8 @@ class LGraphNode {
         // placeholder for a missing node type: serialize current state (position, title, links, ...)
         // and keep every stored field this runtime does not model, so edits persist and nothing is lost
         const placeholderSource = this.constructor === LGraphNode ? this.last_serialization : null;
+
+        if (this.exec_slot_layout != null) o.exec_slot_layout = typeof this.exec_slot_layout === "string" ? this.exec_slot_layout : LiteGraph.cloneObject(this.exec_slot_layout);
 
         if (this.inputs) {
             o.inputs = LiteGraph.cloneObject(this.inputs);
@@ -22806,7 +23087,9 @@ class LGraphNode {
      * @NOTE: These two are different enough yet I can't even mash them together meaningfully.
      */
     removeInput(slot) {
-        this.disconnectInput(slot);
+        this.disconnectInput(slot, {
+            preserveSlot: true
+        });
         const removedInput = this.inputs.splice(slot, 1)[0];
 
         this.inputs.slice(slot).filter((input) => !!input).forEach((input) => {
@@ -22827,7 +23110,9 @@ class LGraphNode {
      * @param {number} slot
      */
     removeOutput(slot) {
-        this.disconnectOutput(slot);
+        this.disconnectOutput(slot, null, {
+            preserveSlot: true
+        });
         this.outputs = this.outputs.filter((_, index) => index !== slot);
 
         this.outputs.slice(slot).forEach((output) => {
@@ -23760,7 +24045,9 @@ class LGraphNode {
      * @param {number|string} target_slot the input slot of the target node (could be the number of the slot or the string with the name of the slot, or -1 to connect a trigger)
      * @return {Object} the link_info is created, otherwise null
      */
-    connect(slot, target_node, target_slot = 0) {
+    connect(slot, target_node, target_slot = 0, {
+        keepEventLinks = false
+    } = {}) {
         if (!this.graph) {
             // could be connected before adding it to a graph
             LiteGraph.log_warn("lgraphnode", "connect", "Error, node doesn't belong to any graph. Nodes must be added first to a graph before connecting them.", this); // due to link ids being associated with graphs
@@ -23909,18 +24196,20 @@ class LGraphNode {
         if (target_node.inputs[target_slot] && target_node.inputs[target_slot].link != null) {
             this.graph.beforeChange();
             target_node.disconnectInput(target_slot, {
-                doProcessChange: false
+                doProcessChange: false,
+                preserveSlot: true
             });
             changed = true;
         }
         if (output.links?.length) {
             switch (output.type) {
                 case LiteGraph.EVENT:
-                    if (!LiteGraph.allow_multi_output_for_events) {
+                    if (!keepEventLinks && !LiteGraph.allow_multi_output_for_events) {
                         this.graph.beforeChange();
                         this.disconnectOutput(slot, false, {
-                            doProcessChange: false
-                        }); // Input(target_slot, {doProcessChange: false});
+                            doProcessChange: false,
+                            preserveSlot: true
+                        });
                         changed = true;
                     }
                     break;
@@ -24038,6 +24327,12 @@ class LGraphNode {
 
     /** Commit every link removal before invoking user callbacks, then report failures. */
     _disconnectLinks(ids, action, opts) {
+        if (!ids.length) return;
+        if (opts.doProcessChange === false) return this._disconnectLinksAndNotify(ids, action, opts);
+        return this.graph.transact(action, () => this._disconnectLinksAndNotify(ids, action, opts));
+    }
+
+    _disconnectLinksAndNotify(ids, action, opts) {
         const graph = this.graph;
         const notifications = [];
         for (const id of ids) {
@@ -24092,12 +24387,18 @@ class LGraphNode {
             }, {
                 recorded
             }));
-            if (target) notify(() => target.processCallbackHandlers("onConnectionsChange", {
-                def_cb: target.onConnectionsChange,
-            }, LiteGraph.INPUT, link.target_slot, false, link, input));
-            if (origin) notify(() => origin.processCallbackHandlers("onConnectionsChange", {
-                def_cb: origin.onConnectionsChange,
-            }, LiteGraph.OUTPUT, link.origin_slot, false, link, output));
+            const previousSlot = this._preservedConnectionSlot;
+            if (opts.preserveSlot) this._preservedConnectionSlot = action === "disconnectInput" ? input : output;
+            try {
+                if (target) notify(() => target.processCallbackHandlers("onConnectionsChange", {
+                    def_cb: target.onConnectionsChange,
+                }, LiteGraph.INPUT, link.target_slot, false, link, input));
+                if (origin) notify(() => origin.processCallbackHandlers("onConnectionsChange", {
+                    def_cb: origin.onConnectionsChange,
+                }, LiteGraph.OUTPUT, link.origin_slot, false, link, output));
+            } finally {
+                if (opts.preserveSlot) this._preservedConnectionSlot = previousSlot;
+            }
             notify(() => graph.processCallbackHandlers("onNodeConnectionChange", {
                 def_cb: graph.onNodeConnectionChange,
             }, LiteGraph.INPUT, target, link.target_slot, origin, link.origin_slot));
@@ -26575,6 +26876,12 @@ class Subgraph {
         }
         var info = this.getInputInfo(slot);
         info.name = name;
+        const promoted = this._promoted?.find((entry) => entry.name === oldname);
+        if (promoted) {
+            promoted.name = name;
+            promoted.widget.name = name;
+            if (info.widget?.name === oldname) info.widget.name = name;
+        }
     }
 
     onSubgraphTypeChangeInput(name, type) {
@@ -26703,8 +27010,8 @@ class Subgraph {
                 defaultValue: fallback
             };
             const input = this.inputs?.find((slot) => slot.name === entry.name);
-            if (input && !input.widget) {
-                input.widget = {
+            if (input && (!input.widget || input.widget.name === entry.name)) {
+                input.widget ??= {
                     name: entry.name
                 };
                 input._promoted_slot = true;
@@ -26919,8 +27226,48 @@ class Subgraph {
         return true;
     }
 
+    /** Interface order at the time of an inner-graph undo snapshot. */
+    _historyInterface() {
+        const slots = (isInput) => {
+            const type = isInput ? "graph/input" : "graph/output";
+            const byName = new Map();
+            for (const node of this.subgraph._nodes) {
+                if (node.type === type) byName.set(node.name_in_graph || node.properties.name, node.properties);
+            }
+            return (isInput ? this.inputs : this.outputs)?.map((slot) => {
+                const boundary = byName.get(slot.name);
+                if (!boundary) return null;
+                return {
+                    id: boundary.slot_id,
+                    name: boundary.name,
+                    type: slot.type,
+                    litegraph_type: slot.type
+                };
+            }) ?? [];
+        };
+        return {
+            inputs: slots(true),
+            outputs: slots(false)
+        };
+    }
+
+    /** Rebuild the inner graph without its IO lifecycle tearing down the outer graph's wires. */
+    _restoreHistoryInterface(iface, configure) {
+        const previous = this._historyInterface();
+        this._refreshing = true;
+        try {
+            configure();
+        } finally {
+            this._refreshing = false;
+        }
+        this._reconcileSlots(true, previous.inputs.map((slot) => slot?.id ?? null), iface.inputs.filter(Boolean), false);
+        this._reconcileSlots(false, previous.outputs.map((slot) => slot?.id ?? null), iface.outputs.filter(Boolean), false);
+        this._syncPromotedWidgets();
+        this.setDirtyCanvas?.(true, true);
+    }
+
     /** outer slots in interface order (matched by slot id, then name); extras after; links remapped */
-    _reconcileSlots(isInput, oldIds, iface) {
+    _reconcileSlots(isInput, oldIds, iface, recordChanges = true) {
         const list = (isInput ? this.inputs : this.outputs) ?? [];
         const used = new Set();
         const plan = []; // [old index or -1, interface slot or null]
@@ -26940,10 +27287,15 @@ class Subgraph {
         if (this._slot_extras_first) plan.unshift(...extras);
         else plan.push(...extras);
         // slots that left the interface lose their links
+        const doProcessChange = recordChanges && !this.graph?.rootGraph._syncingSubgraphDefinitions;
         for (let j = list.length - 1; j >= 0; j--) {
             if (used.has(j)) continue;
-            if (isInput) this.disconnectInput(j);
-            else this.disconnectOutput(j);
+            if (isInput) this.disconnectInput(j, {
+                doProcessChange
+            });
+            else this.disconnectOutput(j, null, {
+                doProcessChange
+            });
         }
         const typeOf = (slot) => (typeof slot.litegraph_type === "number" ? slot.litegraph_type :
             (slot.type === "event" ? LiteGraph.EVENT : slot.type));
@@ -27007,12 +27359,13 @@ class Subgraph {
      */
     moveInterfaceSlot(isInput, name, delta) {
         const list = isInput ? this.inputs : this.outputs;
-        if (!list || !this.graph) return false;
+        const direction = Math.sign(delta);
+        if (!list || !this.graph || !direction) return false;
         const names = new Set(this.subgraph._nodes.filter((n) => n.type === (isInput ? "graph/input" : "graph/output")).map((n) => n.properties.name));
         const from = list.findIndex((slot) => slot.name === name);
         if (from < 0 || !names.has(name)) return false;
-        let to = from + Math.sign(delta);
-        while (to >= 0 && to < list.length && !names.has(list[to].name)) to += Math.sign(delta);
+        let to = from + direction;
+        while (to >= 0 && to < list.length && !names.has(list[to].name)) to += direction;
         if (to < 0 || to >= list.length) return false;
         this.graph.transact("reorderSubgraphSlot", () => {
             [list[from], list[to]] = [list[to], list[from]];
@@ -27024,13 +27377,14 @@ class Subgraph {
                     for (const id of slot.links ?? [])
                         if (links[id]) links[id].origin_slot = index;
             }
+            if (isInput && this._promoted?.length) this._syncPromotedWidgets();
+            this.subgraph.onGraphChanged({
+                action: "reorderInterface"
+            });
             this.graph.onGraphChanged({
                 action: "reorderSubgraphSlot"
             });
         });
-        this.subgraph.onGraphChanged({
-            action: "reorderInterface"
-        }); // the definition changed: saved and committed
         this.setDirtyCanvas?.(true, true);
         return true;
     }
@@ -33661,13 +34015,30 @@ const LINK_BUILTIN_STYLES = {
             visible: false
         } : null;
     },
-    /** the link's label (`link.label`) or its type, at its centre */
-    labelled(rl) {
+    /** Use the intersection of the two slot types when both ends are known. */
+    labelled(rl, {
+        canvas
+    } = {}) {
         if (!rl.link) return null;
-        const text = rl.link.label ?? rl.type;
-        return text === undefined || text === null || text === "" || text === 0 || text === -1 ? null : {
-            label: String(text)
+        if (rl.link.label != null) return rl.link.label === "" ? null : {
+            label: String(rl.link.label)
         };
+        const graph = canvas?.graph;
+        const output = graph?.getNodeById(rl.link.origin_id)?.outputs?.[rl.link.origin_slot];
+        const input = graph?.getNodeById(rl.link.target_id)?.inputs?.[rl.link.target_slot];
+        const types = (type) => {
+            if (type === LiteGraph.EVENT) return ["event"];
+            const tokens = String(type || "").split(/[|,]/).map((token) => token.trim().toLowerCase()).filter(Boolean);
+            return tokens.includes("*") ? [] : [...new Set(tokens)];
+        };
+        const from = types(output?.type);
+        const to = types(input?.type);
+        let candidates = from.length ? from : to;
+        if (from.length && to.length) candidates = from.filter((type) => to.includes(type));
+        else if (!output && !input) candidates = types(rl.type);
+        return candidates.length ? {
+            label: candidates.join(" | ")
+        } : null;
     },
 };
 

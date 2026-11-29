@@ -656,7 +656,7 @@ function createNodeBadgeRegistry() {
 
 export class LiteGraphClass {
 
-    VERSION = "0.18.0";
+    VERSION = "0.18.1";
     /** numeric graph-document schema version written by LGraph.serialize (LiteGraph 0.4 layout, array links) */
     SERIALIZATION_VERSION = 0.4;
     /** size canvases for window.devicePixelRatio in LGraphCanvas.resize */
@@ -842,7 +842,7 @@ export class LiteGraphClass {
 
     /**
      * The exec-slot layout for every node, a name (LiteGraph.execSlotLayouts) or a spec; when null
-     * (the default) the setting LiteGraph.Node.ExecSlotLayout decides ("rows" unless changed).
+     * (the default) the setting LiteGraph.Node.ExecSlotLayout decides ("title" by default).
      */
     exec_slot_layout = null;
 
@@ -1095,6 +1095,32 @@ export class LiteGraphClass {
      * (vertical: nodes with `horizontal` slots, on top and bottom). "rows" is the classic look.
      */
     execSlotLayouts = new Map([
+        ["title", Object.freeze({
+            normal: {
+                trigger: {
+                    x: "left",
+                    y: "title",
+                    dir: 3 /* LEFT */
+                },
+                executed: {
+                    x: "right",
+                    y: "title",
+                    dir: 4 /* RIGHT */
+                }
+            },
+            vertical: {
+                trigger: {
+                    x: "pin",
+                    y: "top",
+                    dir: 1 /* UP */
+                },
+                executed: {
+                    x: "right",
+                    y: "title",
+                    dir: 4 /* RIGHT */
+                }
+            },
+        })],
         ["edges", Object.freeze({
             // on the line between title and body, at both ends; arrows point the way the flow goes
             normal: {
@@ -1153,9 +1179,9 @@ export class LiteGraphClass {
     execSlotLayoutName() {
         if (this.exec_slot_layout) return this.exec_slot_layout;
         try {
-            return this.settings?.get("LiteGraph.Node.ExecSlotLayout") ?? "rows";
+            return this.settings?.get("LiteGraph.Node.ExecSlotLayout") ?? "title";
         } catch {
-            return "rows";
+            return "title";
         }
     }
 
@@ -1656,9 +1682,9 @@ export class LiteGraphClass {
                 id: "LiteGraph.Node.ExecSlotLayout",
                 name: "Where the onTrigger / onExecuted slots sit",
                 type: "combo",
-                options: ["rows", "edges"],
-                default: "rows",
-                tooltip: "rows: in the slot rows, as before. edges: on the line between title and body, at both ends (vertical nodes: above the pin and at the bottom)."
+                options: ["title", "rows", "edges"],
+                default: "title",
+                tooltip: "Title: high on the node. Rows: alongside the data slots. Edges: at the upper and lower edges of the body."
             });
             this.settings.define({
                 id: "LiteGraph.Compat.UnmarkedMode4",
@@ -1787,7 +1813,7 @@ export class LiteGraphClass {
                 id: "LiteGraph.Canvas.LinkStyles",
                 type: "json",
                 name: "Active link styles, in order (spotlight, dim-by-type, hidden, labelled, or registered ones)",
-                default: () => []
+                default: () => ["labelled"]
             });
             this.settings.define({
                 id: "LiteGraph.Canvas.HiddenLinkTypes",
@@ -8171,9 +8197,7 @@ export class LGraph {
      * @returns {*} fn's result
      */
     transact(label, fn, options = {}) {
-        const snapshot = options.rollback && !this._transaction ? this.serialize({
-            format: "inline"
-        }) : null;
+        const snapshot = options.rollback && !this._transaction ? this._historySnapshot() : null;
         this.beginTransaction(label);
         try {
             return fn();
@@ -8183,7 +8207,7 @@ export class LGraph {
                 const history = this.history;
                 this._configureReason = "rollback";
                 try {
-                    this.configure(snapshot);
+                    this._configureHistorySnapshot(snapshot);
                 } finally {
                     this._configureReason = null;
                 }
@@ -9062,6 +9086,12 @@ export class LGraph {
      *   replaces instances by references (ComfyUI form). Nested graphs always serialize inline.
      */
     serialize(options = {}) {
+        // Reconcile linked instances before capturing their slots, widgets and root links.
+        if (!this._subgraph_node && options.syncSubgraphs !== false) {
+            this.registerSubgraphDefinitions({
+                sync: true
+            });
+        }
         const nodesInfo = this._nodes.map((node) => node.serialize());
         // TODO ensure and remove
         // var nodesInfo = [];
@@ -9243,6 +9273,8 @@ export class LGraph {
         sync = false
     } = {}) {
         const root = this.rootGraph;
+        if (root._syncingSubgraphDefinitions) return;
+        const editedDefinitions = new Map();
         const visit = (graph, depth) => {
             if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
             for (const node of graph._nodes) {
@@ -9251,20 +9283,49 @@ export class LGraph {
                 if (typeof id === "string" && id) {
                     const known = root.subgraphs.has(id);
                     const edited = known && sync && node._definition_revision !== undefined && node.subgraph.revision !== node._definition_revision;
-                    if (!known || edited) {
+                    if (edited) {
+                        editedDefinitions.set(id, {
+                            node,
+                            depth
+                        });
+                    } else if (!known) {
                         const found = new Map();
                         const definition = SubgraphDefs.definitionOf(node.serialize(), found);
-                        if (edited) definition.revision = (root.subgraphs.get(id).revision ?? 0) + 1;
                         root.subgraphs.set(id, definition);
                         for (const [key, nested] of found)
                             if (!root.subgraphs.has(key)) root.subgraphs.set(key, nested);
                     }
-                    if (!known || edited || node._definition_revision === undefined) node._definition_revision = node.subgraph.revision;
+                    if (!known || node._definition_revision === undefined) node._definition_revision = node.subgraph.revision;
                 }
                 visit(node.subgraph, depth + 1);
             }
         };
         visit(this, 0);
+        if (!editedDefinitions.size) return;
+        root._syncingSubgraphDefinitions = true;
+        try {
+            // Refresh inner definitions first, before an enclosing instance can replace its children.
+            const deepestFirst = [...editedDefinitions.values()].sort((a, b) => b.depth - a.depth);
+            for (const {
+                    node
+                }
+                of deepestFirst) {
+                const id = node.properties.subgraph_id;
+                const found = new Map();
+                const definition = SubgraphDefs.definitionOf(node.serialize(), found);
+                definition.revision = (root.subgraphs.get(id)?.revision ?? 0) + 1;
+                root.subgraphs.set(id, definition);
+                for (const [key, nested] of found)
+                    if (!root.subgraphs.has(key)) root.subgraphs.set(key, nested);
+                node._definition_revision = node.subgraph.revision;
+                node._syncPromotedWidgets?.();
+                for (const instance of root.findSubgraphInstances(id)) {
+                    if (instance !== node && instance.graph) instance.refreshFromDefinition?.();
+                }
+            }
+        } finally {
+            root._syncingSubgraphDefinitions = false;
+        }
     }
 
     /**
@@ -9411,10 +9472,6 @@ export class LGraph {
 
     /** root serialize: the definition registry, and in "definitions" format references for instances */
     _serializeDefinitions(data, format) {
-        // instances edited without a commit (e.g. by code) bring their edit; siblings refresh only on commit
-        this.registerSubgraphDefinitions({
-            sync: true
-        });
         if (format === "definitions") return SubgraphDefs.toDefinitions(data, {
             definitions: this.subgraphs
         });
@@ -9821,38 +9878,52 @@ export class LGraph {
      * untrusted: it is validated as the setting `LiteGraph.Loader.OnOpen` says ("repair" by default,
      * "strict", or "off" for configure() as before); see configureValidated.
      * @param {string | File | Blob} url - The URL or file to load the graph data from.
-     * @param {Function} callback - called after loading with `{ok, error, report}` (report is null with "off").
+     * @param {Function} callback - called when loading completes with `{ok, error, report}`
+     *   (report is null when validation is off and the document was read).
      */
     // @TODO implement Node.JS loading? check string for being a graph
     load(url, callback) {
-        var that = this;
+        const isBlob = typeof Blob !== "undefined" && url instanceof Blob;
+        const source = isBlob ? (url.name || "file") : url;
+        const complete = (text) => {
+            const result = this._configureOpened(text, source);
+            callback?.(result);
+        };
+        const fail = (message) => {
+            const report = GraphLoader.failure("read-failed", message);
+            LiteGraph.log_warn("lgraph", "load", `refused ${source}: ${message}`);
+            this._emit("load-report", {
+                report,
+                ok: false,
+                source
+            });
+            callback?.({
+                ok: false,
+                error: true,
+                report
+            });
+        };
 
         // from file
-        if (url.constructor === File || url.constructor === Blob) {
-            var reader = new FileReader();
-            reader.addEventListener('load', (event) => {
-                const result = that._configureOpened(event.target.result, url.name || "file");
-                callback?.(result);
-            });
+        if (isBlob) {
+            const reader = new FileReader();
+            reader.addEventListener("load", (event) => complete(event.target.result));
+            reader.addEventListener("error", () => fail("could not read the workflow file"));
+            reader.addEventListener("abort", () => fail("workflow file read was cancelled"));
             reader.readAsText(url);
             return;
         }
 
-        // is a string, then an URL
-        var req = new XMLHttpRequest();
-        req.open("GET", url, true);
-        req.send(null);
-        req.onload = (_event) => {
-            if (req.status !== 200) {
-                LiteGraph.log_error("Error loading graph:", req.status, req.response);
-                return;
-            }
-            const result = that._configureOpened(req.response, url);
-            callback?.(result);
+        const request = new XMLHttpRequest();
+        request.onload = () => {
+            if (request.status >= 200 && request.status < 300) complete(request.response);
+            else fail(`workflow request returned HTTP ${request.status}`);
         };
-        req.onerror = (err) => {
-            LiteGraph.log_error("Error loading graph:", err);
-        };
+        request.onerror = () => fail("could not reach the workflow URL");
+        request.onabort = () => fail("workflow request was cancelled");
+        request.ontimeout = () => fail("workflow request timed out");
+        request.open("GET", url, true);
+        request.send(null);
     }
 
     /**
@@ -9881,6 +9952,47 @@ export class LGraph {
         LiteGraph.log_debug("onGraphLoaded", opts);
 
         this.savedVersion = this._version;
+    }
+
+    /** Undo and rollback preserve in-progress instance edits without committing the definition. */
+    _historySnapshot() {
+        const definitionRevisions = Object.create(null);
+        const visit = (graph, depth) => {
+            if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
+            for (const node of graph._nodes) {
+                if (!node.subgraph) continue;
+                if (node._definition_revision !== undefined && node.subgraph.revision !== node._definition_revision) {
+                    definitionRevisions[node.getPath()] = node._definition_revision;
+                }
+                visit(node.subgraph, depth + 1);
+            }
+        };
+        visit(this, 0);
+        return {
+            graphSave: this.serialize({
+                format: "inline",
+                syncSubgraphs: false
+            }),
+            definitionRevisions,
+            subgraphInterface: this._subgraph_node?._historyInterface?.(),
+        };
+    }
+
+    _configureHistorySnapshot({
+        graphSave,
+        definitionRevisions = {},
+        subgraphInterface
+    }) {
+        const host = this._subgraph_node;
+        if (subgraphInterface && host?._restoreHistoryInterface) {
+            host._restoreHistoryInterface(subgraphInterface, () => this.configure(graphSave));
+        } else {
+            this.configure(graphSave);
+        }
+        for (const [path, revision] of Object.entries(definitionRevisions)) {
+            const node = this.resolvePath(path);
+            if (node?.subgraph) node._definition_revision = revision;
+        }
     }
 
     /**
@@ -9927,11 +10039,7 @@ export class LGraph {
             };
             if (opts.doSaveGraph) {
                 // this seems a heavy method, but the alternative is way more complex: every action has to have its contrary
-                oHistory = Object.assign(oHistory, {
-                    graphSave: this.serialize({
-                        format: "inline"
-                    })
-                });
+                oHistory = Object.assign(oHistory, this._historySnapshot());
                 LiteGraph.log_debug("LG_history", "onGraphChanged SAVED", oHistory); // debug history
             }
 
@@ -10049,7 +10157,7 @@ export class LGraph {
             var tmpHistory = JSON.stringify(this.history);
             this._configureReason = "history";
             try {
-                this.configure(obH.actionHistory[opts.iVersion].graphSave);
+                this._configureHistorySnapshot(obH.actionHistory[opts.iVersion]);
             } finally {
                 this._configureReason = null;
             }
@@ -11661,7 +11769,12 @@ export class LGraphCanvas {
                                 (!mClikSlot_isOut ? node_bounding[0] : node_bounding[0] + node_bounding[2]), // + node_bounding[0]/this.canvas.width*150
                                 e.canvasY - 80, // + node_bounding[0]/this.canvas.width*66 // vertical "derive"
                             ];
-                            this.createDefaultNodeForSlot({
+                            const links = this._slotInsertionLinks(mClikSlot_isOut ? {
+                                output: mClikSlot
+                            } : {
+                                input: mClikSlot
+                            });
+                            if (!this._showSlotInsertion(links, e)) this.createDefaultNodeForSlot({
                                 nodeFrom: !mClikSlot_isOut ? null : node,
                                 slotFrom: !mClikSlot_isOut ? null : mClikSlot_index,
                                 nodeTo: !mClikSlot_isOut ? node : null,
@@ -13369,8 +13482,9 @@ export class LGraphCanvas {
      */
     showLinkReleaseAction(action, dropped, e) {
         if (!dropped?.node || (!dropped.output && !dropped.input)) return false;
+        if (action === "search-box" && !this.allow_searchbox) return false;
+        if (action !== "none" && this._showSlotInsertion(this._slotInsertionLinks(dropped), e)) return true;
         if (action === "search-box") {
-            if (!this.allow_searchbox) return false;
             if (dropped.output) this.showSearchBox(e, {
                 node_from: dropped.node,
                 slot_from: dropped.output,
@@ -14935,7 +15049,9 @@ export class LGraphCanvas {
                     doStroke = true;
 
                     if (slot_shape === LiteGraph.BOX_SHAPE) {
-                        if (horizontal) {
+                        if (slot_type === LiteGraph.EVENT || slot_type === LiteGraph.ACTION) {
+                            ctx.rect(pos[0] - 4, pos[1] - 4, 8, 8);
+                        } else if (horizontal) {
                             ctx.rect(
                                 pos[0] - 5 + 0.5,
                                 pos[1] - 8 + 0.5,
@@ -14969,7 +15085,14 @@ export class LGraphCanvas {
                         else
                             ctx.arc(pos[0], pos[1], 4, 0, Math.PI * 2);
                     }
-                    ctx.fill();
+                    if (is_exec) {
+                        ctx.strokeStyle = ctx.fillStyle;
+                        ctx.lineWidth = 1.5;
+                        ctx.stroke();
+                        ctx.lineWidth = 1;
+                    } else {
+                        ctx.fill();
+                    }
 
                     // render name (a widget input is labelled by its widget)
                     if (render_text && !is_widget_input && !is_exec) {
@@ -15033,7 +15156,9 @@ export class LGraphCanvas {
                     doStroke = true;
 
                     if (slot_shape === LiteGraph.BOX_SHAPE) {
-                        if (horizontal) {
+                        if (slot_type === LiteGraph.EVENT || slot_type === LiteGraph.ACTION) {
+                            ctx.rect(pos[0] - 4, pos[1] - 4, 8, 8);
+                        } else if (horizontal) {
                             ctx.rect(
                                 pos[0] - 5 + 0.5,
                                 pos[1] - 8 + 0.5,
@@ -17934,42 +18059,120 @@ export class LGraphCanvas {
         node.setDirtyCanvas(true, true);
     }
 
-    showLinkMenu(link, e) {
-        var that = this;
-        LiteGraph.log_verbose(link);
-        var node_left = that.graph.getNodeById(link.origin_id);
-        var node_right = that.graph.getNodeById(link.target_id);
-        var fromType = false;
-        if (node_left && node_left.outputs && node_left.outputs[link.origin_slot]) fromType = node_left.outputs[link.origin_slot].type;
-        var destType = false;
-        if (node_right && node_right.outputs && node_right.outputs[link.target_slot]) destType = node_right.inputs[link.target_slot].type;
+    _slotInsertionLinks(slot) {
+        if (!this.graph) return [];
+        const ids = slot.output ? slot.output.links ?? [] : [slot.input?.link];
+        return ids.map((id) => this.graph.links[id]).filter(Boolean);
+    }
 
-        var options = ["Add Node", "Add Reroute"];
+    _showSlotInsertion(links, event) {
+        if (!links.length) return false;
+        if (links.length === 1) {
+            this._showLinkInsertionSearch(links[0], event);
+        } else {
+            const entries = links.map((link) => {
+                const node = this.graph.getNodeById(link.target_id);
+                const slot = node?.inputs?.[link.target_slot];
+                const text = [node?.title || node?.type, slot?.name].filter(Boolean).join(" · ");
+                const content = text.replace(/[&<>]/g, (char) => ({
+                    "&": "&amp;",
+                    "<": "&lt;",
+                    ">": "&gt;"
+                })[char]);
+                return {
+                    content,
+                    callback: (_value, _options, click) => this._showLinkInsertionSearch(link, click)
+                };
+            });
+            LiteGraph.ContextMenu(entries, {
+                event,
+                title: "Insert node on connection"
+            });
+        }
+        return true;
+    }
+
+    _showLinkInsertionSearch(link, event) {
+        if (this.graph?.links[link.id] !== link) return;
+        const origin = this.graph.getNodeById(link.origin_id);
+        const target = this.graph.getNodeById(link.target_id);
+        this.showSearchBox(event, {
+            splice_link: link,
+            type_filter_in: origin?.outputs?.[link.origin_slot]?.type ?? false,
+            type_filter_out: target?.inputs?.[link.target_slot]?.type ?? false,
+        });
+    }
+
+    _insertNodeOnLink(link, node) {
+        const graph = this.graph;
+        if (!graph || graph.links[link.id] !== link || node.graph) return false;
+        const origin = graph.getNodeById(link.origin_id);
+        const target = graph.getNodeById(link.target_id);
+        const originSlot = origin?.outputs?.[link.origin_slot];
+        const targetSlot = target?.inputs?.[link.target_slot];
+        if (!originSlot || !targetSlot) return false;
+        const isEvent = originSlot.type === LiteGraph.EVENT && targetSlot.type === LiteGraph.ACTION;
+        let input = node.findInputSlotByType(originSlot.type);
+        let output = node.findOutputSlotByType(targetSlot.type);
+        if (isEvent && ExecutionEngine.execSlotsFor(graph)) {
+            if (input < 0 && typeof node.onExecute === "function") input = node.addOnTriggerInput();
+            if (output < 0 && (typeof node.onExecute === "function" || typeof node.onAction === "function")) output = node.addOnExecutedOutput();
+        }
+        if (input < 0 || output < 0 ||
+            !LiteGraph.isValidConnection(originSlot.type, node.inputs[input].type) ||
+            !LiteGraph.isValidConnection(node.outputs[output].type, targetSlot.type)) return false;
+
+        const start = graph.reroutes?.get(link.parentId)?.pos ?? origin.getConnectionPos(false, link.origin_slot);
+        const end = target.getConnectionPos(true, link.target_slot);
+        node.pos = [(start[0] + end[0] - node.size[0]) / 2, (start[1] + end[1] - node.size[1]) / 2];
+        const declined = new Error("Insertion connection was declined");
+        graph.beforeChange();
+        try {
+            return graph.transact("insertNodeOnLink", () => {
+                if (!graph.add(node, false, {
+                        doProcessChange: false
+                    })) throw declined;
+                // Saved event graphs can already have multiple branches on an outlet.
+                const first = origin.connect(link.origin_slot, node, input, {
+                    keepEventLinks: true
+                });
+                const second = first && node.connect(output, target, link.target_slot);
+                if (!second) throw declined;
+                graph.routeLink(first, link.parentId);
+                for (const property of ["label", "color", "hidden"]) {
+                    if (link[property] !== undefined) second[property] = link[property];
+                }
+                graph.onGraphChanged({
+                    action: "insertNodeOnLink"
+                });
+                return true;
+            }, {
+                rollback: true
+            });
+        } catch (error) {
+            if (error !== declined) throw error;
+            return false;
+        } finally {
+            graph.afterChange();
+        }
+    }
+
+    showLinkMenu(link, e) {
+        const that = this;
+        const options = ["Add Node", "Add Reroute"];
         if (link.parentId !== undefined) options.push("Remove Reroutes");
         options.push(null, "Delete", null);
 
-
-        var menu = LiteGraph.ContextMenu(options, {
+        LiteGraph.ContextMenu(options, {
             event: e,
             title: link.data != null ? link.data.constructor.name : null,
             callback: inner_clicked,
         });
 
-        function inner_clicked(v, options, e) {
+        function inner_clicked(v, _options, event) {
             switch (v) {
                 case "Add Node":
-                    LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "inner_clicked", "calling onMenuAdd");
-                    LGraphCanvas.onMenuAdd(null, null, e, menu, function(node) {
-                        if (!node.inputs || !node.inputs.length || !node.outputs || !node.outputs.length) {
-                            return;
-                        }
-                        LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "inner_clicked", "node autoconnect on add node on link");
-                        // leave the connection type checking inside connectByType
-                        if (node_left.connectByType(link.origin_slot, node, fromType)) {
-                            node.connectByType(link.target_slot, node_right, destType);
-                            node.pos[0] -= node.size[0] * 0.5;
-                        }
-                    });
+                    that._showLinkInsertionSearch(link, event);
                     break;
 
                 case "Delete":
@@ -17985,16 +18188,6 @@ export class LGraphCanvas {
                         for (const reroute of that.graph.getRerouteChain(link)) that.graph.removeReroute(reroute.id);
                     });
                     break;
-                default:
-                    LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "inner_clicked", "node in the middle or other operation", ...arguments);
-                    /* var nodeCreated = createDefaultNodeForSlot({   nodeFrom: node_left
-                                                                    ,slotFrom: link.origin_slot
-                                                                    ,nodeTo: node
-                                                                    ,slotTo: link.target_slot
-                                                                    ,e: e
-                                                                    ,nodeType: "AUTO"
-                                                                });
-                    if(nodeCreated) LiteGraph.log_debug("new node in beetween "+v+" created");*/
             }
         }
 
@@ -18724,8 +18917,10 @@ export class LGraphCanvas {
                     }
 
                     const insertGraph = graphcanvas.graph;
-                    insertGraph.beforeChange();
-                    insertGraph.beginTransaction("insertNode");
+                    if (!options.splice_link) {
+                        insertGraph.beforeChange();
+                        insertGraph.beginTransaction("insertNode");
+                    }
                     // every exit below (failure, early return, exception) must close the change
                     try {
                         var node = LiteGraph.createNode(name);
@@ -18736,10 +18931,12 @@ export class LGraphCanvas {
                             return false;
                         }
 
-                        node.pos = graphcanvas.convertEventToCanvasOffset(event);
-                        graphcanvas.graph.add(node, false, {
-                            doProcessChange: false
-                        });
+                        if (!options.splice_link) {
+                            node.pos = graphcanvas.convertEventToCanvasOffset(event);
+                            insertGraph.add(node, false, {
+                                doProcessChange: false
+                            });
+                        }
 
                         if (extra && extra.data) {
                             if (extra.data.properties) {
@@ -18750,7 +18947,7 @@ export class LGraphCanvas {
                             if (extra.data.inputs) {
                                 node.inputs = [];
                                 for (let i in extra.data.inputs) {
-                                    node.addOutput(
+                                    node.addInput(
                                         extra.data.inputs[i][0],
                                         extra.data.inputs[i][1],
                                     );
@@ -18772,6 +18969,15 @@ export class LGraphCanvas {
                                 node.configure(extra.data.json);
                             }
 
+                        }
+
+                        if (options.splice_link) {
+                            if (!graphcanvas._insertNodeOnLink(options.splice_link, node)) {
+                                graphcanvas.showExecutionNotice("Choose a node that can connect to both sides of this link.");
+                                return false;
+                            }
+                            dialog.close();
+                            return true;
                         }
 
                         let iS;
@@ -18840,8 +19046,10 @@ export class LGraphCanvas {
                             action: "insertNode"
                         }); // the add itself skips history
                     } finally {
-                        insertGraph.commitTransaction();
-                        insertGraph.afterChange();
+                        if (!options.splice_link) {
+                            insertGraph.commitTransaction();
+                            insertGraph.afterChange();
+                        }
                     }
                 }
             }
@@ -19960,9 +20168,8 @@ export class LGraphCanvas {
             ];
             // graph info: the document's execution model and the canvas options (LiteGraph.showCanvasOptions)
             if (LiteGraph.showCanvasOptions) {
-                const model = this.graph?.executionModel;
                 options.push({
-                    content: model ? `Options (execution: ${model})` : "Options",
+                    content: "Options",
                     callback: () => this.showShowGraphOptionsPanel()
                 });
             }
@@ -20109,6 +20316,8 @@ export class LGraphCanvas {
             if (outputsItem) outputsItem.disabled = false;
         }
 
+        options.push(this.getExecutionSlotMenu(node));
+
         r = node.processCallbackHandlers("getExtraMenuOptions", {
             def_cb: node.getExtraMenuOptions
         }, this, options);
@@ -20171,6 +20380,65 @@ export class LGraphCanvas {
             node
         }), options);
         return options;
+    }
+
+    getExecutionSlotMenu(node) {
+        const change = (edit) => () => {
+            if (!node.graph || node.graph !== this.graph) return;
+            node.graph.transact("executionSlots", () => {
+                edit();
+                node.autoSize(true);
+                node.graph.onGraphChanged({
+                    action: "executionSlots"
+                });
+                node.setDirtyCanvas(true, true);
+            });
+        };
+        const slotEntry = (name, input) => {
+            const index = input ? node.findInputSlot(name) : node.findOutputSlot(name);
+            const slot = (input ? node.inputs : node.outputs)?.[index];
+            const dedicated = LiteGraph.LGraphNode.isExecSlot(slot);
+            return {
+                content: `${dedicated ? "Remove" : "Add"} ${name}`,
+                disabled: !!slot && !dedicated,
+                callback: change(() => {
+                    if (dedicated) {
+                        if (input) node.removeInput(index);
+                        else node.removeOutput(index);
+                    } else if (input) node.addOnTriggerInput();
+                    else node.addOnExecutedOutput();
+                }),
+            };
+        };
+        const placement = [
+            [null, "Use editor default"],
+            ["title", "Title"],
+            ["rows", "Slot rows"],
+            ["edges", "Node edges"],
+        ].map(([layout, label]) => ({
+            content: `${(node.exec_slot_layout ?? null) === layout ? "✓ " : ""}${label}`,
+            callback: change(() => {
+                node.exec_slot_layout = layout;
+            }),
+        }));
+        return {
+            content: "Execution slots",
+            has_submenu: true,
+            submenu: {
+                options: [
+                    slotEntry("onTrigger", true),
+                    slotEntry("onExecuted", false),
+                    null,
+                    {
+                        content: "Placement",
+                        has_submenu: true,
+                        submenu: {
+                            options: placement
+                        }
+                    },
+                ],
+            },
+        };
     }
 
     getGroupMenuOptions(group) {
@@ -20300,6 +20568,16 @@ export class LGraphCanvas {
                             slot: slot
                         });
                 }
+            }
+            const connected = this._slotInsertionLinks(slot);
+            if (connected.length) {
+                menu_info = [...menu_info, {
+                    content: "Insert Node",
+                    callback: (_value, _options, click) => {
+                        // Let the slot menu close before focusing the node picker.
+                        queueMicrotask(() => this._showSlotInsertion(connected, click));
+                    },
+                }];
             }
             var slotOb = slot.input || slot.output;
             if (slotOb.label_icon) {
@@ -20806,6 +21084,7 @@ var margin_area = new Float32Array(4);
 var link_bounding = new Float32Array(4);
 var tempA = new Float32Array(2);
 var tempB = new Float32Array(2);
+
 export class LGraphGroup {
 
     static opts = {
@@ -21265,7 +21544,7 @@ export class LGraphNode {
                 return;
             }
 
-            if (LiteGraph.reprocess_slot_while_node_configure) {
+            if (LiteGraph.reprocess_slot_while_node_configure && !this.constructor.preserveSlotIndices) {
                 // process inputs and outputs, checking for name to handle node changes
                 if (key === "inputs" || key === "outputs") {
                     LiteGraph.log_debug("lgraphnode", "syncObjectByProperty", key, JSON.stringify(info[key]), JSON.stringify(this[key]));
@@ -21378,6 +21657,8 @@ export class LGraphNode {
         // placeholder for a missing node type: serialize current state (position, title, links, ...)
         // and keep every stored field this runtime does not model, so edits persist and nothing is lost
         const placeholderSource = this.constructor === LGraphNode ? this.last_serialization : null;
+
+        if (this.exec_slot_layout != null) o.exec_slot_layout = typeof this.exec_slot_layout === "string" ? this.exec_slot_layout : LiteGraph.cloneObject(this.exec_slot_layout);
 
         if (this.inputs) {
             o.inputs = LiteGraph.cloneObject(this.inputs);
@@ -22806,7 +23087,9 @@ export class LGraphNode {
      * @NOTE: These two are different enough yet I can't even mash them together meaningfully.
      */
     removeInput(slot) {
-        this.disconnectInput(slot);
+        this.disconnectInput(slot, {
+            preserveSlot: true
+        });
         const removedInput = this.inputs.splice(slot, 1)[0];
 
         this.inputs.slice(slot).filter((input) => !!input).forEach((input) => {
@@ -22827,7 +23110,9 @@ export class LGraphNode {
      * @param {number} slot
      */
     removeOutput(slot) {
-        this.disconnectOutput(slot);
+        this.disconnectOutput(slot, null, {
+            preserveSlot: true
+        });
         this.outputs = this.outputs.filter((_, index) => index !== slot);
 
         this.outputs.slice(slot).forEach((output) => {
@@ -23760,7 +24045,9 @@ export class LGraphNode {
      * @param {number|string} target_slot the input slot of the target node (could be the number of the slot or the string with the name of the slot, or -1 to connect a trigger)
      * @return {Object} the link_info is created, otherwise null
      */
-    connect(slot, target_node, target_slot = 0) {
+    connect(slot, target_node, target_slot = 0, {
+        keepEventLinks = false
+    } = {}) {
         if (!this.graph) {
             // could be connected before adding it to a graph
             LiteGraph.log_warn("lgraphnode", "connect", "Error, node doesn't belong to any graph. Nodes must be added first to a graph before connecting them.", this); // due to link ids being associated with graphs
@@ -23909,18 +24196,20 @@ export class LGraphNode {
         if (target_node.inputs[target_slot] && target_node.inputs[target_slot].link != null) {
             this.graph.beforeChange();
             target_node.disconnectInput(target_slot, {
-                doProcessChange: false
+                doProcessChange: false,
+                preserveSlot: true
             });
             changed = true;
         }
         if (output.links?.length) {
             switch (output.type) {
                 case LiteGraph.EVENT:
-                    if (!LiteGraph.allow_multi_output_for_events) {
+                    if (!keepEventLinks && !LiteGraph.allow_multi_output_for_events) {
                         this.graph.beforeChange();
                         this.disconnectOutput(slot, false, {
-                            doProcessChange: false
-                        }); // Input(target_slot, {doProcessChange: false});
+                            doProcessChange: false,
+                            preserveSlot: true
+                        });
                         changed = true;
                     }
                     break;
@@ -24038,6 +24327,12 @@ export class LGraphNode {
 
     /** Commit every link removal before invoking user callbacks, then report failures. */
     _disconnectLinks(ids, action, opts) {
+        if (!ids.length) return;
+        if (opts.doProcessChange === false) return this._disconnectLinksAndNotify(ids, action, opts);
+        return this.graph.transact(action, () => this._disconnectLinksAndNotify(ids, action, opts));
+    }
+
+    _disconnectLinksAndNotify(ids, action, opts) {
         const graph = this.graph;
         const notifications = [];
         for (const id of ids) {
@@ -24092,12 +24387,18 @@ export class LGraphNode {
             }, {
                 recorded
             }));
-            if (target) notify(() => target.processCallbackHandlers("onConnectionsChange", {
-                def_cb: target.onConnectionsChange,
-            }, LiteGraph.INPUT, link.target_slot, false, link, input));
-            if (origin) notify(() => origin.processCallbackHandlers("onConnectionsChange", {
-                def_cb: origin.onConnectionsChange,
-            }, LiteGraph.OUTPUT, link.origin_slot, false, link, output));
+            const previousSlot = this._preservedConnectionSlot;
+            if (opts.preserveSlot) this._preservedConnectionSlot = action === "disconnectInput" ? input : output;
+            try {
+                if (target) notify(() => target.processCallbackHandlers("onConnectionsChange", {
+                    def_cb: target.onConnectionsChange,
+                }, LiteGraph.INPUT, link.target_slot, false, link, input));
+                if (origin) notify(() => origin.processCallbackHandlers("onConnectionsChange", {
+                    def_cb: origin.onConnectionsChange,
+                }, LiteGraph.OUTPUT, link.origin_slot, false, link, output));
+            } finally {
+                if (opts.preserveSlot) this._preservedConnectionSlot = previousSlot;
+            }
             notify(() => graph.processCallbackHandlers("onNodeConnectionChange", {
                 def_cb: graph.onNodeConnectionChange,
             }, LiteGraph.INPUT, target, link.target_slot, origin, link.origin_slot));
@@ -26575,6 +26876,12 @@ export class Subgraph {
         }
         var info = this.getInputInfo(slot);
         info.name = name;
+        const promoted = this._promoted?.find((entry) => entry.name === oldname);
+        if (promoted) {
+            promoted.name = name;
+            promoted.widget.name = name;
+            if (info.widget?.name === oldname) info.widget.name = name;
+        }
     }
 
     onSubgraphTypeChangeInput(name, type) {
@@ -26703,8 +27010,8 @@ export class Subgraph {
                 defaultValue: fallback
             };
             const input = this.inputs?.find((slot) => slot.name === entry.name);
-            if (input && !input.widget) {
-                input.widget = {
+            if (input && (!input.widget || input.widget.name === entry.name)) {
+                input.widget ??= {
                     name: entry.name
                 };
                 input._promoted_slot = true;
@@ -26919,8 +27226,48 @@ export class Subgraph {
         return true;
     }
 
+    /** Interface order at the time of an inner-graph undo snapshot. */
+    _historyInterface() {
+        const slots = (isInput) => {
+            const type = isInput ? "graph/input" : "graph/output";
+            const byName = new Map();
+            for (const node of this.subgraph._nodes) {
+                if (node.type === type) byName.set(node.name_in_graph || node.properties.name, node.properties);
+            }
+            return (isInput ? this.inputs : this.outputs)?.map((slot) => {
+                const boundary = byName.get(slot.name);
+                if (!boundary) return null;
+                return {
+                    id: boundary.slot_id,
+                    name: boundary.name,
+                    type: slot.type,
+                    litegraph_type: slot.type
+                };
+            }) ?? [];
+        };
+        return {
+            inputs: slots(true),
+            outputs: slots(false)
+        };
+    }
+
+    /** Rebuild the inner graph without its IO lifecycle tearing down the outer graph's wires. */
+    _restoreHistoryInterface(iface, configure) {
+        const previous = this._historyInterface();
+        this._refreshing = true;
+        try {
+            configure();
+        } finally {
+            this._refreshing = false;
+        }
+        this._reconcileSlots(true, previous.inputs.map((slot) => slot?.id ?? null), iface.inputs.filter(Boolean), false);
+        this._reconcileSlots(false, previous.outputs.map((slot) => slot?.id ?? null), iface.outputs.filter(Boolean), false);
+        this._syncPromotedWidgets();
+        this.setDirtyCanvas?.(true, true);
+    }
+
     /** outer slots in interface order (matched by slot id, then name); extras after; links remapped */
-    _reconcileSlots(isInput, oldIds, iface) {
+    _reconcileSlots(isInput, oldIds, iface, recordChanges = true) {
         const list = (isInput ? this.inputs : this.outputs) ?? [];
         const used = new Set();
         const plan = []; // [old index or -1, interface slot or null]
@@ -26940,10 +27287,15 @@ export class Subgraph {
         if (this._slot_extras_first) plan.unshift(...extras);
         else plan.push(...extras);
         // slots that left the interface lose their links
+        const doProcessChange = recordChanges && !this.graph?.rootGraph._syncingSubgraphDefinitions;
         for (let j = list.length - 1; j >= 0; j--) {
             if (used.has(j)) continue;
-            if (isInput) this.disconnectInput(j);
-            else this.disconnectOutput(j);
+            if (isInput) this.disconnectInput(j, {
+                doProcessChange
+            });
+            else this.disconnectOutput(j, null, {
+                doProcessChange
+            });
         }
         const typeOf = (slot) => (typeof slot.litegraph_type === "number" ? slot.litegraph_type :
             (slot.type === "event" ? LiteGraph.EVENT : slot.type));
@@ -27007,12 +27359,13 @@ export class Subgraph {
      */
     moveInterfaceSlot(isInput, name, delta) {
         const list = isInput ? this.inputs : this.outputs;
-        if (!list || !this.graph) return false;
+        const direction = Math.sign(delta);
+        if (!list || !this.graph || !direction) return false;
         const names = new Set(this.subgraph._nodes.filter((n) => n.type === (isInput ? "graph/input" : "graph/output")).map((n) => n.properties.name));
         const from = list.findIndex((slot) => slot.name === name);
         if (from < 0 || !names.has(name)) return false;
-        let to = from + Math.sign(delta);
-        while (to >= 0 && to < list.length && !names.has(list[to].name)) to += Math.sign(delta);
+        let to = from + direction;
+        while (to >= 0 && to < list.length && !names.has(list[to].name)) to += direction;
         if (to < 0 || to >= list.length) return false;
         this.graph.transact("reorderSubgraphSlot", () => {
             [list[from], list[to]] = [list[to], list[from]];
@@ -27024,13 +27377,14 @@ export class Subgraph {
                     for (const id of slot.links ?? [])
                         if (links[id]) links[id].origin_slot = index;
             }
+            if (isInput && this._promoted?.length) this._syncPromotedWidgets();
+            this.subgraph.onGraphChanged({
+                action: "reorderInterface"
+            });
             this.graph.onGraphChanged({
                 action: "reorderSubgraphSlot"
             });
         });
-        this.subgraph.onGraphChanged({
-            action: "reorderInterface"
-        }); // the definition changed: saved and committed
         this.setDirtyCanvas?.(true, true);
         return true;
     }
@@ -33661,13 +34015,30 @@ const LINK_BUILTIN_STYLES = {
             visible: false
         } : null;
     },
-    /** the link's label (`link.label`) or its type, at its centre */
-    labelled(rl) {
+    /** Use the intersection of the two slot types when both ends are known. */
+    labelled(rl, {
+        canvas
+    } = {}) {
         if (!rl.link) return null;
-        const text = rl.link.label ?? rl.type;
-        return text === undefined || text === null || text === "" || text === 0 || text === -1 ? null : {
-            label: String(text)
+        if (rl.link.label != null) return rl.link.label === "" ? null : {
+            label: String(rl.link.label)
         };
+        const graph = canvas?.graph;
+        const output = graph?.getNodeById(rl.link.origin_id)?.outputs?.[rl.link.origin_slot];
+        const input = graph?.getNodeById(rl.link.target_id)?.inputs?.[rl.link.target_slot];
+        const types = (type) => {
+            if (type === LiteGraph.EVENT) return ["event"];
+            const tokens = String(type || "").split(/[|,]/).map((token) => token.trim().toLowerCase()).filter(Boolean);
+            return tokens.includes("*") ? [] : [...new Set(tokens)];
+        };
+        const from = types(output?.type);
+        const to = types(input?.type);
+        let candidates = from.length ? from : to;
+        if (from.length && to.length) candidates = from.filter((type) => to.includes(type));
+        else if (!output && !input) candidates = types(rl.type);
+        return candidates.length ? {
+            label: candidates.join(" | ")
+        } : null;
     },
 };
 
@@ -34737,7 +35108,7 @@ class ConstantFile {
 
     constructor() {
         this.addInput("url", "string");
-        this.addOutput("file", "string");
+        this.addOutput("file", "string,number,boolean,array,object,arraybuffer,blob");
         this.addProperty("url", "");
         this.addProperty("type", "text");
         this.widget = this.addWidget("text", "url", "", "url");
@@ -34832,7 +35203,7 @@ class JSONParse {
         this.addInput("parse", LiteGraph.ACTION);
         this.addInput("json", "string");
         this.addOutput("done", LiteGraph.EVENT);
-        this.addOutput("object", "object");
+        this.addOutput("object", "object,array,string,number,boolean");
         this.widget = this.addWidget("button", "parse", "", this.parse.bind(this));
         this._str = null;
         this._obj = null;
@@ -34874,7 +35245,7 @@ class ConstantData {
     static desc = "Constant Data";
 
     constructor() {
-        this.addOutput("data", "object");
+        this.addOutput("data", "object,array,string,number,boolean");
         this.addProperty("value", "");
         this.widget = this.addWidget("text", "json", "", "value");
         this.widgets_up = true;
@@ -34912,7 +35283,7 @@ class ConstantArray {
 
     constructor() {
         this._value = [];
-        this.addInput("array", "");
+        this.addInput("array", "array");
         this.addOutput("arrayOut", "array");
         this.addOutput("length", "number");
         this.addProperty("value", "[]");
@@ -35785,7 +36156,7 @@ class Alert {
     constructor() {
         this.mode = LiteGraph.ON_EVENT;
         this.addProperty("msg", "");
-        this.addInput("", LiteGraph.EVENT);
+        this.addInput("", LiteGraph.ACTION);
 
         this.widget = this.addWidget("text", "Text", "", "msg");
         this.widgets_up = true;
@@ -36069,7 +36440,7 @@ class TriggerEvent {
 
     constructor() {
         this.size = [60, 30];
-        this.addInput("if", "");
+        this.addInput("if", "boolean");
         this.addOutput("true", LiteGraph.EVENT);
         this.addOutput("change", LiteGraph.EVENT);
         this.addOutput("false", LiteGraph.EVENT);
@@ -36111,43 +36482,73 @@ class EvSequence {
         },
         usage: "Connect one event to an input; its outputs fire one after the other, top to bottom, before the next node runs.",
     };
-    // @ BUG: fails to construct Node
+    static preserveSlotIndices = true;
 
     constructor() {
-        var that = this;
-        this.addInput("", LiteGraph.ACTION, {
-            removable: true,
-            nameLocked: false
-        });
-        this.addInput("", LiteGraph.ACTION, {
-            removable: true,
-            nameLocked: false
-        });
-        this.addInput("", LiteGraph.ACTION, {
-            removable: true,
-            nameLocked: false
-        });
-        this.addOutput("", LiteGraph.EVENT, {
-            removable: true,
-            nameLocked: false
-        });
-        this.addOutput("", LiteGraph.EVENT, {
-            removable: true,
-            nameLocked: false
-        });
-        this.addOutput("", LiteGraph.EVENT, {
-            removable: true,
-            nameLocked: false
-        });
-        this.addWidget("button", "+", null, function() {
-            that.addInput("", LiteGraph.ACTION);
-            that.addOutput("", LiteGraph.EVENT);
-        });
-        this.size = [90, 30];
         this.flags = {
             horizontal: true,
-            render_box: false
+            render_box: false,
+            sequenceHorizontal: true
         };
+        this.horizontal = true;
+        for (let i = 0; i < 2; i++) {
+            this.addSequenceSlot(true);
+            this.addSequenceSlot(false);
+        }
+    }
+
+    addSequenceSlot(input) {
+        const slot = {
+            sequenceAuto: true,
+            locked: true,
+            nameLocked: true
+        };
+        if (input) this.addInput("", LiteGraph.ACTION, slot);
+        else this.addOutput("", LiteGraph.EVENT, slot);
+    }
+
+    onConfigure() {
+        // Earlier files used flags.horizontal without setting the canvas orientation.
+        this.horizontal = !!this.flags.sequenceHorizontal;
+    }
+
+    computeSize(out) {
+        if (!this.horizontal) return LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
+        const count = (slots) => slots?.filter((slot) => !LiteGraph.LGraphNode.isExecSlot(slot)).length ?? 0;
+        const size = out ?? new Float32Array(2);
+        size[0] = Math.max(2, count(this.inputs), count(this.outputs)) * 24 + 12;
+        size[1] = LiteGraph.NODE_SLOT_HEIGHT + 10;
+        return size;
+    }
+
+    getConnectionPos(input, index, out = new Float32Array(2)) {
+        const slots = input ? this.inputs : this.outputs;
+        if (!this.horizontal || this.flags.collapsed || !slots?.[index]?.sequenceAuto) {
+            return LiteGraph.LGraphNode.prototype.getConnectionPos.call(this, input, index, out);
+        }
+        const column = slots.slice(0, index).filter((slot) => slot.sequenceAuto).length;
+        out[0] = this.pos[0] + 24 * (column + 1);
+        out[1] = this.pos[1] + (input ? -LiteGraph.NODE_TITLE_HEIGHT : this.size[1]);
+        return out;
+    }
+
+    onConnectionsChange(side, _index, connected, link, slot) {
+        if (!link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LiteGraph.LGraphNode.isExecSlot(slot)) return;
+        if (!connected && slot === this._preservedConnectionSlot) return;
+        const input = side === LiteGraph.INPUT;
+        const slots = input ? this.inputs : this.outputs;
+        const occupied = (entry) => input ? entry.link != null : !!entry.links?.length;
+        const sequenceSlots = slots.filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry));
+        if (sequenceSlots.at(-1) && occupied(sequenceSlots.at(-1))) {
+            this.addSequenceSlot(input);
+        } else {
+            const spareAfter = slots.findLastIndex((entry) => !LiteGraph.LGraphNode.isExecSlot(entry) && occupied(entry)) + 2;
+            const min = Math.max(2, spareAfter);
+            if (slots.length <= min || !slots.at(-1)?.sequenceAuto) return;
+            while (slots.length > min && slots.at(-1)?.sequenceAuto) slots.pop();
+            this.autoSize();
+        }
+        this.setDirtyCanvas(true, true);
     }
 
     getTitle() {
@@ -36157,15 +36558,18 @@ class EvSequence {
     onAction(action, param, options) {
         if (this.outputs && this.graph && !LiteGraph.ExecutionEngine.rulesFor(this.graph).legacy) {
             // the engine gives each output its child scope, whose id is the call id
-            for (let i = 0; i < this.outputs.length; ++i) this.triggerSlot(i, param, null, {
-                ...options
-            });
+            for (let i = 0; i < this.outputs.length; ++i) {
+                if (!LiteGraph.LGraphNode.isExecSlot(this.outputs[i])) this.triggerSlot(i, param, null, {
+                    ...options
+                });
+            }
             return;
         }
         if (this.outputs) {
             // legacy: each output gets its own call id on a copy: the caller's options are not changed (B4)
             const base = options?.action_call ?? this.id + "_" + (action ? action : "action");
             for (var i = 0; i < this.outputs.length; ++i) {
+                if (LiteGraph.LGraphNode.isExecSlot(this.outputs[i])) continue;
                 const call = {
                     ...options,
                     action_call: base + "_seq_" + i + "_" + Math.floor(Math.random() * 9999)
@@ -36706,7 +37110,7 @@ class EventSwitch {
     static desc = "Switch trigger on data";
 
     constructor() {
-        this.addInput("in", 0, {
+        this.addInput("in", "string,number,boolean", {
             param_bind: true
         });
         this.addProperty("in");
@@ -42844,6 +43248,7 @@ class LGraphTextureShader {
             return;
         }
 
+        const previousShader = this._shader;
         var shader = this.getShader();
         if (!shader) {
             return;
@@ -42861,7 +43266,7 @@ class LGraphTextureShader {
                     continue;
                 }
 
-                if (uniforms[info.name] && !already[info.name]) {
+                if (uniforms[info.name] && uniforms[info.name].loc !== null && !already[info.name]) {
                     already[info.name] = true;
                     continue;
                 }
@@ -42885,7 +43290,7 @@ class LGraphTextureShader {
             if (this._shader.samplers[i]) {
                 type = "texture";
             } else {
-                switch (info.size) {
+                switch (info.type_length || info.size) {
                     case 1:
                         type = "number";
                         break;
@@ -42922,8 +43327,11 @@ class LGraphTextureShader {
                 if (input_info.type == type) {
                     continue;
                 }
-                this.removeInput(slot, type);
-                this.addInput(i, type);
+                // LiteGL's uniform size counts array elements, not vector components.
+                // Correct saved slot metadata in place so loading a graph retains its links.
+                const previous = previousShader && previousShader.uniformInfo[i];
+                if (previous && previous.type !== info.type) this.disconnectInput(slot);
+                input_info.type = type;
             }
         }
     }
@@ -43017,9 +43425,18 @@ class LGraphTextureShader {
             });
         }
         var tex = this._tex;
-        tex.drawTo(function() {
-            shader.uniforms(uniforms).draw(GL.Mesh.getScreenQuad());
-        });
+        var blend = gl.isEnabled(gl.BLEND);
+        var depth = gl.isEnabled(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
+        try {
+            tex.drawTo(function() {
+                shader.uniforms(uniforms).draw(GL.Mesh.getScreenQuad());
+            });
+        } finally {
+            if (blend) gl.enable(gl.BLEND);
+            if (depth) gl.enable(gl.DEPTH_TEST);
+        }
 
         this.setOutputData(0, this._tex);
     }
@@ -43336,83 +43753,56 @@ class LGraphTextureToViewport {
 
     onExecute() {
         var tex = this.getInputData(0);
-        if (!tex) {
-            return;
+        if (!tex || tex.texture_type !== gl.TEXTURE_2D) return;
+        var rect = this.properties.viewport || [0, 0, 1, 1];
+        if (rect.length !== 4 || !Array.prototype.every.call(rect, Number.isFinite) || rect[2] <= 0 || rect[3] <= 0) return;
+        var linkedGamma = this.getInputData(1);
+        var gamma = Number.isFinite(linkedGamma) && linkedGamma > 0 ? linkedGamma : this.properties.gamma;
+        var inverseGamma = Number.isFinite(gamma) && gamma > 0 ? 1 / gamma : 1;
+        var type = this.properties.antialiasing ? "aa" : "gamma";
+        var shader = LGraphTextureToViewport["_" + type + "_shader"];
+        if (!shader) {
+            shader = LGraphTextureToViewport["_" + type + "_shader"] = new GL.Shader(
+                GL.Shader.SCREEN_VERTEX_SHADER, LGraphTextureToViewport[type + "_pixel_shader"]);
         }
 
-        if (this.properties.disable_alpha) {
-            gl.disable(gl.BLEND);
-        } else {
-            gl.enable(gl.BLEND);
-            if (this.properties.additive) {
-                gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-            } else {
-                gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        var oldViewport = LGraphTextureToViewport._prev_viewport;
+        oldViewport.set(gl.viewport_data);
+        var depth = gl.isEnabled(gl.DEPTH_TEST);
+        var blend = gl.isEnabled(gl.BLEND);
+        var blendParams = [gl.BLEND_SRC_RGB, gl.BLEND_DST_RGB, gl.BLEND_SRC_ALPHA, gl.BLEND_DST_ALPHA].map(function(p) {
+            return gl.getParameter(p);
+        });
+        var blendEquations = [gl.getParameter(gl.BLEND_EQUATION_RGB), gl.getParameter(gl.BLEND_EQUATION_ALPHA)];
+        tex.bind(0);
+        var oldFilter = gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER);
+        try {
+            gl.disable(gl.DEPTH_TEST);
+            if (this.properties.disable_alpha) gl.disable(gl.BLEND);
+            else {
+                gl.enable(gl.BLEND);
+                gl.blendEquation(gl.FUNC_ADD);
+                gl.blendFunc(gl.SRC_ALPHA, this.properties.additive ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
             }
-        }
-
-        gl.disable(gl.DEPTH_TEST);
-        var gamma = this.properties.gamma || 1.0;
-        if (this.isInputConnected(1)) {
-            gamma = this.getInputData(1);
-        }
-
-        tex.setParameter(
-            gl.TEXTURE_MAG_FILTER,
-            this.properties.filter ? gl.LINEAR : gl.NEAREST,
-        );
-
-        var old_viewport = LGraphTextureToViewport._prev_viewport;
-        old_viewport.set(gl.viewport_data);
-        var new_view = this.properties.viewport;
-        gl.viewport(
-            old_viewport[0] + old_viewport[2] * new_view[0],
-            old_viewport[1] + old_viewport[3] * new_view[1],
-            old_viewport[2] * new_view[2],
-            old_viewport[3] * new_view[3],
-        );
-
-        if (this.properties.antialiasing) {
-            if (!LGraphTextureToViewport._shader) {
-                LGraphTextureToViewport._shader = new GL.Shader(
-                    GL.Shader.SCREEN_VERTEX_SHADER,
-                    LGraphTextureToViewport.aa_pixel_shader,
-                );
-            }
-
-            var mesh = GL.Mesh.getScreenQuad();
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, this.properties.filter === false ? gl.NEAREST : gl.LINEAR);
+            gl.viewport(oldViewport[0] + oldViewport[2] * rect[0], oldViewport[1] + oldViewport[3] * rect[1],
+                oldViewport[2] * rect[2], oldViewport[3] * rect[3]);
+            tex.toViewport(shader, {
+                u_texture: 0,
+                u_igamma: inverseGamma,
+                uViewportSize: [tex.width, tex.height],
+                inverseVP: [1 / tex.width, 1 / tex.height]
+            });
+        } finally {
             tex.bind(0);
-            LGraphTextureToViewport._shader
-                .uniforms({
-                    u_texture: 0,
-                    uViewportSize: [tex.width, tex.height],
-                    u_igamma: 1 / gamma,
-                    inverseVP: [1 / tex.width, 1 / tex.height],
-                })
-                .draw(mesh);
-        } else {
-            if (gamma != 1.0) {
-                if (!LGraphTextureToViewport._gamma_shader) {
-                    LGraphTextureToViewport._gamma_shader = new GL.Shader(
-                        Shader.SCREEN_VERTEX_SHADER,
-                        LGraphTextureToViewport.gamma_pixel_shader,
-                    );
-                }
-                tex.toViewport(LGraphTextureToViewport._gamma_shader, {
-                    u_texture: 0,
-                    u_igamma: 1 / gamma,
-                });
-            } else {
-                tex.toViewport();
-            }
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, oldFilter);
+            gl.viewport(oldViewport[0], oldViewport[1], oldViewport[2], oldViewport[3]);
+            gl.blendEquationSeparate.apply(gl, blendEquations);
+            gl.blendFuncSeparate.apply(gl, blendParams);
+            if (blend) gl.enable(gl.BLEND);
+            else gl.disable(gl.BLEND);
+            if (depth) gl.enable(gl.DEPTH_TEST);
         }
-
-        gl.viewport(
-            old_viewport[0],
-            old_viewport[1],
-            old_viewport[2],
-            old_viewport[3],
-        );
     }
 
     onGetInputs() {
@@ -43422,33 +43812,63 @@ class LGraphTextureToViewport {
     }
 
     static aa_pixel_shader = `
-        precision highp float;
-        varying vec2 v_coord;
-        uniform sampler2D u_texture;
-        uniform vec2 uViewportSize;
-        uniform vec2 inverseVP;
-        uniform float u_igamma;
-        #define FXAA_REDUCE_MIN   (1.0/128.0)
-        #define FXAA_REDUCE_MUL   (1.0/8.0)
-        #define FXAA_SPAN_MAX     8.0
-    
-        vec4 applyFXAA(sampler2D tex, vec2 fragCoord) {
-            vec4 color = vec4(0.0);
-            vec3 rgbNW = texture2D(tex, (fragCoord + vec2(-1.0, -1.0)) * inverseVP).xyz;
-            vec3 rgbNE = texture2D(tex, (fragCoord + vec2(1.0, -1.0)) * inverseVP).xyz;
-            vec3 rgbSW = texture2D(tex, (fragCoord + vec2(-1.0, 1.0)) * inverseVP).xyz;
-            vec3 rgbSE = texture2D(tex, (fragCoord + vec2(1.0, 1.0)) * inverseVP).xyz;
-            vec3 rgbM  = texture2D(tex, fragCoord * inverseVP).xyz;
-            vec3 luma = vec3(0.299, 0.587, 0.114);
-            
-            // Rest of the FXAA algorithm
-            
-            return color;
-        }
-    
-        void main() {
-            gl_FragColor = applyFXAA(u_texture, v_coord * uViewportSize);
-        }
+precision highp float;
+		varying vec2 v_coord;
+		uniform sampler2D u_texture;
+		uniform vec2 uViewportSize;
+		uniform vec2 inverseVP;
+		uniform float u_igamma;
+		#define FXAA_REDUCE_MIN   (1.0/ 128.0)
+		#define FXAA_REDUCE_MUL   (1.0 / 8.0)
+		#define FXAA_SPAN_MAX     8.0
+
+		/* from mitsuhiko/webgl-meincraft based on the code on geeks3d.com */
+		vec4 applyFXAA(sampler2D tex, vec2 fragCoord)
+		{
+			vec4 color = vec4(0.0);
+			/*vec2 inverseVP = vec2(1.0 / uViewportSize.x, 1.0 / uViewportSize.y);*/
+			vec3 rgbNW = texture2D(tex, (fragCoord + vec2(-1.0, -1.0)) * inverseVP).xyz;
+			vec3 rgbNE = texture2D(tex, (fragCoord + vec2(1.0, -1.0)) * inverseVP).xyz;
+			vec3 rgbSW = texture2D(tex, (fragCoord + vec2(-1.0, 1.0)) * inverseVP).xyz;
+			vec3 rgbSE = texture2D(tex, (fragCoord + vec2(1.0, 1.0)) * inverseVP).xyz;
+			vec3 rgbM  = texture2D(tex, fragCoord  * inverseVP).xyz;
+			vec3 luma = vec3(0.299, 0.587, 0.114);
+			float lumaNW = dot(rgbNW, luma);
+			float lumaNE = dot(rgbNE, luma);
+			float lumaSW = dot(rgbSW, luma);
+			float lumaSE = dot(rgbSE, luma);
+			float lumaM  = dot(rgbM,  luma);
+			float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+			float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+
+			vec2 dir;
+			dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+			dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+
+			float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 * FXAA_REDUCE_MUL), FXAA_REDUCE_MIN);
+
+			float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+			dir = min(vec2(FXAA_SPAN_MAX, FXAA_SPAN_MAX), max(vec2(-FXAA_SPAN_MAX, -FXAA_SPAN_MAX), dir * rcpDirMin)) * inverseVP;
+
+			vec3 rgbA = 0.5 * (texture2D(tex, fragCoord * inverseVP + dir * (1.0 / 3.0 - 0.5)).xyz +
+				texture2D(tex, fragCoord * inverseVP + dir * (2.0 / 3.0 - 0.5)).xyz);
+			vec3 rgbB = rgbA * 0.5 + 0.25 * (texture2D(tex, fragCoord * inverseVP + dir * -0.5).xyz +
+				texture2D(tex, fragCoord * inverseVP + dir * 0.5).xyz);
+
+			//return vec4(rgbA,1.0);
+			float lumaB = dot(rgbB, luma);
+			if ((lumaB < lumaMin) || (lumaB > lumaMax))
+				color = vec4(rgbA, 1.0);
+			else
+				color = vec4(rgbB, 1.0);
+			if(u_igamma != 1.0)
+				color.xyz = pow( color.xyz, vec3(u_igamma) );
+			return color;
+		}
+
+		void main() {
+		   gl_FragColor = applyFXAA( u_texture, v_coord * uViewportSize) ;
+		}
     `;
 
     static gamma_pixel_shader = `
@@ -43599,7 +44019,7 @@ class LGraphTextureDownsample {
             return;
         }
 
-        if (this.properties.iterations < 1) {
+        if (this.properties.iterations < 1 || this.properties.precision === LGraphTexture.PASS_THROUGH) {
             this.setOutputData(0, tex);
             return;
         }
@@ -43643,12 +44063,17 @@ class LGraphTextureDownsample {
         for (let i = 0; i < iterations; ++i) {
             offset[0] = 1 / width;
             offset[1] = 1 / height;
-            width = width >> 1 || 0;
-            height = height >> 1 || 0;
+            width = Math.max(1, width >> 1);
+            height = Math.max(1, height >> 1);
             target = GL.Texture.getTemporary(width, height, options);
             temp.push(target);
+            var magFilter = origin.magFilter;
             origin.setParameter(GL.TEXTURE_MAG_FILTER, GL.NEAREST);
-            origin.copyTo(target, shader, uniforms);
+            try {
+                origin.copyTo(target, shader, uniforms);
+            } finally {
+                origin.setParameter(GL.TEXTURE_MAG_FILTER, magFilter);
+            }
             if (width == 1 && height == 1) {
                 break;
             } // nothing else to do
@@ -43663,7 +44088,10 @@ class LGraphTextureDownsample {
             GL.Texture.releaseTemporary(temp[i]);
         }
 
-        if (this.properties.generate_mipmaps) {
+        var generateMipmaps = this.properties.generate_mipmaps &&
+            (gl.webgl_version > 1 || (GL.isPowerOfTwo(width) && GL.isPowerOfTwo(height)));
+        this._texture.setParameter(GL.TEXTURE_MIN_FILTER, generateMipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+        if (generateMipmaps) {
             this._texture.bind(0);
             gl.generateMipmap(this._texture.texture_type);
             this._texture.unbind(0);
@@ -43929,104 +44357,125 @@ class LGraphTextureMinMax {
         this.addOutput("max", "vec4");
         this.addOutput("avg", "vec4");
         this.properties = {};
-        this._chains = {};
-        this._values = [new Float32Array(4), new Float32Array(4), new Float32Array(4)];
+        this._chains = [
+            [],
+            [],
+            []
+        ];
+        this._values = this._chains.map(() => new Float32Array(4));
     }
 
     static title = "MinMax";
-    static desc = "Per channel min, max and average of a texture (inputs over 1024px are sampled)";
+    static desc = "Per-channel minimum, maximum, and average of a 2D texture.";
 
-    static MODES = ["min", "max", "avg"];
+    onStop() {
+        for (const chain of this._chains) chain.splice(0).forEach((target) => target.delete());
+        for (let mode = 0; mode < this._chains.length; mode++) this.setOutputData(mode, null);
+    }
 
     onRemoved() {
-        for (var mode in this._chains) this._chains[mode].forEach((texture) => texture.delete());
-        this._chains = {};
-    }
-    // the reduction shrinks 4x per axis: 256 -> 64 -> 16 -> 4 -> 1
-    static LEVELS = [256, 64, 16, 4, 1];
-
-    static initShader() {
-        if (LGraphTextureMinMax._shader) return;
-        LGraphTextureMinMax._shader = new GL.Shader(
-            GL.Shader.SCREEN_VERTEX_SHADER,
-            LGraphTextureMinMax.pixel_shader,
-        );
+        this.onStop();
     }
 
     onExecute() {
-        var tex = this.getInputData(0);
-        if (!tex || !tex.width || !tex.height) return;
-
-        // min/max of a byte texture are exact in bytes; the average and float inputs need
-        // float targets, which not every context can render to
-        var float_ok = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("WEBGL_color_buffer_float"));
-        for (let i = 0; i < LGraphTextureMinMax.MODES.length; ++i) {
-            if (!this.isOutputConnected(i)) continue;
-            var exact_in_bytes = tex.type == gl.UNSIGNED_BYTE && i != 2;
-            var type = exact_in_bytes || !float_ok ? gl.UNSIGNED_BYTE : gl.FLOAT;
-            this.reduce(tex, i, type, this._values[i]);
-            this.setOutputData(i, this._values[i]);
+        const source = this.getInputData(0);
+        const modes = this._chains.map((_chain, mode) => mode).filter((mode) => this.isOutputConnected(mode));
+        if (!modes.length) return;
+        if (!source || !source.width || !source.height || source.texture_type !== gl.TEXTURE_2D) {
+            for (const mode of modes) this.setOutputData(mode, null);
+            return;
+        }
+        const floatSupported = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("WEBGL_color_buffer_float"));
+        const shader = gl.shaders[":texture_minmax"] || (gl.shaders[":texture_minmax"] =
+            new GL.Shader(GL.Shader.SCREEN_VERTEX_SHADER, LGraphTextureMinMax.pixel_shader));
+        const states = [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE];
+        const previous = states.map((state) => gl.isEnabled(state));
+        try {
+            states.forEach((state) => gl.disable(state));
+            for (const mode of modes) {
+                const wantFloat = source.type !== gl.UNSIGNED_BYTE || mode === 2;
+                this.reduce(source, shader, mode, wantFloat && floatSupported ? gl.FLOAT : gl.UNSIGNED_BYTE);
+                this.setOutputData(mode, this._values[mode]);
+            }
+        } finally {
+            states.forEach((state, index) => {
+                if (previous[index]) gl.enable(state);
+                else gl.disable(state);
+            });
         }
     }
 
-    // runs the reduction chain for one mode and reads back the final pixel into out
-    reduce(tex, mode, type, out) {
-        var chain = this._chains[mode];
-        if (!chain || chain[0].type != type) {
-            chain?.forEach((texture) => texture.delete());
-            chain = this._chains[mode] = LGraphTextureMinMax.LEVELS.map(
-                (size) => new GL.Texture(size, size, {
-                    type: type,
+    reduce(source, shader, mode, type) {
+        const chain = this._chains[mode];
+        let {
+            width,
+            height
+        } = source;
+        const originalSize = [width, height];
+        let input = source;
+        let pass = 0;
+        let span = 1;
+        do {
+            const sourceSize = [width, height];
+            width = Math.ceil(width / 4);
+            height = Math.ceil(height / 4);
+            let target = chain[pass];
+            if (!target || target.width !== width || target.height !== height || target.type !== type) {
+                if (target) target.delete();
+                target = chain[pass] = new GL.Texture(width, height, {
+                    type,
                     format: gl.RGBA,
                     filter: gl.NEAREST
-                }),
-            );
-        }
-        var shader = LGraphTextureMinMax._shader;
-        var uniforms = {
-            u_texture: 0,
-            u_mode: mode,
-            u_texel: vec2.create()
-        };
-        gl.disable(gl.DEPTH_TEST);
-        gl.disable(gl.BLEND);
-        var origin = tex;
-        for (let i = 0; i < chain.length; ++i) {
-            var target = chain[i];
-            uniforms.u_texel[0] = 1 / target.width;
-            uniforms.u_texel[1] = 1 / target.height;
-            origin.copyTo(target, shader, uniforms);
-            origin = target;
-        }
-        var pixel = origin.getPixels();
-        var scale = type == gl.UNSIGNED_BYTE ? 1 / 255 : 1;
-        for (let c = 0; c < 4; ++c) out[c] = pixel[c] * scale;
-        return out;
+                });
+            }
+            input.copyTo(target, shader, {
+                source: 0,
+                sourceSize,
+                originalSize,
+                mode,
+                span
+            });
+            input = target;
+            pass++;
+            span *= 4;
+        } while (width > 1 || height > 1);
+        chain.splice(pass).forEach((target) => target.delete());
+        const pixel = input.getPixels();
+        const scale = type === gl.UNSIGNED_BYTE ? 1 / 255 : 1;
+        const result = this._values[mode];
+        for (let channel = 0; channel < 4; channel++) result[channel] = pixel[channel] * scale;
     }
 
-    // every output pixel covers a 4x4 block of the source (exact when the source is 4x
-    // larger, a 4x4 sampling of the footprint for the first pass)
     static pixel_shader = `
         precision highp float;
-        uniform sampler2D u_texture;
-        uniform vec2 u_texel;
-        uniform float u_mode;
-        varying vec2 v_coord;
+        uniform sampler2D source;
+        uniform vec2 sourceSize, originalSize;
+        uniform float span;
+        uniform int mode;
 
         void main() {
-            vec4 lo = vec4(1.0e20);
-            vec4 hi = vec4(-1.0e20);
+            vec2 origin = floor(gl_FragCoord.xy) * 4.0;
+            vec4 low = vec4(1.0e20);
+            vec4 high = vec4(-1.0e20);
             vec4 sum = vec4(0.0);
+            float count = 0.0;
             for (int y = 0; y < 4; ++y) {
                 for (int x = 0; x < 4; ++x) {
-                    vec2 offset = (vec2(float(x), float(y)) - 1.5) * 0.25 * u_texel;
-                    vec4 color = texture2D(u_texture, v_coord + offset);
-                    lo = min(lo, color);
-                    hi = max(hi, color);
-                    sum += color;
+                    vec2 pixel = origin + vec2(float(x), float(y));
+                    if (any(greaterThanEqual(pixel, sourceSize))) continue;
+                    vec4 color = texture2D(source, (pixel + 0.5) / sourceSize, -16.0);
+                    if (mode == 0) low = min(low, color);
+                    else if (mode == 1) high = max(high, color);
+                    else {
+                        // Edge tiles may represent fewer original pixels than full tiles.
+                        vec2 size = min(vec2(span), originalSize - pixel * span);
+                        float weight = size.x * size.y;
+                        sum += color * weight;
+                        count += weight;
+                    }
                 }
             }
-            gl_FragColor = u_mode < 0.5 ? lo : (u_mode < 1.5 ? hi : sum / 16.0);
+            gl_FragColor = mode == 0 ? low : (mode == 1 ? high : sum / max(count, 1.0));
         }
     `;
 }
@@ -44274,11 +44723,12 @@ class LGraphImageToTexture {
     onExecute() {
         var img = this.getInputData(0);
         if (!img) {
+            this.setOutputData(0, null);
             return;
         }
 
-        var width = img.videoWidth || img.width;
-        var height = img.videoHeight || img.height;
+        var width = img.videoWidth || img.naturalWidth || img.width;
+        var height = img.videoHeight || img.naturalHeight || img.height;
 
         // this is in case we are using a webgl canvas already, no need to reupload it
         if (img.gltexture) {
@@ -44286,8 +44736,14 @@ class LGraphImageToTexture {
             return;
         }
 
+        if (!(width > 0 && height > 0) || ("naturalWidth" in img && !img.naturalWidth) ||
+            ("videoWidth" in img && img.readyState < 2)) {
+            this.setOutputData(0, null);
+            return;
+        }
         var temp = this._temp_texture;
         if (!temp || temp.width != width || temp.height != height) {
+            if (temp) temp.delete();
             this._temp_texture = new GL.Texture(width, height, {
                 format: gl.RGBA,
                 filter: gl.LINEAR,
@@ -44298,6 +44754,7 @@ class LGraphImageToTexture {
             this._temp_texture.uploadImage(img);
         } catch (err) {
             console.error?.("image comes from an unsafe location, cannot be uploaded to webgl: " + err);
+            this.setOutputData(0, null);
             return;
         }
 
@@ -44489,79 +44946,67 @@ class LGraphTextureEncode {
     static desc = "Apply a texture atlas to encode a texture";
 
     onExecute() {
-        if (!this.isOutputConnected(0)) {
-            return;
-        } // saves work
+        if (!this.isOutputConnected(0)) return;
 
         var tex = this.getInputData(0);
+        if (!tex || this.properties.precision === LGraphTexture.PASS_THROUGH || this.properties.enabled === false) {
+            this.setOutputData(0, tex || null);
+            return;
+        }
 
-        if (
-            this.properties.precision === LGraphTexture.PASS_THROUGH ||
-            this.properties.enabled === false
-        ) {
+        var atlas = this.getInputData(1) || (this.properties.texture && LGraphTexture.getTexture(this.properties.texture));
+        if (!atlas || atlas.texture_type !== gl.TEXTURE_2D) {
             this.setOutputData(0, tex);
             return;
         }
-
-        if (!tex) {
-            return;
-        }
-
-        var symbols_tex = this.getInputData(1);
-
-        if (!symbols_tex) {
-            symbols_tex = LGraphTexture.getTexture(this.properties.texture);
-        }
-
-        if (!symbols_tex) {
-            this.setOutputData(0, tex);
-            return;
-        }
-
-        symbols_tex.bind(0);
-        gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_MAG_FILTER,
-            this.properties.filter ? gl.LINEAR : gl.NEAREST,
-        );
-        gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_MIN_FILTER,
-            this.properties.filter ? gl.LINEAR : gl.NEAREST,
-        );
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.bindTexture(gl.TEXTURE_2D, null);
 
         var uniforms = this._uniforms;
-        uniforms.u_row_simbols = Math.floor(this.properties.num_row_symbols);
-        uniforms.u_symbol_size = this.properties.symbol_size;
-        uniforms.u_brightness = this.properties.brightness;
+        uniforms.u_row_simbols = Number.isFinite(this.properties.num_row_symbols) ? Math.max(1, Math.floor(this.properties.num_row_symbols)) : 4;
+        uniforms.u_symbol_size = Number.isFinite(this.properties.symbol_size) ? Math.max(1, this.properties.symbol_size) : 16;
+        uniforms.u_brightness = Number.isFinite(this.properties.brightness) ? this.properties.brightness : 1;
         uniforms.u_invert = this.properties.invert ? 1 : 0;
         uniforms.u_colorize = this.properties.colorize ? 1 : 0;
 
-        this._tex = LGraphTexture.getTargetTexture(
-            tex,
-            this._tex,
-            this.properties.precision,
-        );
+        // This pass reads the source while writing the target, so in-place rendering cannot be used.
+        var precision = this.properties.precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : this.properties.precision;
+        this._tex = LGraphTexture.getTargetTexture(tex, this._tex, precision);
         uniforms.u_res[0] = this._tex.width;
         uniforms.u_res[1] = this._tex.height;
-        this._tex.bind(0);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        var mipmaps = this.properties.generate_mipmaps &&
+            (gl.webgl_version > 1 || (GL.isPowerOfTwo(this._tex.width) && GL.isPowerOfTwo(this._tex.height)));
 
-        this._tex.drawTo(function() {
-            symbols_tex.bind(1);
-            tex.toViewport(LGraphTextureEncode._shader, uniforms);
+        var parameters = [gl.TEXTURE_MAG_FILTER, gl.TEXTURE_MIN_FILTER, gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T];
+        var filter = this.properties.filter ? gl.LINEAR : gl.NEAREST;
+        var sampling = [filter, filter, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE];
+        atlas.bind(1);
+        var previous = parameters.map(function(parameter) {
+            return gl.getTexParameter(gl.TEXTURE_2D, parameter);
         });
+        try {
+            parameters.forEach(function(parameter, index) {
+                gl.texParameteri(gl.TEXTURE_2D, parameter, sampling[index]);
+            });
+            gl.disable(gl.DEPTH_TEST);
+            gl.disable(gl.BLEND);
+            this._tex.drawTo(function() {
+                atlas.bind(1);
+                tex.toViewport(LGraphTextureEncode._shader, uniforms);
+            });
+        } finally {
+            atlas.bind(1);
+            parameters.forEach(function(parameter, index) {
+                gl.texParameteri(gl.TEXTURE_2D, parameter, previous[index]);
+            });
+            atlas.unbind(1);
+        }
 
-        if (this.properties.generate_mipmaps) {
+        this._tex.setParameter(gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        this._tex.setParameter(gl.TEXTURE_MIN_FILTER, mipmaps ? gl.NEAREST_MIPMAP_NEAREST : gl.NEAREST);
+        if (mipmaps) {
             this._tex.bind(0);
             gl.generateMipmap(this._tex.texture_type);
             this._tex.unbind(0);
         }
-
         this.setOutputData(0, this._tex);
     }
 
@@ -45319,6 +45764,7 @@ class LGraphTextureDepthRange {
 
         var tex = this.getInputData(0);
         if (!tex) {
+            this.setOutputData(0, null);
             return;
         }
 
@@ -45423,7 +45869,7 @@ class LGraphTextureDepthRange {
                 float diff = abs(depth * u_camera_planes.y - u_distance);\n\
                 float dof = 1.0;\n\
                 if(diff <= u_range)\n\
-                    dof = diff / u_range;\n\
+                    dof = u_range > 0.0 ? diff / u_range : 0.0;\n\
                 gl_FragColor = vec4(dof);\n\
             #endif\n\
         }\n\
@@ -45467,6 +45913,12 @@ class LGraphTextureLinearDepth {
             !tex ||
             (tex.format != gl.DEPTH_COMPONENT && tex.format != gl.DEPTH_STENCIL)
         ) {
+            this.setOutputData(0, null);
+            return;
+        }
+
+        if (this.properties.precision === LGraphTexture.PASS_THROUGH) {
+            this.setOutputData(0, tex);
             return;
         }
 
@@ -45483,7 +45935,7 @@ class LGraphTextureLinearDepth {
         ) {
             this._temp_texture = new GL.Texture(tex.width, tex.height, {
                 type: precision,
-                format: gl.RGB,
+                format: gl.RGBA,
                 filter: gl.LINEAR,
             });
         }
@@ -45734,6 +46186,8 @@ class FXGlow {
         var iterations = this.iterations;
         iterations = clamp(iterations, 1, 16) | 0;
         var texel_size = uniforms.u_texel_size;
+        texel_size[0] = 1 / width;
+        texel_size[1] = 1 / height;
         var intensity = this.intensity;
 
         uniforms.u_intensity = 1;
@@ -45960,6 +46414,9 @@ class LGraphTextureGlow {
     onExecute() {
         var tex = this.getInputData(0);
         if (!tex) {
+            this.setOutputData(0, null);
+            this.setOutputData(1, null);
+            this.setOutputData(2, null);
             return;
         }
 
@@ -45972,6 +46429,8 @@ class LGraphTextureGlow {
             this.getInputOrProperty("enabled") === false
         ) {
             this.setOutputData(0, tex);
+            this.setOutputData(1, null);
+            this.setOutputData(2, null);
             return;
         }
 
@@ -46049,9 +46508,9 @@ class LGraphTextureGlow {
 
         if (this.isOutputConnected(0)) this.setOutputData(0, final_texture);
 
-        if (this.isOutputConnected(1)) this.setOutputData(1, average_texture);
+        if (this.isOutputConnected(1)) this.setOutputData(1, glow_texture);
 
-        if (this.isOutputConnected(2)) this.setOutputData(2, glow_texture);
+        if (this.isOutputConnected(2)) this.setOutputData(2, average_texture);
     }
 }
 LiteGraph.registerNodeType("texture/glow", LGraphTextureGlow);
@@ -46102,7 +46561,7 @@ class LGraphTextureKuwaharaFilter {
         // iterations
         var radius = this.properties.radius;
         radius = Math.min(
-            Math.floor(radius),
+            Math.max(0, Math.floor(radius)),
             LGraphTextureKuwaharaFilter.max_radius,
         );
         if (radius == 0) {
@@ -46111,7 +46570,7 @@ class LGraphTextureKuwaharaFilter {
             return;
         }
 
-        var intensity = this.properties.intensity;
+        var intensity = Math.max(0, Math.min(1, this.properties.intensity));
 
         // blur sometimes needs an aspect correction
         var aspect = LiteGraph.camera_aspect;
@@ -46136,6 +46595,8 @@ class LGraphTextureKuwaharaFilter {
         var mesh = GL.Mesh.getScreenQuad();
         tex.bind(0);
 
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
         this._temp_texture.drawTo(function() {
             shader
                 .uniforms({
@@ -46207,7 +46668,7 @@ class LGraphTextureKuwaharaFilter {
         }\n\
     }\n\
     \n\
-    float min_sigma2 = 1e+2;\n\
+    float min_sigma2 = 1e20;\n\
     m0 /= n;\n\
     s0 = abs(s0 / n - m0 * m0);\n\
     \n\
@@ -46243,6 +46704,7 @@ class LGraphTextureKuwaharaFilter {
         min_sigma2 = sigma2;\n\
         gl_FragColor = vec4(m3, 1.0);\n\
     }\n\
+    gl_FragColor.rgb = mix(texture2D(u_texture, v_coord).rgb, gl_FragColor.rgb, u_intensity);\n\
     }\n\
     ";
 }
@@ -46307,6 +46769,8 @@ class LGraphTextureXDoGFilter {
         var p = this.properties.p;
         var epsilon = this.properties.epsilon;
         var phi = this.properties.phi;
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
         tex.bind(0);
         this._temp_texture.drawTo(function() {
             shader
@@ -46327,65 +46791,38 @@ class LGraphTextureXDoGFilter {
     }
 
     // from https://github.com/RaymondMcGuire/GPU-Based-Image-Processing-Tools/blob/master/lib_webgl/scripts/main.js
-    static xdog_pixel_shader =
-        "\n\
-    precision highp float;\n\
-    uniform sampler2D src;\n\n\
-    uniform float cvsHeight;\n\
-    uniform float cvsWidth;\n\n\
-    uniform float sigma;\n\
-    uniform float k;\n\
-    uniform float p;\n\
-    uniform float epsilon;\n\
-    uniform float phi;\n\
-    varying vec2 v_coord;\n\n\
-    float cosh(float val)\n\
-    {\n\
-    float tmp = exp(val);\n\
-    float cosH = (tmp + 1.0 / tmp) / 2.0;\n\
-    return cosH;\n\
-    }\n\n\
-    float tanh(float val)\n\
-    {\n\
-    float tmp = exp(val);\n\
-    float tanH = (tmp - 1.0 / tmp) / (tmp + 1.0 / tmp);\n\
-    return tanH;\n\
-    }\n\n\
-    float sinh(float val)\n\
-    {\n\
-    float tmp = exp(val);\n\
-    float sinH = (tmp - 1.0 / tmp) / 2.0;\n\
-    return sinH;\n\
-    }\n\n\
-    void main(void){\n\
-    vec3 destColor = vec3(0.0);\n\
-    float tFrag = 1.0 / cvsHeight;\n\
-    float sFrag = 1.0 / cvsWidth;\n\
-    vec2 Frag = vec2(sFrag,tFrag);\n\
-    vec2 uv = gl_FragCoord.st;\n\
-    float twoSigmaESquared = 2.0 * sigma * sigma;\n\
-    float twoSigmaRSquared = twoSigmaESquared * k * k;\n\
-    int halfWidth = int(ceil( 1.0 * sigma * k ));\n\n\
-    const int MAX_NUM_ITERATION = 99999;\n\
-    vec2 sum = vec2(0.0);\n\
-    vec2 norm = vec2(0.0);\n\n\
-    for(int cnt=0;cnt<MAX_NUM_ITERATION;cnt++){\n\
-        if(cnt > (2*halfWidth+1)*(2*halfWidth+1)){break;}\n\
-        int i = int(cnt / (2*halfWidth+1)) - halfWidth;\n\
-        int j = cnt - halfWidth - int(cnt / (2*halfWidth+1)) * (2*halfWidth+1);\n\n\
-        float d = length(vec2(i,j));\n\
-        vec2 kernel = vec2( exp( -d * d / twoSigmaESquared ), \n\
-                            exp( -d * d / twoSigmaRSquared ));\n\n\
-        vec2 L = texture2D(src, (uv + vec2(i,j)) * Frag).xx;\n\n\
-        norm += kernel;\n\
-        sum += kernel * L;\n\
-    }\n\n\
-    sum /= norm;\n\n\
-    float H = 100.0 * ((1.0 + p) * sum.x - p * sum.y);\n\
-    float edge = ( H > epsilon )? 1.0 : 1.0 + tanh( phi * (H - epsilon));\n\
-    destColor = vec3(edge);\n\
-    gl_FragColor = vec4(destColor, 1.0);\n\
-    }";
+    static xdog_pixel_shader = `precision highp float;
+uniform sampler2D src;
+uniform float cvsWidth, cvsHeight;
+uniform float sigma, k, p, epsilon, phi;
+
+void main() {
+    float narrow = max(sigma, 0.05);
+    float wide = max(narrow * k, 0.05);
+    vec2 widths = vec2(narrow, wide);
+    vec2 denominator = 2.0 * widths * widths;
+    int radius = int(clamp(ceil(wide), 1.0, 10.0));
+    int diameter = 2 * radius + 1;
+    vec2 texel = 1.0 / vec2(cvsWidth, cvsHeight);
+    vec2 sum = vec2(0.0);
+    vec2 weights = vec2(0.0);
+
+    // Include the extra edge tap used by the original LiteGraph shader.
+    for (int tap = 0; tap <= 441; tap++) {
+        if (tap > diameter * diameter) break;
+        int row = tap / diameter;
+        vec2 offset = vec2(row - radius, tap - row * diameter - radius);
+        vec2 weight = exp(-dot(offset, offset) / denominator);
+        float value = texture2D(src, (gl_FragCoord.xy + offset) * texel).r;
+        sum += weight * value;
+        weights += weight;
+    }
+
+    vec2 mean = sum / weights;
+    float difference = 100.0 * ((1.0 + p) * mean.x - p * mean.y);
+    float ramp = exp(clamp(2.0 * max(phi, 0.0) * (difference - epsilon), -80.0, 0.0));
+    gl_FragColor = vec4(vec3(2.0 * ramp / (1.0 + ramp)), 1.0);
+}`;
 }
 LiteGraph.registerNodeType("texture/xDoG", LGraphTextureXDoGFilter);
 
@@ -46408,95 +46845,96 @@ class LGraphTextureWebcam {
     static is_webcam_open = false;
 
     openStream() {
-        if (!navigator.getUserMedia) {
-            // console.log?.('getUserMedia() is not supported in your browser, use chrome and enable WebRTC from about://flags');
+        if (this._request || this._webcam_stream || this._failed) return;
+        var request = this._request = {};
+        var self = this;
+
+        function fail(error) {
+            if (self._request !== request) return;
+            self.closeStream();
+            self._failed = true;
+            self.boxcolor = "red";
+            self.trigger("stream_error", error);
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            fail(new Error("Camera capture is unavailable."));
             return;
         }
-
-        this._waiting_confirmation = true;
-
-        // Not showing vendor prefixes.
-        var constraints = {
+        navigator.mediaDevices.getUserMedia({
             audio: false,
             video: {
                 facingMode: this.properties.facingMode
-            },
-        };
-        navigator.mediaDevices
-            .getUserMedia(constraints)
-            .then(this.streamReady.bind(this))
-            .catch(onFailSoHard);
+            }
+        }).then(function(stream) {
+            if (self._request !== request) {
+                stream.getTracks().forEach(function(track) {
+                    track.stop();
+                });
+                return;
+            }
+            self._webcam_stream = stream;
+            stream.getVideoTracks().forEach(function(track) {
+                track.addEventListener("ended", function() {
+                    if (self._webcam_stream !== stream) return;
+                    self.closeStream();
+                    self._failed = true;
+                }, {
+                    once: true
+                });
+            });
+            var video = self._video = document.createElement("video");
+            video.muted = video.playsInline = true;
+            video.srcObject = stream;
+            return video.play().then(function() {
+                if (self._request === request) self._request = null;
+            });
+        }).catch(fail);
+    }
 
-        var that = this;
-
-        function onFailSoHard(e) {
-            LGraphTextureWebcam.is_webcam_open = false;
-            console.log?.("Webcam rejected", e);
-            that._webcam_stream = false;
-            that.boxcolor = "red";
-            that.trigger("stream_error");
+    unpublish() {
+        if (!this._publishedName) return;
+        var container = LGraphTexture.getTexturesContainer();
+        if (container[this._publishedName] === this._video_texture) {
+            if (this._previousTexture === undefined) delete container[this._publishedName];
+            else container[this._publishedName] = this._previousTexture;
         }
+        this._publishedName = null;
+        this._previousTexture = undefined;
     }
 
     closeStream() {
-        if (this._webcam_stream) {
-            var tracks = this._webcam_stream.getTracks();
-            if (tracks.length) {
-                for (var i = 0; i < tracks.length; ++i) {
-                    tracks[i].stop();
-                }
-            }
-            LGraphTextureWebcam.is_webcam_open = false;
-            this._webcam_stream = null;
-            this._video = null;
-            this.boxcolor = "black";
-            this.trigger("stream_closed");
+        this._request = null;
+        this._failed = false;
+        this.unpublish();
+        var stream = this._webcam_stream;
+        if (this._video_texture) this._video_texture.delete();
+        if (this._video) {
+            this._video.pause();
+            this._video.srcObject = null;
         }
+        this._video_texture = this._video = this._webcam_stream = null;
+        if (stream) stream.getTracks().forEach(function(track) {
+            track.stop();
+        });
+        this.boxcolor = "black";
+        LGraphTextureWebcam.is_webcam_open = false;
+        this.setOutputData(0, null);
+        for (var i = 1; i < this.outputs.length; i++) {
+            if (this.outputs[i].name === "width" || this.outputs[i].name === "height") this.setOutputData(i, 0);
+        }
+        if (stream) this.trigger("stream_closed");
     }
 
-    streamReady(localMediaStream) {
-        this._webcam_stream = localMediaStream;
-        // this._waiting_confirmation = false;
-        this.boxcolor = "green";
-        var video = this._video;
-        if (!video) {
-            video = document.createElement("video");
-            video.autoplay = true;
-            video.srcObject = localMediaStream;
-            this._video = video;
-            // document.body.appendChild( video ); //debug
-            // when video info is loaded (size and so)
-            video.onloadedmetadata = function(e) {
-                // Ready to go. Do some stuff.
-                LGraphTextureWebcam.is_webcam_open = true;
-                console.log?.(e);
-            };
-        }
-        this.trigger("stream_ready", video);
-    }
-
-    onPropertyChanged(name, value) {
-        if (name == "facingMode") {
-            this.properties.facingMode = value;
-            this.closeStream();
-            this.openStream();
-        }
+    onPropertyChanged(name) {
+        if (name === "facingMode") this.closeStream();
     }
 
     onRemoved() {
-        if (!this._webcam_stream) {
-            return;
-        }
+        this.closeStream();
+    }
 
-        var tracks = this._webcam_stream.getTracks();
-        if (tracks.length) {
-            for (var i = 0; i < tracks.length; ++i) {
-                tracks[i].stop();
-            }
-        }
-
-        this._webcam_stream = null;
-        this._video = null;
+    onStop() {
+        this.closeStream();
     }
 
     onDrawBackground(ctx) {
@@ -46528,46 +46966,45 @@ class LGraphTextureWebcam {
     }
 
     onExecute() {
-        if (this._webcam_stream == null && !this._waiting_confirmation) {
-            this.openStream();
-        }
-
-        if (!this._video || !this._video.videoWidth) {
+        var name = typeof this.properties.texture_name === "string" ? this.properties.texture_name : "";
+        if (!name && !this.outputs.some(function(slot) {
+                return slot.links && slot.links.length;
+            })) {
+            if (this._webcam_stream || this._request) this.closeStream();
             return;
         }
-
-        var width = this._video.videoWidth;
-        var height = this._video.videoHeight;
-
-        var temp = this._video_texture;
-        if (!temp || temp.width != width || temp.height != height) {
+        if (!this._webcam_stream && !this._request && !this._failed) this.openStream();
+        var video = this._video;
+        if (!video || video.readyState < 2 || !video.videoWidth) return;
+        var width = video.videoWidth;
+        var height = video.videoHeight;
+        var previous = this._video_texture;
+        if (!previous || previous.width !== width || previous.height !== height) {
+            this.unpublish();
+            if (previous) previous.delete();
             this._video_texture = new GL.Texture(width, height, {
                 format: gl.RGB,
-                filter: gl.LINEAR,
+                filter: gl.LINEAR
             });
         }
-
-        this._video_texture.uploadImage(this._video);
+        if (name !== this._publishedName) this.unpublish();
+        this._video_texture.uploadImage(video);
         this._video_texture.version = ++this.version;
-
-        if (this.properties.texture_name) {
+        if (name) {
             var container = LGraphTexture.getTexturesContainer();
-            container[this.properties.texture_name] = this._video_texture;
+            if (!this._publishedName) this._previousTexture = Object.prototype.hasOwnProperty.call(container, name) ? container[name] : undefined;
+            this._publishedName = name;
+            container[name] = this._video_texture;
         }
-
         this.setOutputData(0, this._video_texture);
-        for (var i = 1; i < this.outputs.length; ++i) {
-            if (!this.outputs[i]) {
-                continue;
-            }
-            switch (this.outputs[i].name) {
-                case "width":
-                    this.setOutputData(i, this._video.videoWidth);
-                    break;
-                case "height":
-                    this.setOutputData(i, this._video.videoHeight);
-                    break;
-            }
+        for (var i = 1; i < this.outputs.length; i++) {
+            if (this.outputs[i].name === "width") this.setOutputData(i, width);
+            if (this.outputs[i].name === "height") this.setOutputData(i, height);
+        }
+        if (!previous) {
+            this.boxcolor = "green";
+            LGraphTextureWebcam.is_webcam_open = true;
+            this.trigger("stream_ready", video);
         }
     }
 
@@ -46636,15 +47073,16 @@ class LGraphLensFX {
             return;
         }
 
+        var type = LGraphTexture.getTextureType(this.properties.precision, tex);
         var temp = this._temp_texture;
         if (
             !temp ||
             temp.width != tex.width ||
             temp.height != tex.height ||
-            temp.type != tex.type
+            temp.type != type
         ) {
             temp = this._temp_texture = new GL.Texture(tex.width, tex.height, {
-                type: tex.type,
+                type: type,
                 format: gl.RGBA,
                 filter: gl.LINEAR,
             });
@@ -46668,6 +47106,7 @@ class LGraphLensFX {
 
         // apply shader
         gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND);
         temp.drawTo(function() {
             tex.bind(0);
             shader.uniforms(uniforms).draw(GL.Mesh.getScreenQuad());
@@ -46756,35 +47195,52 @@ class LGraphTextureFromData {
     }
 
     onExecute() {
-        if (!this.isOutputConnected(0)) {
-            return;
-        } // saves work
-
+        if (!this.isOutputConnected(0)) return;
         var data = this.getInputData(0);
-        if (!data) return;
-
         var channels = this.properties.channels;
-        var w = this.properties.width;
-        var h = this.properties.height;
+        var w = Math.floor(this.properties.width);
+        var h = Math.floor(this.properties.height);
         if (!w || !h) {
-            w = Math.floor(data.length / channels);
+            w = Math.floor((data && data.length) / channels);
             h = 1;
         }
-        var format = gl.RGBA;
-        if (channels == 3) format = gl.RGB;
-        else if (channels == 1) format = gl.LUMINANCE;
-
-        var temp = this._temp_texture;
-        var type = LGraphTexture.getTextureType(this.properties.precision);
-        if (!temp || temp.width != w || temp.height != h || temp.type != type) {
-            temp = this._temp_texture = new GL.Texture(w, h, {
-                type: type,
-                format: format,
-                filter: gl.LINEAR,
-            });
+        var maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        if ((!Array.isArray(data) && !ArrayBuffer.isView(data)) || ![1, 3, 4].includes(channels) ||
+            !Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > maxSize || h > maxSize ||
+            !(data.length >= w * h * channels)) {
+            this.setOutputData(0, null);
+            return;
         }
 
-        temp.uploadData(data);
+        var type = LGraphTexture.getTextureType(this.properties.precision);
+        if (this.properties.precision === LGraphTexture.HIGH && !(data instanceof Uint16Array) &&
+            (gl.webgl_version > 1 || gl.extensions["OES_texture_float"])) {
+            type = gl.FLOAT;
+        }
+        var half = type === GL.HALF_FLOAT_OES || type === gl.HALF_FLOAT;
+        var temp = this._temp_texture;
+        if (!temp || temp.width !== w || temp.height !== h || temp.type !== type) {
+            if (temp) temp.delete();
+            var filter = type === gl.FLOAT && !gl.extensions["OES_texture_float_linear"] ? gl.NEAREST : gl.LINEAR;
+            temp = this._temp_texture = new GL.Texture(w, h, {
+                type: type,
+                format: gl.RGBA,
+                filter: filter
+            });
+            this._pixels = half ? new Uint16Array(w * h * 4) :
+                type === gl.FLOAT ? new Float32Array(w * h * 4) : new Uint8ClampedArray(w * h * 4);
+        }
+        var opaque = half ? 0x3c00 : type === gl.UNSIGNED_BYTE ? 255 : 1;
+        var pixels = this._pixels;
+        for (var i = 0, j = 0; j < pixels.length; i += channels, j += 4) {
+            pixels[j] = data[i];
+            pixels[j + 1] = channels === 1 ? data[i] : data[i + 1];
+            pixels[j + 2] = channels === 1 ? data[i] : data[i + 2];
+            pixels[j + 3] = channels === 4 ? data[i + 3] : opaque;
+        }
+        temp.uploadData(pixels, {
+            no_flip: true
+        });
         this.setOutputData(0, temp);
     }
 }
@@ -46857,6 +47313,11 @@ class LGraphTextureCurve {
 
         var tex = this.getInputData(0);
 
+        if (tex && this.properties.precision === LGraphTexture.PASS_THROUGH) {
+            this.setOutputData(0, tex);
+            return;
+        }
+
         var temp = this._temp_texture;
         if (!tex) {
             // generate one texture, nothing else
@@ -46897,6 +47358,7 @@ class LGraphTextureCurve {
         // apply shader
         temp.drawTo(function() {
             gl.disable(gl.DEPTH_TEST);
+            gl.disable(gl.BLEND);
             tex.bind(0);
             curve_texture.bind(1);
             shader.uniforms(uniforms).draw(GL.Mesh.getScreenQuad());
@@ -46967,8 +47429,11 @@ class LGraphTextureCurve {
     }
 
     onConfigure(o) {
-        this._points = o.curves;
-        if (this.curve_editor) this.curve_editor.points = this._points;
+        for (const channel of Object.keys(this._points)) {
+            const points = o.curves?.[channel];
+            if (Array.isArray(points) && points.length >= 2) this._points[channel] = points.map((point) => point.slice());
+        }
+        if (this.curve_editor) this.curve_editor.points = this._points.RGB;
         this._must_update = true;
     }
 
@@ -46991,13 +47456,9 @@ class LGraphTextureCurve {
             );
     }
 
-    onMouseUp(e, localpos, graphcanvas) {
-        if (this.curve_editor)
-            return this.curve_editor.onMouseUp(
-                [localpos[0], localpos[1] - this.curve_offset],
-                graphcanvas,
-            );
+    onMouseUp() {
         this.captureInput(false);
+        if (this.curve_editor) return this.curve_editor.onMouseUp();
     }
 
     static channel_line_colors = {
@@ -47433,36 +47894,24 @@ class LGraphTexturePerlin {
         if (!temp || temp.width != w || temp.height != h || temp.type != type) {
             temp = this._texture = new GL.Texture(w, h, {
                 type: type,
-                format: gl.RGB,
+                format: gl.RGBA,
                 filter: gl.LINEAR,
             });
         }
 
-        var persistence = this.getInputOrProperty("persistence");
-        var octaves = this.getInputOrProperty("octaves");
+        var persistence = Math.max(0, Math.min(1, this.getInputOrProperty("persistence")));
+        var octaves = Math.max(1, Math.min(50, Math.floor(this.getInputOrProperty("octaves"))));
         var offset = this.getInputOrProperty("offset");
         var scale = this.getInputOrProperty("scale");
         var amplitude = this.getInputOrProperty("amplitude");
         var seed = this.getInputOrProperty("seed");
 
         // reusing old texture
-        var key =
-            "" +
-            w +
-            h +
-            type +
-            persistence +
-            octaves +
-            scale +
-            seed +
-            offset[0] +
-            offset[1] +
-            amplitude;
+        var key = JSON.stringify([w, h, type, persistence, octaves, scale, seed, offset[0], offset[1], amplitude]);
         if (key == this._key) {
             this.setOutputData(0, temp);
             return;
         }
-        this._key = key;
 
         // gather uniforms
         var uniforms = this._uniforms;
@@ -47491,6 +47940,7 @@ class LGraphTexturePerlin {
             shader.uniforms(uniforms).draw(GL.Mesh.getScreenQuad());
         });
 
+        this._key = key;
         this.setOutputData(0, temp);
     }
 
@@ -47545,7 +47995,7 @@ class LGraphTexturePerlin {
         void main() {\n\
             vec2 uv = v_coord * u_scale * u_viewport + u_offset * u_scale;\n\
             vec4 color = vec4( pNoise( uv, u_octaves ) * u_amplitude );\n\
-            gl_FragColor = color;\n\
+            gl_FragColor = vec4(color.rgb, 1.0);\n\
         }";
 }
 LiteGraph.registerNodeType("texture/perlin", LGraphTexturePerlin);
@@ -47564,7 +48014,7 @@ class LGraphTextureCanvas2D {
         };
         this._func = null;
         this._temp_texture = null;
-        this.compileCode();
+        this.compileCode(this.properties.code);
     }
 
     static title = "Canvas2D";
@@ -47600,6 +48050,7 @@ class LGraphTextureCanvas2D {
         this._func = null;
         if (!LiteGraph.allow_scripts) return;
 
+        this._compiledCode = code;
         try {
             this._func = new Function(
                 "canvas",
@@ -47618,6 +48069,15 @@ class LGraphTextureCanvas2D {
     }
 
     onExecute() {
+        if (!LiteGraph.allow_scripts) {
+            this._compiledCode = null;
+            this.setOutputData(0, null);
+            return;
+        }
+        if (this._compiledCode !== this.properties.code || (!this._func && !this.boxcolor)) {
+            this.compileCode(this.properties.code);
+        }
+        if (!this._func) this.setOutputData(0, null);
         var func = this._func;
         if (!func || !this.isOutputConnected(0)) {
             return;
@@ -47650,16 +48110,18 @@ class LGraphTextureCanvas2D {
         var time = this.graph.getTime();
         var ctx = gl;
         var canvas = gl.canvas;
-        if (this.properties.use_html_canvas || typeof enableWebGLCanvas === "undefined") {
+        if (this.properties.use_html_canvas || typeof gl.start2D !== "function") {
             if (!this._canvas) {
-                canvas = this._canvas = GL.createCanvas(width.height);
+                canvas = this._canvas = GL.createCanvas(width, height);
                 ctx = this._ctx = canvas.getContext("2d");
             } else {
                 canvas = this._canvas;
                 ctx = this._ctx;
             }
-            canvas.width = width;
-            canvas.height = height;
+            if (canvas.width !== width || canvas.height !== height) {
+                canvas.width = width;
+                canvas.height = height;
+            }
         }
 
         if (ctx == gl)
@@ -47704,6 +48166,7 @@ class LGraphTextureCanvas2D {
             if (properties.clear)
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+            ctx.save();
             try {
                 if (func_context.draw) {
                     func_context.draw.call(
@@ -47722,6 +48185,8 @@ class LGraphTextureCanvas2D {
                 this.boxcolor = "#FF0000";
                 console.error?.("Error executing script");
                 console.error?.(err);
+            } finally {
+                ctx.restore();
             }
             temp.uploadImage(canvas);
         }
@@ -47849,23 +48314,18 @@ class LGraphCubemapToTexture2D {
 
     onExecute() {
         if (!this.isOutputConnected(0)) return;
-
         var tex = this.getInputData(0);
-        if (!tex || tex.texture_type != GL.TEXTURE_CUBE_MAP) return;
-        if (
-            this._last_tex &&
-            (this._last_tex.height != tex.height ||
-                this._last_tex.type != tex.type)
-        )
+        if (!tex || tex.texture_type !== GL.TEXTURE_CUBE_MAP || !(tex.height > 0)) {
+            this.setOutputData(0, null);
+            return;
+        }
+        var size = Math.max(1, Math.min(tex.height, Math.floor(gl.getParameter(gl.MAX_TEXTURE_SIZE) / 2)));
+        if (this._last_tex && (this._last_tex.height !== size || this._last_tex.type !== tex.type)) {
+            this._last_tex.delete();
             this._last_tex = null;
+        }
         var yaw = this.getInputOrProperty("yaw");
-        this._last_tex = GL.Texture.cubemapToTexture2D(
-            tex,
-            tex.height,
-            this._last_tex,
-            true,
-            yaw,
-        );
+        this._last_tex = GL.Texture.cubemapToTexture2D(tex, size, this._last_tex, true, Number.isFinite(yaw) ? yaw : 0);
         this.setOutputData(0, this._last_tex);
     }
 }
@@ -52088,13 +52548,6 @@ class LGraphFXLens {
             GL.Shader.SCREEN_VERTEX_SHADER,
             LGraphFXLens.pixel_shader,
         );
-        LGraphFXLens._texture = new GL.Texture(3, 1, {
-            format: gl.RGB,
-            wrap: gl.CLAMP_TO_EDGE,
-            magFilter: gl.LINEAR,
-            minFilter: gl.LINEAR,
-            pixel_data: [255, 0, 0, 0, 255, 0, 0, 0, 255],
-        });
     }
 
     static title = "Lens";
@@ -52114,32 +52567,24 @@ class LGraphFXLens {
         }
 
         if (!tex) {
+            this.setOutputData(0, null);
             return;
         }
 
         this._tex = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            this.properties.precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : this.properties.precision,
         );
 
-        var aberration = this.properties.aberration;
-        if (this.isInputConnected(1)) {
-            aberration = this.getInputData(1);
-            this.properties.aberration = aberration;
-        }
+        var aberration = this.getInputData(1);
+        if (!Number.isFinite(aberration)) aberration = Number.isFinite(this.properties.aberration) ? this.properties.aberration : 1;
 
-        var distortion = this.properties.distortion;
-        if (this.isInputConnected(2)) {
-            distortion = this.getInputData(2);
-            this.properties.distortion = distortion;
-        }
+        var distortion = this.getInputData(2);
+        if (!Number.isFinite(distortion)) distortion = Number.isFinite(this.properties.distortion) ? this.properties.distortion : 1;
 
-        var blur = this.properties.blur;
-        if (this.isInputConnected(3)) {
-            blur = this.getInputData(3);
-            this.properties.blur = blur;
-        }
+        var blur = this.getInputData(3);
+        if (!Number.isFinite(blur)) blur = Number.isFinite(this.properties.blur) ? this.properties.blur : 1;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -52336,32 +52781,28 @@ class LGraphFXBokeh {
     };
 
     onExecute() {
+        if (!this.isOutputConnected(0)) return;
         var tex = this.getInputData(0);
-        var blurred_tex = this.getInputData(1);
         var mask_tex = this.getInputData(2);
-        if (!tex || !mask_tex || !this.properties.shape) {
+        if (!tex || !mask_tex) {
+            this.setOutputData(0, tex || null);
+            return;
+        }
+        var shape_tex = this.getInputData(4) || (this.properties.shape && LGraphTexture.getTexture(this.properties.shape));
+        if (!shape_tex || shape_tex.texture_type !== gl.TEXTURE_2D) {
             this.setOutputData(0, tex);
             return;
         }
-
-        if (!blurred_tex) {
-            blurred_tex = tex;
-        }
-
-        var shape_tex = LGraphTexture.getTexture(this.properties.shape);
-        if (!shape_tex) {
-            return;
-        }
-
-        var threshold = this.properties.threshold;
-        if (this.isInputConnected(3)) {
-            threshold = this.getInputData(3);
-            this.properties.threshold = threshold;
-        }
+        var blurred_tex = this.getInputData(1) || tex;
+        var threshold = this.getInputData(3);
+        if (!Number.isFinite(threshold)) threshold = Number.isFinite(this.properties.threshold) ? this.properties.threshold : 1;
 
         var precision = gl.UNSIGNED_BYTE;
         if (this.properties.high_precision) {
-            precision = gl.half_float_ext ? gl.HALF_FLOAT_OES : gl.FLOAT;
+            if (gl.webgl_version > 1 && gl.getExtension("EXT_color_buffer_float")) precision = gl.HALF_FLOAT;
+            else if (gl.getExtension("EXT_color_buffer_half_float") && gl.getExtension("OES_texture_half_float")) {
+                precision = GL.HALF_FLOAT_OES;
+            }
         }
         if (
             !this._temp_texture ||
@@ -52369,6 +52810,7 @@ class LGraphFXBokeh {
             this._temp_texture.width != tex.width ||
             this._temp_texture.height != tex.height
         ) {
+            if (this._temp_texture) this._temp_texture.delete();
             this._temp_texture = new GL.Texture(tex.width, tex.height, {
                 type: precision,
                 format: gl.RGBA,
@@ -52404,49 +52846,63 @@ class LGraphFXBokeh {
 
         var screen_mesh = GL.Mesh.getScreenQuad();
 
-        var point_size = this.properties.size;
-        var alpha = this.properties.alpha;
+        var point_size = Math.max(1, Number.isFinite(this.properties.size) ? this.properties.size : 10);
+        var alpha = Number.isFinite(this.properties.alpha) ? this.properties.alpha : 1;
+        var blend = gl.isEnabled(gl.BLEND);
+        var depth = gl.isEnabled(gl.DEPTH_TEST);
+        var blendParams = [gl.BLEND_SRC_RGB, gl.BLEND_DST_RGB, gl.BLEND_SRC_ALPHA, gl.BLEND_DST_ALPHA].map(function(p) {
+            return gl.getParameter(p);
+        });
+        var blendEquations = [gl.getParameter(gl.BLEND_EQUATION_RGB), gl.getParameter(gl.BLEND_EQUATION_ALPHA)];
 
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
-
-        this._temp_texture.drawTo(function() {
-            tex.bind(0);
-            blurred_tex.bind(1);
-            mask_tex.bind(2);
-            first_shader
-                .uniforms({
+        try {
+            this._temp_texture.drawTo(function() {
+                tex.bind(0);
+                blurred_tex.bind(1);
+                mask_tex.bind(2);
+                first_shader.uniforms({
                     u_texture: 0,
                     u_texture_blur: 1,
-                    u_mask: 2,
-                    u_texsize: [tex.width, tex.height],
-                })
-                .draw(screen_mesh);
-        });
-
-        this._temp_texture.drawTo(function() {
-            // clear because we use blending
-            // gl.clearColor(0.0,0.0,0.0,1.0);
-            // gl.clear( gl.COLOR_BUFFER_BIT );
-            gl.enable(gl.BLEND);
-            gl.blendFunc(gl.ONE, gl.ONE);
-
-            tex.bind(0);
-            shape_tex.bind(3);
-            second_shader
-                .uniforms({
+                    u_mask: 2
+                }).draw(screen_mesh);
+                if (alpha === 0) return;
+                gl.enable(gl.BLEND);
+                gl.blendEquation(gl.FUNC_ADD);
+                gl.blendFunc(gl.ONE, gl.ONE);
+                shape_tex.bind(3);
+                second_shader.uniforms({
                     u_texture: 0,
                     u_mask: 2,
                     u_shape: 3,
                     u_alpha: alpha,
                     u_threshold: threshold,
                     u_pointSize: point_size,
-                    u_itexsize: [1.0 / tex.width, 1.0 / tex.height],
-                })
-                .draw(points_mesh, gl.POINTS);
-        });
+                    u_itexsize: [1 / tex.width, 1 / tex.height]
+                }).draw(points_mesh, gl.POINTS);
+            });
+        } finally {
+            gl.blendEquationSeparate.apply(gl, blendEquations);
+            gl.blendFuncSeparate.apply(gl, blendParams);
+            if (!blend) gl.disable(gl.BLEND);
+            else gl.enable(gl.BLEND);
+            if (depth) gl.enable(gl.DEPTH_TEST);
+        }
 
         this.setOutputData(0, this._temp_texture);
+    }
+
+    onGetInputs() {
+        return [
+            ["Shape", "Texture"]
+        ];
+    }
+
+    onRemoved() {
+        if (this._temp_texture) this._temp_texture.delete();
+        if (this._points_mesh) this._points_mesh.delete();
+        this._temp_texture = this._points_mesh = null;
     }
 
     createPointsMesh(width, height, spacing) {
@@ -52469,6 +52925,7 @@ class LGraphFXBokeh {
             ny += dy;
         }
 
+        if (this._points_mesh) this._points_mesh.delete();
         this._points_mesh = GL.Mesh.load({
             vertices2D: vertices
         });
@@ -52530,7 +52987,7 @@ class LGraphFXBokeh {
             // luminance /= (u_pointSize * u_pointSize) * 0.01;
             luminance -= u_threshold;
             if (luminance < 0.0) {
-                gl_Position.x = -100.0;
+                gl_Position = vec4(-2.0, -2.0, 0.0, 1.0);
                 return;
             }
             gl_PointSize = u_pointSize;
@@ -52590,71 +53047,35 @@ class LGraphFXGeneric {
         } // saves work
 
         var tex = this.getInputData(0);
-        if (this.properties.precision === LGraphTexture.PASS_THROUGH) {
-            this.setOutputData(0, tex);
-            return;
-        }
-
-        if (!tex) {
-            return;
-        }
-
-        this._tex = LGraphTexture.getTargetTexture(
-            tex,
-            this._tex,
-            this.properties.precision,
-        );
-
-        // iterations
-        var value1 = this.properties.value1;
-        if (this.isInputConnected(1)) {
-            value1 = this.getInputData(1);
-            this.properties.value1 = value1;
-        }
-
-        var value2 = this.properties.value2;
-        if (this.isInputConnected(2)) {
-            value2 = this.getInputData(2);
-            this.properties.value2 = value2;
-        }
-
         var fx = this.properties.fx;
+        var fragment = LGraphFXGeneric["pixel_shader_" + fx];
+        var precision = this.properties.precision;
+        if (!tex || precision === LGraphTexture.PASS_THROUGH || typeof fragment !== "string") {
+            this.setOutputData(0, tex || null);
+            return;
+        }
+
+        this._tex = LGraphTexture.getTargetTexture(tex, this._tex,
+            precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : precision);
+        var value1 = this.getInputData(1);
+        var value2 = this.getInputData(2);
+        if (!Number.isFinite(value1)) value1 = Number.isFinite(this.properties.value1) ? this.properties.value1 : 1;
+        if (!Number.isFinite(value2)) value2 = Number.isFinite(this.properties.value2) ? this.properties.value2 : 1;
+        if (fx !== "halftone" && fx !== "noise" && value1 === 0) value1 = 1;
+        if (fx === "pixelate" && value2 === 0) value2 = 1;
+
         var shader = LGraphFXGeneric.shaders[fx];
         if (!shader) {
-            var pixel_shader_code = LGraphFXGeneric["pixel_shader_" + fx];
-            if (!pixel_shader_code) {
-                return;
-            }
-
-            shader = LGraphFXGeneric.shaders[fx] = new GL.Shader(
-                GL.Shader.SCREEN_VERTEX_SHADER,
-                pixel_shader_code,
-            );
+            shader = LGraphFXGeneric.shaders[fx] = new GL.Shader(GL.Shader.SCREEN_VERTEX_SHADER, fragment);
         }
-
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
         var mesh = GL.Mesh.getScreenQuad();
-        var LS = globalThis.LS; // litescene, when the graph runs inside it
-        var camera = LS && LS.Renderer ? LS.Renderer._current_camera : null;
-        var camera_planes;
-        if (camera) {
-            camera_planes = [
-                LS.Renderer._current_camera.near,
-                LS.Renderer._current_camera.far,
-            ];
-        } else {
-            camera_planes = [1, 100];
-        }
-
-        var noise = null;
-        if (fx == "noise") {
-            noise = LGraphTexture.getNoiseTexture();
-        }
+        var noise = fx === "noise" ? LGraphTexture.getNoiseTexture() : null;
 
         this._tex.drawTo(function() {
             tex.bind(0);
-            if (fx == "noise") {
+            if (noise) {
                 noise.bind(1);
             }
 
@@ -52663,10 +53084,9 @@ class LGraphFXGeneric {
                     u_texture: 0,
                     u_noise: 1,
                     u_size: [tex.width, tex.height],
-                    u_rand: [Math.random(), Math.random()],
+                    u_rand: noise ? [Math.random(), Math.random()] : [0, 0],
                     u_value1: value1,
                     u_value2: value2,
-                    u_camera_planes: camera_planes,
                 })
                 .draw(mesh);
         });
@@ -52805,20 +53225,18 @@ class LGraphFXVigneting {
         }
 
         if (!tex) {
+            this.setOutputData(0, null);
             return;
         }
 
         this._tex = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            this.properties.precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : this.properties.precision,
         );
 
-        var intensity = this.properties.intensity;
-        if (this.isInputConnected(1)) {
-            intensity = this.getInputData(1);
-            this.properties.intensity = intensity;
-        }
+        var intensity = this.getInputData(1);
+        if (!Number.isFinite(intensity)) intensity = Number.isFinite(this.properties.intensity) ? this.properties.intensity : 1;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
