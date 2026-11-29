@@ -1229,4 +1229,5 @@
     .litegraph.dialog.lg-panel .property.lg-row { padding-left: 8px; column-gap: 6px; }
 }
 
+.litecontextmenu .context-menu-filter[hidden],
 .litecontextmenu .litemenu-entry[hidden] { display: none; }

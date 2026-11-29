@@ -2186,13 +2186,14 @@ export declare class LGraphCanvas {
         ctx: CanvasRenderingContext2D,
         activeWidget: object
     ): void;
-    /** process an event on widgets */
+    /** Hit-test a widget or deliver a pointer event. Hover inspection includes wired widgets. */
     processNodeWidgets(
         node: LGraphNode,
         pos: Vector2,
-        event: Event,
-        activeWidget: object
-    ): void;
+        event?: Event | null,
+        activeWidget?: IWidget | null,
+        hoverOnly?: boolean
+    ): IWidget | null;
     /** draws every group area in the background */
     drawGroups(canvas: any, ctx: CanvasRenderingContext2D): void;
     adjustNodesSize(): void;

@@ -26,7 +26,7 @@ beforeEach(() => {
     });
     for (const level of ['info', 'debug', 'log', 'warn']) jest.spyOn(console, level).mockImplementation(() => {});
 });
-const SETTINGS = ['BodyDrag', 'TitleScale', 'TitleMinPx', 'TitleMaxPx', 'HeaderToggle'];
+const SETTINGS = ['BodyDrag', 'TitleScale', 'TitleMinPx', 'TitleMaxPx', 'HeaderToggle', 'TitleOverflow', 'TitleTooltip'];
 afterEach(() => {
     for (const name of SETTINGS) LiteGraph.settings.reset?.('LiteGraph.Group.' + name);
     dom.window.close(); delete globalThis.window; delete globalThis.document; jest.restoreAllMocks();
@@ -208,4 +208,37 @@ describe('title size by zoom', () => {
         canvas.ds.scale = 1;
         expect(canvas.isOverGroupTitle(group, 100, 40 + 60)).toBe(false);
     });
+});
+
+test('group title overflow is opt-in and hovering restores the host canvas title on exit', () => {
+    const { canvas, group } = setup();
+    group.title = 'Long group title '.repeat(12);
+    canvas.canvas.title = 'Host canvas';
+    canvas.processMouseMove(ev(120, 48, { buttons: 0 }));
+    expect(canvas.canvas.title).toBe(group.title);
+    canvas.processMouseMove(ev(120, 90, { buttons: 0 }));
+    expect(canvas.canvas.title).toBe('Host canvas');
+    setGroup('TitleTooltip', false);
+    canvas.processMouseMove(ev(120, 48, { buttons: 0 }));
+    expect(canvas.canvas.title).toBe('Host canvas');
+
+    canvas.visible_area.set([0, 0, 1000, 800]);
+    calls.length = 0;
+    canvas.drawGroups(canvas.canvas, canvas.ctx);
+    expect(calls.some(([name]) => name === 'clip')).toBe(true);
+    setGroup('TitleOverflow', true);
+    calls.length = 0;
+    canvas.drawGroups(canvas.canvas, canvas.ctx);
+    expect(calls.some(([name]) => name === 'clip')).toBe(false);
+    expect(calls.some(([name, text]) => name === 'fillText' && text === group.title)).toBe(true);
+});
+
+test.each([0.25, 1, 2])('node hover cards cancel canvas zoom at scale %p', (scale) => {
+    const { canvas, node } = setup();
+    node.tooltip = 'Hover help';
+    canvas.ds.scale = scale;
+    canvas.visible_area.set([0, 0, 1000 / scale, 800 / scale]);
+    canvas.drawNodeTooltip(canvas.ctx, node);
+    expect(calls).toContainEqual(['scale', 1 / scale, 1 / scale]);
+    expect(calls.some(([name, text]) => name === 'fillText' && text === 'Hover help')).toBe(true);
 });

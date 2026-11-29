@@ -834,6 +834,8 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Group.HeaderToggle", name: "Show the mute toggle in group headers", default: true, tooltip: "A dot at the right end of the title (a ring when the group's nodes are muted); a click mutes or unmutes them." });
             this.settings.define({ id: "LiteGraph.Group.BodyDrag", name: "Dragging a group's empty body", type: "combo", options: ["pan", "move"], default: "pan", tooltip: "pan: moves the view; the title bar or Alt+drag moves the group. move: moves the group (legacy LiteGraph)." });
             this.settings.define({ id: "LiteGraph.Group.TitleScale", name: "Keep group titles readable at every zoom", default: true, tooltip: "The title's on-screen size stays between the min and max px below. Off: the title scales with the canvas (legacy)." });
+            this.settings.define({ id: "LiteGraph.Group.TitleOverflow", name: "Allow group titles to extend past their bounds", default: false });
+            this.settings.define({ id: "LiteGraph.Group.TitleTooltip", name: "Show full group title on hover", default: true });
             this.settings.define({ id: "LiteGraph.Group.TitleMinPx", name: "Smallest group title on screen (px)", type: "number", default: 12 });
             this.settings.define({ id: "LiteGraph.Group.TitleMaxPx", name: "Largest group title on screen (px)", type: "number", default: 48 });
             this.settings.define({ id: "LiteGraph.Subgraph.PasteLinked", name: "Pasted or duplicated subgraphs share their definition", default: true });
@@ -906,10 +908,10 @@ export class LiteGraphClass {
         if (!this.settings.has("LiteGraph.Canvas.ValueTypeColors")) {
             this.settings.define({ id: "LiteGraph.Canvas.ValueTypeColors", name: "Color values by slot type", default: true });
             this.settings.define({ id: "LiteGraph.Canvas.ValueTextTone", name: "Value text shade", type: "number", default: 0.25, min: -1, max: 1, step: 0.05, tooltip: "Zero matches the socket. Positive values lighten text and negative values darken it." });
-            this.settings.define({ id: "LiteGraph.Canvas.ValuePreviewZoom", name: "Minimum zoom for plain values", type: "number", default: 0.45, min: 0, max: 4, step: 0.05 });
-            this.settings.define({ id: "LiteGraph.Canvas.OverviewNodeType", name: "Show node type in the centre when zoomed out", default: true });
+            this.settings.define({ id: "LiteGraph.Canvas.ValuePreviewZoom", name: "Minimum zoom for compact widgets", type: "number", default: 0.45, min: 0, max: 4, step: 0.05 });
+            this.settings.define({ id: "LiteGraph.Canvas.OverviewNodeType", name: "Show node type in the centre when zoomed out", default: false });
             this.settings.define({ id: "LiteGraph.Canvas.ConnectedValues", name: "Show connected widget and socket values", default: true });
-            this.settings.define({ id: "LiteGraph.Canvas.ValueDetailZoom", name: "Minimum zoom for widget controls and type colors", type: "number", default: 0.8, min: 0, max: 4, step: 0.1, tooltip: "1 is normal zoom. Below this zoom widgets display plain values." });
+            this.settings.define({ id: "LiteGraph.Canvas.ValueDetailZoom", name: "Minimum zoom for widget controls and type colors", type: "number", default: 1, min: 0, max: 4, step: 0.1, tooltip: "1 is normal zoom. Below this zoom widgets use compact controls." });
         }
         if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
             this.settings.define({ id: "LiteGraph.Node.AutoInputWidgets", name: "Show automatic input widgets", default: true });

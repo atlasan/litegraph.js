@@ -39,7 +39,7 @@ const PAGE_HELPER = `(async () => {
         },
         toClient(x, y) {
             const rect = graphcanvas.canvas.getBoundingClientRect();
-            const offset = graphcanvas.ds.convertCanvasToOffset([x, y]);
+            const offset = graphcanvas.ds.convertOffsetToCanvas([x, y]);
             return [round(rect.left + offset[0]), round(rect.top + offset[1])];
         },
         node(id) { return graph.getNodeById(id); },
@@ -740,7 +740,7 @@ async function main() {
                 return { id: node.id, pos: [node.pos[0] + x + w / 2, node.pos[1] + y + h / 2] };
             })()`);
             const node = `__lgSmoke.node(${fixture.id})`;
-            const at = await toClient(fixture.pos);
+            let at = await toClient(fixture.pos);
             await pause();
             await click(at);
             await waitFor("graphcanvas.prompt_box?.querySelector('input') === document.activeElement", 'the number editor');
@@ -754,6 +754,10 @@ async function main() {
             ] }]);
             await wheel();
             await waitFor(`${node}.properties.B === 13 && graphcanvas.ds.scale === 1`, 'a single numeric wheel step');
+            await json('(() => { graphcanvas.ds.scale = 0.7; graphcanvas.draw(true, true); return true; })()');
+            at = await toClient(fixture.pos);
+            await wheel();
+            await waitFor(`${node}.properties.B === 14 && graphcanvas.ds.scale === 0.7`, 'the compact widget to accept a wheel edit');
             await json(`(() => {
                 const source = graph.add(__lgSmoke.LiteGraph.createNode('basic/const'));
                 source.pos = [20, 20];
@@ -769,12 +773,12 @@ async function main() {
                 node.disconnectInput(1);
                 const local = node.getInputOrProperty('B');
                 graph.clear(); graph.markSaved(); graphcanvas.ds.reset();
-                return wired && local === 13;
+                return wired && local === 14;
             })()`);
             expect(restored, 'scrolling a connected input changed the local number');
         });
 
-        await step('show plain values and then the centred node type as the canvas zooms out', async () => {
+        await step('keep compact widgets editable and optionally show the overview type', async () => {
             const state = await json(`(() => {
                 const { LiteGraph } = __lgSmoke;
                 const node = graph.add(LiteGraph.createNode('basic/const'));
@@ -782,6 +786,8 @@ async function main() {
                 const ctx = graphcanvas.ctx;
                 const original = ctx.fillText;
                 const previous = graphcanvas.ds.scale;
+                const key = 'LiteGraph.Canvas.OverviewNodeType';
+                const originalSetting = LiteGraph.settings.get(key);
                 const render = (scale) => {
                     graphcanvas.ds.scale = scale;
                     const text = [];
@@ -795,17 +801,21 @@ async function main() {
                 try {
                     const medium = render(0.65);
                     const editable = graphcanvas.processNodeWidgets(node, [node.pos[0] + 80, node.pos[1] + node.widget.last_y + 5]);
+                    LiteGraph.settings.set(key, false);
+                    const hidden = !render(0.35).some(([value]) => value === node.type);
+                    LiteGraph.settings.set(key, true);
                     const far = render(0.35);
-                    return medium.some(([value]) => value === '42') && !editable &&
+                    return hidden && medium.some(([value]) => value === '42') && editable === node.widget &&
                         far.some(([value, x, y]) => value === node.type && x === node.size[0]/2 && y === node.size[1]/2) &&
                         !far.some(([value]) => value === '42');
                 } finally {
                     ctx.fillText = original;
+                    LiteGraph.settings.set(key, originalSetting);
                     graphcanvas.ds.scale = previous;
                     graph.clear(); graph.markSaved();
                 }
             })()`);
-            expect(state, 'zoom did not transition from plain, read-only values to the centred type');
+            expect(state, 'compact widget editing or optional overview type failed');
         });
 
         await step('show toolbar icons and compact palette controls', async () => {

@@ -569,6 +569,7 @@ export class LGraphCanvas {
      * @method unbindEvents
      **/
     unbindEvents() {
+        this.setGroupHoverTitle(null);
         if (!this._events_binded) {
             LiteGraph.log_warn("LGraphCanvas: no events binded");
             return;
@@ -1616,6 +1617,7 @@ export class LGraphCanvas {
             return false;
         }
 
+        if (this.over_widget) this.dirty_canvas = true;
         this.over_widget = false; // will set again later on here
 
         e.dragging = this.last_mouse_dragging;
@@ -1634,6 +1636,8 @@ export class LGraphCanvas {
         // get node over
         var node = this.graph.getNodeOnPos(e.canvasX,e.canvasY,this.visible_nodes);
         this.over_node = node;
+        const group = !node && !e.buttons && this._groupSetting("TitleTooltip", true) && this.graph.getGroupOnPos(e.canvasX, e.canvasY);
+        this.setGroupHoverTitle(group && this.isOverGroupTitle(group, e.canvasX, e.canvasY) ? group.title : null);
         
         if (this.dragging_rectangle) {
             LiteGraph.log_verbose("lgraphcanvas", "processMouseMove", "making rectangle");
@@ -1715,7 +1719,8 @@ export class LGraphCanvas {
                 }, e, [e.canvasX - node.pos[0], e.canvasY - node.pos[1]], this );
 
                 // TODO replace processNodeWidgets for dedicated method to just checking overing: implement int processNodeWidgets too
-                var widgetOver = this.processNodeWidgets( node, this.graph_mouse ); // not passing event! just check, e );
+                var widgetOver = this.processNodeWidgets(node, this.graph_mouse, null, null, true);
+                if (widgetOver || this.widgetDetail() === "overview") this.dirty_canvas = true;
                 if (widgetOver){
                     this.over_widget = widgetOver;
                 }
@@ -4642,11 +4647,12 @@ export class LGraphCanvas {
         if (detail === "overview" && !node.flags.collapsed) {
             if (LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") && node.type) {
                 ctx.save();
-                ctx.font = `bold ${Math.min(26, Math.max(12, size[1] * 0.5))}px sans-serif`;
+                ctx.font = `${Math.min(17, Math.max(11, size[1] * 0.32))}px sans-serif`;
+                ctx.globalAlpha *= 0.75;
                 ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillText(node.type, size[0] / 2, size[1] / 2, Math.max(1, size[0] - 16));
+                ctx.fillText(LGraphCanvas.fitText(ctx, node.type, size[0] - 16), size[0] / 2, size[1] / 2);
                 ctx.restore();
             }
         } else node.processCallbackHandlers("onDrawForeground",{
@@ -4657,7 +4663,7 @@ export class LGraphCanvas {
         ctx.textAlign = horizontal ? "center" : "left";
         ctx.font = this.inner_text_font;
 
-        var render_text = detail !== "overview" && !this.lowQualityRenderingRequired(0.6);
+        var render_text = detail === "values" || (detail === "controls" && !this.lowQualityRenderingRequired(0.6));
 
         var out_slot = this.connecting_output;
         var in_slot = this.connecting_input;
@@ -5048,16 +5054,20 @@ export class LGraphCanvas {
     }
 
     drawNodeTooltip(ctx, node) {
-        const text = this.getNodeTooltipText(node);
+        const widget = this.over_widget;
+        const text = widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") :
+            [this.widgetDetail() === "overview" ? node.type : "", this.getNodeTooltipText(node)].filter(Boolean).join("\n");
         if (!text) return;
-        const [left, top, width, viewportHeight] = this.visible_area;
-        const nodeWidth = node.flags?.collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0];
-        const cardWidth = Math.min(Math.max(nodeWidth, 160) + 20, 310, width - 16);
+        const scale = this.ds.scale;
+        const [left, top, width, viewportHeight] = Array.from(this.visible_area, v => v * scale);
+        const nodeWidth = (node.flags?.collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0]) * scale;
+        const cardWidth = Math.min(310, width - 16);
         if (!(cardWidth > 64)) return;
         const padding = 10;
         const fontSize = LiteGraph.settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
         const lineHeight = fontSize + 3;
         ctx.save();
+        ctx.scale(1 / scale, 1 / scale);
         ctx.font = `${fontSize}px "Courier New", monospace`;
         const lines = [];
         for (const paragraph of text.split("\n")) {
@@ -5073,10 +5083,12 @@ export class LGraphCanvas {
         }
         if (lines.length > 9) lines.splice(8, lines.length - 8, "…");
         const height = lines.length * lineHeight + padding * 2;
-        const nodeCenter = node.pos[0] + nodeWidth / 2;
+        const atPointer = widget || this.widgetDetail() === "overview";
+        const nodeCenter = atPointer ? this.graph_mouse[0] * scale : node.pos[0] * scale + nodeWidth / 2;
         const x = Math.max(left + 8, Math.min(nodeCenter - cardWidth / 2, left + width - cardWidth - 8));
-        const above = node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT - height - 15;
-        const below = node.pos[1] + (node.flags?.collapsed ? 0 : node.size[1]) + 15;
+        const anchorY = this.graph_mouse[1] * scale;
+        const above = (atPointer ? anchorY : (node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT) * scale) - height - 15;
+        const below = (atPointer ? anchorY : (node.pos[1] + (node.flags?.collapsed ? 0 : node.size[1])) * scale) + 15;
         const fitsAbove = above >= top + 8;
         const y = fitsAbove ? above : Math.max(top + 8, Math.min(below, top + viewportHeight - height - 8));
         ctx.globalAlpha = 0.7 * this.editor_alpha;
@@ -6078,7 +6090,7 @@ export class LGraphCanvas {
         }
         const overview = node.flags?.collapsed && this.widgetDetail() === "overview";
         if (node.flags?.collapsed && !overview && this.getCollapsedWidget(node)) return;
-        const title = overview ? node.type : node.flags?.collapsed ? this.getCollapsedNodeText(node) : String(node.getTitle() ?? "");
+        const title = overview ? (LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") ? node.type : node.title) : node.flags?.collapsed ? this.getCollapsedNodeText(node) : String(node.getTitle() ?? "");
         if (!title) return;
         ctx.fillStyle = textColor;
         if (node.flags?.collapsed) ctx.fillText(title, x, y, Math.max(0, node._collapsed_width - x - 8));
@@ -6325,10 +6337,8 @@ export class LGraphCanvas {
                 const structured = linked && typeof w.value === "object" && w.value !== null &&
                     /[,|]/.test(node._effectiveWidgetInput(w)?.type);
                 if (detail === "values" && (!linked || this.showsConnectedValues())) {
-                    ctx.fillStyle = valueColor;
-                    ctx.textAlign = "center";
                     const text = w.type === "button" ? w.label || w.name : this.valuePreview(w.value);
-                    ctx.fillText(LGraphCanvas.fitText(ctx, text, widget_width - 12), widget_width / 2, y + H * 0.7);
+                    this.drawCompactWidget(ctx, w.label || w.name, text, margin, y + 1, widget_width - 2 * margin, H - 2, valueColor, !linked && !w.disabled);
                 } else if (linked && !this.showsConnectedValues()) {
                     ctx.fillStyle = secondary_text_color;
                     ctx.textAlign = "center";
@@ -6368,7 +6378,7 @@ export class LGraphCanvas {
      **/
     widgetDetail() {
         const scale = this.ds?.scale ?? 1;
-        if (scale >= (LiteGraph.settings?.get("LiteGraph.Canvas.ValueDetailZoom") ?? 0.8)) return "controls";
+        if (scale >= (LiteGraph.settings?.get("LiteGraph.Canvas.ValueDetailZoom") ?? 1)) return "controls";
         return scale >= (LiteGraph.settings?.get("LiteGraph.Canvas.ValuePreviewZoom") ?? 0.45) ? "values" : "overview";
     }
 
@@ -6417,6 +6427,25 @@ export class LGraphCanvas {
         return true;
     }
 
+    drawCompactWidget(ctx, label, value, left, top, width, height, color, editable) {
+        if (width <= 8) return;
+        if (editable) {
+            ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
+            ctx.fillRect(left, top, width, height);
+        }
+        const text = LGraphCanvas.fitText(ctx, String(value), width - 8);
+        const remaining = width - 14 - ctx.measureText(text).width;
+        const baseline = top + height * 0.72;
+        if (label && label !== text && remaining > 8) {
+            ctx.textAlign = "left";
+            ctx.fillStyle = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
+            ctx.fillText(LGraphCanvas.fitText(ctx, label, remaining), left + 4, baseline);
+        }
+        ctx.fillStyle = color;
+        ctx.textAlign = "right";
+        ctx.fillText(text, left + width - 4, baseline);
+    }
+
     drawAutoInputWidget(ctx, node, slot, widget, pos, index) {
         const left = pos[0] + 10;
         const width = Math.max(24, (node.size[0] - left - 6) * (node.outputs?.[index] ? 0.60 : 1));
@@ -6431,27 +6460,30 @@ export class LGraphCanvas {
         widget._rowBounds = [left, top, width, height];
         ctx.save();
         if (linked) ctx.globalAlpha *= 0.65;
-        else if (this.widgetDetail() === "controls") {
-            ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
-            ctx.fillRect(left, top, width, height);
+        const color = this.valueTextColor(slot, slot.type, value, LiteGraph.WIDGET_TEXT_COLOR);
+        const full = !linked && this.widgetDetail() === "controls" && widgetImplementation(widget);
+        if (full && hasValue) {
+            ctx.translate(left, top);
+            ctx.beginPath();
+            ctx.rect(0, 0, width, height);
+            ctx.clip();
+            full.draw.call(widget, ctx, node, width, 0, height, {
+                canvas: this, margin: 2, show_text: true, show_label: width >= 130, active: this.node_widget?.[1] === widget,
+                colors: { background: LiteGraph.WIDGET_BGCOLOR, outline: LiteGraph.WIDGET_OUTLINE_COLOR, text: color, secondary: LiteGraph.WIDGET_SECONDARY_TEXT_COLOR }
+            });
+        } else {
+            this.drawCompactWidget(ctx, label, shown, left, top, width, height, color, !linked);
         }
-        ctx.textAlign = "left";
-        ctx.fillStyle = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
-        const labelWidth = label ? Math.min(ctx.measureText(label).width, (width - 9) * 0.55) : 0;
-        if (labelWidth > 0) ctx.fillText(label, left + 3, pos[1] + 4, labelWidth);
-        ctx.fillStyle = this.valueTextColor(slot, slot.type, value, LiteGraph.WIDGET_TEXT_COLOR);
-        ctx.textAlign = "right";
-        ctx.fillText(LGraphCanvas.fitText(ctx, String(shown), width - labelWidth - 9), left + width - 3, pos[1] + 4);
         ctx.restore();
     }
 
-    processNodeWidgets(node, pos, event, active_widget) {
-        if ((this.widgetDetail?.() ?? "controls") !== "controls" && !active_widget) return null;
+    processNodeWidgets(node, pos, event, active_widget, hoverOnly = false) {
+        if (this.widgetDetail?.() === "overview" && !active_widget) return null;
         // if node has no widgets or not allowed interaction, return null
         const compact = node.flags?.collapsed ? this.getCollapsedWidget(node) : null;
         if (node.flags?.collapsed && !compact) return null;
         const autoWidgets = !node.flags?.collapsed && !node.horizontal && node.getAutoInputWidgetsVisible?.() &&
-            !this.lowQualityRenderingRequired?.(0.6)
+            (this.widgetDetail?.() === "values" || !this.lowQualityRenderingRequired?.(0.6))
             ? (node.inputs ?? []).map((slot) => slot.dir !== LiteGraph.UP && node.getAutoInputWidget(slot)).filter((w) => w?._rowBounds) : [];
         const widgets = autoWidgets.length ? [...(node.widgets ?? []), ...autoWidgets] : node.widgets;
         if (!widgets?.length || (!this.allow_interaction && !node.flags.allow_interaction)) {
@@ -6471,7 +6503,7 @@ export class LGraphCanvas {
         var widget_height = height;
 
         for (const w of widgets) {
-            if (!w || (compact ? compact !== w : w.options?.collapsedOnly) || w.disabled || node.isWidgetLinked?.(w) || (!w._autoInputSlot && !node.isSlotWidgetVisible(w)))
+            if (!w || (compact ? compact !== w : w.options?.collapsedOnly) || (!hoverOnly && (w.disabled || node.isWidgetLinked?.(w))) || (!w._autoInputSlot && !node.isSlotWidgetVisible(w)))
                 continue;
             let pointerX = x;
             if (w._autoInputSlot) {
@@ -6479,12 +6511,6 @@ export class LGraphCanvas {
                 if (w !== active_widget && (x < left || x > left + rowWidth || y < top || y > top + rowHeight)) continue;
                 widget_width = rowWidth;
                 pointerX = x - left;
-                // Standard number and combo controls use 40-unit arrow hit areas.
-                // Map the compact row into that coordinate space while keeping a tappable centre.
-                if (["number", "combo"].includes(LiteGraph.valueTypes.get(w.type)?.widget)) {
-                    widget_width = Math.max(rowWidth, 160);
-                    pointerX *= widget_width / rowWidth;
-                }
                 w.last_y = top;
                 widget_height = rowHeight;
             } else if (compact) {
@@ -6522,6 +6548,7 @@ export class LGraphCanvas {
                         y,
                         pos,
                         widget_width,
+                        compactRow: this.widgetDetail?.() === "values",
                         old_value,
                         ref_window,
                         changed: inner_value_change,
@@ -6653,12 +6680,15 @@ export class LGraphCanvas {
             const toggleRect = this.getGroupToggleRect(group);
             const textWidth = Math.max(0, (toggleRect ? toggleRect[0] - 4 / this.ds.scale : pos[0] + size[0]) - pos[0] - 4);
             ctx.save();
-            ctx.beginPath();
-            ctx.rect(pos[0], pos[1], textWidth + 4, size[1]);
-            ctx.clip();
+            const overflow = this._groupSetting("TitleOverflow", false);
+            if (!overflow) {
+                ctx.beginPath();
+                ctx.rect(pos[0], pos[1], textWidth + 4, size[1]);
+                ctx.clip();
+            }
             ctx.font = font_size + "px "+this.options.groups_title_font;
             ctx.textAlign = this.options.groups_title_alignment;
-            if(this.options.groups_title_wrap){
+            if (this.options.groups_title_wrap && !overflow) {
                 LiteGraph.canvasFillTextMultiline(ctx, group.title, pos[0] + 4, pos[1] + font_size, textWidth, font_size);
             }else{
                 ctx.fillText(group.title, pos[0] + 4, pos[1] + font_size);
@@ -6668,6 +6698,17 @@ export class LGraphCanvas {
         }
 
         ctx.restore();
+    }
+
+    setGroupHoverTitle(title) {
+        if (!this.canvas) return;
+        if (title) {
+            this._previousCanvasTitle ??= this.canvas.title;
+            if (this.canvas.title !== title) this.canvas.title = title;
+        } else if (this._previousCanvasTitle !== undefined) {
+            this.canvas.title = this._previousCanvasTitle;
+            delete this._previousCanvasTitle;
+        }
     }
 
     /** a LiteGraph.Group.* setting, or the fallback when there is no settings registry */

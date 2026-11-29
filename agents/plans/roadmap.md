@@ -56,7 +56,7 @@ See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) f
 
 The 0.18.1 Bun integration suite passes all 182 tests with per-file isolation, including the original random-console workflow snapshot. [Release checks](../../docs/development.md#local-ci)
 
-**Current editor follow-up.** Compact Sequence layouts, typed slot and widget bindings with bulk property exposure and opt-in custom inputs, named workflow saves, the collapsible Nodes palette, keyboard context menus, and link-drag panning are implemented in the 0.18.1 release candidate. Expanded title renaming, compact collapsed controls, and configurable node help are also included. See the [editor guide](../../docs/guide.md#node-titles-controls-and-tooltips).
+**Current editor follow-up.** Compact Sequence layouts, typed slot and widget bindings with bulk property exposure and opt-in custom inputs, named workflow saves, the collapsible Nodes palette, keyboard context menus, and link-drag panning are implemented in the 0.18.1 release candidate. Expanded title renaming, compact collapsed controls, and configurable screen-size hover help are also included. Input widgets use full controls at 100% zoom and editable compact controls below it. Group-title overflow and the subdued overview type label are opt-in. See the [editor guide](../../docs/guide.md#node-titles-controls-and-tooltips).
 
 The [typed inputs as widgets plan](2026-11-29-input-widgets.md) records the shared value contract, optional property exposure, and the audit of all 25 base-pack nodes.
 

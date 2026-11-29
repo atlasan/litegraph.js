@@ -206,7 +206,7 @@ export class NumberWidget extends BaseWidget {
         const options = this.options;
         if (options.read_only || options.readonly) return;
         const old_value = env.old_value;
-        const arrowWidth = this._autoInputSlot ? 0 : Math.min(40, env.widget_width / 4);
+        const arrowWidth = env.compactRow ? 0 : Math.min(this._autoInputSlot ? 18 : 40, env.widget_width / 4);
         const delta = env.x < arrowWidth ? -1 : env.x > env.widget_width - arrowWidth ? 1 : 0;
         if (event.type == "pointermove") {
             const deltaX = event.deltaX || event.deltax || 0;
@@ -258,7 +258,8 @@ export class ComboWidget extends BaseWidget {
         if (event.type == "pointerdown") {
             const values = this.resolveValues(env.node);
             const values_list = values.constructor === Array ? values : Object.keys(values);
-            const delta = env.x < 40 ? -1 : env.x > env.widget_width - 40 ? 1 : 0;
+            const edge = env.compactRow ? 0 : Math.min(this._autoInputSlot ? 18 : 40, env.widget_width / 4);
+            const delta = env.x < edge ? -1 : env.x > env.widget_width - edge ? 1 : 0;
             if (delta) { // clicked on an arrow
                 env.canvas.last_mouseclick = 0; // avoids a double click event
                 let index = values.constructor === Object

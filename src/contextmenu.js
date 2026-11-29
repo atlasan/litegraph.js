@@ -125,14 +125,14 @@ export class ContextMenu {
         const filter = search ? doc.createElement("input") : null;
         if (filter) {
             filter.type = "search";
+            filter.hidden = true;
             filter.className = "context-menu-filter";
             filter.placeholder = "Filter menu";
             filter.setAttribute("aria-label", "Filter menu");
             root.prepend(filter);
-        } else {
-            root.tabIndex = -1;
         }
-        this.keyboardTarget = filter ?? root;
+        root.tabIndex = -1;
+        this.keyboardTarget = root;
         this.previousFocus = this.parentMenu?.previousFocus ?? doc.activeElement;
         let selected;
         const selectable = () => this.menu_elements.filter((item) => item.do_click && !item.hidden);
@@ -143,7 +143,10 @@ export class ContextMenu {
             if (scroll) item?.scrollIntoView?.({ block: "nearest" });
         };
         highlight(selectable()[0]);
-        filter?.addEventListener("input", () => {
+        const updateFilter = () => {
+            filter.hidden = !filter.value;
+            this.keyboardTarget = filter.hidden ? root : filter;
+            this.keyboardTarget.focus({ preventScroll: true });
             const terms = filter.value.toLocaleLowerCase().trim().split(/\s+/);
             for (const item of this.menu_elements) {
                 item.hidden = !!filter.value && (!item.value || !terms.every((term) => item.textContent.toLocaleLowerCase().includes(term)));
@@ -151,7 +154,8 @@ export class ContextMenu {
             const items = selectable();
             highlight(items.includes(selected) ? selected : items[0]);
             this.#calculateBestPosition();
-        });
+        };
+        filter?.addEventListener("input", updateFilter);
         root.addEventListener("pointermove", (event) => {
             const item = event.target.closest(".litemenu-entry");
             if (item?.do_click && item !== selected) highlight(item);
@@ -159,7 +163,13 @@ export class ContextMenu {
         root.addEventListener("keydown", (event) => {
             const items = selectable();
             const index = items.indexOf(selected);
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            if (filter?.hidden && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
+                filter.value = event.key;
+                updateFilter();
+            } else if (event.key === "Escape" && filter?.value) {
+                filter.value = "";
+                updateFilter();
+            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 const direction = event.key === "ArrowDown" ? 1 : -1;
                 highlight(items[(index + direction + items.length) % items.length], true);
             } else if (event.key === "Escape" || (event.key === "ArrowLeft" && this.parentMenu && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey)) {

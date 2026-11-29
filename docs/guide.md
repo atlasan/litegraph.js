@@ -720,11 +720,11 @@ When opening a workflow, the editor reports repaired links and validation errors
 
 ## Automatic input widgets
 
-Click the centre of a number widget, or anywhere on an automatic numeric input row, to type a value or arithmetic expression. Enter applies it and Escape cancels. Scroll over an editable number to step through its range. Ctrl-wheel or a trackpad pinch zooms the canvas. Wired inputs show a dimmed live value, and the existing visibility menu can hide an explicitly attached widget while connected.
+Click the centre of a number widget or numeric input row, to type a value or arithmetic expression. Enter applies it and Escape cancels. Scroll over an editable number to step through its range. Ctrl-wheel or a trackpad pinch zooms the canvas. Wired inputs show a dimmed live value, and the existing visibility menu can hide an explicitly attached widget while connected.
 
 At normal zoom, **Color values by slot type** uses the socket hue for widget values. Set **Value text shade** to zero for an exact match, above zero for lighter text, or below zero for darker text. **Show connected widget and socket values** toggles live readouts.
 
-Below **Minimum zoom for widget controls and type colors** (80% by default), controls become plain, read-only values. Below **Minimum zoom for plain values** (45% by default), the canvas hides values and draws the node type in the centre. The centre label has its own switch. Set both zoom thresholds to zero to keep controls visible.
+At 100% zoom, input widgets show their full controls. Below **Minimum zoom for widget controls and type colors**, compact controls stay editable and give the value priority over its label. Hover for details at a fixed screen font size. Below **Minimum zoom for compact widgets** (45% by default), the canvas hides values. Enable **Show node type in the centre when zoomed out** for a subdued type label. Set both zoom thresholds to zero to keep controls visible. Group titles are clipped by default. Hover their title band for the full text, or enable **Allow group titles to extend past their bounds**. Keyboard menu filters open on the first typed character. Clearing the query or pressing Escape hides the filter.
 
 A supported typed input has a local editor on its socket row and in Details. Edit the local value while disconnected. Connecting a wire gives its value precedence, including `undefined`, zero, false and the empty string. Disconnecting restores the local value. The wire, socket index and local value survive saving and reopening the workflow.
 
