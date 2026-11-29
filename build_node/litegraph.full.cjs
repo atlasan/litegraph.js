@@ -893,7 +893,7 @@ class LiteGraphClass {
     log_methods = ['error', 'warn', 'info', 'log', 'debug'];
 
     debug = true; // enable/disable logging :: in this.debug_level is stored the actual numeric value
-    debug_level = 2; // set via this.logging_set_level
+    debug_level = 1; // warnings and errors by default
 
     constructor() {
         // if exporting stripping include for a bundle will trow error because not yet instantiated other classes
@@ -1509,6 +1509,14 @@ class LiteGraphClass {
                 hidden: true
             });
             this.settings.define({
+                id: "LiteGraph.Menu.Keyboard",
+                name: "Context menu keyboard controls",
+                type: "combo",
+                options: ["search", "navigate", "off"],
+                default: "search",
+                tooltip: "Search and navigate menus, navigate without a filter, or use pointer controls only."
+            });
+            this.settings.define({
                 id: "LiteGraph.Panel.FollowSelection",
                 name: "The node panel follows the selection",
                 default: false,
@@ -1808,6 +1816,75 @@ class LiteGraphClass {
         this.linkRouters ??= new LinkRouterRegistry();
         this.linkStyles ??= new LinkStyleRegistry();
         this.RenderLink ??= RenderLink;
+        if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
+            this.settings.define({
+                id: "LiteGraph.Node.AutoInputWidgets",
+                name: "Show automatic input widgets",
+                default: true
+            });
+        }
+        if (!this.settings.has("LiteGraph.Node.TooltipMode")) {
+            this.settings.define({
+                id: "LiteGraph.Node.TooltipMode",
+                name: "Node tooltips",
+                type: "combo",
+                options: ["hover", "selected", "off"],
+                default: "hover"
+            });
+            this.settings.define({
+                id: "LiteGraph.Node.TooltipUsage",
+                name: "Include usage in node tooltips",
+                default: true
+            });
+            this.settings.define({
+                id: "LiteGraph.Node.TooltipFontSize",
+                name: "Node tooltip font size",
+                type: "number",
+                default: 12,
+                min: 9,
+                max: 18,
+                step: 1,
+                unit: "px"
+            });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.LinkPan.Enabled")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.LinkPan.Enabled",
+                name: "Pan at the edge while dragging a link",
+                default: true
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.LinkPan.Distance",
+                name: "Link pan edge distance",
+                type: "number",
+                default: 48,
+                min: 0,
+                max: 240,
+                step: 1,
+                unit: "px"
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.LinkPan.Acceleration",
+                name: "Link pan acceleration",
+                type: "number",
+                default: 1800,
+                min: 0,
+                max: 10000,
+                step: 50,
+                unit: "px/s²",
+                tooltip: "Zero reaches the target speed immediately."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.LinkPan.MaxSpeed",
+                name: "Link pan maximum speed",
+                type: "number",
+                default: 640,
+                min: 0,
+                max: 3000,
+                step: 10,
+                unit: "px/s"
+            });
+        }
         if (!this.settings.has("LiteGraph.Canvas.LinkStyles")) {
             this.settings.define({
                 id: "LiteGraph.Canvas.LinkStyles",
@@ -1867,16 +1944,25 @@ class LiteGraphClass {
         this.debug_level = Number(v);
     }
 
+    /** Report a library diagnostic through the host's existing level-controlled logging sink. */
+    logDiagnostic(severity, source, message, ...details) {
+        const level = severity === "error" ? 0 : severity === "warn" ? 1 : 4;
+        if (level > (this.debug ? this.debug_level : Math.min(this.debug_level, 0))) return;
+        const record = {
+            severity,
+            source,
+            message: typeof message === "string" ? message : message?.message ?? source
+        };
+        // Traces may contain node values. Keep them out of normal warning and error reports.
+        if (this.debug && this.debug_level >= 4) record.details = typeof message === "string" ? details : [message, ...details];
+        this.logging(level, record);
+    }
+
     // entrypoint to debug log
     // pass 0 (error) to 4 (debug), (or more for verbose logging)
     logging(lvl /**/ ) { // arguments
 
-        if (!this.debug && this.debug_level > 0) {
-            // force only errors
-            this.debug_level = 0;
-        }
-
-        if (lvl > this.debug_level) {
+        if (lvl > (this.debug ? this.debug_level : Math.min(this.debug_level, 0))) {
             return; // -- break, log only below or equal current --
         }
 
@@ -2307,8 +2393,7 @@ class LiteGraphClass {
             try {
                 node = new base_class(title);
             } catch (err) {
-                console.warn("[ERR] createNode", err);
-                this.log_error("createNode", err);
+                this.logDiagnostic("error", "graph/create", `Failed to construct node type ${type}`, err);
                 return null;
             }
         } else {
@@ -4589,14 +4674,14 @@ class ContextMenu {
         this.setTitle(this.options.title);
         this.addItems(values);
         this.#insertMenu();
+        const keyboard = LiteGraph.settings?.get("LiteGraph.Menu.Keyboard") ?? "search";
+        if (keyboard !== "off") this.#enableKeyboard(keyboard === "search" && options.filter_enabled);
         this.#calculateBestPosition();
-        if (LiteGraph.context_menu_filter_enabled && options.filter_enabled) {
-            this.createFilter(values, options);
-        }
     }
 
     #createRoot() {
-        const root = this.root = document.createElement("div");
+        const doc = this.parentMenu?.root.ownerDocument ?? this.options.event?.target?.ownerDocument ?? document;
+        const root = this.root = doc.createElement("div");
         if (this.options.className) {
             root.className = this.options.className;
         }
@@ -4637,13 +4722,6 @@ class ContextMenu {
                 e.preventDefault();
                 return true;
             }
-        });
-        root.addEventListener("wheel", (e) => {
-            var pos = parseInt(root.style.top);
-            root.style.top =
-                (pos + e.deltaY * this.options.scroll_speed).toFixed() + "px";
-            e.preventDefault();
-            return true;
         });
         root.addEventListener("pointerenter", (_event) => {
             // LiteGraph.log?.("pointerevents: ContextMenu enter");
@@ -4688,146 +4766,73 @@ class ContextMenu {
         }
     }
 
-    createFilter(values, options) {
-        if (!values || !values.length || values.length == 1) return;
-
-        const filter = document.createElement("input");
-        filter.classList.add("context-menu-filter");
-        filter.placeholder = "Filter list";
-        this.root.prepend(filter);
-
-        const items = Array.from(this.root.querySelectorAll(".litemenu-entry"));
-        let displayedItems = [...items];
-        let itemCount = displayedItems.length;
-
-        console.info(options);
-
-        // We must request an animation frame for the current node of the active canvas to update.
-        requestAnimationFrame(() => {
-            const currentNode = options.extra; //LGraphCanvas.active_canvas.current_node;
-            const clickedComboValue = currentNode?.widgets
-                ?.filter(w => w.type === "combo" && w.options.values.length === values.length)
-                .find(w => w.options.values.every((v, i) => v === values[i]))
-                ?.value;
-
-            let selectedIndex = clickedComboValue ? values.findIndex(v => v === clickedComboValue) : 0;
-            if (selectedIndex < 0) {
-                selectedIndex = 0;
-            }
-            let selectedItem = displayedItems[selectedIndex];
-            updateSelected();
-
-            // Apply highlighting to the selected item
-            function updateSelected() {
-                selectedItem?.style.setProperty("background-color", "");
-                selectedItem?.style.setProperty("color", "");
-                selectedItem = displayedItems[selectedIndex];
-                selectedItem?.style.setProperty("background-color", "#ccc", "important");
-                selectedItem?.style.setProperty("color", "#000", "important");
-            }
-
-            const positionList = () => {
-                const rect = this.root.getBoundingClientRect();
-
-                // If the top is off-screen then shift the element with scaling applied
-                if (rect.top < 0) {
-                    const scale = 1 - this.root.getBoundingClientRect().height / this.root.clientHeight;
-                    const shift = (this.root.clientHeight * scale) / 2;
-                    this.root.style.top = -shift + "px";
-                }
-            }
-
-            // Arrow up/down to select items
-            filter.addEventListener("keydown", (event) => {
-                switch (event.key) {
-                    case "ArrowUp":
-                        event.preventDefault();
-                        if (selectedIndex === 0) {
-                            selectedIndex = itemCount - 1;
-                        } else {
-                            selectedIndex--;
-                        }
-                        updateSelected();
-                        break;
-                    case "ArrowRight":
-                        /* event.preventDefault();
-                        selectedIndex = itemCount - 1;
-                        updateSelected(); */
-                        selectedItem?.do_click(event); //click();
-                        break;
-                    case "ArrowDown":
-                        event.preventDefault();
-                        if (selectedIndex === itemCount - 1) {
-                            selectedIndex = 0;
-                        } else {
-                            selectedIndex++;
-                        }
-                        updateSelected();
-                        break;
-                    case "ArrowLeft": {
-                        const parentMenu = this.parentMenu;
-                        this.close(event, true);
-                        if (parentMenu) {
-                            const parentFilter = Array.from(parentMenu.root.querySelectorAll(".context-menu-filter"));
-                            if (parentFilter && parentFilter.length) {
-                                parentFilter[0].style.display = "block";
-                                parentFilter[0].focus();
-                            }
-                        }
-                        /* event.preventDefault();
-                        selectedIndex = 0;
-                        updateSelected(); */
-                        break;
-                    }
-                    case "Enter":
-                        selectedItem?.do_click(event); //click();
-                        break;
-                    case "Escape":
-                        this.close();
-                        break;
-                }
+    #enableKeyboard(search) {
+        const root = this.root;
+        const doc = root.ownerDocument;
+        const filter = search ? doc.createElement("input") : null;
+        if (filter) {
+            filter.type = "search";
+            filter.className = "context-menu-filter";
+            filter.placeholder = "Filter menu";
+            filter.setAttribute("aria-label", "Filter menu");
+            root.prepend(filter);
+        } else {
+            root.tabIndex = -1;
+        }
+        this.keyboardTarget = filter ?? root;
+        this.previousFocus = this.parentMenu?.previousFocus ?? doc.activeElement;
+        let selected;
+        const selectable = () => this.menu_elements.filter((item) => item.do_click && !item.hidden);
+        const highlight = (item, scroll = false) => {
+            selected?.classList.remove("selected");
+            selected = item;
+            item?.classList.add("selected");
+            if (scroll) item?.scrollIntoView?.({
+                block: "nearest"
             });
-
-            filter.addEventListener("input", () => {
-                // Hide all items that don't match our filter
-                const term = filter.value.toLocaleLowerCase();
-                // When filtering, recompute which items are visible for arrow up/down and maintain selection.
-                displayedItems = items.filter(item => {
-                    const isVisible = !term || item.textContent.toLocaleLowerCase().includes(term);
-                    item.style.display = isVisible ? "block" : "none";
-                    return isVisible;
+        };
+        highlight(selectable()[0]);
+        filter?.addEventListener("input", () => {
+            const terms = filter.value.toLocaleLowerCase().trim().split(/\s+/);
+            for (const item of this.menu_elements) {
+                item.hidden = !!filter.value && (!item.value || !terms.every((term) => item.textContent.toLocaleLowerCase().includes(term)));
+            }
+            const items = selectable();
+            highlight(items.includes(selected) ? selected : items[0]);
+            this.#calculateBestPosition();
+        });
+        root.addEventListener("pointermove", (event) => {
+            const item = event.target.closest(".litemenu-entry");
+            if (item?.do_click && item !== selected) highlight(item);
+        });
+        root.addEventListener("keydown", (event) => {
+            const items = selectable();
+            const index = items.indexOf(selected);
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                const direction = event.key === "ArrowDown" ? 1 : -1;
+                highlight(items[(index + direction + items.length) % items.length], true);
+            } else if (event.key === "Escape" || (event.key === "ArrowLeft" && this.parentMenu && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey)) {
+                this.close(event, true);
+                if (this.parentMenu) this.parentMenu.keyboardTarget?.focus({
+                    preventScroll: true
                 });
-
-                selectedIndex = 0;
-                if (displayedItems.includes(selectedItem)) {
-                    selectedIndex = displayedItems.findIndex(d => d === selectedItem);
-                }
-                itemCount = displayedItems.length;
-
-                updateSelected();
-
-                // If we have an event then we can try and position the list under the source
-                if (options.event) {
-                    let top = options.event.clientY - 10;
-
-                    const bodyRect = document.body.getBoundingClientRect();
-                    const rootRect = this.root.getBoundingClientRect();
-                    if (bodyRect.height && top > bodyRect.height - rootRect.height - 10) {
-                        top = Math.max(0, bodyRect.height - rootRect.height - 10);
-                    }
-
-                    this.root.style.top = top + "px";
-                    positionList();
-                }
+                else if (doc.activeElement === doc.body) this.previousFocus?.focus({
+                    preventScroll: true
+                });
+            } else if (event.key === "Enter" || (event.key === "ArrowRight" && selected?.classList.contains("has_submenu"))) {
+                selected?.click();
+            } else {
+                if (filter && event.key !== "Tab") event.stopPropagation();
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+        });
+        (doc.defaultView.requestAnimationFrame ?? queueMicrotask)(() => {
+            if (root.isConnected && !this.current_submenu) this.keyboardTarget.focus({
+                preventScroll: true
             });
-
-            requestAnimationFrame(() => {
-                // Focus the filter box when opening
-                filter.focus();
-
-                positionList();
-            });
-        })
+        });
     }
 
     /**
@@ -4867,7 +4872,7 @@ class ContextMenu {
     }
 
     #insertMenu() {
-        const doc = this.options.event?.target.ownerDocument ?? document;
+        const doc = this.parentMenu?.root.ownerDocument ?? this.options.event?.target?.ownerDocument ?? document;
         const parent = doc.fullscreenElement ?? doc.body;
         const root = this.root;
         const that = this;
@@ -4878,46 +4883,34 @@ class ContextMenu {
         const options = this.options;
         const root = this.root;
 
-        let left = options.left || 0;
-        let top = options.top || 0;
-        this.top_original = top;
-
-        if (options.event) {
-            left = options.event.clientX - 10;
-            top = options.event.clientY - 10;
-
-            if (options.title) {
-                top -= 20;
-            }
-            this.top_original = top;
-
-            if (options.parentMenu) {
-                const rect = options.parentMenu.root.getBoundingClientRect();
-                left = rect.left + rect.width;
-            }
-
-            const body_rect = document.body.getBoundingClientRect();
-            const root_rect = root.getBoundingClientRect();
-            if (body_rect.height === 0)
-                LiteGraph.log_error("document.body height is 0. That is dangerous, set html,body { height: 100%; }");
-
-            if (body_rect.width && left > body_rect.width - root_rect.width - 10) {
-                left = body_rect.width - root_rect.width - 10;
-            }
-            if (body_rect.height && top > body_rect.height - root_rect.height - 10) {
-                top = body_rect.height - root_rect.height - 10;
-            }
-        } else {
-            LiteGraph.log_debug("contextmenu", "calculateBestPosition", "has no event");
+        const doc = root.ownerDocument;
+        const viewport = doc.documentElement;
+        const width = viewport.clientWidth || doc.defaultView.innerWidth;
+        const height = viewport.clientHeight || doc.defaultView.innerHeight;
+        if (options.scale) {
+            // Quarter steps keep the menu text on the pixel grid (Comfy 0b161c1).
+            root.style.transform = `scale(${Math.round(options.scale * 4) * 0.25})`;
+            root.style.transformOrigin = "top left";
         }
+        const rect = root.getBoundingClientRect();
+        const event = options.event;
+        let left = options.left ?? ((event?.clientX ?? 10) - 10);
+        let top = options.top ?? ((event?.clientY ?? 10) - (options.title ? 30 : 10));
+        if (this.parentMenu) {
+            const parent = this.parentMenu.root.getBoundingClientRect();
+            const anchor = this.parentMenu.activeEntry?.getBoundingClientRect();
+            const right = parent.right + 2;
+            const availableLeft = parent.left - 2;
+            left = right + rect.width <= width || width - right >= availableLeft ? right : availableLeft - rect.width;
+            top = anchor?.top ?? top;
+        }
+        left = Math.max(0, Math.min(left, width - rect.width - 4));
+        top = Math.max(0, Math.min(top, height - rect.height - 4));
+        this.top_original = top;
 
         root.style.left = `${left}px`;
         root.style.top = `${top}px`;
 
-        if (options.scale) {
-            // quarter steps keep text on the pixel grid (blurry fonts otherwise, Comfy 0b161c1)
-            root.style.transform = `scale(${Math.round(options.scale * 4) * 0.25})`;
-        }
     }
 
     /**
@@ -5011,18 +5004,20 @@ class ContextMenu {
 
         function handleMenuItemClick(event) {
             const value = this.value;
+            that.activeEntry = this;
+            if (event?.type === "click" && event.detail === 0) {
+                const rect = this.getBoundingClientRect();
+                event = new this.ownerDocument.defaultView.MouseEvent("click", {
+                    clientX: rect.right,
+                    clientY: rect.top + rect.height / 2
+                });
+            }
             let closeParent = true;
 
             LiteGraph.log_debug("contextmenu", "handleMenuItemClick", "process", value, event, options, closeParent, this.current_submenu, this);
 
             // Close any current submenu
             that.current_submenu?.close(event);
-
-            // Hide filter
-            const thisFilter = Array.from(that.root.querySelectorAll(".context-menu-filter"));
-            if (thisFilter && thisFilter.length) {
-                thisFilter[0].style.display = "none";
-            }
 
             // Execute global callback
             if (options.callback) {
@@ -5064,6 +5059,7 @@ class ContextMenu {
                         title: value.submenu.title,
                         extra: value.submenu.extra,
                         autoopen: options.autoopen,
+                        filter_enabled: value.submenu.filter_enabled ?? options.filter_enabled,
                     });
                     closeParent = false;
                 }
@@ -5087,16 +5083,14 @@ class ContextMenu {
      * @param {boolean} [ignore_parent_menu=false] - Whether to ignore the parent menu when closing.
      */
     close(e, ignore_parent_menu) {
-        if (this.parentMenu && !ignore_parent_menu) {
+        if (this.parentMenu) {
             this.parentMenu.lock = false;
             this.parentMenu.current_submenu = null;
-            if (e === undefined) {
-                this.parentMenu.close();
-            } else if (
-                e &&
-                !ContextMenu.isCursorOverElement(e, this.parentMenu.root)
-            ) {
-                ContextMenu.trigger(this.parentMenu.root, "pointerleave", e);
+            if (!ignore_parent_menu) {
+                if (e === undefined) this.parentMenu.close();
+                else if (!ContextMenu.isCursorOverElement(e, this.parentMenu.root)) {
+                    ContextMenu.trigger(this.parentMenu.root, "pointerleave", e);
+                }
             }
         }
         this.current_submenu?.close(e, true);
@@ -7827,10 +7821,10 @@ class LGraph {
 
         this.beforeChange();
         this.inputs[name] = {
-            name: name,
-            type: type,
-            value: value
+            name,
+            type
         };
+        if (arguments.length >= 3) this.inputs[name].value = value;
         this.onGraphChanged({
             action: "addInput"
         });
@@ -9679,10 +9673,10 @@ class LGraph {
                 var n_info = nodes[i]; // stored info
                 // a renamed type (an automatic replacement) loads as a placeholder and is replaced below, quietly
                 const renamed = !LiteGraph.registered_node_types[n_info.type] && LiteGraph.getNodeReplacement?.(n_info.type)?.auto && LiteGraph.settings?.get("LiteGraph.Packs.AutoReplace") !== false;
-                var node = renamed ? null : LiteGraph.createNode(n_info.type, n_info.title);
+                var node = LiteGraph.registered_node_types[n_info.type] ? LiteGraph.createNode(n_info.type, n_info.title) : null;
                 if (!node) {
                     if (renamed) LiteGraph.log_debug("lgraph", "configure", "renamed node type", n_info.type, "->", renamed && LiteGraph.getNodeReplacement(n_info.type).new_type);
-                    else LiteGraph.log_warn("lgraph", "configure", "Node not found or has errors", n_info.type, n_info);
+                    else LiteGraph.logDiagnostic("warn", "graph/load", `Missing or invalid node type ${n_info.type} (node ${n_info.id})`);
 
                     // in case of error we create a replacement node to avoid losing info
                     node = new LiteGraph.LGraphNode();
@@ -9816,8 +9810,8 @@ class LGraph {
         } = result;
         if (!result.ok || report.issues.length) {
             const summary = GraphLoader.formatReport(report);
-            if (result.ok) LiteGraph.log_info("lgraph", "configureValidated", `loaded ${source} with fixes: ${summary}`);
-            else LiteGraph.log_warn("lgraph", "configureValidated", `refused ${source}: ${summary}`);
+            if (result.ok) LiteGraph.logDiagnostic("warn", "graph/load", `Loaded ${source} with fixes: ${summary}`, report);
+            else LiteGraph.logDiagnostic("error", "graph/load", `Refused ${source}: ${summary}`, report);
             this._emit("load-report", {
                 report,
                 ok: result.ok,
@@ -9844,7 +9838,7 @@ class LGraph {
             data = typeof text === "string" ? JSON.parse(text) : text;
         } catch (error) {
             const report = GraphLoader.failure("bad-json", `not a JSON document: ${error.message}`);
-            LiteGraph.log_warn("lgraph", "load", `refused ${source}: ${report.issues[0].message}`);
+            LiteGraph.logDiagnostic("error", "graph/load", `Refused ${source}: ${report.issues[0].message}`, report);
             this._emit("load-report", {
                 report,
                 ok: false,
@@ -11555,7 +11549,15 @@ class LGraphCanvas {
                         let cbRet = null;
 
                         // double clicking
-                        if (this.allow_interaction && is_double_click && this.selected_nodes[node.id]) {
+                        const titleMode = node.title_mode ?? node.constructor.title_mode;
+                        const titleRight = node.subgraph && !node.skip_subgraph_button ? node.size[0] - LiteGraph.NODE_TITLE_HEIGHT : node.size[0];
+                        const overTitle = !node.flags.collapsed && titleMode !== LiteGraph.NO_TITLE && !titleButton &&
+                            pos[1] >= -LiteGraph.NODE_TITLE_HEIGHT && pos[1] < 0 &&
+                            pos[0] >= LiteGraph.NODE_TITLE_HEIGHT && pos[0] < titleRight;
+                        if (this.allow_interaction && is_double_click && overTitle && !widget && !this.live_mode) {
+                            this.renameNodes([node], e);
+                            block_drag_node = true;
+                        } else if (this.allow_interaction && is_double_click && this.selected_nodes[node.id] && !widget && !titleButton) {
                             LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "double clicked on node", node);
                             // TAG callback node event entrypoint
                             cbRet = node.processCallbackHandlers("onDblClick", {
@@ -12648,8 +12650,8 @@ class LGraphCanvas {
             for (let i = 0, l = node.inputs.length; i < l; ++i) {
                 var link_pos = node.getConnectionPos(true, i);
                 var is_inside = false;
-                const widget = LiteGraph.LGraphNode.isWidgetInputSlot(node.inputs[i]) ? node.getWidgetFromSlot(node.inputs[i]) : null;
-                if (widget?.last_y != null && !node.horizontal) {
+                const widget = node.getWidgetFromSlot(node.inputs[i]);
+                if (widget?.last_y != null && node.isSlotWidgetVisible(widget) && !node.horizontal) {
                     // a widget input accepts a link dropped anywhere on its widget row
                     is_inside = LiteGraph.isInsideRectangle(
                         canvasx,
@@ -12776,7 +12778,7 @@ class LGraphCanvas {
             if (e.keyCode == 32) {
                 // space: moving the pointer pans (legacy flag), a press pans as a gesture (processMouseDown)
                 this._space_pan = true;
-                this.dragging_canvas = true;
+                this.dragging_canvas = !this.linkConnector?.isConnecting;
                 block_default = true;
             }
 
@@ -13535,14 +13537,84 @@ class LGraphCanvas {
      */
     _linkDragGesture() {
         const pointer = this.pointer;
-        pointer.onDrag = (e) => {
-            const node = this.graph?.getNodeOnPos(e.canvasX, e.canvasY, this.visible_nodes);
-            if (node) this._updateLinkDragHighlight(node, e.canvasX, e.canvasY);
+        const view = this.getCanvasWindow();
+        let frame = null;
+        let time = null;
+        let velocity = [0, 0];
+        let client;
+
+        const updatePreview = () => {
+            const rect = this.canvas.getBoundingClientRect();
+            const x = (client[0] - rect.left) / this.ds.scale - this.ds.offset[0];
+            const y = (client[1] - rect.top) / this.ds.scale - this.ds.offset[1];
+            this.graph_mouse[0] = x;
+            this.graph_mouse[1] = y;
+            const node = this.graph?.getNodeOnPos(x, y);
+            if (node && !this._space_pan) this._updateLinkDragHighlight(node, x, y);
             else this.clearSlotHighlights();
             this.dirty_canvas = true;
         };
+
+        const edgeTarget = () => {
+            if (!this.allow_dragcanvas || !LiteGraph.settings?.get("LiteGraph.Canvas.LinkPan.Enabled")) return null;
+            const rect = this.canvas.getBoundingClientRect();
+            const [x, y, width, height] = this.viewport ?? [0, 0, rect.width, rect.height];
+            const distance = Math.min(LiteGraph.settings.get("LiteGraph.Canvas.LinkPan.Distance"), width / 2, height / 2);
+            const speed = LiteGraph.settings.get("LiteGraph.Canvas.LinkPan.MaxSpeed");
+            if (!(distance > 0) || !(speed > 0)) return null;
+            const pressure = (position, size) => Math.min(1, Math.max(0, 1 - position / distance)) -
+                Math.min(1, Math.max(0, 1 - (size - position) / distance));
+            const dx = pressure(client[0] - rect.left - x, width);
+            const dy = pressure(client[1] - rect.top - y, height);
+            if (!dx && !dy) return null;
+            const factor = speed / Math.max(1, Math.hypot(dx, dy));
+            return [dx * factor, dy * factor];
+        };
+
+        const tick = (now) => {
+            frame = null;
+            const target = this.linkConnector?.isConnecting && edgeTarget();
+            if (!target) {
+                time = null;
+                velocity = [0, 0];
+                return;
+            }
+            if (this._space_pan) {
+                time = null;
+                velocity = [0, 0];
+            } else if (time != null) {
+                const dt = Math.min(0.05, (now - time) / 1000);
+                const dx = target[0] - velocity[0];
+                const dy = target[1] - velocity[1];
+                const acceleration = Math.max(0, LiteGraph.settings.get("LiteGraph.Canvas.LinkPan.Acceleration"));
+                const change = Math.hypot(dx, dy);
+                const fraction = change && acceleration ? Math.min(1, acceleration * dt / change) : 1;
+                velocity = [velocity[0] + dx * fraction, velocity[1] + dy * fraction];
+                this.ds.offset[0] += velocity[0] * dt / this.ds.scale;
+                this.ds.offset[1] += velocity[1] * dt / this.ds.scale;
+                this.dirty_bgcanvas = true;
+                updatePreview();
+            }
+            if (!this._space_pan) time = now;
+            frame = view.requestAnimationFrame(tick);
+        };
+
+        pointer.onDrag = (e) => {
+            if (!this.linkConnector?.isConnecting) return;
+            client = [e.clientX, e.clientY];
+            if (this._space_pan && this.allow_dragcanvas) {
+                this.ds.offset[0] += (e.clientX - this.last_mouse[0]) / this.ds.scale;
+                this.ds.offset[1] += (e.clientY - this.last_mouse[1]) / this.ds.scale;
+                e.canvasX = e.canvasX - (e.clientX - this.last_mouse[0]) / this.ds.scale;
+                e.canvasY = e.canvasY - (e.clientY - this.last_mouse[1]) / this.ds.scale;
+                this.dirty_bgcanvas = true;
+            }
+            updatePreview();
+            if (frame == null && view?.requestAnimationFrame && edgeTarget()) frame = view.requestAnimationFrame(tick);
+        };
         pointer.onDragEnd = (e) => this._dropLink(e);
         pointer.finally = () => {
+            if (frame != null) view.cancelAnimationFrame?.(frame);
             if (this.linkConnector?.isConnecting) this.linkConnector.cancel();
             this.clearSlotHighlights();
             this.dirty_canvas = true;
@@ -13557,7 +13629,8 @@ class LGraphCanvas {
     _dropLink(e) {
         this.dirty_canvas = true;
         this.dirty_bgcanvas = true;
-        const node = this.graph.getNodeOnPos(e.canvasX, e.canvasY, this.visible_nodes);
+        if (!this.linkConnector?.isConnecting) return;
+        const node = this.graph.getNodeOnPos(e.canvasX, e.canvasY);
         if (node) {
             // slot below the pointer, or -1 to pick the first compatible one
             const slot = this.connecting_output ?
@@ -13944,7 +14017,7 @@ class LGraphCanvas {
         let clientY_rel = 0;
         let clientY = 0;
 
-        if (!e.clientX) {
+        if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) {
             // simulate position via event (little hack)
             const mouseCoord = this.getMouseCoordinates();
             const gloCoord = this.convertOffsetToEditorArea(mouseCoord);
@@ -14294,6 +14367,12 @@ class LGraphCanvas {
                 if (!this.live_mode) {
                     this.drawConnections(ctx);
                 }
+            }
+
+            const tooltipMode = LiteGraph.settings?.get("LiteGraph.Node.TooltipMode") ?? (LiteGraph.show_node_tooltip ? "selected" : "off");
+            if (tooltipMode !== "off" && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode) {
+                const hovered = this.node_over;
+                if (hovered && (tooltipMode === "hover" || hovered.is_selected)) this.drawNodeTooltip(ctx, hovered);
             }
 
             // current connection (the one being dragged by the mouse)
@@ -14921,15 +15000,13 @@ class LGraphCanvas {
 
         if (node.flags.collapsed) {
             ctx.font = this.title_text_font;
-            var title = node.getTitle ? node.getTitle() : node.title;
-            if (title != null) {
-                node._collapsed_width = Math.min(
-                    node.size[0],
-                    ctx.measureText(title).width + LiteGraph.NODE_TITLE_HEIGHT * 2,
-                ); // LiteGraph.NODE_COLLAPSED_WIDTH;
-                size[0] = node._collapsed_width;
-                size[1] = 0;
-            }
+            const widget = this.getCollapsedWidget(node);
+            const title = this.getCollapsedNodeText(node);
+            node._collapsed_width = widget ?
+                Math.max(120, Math.min(165, node.size[0])) :
+                Math.max(56, Math.min(200, ctx.measureText(title).width + LiteGraph.NODE_TITLE_HEIGHT + 14));
+            size[0] = node._collapsed_width;
+            size[1] = 0;
         }
 
         if (node.clip_area || this.clip_all_nodes) {
@@ -14978,14 +15055,6 @@ class LGraphCanvas {
             def_cb: node.onDrawForeground
         }, ctx, this, this.canvas);
 
-        // node tooltip
-        if (LiteGraph.show_node_tooltip &&
-            node.mouseOver &&
-            (node.is_selected && (!this.selected_nodes || Object.keys(this.selected_nodes).length <= 1))
-        ) {
-            this.drawNodeTooltip(ctx, node);
-        }
-
         // connection slots
         ctx.textAlign = horizontal ? "center" : "left";
         ctx.font = this.inner_text_font;
@@ -15029,7 +15098,8 @@ class LGraphCanvas {
                     pos[0] -= node.pos[0];
                     pos[1] -= node.pos[1];
                     // widget inputs sit on their widget rows and placed exec slots on the edges: they must not push the widgets down
-                    const is_widget_input = LiteGraph.LGraphNode.isWidgetInputSlot(slot);
+                    const widget = node.getWidgetFromSlot(slot);
+                    const is_widget_input = widget && node.isSlotWidgetVisible(widget);
                     const exec_place = node.getExecSlotPlacement?.(true, slot);
                     const is_exec = !!LiteGraph.LGraphNode.isExecSlot(slot) || slot.name == "onTrigger";
                     if (!is_widget_input && !exec_place && max_y < pos[1] + LiteGraph.NODE_SLOT_HEIGHT * 0.5) {
@@ -15094,8 +15164,10 @@ class LGraphCanvas {
                         ctx.fill();
                     }
 
-                    // render name (a widget input is labelled by its widget)
-                    if (render_text && !is_widget_input && !is_exec) {
+                    // Automatic input editors use the existing socket row and keep its anchor fixed.
+                    const autoWidget = render_text && !horizontal && slot.dir !== LiteGraph.UP && node.getAutoInputWidget?.(slot);
+                    if (autoWidget) this.drawAutoInputWidget(ctx, node, slot, autoWidget, pos, i);
+                    else if (render_text && !is_widget_input && !is_exec) {
                         let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
                         if (text) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
@@ -15127,9 +15199,11 @@ class LGraphCanvas {
                     let pos = node.getConnectionPos(false, i, slot_pos);
                     pos[0] -= node.pos[0];
                     pos[1] -= node.pos[1];
+                    const widget = node.getWidgetFromSlot(slot);
+                    const widgetOutput = widget && node.isSlotWidgetVisible(widget);
                     const exec_place = node.getExecSlotPlacement?.(false, slot);
                     const is_exec = !!LiteGraph.LGraphNode.isExecSlot(slot) || slot.name == "onExecuted";
-                    if (!exec_place && max_y < pos[1] + LiteGraph.NODE_SLOT_HEIGHT * 0.5) {
+                    if (!widgetOutput && !exec_place && max_y < pos[1] + LiteGraph.NODE_SLOT_HEIGHT * 0.5) {
                         max_y = pos[1] + LiteGraph.NODE_SLOT_HEIGHT * 0.5;
                     }
 
@@ -15203,7 +15277,7 @@ class LGraphCanvas {
                         ctx.stroke();
 
                     // render output name
-                    if (render_text && !is_exec) {
+                    if (render_text && !widgetOutput && !is_exec) {
                         let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
                         if (text) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
@@ -15319,65 +15393,120 @@ class LGraphCanvas {
             ctx.restore();
         }
 
+        if (node.flags.collapsed) {
+            const widget = this.getCollapsedWidget(node);
+            if (widget) {
+                ctx.save();
+                ctx.translate(LiteGraph.NODE_TITLE_HEIGHT - 3, 0);
+                this.drawNodeWidgets(node, -LiteGraph.NODE_TITLE_HEIGHT + 3, ctx, this.node_widget?.[1], {
+                    widget,
+                    width: node._collapsed_width - LiteGraph.NODE_TITLE_HEIGHT + 2
+                });
+                ctx.restore();
+            }
+        }
+
         ctx.globalAlpha = 1.0;
     }
 
-    drawNodeTooltip(ctx, node) {
-        if (!node || !ctx) {
-            LiteGraph.log_warn("drawNodeTooltip: invalid node or ctx", node, ctx);
-            return;
-        }
-        var text = node.properties.tooltip != undefined ? node.properties.tooltip : "";
-        if (!text || text == "") {
-            if (LiteGraph.show_node_tooltip_use_descr_property && node.constructor.desc) {
-                text = node.constructor.desc;
+    getCollapsedWidget(node) {
+        if (!node.flags?.collapsed || !(node.type?.startsWith("basic/") || node.type?.startsWith("widget/"))) return null;
+        const widgets = (node.widgets ?? []).filter((widget) => widget && node.isSlotWidgetVisible(widget) && ["number", "toggle", "boolean", "combo", "slider", "text", "string", "button"].includes(widget.type) &&
+            !widget.options?.multiline);
+        return widgets.find((widget) => widget.options?.collapsedOnly) ??
+            (widgets.includes(node.widget) ? node.widget : widgets.length === 1 ? widgets[0] : null);
+    }
+
+    getCollapsedNodeText(node) {
+        if (node.type?.startsWith("basic/") || node.type?.startsWith("widget/")) {
+            const value = node.value ?? node.properties?.value ??
+                node.outputs?.filter((slot) => slot.type !== LiteGraph.EVENT).find((slot) => slot._data != null)?._data;
+            if (["number", "boolean", "string"].includes(typeof value)) {
+                const text = String(value).replace(/\s+/g, " ").trim();
+                return text.length > 36 ? text.slice(0, 35) + "…" : text || "(empty)";
             }
+            if (Array.isArray(value) || ArrayBuffer.isView(value)) return `[${value.length} items]`;
+            if (value && typeof value === "object") return "{…}";
         }
-        text = (text + "").trim();
-        if (!text || text == "") {
-            // DBG("Empty tooltip");
-            return;
+        return String(node.getTitle?.() ?? node.title ?? "");
+    }
+
+    getNodeTooltipText(node) {
+        const definition = LiteGraph.getNodeDefinition(node.type);
+        const custom = String(node.tooltip ?? node.properties?.tooltip ?? "").trim();
+        if (custom) return custom;
+        const description = definition?.description ?? node.constructor.desc ?? "";
+        const usage = LiteGraph.settings?.get("LiteGraph.Node.TooltipUsage") !== false ? definition?.usage ?? node.constructor.usage : "";
+        return [...new Set([description, usage].filter(Boolean))].join("\n");
+    }
+
+    editNodeTooltip(node, event) {
+        this.prompt("Node tooltip", node.tooltip ?? node.properties?.tooltip ?? "", (text) => {
+            this.editSlotBinding(node, () => {
+                node.tooltip = text.trim();
+                return true;
+            });
+        }, event, true);
+    }
+
+    drawNodeTooltip(ctx, node) {
+        const text = this.getNodeTooltipText(node);
+        if (!text) return;
+        const [left, top, width, viewportHeight] = this.visible_area;
+        const nodeWidth = node.flags?.collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0];
+        const cardWidth = Math.min(Math.max(nodeWidth, 160) + 20, 310, width - 16);
+        if (!(cardWidth > 64)) return;
+        const padding = 10;
+        const fontSize = LiteGraph.settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
+        const lineHeight = fontSize + 3;
+        ctx.save();
+        ctx.font = `${fontSize}px "Courier New", monospace`;
+        const lines = [];
+        for (const paragraph of text.split("\n")) {
+            let line = "";
+            for (const word of paragraph.trim().split(/\s+/)) {
+                const next = line ? line + " " + word : word;
+                if (line && ctx.measureText(next).width > cardWidth - padding * 2) {
+                    lines.push(line);
+                    line = word;
+                } else line = next;
+            }
+            if (line) lines.push(line);
         }
-
-        var pos = [0, -LiteGraph.NODE_TITLE_HEIGHT]; // node.pos;
-        // text = text.substr(0,30); //avoid weird
-        // text = text + "\n" + text;
-        var size = node.flags.collapsed ? [LiteGraph.NODE_COLLAPSED_WIDTH, LiteGraph.NODE_TITLE_HEIGHT] : node.size;
-
-        // using a trick to save the calculated height of the tip the first time using trasparent, to than show it
-        // node.ttip_oTMultiRet is not set or false the first time
-
-        ctx.font = "14px Courier New";
-        // var info = ctx.measureText(text);
-        var w = Math.max(node.size[0], 160) + 20; // info.width + 20;
-        var h = node.ttip_oTMultiRet ? node.ttip_oTMultiRet.height + 15 : 21;
-
+        if (lines.length > 9) lines.splice(8, lines.length - 8, "…");
+        const height = lines.length * lineHeight + padding * 2;
+        const nodeCenter = node.pos[0] + nodeWidth / 2;
+        const x = Math.max(left + 8, Math.min(nodeCenter - cardWidth / 2, left + width - cardWidth - 8));
+        const above = node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT - height - 15;
+        const below = node.pos[1] + (node.flags?.collapsed ? 0 : node.size[1]) + 15;
+        const fitsAbove = above >= top + 8;
+        const y = fitsAbove ? above : Math.max(top + 8, Math.min(below, top + viewportHeight - height - 8));
         ctx.globalAlpha = 0.7 * this.editor_alpha;
-
-        ctx.shadowColor = node.ttip_oTMultiRet ? "black" : "transparent";
+        ctx.shadowColor = "black";
         ctx.shadowOffsetX = 2;
         ctx.shadowOffsetY = 2;
         ctx.shadowBlur = 3;
-        ctx.fillStyle = node.ttip_oTMultiRet ? "#454" : "transparent";
+        ctx.fillStyle = "#454";
         ctx.beginPath();
-
-        ctx.roundRect(pos[0] - w * 0.5 + size[0] / 2, pos[1] - 15 - h, w, h, [3]);
-        ctx.moveTo(pos[0] - 10 + size[0] / 2, pos[1] - 15);
-        ctx.lineTo(pos[0] + 10 + size[0] / 2, pos[1] - 15);
-        ctx.lineTo(pos[0] + size[0] / 2, pos[1] - 5);
+        if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, cardWidth, height, 3);
+        else ctx.rect(x, y, cardWidth, height);
+        if (fitsAbove || y === below) {
+            const arrowX = Math.max(x + 13, Math.min(nodeCenter, x + cardWidth - 13));
+            const arrowY = fitsAbove ? y + height : y;
+            const arrowTip = arrowY + (fitsAbove ? 10 : -10);
+            ctx.moveTo(arrowX - 10, arrowY);
+            ctx.lineTo(arrowX + 10, arrowY);
+            ctx.lineTo(arrowX, arrowTip);
+            ctx.closePath();
+        }
         ctx.fill();
         ctx.shadowColor = "transparent";
-        ctx.textAlign = "center";
-        ctx.fillStyle = node.ttip_oTMultiRet ? "#CEC" : "transparent";
-
         ctx.globalAlpha = this.editor_alpha;
-
-        // ctx.fillText(text, pos[0] + size[0]/2, pos[1] - 15 - h * 0.3);
-        const oTMultiRet = LiteGraph.canvasFillTextMultiline(ctx, text, pos[0] + size[0] / 2, pos[1] - (h), w, 14);
-
-        node.ttip_oTMultiRet = oTMultiRet;
-
-        ctx.closePath();
+        ctx.fillStyle = "#cec";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        lines.forEach((line, index) => ctx.fillText(line, x + cardWidth / 2, y + padding + index * lineHeight, cardWidth - padding * 2));
+        ctx.restore();
     }
 
     // used by this.over_link_center
@@ -15454,7 +15583,7 @@ class LGraphCanvas {
         // render node area depending on shape
         var shape = node._shape || node.constructor.shape || LGraphCanvas.resolveShape(LiteGraph.NODE_DEFAULT_SHAPE, LiteGraph.ROUND_SHAPE); // Comfy 11ce8e0
 
-        var title_mode = node.constructor.title_mode;
+        var title_mode = node.flags.collapsed ? LiteGraph.NORMAL_TITLE : (node.title_mode ?? node.constructor.title_mode);
 
         var render_title = true;
         if (title_mode == LiteGraph.TRANSPARENT_TITLE || title_mode == LiteGraph.NO_TITLE) {
@@ -16390,10 +16519,12 @@ class LGraphCanvas {
                 // an image that cannot be drawn is skipped
             }
         }
-        const title = String(node.getTitle() ?? "");
+        if (node.flags?.collapsed && this.getCollapsedWidget(node)) return;
+        const title = node.flags?.collapsed ? this.getCollapsedNodeText(node) : String(node.getTitle() ?? "");
         if (!title) return;
         ctx.fillStyle = textColor;
-        ctx.fillText(title, x, y);
+        if (node.flags?.collapsed) ctx.fillText(title, x, y, Math.max(0, node._collapsed_width - x - 8));
+        else ctx.fillText(title, x, y);
     }
 
     /**
@@ -16607,12 +16738,12 @@ class LGraphCanvas {
      * draws the widgets stored inside a node
      * @method drawNodeWidgets
      **/
-    drawNodeWidgets(node, posY, ctx, active_widget) {
+    drawNodeWidgets(node, posY, ctx, active_widget, compact) {
         if (!node.widgets || !node.widgets.length) {
             return 0;
         }
-        var width = node.size[0];
-        var widgets = node.widgets;
+        var width = compact?.width ?? node.size[0];
+        var widgets = compact ? [compact.widget] : node.widgets;
         posY += 2;
         var H = LiteGraph.NODE_WIDGET_HEIGHT;
         var show_text = !this.lowQualityRenderingRequired(0.5);
@@ -16627,8 +16758,12 @@ class LGraphCanvas {
 
         for (let i = 0; i < widgets.length; ++i) {
             var w = widgets[i];
+            if (!w || (!compact && w.options?.collapsedOnly) || !node.isSlotWidgetVisible(w)) {
+                if (w) delete w.last_y;
+                continue;
+            }
             var y = posY;
-            if (w.y) {
+            if (w.y && !compact) {
                 y = w.y;
             }
             w.last_y = y;
@@ -16639,7 +16774,7 @@ class LGraphCanvas {
             // a widget whose input is linked is driven by the link: shown disabled
             if (w.disabled || node.isWidgetLinked?.(w))
                 ctx.globalAlpha *= 0.5;
-            var widget_width = w.width || width;
+            var widget_width = compact ? width : w.width || width;
 
             // is over this widget?
             is_over_widget = this.over_widget == w;
@@ -16649,23 +16784,37 @@ class LGraphCanvas {
             }
 
             // per-type drawing lives in the widget classes (src/widgets.js)
-            const impl = widgetImplementation(w);
-            if (impl) {
-                impl.draw.call(w, ctx, node, widget_width, y, H, {
-                    canvas: this,
-                    show_text,
-                    show_label: is_over_widget || this.options.hide_widget_label_when_small === true || this.options.hide_widget_label_when_small < width,
-                    active: active_widget == w,
-                    margin,
-                    colors: {
-                        outline: outline_color,
-                        background: background_color,
-                        text: text_color,
-                        secondary: secondary_text_color
-                    },
-                });
-            } else if (w.draw) {
-                w.draw(ctx, node, widget_width, y, H); // legacy custom widget
+            const localValue = w.value;
+            const linked = node.isWidgetLinked(w);
+            if (linked) w.value = node.getSlotWidgetValue(w);
+            try {
+                const impl = widgetImplementation(w);
+                const structured = linked && typeof w.value === "object" && w.value !== null &&
+                    /[,|]/.test(node._effectiveWidgetInput(w)?.type);
+                if (linked && (w.value == null || structured)) {
+                    ctx.fillStyle = secondary_text_color;
+                    ctx.textAlign = "center";
+                    const liveText = structured ? LiteGraph.valueTypes.format(null, w.value) : String(w.value);
+                    ctx.fillText(LGraphCanvas.fitText(ctx, liveText, widget_width - 16), widget_width / 2, y + H * 0.7);
+                } else if (impl) {
+                    impl.draw.call(w, ctx, node, widget_width, y, H, {
+                        canvas: this,
+                        show_text,
+                        show_label: compact ? w.type === "button" : (is_over_widget || this.options.hide_widget_label_when_small === true || this.options.hide_widget_label_when_small < width),
+                        active: active_widget == w,
+                        margin,
+                        colors: {
+                            outline: outline_color,
+                            background: background_color,
+                            text: text_color,
+                            secondary: secondary_text_color
+                        },
+                    });
+                } else if (w.draw) {
+                    w.draw(ctx, node, widget_width, y, H); // legacy custom widget
+                }
+            } finally {
+                if (linked) w.value = localValue;
             }
             posY += (w.computeSize ? w.computeSize(widget_width)[1] : H) + 4;
             ctx.globalAlpha = this.editor_alpha;
@@ -16679,18 +16828,48 @@ class LGraphCanvas {
      * process an event on widgets, or check overed widget if no event 
      * @method processNodeWidgets
      **/
+    drawAutoInputWidget(ctx, node, slot, widget, pos, index) {
+        const left = pos[0] + 10;
+        const width = Math.max(24, (node.size[0] - left - 6) * (node.outputs?.[index] ? 0.60 : 1));
+        const height = Math.min(LiteGraph.NODE_WIDGET_HEIGHT, LiteGraph.NODE_SLOT_HEIGHT - 2);
+        const top = pos[1] - height * 0.5;
+        const linked = slot.link != null;
+        const hasValue = linked || widget.options.property || Object.hasOwn(slot, "localValue");
+        const value = linked ? node.getInputData(index) : widget.value;
+        const valueType = linked && typeof value === "object" && /[,|]/.test(slot.type) ? null : widget._valueType;
+        const shown = !hasValue ? "—" : value == null ? String(value) : LiteGraph.valueTypes.format(valueType, value, widget.options);
+        const label = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
+        widget._rowBounds = [left, top, width, height];
+        ctx.save();
+        ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
+        ctx.fillRect(left, top, width, height);
+        ctx.textAlign = "left";
+        ctx.fillStyle = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
+        const labelWidth = label ? Math.min(ctx.measureText(label).width, (width - 9) * 0.55) : 0;
+        if (labelWidth > 0) ctx.fillText(label, left + 3, pos[1] + 4, labelWidth);
+        ctx.fillStyle = LiteGraph.WIDGET_TEXT_COLOR;
+        ctx.textAlign = "right";
+        ctx.fillText(LGraphCanvas.fitText(ctx, String(shown), width - labelWidth - 9), left + width - 3, pos[1] + 4);
+        ctx.restore();
+    }
+
     processNodeWidgets(node, pos, event, active_widget) {
         // if node has no widgets or not allowed interaction, return null
-        if (node.flags?.collapsed) return null; // widgets are hidden, nothing to click
-        if (!node.widgets || !node.widgets.length || (!this.allow_interaction && !node.flags.allow_interaction)) {
+        const compact = node.flags?.collapsed ? this.getCollapsedWidget(node) : null;
+        if (node.flags?.collapsed && !compact) return null;
+        const autoWidgets = !node.flags?.collapsed && !node.horizontal && node.getAutoInputWidgetsVisible?.() &&
+            !this.lowQualityRenderingRequired?.(0.6) ?
+            (node.inputs ?? []).map((slot) => slot.dir !== LiteGraph.UP && node.getAutoInputWidget(slot)).filter((w) => w?._rowBounds) : [];
+        const widgets = autoWidgets.length ? [...(node.widgets ?? []), ...autoWidgets] : node.widgets;
+        if (!widgets?.length || (!this.allow_interaction && !node.flags.allow_interaction)) {
             if (!node.widgets || !node.widgets.length) LiteGraph.log_verbose("graph processNodeWidgets", "no widgets for node", node);
             if (!this.allow_interaction && !node.flags.allow_interaction) LiteGraph.log_verbose("graph processNodeWidgets", "interaction not allowed on graph and not overridden on node", node);
             return null;
         }
 
-        var x = pos[0] - node.pos[0];
+        var x = pos[0] - node.pos[0] - (compact ? LiteGraph.NODE_TITLE_HEIGHT - 3 : 0);
         var y = pos[1] - node.pos[1];
-        var width = node.size[0];
+        var width = compact ? (node._collapsed_width || 120) - LiteGraph.NODE_TITLE_HEIGHT + 2 : node.size[0];
         var height = LiteGraph.NODE_WIDGET_HEIGHT;
         var deltaX = event?.deltaX || event?.deltax || 0;
         var that = this;
@@ -16698,11 +16877,28 @@ class LGraphCanvas {
         var widget_width = width;
         var widget_height = height;
 
-        for (let i = 0; i < node.widgets.length; ++i) {
-            var w = node.widgets[i];
-            if (!w || w.disabled || node.isWidgetLinked?.(w))
+        for (const w of widgets) {
+            if (!w || (compact ? compact !== w : w.options?.collapsedOnly) || w.disabled || node.isWidgetLinked?.(w) || (!w._autoInputSlot && !node.isSlotWidgetVisible(w)))
                 continue;
-            if (typeof(w.computeSize) == "function") {
+            let pointerX = x;
+            if (w._autoInputSlot) {
+                const [left, top, rowWidth, rowHeight] = w._rowBounds;
+                if (w !== active_widget && (x < left || x > left + rowWidth || y < top || y > top + rowHeight)) continue;
+                widget_width = rowWidth;
+                pointerX = x - left;
+                // Standard number and combo controls use 40-unit arrow hit areas.
+                // Map the compact row into that coordinate space while keeping a tappable centre.
+                if (["number", "combo"].includes(LiteGraph.valueTypes.get(w.type)?.widget)) {
+                    widget_width = Math.max(rowWidth, 160);
+                    pointerX *= widget_width / rowWidth;
+                }
+                w.last_y = top;
+                widget_height = rowHeight;
+            } else if (compact) {
+                widget_width = width;
+                widget_height = height;
+                w.last_y = -LiteGraph.NODE_TITLE_HEIGHT + 5;
+            } else if (typeof(w.computeSize) == "function") {
                 const wSize = w.computeSize(node.size[0], node.size[1]);
                 widget_width = wSize[0];
                 widget_height = wSize[1];
@@ -16711,7 +16907,7 @@ class LGraphCanvas {
                 widget_height = w.height || height;
             }
             // outside
-            if (w != active_widget &&
+            if (!w._autoInputSlot && w != active_widget &&
                 (x < 6 || x > widget_width - 12 || y < w.last_y || y > w.last_y + widget_height || w.last_y === undefined)) {
                 continue;
             }
@@ -16729,7 +16925,7 @@ class LGraphCanvas {
                     impl.onPointer.call(w, event, {
                         canvas: this,
                         node,
-                        x,
+                        x: pointerX,
                         y,
                         pos,
                         widget_width,
@@ -16768,21 +16964,26 @@ class LGraphCanvas {
      * @returns {boolean} true when the value changed
      */
     applyWidgetValue(node, widget, value, context = {}) {
+        const input = widget._autoInputSlot;
+        if ((input && !node.inputs?.includes(input)) || node.isWidgetLinked?.(widget)) return false;
         const old_value = Object.hasOwn(context, "old_value") ? context.old_value : widget.value;
         LiteGraph.log_debug("lgraphcanvas", "applyWidgetValue", widget, value);
         const value_original = value;
-        if (widget.type == "number") {
+        const valueType = widget._valueType ?? widget.type;
+        if (!input && widget.type == "number") {
             value = Number(value);
-        } else if (LiteGraph.valueTypes?.has(widget.type)) {
+        } else if (LiteGraph.valueTypes?.has(valueType)) {
             try {
-                value = LiteGraph.valueTypes.coerce(widget.type, value, widget.options);
+                value = LiteGraph.valueTypes.coerce(valueType, value, widget.options);
             } catch (error) {
                 this.showExecutionNotice?.(`${widget.label || widget.name}: ${error.message}`);
                 return false;
             }
         }
         widget.value = value;
-        const changed = !LGraphCanvas.sameValue(old_value, value);
+        const firstLocalValue = input && !Object.hasOwn(input, "localValue");
+        const changed = firstLocalValue || !LGraphCanvas.sameValue(old_value, value);
+        if (input) input.localValue = value;
         // value changed: notify with the new value (text widgets used to report the old one)
         if (changed) {
             node.processCallbackHandlers("onWidgetChanged", {
@@ -16790,9 +16991,11 @@ class LGraphCanvas {
             }, widget.name, value, old_value, widget);
         }
         // a bound property is written before the change is recorded, so the history entry includes it
-        if (widget.options && widget.options.property && node.properties?.[widget.options.property] !== undefined) {
+        if (widget.options && widget.options.property && Object.hasOwn(node.properties ?? {}, widget.options.property)) {
             node.setProperty(widget.options.property, value);
         }
+        if (changed && !widget.options?.property) ExecutionEngine.touch(node);
+        if (changed && node.getOutputFromWidget?.(widget)) node.doUpdateBindedOutputProperties();
         if (changed && node.graph) {
             node.graph._markChange?.("widget");
             node.graph.onGraphChanged({
@@ -17790,8 +17993,6 @@ class LGraphCanvas {
             let info = node.getPropertyInfo(i);
             let info_type = info && info !== null ? info.type : "string";
             let readonly = info && info !== null ? (info.readonly ? true : false) : false;
-            let prevent_input_bind = readonly || (info && info !== null) ? (readonly || info.prevent_input_bind ? true : false) : false;
-            let prevent_output_bind = info && info !== null ? (info.prevent_output_bind ? true : false) : false;
             let propName = info && info !== null && info.label ? info.label : i;
 
             // parse combo (and parse single number and number in string)
@@ -17815,170 +18016,22 @@ class LGraphCanvas {
 
             let callbacks_on_element_created = []; // can pass in element construction function
 
-            // allow property binding
-            if (!prevent_input_bind && !readonly && LiteGraph.properties_allow_input_binding) {
-                let relSlotOb = node.findInputSlot(propName, true);
-                let hasSlotByName = relSlotOb !== -1;
-                let slotBinded = hasSlotByName ? relSlotOb.param_bind : false;
-                htmlEntry += "<span class='property_input_bind'>" +
-                    (slotBinded
-                        // input exists and is binded
-                        ?
-                        "<span class='property_input_binded'>linked</span>"
-                        // input is not binded or does not exist
-                        :
-                        (hasSlotByName ?
-                            "<span class='property_input_exist'>" +
-                            "<input type='button' class='btn_bind_in btn_bind_property_to_input' value='link input' />" +
-                            "</span>" :
-                            "<span class=''>" +
-                            "<input type='button' class='btn_bind_in btn_bind_property_to_input' value='create input' />" +
-                            "</span>"
-                        )
-                    ) +
-                    "</span>";
-                callbacks_on_element_created.push(function(el, menu) {
-                    LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "calling callback_on_element_created", propName, el, slotBinded, relSlotOb);
-                    let btnConfirm = el.querySelector('.btn_bind_in');
-                    if (!btnConfirm) {
-                        el.disabled = "disabled";
-                        LiteGraph.log_warn("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", ".btn_bind_in not found", propName, el);
-                    } else {
-                        LiteGraph.log_info("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", ".btn_bind_in binding!", btnConfirm, propName);
-                        btnConfirm.addEventListener("click", function(ev) {
-                            relSlotOb = node.findInputSlot(propName, true);
-                            hasSlotByName = relSlotOb !== -1;
-                            slotBinded = hasSlotByName ? relSlotOb.param_bind : false;
-                            if (!slotBinded) {
-                                if (!hasSlotByName) {
-                                    LiteGraph.log_info("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "callback_on_element_created", "properties_allow_input_binding", "btnConfirm", "CREATING NEW INPUT ON NODE", relSlotOb, propName);
-                                    // propName
-                                    node.addInput(propName, info_type, {
-                                        removable: true,
-                                        nameLocked: true
-                                    });
-                                    relSlotOb = node.findInputSlot(propName, true);
-                                }
-                                LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "callback_on_element_created", "properties_allow_input_binding", "btnConfirm", "Linking property to input", relSlotOb);
-                                relSlotOb.param_bind = true;
-                                menu.close?.(ev, true);
-                            } else {
-                                LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "callback_on_element_created", "properties_allow_input_binding", "btnConfirm", "Property already binded", relSlotOb, propName);
-                            }
-                            ev.preventDefault();
-                            ev.stopPropagation();
-                        });
-                    }
-                });
-            }
-            if (!prevent_output_bind && LiteGraph.properties_allow_output_binding) {
-                let relSlotOb = node.findOutputSlot(propName, true);
-                let hasSlotByName = relSlotOb !== -1;
-                let slotBinded = hasSlotByName ? relSlotOb.param_bind : false;
-                htmlEntry += "<span class='property_output_bind'>" +
-                    (slotBinded
-                        // output exists and is binded
-                        ?
-                        "<span class='property_output_binded'>linked</span>"
-                        // output is not binded or does not exist
-                        :
-                        (hasSlotByName ?
-                            "<span class='property_output_exist'>" +
-                            "<input type='button' class='btn_bind_out btn_bind_property_to_output' value='link output' />" +
-                            "</span>" :
-                            "<span class=''>" +
-                            "<input type='button' class='btn_bind_out btn_bind_property_to_output' value='create output' />" +
-                            "</span>"
-                        )
-                    ) +
-                    "</span>";
-                callbacks_on_element_created.push(function(el, menu) {
-                    LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "output calling callback_on_element_created", propName, el, slotBinded, relSlotOb);
-                    let btnConfirm = el.querySelector('.btn_bind_out');
-                    if (!btnConfirm) {
-                        el.disabled = "disabled";
-                        LiteGraph.log_warn("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "output .btn_bind_out not found", propName, el);
-                    } else {
-                        LiteGraph.log_info("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "output .btn_bind_out binding!", btnConfirm, propName);
-                        btnConfirm.addEventListener("click", function(ev) {
-                            relSlotOb = node.findOutputSlot(propName, true);
-                            hasSlotByName = relSlotOb !== -1;
-                            slotBinded = hasSlotByName ? relSlotOb.param_bind : false;
-                            if (!slotBinded) {
-                                if (!hasSlotByName) {
-                                    LiteGraph.log_info("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "output callback_on_element_created", "properties_allow_output_binding", "btnConfirm", "CREATING NEW OUTPUT ON NODE", relSlotOb, propName);
-                                    // propName
-                                    node.addOutput(propName, info_type, {
-                                        removable: true,
-                                        nameLocked: true
-                                    });
-                                    relSlotOb = node.findOutputSlot(propName, true);
-                                }
-                                LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "output callback_on_element_created", "properties_allow_output_binding", "btnConfirm", "Linking property to output", relSlotOb);
-                                relSlotOb.param_bind = true;
-                                menu.close?.(ev, true);
-                            } else {
-                                LiteGraph.log_debug("lgraphcanvas", "showLinkMenu", "onShowMenuNodeProperties", "output callback_on_element_created", "properties_allow_output_binding", "btnConfirm", "Property already binded", relSlotOb, propName);
-                            }
-                            ev.preventDefault();
-                            ev.stopPropagation();
-                        });
-                    }
-                });
-            }
-            // WIP TODO RESTART FROM HERE allow widget binding
-            if (LiteGraph.properties_allow_widget_binding) {
-                const relWidgetOb = node.widgets?.find((widget) => widget && widget.options?.property === propName);
-                const hasWidgetByName = relWidgetOb && relWidgetOb !== null;
-                //     let relSlotOb = node.findInputSlot(propName, true);
-                //     let hasSlotByName = relSlotOb !== -1;
-                //     let slotBinded = hasSlotByName ? relSlotOb.param_bind : false;
-                //     htmlEntry += "<span class='property_input_bind'>"
-                //                     + ( slotBinded
-                //                             // input exists and is binded
-                //                             ?   "<span class='property_input_binded'>linked</span>"
-                //                             // input is not binded or does not exist
-                //                             :   ( hasSlotByName
-                //                                     ?   "<span class='property_input_exist'>"
-                //                                             + "<input type='button' class='btn_confirm btn_bind_property_to_input' value='link input' />"
-                //                                         + "</span>"
-                //                                     : "<span class=''>"
-                //                                             + "<input type='button' class='btn_confirm btn_bind_property_to_input' value='create input' />"
-                //                                         + "</span>"
-                //                                 )
-                //                         )
-                //                 +"</span>";
-                //         callbacks_on_element_created.push(function(el, menu){
-                //         LiteGraph.log_debug("lgraphcanvas","showLinkMenu","onShowMenuNodeProperties","calling callback_on_element_created",propName,el,slotBinded,relSlotOb);
-                //         let btnConfirm = el.querySelector('.btn_confirm');
-                //         if(!btnConfirm){
-                //             el.disabled = "disabled";
-                //             LiteGraph.log_warn("lgraphcanvas","showLinkMenu","onShowMenuNodeProperties",".btn_confirm not found",propName,el);
-                //         }else{
-                //             LiteGraph.log_info("lgraphcanvas","showLinkMenu","onShowMenuNodeProperties",".btn_confirm binding!",btnConfirm,propName);
-                //             btnConfirm.addEventListener("click", function(ev){
-                //                 relSlotOb = node.findInputSlot(propName, true);
-                //                 hasSlotByName = relSlotOb !== -1;
-                //                 slotBinded = hasSlotByName ? relSlotOb.param_bind : false;
-                //                 if ( !slotBinded ){
-                //                     if( !hasSlotByName ){
-                //                         LiteGraph.log_info("lgraphcanvas","showLinkMenu","onShowMenuNodeProperties","callback_on_element_created","properties_allow_input_binding","btnConfirm","CREATING NEW INPUT ON NODE",relSlotOb,propName);
-                //                         // propName
-                //                         node.addInput(propName, info_type, {removable: true, nameLocked: true});
-                //                         relSlotOb = node.findInputSlot(propName, true);
-                //                     }
-                //                     LiteGraph.log_debug("lgraphcanvas","showLinkMenu","onShowMenuNodeProperties","callback_on_element_created","properties_allow_input_binding","btnConfirm","Linking property to input",relSlotOb);
-                //                     relSlotOb.param_bind = true;
-                //                     menu.close?.(ev, true);
-                //                 }else{
-                //                     LiteGraph.log_debug("lgraphcanvas","showLinkMenu","onShowMenuNodeProperties","callback_on_element_created","properties_allow_input_binding","btnConfirm","Property already binded",relSlotOb,propName);
-                //                 }
-                //                 ev.preventDefault();
-                //                 ev.stopPropagation();
-                //             });
-                //         }
-                //     });
-            }
+            callbacks_on_element_created.push((element, menu) => {
+                const actions = canvas.getValueExposureOptions(node, i);
+                for (const action of actions) {
+                    if (action.disabled) continue;
+                    const button = element.ownerDocument.createElement("button");
+                    button.type = "button";
+                    button.textContent = action.content;
+                    button.title = action.title ?? action.content;
+                    button.addEventListener("click", (event) => {
+                        event.stopPropagation();
+                        action.callback();
+                        menu.close();
+                    });
+                    element.appendChild(button);
+                }
+            });
 
             entries.push({
                 content: htmlEntry,
@@ -18019,6 +18072,14 @@ class LGraphCanvas {
         }
 
         return false;
+    }
+
+    static escapeHTML(value) {
+        return String(value).replace(/[&<>]/g, (character) => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;"
+        })[character]);
     }
 
     static decodeHTML(str) {
@@ -18464,6 +18525,26 @@ class LGraphCanvas {
         });
 
         return false;
+    }
+
+    renameNodes(nodes, event) {
+        if (!this.graph || this.read_only || !nodes.length) return false;
+        const graph = this.graph;
+        const ids = nodes.map((node) => node.id);
+        const dialog = this.prompt("Node title", nodes.length === 1 ? nodes[0].title : "", (title) => {
+            if (this.graph !== graph) return;
+            const targets = ids.map((id) => graph.getNodeById(id)).filter((node) => node && node.title !== title);
+            if (!targets.length) return;
+            graph.transact("rename", () => {
+                for (const node of targets) node.title = title;
+                graph.onGraphChanged({
+                    action: "rename"
+                });
+            });
+            this.setDirty(true, true);
+        }, event);
+        dialog?.querySelector("input")?.select();
+        return true;
     }
 
     doShowNodeInfoEditor(node, item, e, options) {
@@ -20227,96 +20308,132 @@ class LGraphCanvas {
             def_cb: node.getMenuOptions
         }, this);
         options = CallbackHandler.objectOf(r, options);
-        if (options === null) {
+        const standard = options === null;
+        const slotActions = [];
+        if (standard) {
             options = [{
-                    content: "Inputs",
-                    has_submenu: true,
-                    // disabled: true, // disable Input and Output slots ? would need better check :: TODO use showMenuNodeOptional ins
-                    callback: LGraphCanvas.showMenuNodeOptionalInputs,
+                    content: "Rename",
+                    callback: (_item, _opts, event) => this.renameNodes([node], event)
                 },
                 {
-                    content: "Outputs",
-                    has_submenu: true,
-                    // disabled: true, // disable Input and Output slots ? would need better check :: TODO use showMenuNodeOptional ins
-                    callback: LGraphCanvas.showMenuNodeOptionalOutputs,
+                    content: "Details",
+                    callback: () => this.openNodePanel(node)
                 },
-                null,
+                {
+                    content: node.flags?.collapsed ? "Expand" : "Collapse",
+                    callback: LGraphCanvas.onMenuNodeCollapse
+                },
                 {
                     content: "Properties",
                     has_submenu: true,
-                    callback: LGraphCanvas.onShowMenuNodeProperties,
-                },
-                null,
-                {
-                    content: "Title",
-                    callback: LGraphCanvas.onShowNodeInfoEditor,
+                    callback: LGraphCanvas.onShowMenuNodeProperties
                 },
                 {
                     content: "Mode",
                     has_submenu: true,
-                    callback: LGraphCanvas.onMenuNodeMode,
-                }
-            ];
-            if (node.resizable !== false) {
-                options.push({
-                    content: "Resize",
-                    callback: LGraphCanvas.onMenuResizeNode,
-                });
-            }
-            options.push({
-                    content: "Collapse",
-                    callback: LGraphCanvas.onMenuNodeCollapse,
-                }, {
-                    content: "Pin",
-                    callback: LGraphCanvas.onMenuNodePin
-                }, {
-                    content: "Colors",
-                    has_submenu: true,
-                    callback: LGraphCanvas.onMenuNodeColors,
-                }, {
-                    content: "Shapes",
-                    has_submenu: true,
-                    callback: LGraphCanvas.onMenuNodeShapes,
+                    callback: LGraphCanvas.onMenuNodeMode
                 },
                 null,
-            );
+            ];
+            slotActions.push({
+                content: "Optional inputs",
+                has_submenu: true,
+                callback: LGraphCanvas.showMenuNodeOptionalInputs
+            }, {
+                content: "Optional outputs",
+                has_submenu: true,
+                callback: LGraphCanvas.showMenuNodeOptionalOutputs
+            }, );
         }
-
-        // disable Input and Output slots ? would need better check :: TODO use showMenuNodeOptional instead
-
-        // r = node.processCallbackHandlers("onGetInputs",{
-        //     def_cb: node.onGetInputs
-        // });
-        // if(r!==null && (typeof(r)=="object")){
-        //     if(typeof(r.return_value)=="object"){
-        //         if(typeof(r.return_value.length)!=="undefined" && r.return_value.length){
-        //             options[0].disabled = false;
-        //         }
-        //     }else if(typeof(r.length)!=="undefined" && r.length){
-        //         options[0].disabled = false;
-        //     }
-        // }
-
-        // r = node.processCallbackHandlers("onGetOutputs",{
-        //     def_cb: node.onGetOutputs
-        // });
-        // if(r!==null && (typeof(r)=="object")){
-        //     if(typeof(r.return_value)=="object"){
-        //         if(typeof(r.return_value.length)!=="undefined" && r.return_value.length){
-        //             options[1].disabled = false;
-        //         }
-        //     }else if(typeof(r.length)!=="undefined" && r.length){
-        //         options[0].disabled = false;
-        //     }
-        // }
-
-        if (ExecutionEngine.execSlotsFor(node.graph)) {
-            // the Outputs entry can add onExecuted (a getMenuOptions hook may give its own list)
-            const outputsItem = options.find((item) => item?.callback === LGraphCanvas.showMenuNodeOptionalOutputs);
-            if (outputsItem) outputsItem.disabled = false;
+        const slotMenu = standard ? slotActions : options;
+        slotMenu.push({
+            content: "Automatic input widgets",
+            submenu: {
+                options: [
+                    ["Show", true],
+                    ["Hide", false],
+                    ["Use default", undefined]
+                ].map(([content, value]) => ({
+                    content,
+                    callback: () => this.setSelectedInputWidgetVisibility(node, value),
+                })),
+            }
+        });
+        slotMenu.push(this.getExecutionSlotMenu(node));
+        if (node.constructor.allowCustomInputs === true) slotMenu.push({
+            content: "Create input",
+            callback: (_value, _options, event) => this.showNewSlotMenu(node, true, event)
+        });
+        slotMenu.push({
+            content: "Create output",
+            callback: (_value, _options, event) => this.showNewSlotMenu(node, false, event)
+        });
+        const valueOptions = [...Object.keys(node.properties ?? {}).map((name) => ({
+            content: LGraphCanvas.escapeHTML(name),
+            submenu: {
+                options: this.getValueExposureOptions(node, name)
+            },
+        }))];
+        for (const widget of node.widgets ?? []) {
+            if (widget?.type === "button" || widget?.options?.property) continue;
+            valueOptions.push({
+                content: LGraphCanvas.escapeHTML(widget.name),
+                submenu: {
+                    options: this.getValueExposureOptions(node, widget.name, widget)
+                }
+            });
         }
-
-        options.push(this.getExecutionSlotMenu(node));
+        if (Object.keys(node.properties ?? {}).length) slotMenu.push({
+            content: "Expose all properties",
+            submenu: {
+                options: this.getBulkExposureOptions(node)
+            }
+        });
+        if (valueOptions.length) slotMenu.push({
+            content: "Expose value",
+            submenu: {
+                options: valueOptions
+            }
+        });
+        if (standard) {
+            options.push({
+                content: "Slots and widgets",
+                submenu: {
+                    options: slotActions,
+                    extra: node
+                }
+            });
+            const appearance = [{
+                    content: "Pin",
+                    callback: LGraphCanvas.onMenuNodePin
+                },
+                {
+                    content: "Colors",
+                    has_submenu: true,
+                    callback: LGraphCanvas.onMenuNodeColors
+                },
+                {
+                    content: "Shapes",
+                    has_submenu: true,
+                    callback: LGraphCanvas.onMenuNodeShapes
+                },
+                {
+                    content: "Edit tooltip…",
+                    callback: (_item, _opts, event) => this.editNodeTooltip(node, event)
+                },
+            ];
+            if (node.resizable !== false) appearance.push({
+                content: "Resize",
+                callback: LGraphCanvas.onMenuResizeNode
+            });
+            options.push({
+                content: "Appearance",
+                submenu: {
+                    options: appearance,
+                    extra: node
+                }
+            });
+        }
 
         r = node.processCallbackHandlers("getExtraMenuOptions", {
             def_cb: node.getExtraMenuOptions
@@ -20380,6 +20497,152 @@ class LGraphCanvas {
             node
         }), options);
         return options;
+    }
+
+    setSelectedInputWidgetVisibility(node, visible) {
+        const graph = this.graph;
+        if (this.read_only || !graph || node.graph !== graph) return;
+        const targets = this.selected_nodes?.[node.id] ? Object.values(this.selected_nodes) : [node];
+        const changes = targets.filter((target) => target.graph === graph && target.flags.autoInputWidgets !== visible);
+        if (!changes.length) return;
+        graph.transact("inputWidgetVisibility", () => {
+            for (const target of changes) {
+                if (visible === undefined) delete target.flags.autoInputWidgets;
+                else target.flags.autoInputWidgets = visible;
+                target.refreshAutoInputWidgets();
+            }
+            graph.onGraphChanged({
+                action: "inputWidgetVisibility"
+            });
+        });
+        this.setDirty(true, true);
+    }
+
+    editSlotBinding(node, edit) {
+        const graph = node.graph;
+        if (!graph || graph !== this.graph) return;
+        graph.transact("editSlotBinding", () => {
+            if (!edit()) {
+                this.showExecutionNotice("This value cannot be bound to the selected slot or property.");
+                return;
+            }
+            node.setDirtyCanvas(true, true);
+            graph.onGraphChanged({
+                action: "editSlotBinding"
+            });
+        });
+    }
+
+    getBulkExposureOptions(node) {
+        const names = Object.keys(node.properties ?? {}).filter((name) => !node.getPropertyInfo(name)?.hidden);
+        return ["Inputs", "Outputs", "Widgets"].map((label, side) => {
+            const eligible = names.filter((name) => !this.getValueExposureOptions(node, name)[side].disabled);
+            return {
+                content: ["→ Inputs", "← Outputs", "▣ Widgets"][side],
+                title: "Expose all eligible properties as " + label.toLowerCase(),
+                disabled: !eligible.length,
+                callback: () => this.editSlotBinding(node, () => {
+                    let changed = false;
+                    for (const name of eligible) {
+                        const result = side === 2 ? node.bindPropertyWidget(name) : node.exposeSlotValue(side === 0, name);
+                        if (result) changed = true;
+                    }
+                    return changed;
+                }),
+            };
+        });
+    }
+
+    getValueExposureOptions(node, name, widget) {
+        if (widget?.type === "button") return [];
+        const property = widget?.options?.property ?? (!widget ? name : null);
+        const info = property ? node.getPropertyInfo(property) : null;
+        const boundWidget = widget ?? node.widgets?.find((item) => item.options?.property === property);
+        const actions = [true, false].map((input) => {
+            const side = input ? "input" : "output";
+            const slots = input ? node.inputs : node.outputs;
+            const attached = (input ? node.getSlotFromWidget(boundWidget) : node.getOutputFromWidget(boundWidget)) ??
+                slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property)));
+            return {
+                content: (attached ? "✓ " : input ? "→ " : "← ") + (input ? "In" : "Out"),
+                title: attached ? "Already exposed as " + side : "Expose as " + side,
+                disabled: !!attached || (input ? !!(info?.readonly || info?.prevent_input_bind) : !!info?.prevent_output_bind),
+                callback: () => this.editSlotBinding(node, () => node.exposeSlotValue(input, name, widget)),
+            };
+        });
+        if (!widget) {
+            actions.push({
+                content: "▣ Widget",
+                title: "Show a widget for this property",
+                disabled: !!info?.readonly || !node.getSlotWidgetType(info?.widget ?? info?.type) ||
+                    !!node.widgets?.some((item) => item.options?.property === name),
+                callback: () => this.editSlotBinding(node, () => node.bindPropertyWidget(name)),
+            });
+        } else if (!property) {
+            actions.push({
+                content: "↔ Property…",
+                title: "Bind this widget to a property",
+                callback: (...args) => this.prompt("Property name", name, (text) => {
+                    this.editSlotBinding(node, () => node.bindPropertyWidget(text.trim(), widget));
+                }, args[2] ?? args[0]),
+            });
+        }
+        return actions;
+    }
+
+    getSlotWidgetMenu(node, input, index) {
+        const slot = (input ? node.inputs : node.outputs)?.[index];
+        if (!slot || slot.type === LiteGraph.EVENT) return [];
+        const widget = node.getWidgetFromSlot(slot);
+        if (!widget) {
+            return node.getSlotWidgetType(slot.type) ? [{
+                content: "Add typed widget",
+                callback: () => this.editSlotBinding(node, () => node.attachSlotWidget(input, index)),
+            }] : [];
+        }
+        return [
+            ["value", "Show widget value"],
+            ["hide-connected", "Hide widget when connected"],
+            ["hide-unconnected", "Hide widget when unconnected"],
+        ].map(([value, content]) => ({
+            content,
+            disabled: (slot.widget.visibility ?? "value") === value,
+            callback: () => this.editSlotBinding(node, () => {
+                slot.widget.visibility = value;
+                node.autoSize();
+                return true;
+            }),
+        }));
+    }
+
+    showNewSlotMenu(node, input, event) {
+        if (input && node.constructor.allowCustomInputs !== true) return;
+        const side = input ? "input" : "output";
+        const types = ["number", "boolean", "string", "color", "vec2", "vec3", "vec4", "array", "object", "event"];
+        LiteGraph.ContextMenu(types.map((type) => ({
+            content: type,
+            callback: (_entry, _options, click) => {
+                this.prompt(`New ${side} name`, "", (text) => {
+                    const name = text.trim();
+                    const find = input ? node.findInputSlot.bind(node) : node.findOutputSlot.bind(node);
+                    if (!name || find(name) >= 0) {
+                        this.showExecutionNotice(`Use a new, non-empty ${side} name.`);
+                        return;
+                    }
+                    this.editSlotBinding(node, () => {
+                        const add = input ? node.addInput.bind(node) : node.addOutput.bind(node);
+                        add(name, type === "event" ? LiteGraph.EVENT : type, {
+                            removable: true
+                        });
+                        if (type !== "event") node.attachSlotWidget(input, find(name));
+                        return true;
+                    });
+                }, click);
+            },
+        })), {
+            event,
+            title: `New ${side} type`
+        }, this.getCanvasWindow());
     }
 
     getExecutionSlotMenu(node) {
@@ -20569,16 +20832,26 @@ class LGraphCanvas {
                         });
                 }
             }
-            const connected = this._slotInsertionLinks(slot);
-            if (connected.length) {
-                menu_info = [...menu_info, {
-                    content: "Insert Node",
-                    callback: (_value, _options, click) => {
-                        // Let the slot menu close before focusing the node picker.
-                        queueMicrotask(() => this._showSlotInsertion(connected, click));
-                    },
+            if (custom === undefined) {
+                const widgetOptions = this.getSlotWidgetMenu(node, !!slot.input, slot.slot);
+                if (widgetOptions.length) menu_info = [...menu_info, {
+                    content: "Slot widget",
+                    submenu: {
+                        options: widgetOptions
+                    }
                 }];
+                const connected = this._slotInsertionLinks(slot);
+                if (connected.length) {
+                    menu_info = [...menu_info, {
+                        content: "Insert Node",
+                        callback: (_value, _options, click) => {
+                            // Let the slot menu close before focusing the node picker.
+                            queueMicrotask(() => this._showSlotInsertion(connected, click));
+                        },
+                    }];
+                }
             }
+            if (!menu_info) return;
             var slotOb = slot.input || slot.output;
             if (slotOb.label_icon) {
                 const escape = (value) => String(value).replace(/[&<>]/g, (char) => ({
@@ -20619,7 +20892,6 @@ class LGraphCanvas {
                     event.canvasX,
                     event.canvasY,
                 );
-                options.filter_enabled = false;
                 if (group) {
                     // on group
                     menu_info.push(null, {
@@ -20660,11 +20932,11 @@ class LGraphCanvas {
             if (v.content == "Remove Slot") {
                 info = v.slot;
                 node.graph.beforeChange();
-                if (info.input) {
-                    node.removeInput(info.slot);
-                } else if (info.output) {
-                    node.removeOutput(info.slot);
-                }
+                that.editSlotBinding(node, () => {
+                    if (info.input) node.removeInput(info.slot);
+                    else if (info.output) node.removeOutput(info.slot);
+                    return true;
+                });
                 node.graph.afterChange();
                 return;
             } else if (v.content == "Disconnect Links") {
@@ -21321,6 +21593,9 @@ class LGraphGroup {
 installHooks(LGraphGroup);
 
 // src/lgraphnode.js
+const localInputProperties = new WeakMap();
+const automaticInputEditors = new WeakMap();
+
 /*
 title: string
 pos: [x,y]
@@ -21626,6 +21901,23 @@ class LGraphNode {
                 }
             });
         }
+        const size = this.size;
+        for (const slot of [...(this.inputs ?? []), ...(this.outputs ?? [])]) {
+            const widget = slot.widget?.type ? this._restoreSlotWidget(slot) : this.getWidgetFromSlot(slot);
+            if (widget && slot.widget.fallback && Object.hasOwn(slot.widget, "value")) widget.value = slot.widget.value;
+        }
+        for (const [property, spec] of Object.entries(this.property_widgets ?? {})) {
+            const widget = this._restoreSlotWidget({
+                widget: spec,
+                property
+            }) ?? this.findWidget(spec.name, true);
+            if (widget && widget !== -1) {
+                widget.options.property = property;
+                if (!this.isWidgetLinked(widget)) widget.value = this.properties[property];
+            }
+        }
+        this.size = size;
+        if (this.outputs?.some((slot) => slot.property || slot.widget?.fallback)) this.doUpdateBindedOutputProperties();
         this.processCallbackHandlers("onConfigure", {
             def_cb: this.onConfigure
         }, info);
@@ -21658,6 +21950,7 @@ class LGraphNode {
         // and keep every stored field this runtime does not model, so edits persist and nothing is lost
         const placeholderSource = this.constructor === LGraphNode ? this.last_serialization : null;
 
+        if (this.tooltip !== undefined) o.tooltip = this.tooltip;
         if (this.exec_slot_layout != null) o.exec_slot_layout = typeof this.exec_slot_layout === "string" ? this.exec_slot_layout : LiteGraph.cloneObject(this.exec_slot_layout);
 
         if (this.inputs) {
@@ -21672,12 +21965,36 @@ class LGraphNode {
             o.outputs = LiteGraph.cloneObject(this.outputs);
         }
 
+        for (const [live, saved] of [
+                [this.inputs, o.inputs],
+                [this.outputs, o.outputs]
+            ]) {
+            live?.forEach((slot, index) => {
+                const widget = this.getWidgetFromSlot(slot);
+                if (widget && slot.widget.fallback) saved[index].widget.value = LiteGraph.cloneObject(widget.value);
+            });
+        }
+
         if (this.title && this.title != this.constructor.title) {
             o.title = this.title;
         }
 
         if (this.properties) {
             o.properties = LiteGraph.cloneObject(this.properties);
+            for (const slot of this.inputs ?? []) {
+                const property = this._inputWidgetProperty(slot);
+                if (localInputProperties.has(slot)) {
+                    const local = localInputProperties.get(slot);
+                    o.properties[property] = local === undefined ? undefined : LiteGraph.cloneObject(local);
+                    continue;
+                }
+                const widget = slot.property && this.getWidgetFromSlot(slot);
+                if (widget && !widget.options?.readsInput && slot.link != null) o.properties[slot.property] = LiteGraph.cloneObject(widget.value);
+            }
+        }
+
+        if (this.property_widgets && Object.keys(this.property_widgets).length) {
+            o.property_widgets = LiteGraph.cloneObject(this.property_widgets);
         }
 
         if (this.widgets && this.serialize_widgets) {
@@ -21854,9 +22171,10 @@ class LGraphNode {
         // Update the widget value associated with the property name
         const widgetToUpdate = this.widgets?.find((widget) => widget && widget.options?.property === name);
 
-        if (widgetToUpdate) {
-            widgetToUpdate.value = value;
+        if (widgetToUpdate && (widgetToUpdate.options?.readsInput || !(this.isWidgetLinked(widgetToUpdate) && this.getSlotFromWidget(widgetToUpdate)?.property))) {
+            widgetToUpdate.value = this.properties[name];
         }
+        if (this.outputs?.some((slot) => slot.property === name)) this.doUpdateBindedOutputProperties();
     }
 
 
@@ -21965,7 +22283,11 @@ class LGraphNode {
         let link = this.graph?.links[link_id];
         if (!link) {
             // DBG EXCESS LiteGraph.log_verbose("lgraphnode", "getInputData", "No link", link_id, slot, this);
-            return null;
+            if (Object.hasOwn(ob_input, "localValue")) {
+                const property = this._inputWidgetProperty(ob_input);
+                return property ? this.properties[property] : ob_input.localValue;
+            }
+            return ob_input.widget?.fallback ? this.getWidgetFromSlot(ob_input)?.value : null;
         }
 
         if (!force_update || this.graph.getExecutionBlockReason()) {
@@ -22144,19 +22466,15 @@ class LGraphNode {
      * @param {string} name
      * @return {*} value
      */
-    getInputOrProperty(name) {
+    getInputOrProperty(name, property = name) {
         if (this.inputs) {
             for (var i = 0, l = this.inputs.length; i < l; ++i) {
                 var input_info = this.inputs[i];
-                if (name == input_info.name && input_info.link != null) {
-                    var link = this.graph.links[input_info.link];
-                    if (link) {
-                        return link.data;
-                    }
-                }
+                if (name !== input_info.name) continue;
+                if (this.graph?.links[input_info.link] || input_info.widget?.fallback || Object.hasOwn(input_info, "localValue")) return this.getInputData(i);
             }
         }
-        return this.properties ? this.properties[name] : null;
+        return this.properties ? this.properties[property] : null;
     }
 
     /**
@@ -22366,7 +22684,8 @@ class LGraphNode {
      * `widgetInputs` is true, not a widget input (those sit on their widget's row)
      */
     _takesSlotRow(is_input, slot, widgetInputs = false) {
-        if (is_input && !widgetInputs && LGraphNode.isWidgetInputSlot(slot)) return false;
+        const widget = !widgetInputs && this.getWidgetFromSlot(slot);
+        if (widget && this.isSlotWidgetVisible(widget)) return false;
         return !LGraphNode.isExecSlot(slot) || !this.getExecSlotPlacement(is_input, slot);
     }
 
@@ -22484,7 +22803,7 @@ class LGraphNode {
             const bypassed = this.mode === LiteGraph.BYPASS;
             if (bypassed) ExecutionEngine.passThrough(this); // a wire: data only, its own code does not run
             else {
-                if (LiteGraph.properties_allow_input_binding) this.doUpdateBindedInputProperties();
+                this.doUpdateBindedInputProperties();
                 this.processCallbackHandlers("onExecute", {
                     def_cb: this.onExecute
                 }, param, options);
@@ -22493,7 +22812,7 @@ class LGraphNode {
             this.exec_version = graph.iteration;
             this.action_call = options.action_call;
             graph.nodes_executedAction[this.id] = options.action_call;
-            if (LiteGraph.properties_allow_output_binding && !bypassed) this.doUpdateBindedOutputProperties();
+            if (!bypassed) this.doUpdateBindedOutputProperties();
             this.execute_triggered = 2;
             if (!bypassed) this.processCallbackHandlers("onAfterExecuteNode", {
                 def_cb: this.onAfterExecuteNode
@@ -22626,11 +22945,11 @@ class LGraphNode {
                     options
                 });
             } else {
-                if (LiteGraph.properties_allow_input_binding) this.doUpdateBindedInputProperties();
+                this.doUpdateBindedInputProperties();
                 this.processCallbackHandlers("onAction", {
                     def_cb: this.onAction
                 }, action, param, options, action_slot);
-                if (LiteGraph.properties_allow_output_binding) this.doUpdateBindedOutputProperties();
+                this.doUpdateBindedOutputProperties();
             }
             this.action_call = options.action_call;
             graph.nodes_executedAction[this.id] = options.action_call;
@@ -22858,40 +23177,30 @@ class LGraphNode {
     }
 
     doUpdateBindedInputProperties() {
-        let thisNode = this;
-        if (!this.inputs) return;
-        this.inputs.forEach((ob_input) => {
-            if (ob_input.param_bind) {
-                LiteGraph.log_verbose("lgraphnode", "doUpdateBindedInputProperties", "has bind", ob_input, thisNode);
-                if (thisNode.properties && typeof(thisNode.properties[ob_input.name]) !== "undefined") {
-                    let inputData = thisNode.getInputData(ob_input.name, LiteGraph?.properties_input_binding_check_ancestors);
-                    if (inputData !== null) {
-                        // thisNode.properties[ob_input.name] = link.data;
-                        LiteGraph.log_verbose("lgraphnode", "doUpdateBindedInputProperties", "update value", ob_input.name, inputData, thisNode);
-                        this.setProperty(ob_input.name, inputData);
-                    }
-                } else {
-                    LiteGraph.log_warn("lgraphnode", "doUpdateBindedInputProperties", "inexisting property", ob_input.name, thisNode);
-                }
+        for (const [index, input] of(this.inputs ?? []).entries()) {
+            const property = input.property ?? (LiteGraph.properties_allow_input_binding && input.param_bind ? this._inputWidgetProperty(input) : null);
+            if (!property || !Object.hasOwn(this.properties ?? {}, property)) continue;
+            if (input.link == null) continue;
+            const widget = this.getWidgetFromSlot(input);
+            // These nodes consume the effective widget value directly during execution.
+            if (widget?.options?.readsInput) continue;
+            if (!localInputProperties.has(input)) localInputProperties.set(input, widget ? widget.value : this.properties[property]);
+            const value = this.getInputData(index, LiteGraph.properties_input_binding_check_ancestors);
+            try {
+                this.setProperty(property, value);
+            } finally {
+                if (widget) widget.value = localInputProperties.get(input);
             }
-        });
+        }
     }
 
     doUpdateBindedOutputProperties() {
-        let thisNode = this;
-        if (!this.outputs) return;
-        this.outputs.forEach((ob_output) => {
-            if (ob_output.param_bind) {
-                LiteGraph.log_verbose("lgraphnode", "doUpdateBindedOutputProperties", "has bind", ob_output, thisNode);
-                if (thisNode.properties && typeof(thisNode.properties[ob_output.name]) !== "undefined") {
-                    let propertyData = this.properties[ob_output.name];
-                    LiteGraph.log_verbose("lgraphnode", "doUpdateBindedOutputProperties", "update value", ob_output.name, propertyData, thisNode);
-                    this.setOutputData(ob_output.name, propertyData);
-                } else {
-                    LiteGraph.log_warn("lgraphnode", "doUpdateBindedOutputProperties", "inexisting property", ob_output.name, thisNode);
-                }
-            }
-        });
+        for (const [index, output] of(this.outputs ?? []).entries()) {
+            const property = output.property ?? (LiteGraph.properties_allow_output_binding && output.param_bind ? output.name : null);
+            const widget = output.widget?.fallback && this.getWidgetFromSlot(output);
+            if (widget && (!property || this.isWidgetLinked(widget))) this.setOutputData(index, this.getSlotWidgetValue(widget));
+            else if (property && Object.hasOwn(this.properties ?? {}, property)) this.setOutputData(index, this.properties[property]);
+        }
     }
 
     /**
@@ -23091,6 +23400,9 @@ class LGraphNode {
             preserveSlot: true
         });
         const removedInput = this.inputs.splice(slot, 1)[0];
+        const widget = this.getWidgetFromSlot(removedInput);
+        if (removedInput?.property && widget) this.setProperty(removedInput.property, widget.value);
+        this._removeUnusedSlotWidget(removedInput);
 
         this.inputs.slice(slot).filter((input) => !!input).forEach((input) => {
             const link = this.graph.links[input.link];
@@ -23113,7 +23425,9 @@ class LGraphNode {
         this.disconnectOutput(slot, null, {
             preserveSlot: true
         });
+        const removedOutput = this.outputs[slot];
         this.outputs = this.outputs.filter((_, index) => index !== slot);
+        this._removeUnusedSlotWidget(removedOutput);
 
         this.outputs.slice(slot).forEach((output) => {
             if (!output || !output.links) {
@@ -23243,13 +23557,14 @@ class LGraphNode {
 
         // widgets calc
         let widgetsHeight = 0;
-        if (this.widgets && this.widgets.length) {
+        const visibleWidgets = this.widgets?.filter((widget) => widget && !widget.options?.collapsedOnly);
+        if (visibleWidgets?.length) {
             // width fallback
             size[0] = Math.max(size[0], LiteGraph.NODE_MIN_WIDTH * 1.5);
             // cycle widgets
-            for (var i = 0, l = this.widgets.length; i < l; ++i) {
-                if (this.widgets[i].computeSize) {
-                    const wSize = this.widgets[i].computeSize(size[0]);
+            for (const widget of visibleWidgets) {
+                if (widget.computeSize) {
+                    const wSize = widget.computeSize(size[0]);
                     widgetsHeight += wSize[1] + 4;
                     size[0] = Math.max(size[0], wSize[0]);
                 } else {
@@ -23474,12 +23789,328 @@ class LGraphNode {
     /** @returns {object|null} the input attached to a widget */
     getSlotFromWidget(widget) {
         if (!widget || !this.inputs) return null;
+        if (widget._autoInputSlot) return this.inputs.includes(widget._autoInputSlot) ? widget._autoInputSlot : null;
         return this.inputs.find((input) => LGraphNode.isWidgetInputSlot(input) && input.widget.name === widget.name) ?? null;
+    }
+
+    _effectiveWidgetInput(widget) {
+        const attached = this.getSlotFromWidget(widget);
+        if (attached || !widget?.options?.property) return attached;
+        const native = this.constructor.inputProperties?.[widget.options.property];
+        return native != null ? this.inputs?.find((slot) => slot.name === native) : null;
     }
 
     /** @returns {boolean} true when the widget's input is connected (the widget is then disabled) */
     isWidgetLinked(widget) {
-        return this.getSlotFromWidget(widget)?.link != null;
+        return this._effectiveWidgetInput(widget)?.link != null;
+    }
+
+    _removeUnusedSlotWidget(slot) {
+        if (!slot?.widget?.type) return;
+        const widget = this.getWidgetFromSlot(slot);
+        if (!widget || this.getSlotFromWidget(widget) || this.getOutputFromWidget(widget) ||
+            Object.values(this.property_widgets ?? {}).some((spec) => spec.name === widget.name)) return;
+        this.widgets.splice(this.widgets.indexOf(widget), 1);
+    }
+
+    /** The output, if any, using this widget as its source. */
+    getOutputFromWidget(widget) {
+        return widget && !widget._autoInputSlot ? this.outputs?.find((output) => output.widget?.name === widget.name) : undefined;
+    }
+
+    getSlotWidgetValue(widget, mapLocal) {
+        if (!widget) return undefined;
+        const input = this._effectiveWidgetInput(widget);
+        if (input?.link != null) return this.getInputData(this.inputs.indexOf(input));
+        const property = widget.options?.property;
+        const local = property != null && Object.hasOwn(this.properties ?? {}, property) ? this.properties[property] : widget.value;
+        return mapLocal ? mapLocal(local) : local;
+    }
+
+    isSlotWidgetVisible(widget) {
+        const input = this.getSlotFromWidget(widget);
+        const output = this.getOutputFromWidget(widget);
+        const visible = (slot, linked) => !slot || slot.widget?.visibility !== (linked ? "hide-connected" : "hide-unconnected");
+        return visible(input, input?.link != null) && visible(output, !!output?.links?.length);
+    }
+
+    getAutoInputWidgetsVisible() {
+        const graph = this.graph?.rootGraph ?? this.graph;
+        return this.flags?.autoInputWidgets ?? graph?.config?.autoInputWidgets ??
+            LiteGraph.settings?.get("LiteGraph.Node.AutoInputWidgets") ?? false;
+    }
+
+    refreshAutoInputWidgets() {
+        this.setDirtyCanvas(true, true);
+    }
+
+    _inputWidgetProperty(slot) {
+        if (slot.property) return slot.property;
+        const declared = this.constructor.inputProperties;
+        const native = declared && Object.keys(declared).find((property) => declared[property] === slot.name);
+        if (native) return native;
+        return slot.param_bind && LiteGraph.properties_allow_input_binding && Object.hasOwn(this.properties ?? {}, slot.name) ? slot.name : null;
+    }
+
+    /** Derived controls never enter widgets_values or change a document merely by displaying it. */
+    getAutoInputWidget(slot) {
+        if (!slot || slot.widget || slot.type === LiteGraph.EVENT || slot.autoInputWidget === false ||
+            !this.getAutoInputWidgetsVisible()) return null;
+        const property = this._inputWidgetProperty(slot);
+        if (property && this.widgets?.some((widget) => widget.options?.property === property)) return null;
+        const info = property ? this.getPropertyInfo(property) : null;
+        if (info?.readonly || info?.prevent_input_bind) return null;
+        const registry = LiteGraph.valueTypes;
+        const type = slot.autoInputWidget ?? registry?.autoInputWidget(info?.type) ?? registry?.autoInputWidget(slot.type);
+        const definition = registry?.get(type);
+        const valueDefinition = registry?.get(info?.type) ?? registry?.get(slot.type) ?? definition;
+        const widgetClass = type && (LiteGraph.widget_types[type] ?? LiteGraph.widget_types[definition?.widget]);
+        if (!widgetClass) return null;
+        const values = info?.values ?? slot.values ?? valueDefinition?.options?.values ?? definition?.options?.values;
+        if (definition?.widget === "combo" && !values) return null;
+        let entry = automaticInputEditors.get(slot);
+        if (!entry || entry.type !== type || entry.definition !== definition || entry.valueDefinition !== valueDefinition || entry.widget.constructor !== widgetClass ||
+            entry.property !== property || entry.values !== values) {
+            const options = {
+                ...definition?.options,
+                ...valueDefinition?.options,
+                ...info,
+                ...(values ? {
+                    values
+                } : {}),
+                property
+            };
+            const widget = new widgetClass({
+                name: slot.name,
+                type,
+                options
+            });
+            widget._autoInputSlot = slot;
+            widget._valueType = valueDefinition?.name ?? type;
+            entry = {
+                type,
+                definition,
+                valueDefinition,
+                widget,
+                property,
+                values,
+                defaultValue: registry.defaultValue(widget._valueType, options)
+            };
+            automaticInputEditors.set(slot, entry);
+        }
+        const widget = entry.widget;
+        const local = property ? this.properties[property] : Object.hasOwn(slot, "localValue") ? slot.localValue : entry.defaultValue;
+        if (!Object.hasOwn(entry, "local") || !Object.is(local, entry.local)) {
+            entry.local = local;
+            widget.value = local;
+        }
+        return widget;
+    }
+
+    getSlotWidgetType(type) {
+        if (typeof type !== "string" || /[,|]/.test(type)) return null;
+        return LiteGraph.valueTypes?.resolveWidgetClass(type, LiteGraph.widget_types) ? type : null;
+    }
+
+    _restoreSlotWidget(slot) {
+        const spec = slot.widget;
+        if (!spec?.type || !this.getSlotWidgetType(spec.type)) return null;
+        const found = this.getWidgetFromSlot(slot);
+        if (found) return found;
+        const options = {
+            ...spec.options,
+            ...(slot.property ? {
+                property: slot.property
+            } : {})
+        };
+        return this.addWidget(spec.type, spec.name, spec.value, null, options);
+    }
+
+    /** Attach one typed editor to a slot or reuse a property’s existing widget. */
+    attachSlotWidget(input, index, {
+        widget,
+        type,
+        value
+    } = {}) {
+        const slots = input ? this.inputs : this.outputs;
+        const slot = slots?.[index];
+        if (!slot || slot.type === LiteGraph.EVENT) return null;
+        if (slot.widget && this.getWidgetFromSlot(slot)) return this.getWidgetFromSlot(slot);
+        const property = input ? this._inputWidgetProperty(slot) : slot.property ?? (slot.param_bind ? slot.name : null);
+        if (!widget && property) widget = this.widgets?.find((w) => w.options?.property === property);
+        const other = widget && (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget));
+        if (other && other !== slot) return null;
+        type ??= this.getSlotWidgetType(slot.type);
+        if (!widget && !type) return null;
+        if (value === undefined && Object.hasOwn(slot, "localValue")) value = slot.localValue;
+        if (property && Object.hasOwn(this.properties ?? {}, property)) {
+            slot.property = property;
+            value ??= this.properties[property];
+        }
+        if (widget) {
+            const shared = this.getSlotFromWidget(widget)?.widget ?? this.getOutputFromWidget(widget)?.widget;
+            slot.widget = {
+                ...shared,
+                name: widget.name,
+                fallback: true
+            };
+        } else {
+            const stem = slot.name || (input ? "Input" : "Output");
+            let name = stem;
+            for (let suffix = 2; this.findWidget(name) >= 0; suffix++) name = `${stem} ${suffix}`;
+            const info = slot.property ? this.getPropertyInfo(slot.property) : null;
+            const options = info?.values ? {
+                values: info.values
+            } : {};
+            slot.widget = {
+                name,
+                type,
+                options,
+                fallback: true,
+                value: value === undefined ? LiteGraph.valueTypes.defaultValue(type, options) : value
+            };
+            widget = this._restoreSlotWidget(slot);
+            if (!widget) {
+                delete slot.widget;
+                return null;
+            }
+        }
+        delete slot.localValue;
+        this.autoSize(true);
+        this.setDirtyCanvas(true, true);
+        return widget;
+    }
+
+    /** Show a property in a typed widget or attach an existing widget to that property. */
+    bindPropertyWidget(property, widget) {
+        if (!property || property in Object.prototype) return null;
+        const present = Object.hasOwn(this.properties ?? {}, property);
+        const info = present ? this.getPropertyInfo(property) : null;
+        if (info?.readonly) return null;
+        const existing = this.widgets?.find((item) => item?.options?.property === property);
+        if (existing && widget && widget !== existing) return null;
+        if (existing) {
+            this.attachPropertySlots(property, existing);
+            return existing;
+        }
+        if (widget?.options?.property || widget?.type === "button" || (!present && !widget)) return null;
+        const type = widget?.type ?? this.getSlotWidgetType(info?.widget ?? info?.type);
+        if (!type || (widget && present && !LiteGraph.isValidConnection(typeof widget.value, typeof this.properties[property]))) return null;
+        if (!present) this.addProperty(property, widget.value, LiteGraph.valueTypes?.get(type)?.name ?? type);
+        const value = this.properties[property];
+        let name = property;
+        for (let suffix = 2; !widget && this.findWidget(name) >= 0; suffix++) name = `${property} ${suffix}`;
+        const options = info?.values ? {
+            values: info.values
+        } : {};
+        const spec = widget ? {
+            name: widget.name
+        } : {
+            name,
+            type,
+            options
+        };
+        widget ??= this._restoreSlotWidget({
+            widget: {
+                ...spec,
+                value
+            },
+            property
+        });
+        if (!widget) return null;
+        widget.options.property = property;
+        if (!this.isWidgetLinked(widget)) widget.value = value;
+        (this.property_widgets ??= {})[property] = spec;
+        for (const slot of [this.getSlotFromWidget(widget), this.getOutputFromWidget(widget)]) {
+            if (slot) {
+                slot.property = property;
+                slot.param_bind = true;
+            }
+        }
+        this.attachPropertySlots(property, widget);
+        this.doUpdateBindedOutputProperties();
+        this.setDirtyCanvas(true, true);
+        return widget;
+    }
+
+    attachPropertySlots(property, widget) {
+        for (const input of [true, false]) {
+            const slots = input ? this.inputs : this.outputs;
+            const index = slots?.findIndex((slot) => slot.property === property || (slot.param_bind && slot.name === property) ||
+                (input && this.constructor.inputProperties?.[property] === slot.name));
+            if (index >= 0) this.attachSlotWidget(input, index, {
+                widget
+            });
+        }
+    }
+
+    /** Expose a property or widget through a typed input or output, reusing a matching port. */
+    exposeSlotValue(input, name, widget, slotType) {
+        const property = widget?.options?.property ?? (!widget ? name : null);
+        const info = property ? this.getPropertyInfo(property) : null;
+        if (input ? info?.readonly || info?.prevent_input_bind : info?.prevent_output_bind) return null;
+        const value = property ? this.properties?.[property] : widget?.value;
+        const widgetType = widget?.type ?? info?.widget ?? info?.type;
+        const valueType = LiteGraph.valueTypes?.get(widgetType)?.name;
+        const type = valueType === "enum" || (valueType === "object" && Array.isArray(value)) ?
+            (Array.isArray(value) ? "array" : typeof value) :
+            {
+                text: "string",
+                slider: "number",
+                int: "number",
+                code: "string"
+            } [valueType] ?? info?.type ?? valueType ?? typeof value;
+        const lookup = input ? this.findInputSlot.bind(this) : this.findOutputSlot.bind(this);
+        const slots = input ? this.inputs : this.outputs;
+        widget ??= property && this.widgets?.find((item) => item.options?.property === property);
+        const previous = (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget)) ??
+            slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property)));
+        if (previous) {
+            if (property) previous.property = property;
+            this.attachSlotWidget(input, slots.indexOf(previous), {
+                widget,
+                type: this.getSlotWidgetType(widgetType),
+                value
+            });
+            return previous;
+        }
+        const nativeName = input && property ? this.constructor.inputProperties?.[property] : undefined;
+        const native = nativeName != null && slots?.find((slot) => slot.name === nativeName);
+        if (native && !native.property && (!native.widget || this.getWidgetFromSlot(native) === widget)) {
+            native.property = property;
+            this.attachSlotWidget(true, slots.indexOf(native), {
+                widget,
+                type: this.getSlotWidgetType(widgetType),
+                value
+            });
+            return native;
+        }
+        // A matching label alone does not describe how the node reads or computes its native slot.
+        if (lookup(name) >= 0) {
+            const stem = name + " (property)";
+            name = stem;
+            for (let n = 2; lookup(name) >= 0; n++) name = stem + " " + n;
+        }
+        const options = {
+            removable: true,
+            nameLocked: true
+        };
+        if (input) this.addInput(name, slotType ?? (type === "undefined" ? "*" : type), options);
+        else this.addOutput(name, slotType ?? (type === "undefined" ? "*" : type), options);
+        const index = lookup(name);
+        const slot = (input ? this.inputs : this.outputs)[index];
+        if (property) {
+            slot.property = property;
+            slot.param_bind = true;
+        }
+        const editorType = this.getSlotWidgetType(widgetType) ?? this.getSlotWidgetType(slot.type);
+        this.attachSlotWidget(input, index, {
+            widget,
+            type: editorType,
+            value
+        });
+        if (!input) this.doUpdateBindedOutputProperties();
+        return slot;
     }
 
     /**
@@ -23494,37 +24125,18 @@ class LGraphNode {
             LiteGraph.log_warn("lgraphnode", "addWidgetInput", "widget not found", widgetOrName);
             return null;
         }
-        const existing = this.getSlotFromWidget(widget);
-        if (existing) return existing;
-        const byWidgetType = {
-            number: "number",
-            slider: "number",
-            toggle: "boolean",
-            boolean: "boolean",
-            text: "string",
-            string: "string"
-        };
-        return this.addInput(widget.name, type ?? byWidgetType[widget.type] ?? "*", {
-            widget: {
-                name: widget.name
-            },
-            label: widget.label
-        });
+        return this.exposeSlotValue(true, widget.name, widget, type);
     }
 
     /**
      * The value of a widget for execution: the data of its linked input when connected,
-     * otherwise the widget value.
+     * otherwise its bound property or standalone value. mapLocal can normalize an older saved value.
      * @param {string} name - widget name
+     * @param {Function} [mapLocal] - optional conversion for disconnected values
      */
-    getWidgetValue(name) {
+    getWidgetValue(name, mapLocal) {
         const widget = this.widgets?.find((w) => w?.name === name);
-        const input = widget ? this.getSlotFromWidget(widget) : null;
-        if (input && input.link != null) {
-            const data = this.getInputData(this.inputs.indexOf(input));
-            if (data !== undefined) return data;
-        }
-        return widget?.value;
+        return this.getSlotWidgetValue(widget, mapLocal);
     }
 
     addCustomWidget(custom_widget) {
@@ -24374,6 +24986,16 @@ class LGraphNode {
                 input
             }
             of notifications) {
+            if (input && (input.property || localInputProperties.has(input)) && input.link == null) {
+                const widget = target?.getWidgetFromSlot(input);
+                const captured = localInputProperties.has(input);
+                const local = captured ? localInputProperties.get(input) : widget?.value;
+                localInputProperties.delete(input);
+                if (captured || (widget && !widget.options?.readsInput)) notify(() => target.setProperty(target._inputWidgetProperty(input), local));
+            }
+            if (input?.widget && input.link == null && target.getOutputFromWidget(target.getWidgetFromSlot(input))) {
+                notify(() => target.doUpdateBindedOutputProperties());
+            }
             const recorded = opts.doProcessChange ?? true;
             if (recorded) graph._markChange?.("link");
             notify(() => graph.onGraphChanged({
@@ -24514,17 +25136,14 @@ class LGraphNode {
         }
 
         // default vertical slots
+        const widget = this.getWidgetFromSlot(list?.[slot_number]);
+        if (widget?.last_y != null && this.isSlotWidgetVisible(widget)) {
+            out[0] = this.pos[0] + (is_input ? offset : this.size[0] + 1 - offset);
+            out[1] = this.pos[1] + widget.last_y + LiteGraph.NODE_WIDGET_HEIGHT * 0.5;
+            return out;
+        }
         if (is_input) {
             out[0] = this.pos[0] + offset;
-            const input = this.inputs?.[slot_number];
-            if (input && LGraphNode.isWidgetInputSlot(input)) {
-                // a widget input sits on its widget's row (known once the widgets were drawn)
-                const widget = this.getWidgetFromSlot(input);
-                if (widget?.last_y != null) {
-                    out[1] = this.pos[1] + widget.last_y + LiteGraph.NODE_WIDGET_HEIGHT * 0.5;
-                    return out;
-                }
-            }
             out[1] = this.pos[1] + (row + 0.7) * LiteGraph.NODE_SLOT_HEIGHT + (this.constructor.slot_start_y || 0);
             return out;
         }
@@ -24652,17 +25271,13 @@ class LGraphNode {
      * @method collapse
      **/
     collapse(force) {
-        this.graph.onGraphChanged({
-            action: "collapse"
-        });
         if (this.constructor.collapsable === false && !force) {
             return;
         }
-        if (!this.flags.collapsed) {
-            this.flags.collapsed = true;
-        } else {
-            this.flags.collapsed = false;
-        }
+        this.flags.collapsed = !this.flags.collapsed;
+        this.graph?.onGraphChanged({
+            action: "collapse"
+        });
         this.setDirtyCanvas(true, true);
     }
 
@@ -27025,7 +27640,8 @@ class Subgraph {
     }
 
     /** writes a promoted value into the inner widget (and its property), as the canvas would */
-    _applyPromoted(promoted, value = promoted.widget.value) {
+    _applyPromoted(promoted, value) {
+        if (arguments.length < 2) value = promoted.widget.value;
         const {
             node,
             innerWidget
@@ -27037,7 +27653,7 @@ class Subgraph {
             def_cb: node.onWidgetChanged
         }, innerWidget.name, value, old, innerWidget);
         const property = innerWidget.options?.property;
-        if (property && node.properties?.[property] !== undefined) node.properties[property] = value;
+        if (property && Object.hasOwn(node.properties ?? {}, property)) node.properties[property] = value;
         innerWidget.callback?.(value, null, node, null, null, value);
     }
 
@@ -28150,7 +28766,7 @@ class GraphInput {
 
         this.setOutputData(
             0,
-            data.value !== undefined ? data.value : this.properties.value,
+            Object.hasOwn(data, "value") ? data.value : this.properties.value,
         );
     }
 
@@ -30080,6 +30696,13 @@ class ValueTypeRegistry {
         } : null;
     }
 
+    /** Resolve an automatic input editor through the same type aliases and base types as panel editors. */
+    autoInputWidget(type) {
+        const def = this.get(type);
+        if (typeof def?.autoInputWidget === "string") return def.autoInputWidget;
+        return def?.autoInputWidget === true ? def.name : null;
+    }
+
     /** Text for any value: numbers trimmed, objects as JSON. */
     static formatAny(value) {
         if (value === undefined) return "";
@@ -30162,6 +30785,7 @@ class ValueTypeRegistry {
         });
         return {
             boolean: {
+                autoInputWidget: true,
                 label: "On / off",
                 aliases: ["bool", "toggle", "BOOLEAN", "checkbox"],
                 widget: "toggle",
@@ -30172,6 +30796,7 @@ class ValueTypeRegistry {
                 parse: (text) => !["", "false", "0", "off", "no"].includes(String(text).trim().toLowerCase()),
             },
             number: {
+                autoInputWidget: true,
                 label: "Number",
                 description: "A number. Arithmetic is allowed when typing (2*8+1, pi/2).",
                 examples: ["1.5", "2*8+1"],
@@ -30210,6 +30835,7 @@ class ValueTypeRegistry {
                 },
             },
             string: {
+                autoInputWidget: true,
                 label: "Text",
                 aliases: ["str", "STRING"],
                 widget: "text",
@@ -30229,6 +30855,7 @@ class ValueTypeRegistry {
                 },
             },
             enum: {
+                autoInputWidget: true,
                 label: "Choice",
                 description: "One of a list of values.",
                 aliases: ["combo", "COMBO", "select", "choice"],
@@ -30243,6 +30870,7 @@ class ValueTypeRegistry {
                 },
             },
             color: {
+                autoInputWidget: true,
                 label: "Colour",
                 description: "A CSS colour: #rrggbb, #rrggbbaa, rgb(...) or a name.",
                 examples: ["#ff8800", "#33669980", "rebeccapurple"],
@@ -30498,7 +31126,7 @@ function defaultPanelEditors() {
             create(ctx) {
                 const element = panelEl(ctx.doc, "span", "lg-readonly");
                 const set = (value) => {
-                    element.textContent = LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value);
+                    element.textContent = value == null ? String(value) : LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value);
                 };
                 set(ctx.value);
                 if (!ctx.valueType && ctx.type && !["object", "array"].includes(ctx.type)) element.title = `No editor is registered for type "${ctx.type}"`;
@@ -31716,6 +32344,24 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
         panel.addSection("Document", {
             id: "graph-document"
         });
+        if (root?.config) {
+            panel.addRow({
+                name: "Automatic input widgets",
+                value: root.config.autoInputWidgets == null ? "Use editor default" : root.config.autoInputWidgets ? "Show" : "Hide",
+                info: {
+                    type: "enum",
+                    values: ["Use editor default", "Show", "Hide"]
+                },
+                commit: (choice) => root.transact("inputWidgetVisibility", () => {
+                    if (choice === "Use editor default") delete root.config.autoInputWidgets;
+                    else root.config.autoInputWidgets = choice === "Show";
+                    root.onGraphChanged({
+                        action: "inputWidgetVisibility"
+                    });
+                    graphcanvas.setDirty(true, true);
+                }),
+            });
+        }
         const count = (graph, fn) => graph?._nodes?.reduce((n, node) => n + fn(node) + (node.subgraph ? count(node.subgraph, fn) : 0), 0) ?? 0;
         const facts = [
             ["Nodes", root?._nodes?.length ?? 0, "Nodes in this graph (subgraph contents not included)"],
@@ -31864,6 +32510,7 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                         commit: (v) => {
                             try {
                                 settings.set(def.id, v);
+                                if (def.id === "LiteGraph.Node.AutoInputWidgets") graphcanvas.node_panel?.refresh();
                             } catch (error) {
                                 graphcanvas.showExecutionNotice(error.message);
                                 return false;
@@ -31954,10 +32601,11 @@ function panelSlotColor(canvas, type) {
 /** A signature of what the node panel's layout depends on (rebuilt when it changes). */
 function panelNodeSignature(node) {
     return JSON.stringify([
+        node.getAutoInputWidgetsVisible?.(),
         Object.keys(node.properties ?? {}),
         (node.widgets ?? []).map((w) => [w?.name, w?.type]),
-        (node.inputs ?? []).map((s) => [s.name, s.type, s.link != null]),
-        (node.outputs ?? []).map((s) => [s.name, s.type, s.links?.length ?? 0]),
+        (node.inputs ?? []).map((s) => [s.name, s.type, s.link != null, s.property, s.widget?.name, s.widget?.visibility]),
+        (node.outputs ?? []).map((s) => [s.name, s.type, s.links?.length ?? 0, s.property, s.widget?.name, s.widget?.visibility]),
         node.mode,
     ]);
 }
@@ -32133,6 +32781,15 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const rowFor = (name) => panel._rows.find((row) => row.dataset.property === name && row.closest(".lg-section")?.dataset.section === "properties") ??
         panel._rows.find((row) => row.dataset.property === name);
 
+    const linkedPropertyInput = (name) => node.inputs?.find((input) => input.link != null &&
+        (input.property === name || node.constructor.inputProperties?.[name] === input.name ||
+            node.getWidgetFromSlot(input)?.options?.property === name ||
+            (LiteGraph.properties_allow_input_binding && input.param_bind && input.name === name)));
+    const propertyValue = (name) => {
+        const input = linkedPropertyInput(name);
+        return input ? node.getInputData(node.inputs.indexOf(input)) : node.properties[name];
+    };
+
     function inner_refresh() {
         const scroll = panel.content.scrollTop;
         const query = panel.filter_state.query;
@@ -32158,6 +32815,20 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 panel.title_element.textContent = v;
             }
         });
+        panel.addRow({
+            name: "node-tooltip",
+            label: "Tooltip",
+            value: node.tooltip ?? node.properties?.tooltip ?? "",
+            info: {
+                type: "text",
+                tooltip: "Custom text shown over the node. Clear it to use the node's built-in explanation."
+            },
+            commit: (value) => edit("Edit tooltip", () => {
+                node.tooltip = value.trim();
+            }),
+        });
+        const description = graphcanvas.getNodeTooltipText(node);
+        if (description) panel.addNote(description, "lg-note");
         const validModes = LiteGraph.getValidNodeModes?.(node) ?? LiteGraph.NODE_MODES.map((_, i) => i);
         const invalid = LiteGraph.NODE_MODES.filter((_, i) => !validModes.includes(i));
         panel.addRow({
@@ -32214,12 +32885,29 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             commit: (v) => edit("Pin", () => node.pin(v))
         });
 
+        const bindingButtons = (row, actions) => {
+            if (!actions.length) return;
+            const controls = panelEl(doc, "span", "lg-slot-actions");
+            for (const entry of actions) {
+                const button = panelEl(doc, "button", "lg-btn", entry.content);
+                button.type = "button";
+                button.disabled = !!entry.disabled;
+                button.title = entry.title ?? entry.content;
+                button.addEventListener("click", entry.callback);
+                controls.appendChild(button);
+            }
+            row.appendChild(controls);
+        };
+
         // Properties
         const props = Object.keys(node.properties ?? {});
         if (props.length) {
             panel.addSection("Properties", {
                 id: "properties"
             });
+            const bulk = panelEl(doc, "div", "lg-expose-all", "Expose all");
+            bindingButtons(bulk, graphcanvas.getBulkExposureOptions(node));
+            panel._target.appendChild(bulk);
             const entries = props.map((pName, index) => ({
                     pName,
                     index,
@@ -32249,7 +32937,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                         info
                     }
                     of list) {
-                    const value = node.properties[pName];
+                    const value = propertyValue(pName);
                     // in case the node wants control over its panel row
                     // (registered handlers too; its own rule: any truthy result, a {return_value} counting by its value;
                     // strict with LiteGraph.Hooks.StrictHandled)
@@ -32259,17 +32947,23 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                         }, pName, panel, value, info, fUpdate) :
                         node.onAddPropertyToPanel?.(pName, panel, value, info, fUpdate);
                     if (CallbackHandler.handledAt("onAddPropertyToPanel", r, panelRowHandled)) continue;
-                    panel.addRow({
+                    const connected = !!linkedPropertyInput(pName);
+                    const row = panel.addRow({
                         name: pName,
                         value,
                         info: {
                             ...info,
+                            readonly: !!(info.readonly || connected),
+                            ...(connected ? {
+                                editor: "readonly"
+                            } : {}),
                             type: info.type ?? (typeof value === "number" ? "number" : undefined)
                         },
                         target: node,
                         commit: (v) => commitEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
                         preview: (v) => previewEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
                     });
+                    bindingButtons(row, graphcanvas.getValueExposureOptions(node, pName));
                 }
             }
             panel._target = body;
@@ -32277,7 +32971,8 @@ PanelBuilder.showNode = function(graphcanvas, node) {
 
         // Widgets that no property backs
         const bound = new Set(props);
-        const widgets = (node.widgets ?? []).filter((w) => w && !(w.options?.property && bound.has(w.options.property)) && !bound.has(w.name));
+        const widgets = (node.widgets ?? []).filter((w) => w && node.isSlotWidgetVisible(w) &&
+            !(w.options?.property && bound.has(w.options.property)) && !bound.has(w.name));
         if (widgets.length) {
             panel.addSection("Widgets", {
                 id: "widgets"
@@ -32305,35 +33000,45 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     ...(w.options ?? {})
                 };
                 delete opts.property;
-                panel.addRow({
+                const row = panel.addRow({
                     name: w.name ?? "",
                     label: w.label || w.name,
-                    value: w.value,
+                    value: node.getSlotWidgetValue(w),
                     info: {
                         ...opts,
                         widget: w.type === "text" && !opts.multiline ? "string" : w.type,
                         type: w.type,
                         map_stores: "key",
                         readonly: !!(w.disabled || linked),
+                        ...(linked ? {
+                            editor: "readonly"
+                        } : {}),
                         tooltip: w.tooltip ?? opts.tooltip ?? (linked ? "Driven by its linked input" : undefined)
                     },
                     target: w,
                     keywords: ["widget"],
                     commit: (v) => commitEdit(`Edit ${w.name}`, () => graphcanvas.applyWidgetValue(node, w, v)),
                     preview: (v) => previewEdit(`Edit ${w.name}`, () => graphcanvas.applyWidgetValue(node, w, v)),
-                }).dataset.widget = "1";
+                });
+                row.dataset.widget = "1";
+                bindingButtons(row, graphcanvas.getValueExposureOptions(node, w.name, w));
             }
         }
 
         // Inputs and outputs
         const slotRows = (title, id, slots, isInput) => {
-            if (!slots?.length) return;
             panel.addSection(title, {
                 id,
                 collapsed: false
             });
+            if (!isInput || node.constructor.allowCustomInputs === true) {
+                const create = panelEl(doc, "button", "lg-btn", isInput ? "Create input" : "Create output");
+                create.type = "button";
+                create.addEventListener("click", (event) => graphcanvas.showNewSlotMenu(node, isInput, event));
+                panel._target.appendChild(create);
+            }
             const slotDefs = (isInput ? def?.inputs : def?.outputs) ?? [];
-            slots.forEach((slot, index) => {
+            (slots ?? []).forEach((slot, index) => {
                 const row = panelEl(doc, "div", "property lg-row lg-slot");
                 row.dataset.property = slot.name ?? String(index);
                 row.dataset.order = String(panel._row_counter++);
@@ -32364,7 +33069,40 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     value.append(go);
                 }
                 if (!links.length) value.append(panelEl(doc, "span", "lg-muted", slot.optional ? "optional, not connected" : "not connected"));
+                const autoWidget = isInput && node.getAutoInputWidget?.(slot);
+                if (autoWidget) {
+                    const connected = slot.link != null;
+                    const editor = panel.addRow({
+                        name: slot.name,
+                        label: slot.label || slot.name,
+                        value: node.getSlotWidgetValue(autoWidget),
+                        info: {
+                            ...autoWidget.options,
+                            type: autoWidget.type,
+                            ...(connected ? {
+                                readonly: true,
+                                editor: "readonly"
+                            } : {})
+                        },
+                        commit: (next) => commitEdit("Edit input value", () => graphcanvas.applyWidgetValue(node, autoWidget, next)),
+                    });
+                    editor.dataset.autoInput = String(index);
+                    editor.appendChild(value);
+                    return;
+                }
                 row.append(name, value);
+                const widgetOptions = graphcanvas.getSlotWidgetMenu(node, isInput, index);
+                if (widgetOptions.length) {
+                    const control = panelEl(doc, "button", "lg-btn", node.getWidgetFromSlot(slot) ? "Widget…" : "Add typed widget");
+                    control.type = "button";
+                    control.addEventListener("click", (event) => {
+                        if (!node.getWidgetFromSlot(slot)) widgetOptions[0].callback();
+                        else LiteGraph.ContextMenu(widgetOptions, {
+                            event
+                        }, graphcanvas.getCanvasWindow());
+                    });
+                    value.appendChild(control);
+                }
                 row.dataset.search = [slot.name, slot.label, slot.type].filter(Boolean).join(" ").toLowerCase();
                 row.setValue = () => {};
                 panel._target.append(row);
@@ -32652,6 +33390,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     return;
                 }
                 rowFor("Title")?.setValue(node.title);
+                rowFor("node-tooltip")?.setValue(node.tooltip ?? node.properties?.tooltip ?? "");
                 panel.title_element.textContent = node.title || "";
                 rowFor("Mode")?.setValue(LiteGraph.NODE_MODES[node.mode]);
                 rowFor("Color")?.setValue(panelNodeColorName(node));
@@ -32659,8 +33398,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 rowFor("Pinned")?.setValue(!!node.flags?.pinned);
                 rowFor("pos")?.setValue([...node.pos]);
                 rowFor("size")?.setValue([...node.size]);
-                for (const w of node.widgets ?? []) panel._rows.find((r) => r.dataset.widget && r.dataset.property === w?.name)?.setValue(w.value);
-                for (const name of Object.keys(node.properties ?? {})) rowFor(name)?.setValue(node.properties[name]);
+                for (const w of node.widgets ?? []) panel._rows.find((r) => r.dataset.widget && r.dataset.property === w?.name)?.setValue(node.getSlotWidgetValue(w));
+                for (const row of panel._rows) {
+                    if (row.dataset.autoInput === undefined) continue;
+                    const widget = node.getAutoInputWidget(node.inputs[Number(row.dataset.autoInput)]);
+                    if (widget) row.setValue(node.getSlotWidgetValue(widget));
+                }
+                for (const name of Object.keys(node.properties ?? {})) rowFor(name)?.setValue(propertyValue(name));
             }, 30);
         };
         panel.addDisposer(events.on("node-property-changed", (e) => {
@@ -32674,6 +33418,9 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         }));
         panel.addDisposer(events.on("graph-changed", soon));
         panel.addDisposer(events.on("changed", soon));
+        panel.addDisposer(events.on("execution-step", () => {
+            if (node.inputs?.some((slot) => slot.link != null && (slot.widget || node.getAutoInputWidget?.(slot)))) soon();
+        }));
         panel.addDisposer(() => clearTimeout(timer));
         const root = graph.rootGraph ?? graph;
         if (root !== graph && root.events?.on) panel.addDisposer(root.events.on("execution-state", () => {
@@ -34964,6 +35711,7 @@ class ConstantNumber {
         this.addProperty("min", 0, "number");
         this.addProperty("max", Number.MAX_SAFE_INTEGER, "number");
         this.widget = this.addWidget("number", "value", 1, "value", {
+            readsInput: true,
             precision: this.properties.precision,
             step: this.properties.step,
             min: this.properties.min
@@ -34983,7 +35731,7 @@ class ConstantNumber {
     }
 
     onExecute() {
-        this.setOutputData(0, parseFloat(this.isWidgetLinked(this.widget) ? this.getWidgetValue("value") : this.properties["value"]));
+        this.setOutputData(0, this.getWidgetValue("value", parseFloat));
     }
 
     getTitle() {
@@ -34999,7 +35747,7 @@ class ConstantNumber {
 
     onDrawBackground() {
         // show the current value
-        this.outputs[0].label = LiteGraph.formatNumber(this.isWidgetLinked(this.widget) ? this.getWidgetValue("value") : this.properties["value"], 3);
+        this.outputs[0].label = LiteGraph.formatNumber(this.getWidgetValue("value"), 3);
     }
 }
 LiteGraph.registerNodeType("basic/const", ConstantNumber);
@@ -35016,6 +35764,7 @@ class ConstantBoolean {
         this.addOutput("bool", "boolean");
         this.addProperty("value", true);
         this.widget = this.addWidget("toggle", "value", true, "value", {
+            readsInput: true,
             on: "true",
             off: "false"
         });
@@ -35025,7 +35774,7 @@ class ConstantBoolean {
     }
 
     onExecute() {
-        this.setOutputData(0, this.properties["value"]);
+        this.setOutputData(0, this.getWidgetValue("value"));
     }
 
     onConfigure() {
@@ -35034,7 +35783,7 @@ class ConstantBoolean {
     }
 
     onDrawBackground() {
-        this.outputs[0].label = this.properties.value ? "true" : "false";
+        this.outputs[0].label = String(this.getWidgetValue("value"));
     }
 
     onGetInputs() {
@@ -35060,13 +35809,15 @@ class ConstantString {
     constructor() {
         this.addOutput("string", "string");
         this.addProperty("value", "");
-        this.widget = this.addWidget("text", "value", "", "value"); // link to property value
+        this.widget = this.addWidget("text", "value", "", "value", {
+            readsInput: true
+        }); // link to property value
         this.widgets_up = true;
         this.size = [180, 30];
     }
 
     onExecute() {
-        this.setOutputData(0, this.properties["value"]);
+        this.setOutputData(0, this.getWidgetValue("value"));
     }
 
     onDropFile(file) {
@@ -35102,6 +35853,9 @@ LiteGraph.registerNodeType("basic/object", ConstantObject);
 
 
 class ConstantFile {
+    static inputProperties = {
+        url: "url"
+    };
 
     static title = "Const File";
     static desc = "Fetches a file from an url";
@@ -35125,10 +35879,10 @@ class ConstantFile {
     }
 
     onExecute() {
-        var url = this.getInputData(0) || this.properties.url;
+        var url = this.getInputOrProperty("url");
         if (url && (url != this._url || this._type != this.properties?.type))
             this.fetchFile(url);
-        this.setOutputData(0, this._data);
+        this.setOutputData(0, this.inputs[0].link != null && !url ? url : this._data);
     }
 
     fetchFile(url) {
@@ -35161,7 +35915,7 @@ class ConstantFile {
             .catch((_error) => {
                 that._data = null;
                 that.boxcolor = "red";
-                console.error?.("error fetching file:", url);
+                LiteGraph.logDiagnostic("error", "basic/file", "error fetching file:", url);
             });
     }
 
@@ -35211,7 +35965,7 @@ class JSONParse {
 
     parse() {
         // read the text now: the action can come before this node ever executed (graph stopped)
-        const str = this.getInputData(1) ?? this._str;
+        const str = this.getInputData(1);
         if (str == null || str === "") return;
         try {
             this._str = str;
@@ -35256,6 +36010,7 @@ class ConstantData {
     onPropertyChanged(name, value) {
         this.widget.value = value;
         if (value == null || value == "") {
+            this._value = value;
             return;
         }
 
@@ -35335,14 +36090,10 @@ class ConstantArray {
 
     onExecute() {
         this.processArray();
-        // clone
-        // this._value.length = v.length;
-        // for (var i = 0; i < v.length; ++i)
-        //     this._value[i] = v[i];
-        // this.changeOutputType("arrayOut", "array");
-        // TODO restart here, convert and reprocess ad array
-        this.setOutputData(0, this._value);
-        this.setOutputData(1, this._value ? this._value.length || 0 : 0);
+        const input = this.inputs[0];
+        const array = input.link != null || input.widget ? this.getInputData(0) : this._value;
+        this.setOutputData(0, array);
+        this.setOutputData(1, array?.length ?? 0);
     }
 
     onAdded() {
@@ -35369,7 +36120,7 @@ class ArrayLength {
         if (["array", "object"].includes(typeof(arr)) && typeof(arr.length) !== "undefined") {
             this.setOutputData(0, arr.length);
         } else {
-            console.debug?.("Not an array or object", typeof(arr), arr);
+            LiteGraph.logDiagnostic("trace", "basic/array_length", "Not an array or object", typeof(arr), arr);
             this.setOutputData(0, null);
         }
     }
@@ -35415,6 +36166,9 @@ LiteGraph.registerNodeType("basic/set_array", SetArray);
 
 
 class ArrayElement {
+    static inputProperties = {
+        index: "index"
+    };
 
     static title = "Array[i]";
     static desc = "Returns an element from an array";
@@ -35428,9 +36182,8 @@ class ArrayElement {
 
     onExecute() {
         var array = this.getInputData(0);
-        var index = this.getInputData(1);
-        if (index == null) index = this.properties?.index;
-        if (array == null || index == null) return;
+        var index = this.getInputOrProperty("index");
+        if (array == null || index == null) return this.setOutputData(0, undefined);
         this.setOutputData(0, array[Math.floor(Number(index))]);
     }
 }
@@ -35461,6 +36214,10 @@ LiteGraph.registerNodeType("basic/array_append", ArrayAppend);
 
 
 class TableElement {
+    static inputProperties = {
+        row: "row",
+        column: "col"
+    };
 
     static title = "Table[row][col]";
     static desc = "Returns an element from a table";
@@ -35476,11 +36233,9 @@ class TableElement {
 
     onExecute() {
         var table = this.getInputData(0);
-        var row = this.getInputData(1);
-        var col = this.getInputData(2);
-        if (row == null) row = this.properties?.row;
-        if (col == null) col = this.properties?.column;
-        if (table == null || row == null || col == null) return;
+        var row = this.getInputOrProperty("row");
+        var col = this.getInputOrProperty("col", "column");
+        if (table == null || row == null || col == null) return this.setOutputData(0, undefined);
         row = table[Math.floor(Number(row))];
         if (row) this.setOutputData(0, row[Math.floor(Number(col))]);
         else this.setOutputData(0, null);
@@ -35926,7 +36681,7 @@ class WatchAdvanced {
             var text = this.value; //WatchAdvanced.toString(this.value);
             this.contlines = LiteGraph.canvasFillTextMultiline(ctx, text, 15, LiteGraph.NODE_TITLE_HEIGHT, this.size[0], lS, 0, y / lS); // context, text, x, y, maxWidth, lineHeight, startLine, endLine
             this.changed = false;
-            console.debug("calculated multiline", this.contlines);
+            LiteGraph.logDiagnostic("trace", "litegraph/basic", "calculated multiline", this.contlines);
         } else {
             //console.debug("not changed",this.contlines);
 
@@ -36101,6 +36856,9 @@ LiteGraph.registerNodeType("basic/cast", Cast);
 
 // Show value inside the debug console
 class Console {
+    static inputProperties = {
+        msg: "msg"
+    };
 
     static title = "Console";
     static desc = "Show value inside the console";
@@ -36121,9 +36879,7 @@ class Console {
     onExecute(param, options) {
         // param is the action
         const action = param;
-        let msg = this.getInputData(1); // getInputDataByName("msg");
-        // if (msg == null || typeof msg == "undefined") return;
-        if (!msg) msg = this.properties?.msg;
+        const msg = this.getInputOrProperty("msg");
         if (action == "log") {
             console.log(msg, param);
         } else if (action == "warn") {
@@ -36199,18 +36955,18 @@ class NodeScript {
     onConfigure(o) {
         if (o.properties.onExecute && LiteGraph.allow_scripts)
             this.compileCode(o.properties.onExecute);
-        else console.warn?.("Script not compiled, LiteGraph.allow_scripts is false");
+        else LiteGraph.logDiagnostic("warn", "basic/script", "Script not compiled, LiteGraph.allow_scripts is false");
     }
 
     onPropertyChanged(name, value) {
         if (name == "onExecute" && LiteGraph.allow_scripts) this.compileCode(value);
-        else console.warn?.("Script not compiled, LiteGraph.allow_scripts is false");
+        else LiteGraph.logDiagnostic("warn", "basic/script", "Script not compiled, LiteGraph.allow_scripts is false");
     }
 
     compileCode(code) {
         this._func = null;
         if (code.length > 256) {
-            console.warn?.("Script too long, max 256 chars");
+            LiteGraph.logDiagnostic("warn", "basic/script", "Script too long, max 256 chars");
         } else {
             var code_low = code.toLowerCase();
             var forbidden_words = [
@@ -36223,15 +36979,15 @@ class NodeScript {
             ]; // bad security solution
             for (var i = 0; i < forbidden_words.length; ++i) {
                 if (code_low.indexOf(forbidden_words[i]) != -1) {
-                    console.warn?.("invalid script");
+                    LiteGraph.logDiagnostic("warn", "basic/script", "invalid script");
                     return;
                 }
             }
             try {
                 this._func = new Function("A", "B", "C", "DATA", "node", code);
             } catch (err) {
-                console.error?.("Error parsing script");
-                console.error?.(err);
+                LiteGraph.logDiagnostic("error", "basic/script", "Error parsing script");
+                LiteGraph.logDiagnostic("error", "basic/script", err);
             }
         }
     }
@@ -36247,8 +37003,8 @@ class NodeScript {
             var C = this.getInputData(2);
             this.setOutputData(0, this._func(A, B, C, this.data, this));
         } catch (err) {
-            console.error?.("Error in script");
-            console.error?.(err);
+            LiteGraph.logDiagnostic("error", "basic/script", "Error in script");
+            LiteGraph.logDiagnostic("error", "basic/script", err);
         }
     }
 
@@ -36268,6 +37024,10 @@ LiteGraph.registerNodeType("basic/script", NodeScript);
 
 
 class GenericCompare {
+    static inputProperties = {
+        A: "A",
+        B: "B"
+    };
 
     static title = "Compare *";
     static desc = "evaluates condition between A and B";
@@ -36295,19 +37055,8 @@ class GenericCompare {
     }
 
     onExecute() {
-        var A = this.getInputData(0);
-        if (A === undefined) {
-            A = this.properties?.A;
-        } else {
-            this.properties.A = A;
-        }
-
-        var B = this.getInputData(1);
-        if (B === undefined) {
-            B = this.properties?.B;
-        } else {
-            this.properties.B = B;
-        }
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
 
         var result = false;
         if (typeof A == typeof B) {
@@ -36486,60 +37235,151 @@ class EvSequence {
 
     constructor() {
         this.flags = {
-            horizontal: true,
             render_box: false,
-            sequenceHorizontal: true
+            sequenceCompact: true
         };
-        this.horizontal = true;
+        this.properties = {
+            layout: "left-right",
+            auto_slots: true
+        };
+        this.horizontal = false;
         for (let i = 0; i < 2; i++) {
             this.addSequenceSlot(true);
             this.addSequenceSlot(false);
         }
     }
 
-    addSequenceSlot(input) {
+    addSequenceSlot(input, automatic = true) {
         const slot = {
-            sequenceAuto: true,
-            locked: true,
+            sequenceAuto: automatic,
+            locked: automatic,
+            removable: !automatic,
             nameLocked: true
         };
         if (input) this.addInput("", LiteGraph.ACTION, slot);
         else this.addOutput("", LiteGraph.EVENT, slot);
     }
 
-    onConfigure() {
-        // Earlier files used flags.horizontal without setting the canvas orientation.
-        this.horizontal = !!this.flags.sequenceHorizontal;
+    static widgets_info = {
+        layout: {
+            type: "enum",
+            values: {
+                "Left to right": "left-right",
+                "Top to bottom": "top-bottom"
+            }
+        },
+        auto_slots: {
+            type: "boolean"
+        },
+    };
+
+    onConfigure(info) {
+        // Keep the orientation of workflows saved before the layout property existed.
+        if (!Object.hasOwn(info.properties ?? {}, "layout")) delete this.properties.layout;
+        if (!Object.hasOwn(info.properties ?? {}, "auto_slots")) delete this.properties.auto_slots;
+        this._legacySequenceLayout = !info.flags?.sequenceCompact;
+        if (this._legacySequenceLayout) delete this.flags.sequenceCompact;
+        this.horizontal = this.properties.layout === "top-bottom" || (!this.properties.layout && !!info.flags?.sequenceHorizontal);
+    }
+
+    onPropertyChanged(name, value) {
+        if (name === "layout") {
+            if (value !== "left-right" && value !== "top-bottom") return false;
+            this.horizontal = value === "top-bottom";
+            if (!this.graph?.isConfiguring) {
+                this.flags.sequenceCompact = true;
+                this._legacySequenceLayout = false;
+                this.autoSize();
+            }
+        }
+        if (name === "auto_slots" && value && this.graph && !this.graph.isConfiguring) {
+            this.updateSequenceSlots(true);
+            this.updateSequenceSlots(false);
+        }
+        this.setDirtyCanvas(true, true);
+    }
+
+    getExtraMenuOptions() {
+        const edit = (name, value) => () => this.graph?.transact("sequenceOptions", () => this.setProperty(name, value));
+        const add = (input) => () => this.graph?.transact("sequenceSlots", () => {
+            this.addSequenceSlot(input, false);
+            this.graph.onGraphChanged({
+                action: "sequenceSlots"
+            });
+        });
+        return [{
+            content: "Sequence options",
+            submenu: {
+                options: [{
+                        content: "Left to right",
+                        disabled: !this.horizontal && !this._legacySequenceLayout,
+                        callback: edit("layout", "left-right")
+                    },
+                    {
+                        content: "Top to bottom",
+                        disabled: this.horizontal && !this._legacySequenceLayout,
+                        callback: edit("layout", "top-bottom")
+                    },
+                    {
+                        content: this.properties.auto_slots !== false ? "Disable automatic slots" : "Enable automatic slots",
+                        callback: edit("auto_slots", this.properties.auto_slots === false)
+                    },
+                    {
+                        content: "Add input",
+                        callback: add(true)
+                    },
+                    {
+                        content: "Add output",
+                        callback: add(false)
+                    },
+                ]
+            },
+        }];
     }
 
     computeSize(out) {
-        if (!this.horizontal) return LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
         const count = (slots) => slots?.filter((slot) => !LiteGraph.LGraphNode.isExecSlot(slot)).length ?? 0;
         const size = out ?? new Float32Array(2);
-        size[0] = Math.max(2, count(this.inputs), count(this.outputs)) * 24 + 12;
-        size[1] = LiteGraph.NODE_SLOT_HEIGHT + 10;
+        if (this._legacySequenceLayout) {
+            if (!this.horizontal) return LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
+            size[0] = Math.max(2, count(this.inputs), count(this.outputs)) * 24 + 12;
+            size[1] = LiteGraph.NODE_SLOT_HEIGHT + 10;
+            return size;
+        }
+        const span = Math.max(2, count(this.inputs), count(this.outputs)) * (this.horizontal ? 20 : 14);
+        size[0] = this.horizontal ? span : 28;
+        size[1] = this.horizontal ? 12 : span;
         return size;
     }
 
     getConnectionPos(input, index, out = new Float32Array(2)) {
         const slots = input ? this.inputs : this.outputs;
-        if (!this.horizontal || this.flags.collapsed || !slots?.[index]?.sequenceAuto) {
+        const slot = slots?.[index];
+        if (this.flags.collapsed || !slot || LiteGraph.LGraphNode.isExecSlot(slot) || (this._legacySequenceLayout && !this.horizontal)) {
             return LiteGraph.LGraphNode.prototype.getConnectionPos.call(this, input, index, out);
         }
-        const column = slots.slice(0, index).filter((slot) => slot.sequenceAuto).length;
-        out[0] = this.pos[0] + 24 * (column + 1);
-        out[1] = this.pos[1] + (input ? -LiteGraph.NODE_TITLE_HEIGHT : this.size[1]);
+        const column = slots.slice(0, index).filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry)).length;
+        if (this.horizontal) {
+            out[0] = this.pos[0] + (this._legacySequenceLayout ? 24 * (column + 1) : 10 + 20 * column);
+            out[1] = this.pos[1] + (input ? (this._legacySequenceLayout ? -LiteGraph.NODE_TITLE_HEIGHT : 0) : this.size[1]);
+        } else {
+            out[0] = this.pos[0] + (input ? 0 : this.size[0]);
+            out[1] = this.pos[1] + 7 + 14 * column;
+        }
         return out;
     }
 
     onConnectionsChange(side, _index, connected, link, slot) {
-        if (!link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LiteGraph.LGraphNode.isExecSlot(slot)) return;
+        if (this.properties.auto_slots === false || !link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LiteGraph.LGraphNode.isExecSlot(slot)) return;
         if (!connected && slot === this._preservedConnectionSlot) return;
-        const input = side === LiteGraph.INPUT;
+        this.updateSequenceSlots(side === LiteGraph.INPUT);
+    }
+
+    updateSequenceSlots(input) {
         const slots = input ? this.inputs : this.outputs;
         const occupied = (entry) => input ? entry.link != null : !!entry.links?.length;
         const sequenceSlots = slots.filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry));
-        if (sequenceSlots.at(-1) && occupied(sequenceSlots.at(-1))) {
+        if (!sequenceSlots.length || occupied(sequenceSlots.at(-1))) {
             this.addSequenceSlot(input);
         } else {
             const spareAfter = slots.findLastIndex((entry) => !LiteGraph.LGraphNode.isExecSlot(entry) && occupied(entry)) + 2;
@@ -36553,6 +37393,10 @@ class EvSequence {
 
     getTitle() {
         return "";
+    }
+
+    get title_mode() {
+        return this._legacySequenceLayout ? LiteGraph.NORMAL_TITLE : LiteGraph.NO_TITLE;
     }
 
     onAction(action, param, options) {
@@ -36637,6 +37481,9 @@ LiteGraph.registerNodeType("events/waitAll", WaitAll);
 
 // Sequencer for events
 class Stepper {
+    static inputProperties = {
+        index: "index"
+    };
 
     static title = "Stepper";
     static desc = "Trigger events sequentially when an tick arrives";
@@ -36670,7 +37517,8 @@ class Stepper {
         if (this.flags?.collapsed) {
             return;
         }
-        var index = this.properties.index || 0;
+        var index = this.isInputConnected(0) ? this._wiredIndex : this.properties.index;
+        if (index == null) return;
         ctx.fillStyle = "#AFB";
         var w = this.size[0];
         var y = (index + 1) * LiteGraph.NODE_SLOT_HEIGHT + 4;
@@ -36682,6 +37530,11 @@ class Stepper {
     }
 
     onExecute() {
+        if (!this.isInputConnected(0)) {
+            delete this._wiredIndex;
+            this.setOutputData(0, this.properties.index);
+            return;
+        }
         var index = this.getInputData(0);
         if (index != null) {
             index = Math.floor(index);
@@ -36690,22 +37543,25 @@ class Stepper {
                 0,
                 this.outputs ? this.outputs.length - 2 : 0,
             );
-            if (index != this.properties.index) {
-                this.properties.index = index;
+            if (index !== (Object.hasOwn(this, "_wiredIndex") ? this._wiredIndex : this.properties.index)) {
                 this.triggerSlot(index + 1);
             }
         }
 
-        this.setOutputData(0, this.properties.index);
+        this._wiredIndex = index;
+        this.setOutputData(0, index);
     }
 
     onAction(action, param, options) {
-        if (action == "reset") this.properties.index = 0;
-        else if (action == "step") {
-            this.triggerSlot(this.properties.index + 1, param, null, options);
-            var n = this.outputs ? this.outputs.length - 1 : 0;
-            this.properties.index = (this.properties.index + 1) % n;
+        const wired = this.isInputConnected(0);
+        let index = wired ? this.getInputOrProperty("index") : this.properties.index;
+        if (action === "reset") index = 0;
+        else if (action === "step" && index != null) {
+            this.triggerSlot(index + 1, param, null, options);
+            index = (index + 1) % (this.outputs.length - 1);
         }
+        if (wired) this._wiredIndex = index;
+        else this.properties.index = index;
     }
 }
 LiteGraph.registerNodeType("events/stepper", Stepper);
@@ -36858,6 +37714,9 @@ LiteGraph.registerNodeType("events/counter", EventCounter);
 
 // Show value inside the debug console
 class DelayEvent {
+    static inputProperties = {
+        time_in_ms: "time_in_ms"
+    };
 
     static title = "Delay";
     static desc = "Delays one event";
@@ -36879,7 +37738,8 @@ class DelayEvent {
     }
 
     onAction(action, param, options) {
-        var time = this.properties.time_in_ms;
+        var time = this.getInputOrProperty("time_in_ms");
+        if (time == null) return;
         if (time <= 0) {
             this.trigger(null, param, options);
         } else {
@@ -36889,10 +37749,6 @@ class DelayEvent {
 
     onExecute(param, options) {
         var dt = this.graph.elapsed_time * 1000; // in ms
-
-        if (this.isInputConnected(1)) {
-            this.properties.time_in_ms = this.getInputData(1);
-        }
 
         for (var i = 0; i < this._pending.length; ++i) {
             var actionPass = this._pending[i];
@@ -36922,6 +37778,9 @@ LiteGraph.registerNodeType("events/delay", DelayEvent);
 
 // Show value inside the debug console
 class TimerEvent {
+    static inputProperties = {
+        interval: "interval"
+    };
 
     static title = "Timer";
     static desc = "Sends an event every N milliseconds";
@@ -36961,13 +37820,18 @@ class TimerEvent {
         var trigger = this.time == 0;
 
         this.time += dt;
-        this.last_interval = Math.max(1, this.getInputOrProperty("interval") | 0);
+        const interval = this.getInputOrProperty("interval");
+        if (interval == null) {
+            if (this.outputs[1]) this.setOutputData(1, false);
+            return;
+        }
+        this.last_interval = Math.max(1, interval | 0);
 
         if (
             !trigger &&
             (this.time < this.last_interval || isNaN(this.last_interval))
         ) {
-            if (this.inputs && this.inputs.length > 1 && this.inputs[1]) {
+            if (this.outputs[1]) {
                 this.setOutputData(1, false);
             }
             return;
@@ -36976,7 +37840,7 @@ class TimerEvent {
         this.triggered = true;
         this.time = this.time % this.last_interval;
         this.trigger("on_tick", this.properties.event);
-        if (this.inputs && this.inputs.length > 1 && this.inputs[1]) {
+        if (this.outputs[1]) {
             this.setOutputData(1, true);
         }
     }
@@ -37198,6 +38062,25 @@ class WidgetButton {
         this.addProperty("message", "");
         this.size = [84, 84];
         this.clicked = false;
+        const size = this.size;
+        this.compactWidget = this.addWidget("button", "Activate", null, () => {
+            this.clicked = true;
+            try {
+                this.doExecute();
+                this.triggerSlot(0, this.properties.message);
+            } finally {
+                this.clicked = false;
+                this.setOutputData(1, false);
+            }
+        }, {
+            collapsedOnly: true
+        });
+        this.compactWidget.label = String(this.properties.text);
+        this.size = size;
+    }
+
+    onPropertyChanged(name, value) {
+        if (name === "text" && this.compactWidget) this.compactWidget.label = String(value);
     }
 
     onDrawForeground(ctx) {
@@ -37274,6 +38157,9 @@ LiteGraph.registerNodeType("widget/button", WidgetButton);
 
 
 class WidgetToggle {
+    static inputProperties = {
+        value: ""
+    };
 
     static title = "Toggle";
     static desc = "Toggles between true or false";
@@ -37287,6 +38173,13 @@ class WidgetToggle {
             font: "",
             value: false
         };
+        this.compactWidget = this.addWidget("toggle", "Value", false, (value) => {
+            this.setOutputData(0, value);
+            this.trigger("e", value);
+        }, {
+            property: "value",
+            collapsedOnly: true
+        });
         this.size = [160, 44];
     }
 
@@ -37305,7 +38198,7 @@ class WidgetToggle {
         ctx.fillStyle = "#AAA";
         ctx.fillRect(x, h - size, size, size);
 
-        ctx.fillStyle = this.properties.value ? "#AEF" : "#000";
+        ctx.fillStyle = this.getInputOrProperty("", "value") ? "#AEF" : "#000";
         ctx.fillRect(
             x + size * margin,
             h - size + size * margin,
@@ -37320,17 +38213,13 @@ class WidgetToggle {
     }
 
     onAction(_action) {
-        this.properties.value = !this.properties.value;
-        this.setOutputData(0, this.properties.value); // fresh before the event: the "event" model does not refresh
-        this.trigger("e", this.properties.value);
+        this.setProperty("value", !this.properties.value);
+        this.setOutputData(0, this.getInputOrProperty("", "value")); // fresh before the event: the "event" model does not refresh
+        this.trigger("e", this.getOutputData(0));
     }
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v != null) {
-            this.properties.value = v;
-        }
-        this.setOutputData(0, this.properties.value);
+        this.setOutputData(0, this.getInputOrProperty("", "value"));
     }
 
     onMouseDown(e, local_pos) {
@@ -37340,10 +38229,10 @@ class WidgetToggle {
             local_pos[0] < this.size[0] - 2 &&
             local_pos[1] < this.size[1] - 2
         ) {
-            this.properties.value = !this.properties.value;
+            this.setProperty("value", !this.properties.value);
             this.graph._version++;
-            this.setOutputData(0, this.properties.value);
-            this.trigger("e", this.properties.value);
+            this.setOutputData(0, this.getInputOrProperty("", "value"));
+            this.trigger("e", this.getOutputData(0));
             return true;
         }
     }
@@ -37369,9 +38258,19 @@ class WidgetNumber {
         this._remainder = 0;
         this._precision = 0;
         this.mouse_captured = false;
+        const size = this.size;
+        this.compactWidget = this.addWidget("number", "Value", this.properties.value, null, {
+            property: "value",
+            collapsedOnly: true,
+            min: this.properties.min,
+            max: this.properties.max,
+            step: this.properties.step,
+        });
+        this.size = size;
     }
 
     onDrawForeground(ctx) {
+        if (this.flags.collapsed) return;
         var x = this.size[0] * 0.5;
         var h = this.size[1];
         if (h > 30) {
@@ -37407,8 +38306,9 @@ class WidgetNumber {
         return t.length > 1 ? Math.min(t[1].length, 10) : 0;
     }
 
-    onPropertyChanged(_name, _value) {
+    onPropertyChanged(name, value) {
         this._precision = WidgetNumber.precisionOf(this.properties.step);
+        if (this.compactWidget && ["min", "max", "step"].includes(name)) this.compactWidget.options[name] = value;
     }
 
     onMouseDown(e, pos) {
@@ -37458,12 +38358,13 @@ class WidgetNumber {
             this.properties.min,
             this.properties.max,
         );
-        this.properties.value = v;
+        this.setProperty("value", v);
         this.graph._version++;
         this.setDirtyCanvas(true);
     }
 
     onMouseUp(e, pos) {
+        if (this.flags.collapsed && !this.mouse_captured) return;
         if (this.prevent_up) {
             this.prevent_up = false;
             return;
@@ -37471,11 +38372,11 @@ class WidgetNumber {
         if (e.click_time < 200) {
             var steps = pos[1] > this.size[1] * 0.5 ? -1 : 1;
             // TOOD use setProperty
-            this.properties.value = LiteGraph.clamp(
+            this.setProperty("value", LiteGraph.clamp(
                 this.properties.value + steps * this.properties.step,
                 this.properties.min,
                 this.properties.max,
-            );
+            ));
             this.graph._version++;
             this.setDirtyCanvas(true);
         }
@@ -37835,6 +38736,9 @@ LiteGraph.registerNodeType("widget/hslider", WidgetHSlider);
 
 
 class WidgetProgress {
+    static inputProperties = {
+        value: ""
+    };
 
     static title = "Progress";
     static desc = "Shows data in linear progress";
@@ -37850,11 +38754,9 @@ class WidgetProgress {
         };
     }
 
+    // A scheduled display pulls its upstream ON_REQUEST nodes before it redraws.
     onExecute() {
-        var v = this.getInputData(0);
-        if (v != undefined) {
-            this.properties["value"] = v;
-        }
+        this.setDirtyCanvas(true);
     }
 
     onDrawForeground(ctx) {
@@ -37862,7 +38764,7 @@ class WidgetProgress {
         ctx.lineWidth = 1;
         ctx.fillStyle = this.properties.color;
         var v =
-            (this.properties.value - this.properties.min) /
+            (this.getInputOrProperty("", "value") - this.properties.min) /
             (this.properties.max - this.properties.min);
         v = Math.min(1, v);
         v = Math.max(0, v);
@@ -37873,13 +38775,16 @@ LiteGraph.registerNodeType("widget/progress", WidgetProgress);
 
 
 class WidgetText {
+    static inputProperties = {
+        value: ""
+    };
 
     static title = "Text";
     static desc = "Shows the input value";
     // @BUG: Will draw text straight off the node with no wrapping
 
     constructor() {
-        this.addInputs("", 0);
+        this.addInput("", 0);
         this.properties = {
             value: "...",
             font: "Arial",
@@ -37891,11 +38796,16 @@ class WidgetText {
         };
     }
 
+    // A scheduled display pulls its upstream ON_REQUEST nodes before it redraws.
+    onExecute() {
+        this.setDirtyCanvas(true);
+    }
+
     onDrawForeground(ctx) {
         // ctx.fillStyle="#000";
         // ctx.fillRect(0,0,100,60);
         ctx.fillStyle = this.properties["color"];
-        var v = this.properties["value"];
+        var v = this.getInputOrProperty("", "value");
 
         if (this.properties["glowSize"]) {
             ctx.shadowColor = this.properties.color;
@@ -37927,14 +38837,6 @@ class WidgetText {
         ctx.shadowColor = "transparent";
         this.last_ctx = ctx;
         ctx.textAlign = "left";
-    }
-
-    onExecute() {
-        var v = this.getInputData(0);
-        if (v != null) {
-            this.properties["value"] = v;
-        }
-        // this.setDirtyCanvas(true);
     }
 
     resize() {
@@ -38576,7 +39478,7 @@ class ToNumber {
 
     constructor() {
         this.addInput("in");
-        this.addOutput("out");
+        this.addOutput("out", "number");
     }
 
     onExecute() {
@@ -38588,6 +39490,13 @@ LiteGraph.registerNodeType("math/to_number", ToNumber);
 
 
 class MathRange {
+    static inputProperties = {
+        in: "in",
+        in_min: "in_min",
+        in_max: "in_max",
+        out_min: "out_min",
+        out_max: "out_max"
+    };
 
     static title = "Range";
     static desc = "Convert a number from one range to another";
@@ -38620,40 +39529,12 @@ class MathRange {
     }
 
     onExecute() {
-        let v;
-        if (this.inputs) {
-            for (let i = 0; i < this.inputs.length; i++) {
-                let input = this.inputs[i];
-                v = this.getInputData(i);
-                if (v === undefined) {
-                    continue;
-                }
-                this.properties[input.name] = v;
-            }
-        }
-
-        v = this.properties["in"];
-        if (v === undefined || v === null || v.constructor !== Number) {
-            v = 0;
-        }
-
-        var in_min = this.properties.in_min;
-        var in_max = this.properties.in_max;
-        var out_min = this.properties.out_min;
-        var out_max = this.properties.out_max;
-        /*
-        if( in_min > in_max )
-        {
-            in_min = in_max;
-            in_max = this.properties.in_min;
-        }
-        if( out_min > out_max )
-        {
-            out_min = out_max;
-            out_max = this.properties.out_min;
-        }
-        */
-
+        const operand = this.getInputOrProperty("in");
+        const v = typeof operand === "number" ? operand : 0;
+        const in_min = this.getInputOrProperty("in_min");
+        const in_max = this.getInputOrProperty("in_max");
+        const out_min = this.getInputOrProperty("out_min");
+        const out_max = this.getInputOrProperty("out_max");
         this._last_v =
             ((v - in_min) / (in_max - in_min)) * (out_max - out_min) + out_min;
         this.setOutputData(0, this._last_v);
@@ -38682,6 +39563,10 @@ LiteGraph.registerNodeType("math/range", MathRange);
 
 
 class MathRand {
+    static inputProperties = {
+        min: "min",
+        max: "max"
+    };
 
     static title = "Rand";
     static desc = "Random number";
@@ -38695,20 +39580,8 @@ class MathRand {
 
     onExecute() {
 
-        // CHECK THIS, simple mixed inputOrProperty
-        if (this.inputs) {
-            for (var i = 0; i < this.inputs.length; i++) {
-                var input = this.inputs[i];
-                var v = this.getInputData(i);
-                if (v === undefined) {
-                    continue;
-                }
-                this.properties[input.name] = v;
-            }
-        }
-
-        var min = this.properties.min;
-        var max = this.properties.max;
+        const min = this.getInputOrProperty("min");
+        const max = this.getInputOrProperty("max");
         this._last_v = Math.random() * (max - min) + min;
         this.setOutputData(0, this._last_v);
     }
@@ -38887,6 +39760,9 @@ LiteGraph.registerNodeType("math/clamp", MathClamp);
 
 
 class MathLerp {
+    static inputProperties = {
+        f: "f"
+    };
 
     static title = "Lerp";
     static desc = "Linear Interpolation";
@@ -38911,12 +39787,7 @@ class MathLerp {
             v2 = 0;
         }
 
-        var f = this.properties.f;
-
-        var _f = this.getInputData(2);
-        if (_f !== undefined) {
-            f = _f;
-        }
+        const f = this.getInputOrProperty("f");
 
         this.setOutputData(0, v1 * (1 - f) + v2 * f);
     }
@@ -39167,14 +40038,19 @@ LiteGraph.registerNodeType("math/tendTo", MathTendTo);
 
 
 class MathOperation {
+    static inputProperties = {
+        A: "A",
+        B: "B"
+    };
 
+    static resultType = "number,array,object";
     static title = "Operation";
     static desc = "Easy math operators";
 
     constructor() {
         this.addInput("A", "number,array,object");
         this.addInput("B", "number");
-        this.addOutput("=", "number");
+        this.addOutput("=", MathOperation.resultType);
         this.addProperty("A", 1);
         this.addProperty("B", 1);
         this.addProperty("OP", "+", "enum", {
@@ -39182,6 +40058,11 @@ class MathOperation {
         });
         this._func = MathOperation.funcs[this.properties.OP];
         this._result = []; // only used for arrays
+    }
+
+    onConfigure() {
+        const output = this.outputs?.[0];
+        if (output?.name === "=" && output.type === "number") output.type = MathOperation.resultType;
     }
 
     getTitle() {
@@ -39199,9 +40080,12 @@ class MathOperation {
 
     onPropertyChanged(name, _value) {
         if (name != "OP") return;
-        this._func = MathOperation.funcs[this.properties.OP];
+        this._func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : null;
         if (!this._func) {
-            console.warn?.("Unknown operation: " + this.properties.OP);
+            LiteGraph.logDiagnostic("warn", "math/operation", "Unknown operator", {
+                operator: this.properties.OP,
+                nodeId: this.id
+            });
             this._func = function(A) {
                 return A;
             };
@@ -39209,35 +40093,23 @@ class MathOperation {
     }
 
     onExecute() {
-        var A = this.getInputData(0);
-        var B = this.getInputData(1);
-        if (A != null) {
-            if (A.constructor === Number) this.properties["A"] = A;
-        } else {
-            A = this.properties["A"];
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
+        if (A == null || B == null) {
+            this.setOutputData(0, A == null ? A : B);
+            return;
         }
 
-        if (B != null) {
-            this.properties["B"] = B;
-        } else {
-            B = this.properties["B"];
-        }
-
-        var func = MathOperation.funcs[this.properties.OP] || this._func || ((a) => a);
-
-        var result;
-        if (A.constructor === Number) {
-            result = 0;
+        const func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : this._func;
+        let result;
+        if (typeof A === "number") {
             result = func(A, B);
-        } else if (A.constructor === Array) {
+        } else if (Array.isArray(A)) {
             result = this._result;
             result.length = A.length;
-            for (let i = 0; i < A.length; ++i)
-                result[i] = func(A[i], B);
+            for (let i = 0; i < A.length; ++i) result[i] = func(A[i], B);
         } else {
-            result = {};
-            for (let i in A)
-                result[i] = func(A[i], B);
+            result = Object.fromEntries(Object.entries(A).map(([key, value]) => [key, func(value, B)]));
         }
         this.setOutputData(0, result);
     }
@@ -39317,6 +40189,10 @@ LiteGraph.registerSearchboxExtra("math/operation", "MIN", {
 
 
 class MathCompare {
+    static inputProperties = {
+        A: "A",
+        B: "B"
+    };
 
     static title = "Compare";
     static desc = "compares between two values";
@@ -39331,10 +40207,8 @@ class MathCompare {
     }
 
     onExecute() {
-        var A = Number(this.getInputOrProperty("A"));
-        var B = Number(this.getInputOrProperty("B"));
-        this.setProperty("A", A);
-        this.setProperty("B", B);
+        const A = Number(this.getInputOrProperty("A"));
+        const B = Number(this.getInputOrProperty("B"));
 
         for (var i = 0, l = this.outputs.length; i < l; ++i) {
             var output = this.outputs[i];
@@ -39417,6 +40291,10 @@ LiteGraph.registerSearchboxExtra("math/compare", "<=", {
 
 
 class MathCondition {
+    static inputProperties = {
+        A: "A",
+        B: "B"
+    };
 
     static title = "Condition";
     static desc = "evaluates condition between A and B";
@@ -39444,19 +40322,8 @@ class MathCondition {
     }
 
     onExecute() {
-        var A = this.getInputData(0);
-        if (A === undefined) {
-            A = this.properties.A;
-        } else {
-            this.properties.A = A;
-        }
-
-        var B = this.getInputData(1);
-        if (B === undefined) {
-            B = this.properties.B;
-        } else {
-            this.properties.B = B;
-        }
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
 
         var result = true;
         switch (this.properties.OP) {
@@ -39529,6 +40396,9 @@ LiteGraph.registerNodeType("math/branch", MathBranch);
 
 
 class MathAccumulate {
+    static inputProperties = {
+        increment: "inc"
+    };
 
     static title = "Accumulate";
     static desc = "Increments a value every time";
@@ -39545,12 +40415,7 @@ class MathAccumulate {
             this.properties.value = 0;
         }
 
-        var inc = this.getInputData(0);
-        if (inc !== null) {
-            this.properties.value += inc;
-        } else {
-            this.properties.value += this.properties.increment;
-        }
+        this.properties.value += this.getInputOrProperty("inc", "increment");
         this.setOutputData(0, this.properties.value);
     }
 }
@@ -39558,6 +40423,10 @@ LiteGraph.registerNodeType("math/accumulate", MathAccumulate);
 
 
 class MathTrigonometry {
+    static inputProperties = {
+        amplitude: "amplitude",
+        offset: "offset"
+    };
 
     static title = "Trigonometry";
     static desc = "Sin Cos Tan";
@@ -39578,16 +40447,8 @@ class MathTrigonometry {
         if (v == null) {
             v = 0;
         }
-        var amplitude = this.properties["amplitude"];
-        var slot = this.findInputSlot("amplitude");
-        if (slot != -1) {
-            amplitude = this.getInputData(slot);
-        }
-        var offset = this.properties["offset"];
-        slot = this.findInputSlot("offset");
-        if (slot != -1) {
-            offset = this.getInputData(slot);
-        }
+        const amplitude = this.getInputOrProperty("amplitude");
+        const offset = this.getInputOrProperty("offset");
 
         for (var i = 0, l = this.outputs.length; i < l; ++i) {
             var output = this.outputs[i];
@@ -39658,6 +40519,10 @@ LiteGraph.registerSearchboxExtra("math/trigonometry", "TAN()", {
 
 // math library for safe math operations without eval
 class MathFormula {
+    static inputProperties = {
+        x: "x",
+        y: "y"
+    };
 
     static title = "Formula";
     static desc = "Compute formula";
@@ -39679,9 +40544,7 @@ class MathFormula {
             "text",
             "F(x,y)",
             this.properties.formula,
-            function(v, canvas, node) {
-                node.properties.formula = v;
-            },
+            "formula",
         );
         this.addWidget("toggle", "allow", LiteGraph.allow_scripts, function(v) {
             LiteGraph.allow_scripts = v;
@@ -39700,19 +40563,8 @@ class MathFormula {
             return;
         }
 
-        var x = this.getInputData(0);
-        var y = this.getInputData(1);
-        if (x != null) {
-            this.properties["x"] = x;
-        } else {
-            x = this.properties["x"];
-        }
-
-        if (y != null) {
-            this.properties["y"] = y;
-        } else {
-            y = this.properties["y"];
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
 
         var value;
         try {
@@ -39774,6 +40626,10 @@ LiteGraph.registerNodeType("math3d/vec2-to-xy", Math3DVec2ToXY);
 
 
 class Math3DXYToVec2 {
+    static inputProperties = {
+        x: "x",
+        y: "y"
+    };
 
     static title = "XY->Vec2";
     static desc = "components to vector2";
@@ -39792,14 +40648,8 @@ class Math3DXYToVec2 {
     }
 
     onExecute() {
-        var x = this.getInputData(0);
-        if (x == null) {
-            x = this.properties.x;
-        }
-        var y = this.getInputData(1);
-        if (y == null) {
-            y = this.properties.y;
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
 
         var data = this._data;
         data[0] = x;
@@ -39838,6 +40688,11 @@ LiteGraph.registerNodeType("math3d/vec3-to-xyz", Math3DVec3ToXYZ);
 
 
 class Math3DXYZToVec3 {
+    static inputProperties = {
+        x: "x",
+        y: "y",
+        z: "z"
+    };
 
     static title = "XYZ->Vec3";
     static desc = "components to vector3";
@@ -39858,18 +40713,9 @@ class Math3DXYZToVec3 {
     }
 
     onExecute() {
-        var x = this.getInputData(0);
-        if (x == null) {
-            x = this.properties.x;
-        }
-        var y = this.getInputData(1);
-        if (y == null) {
-            y = this.properties.y;
-        }
-        var z = this.getInputData(2);
-        if (z == null) {
-            z = this.properties.z;
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
+        const z = this.getInputOrProperty("z");
 
         var data = this._data;
         data[0] = x;
@@ -39911,6 +40757,12 @@ LiteGraph.registerNodeType("math3d/vec4-to-xyzw", Math3DVec4ToXYZW);
 
 
 class Math3DXYZWToVec4 {
+    static inputProperties = {
+        x: "x",
+        y: "y",
+        z: "z",
+        w: "w"
+    };
 
     static title = "XYZW->Vec4";
     static desc = "components to vector4";
@@ -39933,22 +40785,10 @@ class Math3DXYZWToVec4 {
     }
 
     onExecute() {
-        var x = this.getInputData(0);
-        if (x == null) {
-            x = this.properties.x;
-        }
-        var y = this.getInputData(1);
-        if (y == null) {
-            y = this.properties.y;
-        }
-        var z = this.getInputData(2);
-        if (z == null) {
-            z = this.properties.z;
-        }
-        var w = this.getInputData(3);
-        if (w == null) {
-            w = this.properties.w;
-        }
+        const x = this.getInputOrProperty("x");
+        const y = this.getInputOrProperty("y");
+        const z = this.getInputOrProperty("z");
+        const w = this.getInputOrProperty("w");
 
         var data = this._data;
         data[0] = x;
@@ -40139,7 +40979,7 @@ class Math3DOperation {
                 vec3.cross(result, A, B);
                 break;
             default:
-                console.warn?.("Unknown operation: " + this.properties.OP);
+                LiteGraph.logDiagnostic("warn", "math3d/operation", "Unknown operation: " + this.properties.OP);
         }
         this.setOutputData(0, result);
     }
@@ -40197,6 +41037,9 @@ LiteGraph.registerNodeType("math3d/operation", Math3DOperation);
 
 
 class Math3DVec3Scale {
+    static inputProperties = {
+        f: "f"
+    };
 
     static title = "vec3_scale";
     static desc = "scales the components of a vec3";
@@ -40216,10 +41059,8 @@ class Math3DVec3Scale {
         if (v == null) {
             return;
         }
-        var f = this.getInputData(1);
-        if (f == null) {
-            f = this.properties.f;
-        }
+        var f = this.getInputOrProperty("f");
+        if (f == null) return this.setOutputData(0, f);
 
         var data = this._data;
         data[0] = v[0] * f;
@@ -40282,6 +41123,9 @@ LiteGraph.registerNodeType("math3d/vec3-normalize", Math3DVec3Normalize);
 
 
 class Math3DVec3Lerp {
+    static inputProperties = {
+        f: "f"
+    };
 
     static title = "vec3_lerp";
     static desc = "returns the interpolated vector";
@@ -40289,7 +41133,7 @@ class Math3DVec3Lerp {
     constructor() {
         this.addInput("A", "vec3");
         this.addInput("B", "vec3");
-        this.addInput("f", "vec3");
+        this.addInput("f", "number");
         this.addOutput("out", "vec3");
         this.properties = {
             f: 0.5
@@ -40307,6 +41151,7 @@ class Math3DVec3Lerp {
             return;
         }
         var f = this.getInputOrProperty("f");
+        if (f == null) return this.setOutputData(0, f);
 
         var data = this._data;
         data[0] = A[0] * (1 - f) + B[0] * f;
@@ -40390,6 +41235,10 @@ if (typeof(glMatrix) !== "undefined") {
 
 
     class Math3DRotation {
+        static inputProperties = {
+            angle: "degrees",
+            axis: "axis"
+        };
 
         static title = "Rotation";
         static desc = "quaternion rotation";
@@ -40409,14 +41258,10 @@ if (typeof(glMatrix) !== "undefined") {
         }
 
         onExecute() {
-            var angle = this.getInputData(0);
-            if (angle == null) {
-                angle = this.properties.angle;
-            }
-            var axis = this.getInputData(1);
-            if (axis == null) {
-                axis = this.properties.axis;
-            }
+            var angle = this.getInputOrProperty("degrees", "angle");
+            var axis = this.getInputOrProperty("axis");
+            if (angle == null) return this.setOutputData(0, angle);
+            if (axis == null) return this.setOutputData(0, axis);
 
             var R = quat.setAxisAngle(this._value, axis, angle * 0.0174532925);
             this.setOutputData(0, R);
@@ -40546,6 +41391,9 @@ if (typeof(glMatrix) !== "undefined") {
 
 
     class Math3DQuatSlerp {
+        static inputProperties = {
+            factor: "factor"
+        };
 
         static title = "Quat Slerp";
         static desc = "quaternion spherical interpolation";
@@ -40571,10 +41419,8 @@ if (typeof(glMatrix) !== "undefined") {
             if (B == null) {
                 return;
             }
-            var factor = this.properties.factor;
-            if (this.getInputData(2) != null) {
-                factor = this.getInputData(2);
-            }
+            var factor = this.getInputOrProperty("factor");
+            if (factor == null) return this.setOutputData(0, factor);
 
             var R = quat.slerp(this._value, A, B, factor);
             this.setOutputData(0, R);
@@ -40652,7 +41498,7 @@ if (typeof(glMatrix) !== "undefined") {
 
     // glMatrix
 } else if (LiteGraph.debug) {
-    console.warn?.("No glmatrix found, some Math3D nodes may not work");
+    LiteGraph.logDiagnostic("warn", "litegraph/math3d", "No glmatrix found, some Math3D nodes may not work");
 }
 
 // declaration pass (flows track): vector, quaternion and matrix math is pure (the gl-matrix types
@@ -41485,13 +42331,13 @@ class GraphicsImage {
             if (callback) {
                 callback(this);
             }
-            console.log?.(`Image loaded, size: ${that.img.width}x${that.img.height}`);
+            LiteGraph.logDiagnostic("trace", "graphics/image", `Image loaded, size: ${that.img.width}x${that.img.height}`);
             this.dirty = true;
             that.boxcolor = "#9F9";
             that.setDirtyCanvas(true);
         };
         this.img.onerror = function() {
-            console.log?.("error loading the image:" + url);
+            LiteGraph.logDiagnostic("warn", "graphics/image", "error loading the image:" + url);
         };
     }
 
@@ -41829,7 +42675,7 @@ class ImageCrop {
         if (name == "scale") {
             this.properties[name] = parseFloat(value);
             if (this.properties[name] == 0) {
-                console.error?.("Error in scale");
+                LiteGraph.logDiagnostic("error", "graphics/cropImage", "Error in scale");
                 this.properties[name] = 1.0;
             }
         } else {
@@ -42047,38 +42893,38 @@ class ImageVideo {
         var that = this;
         this._video.addEventListener("loadedmetadata", (_event) => {
             // onload
-            console.log?.("Duration: " + this.duration + " seconds");
-            console.log?.("Size: " + this.videoWidth + "," + this.videoHeight);
+            LiteGraph.logDiagnostic("trace", "graphics/video", "Duration: " + this.duration + " seconds");
+            LiteGraph.logDiagnostic("trace", "graphics/video", "Size: " + this.videoWidth + "," + this.videoHeight);
             that.setDirtyCanvas(true);
             this.width = this.videoWidth;
             this.height = this.videoHeight;
         });
         this._video.addEventListener("progress", (_event) => {
             // onload
-            console.log?.("video loading...");
+            LiteGraph.logDiagnostic("trace", "graphics/video", "video loading...");
         });
         this._video.addEventListener("error", (_event) => {
-            console.error?.("Error loading video: " + this.src);
+            LiteGraph.logDiagnostic("error", "graphics/video", "Error loading video: " + this.src);
             if (this.error) {
                 switch (this.error.code) {
                     case this.error.MEDIA_ERR_ABORTED:
-                        console.error?.("You stopped the video.");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "You stopped the video.");
                         break;
                     case this.error.MEDIA_ERR_NETWORK:
-                        console.error?.("Network error - please try again later.");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "Network error - please try again later.");
                         break;
                     case this.error.MEDIA_ERR_DECODE:
-                        console.error?.("Video is broken..");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "Video is broken..");
                         break;
                     case this.error.MEDIA_ERR_SRC_NOT_SUPPORTED:
-                        console.error?.("Sorry, your browser can't play this video.");
+                        LiteGraph.logDiagnostic("error", "graphics/video", "Sorry, your browser can't play this video.");
                         break;
                 }
             }
         });
 
         this._video.addEventListener("ended", (_event) => {
-            console.log?.("Video Ended.");
+            LiteGraph.logDiagnostic("trace", "graphics/video", "Video Ended.");
             this.play(); // loop
         });
         // document.body.appendChild(this.video);
@@ -42123,7 +42969,7 @@ class ImageVideo {
         if (!this._video) {
             return;
         }
-        console.log?.("Video paused");
+        LiteGraph.logDiagnostic("trace", "graphics/video", "Video paused");
         this._video.pause();
     }
 
@@ -42192,7 +43038,7 @@ class ImageWebcam {
 
     openStream() {
         if (!navigator.mediaDevices.getUserMedia) {
-            console.log?.("getUserMedia() is not supported in your browser, use chrome and enable WebRTC from about://flags");
+            LiteGraph.logDiagnostic("warn", "graphics/webcam", "Media capture is unavailable in this browser");
             return;
         }
 
@@ -42215,7 +43061,7 @@ class ImageWebcam {
         var that = this;
 
         function onFailSoHard(e) {
-            console.log?.("Webcam rejected", e);
+            LiteGraph.logDiagnostic("trace", "graphics/webcam", "Webcam rejected", e);
             that._webcam_stream = false;
             ImageWebcam.is_webcam_open = false;
             that.boxcolor = "red";
@@ -42266,7 +43112,7 @@ class ImageWebcam {
             // when video info is loaded (size and so)
             video.onloadedmetadata = function(e) {
                 // Ready to go. Do some stuff.
-                console.log?.(e);
+                LiteGraph.logDiagnostic("trace", "graphics/webcam", e);
                 ImageWebcam.is_webcam_open = true;
             };
         }
@@ -42895,6 +43741,10 @@ LiteGraph.registerNodeType("texture/save", LGraphTextureSave);
 //* ***************************************************
 
 class LGraphTextureOperation {
+    static inputProperties = {
+        value: "value"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("TextureB", "Texture");
@@ -43071,12 +43921,8 @@ class LGraphTextureOperation {
 
         if (!this._shader) return;
 
-        var value = this.getInputData(2);
-        if (value != null) {
-            this.properties.value = value;
-        } else {
-            value = parseFloat(this.properties.value);
-        }
+        const value = this.getInputOrProperty("value");
+        if (value == null) return this.setOutputData(0, undefined);
 
         var time = this.graph.getTime();
 
@@ -43465,6 +44311,11 @@ LiteGraph.registerNodeType("texture/shader", LGraphTextureShader);
 
 // Texture Scale Offset
 class LGraphTextureScaleOffset {
+    static inputProperties = {
+        scale: "scale",
+        offset: "offset"
+    };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("scale", "vec2");
@@ -43531,21 +44382,9 @@ class LGraphTextureScaleOffset {
             );
         }
 
-        var scale = this.getInputData(1);
-        if (scale) {
-            this.properties.scale[0] = scale[0];
-            this.properties.scale[1] = scale[1];
-        } else {
-            scale = this.properties.scale;
-        }
-
-        var offset = this.getInputData(2);
-        if (offset) {
-            this.properties.offset[0] = offset[0];
-            this.properties.offset[1] = offset[1];
-        } else {
-            offset = this.properties.offset;
-        }
+        const scale = this.getInputOrProperty("scale");
+        const offset = this.getInputOrProperty("offset");
+        if (!scale || !offset) return this.setOutputData(0, undefined);
 
         this._tex.drawTo(function() {
             gl.disable(gl.DEPTH_TEST);
@@ -43585,6 +44424,10 @@ LiteGraph.registerNodeType("texture/scaleOffset", LGraphTextureScaleOffset);
 
 
 class LGraphTextureWarp {
+    static inputProperties = {
+        factor: "factor"
+    };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("warp", "Texture");
@@ -43667,12 +44510,8 @@ class LGraphTextureWarp {
             );
         }
 
-        var factor = this.getInputData(2);
-        if (factor != null) {
-            this.properties.factor = factor;
-        } else {
-            factor = parseFloat(this.properties.factor);
-        }
+        const factor = this.getInputOrProperty("factor");
+        if (factor == null) return this.setOutputData(0, undefined);
         var uniforms = this._uniforms;
         uniforms.u_factor = factor;
         uniforms.u_scale.set(this.properties.scale);
@@ -43716,6 +44555,10 @@ LiteGraph.registerNodeType("texture/warp", LGraphTextureWarp);
 
 
 class LGraphTextureToViewport {
+    static inputProperties = {
+        gamma: "gamma"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.properties = {
@@ -43756,8 +44599,8 @@ class LGraphTextureToViewport {
         if (!tex || tex.texture_type !== gl.TEXTURE_2D) return;
         var rect = this.properties.viewport || [0, 0, 1, 1];
         if (rect.length !== 4 || !Array.prototype.every.call(rect, Number.isFinite) || rect[2] <= 0 || rect[3] <= 0) return;
-        var linkedGamma = this.getInputData(1);
-        var gamma = Number.isFinite(linkedGamma) && linkedGamma > 0 ? linkedGamma : this.properties.gamma;
+        const gamma = this.getInputOrProperty("gamma");
+        if (gamma == null) return;
         var inverseGamma = Number.isFinite(gamma) && gamma > 0 ? 1 / gamma : 1;
         var type = this.properties.antialiasing ? "aa" : "gamma";
         var shader = LGraphTextureToViewport["_" + type + "_shader"];
@@ -44485,6 +45328,10 @@ LiteGraph.registerNodeType("texture/minmax", LGraphTextureMinMax);
 
 
 class LGraphTextureTemporalSmooth {
+    static inputProperties = {
+        factor: "factor"
+    };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("factor", "Number");
@@ -44753,7 +45600,7 @@ class LGraphImageToTexture {
         try {
             this._temp_texture.uploadImage(img);
         } catch (err) {
-            console.error?.("image comes from an unsafe location, cannot be uploaded to webgl: " + err);
+            LiteGraph.logDiagnostic("error", "texture/imageToTexture", "image comes from an unsafe location, cannot be uploaded to webgl: " + err);
             this.setOutputData(0, null);
             return;
         }
@@ -44765,6 +45612,10 @@ LiteGraph.registerNodeType("texture/imageToTexture", LGraphImageToTexture);
 
 
 class LGraphTextureLUT {
+    static inputProperties = {
+        intensity: "Intensity"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("LUT", "Texture");
@@ -44837,10 +45688,8 @@ class LGraphTextureLUT {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.bindTexture(gl.TEXTURE_2D, null);
 
-        var intensity = this.properties.intensity;
-        if (this.isInputConnected(2)) {
-            this.properties.intensity = intensity = this.getInputData(2);
-        }
+        const intensity = this.getInputOrProperty("Intensity", "intensity");
+        if (intensity == null) return this.setOutputData(0, undefined);
 
         this._tex = LGraphTexture.getTargetTexture(
             tex,
@@ -45368,6 +46217,13 @@ LiteGraph.registerNodeType("texture/color", LGraphTextureColor);
 
 
 class LGraphTextureGradient {
+    static inputProperties = {
+        A: "A",
+        B: "B",
+        angle: "angle",
+        scale: "scale"
+    };
+
     constructor() {
         this.addInput("A", "color");
         this.addInput("B", "color");
@@ -45417,28 +46273,15 @@ class LGraphTextureGradient {
         var mesh = GL.Mesh.getScreenQuad();
         var shader = LGraphTextureGradient._shader;
 
-        var A = this.getInputData(0);
-        if (!A) {
-            A = this.properties.A;
-        }
-        var B = this.getInputData(1);
-        if (!B) {
-            B = this.properties.B;
-        }
-
-        // angle and scale
-        for (var i = 2; i < this.inputs.length; i++) {
-            var input = this.inputs[i];
-            var v = this.getInputData(i);
-            if (v === undefined) {
-                continue;
-            }
-            this.properties[input.name] = v;
-        }
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
+        const angle = this.getInputOrProperty("angle");
+        const scale = this.getInputOrProperty("scale");
+        if (!A || !B || angle == null || scale == null) return this.setOutputData(0, undefined);
 
         var uniforms = this._uniforms;
-        this._uniforms.u_angle = this.properties.angle * DEG2RAD;
-        this._uniforms.u_scale = this.properties.scale;
+        uniforms.u_angle = angle * DEG2RAD;
+        uniforms.u_scale = scale;
         vec3.copy(uniforms.u_colorA, A);
         vec3.copy(uniforms.u_colorB, B);
 
@@ -45492,6 +46335,10 @@ LiteGraph.registerNodeType("texture/gradient", LGraphTextureGradient);
 
 
 class LGraphTextureMix {
+    static inputProperties = {
+        factor: "factor"
+    };
+
     constructor() {
         this.addInput("A", "Texture");
         this.addInput("B", "Texture");
@@ -45541,7 +46388,7 @@ class LGraphTextureMix {
 
         var texMix = this.getInputData(2);
 
-        var factor = this.getInputData(3);
+        const factor = this.getInputOrProperty("factor");
 
         this._tex = LGraphTexture.getTargetTexture(
             this.properties.size_from_biggest && texB.width > texA.width ?
@@ -45575,8 +46422,8 @@ class LGraphTextureMix {
                     LGraphTextureMix.pixel_shader,
                 );
             }
-            var f = factor == null ? this.properties.factor : factor;
-            uniforms.u_mix.set([f, f, f, f]);
+            if (factor == null) return this.setOutputData(0, undefined);
+            uniforms.u_mix.set([factor, factor, factor, factor]);
         }
 
         var invert = this.properties.invert;
@@ -45735,6 +46582,11 @@ LiteGraph.registerNodeType("texture/edges", LGraphTextureEdges);
 
 
 class LGraphTextureDepthRange {
+    static inputProperties = {
+        distance: "Distance",
+        range: "Range"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Distance", "number");
@@ -45789,17 +46641,11 @@ class LGraphTextureDepthRange {
         var uniforms = this._uniforms;
 
         // iterations
-        var distance = this.properties.distance;
-        if (this.isInputConnected(1)) {
-            distance = this.getInputData(1);
-            this.properties.distance = distance;
-        }
+        const distance = this.getInputOrProperty("Distance", "distance");
+        if (distance == null) return this.setOutputData(0, undefined);
 
-        var range = this.properties.range;
-        if (this.isInputConnected(2)) {
-            range = this.getInputData(2);
-            this.properties.range = range;
-        }
+        const range = this.getInputOrProperty("Range", "range");
+        if (range == null) return this.setOutputData(0, undefined);
 
         uniforms.u_distance = distance;
         uniforms.u_range = range;
@@ -45999,6 +46845,11 @@ LiteGraph.registerNodeType("texture/linear_depth", LGraphTextureLinearDepth);
 
 
 class LGraphTextureBlur {
+    static inputProperties = {
+        iterations: "Iterations",
+        intensity: "Intensity"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Iterations", "number");
@@ -46053,11 +46904,8 @@ class LGraphTextureBlur {
         }
 
         // iterations
-        var iterations = this.properties.iterations;
-        if (this.isInputConnected(1)) {
-            iterations = this.getInputData(1);
-            this.properties.iterations = iterations;
-        }
+        let iterations = this.getInputOrProperty("Iterations", "iterations");
+        if (iterations == null) return this.setOutputData(0, undefined);
         iterations = Math.min(
             Math.floor(iterations),
             LGraphTextureBlur.max_iterations,
@@ -46068,11 +46916,8 @@ class LGraphTextureBlur {
             return;
         }
 
-        var intensity = this.properties.intensity;
-        if (this.isInputConnected(2)) {
-            intensity = this.getInputData(2);
-            this.properties.intensity = intensity;
-        }
+        const intensity = this.getInputOrProperty("Intensity", "intensity");
+        if (intensity == null) return this.setOutputData(0, undefined);
 
         // blur sometimes needs an aspect correction
         var aspect = LiteGraph.camera_aspect;
@@ -47023,6 +47868,10 @@ LiteGraph.registerNodeType("texture/webcam", LGraphTextureWebcam);
 
 // from https://github.com/spite/Wagner
 class LGraphLensFX {
+    static inputProperties = {
+        factor: "f"
+    };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("f", "number");
@@ -47096,10 +47945,8 @@ class LGraphLensFX {
             );
         }
 
-        var factor = this.getInputData(1);
-        if (factor == null) {
-            factor = this.properties.factor;
-        }
+        const factor = this.getInputOrProperty("f", "factor");
+        if (factor == null) return this.setOutputData(0, undefined);
 
         var uniforms = this._uniforms;
         uniforms.u_factor = factor;
@@ -47548,6 +48395,10 @@ LiteGraph.registerNodeType("texture/curve", LGraphTextureCurve);
 
 // simple exposition, but plan to expand it to support different gamma curves
 class LGraphExposition {
+    static inputProperties = {
+        exposition: "exp"
+    };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("exp", "number");
@@ -47609,13 +48460,10 @@ class LGraphExposition {
             );
         }
 
-        // @BUG: It isn't actually *using* exp or exp_input in execution.
-        var exp = this.properties.exposition;
-        var exp_input = this.getInputData(1);
-        if (exp_input != null) {
-            exp = this.properties.exposition = exp_input;
-        }
-        var uniforms = this._uniforms;
+        const exposition = this.getInputOrProperty("exp", "exposition");
+        if (exposition == null) return this.setOutputData(0, undefined);
+        const uniforms = this._uniforms;
+        uniforms.u_exposition = exposition;
 
         // apply shader
         temp.drawTo(function() {
@@ -47643,6 +48491,10 @@ LiteGraph.registerNodeType("texture/exposition", LGraphExposition);
 
 
 class LGraphToneMapping {
+    static inputProperties = {
+        average_lum: "avg"
+    };
+
     constructor() {
         this.addInput("in", "Texture");
         this.addInput("avg", "number,Texture");
@@ -47714,17 +48566,14 @@ class LGraphToneMapping {
             });
         }
 
-        var avg = this.getInputData(1);
-        if (avg == null) {
-            avg = this.properties.average_lum;
-        }
+        const avg = this.getInputOrProperty("avg", "average_lum");
+        if (avg == null) return this.setOutputData(0, undefined);
 
         var uniforms = this._uniforms;
         var shader = null;
 
         if (avg.constructor === Number) {
-            this.properties.average_lum = avg;
-            uniforms.u_average_lum = this.properties.average_lum;
+            uniforms.u_average_lum = avg;
             shader = LGraphToneMapping._shader;
             if (!shader) {
                 shader = LGraphToneMapping._shader = new GL.Shader(
@@ -48063,8 +48912,8 @@ class LGraphTextureCanvas2D {
             this.boxcolor = "#00FF00";
         } catch (err) {
             this.boxcolor = "#FF0000";
-            console.error?.("Error parsing script");
-            console.error?.(err);
+            LiteGraph.logDiagnostic("error", "texture/canvas2D", "Error parsing script");
+            LiteGraph.logDiagnostic("error", "texture/canvas2D", err);
         }
     }
 
@@ -48156,8 +49005,8 @@ class LGraphTextureCanvas2D {
                     that.boxcolor = "#00FF00";
                 } catch (err) {
                     that.boxcolor = "#FF0000";
-                    console.error?.("Error executing script");
-                    console.error?.(err);
+                    LiteGraph.logDiagnostic("error", "texture/canvas2D", "Error executing script");
+                    LiteGraph.logDiagnostic("error", "texture/canvas2D", err);
                 }
                 gl.finish2D();
             });
@@ -48183,8 +49032,8 @@ class LGraphTextureCanvas2D {
                 this.boxcolor = "#00FF00";
             } catch (err) {
                 this.boxcolor = "#FF0000";
-                console.error?.("Error executing script");
-                console.error?.(err);
+                LiteGraph.logDiagnostic("error", "texture/canvas2D", "Error executing script");
+                LiteGraph.logDiagnostic("error", "texture/canvas2D", err);
             } finally {
                 ctx.restore();
             }
@@ -48801,7 +49650,7 @@ class LGShaderContext {
     // generates the shader code from the template and the
     computeShader(graph, shader) {
         var finalcode = this.computeShaderCode(graph);
-        console.log?.(finalcode.vs_code, finalcode.fs_code);
+        LiteGraph.logDiagnostic("trace", "litegraph/glshaders", finalcode.vs_code, finalcode.fs_code);
 
         if (!LiteGraph.catch_exceptions) {
             this._shader_error = true;
@@ -48820,16 +49669,16 @@ class LGShaderContext {
             return shader;
         } catch (err) {
             if (!this._shader_error) {
-                console.error?.(err);
+                LiteGraph.logDiagnostic("error", "litegraph/glshaders", err);
                 if (err.indexOf("Fragment shader") != -1)
-                    console.log?.(finalcode.fs_code
+                    LiteGraph.logDiagnostic("trace", "litegraph/glshaders", finalcode.fs_code
                         .split("\n")
                         .map(function(v, i) {
                             return i + ".- " + v;
                         })
                         .join("\n"));
                 else
-                    console.log?.(finalcode.vs_code);
+                    LiteGraph.logDiagnostic("trace", "litegraph/glshaders", finalcode.vs_code);
             }
             this._shader_error = true;
             return null;
@@ -49129,7 +49978,7 @@ class LGraphShaderGraph {
             content: "Print Code",
             callback: function() {
                 var code = that._context.computeShaderCode();
-                console.log?.(code.vs_code, code.fs_code);
+                LiteGraph.logDiagnostic("trace", "texture/shaderGraph", code.vs_code, code.fs_code);
             },
         }, ];
 
@@ -49445,7 +50294,7 @@ class LGraphShaderConstant {
                 );
                 break;
             default:
-                console.error?.("unknown type for constant");
+                LiteGraph.logDiagnostic("error", "shader::const/const", "unknown type for constant");
         }
     }
 
@@ -50456,7 +51305,7 @@ class LGraphShaderRemap {
         var return_type = this.getInputDataType(0);
         this.outputs[0].type = return_type;
         if (return_type == "T") {
-            console.warn?.("node type is T and cannot be resolved");
+            LiteGraph.logDiagnostic("warn", "shader::math/remap", "node type is T and cannot be resolved");
             return;
         }
 
@@ -50542,6 +51391,9 @@ function generateGeometryId() {
 }
 
 class LGraphPoints3D {
+    static inputProperties = {
+        radius: "radius"
+    };
     constructor() {
         this.addInput("obj", "");
         this.addInput("radius", "number");
@@ -50590,8 +51442,12 @@ class LGraphPoints3D {
             this.must_update = true;
         }
 
-        var radius = this.getInputData(1);
-        if (radius == null) radius = this.properties.radius;
+        var radius = this.getInputOrProperty("radius");
+        if (radius == null) {
+            this.setOutputData(0, radius);
+            this.setOutputData(1, radius);
+            return;
+        }
         if (this._last_radius != radius) {
             this._last_radius = radius;
             this.must_update = true;
@@ -50607,6 +51463,7 @@ class LGraphPoints3D {
         this.geometry._version = this.version;
 
         this.setOutputData(0, this.geometry);
+        this.setOutputData(1, this.points);
     }
 
     updatePoints() {
@@ -50621,7 +51478,7 @@ class LGraphPoints3D {
                 this.normals = new Float32Array(this.points.length);
         } else this.normals = null;
 
-        var radius = this._last_radius || this.properties.radius;
+        var radius = this._last_radius ?? this.properties.radius;
         var mode = this.properties.mode;
 
         var obj = this.getInputData(0);
@@ -50742,7 +51599,7 @@ class LGraphPoints3D {
                 LGraphPoints3D.generateFromInsideObject(points, size, obj);
                 // if(normals)
                 //	LGraphPoints3D.generateSphericalNormals( points, normals );
-            } else console.warn?.("wrong mode in LGraphPoints3D");
+            } else LiteGraph.logDiagnostic("warn", "geometry/points3D", "wrong mode in LGraphPoints3D");
         }
         return points;
     }
@@ -51849,7 +52706,7 @@ function registerWebGLGeometryNodes() {
             if (!mesh) return;
 
             if (!LGraphRender.onRequestCameraMatrices) {
-                console.warn?.("cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
+                LiteGraph.logDiagnostic("warn", "geometry/render_mesh", "cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
                 return;
             }
 
@@ -52143,7 +53000,7 @@ function registerWebGLGeometryNodes() {
                 this.updateMesh(geometry);
 
             if (!LGraphRender.onRequestCameraMatrices) {
-                console.warn?.("cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
+                LiteGraph.logDiagnostic("warn", "geometry/render_points", "cannot render geometry, LiteGraph.onRequestCameraMatrices is null, remember to fill this with a callback(view_matrix, projection_matrix,viewprojection_matrix) to use 3D rendering from the graph");
                 return;
             }
 
@@ -52524,8 +53381,20 @@ LiteGraph.packs.open({
 
 // Works with Litegl.js to create WebGL nodes
 
+// Invalid wire values use a finite shader default while the authored property stays intact.
+function effectParameter(node, property) {
+    const value = node.getInputOrProperty(node.constructor.inputProperties[property], property);
+    return Number.isFinite(value) ? value : 1;
+}
+
 // Texture Lens
 class LGraphFXLens {
+    static inputProperties = {
+        aberration: "Aberration",
+        distortion: "Distortion",
+        blur: "Blur"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Aberration", "number");
@@ -52577,14 +53446,11 @@ class LGraphFXLens {
             this.properties.precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : this.properties.precision,
         );
 
-        var aberration = this.getInputData(1);
-        if (!Number.isFinite(aberration)) aberration = Number.isFinite(this.properties.aberration) ? this.properties.aberration : 1;
+        const aberration = effectParameter(this, "aberration");
 
-        var distortion = this.getInputData(2);
-        if (!Number.isFinite(distortion)) distortion = Number.isFinite(this.properties.distortion) ? this.properties.distortion : 1;
+        const distortion = effectParameter(this, "distortion");
 
-        var blur = this.getInputData(3);
-        if (!Number.isFinite(blur)) blur = Number.isFinite(this.properties.blur) ? this.properties.blur : 1;
+        const blur = effectParameter(this, "blur");
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -52757,6 +53623,10 @@ LiteGraph.registerNodeType("fx/DOF", LGraphDepthOfField );
 //* ******************************************************
 
 class LGraphFXBokeh {
+    static inputProperties = {
+        threshold: "Threshold"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("Blurred", "Texture");
@@ -52788,14 +53658,15 @@ class LGraphFXBokeh {
             this.setOutputData(0, tex || null);
             return;
         }
-        var shape_tex = this.getInputData(4) || (this.properties.shape && LGraphTexture.getTexture(this.properties.shape));
+        const shapeSlot = this.findInputSlot("Shape");
+        const shape_tex = shapeSlot >= 0 && this.isInputConnected(shapeSlot) ? this.getInputData(shapeSlot) :
+            this.properties.shape && LGraphTexture.getTexture(this.properties.shape);
         if (!shape_tex || shape_tex.texture_type !== gl.TEXTURE_2D) {
             this.setOutputData(0, tex);
             return;
         }
         var blurred_tex = this.getInputData(1) || tex;
-        var threshold = this.getInputData(3);
-        if (!Number.isFinite(threshold)) threshold = Number.isFinite(this.properties.threshold) ? this.properties.threshold : 1;
+        const threshold = effectParameter(this, "threshold");
 
         var precision = gl.UNSIGNED_BYTE;
         if (this.properties.high_precision) {
@@ -53013,6 +53884,11 @@ LiteGraph.registerNodeType("fx/bokeh", LGraphFXBokeh);
 
 
 class LGraphFXGeneric {
+    static inputProperties = {
+        value1: "value1",
+        value2: "value2"
+    };
+
     constructor() {
         this.addInput("Texture", "Texture");
         this.addInput("value1", "number");
@@ -53057,10 +53933,8 @@ class LGraphFXGeneric {
 
         this._tex = LGraphTexture.getTargetTexture(tex, this._tex,
             precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : precision);
-        var value1 = this.getInputData(1);
-        var value2 = this.getInputData(2);
-        if (!Number.isFinite(value1)) value1 = Number.isFinite(this.properties.value1) ? this.properties.value1 : 1;
-        if (!Number.isFinite(value2)) value2 = Number.isFinite(this.properties.value2) ? this.properties.value2 : 1;
+        let value1 = effectParameter(this, "value1");
+        let value2 = effectParameter(this, "value2");
         if (fx !== "halftone" && fx !== "noise" && value1 === 0) value1 = 1;
         if (fx === "pixelate" && value2 === 0) value2 = 1;
 
@@ -53185,6 +54059,10 @@ LiteGraph.registerNodeType("fx/generic", LGraphFXGeneric);
 
 
 class LGraphFXVigneting {
+    static inputProperties = {
+        intensity: "intensity"
+    };
+
     constructor() {
         this.addInput("Tex.", "Texture");
         this.addInput("intensity", "number");
@@ -53235,8 +54113,7 @@ class LGraphFXVigneting {
             this.properties.precision === LGraphTexture.REUSE ? LGraphTexture.DEFAULT : this.properties.precision,
         );
 
-        var intensity = this.getInputData(1);
-        if (!Number.isFinite(intensity)) intensity = Number.isFinite(this.properties.intensity) ? this.properties.intensity : 1;
+        const intensity = effectParameter(this, "intensity");
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -53620,7 +54497,7 @@ class MIDIInterface {
             if (on_error) {
                 on_error("Not supported");
             } else {
-                console.error?.("MIDI NOT SUPPORTED, enable by chrome://flags");
+                LiteGraph.logDiagnostic("error", "litegraph/midi", "MIDI NOT SUPPORTED, enable by chrome://flags");
             }
             return;
         }
@@ -53643,9 +54520,9 @@ class MIDIInterface {
     }
 
     onMIDISuccess(midiAccess) {
-        console.log?.("MIDI ready!");
+        LiteGraph.logDiagnostic("trace", "litegraph/midi", "MIDI ready!");
         if (LiteGraph.debug)
-            console.log?.(midiAccess);
+            LiteGraph.logDiagnostic("trace", "litegraph/midi", midiAccess);
         this.midi = midiAccess; // store in the global (in real usage, would probably keep in an object instance)
         this.updatePorts();
 
@@ -53669,7 +54546,7 @@ class MIDIInterface {
             let port_info = it_value.value;
             this.input_ports_info.push(port_info);
             if (LiteGraph.debug)
-                console.log?.("Input port [type:'" +
+                LiteGraph.logDiagnostic("trace", "litegraph/midi", "Input port [type:'" +
                     port_info.type +
                     "'] id:'" +
                     port_info.id +
@@ -53692,7 +54569,7 @@ class MIDIInterface {
             let port_info = it_value.value;
             this.output_ports_info.push(port_info);
             if (LiteGraph.debug)
-                console.log?.("Output port [type:'" +
+                LiteGraph.logDiagnostic("trace", "litegraph/midi", "Output port [type:'" +
                     port_info.type +
                     "'] id:'" +
                     port_info.id +
@@ -53710,7 +54587,7 @@ class MIDIInterface {
     }
 
     onMIDIFailure(msg) {
-        console.error?.("Failed to get MIDI access - " + msg);
+        LiteGraph.logDiagnostic("error", "litegraph/midi", "Failed to get MIDI access - " + msg);
     }
 
     openInputPort(port, callback) {
@@ -53731,7 +54608,7 @@ class MIDIInterface {
                 MIDIInterface.on_message(a.data, midi_event);
             }
         };
-        console.log?.("port open: ", input_port);
+        LiteGraph.logDiagnostic("trace", "litegraph/midi", "port open: ", input_port);
         return true;
     }
 
@@ -54597,7 +55474,7 @@ class LGMIDIFromFile {
         this._playing = false;
 
         if (typeof MidiParser == "undefined") {
-            console.error?.("midi-parser.js not included, LGMidiPlay requires that library: https://raw.githubusercontent.com/colxi/midi-parser-js/master/src/main.js");
+            LiteGraph.logDiagnostic("error", "midi/fromFile", "midi-parser.js not included, LGMidiPlay requires that library: https://raw.githubusercontent.com/colxi/midi-parser-js/master/src/main.js");
             this.boxcolor = "red";
         }
     }
@@ -54695,7 +55572,7 @@ class LGMIDIPlay {
         this.addOutput("note", LiteGraph.EVENT);
 
         if (typeof AudioSynth == "undefined") {
-            console.error?.("Audiosynth.js not included, LGMidiPlay requires that library");
+            LiteGraph.logDiagnostic("error", "midi/play", "Audiosynth.js not included, LGMidiPlay requires that library");
             this.boxcolor = "red";
         } else {
             var Synth = (this.synth = new AudioSynth());
@@ -55010,7 +55887,7 @@ class LGAudio {
             }
             return true;
         } catch (e) {
-            console.warn?.("LGAudio: cannot set " + name, value, e.message);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGAudio: cannot set " + name, value, e.message);
             return false;
         }
     }
@@ -55018,26 +55895,26 @@ class LGAudio {
     static getAudioContext() {
         if (!this._audio_context) {
             window.AudioContext = window.AudioContext || window.webkitAudioContext;
-            console.debug("LGAudio", "init _audio_context", window.AudioContext);
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio", "init _audio_context", window.AudioContext);
             if (!window.AudioContext) {
-                console.error?.("AudioContext not supported by browser");
+                LiteGraph.logDiagnostic("error", "litegraph/audio", "AudioContext not supported by browser");
                 return null;
             }
             try {
                 this._audio_context = new AudioContext();
             } catch (e) {
-                console.error("LGAudio", "_audio_context failed", this._audio_context);
+                LiteGraph.logDiagnostic("error", "litegraph/audio", "LGAudio", "_audio_context failed", this._audio_context);
                 this._audio_context = false;
             }
             if (this._audio_context) {
                 this._audio_context.onmessage = function(msg) {
-                    console.log?.("msg", msg);
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "msg", msg);
                 };
                 this._audio_context.onended = function(msg) {
-                    console.log?.("ended", msg);
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "ended", msg);
                 };
                 this._audio_context.oncomplete = function(msg) {
-                    console.log?.("complete", msg);
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "complete", msg);
                 };
             }
         }
@@ -55052,9 +55929,9 @@ class LGAudio {
         try {
             audionodeA.connect(audionodeB);
             this.audios_connected[audionodeA] = audionodeB;
-            console.debug("LGraphAudio:", "audioNodesConnected", audionodeA, audionodeB);
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:", "audioNodesConnected", audionodeA, audionodeB);
         } catch (err) {
-            console.warn?.("LGraphAudio:", "connect", err);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGraphAudio:", "connect", err);
         }
     }
 
@@ -55063,12 +55940,12 @@ class LGAudio {
             if (this.audios_connected[audionodeA]) {
                 audionodeA.disconnect(audionodeB);
                 this.audios_connected[audionodeA] = false;
-                console.debug("LGraphAudio:", "audioNodesDisconnected", audionodeA, audionodeB);
+                LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:", "audioNodesDisconnected", audionodeA, audionodeB);
             } else {
-                console.debug("LGraphAudio:", "Not disconnecting unexisting connection", this.audios_connected, audionodeA, audionodeB);
+                LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:", "Not disconnecting unexisting connection", this.audios_connected, audionodeA, audionodeB);
             }
         } catch (err) {
-            console.warn?.("LGraphAudio:", "disconnect", err);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGraphAudio:", "disconnect", err);
         }
     }
 
@@ -55141,11 +56018,11 @@ class LGAudio {
 
     // used by many nodes
     static onConnectionsChange(connection, slot, connected, link_info) {
-        console.debug("LGAudio", "onConnectionsChange", connection, slot, connected, link_info);
+        LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio", "onConnectionsChange", connection, slot, connected, link_info);
 
         // only process the outputs events
         if (connection != LiteGraph.OUTPUT) {
-            console.debug("LGAudio", "onConnectionsChange", "skip checking INPUT"); // inputs are handled by the output side
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio", "onConnectionsChange", "skip checking INPUT"); // inputs are handled by the output side
             return;
         }
 
@@ -55155,7 +56032,7 @@ class LGAudio {
         }
 
         if (!target_node) {
-            console.warn("LGAudio", "onConnectionsChange", "no target_node");
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGAudio", "onConnectionsChange", "no target_node");
             return;
         }
 
@@ -55178,10 +56055,10 @@ class LGAudio {
         // do the connection/disconnection
         if (connected) {
             LGAudio.connect(local_audionode, target_audionode);
-            console.debug("LGAudio", "onConnectionsChange", "CONNECT");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio", "onConnectionsChange", "CONNECT");
         } else {
             LGAudio.disconnect(local_audionode, target_audionode);
-            console.debug("LGAudio", "onConnectionsChange", "DISCONNECT");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio", "onConnectionsChange", "DISCONNECT");
         }
     }
 
@@ -55203,7 +56080,7 @@ class LGAudio {
 
         class_object.prototype.onConnectionsChange = LGAudio.onConnectionsChange;
         class_object.prototype.onConfigure = function(that) {
-            console.debug(that.type, that.id, "audio node configured");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", that.type, that.id, "audio node configured");
         };
     }
 
@@ -55231,11 +56108,11 @@ class LGAudio {
 
         // Decode asynchronously
         request.onload = function() {
-            console.log?.("AudioSource loaded");
+            LiteGraph.logDiagnostic("trace", "litegraph/audio", "AudioSource loaded");
             context.decodeAudioData(
                 request.response,
                 function(buffer) {
-                    console.log?.("AudioSource decoded");
+                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "AudioSource decoded");
                     LGAudio.cached_audios[url] = buffer;
                     if (on_complete) {
                         on_complete(buffer);
@@ -55247,7 +56124,7 @@ class LGAudio {
         request.send();
 
         function onError(err) {
-            console.log?.("Audio loading sample error:", err);
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "Audio loading sample error:", err);
             if (on_error) {
                 on_error(err);
             }
@@ -55259,6 +56136,11 @@ class LGAudio {
 
 
 class LGAudioSource {
+    static inputProperties = {
+        src: "src",
+        gain: "gain",
+        playbackRate: "playbackRate"
+    };
 
     static title = "Source";
     static desc = "Plays an audio file";
@@ -55354,18 +56236,15 @@ class LGAudioSource {
         if (this.inputs) {
             for (let i = 0; i < this.inputs.length; ++i) {
                 let input = this.inputs[i];
-                if (input.link == null) {
-                    continue;
-                }
-                let v = this.getInputData(i);
-                if (v === undefined) {
+                if (!Object.hasOwn(this.properties, input.name)) continue;
+                let v = this.getInputOrProperty(input.name);
+                if (v == null && input.name !== "src") {
                     continue;
                 }
                 if (input.name == "gain") LGAudio.setNodeValue(this.audionode, "gain", v);
                 else if (input.name == "src") {
-                    this.setProperty("src", v);
+                    if (v !== this._effectiveSrc) this.loadSound(v);
                 } else if (input.name == "playbackRate") {
-                    this.properties.playbackRate = v;
                     for (let j = 0; j < this._audionodes.length; ++j) {
                         LGAudio.setNodeValue(this._audionodes[j], "playbackRate", v);
                     }
@@ -55415,7 +56294,7 @@ class LGAudioSource {
         audionode.graphnode = this;
         audionode.buffer = buffer;
         audionode.loop = this.properties.loop;
-        audionode.playbackRate.value = this.properties.playbackRate;
+        LGAudio.setNodeValue(audionode, "playbackRate", this.getInputOrProperty("playbackRate"));
         this._audionodes.push(audionode);
         audionode.connect(this.audionode); // connect to gain
 
@@ -55441,6 +56320,7 @@ class LGAudioSource {
     }
 
     loadSound(url) {
+        this._effectiveSrc = url;
         var that = this;
 
         // kill previous load
@@ -55509,6 +56389,9 @@ LiteGraph.registerNodeType("audio/source", LGAudioSource);
 //* ***************************************************
 
 class LGAudioMediaSource {
+    static inputProperties = {
+        gain: "gain"
+    };
 
     static title = "MediaSource";
     static desc = "Plays microphone";
@@ -55571,7 +56454,7 @@ class LGAudioMediaSource {
 
     openStream() {
         if (!navigator.mediaDevices) {
-            console.log?.("getUserMedia() is not supported in your browser, use chrome and enable WebRTC from about://flags");
+            LiteGraph.logDiagnostic("warn", "audio/media_source", "Media capture is unavailable in this browser");
             return;
         }
 
@@ -55589,7 +56472,7 @@ class LGAudioMediaSource {
         var that = this;
 
         function onFailSoHard(err) {
-            console.log?.("Media rejected", err);
+            LiteGraph.logDiagnostic("warn", "audio/media_source", "Media rejected", err);
             that._media_stream = false;
             that.boxcolor = "red";
         }
@@ -55615,27 +56498,15 @@ class LGAudioMediaSource {
             this.openStream();
         }
 
-        if (this.inputs) {
-            for (var i = 0; i < this.inputs.length; ++i) {
-                var input = this.inputs[i];
-                if (input.link == null) {
-                    continue;
-                }
-                var v = this.getInputData(i);
-                if (v === undefined) {
-                    continue;
-                }
-                if (input.name == "gain" && LGAudio.setNodeValue(this.audionode, "gain", v)) {
-                    this.properties.gain = v;
-                }
-            }
-        }
+        if (!this._muted) LGAudio.setNodeValue(this.audionode, "gain", this.getInputOrProperty("gain"));
     }
 
     onAction(event) {
         if (event == "Play") {
-            this.audionode.gain.value = this.properties.gain;
+            this._muted = false;
+            LGAudio.setNodeValue(this.audionode, "gain", this.getInputOrProperty("gain"));
         } else if (event == "Stop") {
+            this._muted = true;
             this.audionode.gain.value = 0;
         }
     }
@@ -55660,6 +56531,11 @@ LiteGraph.registerNodeType("audio/media_source", LGAudioMediaSource);
 
 
 class LGAudioAnalyser {
+    static inputProperties = {
+        minDecibels: "minDecibels",
+        maxDecibels: "maxDecibels",
+        smoothingTimeConstant: "smoothingTimeConstant"
+    };
 
     static title = "Analyser";
     static desc = "Audio Analyser";
@@ -55720,11 +56596,8 @@ class LGAudioAnalyser {
         // properties
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -55752,6 +56625,9 @@ LiteGraph.registerNodeType("audio/analyser", LGAudioAnalyser);
 
 
 class LGAudioGain {
+    static inputProperties = {
+        gain: "gain"
+    };
 
     static title = "Gain";
     static desc = "Audio gain";
@@ -55775,8 +56651,8 @@ class LGAudioGain {
 
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -55850,7 +56726,7 @@ class LGAudioConvolver {
         function inner(buffer) {
             that._impulse_buffer = buffer;
             that.audionode.buffer = buffer;
-            console.log?.("Impulse signal set");
+            LiteGraph.logDiagnostic("trace", "audio/convolver", "Impulse signal set");
             that._loading_impulse = false;
         }
     }
@@ -55860,6 +56736,13 @@ LiteGraph.registerNodeType("audio/convolver", LGAudioConvolver);
 
 
 class LGAudioDynamicsCompressor {
+    static inputProperties = {
+        threshold: "threshold",
+        knee: "knee",
+        ratio: "ratio",
+        attack: "attack",
+        release: "release"
+    };
 
     static title = "DynamicsCompressor";
     static desc = "Dynamics Compressor";
@@ -55886,11 +56769,8 @@ class LGAudioDynamicsCompressor {
         }
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null && input.name !== "reduction") {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -55947,6 +56827,10 @@ LGAudio.createAudioNodeWrapper(LGAudioWaveShaper);
 
 
 class LGAudioMixer {
+    static inputProperties = {
+        gain1: "in1 gain",
+        gain2: "in2 gain"
+    };
 
     static title = "Mixer";
     static desc = "Audio mixer";
@@ -56000,11 +56884,11 @@ class LGAudioMixer {
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
 
-            if (input.link == null || input.type == "audio") {
+            if (input.type == "audio") {
                 continue;
             }
 
-            var v = this.getInputData(i);
+            var v = this.getInputOrProperty(input.name, i === 1 ? "gain1" : "gain2");
             if (v === undefined) {
                 continue;
             }
@@ -56022,6 +56906,12 @@ LiteGraph.registerNodeType("audio/mixer", LGAudioMixer);
 
 
 class LGAudioADSR {
+    static inputProperties = {
+        A: "A",
+        D: "D",
+        S: "S",
+        R: "R"
+    };
 
     static title = "ADSR";
     static desc = "Audio envelope";
@@ -56055,6 +56945,7 @@ class LGAudioADSR {
         var S = this.getInputOrProperty("S");
         var R = this.getInputOrProperty("R");
 
+        if ([A, D, S, R].some((value) => !Number.isFinite(value))) return;
         if (!this.gate && current_gate) {
             gain.cancelScheduledValues(0);
             gain.setValueAtTime(0, now);
@@ -56083,6 +56974,9 @@ LiteGraph.registerNodeType("audio/adsr", LGAudioADSR);
 
 
 class LGAudioDelay {
+    static inputProperties = {
+        delayTime: "time"
+    };
 
     static title = "Delay";
     static desc = "Audio delay";
@@ -56101,7 +56995,7 @@ class LGAudioDelay {
     }
 
     onExecute() {
-        var v = this.getInputData(1);
+        var v = this.getInputOrProperty("time", "delayTime");
         if (v !== undefined) {
             LGAudio.setNodeValue(this.audionode, "delayTime", v);
         }
@@ -56112,6 +57006,11 @@ LiteGraph.registerNodeType("audio/delay", LGAudioDelay);
 
 
 class LGAudioBiquadFilter {
+    static inputProperties = {
+        frequency: "frequency",
+        detune: "detune",
+        Q: "Q"
+    };
 
     static title = "BiquadFilter";
     static desc = "Audio filter";
@@ -56151,11 +57050,8 @@ class LGAudioBiquadFilter {
 
         for (var i = 1; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -56174,6 +57070,11 @@ LiteGraph.registerNodeType("audio/biquadfilter", LGAudioBiquadFilter);
 
 
 class LGAudioOscillatorNode {
+    static inputProperties = {
+        frequency: "frequency",
+        detune: "detune",
+        type: "type"
+    };
 
     static title = "Oscillator";
     static desc = "Oscillator";
@@ -56212,7 +57113,7 @@ class LGAudioOscillatorNode {
             try {
                 this.audionode.start();
             } catch (error) {
-                console.warn?.(error);
+                LiteGraph.logDiagnostic("warn", "audio/oscillator", error);
             }
         }
     }
@@ -56239,11 +57140,8 @@ class LGAudioOscillatorNode {
 
         for (var i = 0; i < this.inputs.length; ++i) {
             var input = this.inputs[i];
-            if (input.link == null) {
-                continue;
-            }
-            var v = this.getInputData(i);
-            if (v !== undefined) {
+            var v = this.getInputOrProperty(input.name);
+            if (v != null) {
                 LGAudio.setNodeValue(this.audionode, input.name, v);
             }
         }
@@ -56262,6 +57160,9 @@ LiteGraph.registerNodeType("audio/oscillator", LGAudioOscillatorNode);
 
 
 class LGAudioVisualization {
+    static inputProperties = {
+        mark: "mark"
+    };
 
     static title = "Visualization";
     static desc = "Audio Visualization";
@@ -56280,10 +57181,6 @@ class LGAudioVisualization {
 
     onExecute() {
         this._last_buffer = this.getInputData(0);
-        var v = this.getInputData(1);
-        if (v !== undefined) {
-            this.properties.mark = v;
-        }
         this.setDirtyCanvas(true, false);
     }
 
@@ -56319,10 +57216,11 @@ class LGAudioVisualization {
         }
         ctx.stroke();
 
-        if (this.properties.mark >= 0) {
+        const mark = this.getInputOrProperty("mark");
+        if (mark != null && mark >= 0) {
             var samplerate = LGAudio.getAudioContext().sampleRate;
             var binfreq = samplerate / buffer.length;
-            x = (2 * (this.properties.mark / binfreq)) / delta;
+            x = (2 * (mark / binfreq)) / delta;
             if (x >= this.size[0]) {
                 x = this.size[0] - 1;
             }
@@ -56338,6 +57236,9 @@ LiteGraph.registerNodeType("audio/visualization", LGAudioVisualization);
 
 
 class LGAudioBandSignal {
+    static inputProperties = {
+        band: "band"
+    };
 
     static title = "Signal";
     static desc = "extract the signal of some frequency";
@@ -56359,16 +57260,13 @@ class LGAudioBandSignal {
             return;
         }
 
-        var band = this.properties.band;
-        var v = this.getInputData(1);
-        if (v !== undefined) {
-            band = v;
-        }
+        var band = this.getInputOrProperty("band");
+        if (band == null) return this.setOutputData(0, band);
 
         var samplerate = LGAudio.getAudioContext().sampleRate;
         var binfreq = samplerate / this._freqs.length;
         var index = 2 * (band / binfreq);
-        v = 0;
+        var v = 0;
         if (index < 0) {
             v = this._freqs[0];
         }
@@ -56417,7 +57315,7 @@ class LGAudioScript {
         if (ctx.createScriptProcessor) {
             this.audionode = ctx.createScriptProcessor(4096, 1, 1);
         } else { // buffer size, input channels, output channels
-            console.warn?.("ScriptProcessorNode deprecated");
+            LiteGraph.logDiagnostic("warn", "audio/script", "ScriptProcessorNode deprecated");
             this.audionode = ctx.createGain(); // bypass audio
         }
 
@@ -56468,7 +57366,7 @@ class LGAudioScript {
             this._old_code = this.properties.code;
             this._callback = this._script.onaudioprocess;
         } catch (err) {
-            console.error?.("Error in onaudioprocess code", err);
+            LiteGraph.logDiagnostic("error", "audio/script", "Error in onaudioprocess code", err);
             this._callback = LGAudioScript._bypass_function;
             this.audionode.onaudioprocess = this._callback;
         }
@@ -56610,7 +57508,7 @@ class LGWebSocket {
     onExecute() {
         // If no websocket exists or if it is closed, attempt to connect.
         if (!this._ws || this._ws.readyState === WebSocket.CLOSED) {
-            console.debug("WSClient try to connect", this._ws?.readyState, this._ws);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WSClient try to connect", this._ws?.readyState, this._ws);
             this.connectSocket();
         }
 
@@ -56638,7 +57536,7 @@ class LGWebSocket {
                     if (room) payload.room = room;
                     payload = JSON.stringify(payload);
                 } catch (err) {
-                    console.error("Error stringifying data:", err);
+                    LiteGraph.logDiagnostic("error", "network/websocket", "Error stringifying data:", err);
                     continue;
                 }
 
@@ -56648,9 +57546,9 @@ class LGWebSocket {
                 this._last_sent_data[i] = payload;
                 try {
                     this._ws.send(payload);
-                    console.log("WS sent by execute:", i, payload);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent by execute:", i, payload);
                 } catch (err) {
-                    console.error("Error sending data:", err);
+                    LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data:", err);
                 }
             }
         }
@@ -56666,7 +57564,7 @@ class LGWebSocket {
         if (typeof process !== "undefined" && process.versions && process.versions.node) {
             if (!this.properties.runOnServerToo) {
                 if (!this._hasWarned) {
-                    console.warn("WsClient: not allowed to run on the server. Set 'runOnServerToo' to true to enable.");
+                    LiteGraph.logDiagnostic("warn", "network/websocket", "WsClient: not allowed to run on the server. Set 'runOnServerToo' to true to enable.");
                     this._hasWarned = true;
                 }
                 return;
@@ -56686,12 +57584,12 @@ class LGWebSocket {
             try {
                 WSConstructor = require("ws");
             } catch (err) {
-                console.error("WebSocket is not available: install the optional package with npm install ws", err);
+                LiteGraph.logDiagnostic("error", "network/websocket", "WebSocket is not available: install the optional package with npm install ws", err);
                 return;
             }
         }
         if (!WSConstructor) {
-            console.error("WebSocket is not available in this environment.");
+            LiteGraph.logDiagnostic("error", "network/websocket", "WebSocket is not available in this environment.");
             return;
         }
 
@@ -56700,37 +57598,37 @@ class LGWebSocket {
         try {
             this._ws = new WSConstructor(url);
         } catch (err) {
-            console.error("Error creating WebSocket:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "Error creating WebSocket:", err);
             return;
         }
 
         this._ws.onopen = () => {
-            console.log("WS ready");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS ready");
             this.boxcolor = "#6C6";
         };
 
         this._ws.onmessage = (e) => {
             this.boxcolor = "#AFA";
-            console.info("WS on message:", e.data);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS on message:", e.data);
             let data = e.data;
 
             if (typeof data === "string") {
                 try {
                     data = JSON.parse(data);
                 } catch (err) {
-                    console.warn("Received non-JSON data:", data);
+                    LiteGraph.logDiagnostic("warn", "network/websocket", "Received non-JSON data:", data);
                 }
             } else if (data instanceof ArrayBuffer) {
-                console.log("Received binary data");
+                LiteGraph.logDiagnostic("trace", "network/websocket", "Received binary data");
                 const byteArray = new Uint8Array(data);
                 const binaryString = new TextDecoder("utf-8").decode(byteArray);
-                console.log("Binary data as string:", binaryString);
+                LiteGraph.logDiagnostic("trace", "network/websocket", "Binary data as string:", binaryString);
                 // Optionally, you can also convert binary data to Base64.
                 data = binaryString;
             }
 
             if (data.room && data.room !== this.properties.room) {
-                console.debug("WS: received message for different room");
+                LiteGraph.logDiagnostic("trace", "network/websocket", "WS: received message for different room");
                 return;
             }
 
@@ -56744,26 +57642,26 @@ class LGWebSocket {
                 if (data.data && data.data.object_class && LiteGraph[data.data.object_class]) {
                     try {
                         const obj = new LiteGraph[data.data.object_class](data.data);
-                        console.debug("WS created temporary LG object:", obj);
+                        LiteGraph.logDiagnostic("trace", "network/websocket", "WS created temporary LG object:", obj);
                         dataX = obj;
                     } catch (err) {
-                        console.error("WS Error creating object:", err);
+                        LiteGraph.logDiagnostic("error", "network/websocket", "WS Error creating object:", err);
                     }
                 } else if (dataDefined) {
-                    console.debug("WS type1 received data:", data.data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS type1 received data:", data.data);
                     dataX = data.data;
                 } else {
-                    console.debug("WS type1 received UNKNOWN data:", data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS type1 received UNKNOWN data:", data);
                 }
             } else {
                 if (dataDefined) {
-                    console.debug("WS received channel data:", data.channel, data.data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS received channel data:", data.channel, data.data);
                 } else {
-                    console.debug("WS received UNKNOWN data:", data);
+                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS received UNKNOWN data:", data);
                 }
             }
             this._last_received_data[channelX] = dataX;
-            console.debug("WS updating data and triggers:", "channel", channelX, "data:", dataX, "slot:", slotX);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS updating data and triggers:", "channel", channelX, "data:", dataX, "slot:", slotX);
             // Set default output (dataRec)
             this.setOutputData("dataRec", dataX);
             // Set dynamic output if defined (for channel-specific data)
@@ -56779,13 +57677,13 @@ class LGWebSocket {
         };
 
         this._ws.onerror = (err) => {
-            console.error("WS connection error:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "WS connection error:", err);
             this.boxcolor = "#E88";
         };
 
         const socket = this._ws;
         this._ws.onclose = () => {
-            console.log("WS connection closed");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS connection closed");
             this.boxcolor = "#000";
             // auto-reconnect only a socket that was not closed on purpose (disconnectSocket, a new
             // connectSocket or the node's removal replace or clear this._ws first)
@@ -56794,7 +57692,7 @@ class LGWebSocket {
                 this._reconnect_timer = setTimeout(() => {
                     this._reconnect_timer = null;
                     if (this._ws === socket && socket.readyState === WebSocket.CLOSED) {
-                        console.log("Attempting to reconnect WS...");
+                        LiteGraph.logDiagnostic("trace", "network/websocket", "Attempting to reconnect WS...");
                         this.connectSocket();
                     }
                 }, this.properties.reconnectInterval);
@@ -56806,12 +57704,12 @@ class LGWebSocket {
         clearTimeout(this._reconnect_timer);
         this._reconnect_timer = null;
         if (this._ws) {
-            console.log("WS close connection");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS close connection");
             const socket = this._ws;
             this._ws = null;
             socket.close();
         } else {
-            console.log("WS no connection to close");
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS no connection to close");
         }
     }
 
@@ -56826,9 +57724,9 @@ class LGWebSocket {
         const msg = JSON.stringify(msgObj);
         try {
             this._ws.send(msg);
-            console.log("WS sent:", msg);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent:", msg);
         } catch (err) {
-            console.error("Error sending data:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data:", err);
         }
     }
 
@@ -56845,9 +57743,9 @@ class LGWebSocket {
         const msg = JSON.stringify(oMsg);
         try {
             this._ws.send(msg);
-            console.log("WS sent by Action:", oMsg, action, param);
+            LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent by Action:", oMsg, action, param);
         } catch (err) {
-            console.error("Error sending data by action:", err);
+            LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data by action:", err);
         }
     }
 
@@ -56874,6 +57772,9 @@ LiteGraph.registerNodeType("network/websocket", LGWebSocket);
 
 // HTTP Request
 class HTTPRequestNode {
+    static inputProperties = {
+        url: "url"
+    };
 
     static title = "HTTP Request";
     static desc = "Fetch data through HTTP";
@@ -56966,7 +57867,7 @@ class WebRTCNode {
 
     createPeerConnection() {
         if (!this.properties.stunServer || (!this.properties.turnServer && (this.properties.username || this.properties.credential))) {
-            console.warn("Incomplete WebRTC configuration. Ensure stunServer and (optionally) turnServer with username and credential are set.");
+            LiteGraph.logDiagnostic("warn", "network/webrtc", "Incomplete WebRTC configuration. Ensure stunServer and (optionally) turnServer with username and credential are set.");
             return;
         }
 
@@ -56998,7 +57899,7 @@ class WebRTCNode {
 
             this.peerConnection.onicecandidate = (event) => {
                 if (event.candidate) {
-                    console.debug("ICE candidate:", event.candidate);
+                    LiteGraph.logDiagnostic("trace", "network/webrtc", "ICE candidate:", event.candidate);
                 } else {
                     if (this.peerConnection.localDescription.type === "offer") {
                         this.setOutputData(0, JSON.stringify(this.peerConnection.localDescription));
@@ -57013,9 +57914,9 @@ class WebRTCNode {
 
             this.peerConnection.createOffer()
                 .then(offer => this.peerConnection.setLocalDescription(offer))
-                .catch(error => console.error("Error creating offer:", error));
+                .catch(error => LiteGraph.logDiagnostic("error", "network/webrtc", "Error creating offer:", error));
         } catch (error) {
-            console.error("Error creating peer connection:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Error creating peer connection:", error);
         }
     }
 
@@ -57023,12 +57924,12 @@ class WebRTCNode {
         if (!this.dataChannel) return;
 
         this.dataChannel.onopen = () => {
-            console.debug("Data channel open");
+            LiteGraph.logDiagnostic("trace", "network/webrtc", "Data channel open");
             this.boxcolor = "#00FF00";
         };
 
         this.dataChannel.onclose = () => {
-            console.debug("Data channel closed");
+            LiteGraph.logDiagnostic("trace", "network/webrtc", "Data channel closed");
             this.boxcolor = "#990000";
         };
 
@@ -57038,14 +57939,14 @@ class WebRTCNode {
                 this._lastReceivedData = receivedData;
                 this.setOutputData(3, receivedData);
                 this.triggerSlot(2, receivedData);
-                console.debug("Data received:", event.data);
+                LiteGraph.logDiagnostic("trace", "network/webrtc", "Data received:", event.data);
             } catch (error) {
-                console.error("Error parsing received data:", error);
+                LiteGraph.logDiagnostic("error", "network/webrtc", "Error parsing received data:", error);
             }
         };
 
         this.dataChannel.onerror = (error) => {
-            console.error("Data channel error:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Data channel error:", error);
             this.boxcolor = "#FF0000";
         };
     }
@@ -57060,9 +57961,9 @@ class WebRTCNode {
             if (data != null) {
                 try {
                     this.dataChannel.send(JSON.stringify(data));
-                    console.debug("Data sent:", data);
+                    LiteGraph.logDiagnostic("trace", "network/webrtc", "Data sent:", data);
                 } catch (error) {
-                    console.error("Error sending data:", error);
+                    LiteGraph.logDiagnostic("error", "network/webrtc", "Error sending data:", error);
                 }
             }
         }
@@ -57078,9 +57979,9 @@ class WebRTCNode {
         if (this.dataChannel && this.dataChannel.readyState === "open") {
             try {
                 this.dataChannel.send(JSON.stringify(param));
-                console.debug("Data sent by action:", param);
+                LiteGraph.logDiagnostic("trace", "network/webrtc", "Data sent by action:", param);
             } catch (error) {
-                console.error("Error sending data by action:", error);
+                LiteGraph.logDiagnostic("error", "network/webrtc", "Error sending data by action:", error);
             }
         }
     }
@@ -57102,7 +58003,7 @@ class WebRTCNode {
             await this.peerConnection.setLocalDescription(answer);
             this.setOutputData(1, JSON.stringify(answer));
         } catch (error) {
-            console.error("Error handling offer:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Error handling offer:", error);
         }
     }
 
@@ -57110,7 +58011,7 @@ class WebRTCNode {
         try {
             await this.peerConnection.setRemoteDescription(new RTCSessionDescription(JSON.parse(answer)));
         } catch (error) {
-            console.error("Error handling answer:", error);
+            LiteGraph.logDiagnostic("error", "network/webrtc", "Error handling answer:", error);
         }
     }
 
@@ -57200,7 +58101,7 @@ class objProperties {
             try {
                 this._objProperties = Object.keys(this._value);
             } catch (e) {
-                console.error?.(e);
+                LiteGraph.logDiagnostic("error", "objects/properties", e);
             }
             this.setOutputData(0, this._objProperties);
         }
@@ -57317,13 +58218,13 @@ class objPropertyWidget {
                         this._objProperties = this._objProperties.sort();
                     }
                 } catch (e) {
-                    console.error?.(this.name, "updateFromInput error", e);
+                    LiteGraph.logDiagnostic("error", "objects/property_widget", this.name, "updateFromInput error", e);
                 }
                 // recreate property widget
                 if (this._objProperties) {
                     // this.removeWidget();
                     this.widgets = [];
-                    console.info("**propertywidget**", "refreshing widget", "will set previous value if found", this.properties.prop);
+                    LiteGraph.logDiagnostic("trace", "objects/property_widget", "**propertywidget**", "refreshing widget", "will set previous value if found", this.properties.prop);
                     this.widg_prop = this.addWidget("combo", "prop", this.properties.prop, {
                         property: "prop",
                         values: this._objProperties
@@ -57386,8 +58287,8 @@ class objPropertyWidget {
         return [{
             content: "Console DBG", // has_submenu: false,
             callback: function(menuitO, obX, ev, htmO, nodeX) {
-                console.debug?.(nodeX.widg_prop);
-                console.debug?.(nodeX);
+                LiteGraph.logDiagnostic("trace", "objects/property_widget", nodeX.widg_prop);
+                LiteGraph.logDiagnostic("trace", "objects/property_widget", nodeX);
             },
         }];
     }
@@ -57464,10 +58365,10 @@ class objMethodWidget {
                         }
                     }
                     if (this._methods && this._methods.sort) this._methods = this._methods.sort();
-                    console.debug(this.name, "got methods", this._methods);
+                    LiteGraph.logDiagnostic("trace", "objects/method_widget", this.name, "got methods", this._methods);
                     this.boxcolor = "#0F0";
                 } catch (e) {
-                    console.warn?.("Err on methods get", e);
+                    LiteGraph.logDiagnostic("warn", "objects/method_widget", "Err on methods get", e);
                     this.boxcolor = "#F00";
                 }
                 if (this._methods) {
@@ -57480,13 +58381,13 @@ class objMethodWidget {
                 }
 
             } else {
-                console.debug?.("Invalid obj", data);
+                LiteGraph.logDiagnostic("trace", "objects/method_widget", "Invalid obj", data);
                 this._function = null;
                 this._methods = [];
                 this.boxcolor = "#F00";
             }
         } else {
-            console.debug(this.name, "empty data");
+            LiteGraph.logDiagnostic("trace", "objects/method_widget", this.name, "empty data");
             this.boxcolor = "#000";
         }
         if (!this.widg_prop.options) this.widg_prop.options = {}; // reset widget options
@@ -57501,7 +58402,7 @@ class objMethodWidget {
     }
 
     onConnectionsChange(connection, slot, connected, link_info) {
-        console.debug("onConnectionsChange", this.name, connection, slot, connected);
+        LiteGraph.logDiagnostic("trace", "objects/method_widget", "onConnectionsChange", this.name, connection, slot, connected);
         // only process the inputs
         if (connection != LiteGraph.INPUT) {
             return;
@@ -57558,7 +58459,7 @@ class objMethodWidget {
             }
 
         } else {
-            console.debug?.("Invalid method", actVal);
+            LiteGraph.logDiagnostic("trace", "objects/method_widget", "Invalid method", actVal);
             this._function = null;
         }
         this.setOutputData(1, this._function); // update function output
@@ -57575,7 +58476,7 @@ class objMethodWidget {
     // }
 
     onWidgetChanged(name, value, prev_value) {
-        console.debug?.("Widget changed", name, value, prev_value);
+        LiteGraph.logDiagnostic("trace", "objects/method_widget", "Widget changed", name, value, prev_value);
         // if changed, reset inputs
         if (this.properties.method !== value) {
             const nInputs = this.inputs.length;
@@ -57593,7 +58494,7 @@ class objMethodWidget {
             this.updateFromInput();
         } else if (action == "execute" || action == "new") {
             if (!this._function || typeof(this._function) == "function") {
-                console.debug?.("NodeObjMethod Execute", "force recheck input and method");
+                LiteGraph.logDiagnostic("trace", "objects/method_widget", "NodeObjMethod Execute", "force recheck input and method");
                 // force check
                 this.updateFromInput();
                 this.refreshMethodAndInputs();
@@ -57606,7 +58507,7 @@ class objMethodWidget {
                 }
 
                 // call execute
-                console.debug?.("NodeObjMethod Execute", this._function, this._obin, parValues);
+                LiteGraph.logDiagnostic("trace", "objects/method_widget", "NodeObjMethod Execute", this._function, this._obin, parValues);
                 try {
                     let r;
                     if (this._isClass) {
@@ -57614,22 +58515,22 @@ class objMethodWidget {
                     } else {
                         // TODO: spread arguments
                         r = this._function.call(this._obin, ...parValues); // this._function.apply(this, parValues);
-                        console.debug?.("NodeObjMethod Execute", "result", r);
+                        LiteGraph.logDiagnostic("trace", "objects/method_widget", "NodeObjMethod Execute", "result", r);
                     }
                     this.setOutputData(2, r); // update method result
                     this.triggerSlot(0);
                     this.boxcolor = "#0F0";
                 } catch (e) {
-                    console.warn("[NodeObjMethod]", "execute error", e);
+                    LiteGraph.logDiagnostic("warn", "objects/method_widget", "[NodeObjMethod]", "execute error", e);
                     this.boxcolor = "#F00";
                 }
             } else {
-                console.warn?.("NodeObjMethod Execute has not method", parValues);
+                LiteGraph.logDiagnostic("warn", "objects/method_widget", "NodeObjMethod Execute has not method", parValues);
                 this.setOutputData(1, null);
                 this.setOutputData(2, null);
             }
         } else {
-            console.debug(this.name, "unknown action", action);
+            LiteGraph.logDiagnostic("trace", "objects/method_widget", this.name, "unknown action", action);
         }
     }
 
@@ -57659,7 +58560,7 @@ class objMethodWidget {
         return [{
             content: "NodeObjMethod DBG", // has_submenu: false,
             callback: function(menuitO, obX, ev, htmO, nodeX) {
-                console.debug?.("NodeObjMethod", nodeX.widg_prop, nodeX);
+                LiteGraph.logDiagnostic("trace", "objects/method_widget", "NodeObjMethod", nodeX.widg_prop, nodeX);
             },
         }];
     }
@@ -57703,10 +58604,10 @@ class objEvalGlo {
         if (LiteGraph.allow_scripts) {
             // ok
         } else {
-            console.warn("Obj string not evaluated, LiteGraph.allow_scripts is false");
+            LiteGraph.logDiagnostic("warn", "objects/evaluate", "Obj string not evaluated, LiteGraph.allow_scripts is false");
         }
         if (code.length > 256) {
-            console.warn?.("Script too long, max 256 chars");
+            LiteGraph.logDiagnostic("warn", "objects/evaluate", "Script too long, max 256 chars");
         } else {
             var code_eval = "return " + code;
             // var forbidden_words = [
@@ -57729,8 +58630,8 @@ class objEvalGlo {
                 this.title = (code + "").substring(0, 33);
                 this.autoSize();
             } catch (err) {
-                console.error?.("Error parsing obj evaluation");
-                console.error?.(err);
+                LiteGraph.logDiagnostic("error", "objects/evaluate", "Error parsing obj evaluation");
+                LiteGraph.logDiagnostic("error", "objects/evaluate", err);
                 this.title = "Eval ERR";
                 this.autoSize();
             }
@@ -57749,8 +58650,8 @@ class objEvalGlo {
             this.setOutputData(0, this._func(this.data, this));
         } catch (err) {
             this.setOutputData(0, null);
-            console.error?.("Error in code eval");
-            console.error?.(err);
+            LiteGraph.logDiagnostic("error", "objects/evaluate", "Error in code eval");
+            LiteGraph.logDiagnostic("error", "objects/evaluate", err);
         }
     }
 
@@ -58020,7 +58921,7 @@ class ObjectEditorNode {
     }
 
     updatePropertyListBasedOnPath(propValue) {
-        console.debug("UpdateOBWidget", propValue, this.properties, this._currentPath);
+        LiteGraph.logDiagnostic("trace", "objects/json_editor", "UpdateOBWidget", propValue, this.properties, this._currentPath);
         if (typeof propValue === "object" && propValue !== null) {
             const subKeys = Object.keys(propValue).sort();
             if (this._currentPath && this._currentPath != "") {
@@ -58032,7 +58933,7 @@ class ObjectEditorNode {
         } else {
             const precCat = this._currentPath.split(".").slice(0, -1).join(".");
             const precValue = this.getValueByPath(this._parsedValue, precCat);
-            console.debug("UpdateOBWidget preCat", precCat, precValue);
+            LiteGraph.logDiagnostic("trace", "objects/json_editor", "UpdateOBWidget preCat", precCat, precValue);
             if (typeof precValue === "object" && precValue !== null) {
                 const subKeys = Object.keys(precValue).sort();
                 this.propSelector.options.values = ["", ".."].concat(subKeys.map(subKey => `${precCat}.${subKey}`));
@@ -58157,7 +59058,7 @@ class CDNLibInclude {
         const that = this;
         let name = this.getInputOrProperty("name");
 
-        this.setProperty("name", name);
+        if (!name) return;
 
         LiteGraph.LibraryManager?.loadLibrary(name, () => {
             that.on_loaded(name);
@@ -58165,7 +59066,7 @@ class CDNLibInclude {
     }
 
     on_loaded(name) {
-        console.debug?.("Loaded library", name);
+        LiteGraph.logDiagnostic("trace", "libraries/load", "Loaded library", name);
         this.trigger("ready");
         this.boxcolor = "#0F0";
     }
@@ -58173,7 +59074,7 @@ class CDNLibInclude {
     on_error(name, e) {
         this.trigger("error");
         this.boxcolor = "#F00";
-        console.warn?.("Lib loading failed", name, e);
+        LiteGraph.logDiagnostic("warn", "libraries/load", "Lib loading failed", name, e);
     }
 
     onAction(evt) {
@@ -58241,9 +59142,7 @@ class CDNLibRegister {
             }
         }
 
-        if (lib_spec.latest) {
-            this.setProperty("name", name);
-            this.setProperty("url", url);
+        if (lib_spec?.latest) {
 
             LiteGraph.LibraryManager?.registerLibrary({
                 key: name,
@@ -58260,7 +59159,7 @@ class CDNLibRegister {
     }
 
     on_loaded(lib_spec) {
-        console.debug?.("Loaded library", lib_spec);
+        LiteGraph.logDiagnostic("trace", "libraries/register", "Loaded library", lib_spec);
         if (lib_spec && lib_spec.name) {
             this.trigger("ready");
             this.boxcolor = "#0F0";
@@ -58272,7 +59171,7 @@ class CDNLibRegister {
     on_error(lib_spec, e) {
         this.trigger("error");
         this.boxcolor = "#F00";
-        console.warn?.("Lib registration failed", lib_spec, e);
+        LiteGraph.logDiagnostic("warn", "libraries/register", "Lib registration failed", lib_spec, e);
     }
 
     onAction(evt) {
@@ -58371,7 +59270,7 @@ class CDNLibSearch {
                 that.trigger("ready");
             })
             .catch((error) => {
-                console.error("CDN Search error:", error);
+                LiteGraph.logDiagnostic("error", "libraries/search_CDN_lib", "CDN Search error:", error);
                 that.boxcolor = "#F00";
                 that.trigger("error");
             });
@@ -58612,6 +59511,9 @@ LiteGraph.registerNodeReplacement({
 });
 
 class HtmlNode {
+    static inputProperties = {
+        html: "html"
+    };
 
     static title = "Html Node";
     static size = [210, 130];
@@ -58636,7 +59538,7 @@ class HtmlNode {
             try {
                 this.setHtml?.(sHtml); // this._html = sHtml;
             } catch (e) {
-                console.log(this, "failed setting html content");
+                LiteGraph.logDiagnostic("trace", "html/node_html", this, "failed setting html content");
                 this.setHtml?.(""); // this._html = "";
             }
         } else {
@@ -58683,7 +59585,7 @@ class JsonViewerNode {
                 // this._el_cont.innerHTML = sHtml;
             } catch (e) {
                 this.setHtml?.("");
-                console.log(this, "failed setting html content");
+                LiteGraph.logDiagnostic("trace", "html/json_viewer", this, "failed setting html content");
             }
         } else {
             this.setHtml?.("");
@@ -58744,7 +59646,7 @@ function htmlJsonViewerHelper(json, collapsed = false, max_depth = 6) {
                 }
                 element = element.replace('%TYPE%', type);
             } catch (e) {
-                console.warn("html createItem error", type, value, e);
+                LiteGraph.logDiagnostic("warn", "litegraph/html", "html createItem error", type, value, e);
                 element = element.replace('%VALUE%', "[ERR]");
                 element = element.replace('%TYPE%', type);
             }
@@ -58854,7 +59756,7 @@ class DOMSelectorAll {
             try {
                 res = document.querySelectorAll(sSel);
             } catch (e) {
-                console.warn?.("DOMSelectorAll: invalid selector", sSel, e.message);
+                LiteGraph.logDiagnostic("warn", "html/dom_selector_all", "DOMSelectorAll: invalid selector", sSel, e.message);
             }
         }
         this.setOutputData(0, res);
@@ -58864,6 +59766,9 @@ LiteGraph.registerNodeType("html/dom_selector_all", DOMSelectorAll);
 
 
 class HtmlEventListener {
+    static inputProperties = {
+        eventType: "eventType"
+    };
 
     static title = "HTML Listener";
     static desc = "Add an event listener on an html element";
@@ -58927,12 +59832,12 @@ class HtmlEventListener {
                         function: fEv,
                         event: eventType
                     };
-                    console.debug("event listener added", res);
+                    LiteGraph.logDiagnostic("trace", "html/event_listener", "event listener added", res);
                     this.setOutputData(0, res);
                     break;
             }
         } else {
-            console.log?.("no el to add event");
+            LiteGraph.logDiagnostic("trace", "html/event_listener", "no el to add event");
             // this.setOutputData(2,null); // clean ?
         }
     }
@@ -58969,7 +59874,7 @@ class HtmlEventListenerRemove {
             oLis.element.removeEventListener(oLis.event, oLis.function);
             res = true;
         } else {
-            console.log?.("bad element to remove listener");
+            LiteGraph.logDiagnostic("trace", "html/event_listener_remove", "bad element to remove listener");
         }
         this.setOutputData(0, res);
     }
@@ -59017,6 +59922,9 @@ LiteGraph.registerNodeType("html/element_value", HtmlValue);
 
 
 class HtmlValueSet {
+    static inputProperties = {
+        value: "value"
+    };
 
     static title = "HTML SET Value";
     static desc = "Set the value (or the text content) of an HTML element";
@@ -59047,7 +59955,7 @@ class HtmlValueSet {
                     el.textContent = sVal + "";
                     res = true;
                 } else {
-                    console.log?.("unkonwn element to set value");
+                    LiteGraph.logDiagnostic("trace", "html/element_value_set", "unkonwn element to set value");
                 }
                 /* switch(el.constructor.name){
                 }*/
@@ -59063,6 +59971,12 @@ LiteGraph.registerNodeType("html/element_value_set", HtmlValueSet);
 
 
 class HtmlCreateElement {
+    static inputProperties = {
+        type: "type",
+        content: "content",
+        id: "id",
+        class: "class"
+    };
 
     static title = "HTML Create El";
     static desc = "Create an HTML element";
@@ -59094,9 +60008,9 @@ class HtmlCreateElement {
 
     onAction() {
         var sType = this.getInputOrProperty("type"); // this.getInputData(1);
-        var sId = this.getInputOrProperty("id"); // getInputData(2);
-        var sClass = this.getInputOrProperty("class"); // getInputData(3);
-        var sContent = this.getInputOrProperty("class"); // getInputData(3);
+        var sId = this.getInputOrProperty("id");
+        var sClass = this.getInputOrProperty("class");
+        var sContent = this.getInputOrProperty("content");
         var res = null;
         if (sType) {
             var el = document.createElement(sType);
@@ -59186,6 +60100,10 @@ LiteGraph.registerNodeType("html/remove_element", HtmlRemoveElement);
 
 
 class HtmlElementStyle {
+    static inputProperties = {
+        cssProperty: "cssProperty",
+        cssValue: "cssValue"
+    };
 
     static title = "HTML Css";
     static desc = "HTML Element apply Css Style";
@@ -60615,9 +61533,9 @@ class HtmlElementStyle {
         var cssValue = this.getInputOrProperty("cssValue");
         if (element && element.style) {
             res = element.style[cssProperty] = cssValue;
-            console.log?.("applied", cssProperty, cssValue, "to", element);
+            LiteGraph.logDiagnostic("trace", "html/apply_element_css", "applied", cssProperty, cssValue, "to", element);
         } else {
-            console.log?.("no el to apply css");
+            LiteGraph.logDiagnostic("trace", "html/apply_element_css", "no el to apply css");
         }
         this.setOutputData(0, res);
     }
@@ -60715,7 +61633,7 @@ class WatchValue {
         }
     }
     onMouseDown(e, pos, node) {
-        console.debug(this.title, this.id, "onMouseDown", arguments);
+        LiteGraph.logDiagnostic("trace", "litegraph/watch", this.title, this.id, "onMouseDown", arguments);
         this.handleClick(pos);
     }
     onConnectionsChange(connection, slot, connected, link_info) {
@@ -60993,7 +61911,7 @@ class WatchValue {
 
             Object.keys(data).forEach((key, index) => {
                 const childNodeId = `${nodeId}-${key}`;
-                console.debug(currentDepth + "::" + childNodeId);
+                LiteGraph.logDiagnostic("trace", "litegraph/watch", currentDepth + "::" + childNodeId);
                 this.expandUpToDepth(data[key], maxDepth, currentDepth + 1, childNodeId);
             });
         }
@@ -61116,21 +62034,21 @@ class LGGraph {
         this.triggerSlot(1, param, null, options);
     }
     onAction(action, param, options) {
-        console.debug("GraphAction", action);
+        LiteGraph.logDiagnostic("trace", "litegraph/graph", "GraphAction", action);
         switch (action) {
             case "start":
                 this.graph.start();
-                console.debug("this.graph.start();", this, this.graph);
+                LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.start();", this, this.graph);
                 break;
             case "stop":
                 this.graph.stop();
-                console.debug("this.graph.stop();", this, this.graph);
+                LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.stop();", this, this.graph);
                 break;
             case "step":
                 if (this.graph.onBeforeStep)
                     this.graph.onBeforeStep();
                 this.graph.runStep(1, !this.graph.catch_errors);
-                console.debug("this.graph.runStep(1, !this.graph.catch_errors);", this, this.graph);
+                LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.runStep(1, !this.graph.catch_errors);", this, this.graph);
                 if (this.graph.onAfterStep)
                     this.graph.onAfterStep();
                 break;
@@ -61233,11 +62151,11 @@ class LGSocketIO {
         if (!this._io_client) {
             if (typeof(io) == "function") {
                 this._io_client = io;
-                console.debug("Got socketio lib from io", this._io_client);
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Got socketio lib from io", this._io_client);
                 // }else if(typeof(ioclient)=="function"){
             } else {
                 this._io_client = LiteGraph.getGlobalVariable("io");
-                console.debug("Got socketio lib from global", this._io_client);
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Got socketio lib from global", this._io_client);
             }
             // else if(typeof(io)=="object" && typeof(io.Socket)=="function"){
             //     this._io_client = io.Socket; // should verify this, seems not working
@@ -61247,7 +62165,7 @@ class LGSocketIO {
             // }
         }
         if (typeof(this._io_client) == "undefined") {
-            console.debug("SocketIo lib not ready");
+            LiteGraph.logDiagnostic("trace", "network/socketio", "SocketIo lib not ready");
             return;
         }
         if (!LiteGraph.isBrowser()) {
@@ -61264,18 +62182,18 @@ class LGSocketIO {
             this._socket = this._io_client(this.properties.url);
 
             this._socket.on("connect", () => {
-                console.log("Connected to Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Connected to Socket.IO server");
                 if (this.properties.room) {
                     this._socket.emit("join", this.properties.room);
                 }
                 this.boxcolor = "#0F0";
 
                 const engine = this._socket.io.engine;
-                console.log(engine.transport.name); // in most cases, prints "polling"
+                LiteGraph.logDiagnostic("trace", "network/socketio", engine.transport.name); // in most cases, prints "polling"
 
                 engine.once("upgrade", () => {
                     // called when the transport is upgraded (i.e. from HTTP long-polling to WebSocket)
-                    console.log("SocketIO", "upgrade", engine.transport.name); // in most cases, prints "websocket"
+                    LiteGraph.logDiagnostic("trace", "network/socketio", "SocketIO", "upgrade", engine.transport.name); // in most cases, prints "websocket"
                 });
 
                 engine.on("packet", ({
@@ -61315,35 +62233,35 @@ class LGSocketIO {
             });
 
             this._socket.on("reconnect_attempt", () => {
-                console.log("reconnect_attempt to Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "reconnect_attempt to Socket.IO server");
                 this.boxcolor = "#07F";
             });
 
             this._socket.on("reconnect", () => {
-                console.log("reconnect to Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "reconnect to Socket.IO server");
                 this.boxcolor = "#0F3";
             });
 
             this._socket.on("disconnect", () => {
-                console.log("Disconnected from Socket.IO server");
+                LiteGraph.logDiagnostic("trace", "network/socketio", "Disconnected from Socket.IO server");
                 this.boxcolor = "#FF0";
             });
 
             this._socket.on("connect_error", (error) => {
                 if (this._socket.active) {
                     // temporary failure, the socket will automatically try to reconnect
-                    console.log("Temporary failure Socket.IO connect, retry");
+                    LiteGraph.logDiagnostic("trace", "network/socketio", "Temporary failure Socket.IO connect, retry");
                     this.boxcolor = "#FF0";
                 } else {
                     // the connection was denied by the server
                     // in that case, `socket.connect()` must be manually called in order to reconnect
-                    console.log("Error on Socket.IO connect", error.message);
+                    LiteGraph.logDiagnostic("trace", "network/socketio", "Error on Socket.IO connect", error.message);
                     this.boxcolor = "#F00";
                 }
             });
 
         } catch (e) {
-            console?.warn("network/socketio", "error", e);
+            LiteGraph.logDiagnostic("warn", "network/socketio", "network/socketio", "error", e);
             this.boxcolor = "#F00";
         }
     }
@@ -61543,6 +62461,22 @@ class Editor {
 
         // keep settings and user key bindings across reloads (embedders may opt out)
         if (!options.skip_persistence) LiteGraph.persistPlatformState?.();
+        if (LiteGraph.settings && !LiteGraph.settings.has("LiteGraph.Diagnostics.Level")) {
+            LiteGraph.settings.define({
+                id: "LiteGraph.Diagnostics.Level",
+                name: "Diagnostic logging",
+                type: "combo",
+                bind: {
+                    target: LiteGraph,
+                    key: "debug_level"
+                },
+                options: ["Off", "Errors", "Warnings and errors", "Info", "Log", "Trace", "Verbose"]
+                    .map((text, index) => ({
+                        text,
+                        value: index - 1
+                    })),
+            });
+        }
         // the Editor shows execution problems as badges by default (a stored choice wins)
         const badgeSetting = LiteGraph.settings?.getDefinition("LiteGraph.Node.ExecutionBadge");
         if (badgeSetting) badgeSetting.default = true;
@@ -61628,6 +62562,9 @@ class Editor {
                 this.onFullscreenButton.bind(this),
                 ".tools-right",
             );
+            const fullscreen = root.querySelector("#maximize_button");
+            fullscreen.title = "Fullscreen";
+            fullscreen.setAttribute("aria-label", "Fullscreen");
         }
         if (options.miniwindow) {
             this.addMiniWindow(300, 200);
@@ -61644,16 +62581,24 @@ class Editor {
         graph.onPlayEvent = () => {
             const button = this.root.querySelector("#playnode_button");
             button.innerHTML = `<img src="imgs/icon-stop.png"/> Stop`;
+            button.dataset.running = "true";
         };
 
         graph.onStopEvent = () => {
             const button = this.root.querySelector("#playnode_button");
             button.innerHTML = `<img src="imgs/icon-play.png"/> Play`;
+            delete button.dataset.running;
         };
 
         // node palette (setting LiteGraph.Editor.Palette remembers whether it is open)
         if (!options.skip_palette) this.setupPalette();
-        this.addToolsButton("starter_button", "Starter workflow", "imgs/icon-gear.png", () => this.showStarterGenerator(), ".tools-left");
+        this.addToolsButton("node_details_button", "Details", null, () => {
+            if (this.graphcanvas.node_panel) return this.graphcanvas.node_panel.close();
+            const node = Object.values(this.graphcanvas.selected_nodes)[0];
+            if (node) this.graphcanvas.showShowNodePanel(node);
+            else this.graphcanvas.showExecutionNotice("Select a node to show its details.");
+        }, ".tools-left");
+        this.addToolsButton("starter_button", "Starter", null, () => this.showStarterGenerator(), ".tools-left");
 
         // modified marker and draft autosave (settings LiteGraph.Editor.Autosave / AutosaveDelay)
         this.setupModifiedMarker();
@@ -61713,7 +62658,7 @@ class Editor {
             this.starter_panel = null;
         };
         close.onclick = panel.close;
-        el("p", "Explore a whole section or pack. Add an organized inventory of nodes to your graph, then build examples from it.");
+        el("p", "Choose a pack or section to add its nodes.");
         const packLabel = el("label", "Node pack ");
         const pack = el("select", "", packLabel);
         pack.setAttribute("aria-label", "Node pack");
@@ -61736,7 +62681,7 @@ class Editor {
         const insert = el("button", "Add nodes to workflow", actions);
         const refresh = el("button", "Refresh packs", actions);
         const download = el("button", "Export metadata", actions);
-        el("p", "Nodes are grouped by section and added below existing content. Connections are left for you to build. Stop playback before adding nodes. Types needing devices, DOM, network or other setup are listed as skipped.");
+        el("p", "Stop playback before adding nodes.");
         let entries = [];
         const render = () => {
             entries = LiteGraph.palette.starterPreview(scope());
@@ -61974,6 +62919,7 @@ class Editor {
         button.innerHTML = !is_live_mode ?
             `<img src="imgs/icon-record.png"/> Live` :
             `<img src="imgs/icon-gear.png"/> Edit`;
+        button.toggleAttribute("data-live", is_live_mode);
     }
 
     onDropItem(e) {
@@ -62271,7 +63217,32 @@ class NodePalettePanel {
             </div>
             <div class="palette-list" style="flex:1;overflow:auto;padding:4px 0"></div>`;
         this.list = root.querySelector(".palette-list");
+        this.closedSections = new Set();
         const search = root.querySelector(".palette-search");
+        const controls = document.createElement("div");
+        controls.className = "palette-sections";
+        for (const [label, open] of [
+                ["Expand all", true],
+                ["Collapse all", false]
+            ]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn";
+            button.dataset.sections = open ? "expand" : "collapse";
+            button.title = label;
+            button.setAttribute("aria-label", label);
+            button.addEventListener("click", () => {
+                for (const section of this.list.querySelectorAll("details")) {
+                    section.open = open;
+                    if (open) this.closedSections.delete(section.dataset.section);
+                    else this.closedSections.add(section.dataset.section);
+                }
+            }, {
+                signal
+            });
+            controls.appendChild(button);
+        }
+        search.after(controls);
         root.querySelector(".palette-close").addEventListener("click", close, {
             signal
         });
@@ -62308,17 +63279,27 @@ class NodePalettePanel {
         const palette = LiteGraph.palette;
         this.list.innerHTML = "";
         if (!palette) return;
-        const section = (title) => {
-            const header = document.createElement("div");
+        this.preview.style.display = "none";
+        const section = (key, title, parent = this.list) => {
+            const details = document.createElement("details");
+            details.dataset.section = key;
+            details.open = !!this.query || !this.closedSections.has(key);
+            const header = document.createElement("summary");
             header.textContent = title;
-            header.style.cssText = "padding:6px 8px 2px;color:#8ab;font-weight:bold;text-transform:uppercase;font-size:10px";
-            this.list.appendChild(header);
+            details.appendChild(header);
+            details.addEventListener("toggle", () => {
+                if (!details.isConnected || this.query) return;
+                if (details.open) this.closedSections.delete(key);
+                else this.closedSections.add(key);
+            });
+            parent.appendChild(details);
+            return details;
         };
         if (!this.query && !this.favoritesOnly) {
             const recent = palette.recent().map((type) => LiteGraph.getNodeDefinition(type)).filter(Boolean);
             if (recent.length) {
-                section("Recent");
-                for (const def of recent) this.list.appendChild(this.item({
+                const group = section("recent", "Recent");
+                for (const def of recent) group.appendChild(this.item({
                     ...def,
                     favorite: palette.isFavorite(def.type)
                 }));
@@ -62329,17 +63310,15 @@ class NodePalettePanel {
             favoritesOnly: this.favoritesOnly
         });
         for (const group of groups) {
-            section(group.pack.title);
+            const pack = section(group.pack.id, group.pack.title);
             for (const {
                     category,
                     items
                 }
                 of group.categories) {
-                const label = document.createElement("div");
-                label.textContent = category || "(no category)";
-                label.style.cssText = "padding:3px 10px 1px;color:#888";
-                this.list.appendChild(label);
-                for (const def of items) this.list.appendChild(this.item(def));
+                const key = `${group.pack.id}:${category}`;
+                const categorySection = section(key, category || "Uncategorized", pack);
+                for (const def of items) categorySection.appendChild(this.item(def));
             }
         }
         if (!groups.length) {
@@ -62770,24 +63749,7 @@ const renamerExtension = {
                 clientY: gloCoord[1]
             });
 
-            if (selected.length) {
-                const current = selected.length == 1 ? selected[0].title : "titleForMany";
-                const ids = selected.map((node) => node.id);
-                graphcanvas.prompt("Title", current, (title) => {
-                    // resolve by id when the title is applied: an undo while the prompt was open
-                    // reloads the graph and replaces the node objects
-                    const nodes = ids.map((id) => graph.getNodeById(id)).filter(Boolean);
-                    if (!nodes.length) return;
-                    graph.transact("rename", () => {
-                        for (const node of nodes) node.title = title;
-                        graph.onGraphChanged({
-                            action: "rename"
-                        });
-                    });
-                    graphcanvas.setDirty(true, true);
-                }, promptEvent);
-                return true;
-            }
+            if (selected.length) return graphcanvas.renameNodes(selected, promptEvent);
             const group = graph.getGroupOnPos(mouseCoord[0], mouseCoord[1]);
             if (group) {
                 graphcanvas.prompt("Title", group.title, (title) => {
