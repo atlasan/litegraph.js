@@ -98,7 +98,7 @@ npm run ci:local -- list                  # recent runs; show [run] --md|--json|
 | `audit` | `npm audit --omit=dev` (needs the network) | `--audit` |
 | `pack` | `npm pack` from the local build package, installed with `--omit=optional` into an empty project: ESM `.`, `/core`, a deep import; CJS `.` and `/node`; the version; `allow_scripts` false; `definitions`; `ancestors`; a graph run; `src/` not exported; no dependencies (`tools/ci/pack-smoke.mjs`) | `--pack` |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
-| `bun` | `bun test tools/tests` and the launcher on Bun; **advisory**: reported, never fails the run (one `library-manager` case is known to fail on Bun) | `--bun` |
+| `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Both results are advisory | `--bun` |
 
 Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
 

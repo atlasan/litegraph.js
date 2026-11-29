@@ -71,12 +71,12 @@ test('browser module loading waits for evaluation and propagates import failures
     await manager.ready;
     const previous = globalThis.document;
     globalThis.document = { baseURI: 'https://example.invalid/' };
-    manager.isESModule = async () => true;
+    const moduleURL = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
     try {
-        const value = await manager.loadScript('data:text/javascript,await Promise.resolve(); export const answer = 42;', '__testModule');
+        const value = await manager.loadScript(moduleURL('await Promise.resolve(); export const answer = 42;'), '__testModule');
         assert.equal(value.answer, 42);
         assert.equal(globalThis.__testModule.answer, 42);
-        await assert.rejects(manager.loadScript('data:text/javascript,throw new Error("module failed"); export const value = 1;', '__testFailed'), /module failed/);
+        await assert.rejects(manager.loadScript(moduleURL('throw new Error("module failed"); export const value = 1;'), '__testFailed'), /module failed/);
         assert.equal(globalThis.__testFailed, undefined);
     } finally {
         if (previous === undefined) delete globalThis.document;

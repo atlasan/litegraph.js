@@ -167,11 +167,11 @@ export class SliderWidget extends BaseWidget {
 /** Shared drawing of number and combo widgets: arrows, label and right-aligned value. */
 function drawArrowsAndLabel(widget, ctx, widget_width, y, H, env, valueText) {
     const margin = env.margin;
-    BaseWidget.drawPill(ctx, widget_width, y, H, env);
+    if (!env.linked) BaseWidget.drawPill(ctx, widget_width, y, H, env);
     if (!env.show_text) return;
-    if (!widget.disabled) ctx.stroke();
+    if (!widget.disabled && !env.linked) ctx.stroke();
     ctx.fillStyle = env.colors.text;
-    if (!widget.disabled) {
+    if (!widget.disabled && !env.linked) {
         ctx.beginPath();
         ctx.moveTo(margin + 16, y + 5);
         ctx.lineTo(margin + 6, y + H * 0.5);
@@ -184,13 +184,19 @@ function drawArrowsAndLabel(widget, ctx, widget_width, y, H, env, valueText) {
         ctx.fill();
     }
     ctx.fillStyle = env.colors.secondary;
-    if (env.show_label) ctx.fillText(widget.label || widget.name, margin * 2 + 5, y + H * 0.7);
+    if (env.show_label) ctx.fillText(widget.label || widget.name, env.linked ? margin : margin * 2 + 5, y + H * 0.7);
     ctx.fillStyle = env.colors.text;
     ctx.textAlign = "right";
-    ctx.fillText(valueText, widget_width - margin * 2 - 20, y + H * 0.7);
+    ctx.fillText(valueText, widget_width - (env.linked ? margin : margin * 2 + 20), y + H * 0.7);
 }
 
 export class NumberWidget extends BaseWidget {
+    onWheel(direction, commit) {
+        const step = this.options?.step || 1;
+        const next = Number(this.value ?? 0) + direction * step;
+        if (Number.isFinite(next)) commit(BaseWidget.clampToOptions(next, this.options ?? {}));
+    }
+
     draw(ctx, node, widget_width, y, H, env) {
         drawArrowsAndLabel(this, ctx, widget_width, y, H, env,
             LiteGraph.formatNumber(this.value, this.options.precision !== undefined ? this.options.precision : 3));
@@ -198,31 +204,33 @@ export class NumberWidget extends BaseWidget {
 
     onPointer(event, env) {
         const options = this.options;
+        if (options.read_only || options.readonly) return;
         const old_value = env.old_value;
+        const arrowWidth = this._autoInputSlot ? 0 : Math.min(40, env.widget_width / 4);
+        const delta = env.x < arrowWidth ? -1 : env.x > env.widget_width - arrowWidth ? 1 : 0;
         if (event.type == "pointermove") {
             const deltaX = event.deltaX || event.deltax || 0;
             // drag on an unrounded copy, so rounded types (int) still move with small steps
-            const raw = (typeof this._drag_raw === "number" ? this._drag_raw : this.value) + deltaX * 0.1 * (options.step || 1);
+            const raw = (typeof this._drag_raw === "number" ? this._drag_raw : Number(this.value ?? 0)) + deltaX * 0.1 * (options.step || 1);
             this._drag_raw = BaseWidget.clampToOptions(raw, options);
             this.value = options.round ? BaseWidget.clampToOptions(Math.round(this._drag_raw / options.round) * options.round, options) : this._drag_raw;
         } else if (event.type == "pointerdown") {
-            const delta = env.x < 40 ? -1 : env.x > env.widget_width - 40 ? 1 : 0;
-            this.value = BaseWidget.clampToOptions(this.value + delta * (options.step || 1), options);
+            if (delta) this.value = BaseWidget.clampToOptions(Number(this.value ?? 0) + delta * (options.step || 1), options);
             this._drag_raw = this.value;
         } else if (event.type == "pointerup") {
-            const delta = env.x < 40 ? -1 : env.x > env.widget_width - 40 ? 1 : 0;
-            if (event.click_time < 200 && delta == 0) {
-                env.canvas.prompt("Value", this.value, (typed) => {
+            if ((event.is_click ?? event.click_time < 200) && delta === 0) {
+                const dialog = env.canvas.prompt(this.label || this.name || "Value", this.value, (typed) => {
                     // arithmetic is allowed ("2*8+1"); anything else is read as a number
                     const computed = evaluateMathExpression(typed);
                     const value = Number.isFinite(computed) ? computed : Number(typed);
                     // typed values respect the widget range like drag and arrows do (Comfy c5db2d8)
-                    this.value = LGraphCanvas.clampWidgetNumber(value, options);
-                    env.changed(this, this.value, old_value);
+                    if (!String(typed).trim() || !Number.isFinite(value)) return;
+                    env.changed(this, LGraphCanvas.clampWidgetNumber(value, options), old_value);
                 }, event);
+                dialog?.querySelector?.(".value")?.select();
             }
         }
-        if (old_value != this.value) setTimeout(() => env.changed(this, this.value, old_value), 20);
+        if (old_value !== this.value) env.changed(this, this.value, old_value);
         env.canvas.dirty_canvas = true;
     }
 }

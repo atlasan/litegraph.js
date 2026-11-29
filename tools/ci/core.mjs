@@ -13,7 +13,7 @@ export const EXTRA_STEPS = {
   audit: { title: 'npm audit --omit=dev', advisory: false },
   pack: { title: 'npm pack, installed with --omit=optional, entries checked', advisory: false },
   comfy: { title: 'ComfyUI probes (experiments/comfy-interop, when present)', advisory: false },
-  bun: { title: 'Bun: bun test tools/tests and the launcher', advisory: true },
+  bun: { title: 'Bun: bun test --isolate tools/tests and the launcher', advisory: true },
 };
 
 /** The steps the GitHub workflow runs (.github/workflows/validate.yml), in its order. */

@@ -903,6 +903,14 @@ export class LiteGraphClass {
         this.linkRouters ??= new LinkRouterRegistry();
         this.linkStyles ??= new LinkStyleRegistry();
         this.RenderLink ??= RenderLink;
+        if (!this.settings.has("LiteGraph.Canvas.ValueTypeColors")) {
+            this.settings.define({ id: "LiteGraph.Canvas.ValueTypeColors", name: "Color values by slot type", default: true });
+            this.settings.define({ id: "LiteGraph.Canvas.ValueTextTone", name: "Value text shade", type: "number", default: 0.25, min: -1, max: 1, step: 0.05, tooltip: "Zero matches the socket. Positive values lighten text and negative values darken it." });
+            this.settings.define({ id: "LiteGraph.Canvas.ValuePreviewZoom", name: "Minimum zoom for plain values", type: "number", default: 0.45, min: 0, max: 4, step: 0.05 });
+            this.settings.define({ id: "LiteGraph.Canvas.OverviewNodeType", name: "Show node type in the centre when zoomed out", default: true });
+            this.settings.define({ id: "LiteGraph.Canvas.ConnectedValues", name: "Show connected widget and socket values", default: true });
+            this.settings.define({ id: "LiteGraph.Canvas.ValueDetailZoom", name: "Minimum zoom for widget controls and type colors", type: "number", default: 0.8, min: 0, max: 4, step: 0.1, tooltip: "1 is normal zoom. Below this zoom widgets display plain values." });
+        }
         if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
             this.settings.define({ id: "LiteGraph.Node.AutoInputWidgets", name: "Show automatic input widgets", default: true });
         }

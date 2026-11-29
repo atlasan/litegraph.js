@@ -729,6 +729,85 @@ async function main() {
             expect(restored, 'the reopened input lost its authored value');
         });
 
+        await step('type a number, step it by wheel, and restore it after disconnect', async () => {
+            const fixture = await json(`(() => {
+                graphcanvas.ds.reset();
+                const node = graph.add(__lgSmoke.LiteGraph.createNode('math/operation'));
+                node.flags.autoInputWidgets = true;
+                node.pos = [280, 180];
+                graphcanvas.draw(true, true);
+                const [x, y, w, h] = node.getAutoInputWidget(node.inputs[1])._rowBounds;
+                return { id: node.id, pos: [node.pos[0] + x + w / 2, node.pos[1] + y + h / 2] };
+            })()`);
+            const node = `__lgSmoke.node(${fixture.id})`;
+            const at = await toClient(fixture.pos);
+            await pause();
+            await click(at);
+            await waitFor("graphcanvas.prompt_box?.querySelector('input') === document.activeElement", 'the number editor');
+            await type('12');
+            const typed = await json("document.activeElement?.value");
+            expect(typed === '12', 'the numeric input received ' + JSON.stringify(typed));
+            await keys([{ type: 'keyDown', value: ENTER }, { type: 'keyUp', value: ENTER }]);
+            await waitFor(`${node}.properties.B === 12`, 'the typed number to replace the previous value');
+            const wheel = () => perform([{ type: 'wheel', id: 'wheel', actions: [
+                { type: 'scroll', origin: 'viewport', x: at[0], y: at[1], deltaX: 0, deltaY: -80, duration: 0 },
+            ] }]);
+            await wheel();
+            await waitFor(`${node}.properties.B === 13 && graphcanvas.ds.scale === 1`, 'a single numeric wheel step');
+            await json(`(() => {
+                const source = graph.add(__lgSmoke.LiteGraph.createNode('basic/const'));
+                source.pos = [20, 20];
+                source.connect(0, ${node}, 1);
+                source.setOutputData(0, undefined);
+                graphcanvas.draw(true, true);
+                return true;
+            })()`);
+            await wheel();
+            const restored = await json(`(() => {
+                const node = ${node};
+                const wired = node.getInputOrProperty('B') === undefined;
+                node.disconnectInput(1);
+                const local = node.getInputOrProperty('B');
+                graph.clear(); graph.markSaved(); graphcanvas.ds.reset();
+                return wired && local === 13;
+            })()`);
+            expect(restored, 'scrolling a connected input changed the local number');
+        });
+
+        await step('show plain values and then the centred node type as the canvas zooms out', async () => {
+            const state = await json(`(() => {
+                const { LiteGraph } = __lgSmoke;
+                const node = graph.add(LiteGraph.createNode('basic/const'));
+                node.pos = [160, 160]; node.setProperty('value', 42);
+                const ctx = graphcanvas.ctx;
+                const original = ctx.fillText;
+                const previous = graphcanvas.ds.scale;
+                const render = (scale) => {
+                    graphcanvas.ds.scale = scale;
+                    const text = [];
+                    ctx.fillText = function(value, x, y, ...rest) {
+                        text.push([String(value), x, y]);
+                        return original.call(this, value, x, y, ...rest);
+                    };
+                    graphcanvas.draw(true, true);
+                    return text;
+                };
+                try {
+                    const medium = render(0.65);
+                    const editable = graphcanvas.processNodeWidgets(node, [node.pos[0] + 80, node.pos[1] + node.widget.last_y + 5]);
+                    const far = render(0.35);
+                    return medium.some(([value]) => value === '42') && !editable &&
+                        far.some(([value, x, y]) => value === node.type && x === node.size[0]/2 && y === node.size[1]/2) &&
+                        !far.some(([value]) => value === '42');
+                } finally {
+                    ctx.fillText = original;
+                    graphcanvas.ds.scale = previous;
+                    graph.clear(); graph.markSaved();
+                }
+            })()`);
+            expect(state, 'zoom did not transition from plain, read-only values to the centred type');
+        });
+
         await step('show toolbar icons and compact palette controls', async () => {
             const state = await json(`(() => {
                 const toolbar = document.querySelector('.litegraph-editor .header');

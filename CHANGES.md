@@ -15,9 +15,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Changed
 
+* Number widgets support click-to-replace typing and wheel steps. Connected input rows dim their live values, and wired number and choice widgets hide their edit arrows. As the canvas zooms out, controls give way to plain values and then a centred node type. Settings control both thresholds, live previews, type colors and text shade.
 * Compact **Sequence** nodes start with two inputs and two outputs, add spare ports as connections change, and offer horizontal and vertical layouts. Collapsed base nodes show an editable primary widget or a value preview where available. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
 
 ## Fixed
+
+* Bun release checks now isolate integration test files. The legacy random-console demo reproduces its recorded values, the built-in catalog starts with a clean registry, and the browser module fixture checks successful evaluation and errors on both runtimes.
 
 * **Linked subgraph persistence:** saving a root graph after an interface edit refreshes linked siblings before their ports, links and promoted values are serialized. Undo and redo from either the root or the open subgraph preserve moved ports, outer wires and instance-owned values. Renaming a promoted input updates the widget label and socket together.
 * **Workflow URL errors:** a failed, cancelled or timed-out request reports the error through the load callback and the editor's load report. The current graph stays open.

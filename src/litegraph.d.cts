@@ -3223,7 +3223,9 @@ export declare class BaseWidget<TValue = any, TOptions = any> {
 export declare class ButtonWidget extends BaseWidget {}
 export declare class ToggleWidget extends BaseWidget<boolean> {}
 export declare class SliderWidget extends BaseWidget<number> {}
-export declare class NumberWidget extends BaseWidget<number> {}
+export declare class NumberWidget extends BaseWidget<number> {
+    onWheel(direction: number, commit: (value: number) => void): void;
+}
 export declare class ComboWidget extends BaseWidget {
     resolveValues(node: LGraphNode): any[] | Record<string, any>;
 }

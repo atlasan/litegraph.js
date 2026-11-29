@@ -254,7 +254,7 @@ const EXTRA = {
 
   async bun({ checkout, env, log, report }) {
     if (!report.versions.bun) { fs.appendFileSync(log, 'skipped: bun is not installed\n'); return { skip: 'bun not installed' }; }
-    let exitCode = await exec(['bun', 'test', 'tools/tests'], { cwd: checkout, env, log });
+    let exitCode = await exec(['bun', 'test', '--isolate', 'tools/tests'], { cwd: checkout, env, log });
     const counts = parseBunTest(fs.readFileSync(log, 'utf8')) ?? {};
     const launcher = await exec(['bun', 'tools/lg/lg.mjs', 'version'], { cwd: checkout, env, log });
     counts.launcher = launcher === 0 ? 'ok' : 'FAIL';

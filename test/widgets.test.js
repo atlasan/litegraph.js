@@ -403,3 +403,42 @@ test('audited native property inputs are reused from either entry point', async 
         expect(node.inputs).toHaveLength(count);
     }
 });
+
+test('widget detail and type colors follow the configured zoom and text shade', () => {
+    const canvas = Object.create(LiteGraph.LGraphCanvas.prototype);
+    const settings = LiteGraph.settings;
+    const previous = new Map();
+    const set = (name, value) => {
+        const id = 'LiteGraph.Canvas.' + name;
+        if (!previous.has(id)) previous.set(id, settings.get(id));
+        settings.set(id, value);
+    };
+    try {
+        canvas.ds = { scale: 1 };
+        const slot = { color_on: '#384b6c' };
+        set('ValueDetailZoom', 1);
+        set('ValuePreviewZoom', 0.5);
+        set('ValueTypeColors', true);
+        set('ConnectedValues', true);
+        set('ValueTextTone', 0);
+        expect(canvas.valueTextColor(slot, 'number', 0, '#aaa')).toBe(slot.color_on);
+        for (const [tone, color] of [[0.3, 'white'], [-0.3, 'black']]) {
+            set('ValueTextTone', tone);
+            expect(canvas.valueTextColor(slot, 'number', 0, '#aaa')).toContain(color + ' 30%');
+            expect(canvas.valueTextColor(slot, 'number', 0, '#aaa', false)).toBe(slot.color_on);
+        }
+        set('ValueTypeColors', false);
+        expect(canvas.valueTextColor(slot, 'number', 0, '#aaa')).toBe('#aaa');
+        canvas.ds.scale = 0.5;
+        expect(canvas.widgetDetail()).toBe('values');
+        expect(canvas.showsConnectedValues()).toBe(true);
+        set('ConnectedValues', false);
+        expect(canvas.showsConnectedValues()).toBe(false);
+        canvas.ds.scale = 0.49;
+        expect(canvas.widgetDetail()).toBe('overview');
+        set('ValueDetailZoom', 0);
+        expect(canvas.widgetDetail()).toBe('controls');
+    } finally {
+        for (const [key, value] of previous) settings.set(key, value);
+    }
+});
