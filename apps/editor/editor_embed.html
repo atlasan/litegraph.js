@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LiteGraph Embedded Canvas Example</title>
+    <link rel="stylesheet" href="/css/litegraph.css">
+    <style>
+        body { margin: 1rem; max-width: 50rem; background: #242424; color: #eee; font: 1rem system-ui, sans-serif; }
+        a { color: #a9d7ff; }
+        #graph-frame { width: 100%; height: 20rem; margin-block: 1rem; }
+        canvas { display: block; width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+    <h1>Embedded graph</h1>
+    <p>Edit the number, then press Step to update Watch.</p>
+    <button type="button" id="step">Step</button>
+    <div id="graph-frame"><canvas id="graph" tabindex="0" aria-label="Editable LiteGraph canvas"></canvas></div>
+    <a href="editor_build.html">Current editor</a>
+    <script type="module">
+        import { LiteGraph, LGraph, LGraphCanvas } from "/build/litegraph.js";
+
+        const graph = new LGraph();
+        const canvas = document.querySelector("#graph");
+        const view = new LGraphCanvas(canvas, graph);
+        const value = LiteGraph.createNode("basic/const");
+        const watch = LiteGraph.createNode("basic/watch");
+        value.pos = [40, 90];
+        watch.pos = [260, 90];
+        value.setProperty("value", 42);
+        graph.add(value);
+        graph.add(watch);
+        value.connect(0, watch, 0);
+
+        const step = () => {
+            graph.runStep();
+            view.setDirty(true, true);
+        };
+        document.querySelector("#step").addEventListener("click", step);
+        const frame = document.querySelector("#graph-frame");
+        const resize = () => view.resize(frame.clientWidth, frame.clientHeight);
+        new ResizeObserver(resize).observe(frame);
+        resize();
+        step();
+    </script>
+</body>
+</html>

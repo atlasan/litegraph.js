@@ -1810,7 +1810,7 @@ export class LGraph {
      * @returns {*} fn's result
      */
     transact(label, fn, options = {}) {
-        const snapshot = options.rollback && !this._transaction ? this.serialize({ format: "inline" }) : null;
+        const snapshot = options.rollback && !this._transaction ? this._historySnapshot() : null;
         this.beginTransaction(label);
         try {
             return fn();
@@ -1820,7 +1820,7 @@ export class LGraph {
                 const history = this.history;
                 this._configureReason = "rollback";
                 try {
-                    this.configure(snapshot);
+                    this._configureHistorySnapshot(snapshot);
                 } finally {
                     this._configureReason = null;
                 }
@@ -2495,6 +2495,10 @@ export class LGraph {
      *   replaces instances by references (ComfyUI form). Nested graphs always serialize inline.
      */
     serialize(options = {}) {
+        // Reconcile linked instances before capturing their slots, widgets and root links.
+        if (!this._subgraph_node && options.syncSubgraphs !== false) {
+            this.registerSubgraphDefinitions({ sync: true });
+        }
         const nodesInfo = this._nodes.map((node) => node.serialize());
         // TODO ensure and remove
         // var nodesInfo = [];
@@ -2650,6 +2654,8 @@ export class LGraph {
      */
     registerSubgraphDefinitions({ sync = false } = {}) {
         const root = this.rootGraph;
+        if (root._syncingSubgraphDefinitions) return;
+        const editedDefinitions = new Map();
         const visit = (graph, depth) => {
             if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
             for (const node of graph._nodes) {
@@ -2658,19 +2664,41 @@ export class LGraph {
                 if (typeof id === "string" && id) {
                     const known = root.subgraphs.has(id);
                     const edited = known && sync && node._definition_revision !== undefined && node.subgraph.revision !== node._definition_revision;
-                    if (!known || edited) {
+                    if (edited) {
+                        editedDefinitions.set(id, { node, depth });
+                    } else if (!known) {
                         const found = new Map();
                         const definition = SubgraphDefs.definitionOf(node.serialize(), found);
-                        if (edited) definition.revision = (root.subgraphs.get(id).revision ?? 0) + 1;
                         root.subgraphs.set(id, definition);
                         for (const [key, nested] of found) if (!root.subgraphs.has(key)) root.subgraphs.set(key, nested);
                     }
-                    if (!known || edited || node._definition_revision === undefined) node._definition_revision = node.subgraph.revision;
+                    if (!known || node._definition_revision === undefined) node._definition_revision = node.subgraph.revision;
                 }
                 visit(node.subgraph, depth + 1);
             }
         };
         visit(this, 0);
+        if (!editedDefinitions.size) return;
+        root._syncingSubgraphDefinitions = true;
+        try {
+            // Refresh inner definitions first, before an enclosing instance can replace its children.
+            const deepestFirst = [...editedDefinitions.values()].sort((a, b) => b.depth - a.depth);
+            for (const { node } of deepestFirst) {
+                const id = node.properties.subgraph_id;
+                const found = new Map();
+                const definition = SubgraphDefs.definitionOf(node.serialize(), found);
+                definition.revision = (root.subgraphs.get(id)?.revision ?? 0) + 1;
+                root.subgraphs.set(id, definition);
+                for (const [key, nested] of found) if (!root.subgraphs.has(key)) root.subgraphs.set(key, nested);
+                node._definition_revision = node.subgraph.revision;
+                node._syncPromotedWidgets?.();
+                for (const instance of root.findSubgraphInstances(id)) {
+                    if (instance !== node && instance.graph) instance.refreshFromDefinition?.();
+                }
+            }
+        } finally {
+            root._syncingSubgraphDefinitions = false;
+        }
     }
 
     /**
@@ -2795,8 +2823,6 @@ export class LGraph {
 
     /** root serialize: the definition registry, and in "definitions" format references for instances */
     _serializeDefinitions(data, format) {
-        // instances edited without a commit (e.g. by code) bring their edit; siblings refresh only on commit
-        this.registerSubgraphDefinitions({ sync: true });
         if (format === "definitions") return SubgraphDefs.toDefinitions(data, { definitions: this.subgraphs });
         if (this.subgraphs.size) {
             data.definitions = { ...(data.definitions ?? {}), subgraphs: [...this.subgraphs.values()].map((definition) => LiteGraph.cloneObject(definition)) };
@@ -3103,38 +3129,44 @@ export class LGraph {
      * untrusted: it is validated as the setting `LiteGraph.Loader.OnOpen` says ("repair" by default,
      * "strict", or "off" for configure() as before); see configureValidated.
      * @param {string | File | Blob} url - The URL or file to load the graph data from.
-     * @param {Function} callback - called after loading with `{ok, error, report}` (report is null with "off").
+     * @param {Function} callback - called when loading completes with `{ok, error, report}`
+     *   (report is null when validation is off and the document was read).
      */
     // @TODO implement Node.JS loading? check string for being a graph
     load(url, callback) {
-        var that = this;
+        const isBlob = typeof Blob !== "undefined" && url instanceof Blob;
+        const source = isBlob ? (url.name || "file") : url;
+        const complete = (text) => {
+            const result = this._configureOpened(text, source);
+            callback?.(result);
+        };
+        const fail = (message) => {
+            const report = GraphLoader.failure("read-failed", message);
+            LiteGraph.log_warn("lgraph", "load", `refused ${source}: ${message}`);
+            this._emit("load-report", { report, ok: false, source });
+            callback?.({ ok: false, error: true, report });
+        };
 
         // from file
-        if(url.constructor === File || url.constructor === Blob) {
-            var reader = new FileReader();
-            reader.addEventListener('load', (event) => {
-                const result = that._configureOpened(event.target.result, url.name || "file");
-                callback?.(result);
-            });
+        if (isBlob) {
+            const reader = new FileReader();
+            reader.addEventListener("load", (event) => complete(event.target.result));
+            reader.addEventListener("error", () => fail("could not read the workflow file"));
+            reader.addEventListener("abort", () => fail("workflow file read was cancelled"));
             reader.readAsText(url);
             return;
         }
 
-        // is a string, then an URL
-        var req = new XMLHttpRequest();
-        req.open("GET", url, true);
-        req.send(null);
-        req.onload = (_event) => {
-            if (req.status !== 200) {
-                LiteGraph.log_error("Error loading graph:", req.status, req.response);
-                return;
-            }
-            const result = that._configureOpened(req.response, url);
-            callback?.(result);
+        const request = new XMLHttpRequest();
+        request.onload = () => {
+            if (request.status >= 200 && request.status < 300) complete(request.response);
+            else fail(`workflow request returned HTTP ${request.status}`);
         };
-        req.onerror = (err) => {
-            LiteGraph.log_error("Error loading graph:", err);
-        };
+        request.onerror = () => fail("could not reach the workflow URL");
+        request.onabort = () => fail("workflow request was cancelled");
+        request.ontimeout = () => fail("workflow request timed out");
+        request.open("GET", url, true);
+        request.send(null);
     }
 
     /**
@@ -3163,6 +3195,40 @@ export class LGraph {
         LiteGraph.log_debug("onGraphLoaded",opts);
 
         this.savedVersion = this._version;
+    }
+
+    /** Undo and rollback preserve in-progress instance edits without committing the definition. */
+    _historySnapshot() {
+        const definitionRevisions = Object.create(null);
+        const visit = (graph, depth) => {
+            if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
+            for (const node of graph._nodes) {
+                if (!node.subgraph) continue;
+                if (node._definition_revision !== undefined && node.subgraph.revision !== node._definition_revision) {
+                    definitionRevisions[node.getPath()] = node._definition_revision;
+                }
+                visit(node.subgraph, depth + 1);
+            }
+        };
+        visit(this, 0);
+        return {
+            graphSave: this.serialize({ format: "inline", syncSubgraphs: false }),
+            definitionRevisions,
+            subgraphInterface: this._subgraph_node?._historyInterface?.(),
+        };
+    }
+
+    _configureHistorySnapshot({ graphSave, definitionRevisions = {}, subgraphInterface }) {
+        const host = this._subgraph_node;
+        if (subgraphInterface && host?._restoreHistoryInterface) {
+            host._restoreHistoryInterface(subgraphInterface, () => this.configure(graphSave));
+        } else {
+            this.configure(graphSave);
+        }
+        for (const [path, revision] of Object.entries(definitionRevisions)) {
+            const node = this.resolvePath(path);
+            if (node?.subgraph) node._definition_revision = revision;
+        }
     }
 
     /**
@@ -3204,7 +3270,7 @@ export class LGraph {
             var oHistory = { actionName: opts.action };
             if(opts.doSaveGraph) {
                 // this seems a heavy method, but the alternative is way more complex: every action has to have its contrary
-                oHistory = Object.assign(oHistory, { graphSave: this.serialize({ format: "inline" }) });
+                oHistory = Object.assign(oHistory, this._historySnapshot());
                 LiteGraph.log_debug("LG_history","onGraphChanged SAVED",oHistory); // debug history
             }
 
@@ -3312,7 +3378,7 @@ export class LGraph {
             var tmpHistory = JSON.stringify(this.history);
             this._configureReason = "history";
             try {
-                this.configure( obH.actionHistory[opts.iVersion].graphSave );
+                this._configureHistorySnapshot(obH.actionHistory[opts.iVersion]);
             } finally {
                 this._configureReason = null;
             }

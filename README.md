@@ -25,7 +25,7 @@ The package has three entries:
 
 Each entry works with ESM and CommonJS. In the browser, the bundles are ES modules: load `build/litegraph.js` with `<script type="module">`, plus `css/litegraph.css`. The library has no required dependencies; the network and system nodes use optional packages that npm installs by default.
 
-**Version:** This checkout builds LiteGraph `0.18.0`. See [changes and upgrade notes](CHANGES.md). Start with [getting started](docs/getting-started.md).
+**Version:** This checkout builds LiteGraph `0.18.1`. See [changes and upgrade notes](CHANGES.md). Start with [getting started](docs/getting-started.md).
 
 To run locally:
 

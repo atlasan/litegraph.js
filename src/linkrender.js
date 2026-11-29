@@ -200,11 +200,24 @@ const LINK_BUILTIN_STYLES = {
         const types = ctx.hiddenTypes;
         return types?.length && types.includes(String(rl.type)) ? { visible: false } : null;
     },
-    /** the link's label (`link.label`) or its type, at its centre */
-    labelled(rl) {
+    /** Use the intersection of the two slot types when both ends are known. */
+    labelled(rl, { canvas } = {}) {
         if (!rl.link) return null;
-        const text = rl.link.label ?? rl.type;
-        return text === undefined || text === null || text === "" || text === 0 || text === -1 ? null : { label: String(text) };
+        if (rl.link.label != null) return rl.link.label === "" ? null : { label: String(rl.link.label) };
+        const graph = canvas?.graph;
+        const output = graph?.getNodeById(rl.link.origin_id)?.outputs?.[rl.link.origin_slot];
+        const input = graph?.getNodeById(rl.link.target_id)?.inputs?.[rl.link.target_slot];
+        const types = (type) => {
+            if (type === LiteGraph.EVENT) return ["event"];
+            const tokens = String(type || "").split(/[|,]/).map((token) => token.trim().toLowerCase()).filter(Boolean);
+            return tokens.includes("*") ? [] : [...new Set(tokens)];
+        };
+        const from = types(output?.type);
+        const to = types(input?.type);
+        let candidates = from.length ? from : to;
+        if (from.length && to.length) candidates = from.filter((type) => to.includes(type));
+        else if (!output && !input) candidates = types(rl.type);
+        return candidates.length ? { label: candidates.join(" | ") } : null;
     },
 };
 

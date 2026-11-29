@@ -365,7 +365,7 @@ describe('graph.configureValidated and graph.load', () => {
         const loadBlob = (graph) => new Promise((resolve) => graph.load(new Blob([JSON.stringify(data)]), resolve));
         const original = globalThis.FileReader;
         // a minimal FileReader (the Node test environment has none)
-        globalThis.FileReader = class { addEventListener(_type, fn) { this.fn = fn; } readAsText(blob) { blob.text().then((result) => this.fn({ target: { result } })); } };
+        globalThis.FileReader = class { addEventListener(type, fn) { if (type === 'load') this.fn = fn; } readAsText(blob) { blob.text().then((result) => this.fn({ target: { result } })); } };
         try {
         expect(LiteGraph.settings.get('LiteGraph.Loader.OnOpen')).toBe('repair');
         const repaired = new LGraph();
@@ -390,6 +390,31 @@ describe('graph.configureValidated and graph.load', () => {
         expect(refused.ok).toBe(false);
         expect(reports[0].report.issues[0].code).toBe('bad-json');
         } finally { globalThis.FileReader = original; }
+    });
+
+    test.each(['load', 'error', 'abort', 'timeout'])('graph.load reports a URL %s failure and retains the current graph', async (event) => {
+        const graph = new LGraph();
+        graph.configure(doc());
+        const before = graph.serialize();
+        const reports = [];
+        const callbacks = [];
+        graph.events.on('load-report', (report) => reports.push(report.detail));
+        const OriginalRequest = globalThis.XMLHttpRequest;
+        globalThis.XMLHttpRequest = class {
+            status = 404;
+            open() {}
+            send() { queueMicrotask(() => this[`on${event}`]()); }
+        };
+        try {
+            graph.load('/missing.graph.json', (result) => callbacks.push(result));
+            await Promise.resolve();
+            expect(callbacks).toEqual([expect.objectContaining({ ok: false, error: true })]);
+            expect(callbacks[0].report.issues[0].code).toBe('read-failed');
+            expect(reports).toEqual([{ ok: false, source: '/missing.graph.json', report: callbacks[0].report }]);
+            expect(graph.serialize()).toEqual(before);
+        } finally {
+            globalThis.XMLHttpRequest = OriginalRequest;
+        }
     });
 
     test('configure() itself is unchanged: no validation on trusted in-memory data', () => {

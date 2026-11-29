@@ -1484,7 +1484,8 @@ export class LGraphCanvas {
                                 (!mClikSlot_isOut?node_bounding[0]:node_bounding[0]+node_bounding[2]),// + node_bounding[0]/this.canvas.width*150
                                 e.canvasY-80,// + node_bounding[0]/this.canvas.width*66 // vertical "derive"
                             ];
-                            this.createDefaultNodeForSlot({
+                            const links = this._slotInsertionLinks(mClikSlot_isOut ? { output: mClikSlot } : { input: mClikSlot });
+                            if (!this._showSlotInsertion(links, e)) this.createDefaultNodeForSlot({
                                 nodeFrom: !mClikSlot_isOut?null:node,
                                 slotFrom: !mClikSlot_isOut?null:mClikSlot_index,
                                 nodeTo: !mClikSlot_isOut?node:null,
@@ -3101,8 +3102,9 @@ export class LGraphCanvas {
      */
     showLinkReleaseAction(action, dropped, e) {
         if (!dropped?.node || (!dropped.output && !dropped.input)) return false;
+        if (action === "search-box" && !this.allow_searchbox) return false;
+        if (action !== "none" && this._showSlotInsertion(this._slotInsertionLinks(dropped), e)) return true;
         if (action === "search-box") {
-            if (!this.allow_searchbox) return false;
             if (dropped.output) this.showSearchBox(e, { node_from: dropped.node, slot_from: dropped.output, type_filter_in: dropped.output.type });
             else this.showSearchBox(e, { node_to: dropped.node, slot_from: dropped.input, type_filter_out: dropped.input.type });
             return true;
@@ -4615,7 +4617,9 @@ export class LGraphCanvas {
                     doStroke = true;
 
                     if (slot_shape === LiteGraph.BOX_SHAPE) {
-                        if (horizontal) {
+                        if (slot_type === LiteGraph.EVENT || slot_type === LiteGraph.ACTION) {
+                            ctx.rect(pos[0] - 4, pos[1] - 4, 8, 8);
+                        } else if (horizontal) {
                             ctx.rect(
                                 pos[0] - 5 + 0.5,
                                 pos[1] - 8 + 0.5,
@@ -4649,7 +4653,14 @@ export class LGraphCanvas {
                         else
                             ctx.arc(pos[0], pos[1], 4, 0, Math.PI * 2);
                     }
-                    ctx.fill();
+                    if (is_exec) {
+                        ctx.strokeStyle = ctx.fillStyle;
+                        ctx.lineWidth = 1.5;
+                        ctx.stroke();
+                        ctx.lineWidth = 1;
+                    } else {
+                        ctx.fill();
+                    }
 
                     // render name (a widget input is labelled by its widget)
                     if (render_text && !is_widget_input && !is_exec) {
@@ -4713,7 +4724,9 @@ export class LGraphCanvas {
                     doStroke = true;
 
                     if (slot_shape === LiteGraph.BOX_SHAPE) {
-                        if (horizontal) {
+                        if (slot_type === LiteGraph.EVENT || slot_type === LiteGraph.ACTION) {
+                            ctx.rect(pos[0] - 4, pos[1] - 4, 8, 8);
+                        } else if (horizontal) {
                             ctx.rect(
                                 pos[0] - 5 + 0.5,
                                 pos[1] - 8 + 0.5,
@@ -7463,42 +7476,102 @@ export class LGraphCanvas {
         node.setDirtyCanvas(true, true);
     }
 
-    showLinkMenu(link, e) {
-        var that = this;
-        LiteGraph.log_verbose(link);
-        var node_left = that.graph.getNodeById( link.origin_id );
-        var node_right = that.graph.getNodeById( link.target_id );
-        var fromType = false;
-        if (node_left && node_left.outputs && node_left.outputs[link.origin_slot]) fromType = node_left.outputs[link.origin_slot].type;
-        var destType = false;
-        if (node_right && node_right.outputs && node_right.outputs[link.target_slot]) destType = node_right.inputs[link.target_slot].type;
+    _slotInsertionLinks(slot) {
+        if (!this.graph) return [];
+        const ids = slot.output ? slot.output.links ?? [] : [slot.input?.link];
+        return ids.map((id) => this.graph.links[id]).filter(Boolean);
+    }
 
-        var options = ["Add Node", "Add Reroute"];
+    _showSlotInsertion(links, event) {
+        if (!links.length) return false;
+        if (links.length === 1) {
+            this._showLinkInsertionSearch(links[0], event);
+        } else {
+            const entries = links.map((link) => {
+                const node = this.graph.getNodeById(link.target_id);
+                const slot = node?.inputs?.[link.target_slot];
+                const text = [node?.title || node?.type, slot?.name].filter(Boolean).join(" · ");
+                const content = text.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]);
+                return { content, callback: (_value, _options, click) => this._showLinkInsertionSearch(link, click) };
+            });
+            LiteGraph.ContextMenu(entries, { event, title: "Insert node on connection" });
+        }
+        return true;
+    }
+
+    _showLinkInsertionSearch(link, event) {
+        if (this.graph?.links[link.id] !== link) return;
+        const origin = this.graph.getNodeById(link.origin_id);
+        const target = this.graph.getNodeById(link.target_id);
+        this.showSearchBox(event, {
+            splice_link: link,
+            type_filter_in: origin?.outputs?.[link.origin_slot]?.type ?? false,
+            type_filter_out: target?.inputs?.[link.target_slot]?.type ?? false,
+        });
+    }
+
+    _insertNodeOnLink(link, node) {
+        const graph = this.graph;
+        if (!graph || graph.links[link.id] !== link || node.graph) return false;
+        const origin = graph.getNodeById(link.origin_id);
+        const target = graph.getNodeById(link.target_id);
+        const originSlot = origin?.outputs?.[link.origin_slot];
+        const targetSlot = target?.inputs?.[link.target_slot];
+        if (!originSlot || !targetSlot) return false;
+        const isEvent = originSlot.type === LiteGraph.EVENT && targetSlot.type === LiteGraph.ACTION;
+        let input = node.findInputSlotByType(originSlot.type);
+        let output = node.findOutputSlotByType(targetSlot.type);
+        if (isEvent && ExecutionEngine.execSlotsFor(graph)) {
+            if (input < 0 && typeof node.onExecute === "function") input = node.addOnTriggerInput();
+            if (output < 0 && (typeof node.onExecute === "function" || typeof node.onAction === "function")) output = node.addOnExecutedOutput();
+        }
+        if (input < 0 || output < 0 ||
+            !LiteGraph.isValidConnection(originSlot.type, node.inputs[input].type) ||
+            !LiteGraph.isValidConnection(node.outputs[output].type, targetSlot.type)) return false;
+
+        const start = graph.reroutes?.get(link.parentId)?.pos ?? origin.getConnectionPos(false, link.origin_slot);
+        const end = target.getConnectionPos(true, link.target_slot);
+        node.pos = [(start[0] + end[0] - node.size[0]) / 2, (start[1] + end[1] - node.size[1]) / 2];
+        const declined = new Error("Insertion connection was declined");
+        graph.beforeChange();
+        try {
+            return graph.transact("insertNodeOnLink", () => {
+                if (!graph.add(node, false, { doProcessChange: false })) throw declined;
+                // Saved event graphs can already have multiple branches on an outlet.
+                const first = origin.connect(link.origin_slot, node, input, { keepEventLinks: true });
+                const second = first && node.connect(output, target, link.target_slot);
+                if (!second) throw declined;
+                graph.routeLink(first, link.parentId);
+                for (const property of ["label", "color", "hidden"]) {
+                    if (link[property] !== undefined) second[property] = link[property];
+                }
+                graph.onGraphChanged({ action: "insertNodeOnLink" });
+                return true;
+            }, { rollback: true });
+        } catch (error) {
+            if (error !== declined) throw error;
+            return false;
+        } finally {
+            graph.afterChange();
+        }
+    }
+
+    showLinkMenu(link, e) {
+        const that = this;
+        const options = ["Add Node", "Add Reroute"];
         if (link.parentId !== undefined) options.push("Remove Reroutes");
         options.push(null, "Delete", null);
 
-
-        var menu = LiteGraph.ContextMenu(options, {
+        LiteGraph.ContextMenu(options, {
             event: e,
             title: link.data != null ? link.data.constructor.name : null,
             callback: inner_clicked,
         });
 
-        function inner_clicked(v,options,e) {
+        function inner_clicked(v, _options, event) {
             switch (v) {
                 case "Add Node":
-                    LiteGraph.log_debug("lgraphcanvas","showLinkMenu","inner_clicked","calling onMenuAdd");
-                    LGraphCanvas.onMenuAdd(null, null, e, menu, function(node) {
-                        if(!node.inputs || !node.inputs.length || !node.outputs || !node.outputs.length) {
-                            return;
-                        }
-                        LiteGraph.log_debug("lgraphcanvas","showLinkMenu","inner_clicked","node autoconnect on add node on link");
-                        // leave the connection type checking inside connectByType
-                        if (node_left.connectByType( link.origin_slot, node, fromType )) {
-                            node.connectByType( link.target_slot, node_right, destType );
-                            node.pos[0] -= node.size[0] * 0.5;
-                        }
-                    });
+                    that._showLinkInsertionSearch(link, event);
                     break;
 
                 case "Delete":
@@ -7514,16 +7587,6 @@ export class LGraphCanvas {
                         for (const reroute of that.graph.getRerouteChain(link)) that.graph.removeReroute(reroute.id);
                     });
                     break;
-                default:
-                    LiteGraph.log_debug("lgraphcanvas","showLinkMenu","inner_clicked","node in the middle or other operation",...arguments);
-                    /* var nodeCreated = createDefaultNodeForSlot({   nodeFrom: node_left
-                                                                    ,slotFrom: link.origin_slot
-                                                                    ,nodeTo: node
-                                                                    ,slotTo: link.target_slot
-                                                                    ,e: e
-                                                                    ,nodeType: "AUTO"
-                                                                });
-                    if(nodeCreated) LiteGraph.log_debug("new node in beetween "+v+" created");*/
             }
         }
 
@@ -8241,8 +8304,10 @@ export class LGraphCanvas {
                     }
 
                     const insertGraph = graphcanvas.graph;
-                    insertGraph.beforeChange();
-                    insertGraph.beginTransaction("insertNode");
+                    if (!options.splice_link) {
+                        insertGraph.beforeChange();
+                        insertGraph.beginTransaction("insertNode");
+                    }
                     // every exit below (failure, early return, exception) must close the change
                     try {
                     var node = LiteGraph.createNode(name);
@@ -8253,8 +8318,10 @@ export class LGraphCanvas {
                         return false;
                     }
 
-                    node.pos = graphcanvas.convertEventToCanvasOffset(event);
-                    graphcanvas.graph.add(node, false, {doProcessChange: false});
+                    if (!options.splice_link) {
+                        node.pos = graphcanvas.convertEventToCanvasOffset(event);
+                        insertGraph.add(node, false, { doProcessChange: false });
+                    }
 
                     if (extra && extra.data) {
                         if (extra.data.properties) {
@@ -8265,7 +8332,7 @@ export class LGraphCanvas {
                         if (extra.data.inputs) {
                             node.inputs = [];
                             for (let i in extra.data.inputs) {
-                                node.addOutput(
+                                node.addInput(
                                     extra.data.inputs[i][0],
                                     extra.data.inputs[i][1],
                                 );
@@ -8287,6 +8354,15 @@ export class LGraphCanvas {
                             node.configure(extra.data.json);
                         }
 
+                    }
+
+                    if (options.splice_link) {
+                        if (!graphcanvas._insertNodeOnLink(options.splice_link, node)) {
+                            graphcanvas.showExecutionNotice("Choose a node that can connect to both sides of this link.");
+                            return false;
+                        }
+                        dialog.close();
+                        return true;
                     }
 
                     let iS;
@@ -8353,8 +8429,10 @@ export class LGraphCanvas {
 
                     insertGraph.onGraphChanged({ action: "insertNode" }); // the add itself skips history
                     } finally {
-                        insertGraph.commitTransaction();
-                        insertGraph.afterChange();
+                        if (!options.splice_link) {
+                            insertGraph.commitTransaction();
+                            insertGraph.afterChange();
+                        }
                     }
                 }
             }
@@ -9419,8 +9497,7 @@ export class LGraphCanvas {
             ];
             // graph info: the document's execution model and the canvas options (LiteGraph.showCanvasOptions)
             if (LiteGraph.showCanvasOptions) {
-                const model = this.graph?.executionModel;
-                options.push({ content: model ? `Options (execution: ${model})` : "Options", callback: () => this.showShowGraphOptionsPanel() });
+                options.push({ content: "Options", callback: () => this.showShowGraphOptionsPanel() });
             }
 
             if (this.selectedItems.length) {
@@ -9563,6 +9640,8 @@ export class LGraphCanvas {
             if (outputsItem) outputsItem.disabled = false;
         }
 
+        options.push(this.getExecutionSlotMenu(node));
+
         r = node.processCallbackHandlers("getExtraMenuOptions",{
             def_cb: node.getExtraMenuOptions
         }, this, options);
@@ -9622,6 +9701,55 @@ export class LGraphCanvas {
         // extension contributions (LiteGraph.menus.register("node", ...))
         LiteGraph.menus?.contribute("node", LiteGraph.commands.contextFor(this, { node }), options);
         return options;
+    }
+
+    getExecutionSlotMenu(node) {
+        const change = (edit) => () => {
+            if (!node.graph || node.graph !== this.graph) return;
+            node.graph.transact("executionSlots", () => {
+                edit();
+                node.autoSize(true);
+                node.graph.onGraphChanged({ action: "executionSlots" });
+                node.setDirtyCanvas(true, true);
+            });
+        };
+        const slotEntry = (name, input) => {
+            const index = input ? node.findInputSlot(name) : node.findOutputSlot(name);
+            const slot = (input ? node.inputs : node.outputs)?.[index];
+            const dedicated = LiteGraph.LGraphNode.isExecSlot(slot);
+            return {
+                content: `${dedicated ? "Remove" : "Add"} ${name}`,
+                disabled: !!slot && !dedicated,
+                callback: change(() => {
+                    if (dedicated) {
+                        if (input) node.removeInput(index);
+                        else node.removeOutput(index);
+                    } else if (input) node.addOnTriggerInput();
+                    else node.addOnExecutedOutput();
+                }),
+            };
+        };
+        const placement = [
+            [null, "Use editor default"],
+            ["title", "Title"],
+            ["rows", "Slot rows"],
+            ["edges", "Node edges"],
+        ].map(([layout, label]) => ({
+            content: `${(node.exec_slot_layout ?? null) === layout ? "✓ " : ""}${label}`,
+            callback: change(() => { node.exec_slot_layout = layout; }),
+        }));
+        return {
+            content: "Execution slots",
+            has_submenu: true,
+            submenu: {
+                options: [
+                    slotEntry("onTrigger", true),
+                    slotEntry("onExecuted", false),
+                    null,
+                    { content: "Placement", has_submenu: true, submenu: { options: placement } },
+                ],
+            },
+        };
     }
 
     getGroupMenuOptions(group) {
@@ -9725,6 +9853,16 @@ export class LGraphCanvas {
                         ? "Cannot remove"
                         : { content: "Remove Slot", slot: slot });
                 }
+            }
+            const connected = this._slotInsertionLinks(slot);
+            if (connected.length) {
+                menu_info = [...menu_info, {
+                    content: "Insert Node",
+                    callback: (_value, _options, click) => {
+                        // Let the slot menu close before focusing the node picker.
+                        queueMicrotask(() => this._showSlotInsertion(connected, click));
+                    },
+                }];
             }
             var slotOb = slot.input || slot.output;
             if (slotOb.label_icon) {

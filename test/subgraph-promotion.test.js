@@ -94,7 +94,7 @@ test('linked instances each own their value; the definition keeps the default', 
     expect(loaded._nodes.filter((n) => n.type === 'sgp/sink').map((n) => n.value)).toEqual([15, 6]);
 });
 
-test('renamed and reordered linked ports keep their wires and instance widget values after reopen', () => {
+test.each(['commit', 'save'])('renamed and reordered linked ports keep wires and widget values after %s and reopen', (action) => {
     const { graph, src, a, b, sinkA, sinkB } = twins();
     a.promoteWidget(scaleOf(a), 'k');
     a.promoteWidget(scaleOf(a), 'offset');
@@ -122,7 +122,9 @@ test('renamed and reordered linked ports keep their wires and instance widget va
     expect(a.moveInterfaceSlot(true, 'offset', -1)).toBe(true);
     expect(a.moveInterfaceSlot(true, 'offset', -1)).toBe(true);
     expect(a.moveInterfaceSlot(false, 'original', -1)).toBe(true);
-    expect(a.commitDefinition()).toBe(true);
+    let saved;
+    if (action === 'commit') expect(a.commitDefinition()).toBe(true);
+    else saved = JSON.parse(JSON.stringify(graph.serialize({ format: 'definitions' })));
 
     const expectInstances = (model) => {
         const definition = model.subgraphs.get(definitionId);
@@ -148,8 +150,89 @@ test('renamed and reordered linked ports keep their wires and instance widget va
     };
     expectInstances(graph);
     const reopened = new LGraph();
-    expect(reopened.configure(JSON.parse(JSON.stringify(graph.serialize({ format: 'definitions' }))))).toBe(false);
+    saved ??= JSON.parse(JSON.stringify(graph.serialize({ format: 'definitions' })));
+    expect(reopened.configure(saved)).toBe(false);
     expectInstances(reopened);
+});
+
+test('undo and redo preserve promoted values and the redone interface can still be committed', () => {
+    const { graph, a, b } = twins();
+    a.promoteWidget(scaleOf(a), 'k');
+    a.promoteWidget(scaleOf(a), 'offset');
+    expect(a.commitDefinition()).toBe(true);
+    a.widgets.find((widget) => widget.name === 'k').value = 5;
+    a.widgets.find((widget) => widget.name === 'offset').value = 1;
+    b.widgets.find((widget) => widget.name === 'k').value = 7;
+    b.widgets.find((widget) => widget.name === 'offset').value = 4;
+
+    const snapshot = (id) => graph.getNodeById(id).widgets.map((widget) => [widget.name, widget.value]);
+    const wasEnabled = LiteGraph.actionHistory_enabled;
+    LiteGraph.actionHistory_enabled = true;
+    try {
+        graph.onGraphChanged({ action: 'baseline' });
+        expect(a.moveInterfaceSlot(true, 'offset', -1)).toBe(true);
+        expect(graph.actionHistoryBack()).toBe(true);
+        expect(snapshot(a.id)).toEqual([['k', 5], ['offset', 1]]);
+        expect(graph.actionHistoryForward()).toBe(true);
+        expect(snapshot(a.id)).toEqual([['offset', 1], ['k', 5]]);
+        expect(snapshot(b.id)).toEqual([['k', 7], ['offset', 4]]);
+        expect(graph.getNodeById(a.id).commitDefinition()).toBe(true);
+        expect(snapshot(b.id)).toEqual([['offset', 4], ['k', 7]]);
+        expect(graph.validateLinks().ok).toBe(true);
+    } finally {
+        LiteGraph.actionHistory_enabled = wasEnabled;
+    }
+});
+
+test('undo and redo from the open subgraph preserves the outer sockets and controls', () => {
+    const { graph, a, b, src } = twins();
+    a.promoteWidget(scaleOf(a), 'k');
+    a.promoteWidget(scaleOf(a), 'offset');
+    expect(a.commitDefinition()).toBe(true);
+    a.widgets.find((widget) => widget.name === 'k').value = 5;
+    a.widgets.find((widget) => widget.name === 'offset').value = 1;
+    src.connect(0, a, a.findInputSlot('k'));
+    const innerGraph = a.subgraph;
+    const inputLink = a.inputs[a.findInputSlot('k')].link;
+    const baselineOrder = a.inputs.map((slot) => slot.name);
+    const wasEnabled = LiteGraph.actionHistory_enabled;
+    LiteGraph.actionHistory_enabled = true;
+    try {
+        innerGraph.onGraphChanged({ action: 'baseline' });
+        expect(a.moveInterfaceSlot(true, 'offset', -1)).toBe(true);
+        expect(innerGraph.actionHistoryBack()).toBe(true);
+        expect(a.inputs.map((slot) => slot.name)).toEqual(baselineOrder);
+        expect(a.inputs[a.findInputSlot('k')].link).toBe(inputLink);
+        expect(innerGraph.actionHistoryForward()).toBe(true);
+        expect(a.inputs.map((slot) => slot.name)).toEqual(['x', 'offset', 'k']);
+        expect(a.widgets.map((widget) => [widget.name, widget.value])).toEqual([['offset', 1], ['k', 5]]);
+        expect(a.inputs[a.findInputSlot('k')].link).toBe(inputLink);
+        expect(graph.validateLinks().ok).toBe(true);
+        expect(a.commitDefinition()).toBe(true);
+        expect(b.inputs.map((slot) => slot.name)).toEqual(['x', 'offset', 'k']);
+    } finally {
+        LiteGraph.actionHistory_enabled = wasEnabled;
+    }
+});
+
+test('saving an enclosing definition writes updated ports on both nested linked instances', () => {
+    const { graph, a, b } = twins();
+    a.promoteWidget(scaleOf(a), 'k');
+    a.promoteWidget(scaleOf(a), 'offset');
+    expect(a.commitDefinition()).toBe(true);
+    const parent = graph.convertToSubgraph([a, b]);
+    const instances = (node) => node.subgraph._nodes.filter((child) => child.type === 'graph/subgraph');
+    const [first, sibling] = instances(parent);
+    first.widgets.find((widget) => widget.name === 'k').value = 5;
+    sibling.widgets.find((widget) => widget.name === 'k').value = 7;
+    graph.serialize();
+
+    expect(first.moveInterfaceSlot(true, 'offset', -1)).toBe(true);
+    const saved = JSON.parse(JSON.stringify(graph.serialize()));
+    const reopened = new LGraph();
+    expect(reopened.configure(saved)).toBe(false);
+    expect(instances(reopened.getNodeById(parent.id)).map((node) => node.widgets.map((widget) => [widget.name, widget.value])))
+        .toEqual([[['offset', 0], ['k', 5]], [['offset', 0], ['k', 7]]]);
 });
 
 test('a link into the promoted input wins over the widget', () => {

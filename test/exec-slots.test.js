@@ -34,7 +34,7 @@ afterEach(() => {
     LiteGraph.do_add_triggers_slots = undefined;
     LiteGraph.exec_slot_layout = null;
     LiteGraph.settings.set('LiteGraph.Node.ExecSlots', 'auto');
-    LiteGraph.settings.set('LiteGraph.Node.ExecSlotLayout', 'rows');
+    LiteGraph.settings.set('LiteGraph.Node.ExecSlotLayout', 'title');
     jest.restoreAllMocks();
 });
 
@@ -129,7 +129,23 @@ describe('creating them (ExecutionEngine.execSlotsFor)', () => {
 });
 
 describe('placement', () => {
-    test('rows (default): exec slots stay in the slot rows, as before', () => {
+    test('the title is the default and a node menu override persists per document', () => {
+        const g = graph('ancestors');
+        const node = work(g, false);
+        const canvas = { graph: g };
+        const menu = () => LGraphCanvas.prototype.getExecutionSlotMenu.call(canvas, node).submenu.options;
+        menu()[0].callback();
+        menu()[1].callback();
+        expect(rel(node, true, 2)).toEqual([0, -TITLE() / 2]);
+        expect(rel(node, false, 1)).toEqual([140, -TITLE() / 2]);
+        menu()[3].submenu.options.find((item) => item.content === 'Slot rows').callback();
+        const loaded = new LGraph(g.serialize()).getNodeById(node.id);
+        expect(loaded.exec_slot_layout).toBe('rows');
+        expect(loaded.getExecSlotPos(true, 2)).toBeNull();
+    });
+
+    test('rows: exec slots stay in the slot rows, as before', () => {
+        LiteGraph.settings.set('LiteGraph.Node.ExecSlotLayout', 'rows');
         const node = work(new LGraph());
         expect(node.getExecSlotLayout()).toBeNull();
         expect(node.getExecSlotPos(true, 2)).toBeNull();

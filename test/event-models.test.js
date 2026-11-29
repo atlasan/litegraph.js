@@ -117,10 +117,44 @@ function sequenceGraph(preset) {
     const tags = [2, 1, 0].map((tag) => { const t = make(g, 'evm/tag', { tag }); t.priority = -tag; return t; });
     g.updateExecutionOrder();
     src.connect(0, seq, 0);
-    for (const t of tags) seq.connect(t.properties.tag, t, 0);
+    for (const t of tags.toReversed()) seq.connect(t.properties.tag, t, 0);
     step(g);
     return { g, src, seq };
 }
+
+test('Sequence grows and trims spare slots without moving connected slots', () => {
+    const g = setup('ancestors');
+    const seq = make(g, 'events/sequence');
+    const first = make(g, 'evm/tag');
+    const second = make(g, 'evm/tag');
+    const third = make(g, 'evm/tag');
+    const emitter = make(g, 'evm/src');
+    const emitter2 = make(g, 'evm/src');
+    expect(seq.inputs).toHaveLength(2);
+    expect(seq.outputs).toHaveLength(2);
+    expect(emitter.connect(0, seq, 0)).toBeTruthy();
+    const origin = Array.from(seq.getConnectionPos(false, 0));
+    expect(seq.connect(0, first, 0)).toBeTruthy();
+    expect(seq.connect(1, second, 0)).toBeTruthy();
+    expect(seq.outputs).toHaveLength(3);
+    expect(seq.connect(2, third, 0)?.origin_slot).toBe(2);
+    expect(seq.outputs).toHaveLength(4);
+    expect(seq.getConnectionPos(false, 0)).toEqual(Float32Array.from(origin));
+    expect(emitter2.connect(0, seq, 1)).toBeTruthy();
+    expect(seq.inputs).toHaveLength(3);
+    const serialized = g.serialize();
+    const reopened = new LGraph(serialized);
+    const loaded = reopened.getNodeById(seq.id);
+    expect(loaded.outputs).toHaveLength(4);
+    expect(loaded.getConnectionPos(false, 0)).toEqual(Float32Array.from(origin));
+    expect(reopened.links[loaded.outputs[2].links[0]].origin_slot).toBe(2);
+    third.disconnectInput(0);
+    expect(seq.outputs).toHaveLength(3);
+    second.disconnectInput(0);
+    expect(seq.outputs).toHaveLength(2);
+    expect(emitter.connect(0, seq, 1)?.target_slot).toBe(1);
+    expect(seq.inputs).toHaveLength(3);
+});
 
 describe.each(Object.keys(PRESETS))('configuration %s', (preset) => {
     const deferred = DEFERRED.includes(preset);

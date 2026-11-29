@@ -167,6 +167,7 @@ async function main() {
             { type: 'pause', duration: 30 }, { type: 'pointerUp', button: 0 },
         ]);
         const click = (at) => mouse([move(at), { type: 'pointerDown', button: 0 }, { type: 'pause', duration: 20 }, { type: 'pointerUp', button: 0 }]);
+        const rightClick = (at) => mouse([move(at), { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }]);
         const doubleClick = (at) => mouse([
             move(at), { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }, { type: 'pause', duration: 60 },
             { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 },
@@ -215,6 +216,8 @@ async function main() {
             expect(await json(`location.pathname === ${JSON.stringify(PAGE)} && __lgSmoke.LiteGraph.actionHistory_enabled &&
                 __lgSmoke.LiteGraph.properties_allow_input_binding && __lgSmoke.LiteGraph.properties_allow_output_binding`),
             'the root must open the full editor with undo and property bindings');
+            expect(await json(`document.querySelector('.lg-editor-switch')?.getAttribute('href') === 'editor_legacy.html'`),
+                'the current toolbar must link to the restored legacy editor');
             const state = await snapshot();
             expect(state.nodes.length === 0 && state.links.length === 0, `expected an empty graph, got ${state.nodes.length} nodes and ${state.links.length} links`);
             return `Firefox ${browser.capabilities.browserVersion}`;
@@ -374,10 +377,11 @@ async function main() {
         });
 
         const chooseDemo = (id) => evaluate(`(() => {
-            const option = document.querySelector('[data-example=${id}]');
-            const select = option.closest('select');
-            select.selectedIndex = option.index;
-            select.dispatchEvent(new Event('change'));
+            const button = document.querySelector('[data-example=${id}]');
+            for (let section = button.closest('details'); section; section = section.parentElement.closest('details')) {
+                section.open = true;
+            }
+            button.click();
         })()`);
         await step('load and frame successive demos', async () => {
             await waitFor('document.querySelector("[data-example=essentials-boolean-toggle]") !== null', 'the Demo manifest');
@@ -386,7 +390,17 @@ async function main() {
             await waitFor(`graph._nodes.length === 3 && graph._nodes[0].type === 'basic/boolean' &&
                 graphcanvas.visible_nodes.length === 3 && document.querySelector('.lg-example-help summary')?.textContent === 'Boolean: value and toggle action'`,
             'the boolean demo and guide');
-            await chooseDemo('values-math');
+            const demoControl = (selector, text) => waitFor(`(() => {
+                const item = [...document.querySelectorAll(${JSON.stringify(selector)})].find((node) => node.textContent === ${JSON.stringify(text)});
+                if (!item) return null;
+                const rect = item.getBoundingClientRect();
+                const at = [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
+                return item.contains(document.elementFromPoint(...at)) ? at : null;
+            })()`, text);
+            await click(await demoControl('.lg-demo-menu > summary', 'Demo'));
+            await click(await demoControl('.lg-demo-list > details > summary', 'Flows'));
+            await click(await demoControl('.lg-demo-list details details > summary', 'Dataflow'));
+            await click(await demoControl('[data-example=values-math]', 'Numbers and math'));
             await waitFor(`graph._nodes.length === 10 && graphcanvas.visible_nodes.length === 10 &&
                 document.querySelector('.lg-example-help summary')?.textContent === 'Numbers and math'`,
             'the replacement math demo and guide');
@@ -421,6 +435,7 @@ async function main() {
                 .find(button => button.textContent === 'Replace 1 node').click()`);
             expect(await json(`graph.getMissingNodes().length === 0 && graph._nodes.some(node =>
                 node.type === 'html/dom_selector' && node.inputs[0].link != null)`), 'the replacement should retain the selector link');
+            await evaluate("document.querySelector('#missing-nodes-panel').close()");
             await evaluate('graphcanvas.closePanels(); graphcanvas.canvas.focus()');
             await ctrl('z');
             expect(await json("graph.getMissingNodes().some(entry => entry.type === 'jquery/select')"), 'undo restores the missing node');
@@ -486,34 +501,141 @@ async function main() {
             expect(same(await snapshot(), moved), 'reopening must restore the moved endpoint and the full shared route');
         });
 
-        await step('round-trip an upstream legacy workflow', async () => {
+        await step('insert into a connection from the input and the output', async () => {
+            await evaluate(`(() => {
+                graph.clear();
+                graphcanvas.ds.reset();
+                const source = __lgSmoke.LiteGraph.createNode('basic/const');
+                const target = __lgSmoke.LiteGraph.createNode('basic/watch');
+                source.pos = [100, 160];
+                target.pos = [650, 160];
+                graph.add(source);
+                graph.add(target);
+                source.connect(0, target, 0);
+            })()`);
+            await waitFor('graphcanvas.visible_nodes.length === 2 && graphcanvas.visible_nodes.every((node) => node.graph === graph)', 'the insertion graph to render');
+            const before = await snapshot();
+            for (const input of [true, false]) {
+                const [id, slot] = input ? before.links[0].to : before.links[0].from;
+                const side = input ? 'input' : 'output';
+                const position = await json(`Array.from(graph.getNodeById(${JSON.stringify(id)}).getConnectionPos(${input}, ${slot}))`);
+                await rightClick(await toClient(position));
+                const entry = await waitFor(`(() => {
+                    const item = [...document.querySelectorAll('.litecontextmenu .litemenu-entry')].find((e) => e.textContent.trim() === 'Insert Node');
+                    if (!item) return null;
+                    const r = item.getBoundingClientRect();
+                    const at = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+                    return item.contains(document.elementFromPoint(...at)) ? at : null;
+                })()`, `Insert Node on the ${side}`);
+                await click(entry);
+                await waitFor('document.querySelector(".litesearchbox input") === document.activeElement', `${side} insertion search`);
+                await type('math/operation');
+                await waitFor(`[...document.querySelectorAll('.lite-search-item')].some((item) => item.textContent === 'math/operation')`, 'compatible insertion node');
+                await evaluate(`[...document.querySelectorAll('.lite-search-item')].find((item) => item.textContent === 'math/operation').click()`);
+                const after = await snapshot();
+                const middle = after.nodes.find((node) => node.type === 'math/operation');
+                expect(middle && middle.pos[0] > 100 && middle.pos[0] < 650 &&
+                    after.links.some((link) => link.from[0] === before.links[0].from[0] && link.to[0] === middle.id) &&
+                    after.links.some((link) => link.from[0] === middle.id && link.to[0] === before.links[0].to[0]), 'the node must be wired between the original endpoints');
+                await ctrl('z');
+                expect(same(await snapshot(), before), 'one undo should restore the original wire');
+                debug(`inserted and undid from the ${side}`);
+                await waitFor('graphcanvas.visible_nodes.length === 2 && graphcanvas.visible_nodes.every((node) => node.graph === graph)', 'the restored wire to render');
+                await pause();
+            }
+        });
+
+        await step('round-trip a workflow in the restored legacy editor', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {
                 await browser.send('browsingContext.navigate', { context: tab, url: origin + '/editor/editor_legacy.html', wait: 'complete' });
                 const response = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
-                    document.querySelector('#demo').click();
+                    const wait = async (ready) => {
+                        for (let i = 0; i < 100; i++) {
+                            if (ready()) return;
+                            await new Promise(resolve => setTimeout(resolve, 25));
+                        }
+                        throw new Error("Legacy editor did not respond");
+                    };
+                    const status = () => document.querySelector('#legacy-status').textContent;
+                    await wait(() => document.querySelector('[data-example=legacy-number]'));
+                    const upstream = window.LiteGraph.VERSION === 0.4 && graph.constructor === window.LGraph &&
+                        !window.LiteGraph.extensions && !window.LiteGraph.allow_scripts;
+                    const full = ['#playnode_button', '#playstepnode_button', '#livemode_button', '#maximize_button', '#webgl', '#multiview']
+                        .every(selector => document.querySelector(selector));
+                    const switchLink = document.querySelector('.lg-editor-switch').getAttribute('href');
+                    const catalog = await (await fetch('legacy-examples/index.json')).json();
+                    for (const entry of catalog.examples) {
+                        const button = document.querySelector('[data-example=' + entry.id + ']');
+                        button.click();
+                        const expected = await (await fetch('legacy-examples/' + entry.file)).json();
+                        await wait(() => status() === 'Workflow opened' && graph._nodes[0]?.id === expected.nodes[0].id
+                            && graph._nodes[0]?.type === expected.nodes[0].type && graph._nodes.length === expected.nodes.length);
+                        if (!['legacy-audio', 'legacy-delay', 'legacy-reverb', 'legacy-midi'].includes(entry.id)) {
+                            document.querySelector('#playstepnode_button').click();
+                        }
+                    }
+                    document.querySelector('[data-example=legacy-number]').click();
+                    await wait(() => graph._nodes.length === 2);
+                    graph._nodes[0].setProperty('value', 43);
                     const saved = graph.serialize();
+                    document.querySelector('#save').click();
+                    graph.clear();
+                    document.querySelector('#load').click();
+                    document.querySelector('#playstepnode_button').click();
+                    const savedValue = graph._nodes[1]?.value;
                     graph.clear();
                     const input = document.querySelector('#file');
                     const transfer = new DataTransfer();
                     transfer.items.add(new File([JSON.stringify(saved)], 'upstream.json', { type: 'application/json' }));
                     input.files = transfer.files;
                     input.dispatchEvent(new Event('change'));
-                    for (let i = 0; i < 50 && graph._nodes.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 20));
-                    document.querySelector('#step').click();
-                    return JSON.stringify({
-                        upstream: window.LiteGraph.VERSION === 0.4 && graph.constructor === window.LGraph && !window.LiteGraph.allow_scripts,
-                        minimal: !window.LiteGraph.extensions && !document.querySelector('#LGEditorTopBarSelector'),
-                        version: graph.serialize().version,
-                        links: graph.serialize().links.length,
-                        value: graph._nodes[1]?.value,
-                        status: document.querySelector('#status').textContent,
-                    });
+                    await wait(() => graph._nodes.length === 2);
+                    document.querySelector('#playstepnode_button').click();
+                    const play = document.querySelector('#playnode_button');
+                    play.click();
+                    const playing = graph.status === window.LGraph.STATUS_RUNNING;
+                    play.click();
+                    const stopped = graph.status === window.LGraph.STATUS_STOPPED;
+                    const multiview = document.querySelector('#multiview');
+                    const canvases = graph.list_of_graphcanvas.length;
+                    multiview.click();
+                    const split = graph.list_of_graphcanvas.length === canvases + 1 && !!graphcanvas.viewport;
+                    multiview.click();
+                    const joined = graph.list_of_graphcanvas.length === canvases && !graphcanvas.viewport;
+                    return JSON.stringify({ upstream, full, switchLink, savedValue, playing, stopped, split, joined, version: graph.serialize().version,
+                        links: graph.serialize().links.length, value: graph._nodes[1]?.value, status: status() });
                 })()` });
                 if (response.type === 'exception') throw new StepFailure(`legacy editor threw: ${response.exceptionDetails.text}`);
                 const result = JSON.parse(response.result.value);
-                expect(result.upstream && result.minimal && result.version === 0.4 && result.links === 1 && result.value === 42 && result.status === 'Workflow opened',
+                expect(result.upstream && result.full && result.switchLink === 'editor_build.html' && result.version === 0.4 &&
+                    result.links === 1 && result.savedValue === 43 && result.value === 43 && result.status === 'Workflow opened' &&
+                    result.playing && result.stopped && result.split && result.joined,
                     `legacy editor round-trip failed: ${JSON.stringify(result)}`);
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
+            }
+        });
+
+        await step('open both minimal editor examples', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                for (const [page, probe] of [
+                    ['editor_legacy_minimal.html', `document.querySelector('#demo').click();
+                        document.querySelector('#step').click();
+                        return window.LiteGraph.VERSION === 0.4 && graph._nodes[1].value === 42;`],
+                    ['editor_embed.html', `const canvas = document.querySelector('#graph');
+                        const [number, watch] = canvas.data.graph._nodes;
+                        if (watch.value !== 42) return false;
+                        number.setProperty('value', 17);
+                        document.querySelector('#step').click();
+                        return watch.value === 17 && canvas.width > 300;`],
+                ]) {
+                    await browser.send('browsingContext.navigate', { context: tab, url: origin + '/editor/' + page, wait: 'complete' });
+                    const result = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: false,
+                        expression: `(() => { ${probe} })()` });
+                    expect(result.type === 'success' && result.result.value === true, `minimal editor failed: ${page}`);
+                }
             } finally {
                 await browser.send('browsingContext.close', { context: tab }).catch(() => {});
             }

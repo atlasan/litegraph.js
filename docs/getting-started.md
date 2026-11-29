@@ -4,9 +4,13 @@ This page takes you from install to a running graph, in the browser and in Node.
 
 ## Install
 
+Install from this fork's Git tag. The installed package name remains `@litegraph/litegraph` for imports.
+
 ```sh
-npm install @litegraph/litegraph
+npm install --ignore-scripts 'git+https://github.com/atlasan/litegraph.js.git#v0.18.1'
 ```
+
+For a local release tarball, use `npm install --ignore-scripts ./litegraph-litegraph-0.18.1.tgz`.
 
 The library has no required dependencies. Node types that talk to the outside world rely on optional packages, which npm installs by default:
 
@@ -89,7 +93,8 @@ npm start             # both
 Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 
 - **Apps:** the editor, tester and runner live in `apps/editor`, `apps/tester` and `apps/runner`; their old URLs and the old `headless/graphrunner/server/index.js` path keep working.
-- **Editor:** `/` and `/editor/editor_build.html` open the full editor with extensions, undo and redo, and property bindings. Choose **Legacy editor** for the original upstream runtime and its 0.4 workflow format. `/editor/index.html` loads `src/` directly.
+- **Editor:** `/` and `/editor/editor_build.html` open the full editor with extensions, undo and redo, and property bindings. Choose **Legacy editor** for the restored original editor, upstream runtime and 0.4 workflow format. `/editor/index.html` loads `src/` directly.
+- **Minimal editors:** open `/editor/editor_legacy_minimal.html` to open, edit and run an upstream workflow with a small toolbar. Open `/editor/editor_embed.html` for a host page with an editable canvas and manual Step control.
 - **Runner:** runs each graph in its own worker.
   - It only accepts its own page (Origin and Host checks).
   - It refuses dangerous node types; the refusal names the setting that allows them, for example `RUNNER_ALLOW_TYPES=@host-read`.

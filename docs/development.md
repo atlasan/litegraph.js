@@ -251,5 +251,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 |---|---|
 | `apps/editor/index.html` | Loads `src/` modules without the extensions |
 | `apps/editor/editor_build.html` | Default editor. Loads the built bundle with extensions, history, property bindings, commands and key bindings |
-| `apps/editor/editor_legacy.html` | Uses the MIT-licensed upstream `litegraph.js@0.7.18` browser runtime in its own page. Opens, runs and downloads upstream 0.4 workflow JSON |
+| `apps/editor/editor_legacy.html` | Original editor shell restored from `684a5459`. Uses the MIT-licensed upstream `litegraph.js@0.7.18` browser runtime and opens, runs and downloads upstream 0.4 workflows |
+| `apps/editor/editor_legacy_minimal.html` | Small upstream editor with Play, Step and workflow file controls |
+| `apps/editor/editor_embed.html` | Example host page with an editable LiteGraph canvas and manual execution |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |

@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-11-28 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-11-29 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -30,12 +30,29 @@ Routine changes build into the ignored `.lg/local-build/` package. Refresh the t
 
 ## Current priorities
 
-1. **Finish 0.18 validation.** The stable candidate is prepared on `LG/dev_release_0.18.0`, with [guided lessons](../../docs/examples.md#editor-lessons) for all nine modern editor extensions and a single upstream-compatible legacy demo. [Panel dismissal and search behavior](../../docs/guide.md#panels) are documented in the editor guide. Smoke-test the quick-start commands on Windows and macOS, check the exact candidate with full local CI, and review the release before tagging. The offline ComfyUI comparison uses pinned local fixtures. The [fork follow-up cards](2026-11-28-fork-follow-up.md) put shared reroute and linked port regression checks in 0.18 and schedule widget, flow and packaging work for later.
+1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
+
+   **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).
 2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones.
 3. **Add a headless entry for 0.19.** Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
 4. **Review one bounded editor proposal.** Example viewport fit, Basics/events node metadata and a real pack template are the first open authoring slice from the capability audit. A small browser fixture can check discovery and one-step undo.
 
 See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) for tasks, status, acceptance checks, dependencies and cards.
+
+## 0.18.1 legacy editor restoration and editor polish
+
+**Implemented and verified on Linux.** The restored legacy shell comes from `684a5459`. The local `npm run check` passed 1,174 Jest tests, 178 integration tests, 17 Firefox smoke scenarios and five browser-to-Node execution parity cases. `npm run check:fresh` confirmed that the 0.18.1 milestone bundles match a fresh build.
+
+- **Legacy editor.** Restore the original full editor at `/editor/editor_legacy.html`, using its historical layout and controls as the baseline. It should feel familiar alongside the current editor, with the original feature set and without the fork's extensions or customization. Populate its Demo menu with compatible original demos and new demos that open and run on the legacy runtime. Check that legacy workflows can be opened, edited, run, saved and reopened.
+- **Minimal editors.** Keep the existing lightweight legacy editor available at its own URL and use it as a reference for building additional minimal editors around specific use cases. Start with opening, editing and running a legacy workflow, and embedding a LiteGraph canvas in a host page. Give each example the controls it needs for its use case and document how to launch it.
+- **Editor links and Demo menus.** Give the current and legacy editors matching, clearly labeled toolbar links to each other. Organize each Demo menu into categories with collapsible subcategories.
+- **Built-in node types.** Review base-node input and output types, starting with Basics and Events. Declare a concrete type wherever the node has a defined contract and reserve `*` for genuinely generic slots. Check that existing valid workflows still load and run.
+- **Sequence.** Start new `events/sequence` nodes with two inputs and two outputs. Adjust the slot count and node size automatically as slots are used or freed, with stable spacing and smooth resizing around existing connections. Keep existing saved slot indices and event delivery order.
+- **Insertion on connected slots.** When inserting a node from an occupied input or output slot, place it between the endpoints of that connection and reconnect both sides. Verify insertion from either end and that a single undo restores the original link.
+- **Event and execution slots.** Make event slot markers slightly smaller and keep their hit areas easy to use. Prefer the dedicated `onTrigger` and `onExecuted` ports high on the node, with arrow markers that distinguish input from output. Expose the dedicated ports and their placement through the node menu.
+- **Link labels.** Enable labels by default and keep each label to the most specific compatible type inferred from both the output and input. Avoid repeating matching types or showing a wildcard when the other endpoint supplies a concrete type.
+- **Canvas context menu.** Remove the `(execution: …)` suffix from the right-click **Options** item. The execution model remains accessible from the Options panel and graph status control.
+- **Function nodes example.** Reproduce the reported warning when opening or running **Function nodes** (`function-replication`), fix its cause, and verify that each instance runs independently through its `call` input and produces the expected Watch value without a warning.
 
 ## Status at a glance
 

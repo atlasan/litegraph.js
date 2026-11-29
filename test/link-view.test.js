@@ -14,6 +14,13 @@ class Src { constructor() { this.addOutput('v', 'number'); } }
 class Sink { constructor() { this.addInput('in', 'number'); } }
 class Txt { constructor() { this.addOutput('s', 'string'); } }
 class TxtSink { constructor() { this.addInput('in', 'string'); } }
+class Through {
+    constructor() {
+        this.addInput('in', 'number');
+        this.addOutput('unrelated', 'string');
+        this.addOutput('out', 'number');
+    }
+}
 
 let dom;
 beforeAll(async () => {
@@ -23,6 +30,7 @@ beforeAll(async () => {
     LiteGraph.registerNodeType('lv/sink', Sink);
     LiteGraph.registerNodeType('lv/txt', Txt);
     LiteGraph.registerNodeType('lv/tsink', TxtSink);
+    LiteGraph.registerNodeType('lv/through', Through);
 });
 beforeEach(() => {
     for (const level of ['info', 'debug', 'log', 'warn']) jest.spyOn(console, level).mockImplementation(() => {});
@@ -166,6 +174,55 @@ describe('link styles (step 12)', () => {
         LiteGraph.commands.execute('litegraph.links.spotlight', ctx);
         expect(LiteGraph.settings.get('LiteGraph.Canvas.LinkStyles')).toEqual(['dim-by-type']);
     });
+});
+
+test('both occupied slot ends identify the same wire and insertion undoes in one step', () => {
+    const graph = new LGraph();
+    const canvas = makeCanvas(graph);
+    const history = LiteGraph.actionHistory_enabled;
+    LiteGraph.actionHistory_enabled = true;
+    try {
+        const source = make(graph, 'lv/src', 100, 100);
+        const sink = make(graph, 'lv/sink', 500, 100);
+        const other = make(graph, 'lv/sink', 500, 200);
+        const original = source.connect(0, sink, 0);
+        const sibling = source.connect(0, other, 0);
+        expect(canvas._slotInsertionLinks({ input: sink.inputs[0] })).toEqual([original]);
+        expect(canvas._slotInsertionLinks({ output: source.outputs[0] })).toEqual([original, sibling]);
+        const unrelated = LiteGraph.createNode('lv/txt');
+        expect(canvas._insertNodeOnLink(original, unrelated)).toBe(false);
+        expect(graph.links[original.id]).toBe(original);
+        const node = LiteGraph.createNode('lv/through');
+        const reroute = graph.addReroute([300, 100], original);
+        const historyBefore = graph.history.actionHistoryPtr;
+        expect(canvas._insertNodeOnLink(original, node)).toBe(true);
+        expect(graph.history.actionHistoryPtr).toBe(historyBefore + 1);
+        expect(graph.links[node.inputs[0].link].parentId).toBe(reroute.id);
+        expect(graph.links[sink.inputs[0].link]).toMatchObject({ origin_id: node.id, origin_slot: 1 });
+        expect(graph.links[sibling.id]).toBe(sibling);
+        graph.actionHistoryBack();
+        expect(graph.getNodeById(node.id)).toBeUndefined();
+        expect(graph.links[original.id]).toMatchObject({ target_id: sink.id, parentId: reroute.id });
+    } finally {
+        LiteGraph.actionHistory_enabled = history;
+    }
+});
+
+test('link labels use the common concrete types and ignore wildcard labels', () => {
+    const graph = new LGraph();
+    const canvas = makeCanvas(graph);
+    LiteGraph.settings.set('LiteGraph.Canvas.LinkStyles', ['labelled']);
+    const source = make(graph, 'lv/src');
+    const sink = make(graph, 'lv/sink');
+    source.outputs[0].type = 'number|string';
+    sink.inputs[0].type = 'boolean,number';
+    const link = source.connect(0, sink, 0);
+    const render = new RenderLink({ a: [0, 0], b: [100, 0], link });
+    expect(canvas.resolveLinkStyle(render).label).toBe('number');
+    sink.inputs[0].type = '*';
+    expect(canvas.resolveLinkStyle(render).label).toBe('number | string');
+    source.outputs[0].type = 0;
+    expect(canvas.resolveLinkStyle(render)).toBeNull();
 });
 
 describe('minimap (step 13)', () => {

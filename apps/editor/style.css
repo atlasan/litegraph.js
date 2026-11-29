@@ -226,18 +226,86 @@ textarea {
 	margin: 10px;
 }
 
-.selector {
-	font-size: 1.8em;
-}
-
-
-.selector select {
-	color: white;
-	background-color: black;
-	border: 0;
-	font-size: 1em;
-}
-
 .graphcanvas{
 	touch-action: pinch-zoom;
+}
+
+#LGEditorTopBarSelector {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+}
+
+#LGEditorTopBarSelector .lg-editor-switch {
+    border: 1px solid #677486;
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin-left: 5px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+#LGEditorTopBarSelector .lg-editor-switch:hover,
+#LGEditorTopBarSelector .lg-editor-switch:focus-visible {
+    background: #39465a;
+}
+
+.lg-demo-menu {
+    position: relative;
+    color: #eee;
+}
+
+.lg-demo-menu summary {
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+.lg-demo-menu > summary {
+    background: #333;
+    border: 1px solid #777;
+}
+
+.lg-demo-list {
+    position: fixed;
+    z-index: 20;
+    width: min(300px, 85vw);
+    max-height: min(65vh, 520px);
+    overflow: auto;
+    padding: 5px;
+    border: 1px solid #677486;
+    border-radius: 5px;
+    background: #242932;
+    box-shadow: 0 5px 16px #0008;
+}
+
+.lg-demo-list details > :not(summary) {
+    margin-left: 8px;
+}
+
+.lg-demo-list button {
+    display: block;
+    width: calc(100% - 12px);
+    padding: 4px 7px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+}
+
+.lg-demo-list button:hover,
+.lg-demo-list button:focus-visible,
+.lg-demo-menu summary:hover {
+    background-color: #39465a;
+}
+
+.legacy-webgl-preview {
+    position: absolute;
+    top: 0;
+    right: 0;
+    border: 1px solid #aaa;
 }

@@ -1,7 +1,7 @@
 
 import { LiteGraph } from "../../../src/litegraph.js";
 import { Editor } from "../../../src/litegraph-editor.js";
-import { fetchExampleManifest, exampleGroups, fillDemoSelect, renderExampleHelp } from "./examples.js";
+import { fetchExampleManifest, exampleGroups, createDemoMenu, renderExampleHelp } from "./examples.js";
 
 export var gl = null; // webgl_canvas
 
@@ -51,8 +51,6 @@ function updateEditorHiPPICanvas() {
 //test
 //editor.graphcanvas.viewport = [200,200,400,400];
 
-var dom_demo_select;
-
 function frameDemo() {
     const { graph, graphcanvas } = editor;
     graphcanvas.setGraph(graph);
@@ -77,28 +75,29 @@ function frameDemo() {
 
 window.addEventListener("load", (event) => {
 		
-	//create scene selector
-	var elem = document.createElement("span");
+	const elem = document.createElement("span");
 	elem.id = "LGEditorTopBarSelector";
-	elem.className = "selector";
-	elem.innerHTML = "";
-	elem.innerHTML += "Demo <select><option>Empty</option></select> <button class='btn' id='save'>Save</button><button class='btn' id='load'>Load</button><button class='btn' id='download'>Download</button> | <button class='btn' id='webgl'>WebGL</button> <button class='btn' id='multiview'>Multiview</button>";
+	elem.innerHTML = `
+        <button class="btn" id="save" type="button">Save</button>
+        <button class="btn" id="load" type="button">Load</button>
+        <button class="btn" id="download" type="button">Download</button>
+        <button class="btn" id="webgl" type="button">WebGL</button>
+        <button class="btn" id="multiview" type="button">Multiview</button>`;
 	editor.tools.appendChild(elem);
     const legacyLink = document.createElement("a");
-    legacyLink.href = "/editor/editor_legacy.html";
+    legacyLink.className = "lg-editor-switch";
+    legacyLink.href = "editor_legacy.html";
     legacyLink.textContent = "Legacy editor";
-    elem.append(" ", legacyLink);
-	dom_demo_select = elem.querySelector("select");
+    elem.append(legacyLink);
     const exampleHelp = document.createElement("details");
     exampleHelp.className = "lg-example-help";
     exampleHelp.hidden = true;
     exampleHelp.open = true;
     editor.content.appendChild(exampleHelp);
     let pendingDemo;
-    dom_demo_select.addEventListener("change", async function() {
+    const setDemoGroups = createDemoMenu(elem, async (item) => {
         pendingDemo?.abort();
-        const option = this.options[this.selectedIndex];
-        const url = option.dataset.url;
+        const { url } = item;
         renderExampleHelp(exampleHelp, null);
         if (url) {
             const request = pendingDemo = new AbortController();
@@ -113,21 +112,28 @@ window.addEventListener("load", (event) => {
             } finally {
                 if (pendingDemo === request) pendingDemo = null;
             }
-        } else if (option.exampleData) {
-            graph.configure(option.exampleData);
-        } else if (option.callback) {
-            option.callback();
+        } else if (item.data) {
+            graph.configure(item.data);
+        } else if (item.callback) {
+            item.callback();
         } else {
             graph.clear();
             graph.markSaved?.();
         }
-        if (option.exampleInfo && LiteGraph.actionHistory_enabled) {
+        if ((item.url || item.data) && LiteGraph.actionHistory_enabled) {
             graph.onGraphChanged({ action: "openDemo" });
             graph.markSaved();
         }
         frameDemo();
-        renderExampleHelp(exampleHelp, option.exampleInfo);
-    });
+        renderExampleHelp(exampleHelp, item.url || item.data ? item : null);
+    }, [
+        { id: "empty", title: "Empty" },
+        { id: "autobackup", title: "Auto backup", callback: () => {
+            const data = localStorage.getItem("litegraphg demo backup");
+            if (data) graph.configure(JSON.parse(data));
+        } },
+    ]);
+    setDemoGroups([]);
 
 	elem.querySelector("#save").addEventListener("click",function(){
 		console.log?.("saved");
@@ -173,27 +179,9 @@ window.addEventListener("load", (event) => {
 	// the examples library (examples/index.json) and the active packs' templates, grouped by category;
 	// the example files keep their paths, so old links to them still work
 	fetchExampleManifest("examples/").then((manifest) => {
-		fillDemoSelect(dom_demo_select, exampleGroups(manifest, LiteGraph.packs?.listTemplates?.() ?? []));
-	}).catch((error) => LiteGraph.log_warn("Editor:", "examples manifest not loaded", error));
-	addDemo("autobackup", function(){
-		var data = localStorage.getItem("litegraphg demo backup");
-		if(!data)
-			return;
-		var graph_data = JSON.parse(data);
-		graph.configure( graph_data );
-	});
+        setDemoGroups(exampleGroups(manifest, LiteGraph.packs?.listTemplates?.() ?? []));
+    }).catch((error) => LiteGraph.log_warn("Editor:", "examples manifest not loaded", error));
 });
-
-function addDemo( name, url ) {
-	var option = document.createElement("option");
-	if(url.constructor === String)
-		option.dataset["url"] = url;
-	else
-		option.callback = url;
-	option.innerHTML = name;
-	if(dom_demo_select) dom_demo_select.appendChild( option );
-	LiteGraph.log_info("Editor:","Add demo",name,url);
-}
 
 
 //allows to use the WebGL nodes like textures

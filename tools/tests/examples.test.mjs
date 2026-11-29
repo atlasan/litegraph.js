@@ -162,3 +162,26 @@ for (const ex of runnable) {
 test.after(() => {
     if (process.env.UPDATE_EXAMPLE_SNAPSHOTS) fs.writeFileSync(SNAPSHOT, JSON.stringify(snapshots, null, 1) + '\n');
 });
+
+test('Function nodes opens cleanly and calls each instance through its input', () => withBrowserStubs(() => {
+    const file = 'functions/function_replication.JSON';
+    const graph = new LGraph();
+    const result = graph._configureOpened(fs.readFileSync(path.join(EXAMPLES, file), 'utf8'), file);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.report.issues, []);
+    const instances = graph._nodes.filter((node) => node.type === 'graph/function');
+    assert.equal(instances.length, 3);
+    assert.equal(new Set(instances.map((node) => node.subgraph)).size, 3);
+    const watches = instances.map((node) => graph.getNodeById(graph.links[node.outputs[1].links[0]].target_id));
+    const expected = [undefined, undefined, undefined];
+    for (const [i, value] of [-10, 2, -22].entries()) {
+        const button = graph.add(LiteGraph.createNode('widget/button'));
+        button.connect(0, instances[i], instances[i].findInputSlot('call'));
+        graph.runStep(1);
+        button.triggerSlot(0);
+        graph.runStep(1);
+        expected[i] = value;
+        assert.deepEqual(watches.map((node) => node.value ?? undefined), expected);
+    }
+    graph.clear();
+}));

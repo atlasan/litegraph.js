@@ -1295,7 +1295,8 @@ export declare class LGraphNode {
     connect<T = any>(
         slot: number | string,
         targetNode: LGraphNode,
-        targetSlot: number | string
+        targetSlot: number | string,
+        options?: { keepEventLinks?: boolean }
     ): T | null;
     /**
      * disconnect one output to an specific node

@@ -225,15 +225,16 @@ class Player {
 - **Exec slots** are any node's built-in `onTrigger` input (an event there runs `onExecute`) and `onExecuted` output (fired after the node executed or ran an action).
   - **How they are made:** `node.addOnTriggerInput()` / `addOnExecutedOutput()` append them, so the indices of the other slots never change, and mark them with `slot.exec`.
   - **Creating them on drop:** dropping an event link on a node's body creates them and switches the node to ON_TRIGGER (a type that refuses that mode keeps its mode and still gets `onTrigger`). This happens under the `ancestors` model (the model rule `exec_slots`), or when `LiteGraph.do_add_triggers_slots` is assigned true. The setting `LiteGraph.Node.ExecSlots` (`auto` / `on` / `off`) overrides both.
-  - **Where they sit:** the setting `LiteGraph.Node.ExecSlotLayout`.
-    - `rows` (default): in the slot rows, as before.
+  - Right-click the node and open **Execution slots → Placement** to override the editor setting `LiteGraph.Node.ExecSlotLayout` for that node. The same menu adds and removes the dedicated ports.
+    - The default `title` layout places the outlined input and filled output high on the node.
+    - The `rows` layout places the ports alongside the data slots.
     - `edges`: arrows without labels on the line between title and body, at both ends; on a vertical node (`horizontal` slots), `onTrigger` above the pin and `onExecuted` at the bottom in the same column. The other slots keep their rows.
     - Your own layout: `LiteGraph.registerExecSlotLayout(name, {normal, vertical})`, where each slot is `{x, y, dx, dy, dir}`. Anchors are `left` / `center` / `right` / `pin` and `top` / `title` / `body` / `middle` / `bottom`; offsets are in canvas units or `"N%"`. `LiteGraph.exec_slot_layout`, `node.exec_slot_layout` or a class's static `exec_slot_layout` pick one.
 - **Subgraphs:** an event entering a subgraph node sees fresh interface data, and a subgraph node in any mode but NEVER delivers its inner events (bounded by `LiteGraph.Execution.MaxEventPasses` and `LiteGraph.subgraph_max_depth`).
 - **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`.
 - **Errors** in an event chain outside a step are reported like errors in a step (`node-error` with the path, an `error` state); outside `legacy` they are rethrown only when `LiteGraph.throw_errors`.
 
-Built-in `events/*` nodes delay, count, filter and sequence events; Sequence fires its outputs in slot order in every model but `legacy`.
+Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes start with two inputs and two outputs and add a spare as each side fills. They trim unused trailing slots when links are removed and fire connected outputs in slot order.
 
 ## Widgets
 
@@ -451,7 +452,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Working inside subgraphs:**
 - **Navigation:** the ▼ title button or a double click opens a subgraph. The path at the top ("Root › Outer › Inner") is clickable: a click on an outer level leaves down to it.
-- **Interface:** inside a subgraph, dropping a link from a slot on empty space offers "Add subgraph input" or "Add subgraph output". `graph/input` and `graph/output` nodes have "Move up/down in the interface", and a name already used by another slot is refused. Outer links follow renames and reorders, and so do the other linked instances. Promoted controls keep each instance’s value when their interface input is renamed or moved.
+- **Interface:** inside a subgraph, dropping a link from a slot on empty space offers "Add subgraph input" or "Add subgraph output". `graph/input` and `graph/output` nodes have "Move up/down in the interface", and a name already used by another slot is refused. Outer links follow renames and reorders, and so do the other linked instances. Promoted controls keep each instance’s value when their interface input is renamed or moved. Saving the root graph applies pending interface edits to linked instances before writing the document. Undo and redo preserve the in-progress edit and its control values.
 - **Promoted widgets:** "Promote widget" in an inner node's menu shows that widget on the subgraph node. Its value belongs to that instance, and a link into the input overrides it. The definition keeps the inner widget's default.
 - **Commands:** the `subgraph_tools` extension adds `litegraph.subgraph.open`, `close`, `closeAll`, `convert`, `unpack`, `makeUnique` and `removeUnusedDefinitions`.
 - **Paths:** `node.getPath()` addresses a node from the root ("3:7:2"), and `graph.resolvePath(path)` finds it. `node-error` events carry the innermost failing node and its `path`.
@@ -579,7 +580,8 @@ const minimap = canvas.showMinimap();       // or the canvas menu / Alt+M
 minimap.addLayer("bookmarks", (ctx, map) => { const [x, y] = map.toMap([0, 0]); ctx.fillRect(x, y, 3, 3); });
 ```
 
-- **Built-in styles:** `spotlight` (links of the selection stay bright, the rest fade), `dim-by-type` (while connecting, or for `canvas.link_type_focus`), `hidden` (`link.hidden`, or types in `LiteGraph.Canvas.HiddenLinkTypes`; not drawn and not clickable), `labelled` (the link's label or type). A style returns `{visible, alpha, color, width, dash, label}`; `alpha` multiplies and `visible: false` wins.
+- **Built-in styles:** `spotlight` (links of the selection stay bright, the rest fade), `dim-by-type` (while connecting, or for `canvas.link_type_focus`), `hidden` (`link.hidden`, or types in `LiteGraph.Canvas.HiddenLinkTypes`; not drawn and not clickable), `labelled` (enabled by default, shows the link’s explicit label or the concrete types shared by its endpoints). A style returns `{visible, alpha, color, width, dash, label}`; `alpha` multiplies and `visible: false` wins.
+- To **insert into a connection**, right-click either occupied slot and choose **Insert Node**, pick a connection if the output has several, and choose a compatible node. One undo restores the original wire.
 - **Minimap:** redraws on graph, viewport, selection and execution-state events (no timer); a click or drag centres the view; layers `selection` and `execution` are built in. Setting `LiteGraph.Canvas.Minimap` remembers it.
 - **Pointer:** panning (left drag on empty canvas, middle drag) is a `CanvasPointer` gesture; `DragAndScale` binds no listeners for a canvas, and `unbindEvents()` removes the ones a standalone `bindEvents` added.
 

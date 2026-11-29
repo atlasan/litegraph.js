@@ -297,6 +297,12 @@ export class Subgraph {
         }
         var info = this.getInputInfo(slot);
         info.name = name;
+        const promoted = this._promoted?.find((entry) => entry.name === oldname);
+        if (promoted) {
+            promoted.name = name;
+            promoted.widget.name = name;
+            if (info.widget?.name === oldname) info.widget.name = name;
+        }
     }
 
     onSubgraphTypeChangeInput(name, type) {
@@ -410,7 +416,10 @@ export class Subgraph {
             widget._promoted = true;
             const promoted = { ...entry, widget, defaultValue: fallback };
             const input = this.inputs?.find((slot) => slot.name === entry.name);
-            if (input && !input.widget) { input.widget = { name: entry.name }; input._promoted_slot = true; }
+            if (input && (!input.widget || input.widget.name === entry.name)) {
+                input.widget ??= { name: entry.name };
+                input._promoted_slot = true;
+            }
             this._applyPromoted(promoted);
             return promoted;
         });
@@ -596,8 +605,40 @@ export class Subgraph {
         return true;
     }
 
+    /** Interface order at the time of an inner-graph undo snapshot. */
+    _historyInterface() {
+        const slots = (isInput) => {
+            const type = isInput ? "graph/input" : "graph/output";
+            const byName = new Map();
+            for (const node of this.subgraph._nodes) {
+                if (node.type === type) byName.set(node.name_in_graph || node.properties.name, node.properties);
+            }
+            return (isInput ? this.inputs : this.outputs)?.map((slot) => {
+                const boundary = byName.get(slot.name);
+                if (!boundary) return null;
+                return { id: boundary.slot_id, name: boundary.name, type: slot.type, litegraph_type: slot.type };
+            }) ?? [];
+        };
+        return { inputs: slots(true), outputs: slots(false) };
+    }
+
+    /** Rebuild the inner graph without its IO lifecycle tearing down the outer graph's wires. */
+    _restoreHistoryInterface(iface, configure) {
+        const previous = this._historyInterface();
+        this._refreshing = true;
+        try {
+            configure();
+        } finally {
+            this._refreshing = false;
+        }
+        this._reconcileSlots(true, previous.inputs.map((slot) => slot?.id ?? null), iface.inputs.filter(Boolean), false);
+        this._reconcileSlots(false, previous.outputs.map((slot) => slot?.id ?? null), iface.outputs.filter(Boolean), false);
+        this._syncPromotedWidgets();
+        this.setDirtyCanvas?.(true, true);
+    }
+
     /** outer slots in interface order (matched by slot id, then name); extras after; links remapped */
-    _reconcileSlots(isInput, oldIds, iface) {
+    _reconcileSlots(isInput, oldIds, iface, recordChanges = true) {
         const list = (isInput ? this.inputs : this.outputs) ?? [];
         const used = new Set();
         const plan = []; // [old index or -1, interface slot or null]
@@ -611,9 +652,11 @@ export class Subgraph {
         list.forEach((old, j) => { if (!used.has(j) && oldIds[j] === null) { used.add(j); extras.push([j, null]); } });
         if (this._slot_extras_first) plan.unshift(...extras); else plan.push(...extras);
         // slots that left the interface lose their links
+        const doProcessChange = recordChanges && !this.graph?.rootGraph._syncingSubgraphDefinitions;
         for (let j = list.length - 1; j >= 0; j--) {
             if (used.has(j)) continue;
-            if (isInput) this.disconnectInput(j); else this.disconnectOutput(j);
+            if (isInput) this.disconnectInput(j, { doProcessChange });
+            else this.disconnectOutput(j, null, { doProcessChange });
         }
         const typeOf = (slot) => (typeof slot.litegraph_type === "number" ? slot.litegraph_type
             : (slot.type === "event" ? LiteGraph.EVENT : slot.type));
@@ -669,12 +712,13 @@ export class Subgraph {
      */
     moveInterfaceSlot(isInput, name, delta) {
         const list = isInput ? this.inputs : this.outputs;
-        if (!list || !this.graph) return false;
+        const direction = Math.sign(delta);
+        if (!list || !this.graph || !direction) return false;
         const names = new Set(this.subgraph._nodes.filter((n) => n.type === (isInput ? "graph/input" : "graph/output")).map((n) => n.properties.name));
         const from = list.findIndex((slot) => slot.name === name);
         if (from < 0 || !names.has(name)) return false;
-        let to = from + Math.sign(delta);
-        while (to >= 0 && to < list.length && !names.has(list[to].name)) to += Math.sign(delta);
+        let to = from + direction;
+        while (to >= 0 && to < list.length && !names.has(list[to].name)) to += direction;
         if (to < 0 || to >= list.length) return false;
         this.graph.transact("reorderSubgraphSlot", () => {
             [list[from], list[to]] = [list[to], list[from]];
@@ -684,9 +728,10 @@ export class Subgraph {
                 if (isInput && slot.link != null && links[slot.link]) links[slot.link].target_slot = index;
                 if (!isInput) for (const id of slot.links ?? []) if (links[id]) links[id].origin_slot = index;
             }
+            if (isInput && this._promoted?.length) this._syncPromotedWidgets();
+            this.subgraph.onGraphChanged({ action: "reorderInterface" });
             this.graph.onGraphChanged({ action: "reorderSubgraphSlot" });
         });
-        this.subgraph.onGraphChanged({ action: "reorderInterface" }); // the definition changed: saved and committed
         this.setDirtyCanvas?.(true, true);
         return true;
     }

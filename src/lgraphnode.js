@@ -223,7 +223,7 @@ export class LGraphNode {
                 return;
             }
 
-            if(LiteGraph.reprocess_slot_while_node_configure){
+            if (LiteGraph.reprocess_slot_while_node_configure && !this.constructor.preserveSlotIndices) {
                 // process inputs and outputs, checking for name to handle node changes
                 if(key === "inputs" || key === "outputs"){
                     LiteGraph.log_debug("lgraphnode", "syncObjectByProperty", key, JSON.stringify(info[key]), JSON.stringify(this[key]));
@@ -333,6 +333,8 @@ export class LGraphNode {
         // placeholder for a missing node type: serialize current state (position, title, links, ...)
         // and keep every stored field this runtime does not model, so edits persist and nothing is lost
         const placeholderSource = this.constructor === LGraphNode ? this.last_serialization : null;
+
+        if (this.exec_slot_layout != null) o.exec_slot_layout = typeof this.exec_slot_layout === "string" ? this.exec_slot_layout : LiteGraph.cloneObject(this.exec_slot_layout);
 
         if (this.inputs) {
             o.inputs = LiteGraph.cloneObject(this.inputs);
@@ -1646,7 +1648,7 @@ export class LGraphNode {
      * @NOTE: These two are different enough yet I can't even mash them together meaningfully.
      */
     removeInput(slot) {
-        this.disconnectInput(slot);
+        this.disconnectInput(slot, { preserveSlot: true });
         const removedInput = this.inputs.splice(slot, 1)[0];
 
         this.inputs.slice(slot).filter((input) => !!input).forEach((input) => {
@@ -1667,7 +1669,7 @@ export class LGraphNode {
      * @param {number} slot
      */
     removeOutput(slot) {
-        this.disconnectOutput(slot);
+        this.disconnectOutput(slot, null, { preserveSlot: true });
         this.outputs = this.outputs.filter((_, index) => index !== slot);
 
         this.outputs.slice(slot).forEach((output) => {
@@ -2568,7 +2570,7 @@ export class LGraphNode {
      * @param {number|string} target_slot the input slot of the target node (could be the number of the slot or the string with the name of the slot, or -1 to connect a trigger)
      * @return {Object} the link_info is created, otherwise null
      */
-    connect(slot, target_node, target_slot = 0) {
+    connect(slot, target_node, target_slot = 0, { keepEventLinks = false } = {}) {
         if (!this.graph) {
             // could be connected before adding it to a graph
             LiteGraph.log_warn("lgraphnode","connect", "Error, node doesn't belong to any graph. Nodes must be added first to a graph before connecting them.", this); // due to link ids being associated with graphs
@@ -2716,15 +2718,15 @@ export class LGraphNode {
         // if there is something already plugged there, disconnect
         if (target_node.inputs[target_slot] && target_node.inputs[target_slot].link != null) {
             this.graph.beforeChange();
-            target_node.disconnectInput(target_slot, {doProcessChange: false});
+            target_node.disconnectInput(target_slot, { doProcessChange: false, preserveSlot: true });
             changed = true;
         }
         if (output.links?.length) {
             switch(output.type) {
                 case LiteGraph.EVENT:
-                    if (!LiteGraph.allow_multi_output_for_events) {
+                    if (!keepEventLinks && !LiteGraph.allow_multi_output_for_events) {
                         this.graph.beforeChange();
-                        this.disconnectOutput(slot, false, {doProcessChange: false}); // Input(target_slot, {doProcessChange: false});
+                        this.disconnectOutput(slot, false, { doProcessChange: false, preserveSlot: true });
                         changed = true;
                     }
                     break;
@@ -2832,6 +2834,12 @@ export class LGraphNode {
 
     /** Commit every link removal before invoking user callbacks, then report failures. */
     _disconnectLinks(ids, action, opts) {
+        if (!ids.length) return;
+        if (opts.doProcessChange === false) return this._disconnectLinksAndNotify(ids, action, opts);
+        return this.graph.transact(action, () => this._disconnectLinksAndNotify(ids, action, opts));
+    }
+
+    _disconnectLinksAndNotify(ids, action, opts) {
         const graph = this.graph;
         const notifications = [];
         for (const id of ids) {
@@ -2858,12 +2866,18 @@ export class LGraphNode {
             if (recorded) graph._markChange?.("link");
             notify(() => graph.onGraphChanged({ action, doSave: recorded }));
             notify(() => graph._emit?.("link-removed", { link, origin: origin ?? null, target: target ?? null }, { recorded }));
-            if (target) notify(() => target.processCallbackHandlers("onConnectionsChange", {
-                def_cb: target.onConnectionsChange,
-            }, LiteGraph.INPUT, link.target_slot, false, link, input));
-            if (origin) notify(() => origin.processCallbackHandlers("onConnectionsChange", {
-                def_cb: origin.onConnectionsChange,
-            }, LiteGraph.OUTPUT, link.origin_slot, false, link, output));
+            const previousSlot = this._preservedConnectionSlot;
+            if (opts.preserveSlot) this._preservedConnectionSlot = action === "disconnectInput" ? input : output;
+            try {
+                if (target) notify(() => target.processCallbackHandlers("onConnectionsChange", {
+                    def_cb: target.onConnectionsChange,
+                }, LiteGraph.INPUT, link.target_slot, false, link, input));
+                if (origin) notify(() => origin.processCallbackHandlers("onConnectionsChange", {
+                    def_cb: origin.onConnectionsChange,
+                }, LiteGraph.OUTPUT, link.origin_slot, false, link, output));
+            } finally {
+                if (opts.preserveSlot) this._preservedConnectionSlot = previousSlot;
+            }
             notify(() => graph.processCallbackHandlers("onNodeConnectionChange", {
                 def_cb: graph.onNodeConnectionChange,
             }, LiteGraph.INPUT, target, link.target_slot, origin, link.origin_slot));

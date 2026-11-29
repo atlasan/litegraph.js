@@ -185,7 +185,7 @@ class ConstantFile {
 
     constructor() {
         this.addInput("url", "string");
-        this.addOutput("file", "string");
+        this.addOutput("file", "string,number,boolean,array,object,arraybuffer,blob");
         this.addProperty("url", "");
         this.addProperty("type", "text");
         this.widget = this.addWidget("text", "url", "", "url");
@@ -280,7 +280,7 @@ class JSONParse {
         this.addInput("parse", LiteGraph.ACTION);
         this.addInput("json", "string");
         this.addOutput("done", LiteGraph.EVENT);
-        this.addOutput("object", "object");
+        this.addOutput("object", "object,array,string,number,boolean");
         this.widget = this.addWidget("button", "parse", "", this.parse.bind(this));
         this._str = null;
         this._obj = null;
@@ -322,7 +322,7 @@ class ConstantData {
     static desc = "Constant Data";
 
     constructor() {
-        this.addOutput("data", "object");
+        this.addOutput("data", "object,array,string,number,boolean");
         this.addProperty("value", "");
         this.widget = this.addWidget("text", "json", "", "value");
         this.widgets_up = true;
@@ -360,7 +360,7 @@ class ConstantArray {
 
     constructor() {
         this._value = [];
-        this.addInput("array", "");
+        this.addInput("array", "array");
         this.addOutput("arrayOut", "array");
         this.addOutput("length", "number");
         this.addProperty("value", "[]");
@@ -1197,7 +1197,7 @@ class Alert {
     constructor() {
         this.mode = LiteGraph.ON_EVENT;
         this.addProperty("msg", "");
-        this.addInput("", LiteGraph.EVENT);
+        this.addInput("", LiteGraph.ACTION);
 
         this.widget = this.addWidget("text", "Text", "", "msg");
         this.widgets_up = true;

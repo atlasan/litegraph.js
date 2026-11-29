@@ -70,7 +70,7 @@ function createNodeBadgeRegistry() {
 
 export class LiteGraphClass {
 
-    VERSION = "0.18.0";
+    VERSION = "0.18.1";
     /** numeric graph-document schema version written by LGraph.serialize (LiteGraph 0.4 layout, array links) */
     SERIALIZATION_VERSION = 0.4;
     /** size canvases for window.devicePixelRatio in LGraphCanvas.resize */
@@ -252,7 +252,7 @@ export class LiteGraphClass {
 
     /**
      * The exec-slot layout for every node, a name (LiteGraph.execSlotLayouts) or a spec; when null
-     * (the default) the setting LiteGraph.Node.ExecSlotLayout decides ("rows" unless changed).
+     * (the default) the setting LiteGraph.Node.ExecSlotLayout decides ("title" by default).
      */
     exec_slot_layout = null;
 
@@ -488,6 +488,10 @@ export class LiteGraphClass {
      * (vertical: nodes with `horizontal` slots, on top and bottom). "rows" is the classic look.
      */
     execSlotLayouts = new Map([
+        ["title", Object.freeze({
+            normal: { trigger: { x: "left", y: "title", dir: 3 /* LEFT */ }, executed: { x: "right", y: "title", dir: 4 /* RIGHT */ } },
+            vertical: { trigger: { x: "pin", y: "top", dir: 1 /* UP */ }, executed: { x: "right", y: "title", dir: 4 /* RIGHT */ } },
+        })],
         ["edges", Object.freeze({
             // on the line between title and body, at both ends; arrows point the way the flow goes
             normal: { trigger: { x: "left", y: "body", dir: 3 /* LEFT */ }, executed: { x: "right", y: "body", dir: 4 /* RIGHT */ } },
@@ -524,9 +528,9 @@ export class LiteGraphClass {
     execSlotLayoutName() {
         if (this.exec_slot_layout) return this.exec_slot_layout;
         try {
-            return this.settings?.get("LiteGraph.Node.ExecSlotLayout") ?? "rows";
+            return this.settings?.get("LiteGraph.Node.ExecSlotLayout") ?? "title";
         } catch {
-            return "rows";
+            return "title";
         }
     }
 
@@ -838,7 +842,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Node.PinStyle", name: "Node pin (title box) style", type: "combo", options: ["classic", "modes"], default: "classic", tooltip: "classic: as before. modes: shape and colour by node mode, with run state rings (needs the node_pin extension; otherwise classic)." });
             this.settings.define({ id: "LiteGraph.Node.TitleQuickMenu", name: "Right-click on a node title opens the pin quick menu", default: false, tooltip: "The pin (title box) always opens it when an extension contributes items; \"More…\" opens the full node menu." });
             this.settings.define({ id: "LiteGraph.Node.ExecSlots", name: "Create onTrigger / onExecuted slots when an event link is dropped on a node", type: "combo", options: ["auto", "on", "off"], default: "auto", tooltip: "auto: as the document's execution model says (on under ancestors), unless code assigned LiteGraph.do_add_triggers_slots." });
-            this.settings.define({ id: "LiteGraph.Node.ExecSlotLayout", name: "Where the onTrigger / onExecuted slots sit", type: "combo", options: ["rows", "edges"], default: "rows", tooltip: "rows: in the slot rows, as before. edges: on the line between title and body, at both ends (vertical nodes: above the pin and at the bottom)." });
+            this.settings.define({ id: "LiteGraph.Node.ExecSlotLayout", name: "Where the onTrigger / onExecuted slots sit", type: "combo", options: ["title", "rows", "edges"], default: "title", tooltip: "Title: high on the node. Rows: alongside the data slots. Edges: at the upper and lower edges of the body." });
             this.settings.define({ id: "LiteGraph.Compat.UnmarkedMode4", name: "Mode 4 in documents without a LiteGraph version means", type: "combo", options: ["bypass", "on_request"], default: "bypass", tooltip: "bypass: as in ComfyUI and current LiteGraph. on_request: for files saved by LiteGraph builds older than 2026-11-18, where mode 4 was On Request (tools/migrate-modes.mjs rewrites such files)." });
             this.settings.define({ id: "LiteGraph.Node.ExecutionBadge", name: "Show execution problems (graph.checkExecution) as node badges", default: false });
             // execution problems (graph.checkExecution), refreshed at most twice a second per document
@@ -899,7 +903,7 @@ export class LiteGraphClass {
         this.linkStyles ??= new LinkStyleRegistry();
         this.RenderLink ??= RenderLink;
         if (!this.settings.has("LiteGraph.Canvas.LinkStyles")) {
-            this.settings.define({ id: "LiteGraph.Canvas.LinkStyles", type: "json", name: "Active link styles, in order (spotlight, dim-by-type, hidden, labelled, or registered ones)", default: () => [] });
+            this.settings.define({ id: "LiteGraph.Canvas.LinkStyles", type: "json", name: "Active link styles, in order (spotlight, dim-by-type, hidden, labelled, or registered ones)", default: () => ["labelled"] });
             this.settings.define({ id: "LiteGraph.Canvas.HiddenLinkTypes", type: "json", name: "Slot types whose links the \"hidden\" link style does not draw", default: () => [] });
             this.settings.define({ id: "LiteGraph.Canvas.Minimap", name: "Show a minimap on canvases (Editor)", default: false });
         }

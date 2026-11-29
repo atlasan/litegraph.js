@@ -6,29 +6,15 @@
     <title>LiteGraph Legacy Editor</title>
     <link rel="icon" href="favicon.svg">
     <link rel="stylesheet" href="/editor/legacy-runtime.css">
-    <style>
-        body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #242424; color: #eee; font: 14px system-ui, sans-serif; }
-        header { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .75rem; }
-        header a { color: #a9d7ff; }
-        main { flex: 1; min-height: 0; }
-        canvas { display: block; }
-    </style>
+    <link rel="stylesheet" href="legacy-editor.css">
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <header>
-        <strong>Legacy editor</strong>
-        <a href="/editor/editor_build.html">LiteGraph editor</a>
-        <button id="demo" type="button">Load number demo</button>
-        <button id="step" type="button">Step</button>
-        <button id="play" type="button">Play</button>
-        <button id="open" type="button">Open JSON</button>
-        <input id="file" type="file" accept=".json,application/json" aria-label="Open workflow JSON" hidden>
-        <button id="download" type="button">Download JSON</button>
-        <output id="status" aria-live="polite"></output>
-    </header>
-    <main><canvas id="legacy-graph" tabindex="0" aria-label="Legacy workflow graph"></canvas></main>
+    <div id="main"></div>
     <script src="/vendor/gl-matrix-min.js"></script>
-    <script src="/editor/legacy-runtime.js"></script>
-    <script type="module" src="js/legacy.js"></script>
+    <script src="/vendor/audiosynth.js"></script>
+    <script src="/vendor/midi-parser.js"></script>
+    <script src="/vendor/sillyclient.js"></script>
+    <script type="module" src="js/legacy-editor.js"></script>
 </body>
 </html>

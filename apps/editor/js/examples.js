@@ -34,24 +34,75 @@ export function exampleGroups(manifest, templates = [], { base = "examples/", in
         .map((id) => ({ id, title: known.get(id)?.title ?? id, items: items.get(id) }));
 }
 
-/** Fills a <select> with one <optgroup> per group; each option keeps its url or inline data. */
-export function fillDemoSelect(select, groups) {
-    const doc = select.ownerDocument;
-    for (const group of groups) {
-        const optgroup = doc.createElement("optgroup");
-        optgroup.label = group.title;
-        for (const item of group.items) {
-            const option = doc.createElement("option");
-            option.textContent = item.pack ? `${item.title} (${item.pack})` : item.title;
-            if (item.description) option.title = item.description;
-            option.dataset.example = item.id;
-            option.exampleInfo = item;
-            if (item.url) option.dataset.url = item.url;
-            else option.exampleData = item.data;
-            optgroup.appendChild(option);
-        }
-        select.appendChild(optgroup);
+/** The shared toolbar demo picker. Slash-separated category IDs form collapsible subcategories. */
+export function createDemoMenu(container, onChoose, shortcuts = []) {
+    const doc = container.ownerDocument;
+    const menu = doc.createElement("details");
+    menu.className = "lg-demo-menu";
+    const toggle = doc.createElement("summary");
+    toggle.textContent = "Demo";
+    const panel = doc.createElement("div");
+    panel.className = "lg-demo-list";
+    menu.append(toggle, panel);
+    container.prepend(menu);
+    menu.addEventListener("focusout", (event) => {
+        if (!menu.contains(event.relatedTarget)) menu.open = false;
+    });
+    doc.addEventListener("pointerdown", (event) => {
+        if (menu.open && !menu.contains(event.target)) menu.open = false;
+    });
+    const placePanel = () => {
+        if (!menu.open) return;
+        const { left, bottom } = toggle.getBoundingClientRect();
+        panel.style.left = `${Math.min(left, Math.max(4, doc.documentElement.clientWidth - panel.offsetWidth - 4))}px`;
+        panel.style.top = `${bottom + 4}px`;
+    };
+    menu.addEventListener("toggle", placePanel);
+    doc.defaultView.addEventListener("resize", placePanel);
+    menu.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || !menu.open) return;
+        event.stopPropagation();
+        menu.open = false;
+        toggle.focus();
+    });
+
+    function addItem(parent, item) {
+        const button = doc.createElement("button");
+        button.type = "button";
+        button.textContent = item.pack ? `${item.title} (${item.pack})` : item.title;
+        if (item.description) button.title = item.description;
+        button.dataset.example = item.id;
+        button.addEventListener("click", () => {
+            toggle.focus();
+            menu.open = false;
+            onChoose(item);
+        });
+        parent.append(button);
     }
+
+    return (groups) => {
+        panel.replaceChildren();
+        for (const item of shortcuts) addItem(panel, item);
+        const sections = new Map();
+        const section = (id, title) => {
+            if (sections.has(id)) return sections.get(id);
+            const split = id.lastIndexOf("/");
+            const parentId = split === -1 ? "" : id.slice(0, split);
+            const parent = parentId ? section(parentId, parentId[0].toUpperCase() + parentId.slice(1)) : panel;
+            const category = doc.createElement("details");
+            const summary = doc.createElement("summary");
+            const label = parentId ? title.replace(/^Flows: /, "") : title;
+            summary.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+            category.append(summary);
+            parent.append(category);
+            sections.set(id, category);
+            return category;
+        };
+        for (const group of groups) {
+            const category = section(group.id, group.title);
+            for (const item of group.items) addItem(category, item);
+        }
+    };
 }
 
 /** Explain an example using text-only DOM, including steps, expected results and relevant settings. */

@@ -138,6 +138,9 @@ describe('interface editing', () => {
         run(graph);
         expect([sink.value, sink2.value]).toEqual([7, 7]);
         const names = node.inputs.map((i) => i.name);
+        expect(node.moveInterfaceSlot(true, names[1], 0)).toBe(false);
+        expect(node.moveInterfaceSlot(true, names[1], NaN)).toBe(false);
+        expect(node.inputs.map((i) => i.name)).toEqual(names);
         expect(node.moveInterfaceSlot(true, names[1], -1)).toBe(true);
         expect(node.inputs.map((i) => i.name)).toEqual([names[1], names[0]]);
         expect(graph.links[node.inputs[0].link].origin_id).toBe(b.id);

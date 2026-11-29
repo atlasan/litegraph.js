@@ -19,7 +19,11 @@ The modern editor loads all nine editor extensions. These lessons show where to 
 | Node execution modes and Bypass | Use the graph status chip, inspect the node pin and try a different execution mode. |
 | Node packs and missing-node repair | Replace an old selector through the Missing nodes panel while keeping its input link. |
 
-The [legacy editor](getting-started.md#the-apps-in-this-repository) offers one upstream 0.4-compatible number demo. **Load number demo**, then **Step** to see 42 in Watch. It runs on the upstream runtime with its own node set and workflow format.
+## Legacy and minimal editors
+
+Start the editor server with `npm run editor`. Open **Legacy editor** from the current toolbar. Its **Demo** menu includes the original Features, Benchmark, Subgraph, audio and MIDI examples and two new examples that use the upstream 0.4 workflow format. Under **New → Numbers and math**, choose **Number and Watch** or **Multiply** and press **Step** to see 42 in Watch.
+
+The minimal legacy page at `/editor/editor_legacy_minimal.html` opens and downloads upstream workflow files and provides **Play** and **Step**. The embed example at `/editor/editor_embed.html` shows an editable graph inside a host page. Change the **Number** and press **Step** to update **Watch**. [Editor launch commands](getting-started.md#the-apps-in-this-repository)
 
 ## Basics and flow categories
 

@@ -1,0 +1,19 @@
+{
+  "categories": [
+    { "id": "original/editor", "title": "Editor and performance" },
+    { "id": "original/graphs", "title": "Graph structure" },
+    { "id": "original/audio", "title": "Audio and MIDI" },
+    { "id": "new/numbers", "title": "Numbers and math" }
+  ],
+  "examples": [
+    { "id": "legacy-features", "title": "Features", "category": "original/editor", "file": "features.json" },
+    { "id": "legacy-benchmark", "title": "Benchmark", "category": "original/editor", "file": "benchmark.json" },
+    { "id": "legacy-subgraph", "title": "Subgraph", "category": "original/graphs", "file": "subgraph.json" },
+    { "id": "legacy-audio", "title": "Audio", "category": "original/audio", "file": "audio.json" },
+    { "id": "legacy-delay", "title": "Audio delay", "category": "original/audio", "file": "audio_delay.json" },
+    { "id": "legacy-reverb", "title": "Audio reverb", "category": "original/audio", "file": "audio_reverb.json" },
+    { "id": "legacy-midi", "title": "MIDI generation", "category": "original/audio", "file": "midi_generation.json" },
+    { "id": "legacy-number", "title": "Number and Watch", "category": "new/numbers", "file": "number-watch.json" },
+    { "id": "legacy-multiply", "title": "Multiply", "category": "new/numbers", "file": "multiply.json" }
+  ]
+}

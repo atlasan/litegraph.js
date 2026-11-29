@@ -32,7 +32,7 @@ class TriggerEvent {
 
     constructor() {
         this.size = [60, 30];
-        this.addInput("if", "");
+        this.addInput("if", "boolean");
         this.addOutput("true", LiteGraph.EVENT);
         this.addOutput("change", LiteGraph.EVENT);
         this.addOutput("false", LiteGraph.EVENT);
@@ -71,22 +71,65 @@ class EvSequence {
         execution: { emit: "immediate", branches: true },
         usage: "Connect one event to an input; its outputs fire one after the other, top to bottom, before the next node runs.",
     };
-    // @ BUG: fails to construct Node
+    static preserveSlotIndices = true;
 
     constructor() {
-        var that = this;
-        this.addInput("", LiteGraph.ACTION, {removable: true, nameLocked: false});
-        this.addInput("", LiteGraph.ACTION, {removable: true, nameLocked: false});
-        this.addInput("", LiteGraph.ACTION, {removable: true, nameLocked: false});
-        this.addOutput("", LiteGraph.EVENT, {removable: true, nameLocked: false});
-        this.addOutput("", LiteGraph.EVENT, {removable: true, nameLocked: false});
-        this.addOutput("", LiteGraph.EVENT, {removable: true, nameLocked: false});
-        this.addWidget("button", "+", null, function () {
-            that.addInput("", LiteGraph.ACTION);
-            that.addOutput("", LiteGraph.EVENT);
-        });
-        this.size = [90, 30];
-        this.flags = { horizontal: true, render_box: false };
+        this.flags = { horizontal: true, render_box: false, sequenceHorizontal: true };
+        this.horizontal = true;
+        for (let i = 0; i < 2; i++) {
+            this.addSequenceSlot(true);
+            this.addSequenceSlot(false);
+        }
+    }
+
+    addSequenceSlot(input) {
+        const slot = { sequenceAuto: true, locked: true, nameLocked: true };
+        if (input) this.addInput("", LiteGraph.ACTION, slot);
+        else this.addOutput("", LiteGraph.EVENT, slot);
+    }
+
+    onConfigure() {
+        // Earlier files used flags.horizontal without setting the canvas orientation.
+        this.horizontal = !!this.flags.sequenceHorizontal;
+    }
+
+    computeSize(out) {
+        if (!this.horizontal) return LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
+        const count = (slots) => slots?.filter((slot) => !LiteGraph.LGraphNode.isExecSlot(slot)).length ?? 0;
+        const size = out ?? new Float32Array(2);
+        size[0] = Math.max(2, count(this.inputs), count(this.outputs)) * 24 + 12;
+        size[1] = LiteGraph.NODE_SLOT_HEIGHT + 10;
+        return size;
+    }
+
+    getConnectionPos(input, index, out = new Float32Array(2)) {
+        const slots = input ? this.inputs : this.outputs;
+        if (!this.horizontal || this.flags.collapsed || !slots?.[index]?.sequenceAuto) {
+            return LiteGraph.LGraphNode.prototype.getConnectionPos.call(this, input, index, out);
+        }
+        const column = slots.slice(0, index).filter((slot) => slot.sequenceAuto).length;
+        out[0] = this.pos[0] + 24 * (column + 1);
+        out[1] = this.pos[1] + (input ? -LiteGraph.NODE_TITLE_HEIGHT : this.size[1]);
+        return out;
+    }
+
+    onConnectionsChange(side, _index, connected, link, slot) {
+        if (!link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LiteGraph.LGraphNode.isExecSlot(slot)) return;
+        if (!connected && slot === this._preservedConnectionSlot) return;
+        const input = side === LiteGraph.INPUT;
+        const slots = input ? this.inputs : this.outputs;
+        const occupied = (entry) => input ? entry.link != null : !!entry.links?.length;
+        const sequenceSlots = slots.filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry));
+        if (sequenceSlots.at(-1) && occupied(sequenceSlots.at(-1))) {
+            this.addSequenceSlot(input);
+        } else {
+            const spareAfter = slots.findLastIndex((entry) => !LiteGraph.LGraphNode.isExecSlot(entry) && occupied(entry)) + 2;
+            const min = Math.max(2, spareAfter);
+            if (slots.length <= min || !slots.at(-1)?.sequenceAuto) return;
+            while (slots.length > min && slots.at(-1)?.sequenceAuto) slots.pop();
+            this.autoSize();
+        }
+        this.setDirtyCanvas(true, true);
     }
 
     getTitle() {
@@ -96,13 +139,16 @@ class EvSequence {
     onAction(action, param, options) {
         if (this.outputs && this.graph && !LiteGraph.ExecutionEngine.rulesFor(this.graph).legacy) {
             // the engine gives each output its child scope, whose id is the call id
-            for (let i = 0; i < this.outputs.length; ++i) this.triggerSlot(i, param, null, { ...options });
+            for (let i = 0; i < this.outputs.length; ++i) {
+                if (!LiteGraph.LGraphNode.isExecSlot(this.outputs[i])) this.triggerSlot(i, param, null, { ...options });
+            }
             return;
         }
         if (this.outputs) {
             // legacy: each output gets its own call id on a copy: the caller's options are not changed (B4)
             const base = options?.action_call ?? this.id + "_" + (action ? action : "action");
             for (var i = 0; i < this.outputs.length; ++i) {
+                if (LiteGraph.LGraphNode.isExecSlot(this.outputs[i])) continue;
                 const call = { ...options, action_call: base + "_seq_" + i + "_" + Math.floor(Math.random() * 9999) };
                 this.triggerSlot(i, param, null, call);
             }
@@ -618,7 +664,7 @@ class EventSwitch {
     static desc = "Switch trigger on data";
 
     constructor() {
-        this.addInput("in", 0, {param_bind: true});
+        this.addInput("in", "string,number,boolean", {param_bind: true});
         this.addProperty("in");
         this.addOutput("default", LiteGraph.EVENT);
         this.selected = 0;

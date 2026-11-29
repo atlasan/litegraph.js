@@ -1,6 +1,24 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
+# 0.18.1
+
+## Added
+
+* Restored the **legacy editor** with its original shell and a catalog of original and new upstream-compatible demos. Both editors link to each other from the toolbar. The minimal legacy editor and canvas embed example have their own pages.
+* Both full editors have collapsible **Demo** menus. In the current editor, insert a node from either occupied slot and undo the insertion in one step.
+
+## Changed
+
+* New **Sequence** nodes start with two inputs and two outputs and size themselves as connections change. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
+
+## Fixed
+
+* **Linked subgraph persistence:** saving a root graph after an interface edit refreshes linked siblings before their ports, links and promoted values are serialized. Undo and redo from either the root or the open subgraph preserve moved ports, outer wires and instance-owned values. Renaming a promoted input updates the widget label and socket together.
+* **Workflow URL errors:** a failed, cancelled or timed-out request reports the error through the load callback and the editor's load report. The current graph stays open.
+* **Installation guide:** the instructions use the fork's Git tag or a local release tarball.
+* Removed the stale wire that prompted a load warning in the **Function nodes** demo.
+
 # 0.18.0
 
 This version includes the changes in the tagged `0.18.0-dev.2` pre-release and the additions and fixes below. See the [upgrade notes for `0.18.0-dev.2`](#0180-dev2-2026-11-23-dev-pre-release) when upgrading from older versions.

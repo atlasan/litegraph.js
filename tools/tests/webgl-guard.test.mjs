@@ -13,16 +13,22 @@ const BAD = [null, undefined, NaN, Infinity, {}, [], 'x', 42];
 
 function withFakeWebGL(run) {
     const created = [];
+    const textures = [];
     class FakeShader {
         static SCREEN_VERTEX_SHADER = 'vs';
         constructor(vs, fs) { this.vs = vs; this.fs = fs; created.push(this); }
     }
-    class FakeTexture { constructor(w, h, opts) { Object.assign(this, { w, h, opts }); } }
+    class FakeTexture {
+        constructor(w, h, opts) {
+            Object.assign(this, { w, h, opts });
+            textures.push(this);
+        }
+    }
     const saved = { GL: globalThis.GL, Shader: globalThis.Shader, gl: globalThis.gl };
     globalThis.GL = { Shader: FakeShader, Texture: FakeTexture };
     globalThis.Shader = FakeShader;
     globalThis.gl = { RGB: 1, CLAMP_TO_EDGE: 2, LINEAR: 3 };
-    try { return run(created, FakeShader); } finally {
+    try { return run(created, FakeShader, textures); } finally {
         for (const [k, v] of Object.entries(saved)) {
             if (v === undefined) delete globalThis[k]; else globalThis[k] = v;
         }
@@ -76,11 +82,11 @@ test('a node created before WebGL builds its shader on first use once WebGL is u
     });
 });
 
-test('with WebGL, constructors build shared resources eagerly as before', () => {
-    withFakeWebGL((created, FakeShader) => {
+test('with WebGL, constructors initialize shared shaders without allocating a lens target', () => {
+    withFakeWebGL((_created, FakeShader, textures) => {
         const lens = LiteGraph.createNode('fx/lens');
         assert.ok(lens.constructor._shader instanceof FakeShader);
-        assert.equal(lens.constructor._texture.opts.format, 1);
+        assert.equal(textures.length, 0);
         const graph = LiteGraph.createNode('texture/shaderGraph');
         assert.match(graph._context.vs_template, /^#define VERTEX\nvs$/);
     });

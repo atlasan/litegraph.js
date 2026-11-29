@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LiteGraph Minimal Legacy Editor</title>
+    <link rel="icon" href="favicon.svg">
+    <link rel="stylesheet" href="/editor/legacy-runtime.css">
+    <style>
+        body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #242424; color: #eee; font: 14px system-ui, sans-serif; }
+        header { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .75rem; }
+        header a { color: #a9d7ff; }
+        main { flex: 1; min-height: 0; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <header>
+        <strong>Minimal legacy editor</strong>
+        <a href="editor_legacy.html">Full legacy editor</a>
+        <a href="editor_build.html">LiteGraph editor</a>
+        <button id="demo" type="button">Load number demo</button>
+        <button id="step" type="button">Step</button>
+        <button id="play" type="button">Play</button>
+        <button id="open" type="button">Open JSON</button>
+        <input id="file" type="file" accept=".json,application/json" aria-label="Open workflow JSON" hidden>
+        <button id="download" type="button">Download JSON</button>
+        <output id="status" aria-live="polite"></output>
+    </header>
+    <main><canvas id="legacy-graph" tabindex="0" aria-label="Legacy workflow graph"></canvas></main>
+    <script src="/vendor/gl-matrix-min.js"></script>
+    <script src="/editor/legacy-runtime.js"></script>
+    <script type="module" src="js/legacy.js"></script>
+</body>
+</html>
