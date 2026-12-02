@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-02 | [0.18.1 full local CI](2026-12-02-0181-full-local-ci.md): committed security fixes and required Bun/Node checks in a clean clone | final; `Local-CI: pass 40eecfa`, audit 0, Jest 1211/1211, Node/Bun integration 185/185 on each |
 | 2026-12-02 | [Engine.IO security verification](2026-12-02-engineio-security-verification.md): approved Engine.IO 6.6.12 patch, flexible release-age policy and invalid-upgrade regression | final; zero runtime audit findings, Bun/Node integration 185/185 on each |
 | 2026-12-02 | [WebSocket dependency security](2026-12-02-websocket-dependency-security.md): ws 8.23.0 throughout the tree; Bun and Node Socket.IO transport checks | final; remaining findings resolved by the Engine.IO follow-up above |
 | 2026-12-02 | [Bun and Node verification for 0.18.1](2026-12-02-bun-node-0181-verification.md): isolated Bun suite, required Bun CI results, portable packed-consumer checks and fresh Linux gate | final; Bun 182/182, Node integration 182/182; dependency audit has five high findings |
