@@ -24,6 +24,8 @@
         "lint:fix": "eslint --fix src",
         "nodemon": "nodemon",
         "test:integration": "node --test tools/tests/*.test.mjs",
+        "test:integration:bun": "bun test --isolate tools/tests",
+        "check:bun": "bun run test:integration:bun && bun tools/lg/lg.mjs version",
         "check:build": "node tools/check-build.mjs",
         "check:classic": "npm run build:classic && node tools/check-classic.mjs",
         "check": "npm run lint -- --quiet && npm run build && npm run check:types && npm test -- --runInBand && npm run test:integration && npm run check:build && npm run check:classic && npm run check:browser && npm run check:execution-parity -- --if-browser",
@@ -139,8 +141,9 @@
         ]
     },
     "overrides": {
-        "engine.io": "6.6.11",
+        "engine.io": "6.6.12",
         "engine.io-client": "6.6.7",
+        "ws": "$ws",
         "brace-expansion@^2": "2.1.7",
         "brace-expansion@^1": "1.1.21"
     },
@@ -154,6 +157,6 @@
         "ps-list": "^8.1.1",
         "socket.io": "^4.8.1",
         "socket.io-client": "^4.8.1",
-        "ws": "^8.22.1"
+        "ws": "8.23.0"
     }
 }

@@ -13,7 +13,7 @@ export const EXTRA_STEPS = {
   audit: { title: 'npm audit --omit=dev', advisory: false },
   pack: { title: 'npm pack, installed with --omit=optional, entries checked', advisory: false },
   comfy: { title: 'ComfyUI probes (experiments/comfy-interop, when present)', advisory: false },
-  bun: { title: 'Bun: bun test --isolate tools/tests and the launcher', advisory: true },
+  bun: { title: 'Bun: bun test --isolate tools/tests and the launcher', advisory: false },
 };
 
 /** The steps the GitHub workflow runs (.github/workflows/validate.yml), in its order. */
@@ -246,7 +246,7 @@ export function summaryLine(report) {
     if (name === 'audit' && s.counts) detail = `${s.counts.vulnerabilities}`;
     if (name === 'pack' && s.counts) detail = `${s.counts.passed}/${s.counts.total}`;
     if (name === 'comfy' && s.counts?.schema) detail = `${s.counts.schema.passed}/${s.counts.schema.total}`;
-    if (name === 'bun' && s.counts) detail = `${s.counts.passed}/${s.counts.total}${s.status === 'pass' ? '' : ' (advisory)'}`;
+    if (name === 'bun' && s.counts) detail = `${s.counts.passed}/${s.counts.total}${s.status !== 'pass' && s.advisory ? ' (advisory)' : ''}`;
     parts.push(`${name} ${detail}`);
   }
   if (report.result !== 'pass') {
@@ -280,7 +280,7 @@ function stepDetail(step) {
     case 'audit': return `${c.vulnerabilities} vulnerabilities`;
     case 'pack': return `${pair(c)} checks; ${c.files ?? '?'} files, ${c.size ?? '?'}`;
     case 'comfy': return [c.schema && `schema ${pair(c.schema)}`, c.content && `${c.content.differing} of ${c.content.total} fixtures with a content difference`].filter(Boolean).join('; ');
-    case 'bun': return `bun test ${pair(c)}${c.failed ? ` (${c.failed} failing; advisory)` : ''}${c.launcher ? `, launcher ${c.launcher}` : ''}`;
+    case 'bun': return `bun test ${pair(c)}${c.failed ? ` (${c.failed} failing${step.advisory ? '; advisory' : ''})` : ''}${c.launcher ? `, launcher ${c.launcher}` : ''}`;
     default: return '';
   }
 }

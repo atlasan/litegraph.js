@@ -98,65 +98,65 @@ test('menu groups: manifest order, wip hidden, pack templates in their category'
 });
 
 for (const ex of runnable) {
-    test(`example ${ex.id} (${ex.file})`, async () => {
+    test(`example ${ex.id} (${ex.file})`, () => withBrowserStubs(() => {
         let seed = 42;
         const random = Math.random, getTime = LiteGraph.getTime;
         let clock = 1000;
+        // Stub only synchronous graph work, after jsdom initialization: setup and
+        // other tests must neither consume this seed nor see the fake clock.
         Math.random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
         LiteGraph.getTime = () => clock;
         try {
-            await withBrowserStubs(() => {
-                const doc = JSON.parse(fs.readFileSync(path.join(EXAMPLES, ex.file), 'utf8'));
-                const graph = new LGraph();
-                const problems = [];
-                graph.events.on('event-dropped', (e) => problems.push(`dropped ${e.detail?.reason ?? e.reason}: ${e.detail?.message ?? e.message}`));
-                graph.events.on('node-error', (e) => problems.push(`error: ${(e.detail ?? e).error?.message ?? 'node error'}`));
-                const model = doc.config?.execution;
-                assert.ok(model && LiteGraph.ExecutionEngine.getModel(model), `explicit execution model (config.execution: ${model})`);
-                assert.equal(graph.configure(doc), Boolean(ex.missingNode), 'configure');
-                if (ex.missingNode) {
-                    const [entry] = graph.getMissingNodes();
-                    assert.equal(entry?.type, ex.missingNode.type);
-                    assert.equal(entry?.replacement?.type, ex.missingNode.replacement);
-                    const { replaced } = graph.replaceNodes();
-                    assert.equal(replaced.length, 1);
-                    assert.equal(replaced[0].to, ex.missingNode.replacement);
-                    assert.deepEqual(replaced[0].dropped, [], 'replacement keeps the original links');
-                }
-                assert.deepEqual(graph.getMissingNodes().map((m) => m.type), [], 'missing nodes');
-                assert.equal(graph.executionModel, model);
-                assert.deepEqual(graph.checkExecution().issues.map((i) => `${i.path ?? i.node.id} ${i.node.type} ${i.code}`), [], 'checkExecution under its own model');
-                assert.equal(graph.applyExecutionModelModes(), 0, "the model's node modes are applied");
-                const small = [];
-                (function sizes(g, prefix) {
-                    for (const node of g._nodes) {
-                        if (!node.flags?.collapsed) {
-                            const min = node.computeSize();
-                            if (node.size[0] + 0.5 < min[0] || node.size[1] + 0.5 < min[1]) small.push(`${prefix}${node.id} ${node.type} ${[...node.size]} < ${[...min].map(Math.ceil)}`);
-                        }
-                        if (node.subgraph && node.subgraph !== g) sizes(node.subgraph, `${prefix}${node.id}/`);
+            const doc = JSON.parse(fs.readFileSync(path.join(EXAMPLES, ex.file), 'utf8'));
+            const graph = new LGraph();
+            const problems = [];
+            graph.events.on('event-dropped', (e) => problems.push(`dropped ${e.detail?.reason ?? e.reason}: ${e.detail?.message ?? e.message}`));
+            graph.events.on('node-error', (e) => problems.push(`error: ${(e.detail ?? e).error?.message ?? 'node error'}`));
+            const model = doc.config?.execution;
+            assert.ok(model && LiteGraph.ExecutionEngine.getModel(model), `explicit execution model (config.execution: ${model})`);
+            assert.equal(graph.configure(doc), Boolean(ex.missingNode), 'configure');
+            if (ex.missingNode) {
+                const [entry] = graph.getMissingNodes();
+                assert.equal(entry?.type, ex.missingNode.type);
+                assert.equal(entry?.replacement?.type, ex.missingNode.replacement);
+                const { replaced } = graph.replaceNodes();
+                assert.equal(replaced.length, 1);
+                assert.equal(replaced[0].to, ex.missingNode.replacement);
+                assert.deepEqual(replaced[0].dropped, [], 'replacement keeps the original links');
+            }
+            assert.deepEqual(graph.getMissingNodes().map((m) => m.type), [], 'missing nodes');
+            assert.equal(graph.executionModel, model);
+            assert.deepEqual(graph.checkExecution().issues.map((i) => `${i.path ?? i.node.id} ${i.node.type} ${i.code}`), [], 'checkExecution under its own model');
+            assert.equal(graph.applyExecutionModelModes(), 0, "the model's node modes are applied");
+            const small = [];
+            (function sizes(g, prefix) {
+                for (const node of g._nodes) {
+                    if (!node.flags?.collapsed) {
+                        const min = node.computeSize();
+                        if (node.size[0] + 0.5 < min[0] || node.size[1] + 0.5 < min[1]) small.push(`${prefix}${node.id} ${node.type} ${[...node.size]} < ${[...min].map(Math.ceil)}`);
                     }
-                })(graph, '');
-                assert.deepEqual(small, [], 'nodes smaller than computeSize()');
-                assert.ok(graph._groups.some((g) => String(g.title ?? '').trim().length > 0), 'a text group explains the example');
-                // loads and checks only: running would open connections (network), fetch sound files (audio) or ask for MIDI
-                if (ex.needs?.some((need) => need === 'network' || need === 'audio' || need === 'midi')) return;
-                graph.catch_errors = true;
-                graph.starttime = graph.last_update_time = clock;
-                for (let i = 0; i < STEPS; i++) { clock += 16; graph.runStep(1); }
-                // then press every Button once (its event output), as a user would, and step again
-                for (const button of graph._nodes.filter((n) => n.type === 'widget/button')) if (button.outputs?.[0]?.links?.length) button.triggerSlot(0);
-                for (let i = 0; i < 2; i++) { clock += 16; graph.runStep(1); }
-                assert.deepEqual(problems.filter((p) => !p.startsWith('dropped no-handler') && !p.startsWith('dropped mode')), [], 'errors and dropped events');
-                snapshots[ex.id] = linkData(graph);
-                if (!process.env.UPDATE_EXAMPLE_SNAPSHOTS) assert.deepEqual(snapshots[ex.id], stored[ex.id], 'link data snapshot (UPDATE_EXAMPLE_SNAPSHOTS=1 to rewrite)');
-                graph.clear();
-            });
+                    if (node.subgraph && node.subgraph !== g) sizes(node.subgraph, `${prefix}${node.id}/`);
+                }
+            })(graph, '');
+            assert.deepEqual(small, [], 'nodes smaller than computeSize()');
+            assert.ok(graph._groups.some((g) => String(g.title ?? '').trim().length > 0), 'a text group explains the example');
+            // loads and checks only: running would open connections (network), fetch sound files (audio) or ask for MIDI
+            if (ex.needs?.some((need) => need === 'network' || need === 'audio' || need === 'midi')) return;
+            graph.catch_errors = true;
+            graph.starttime = graph.last_update_time = clock;
+            for (let i = 0; i < STEPS; i++) { clock += 16; graph.runStep(1); }
+            // then press every Button once (its event output), as a user would, and step again
+            for (const button of graph._nodes.filter((n) => n.type === 'widget/button')) if (button.outputs?.[0]?.links?.length) button.triggerSlot(0);
+            for (let i = 0; i < 2; i++) { clock += 16; graph.runStep(1); }
+            assert.deepEqual(problems.filter((p) => !p.startsWith('dropped no-handler') && !p.startsWith('dropped mode')), [], 'errors and dropped events');
+            snapshots[ex.id] = linkData(graph);
+            if (!process.env.UPDATE_EXAMPLE_SNAPSHOTS) assert.deepEqual(snapshots[ex.id], stored[ex.id], 'link data snapshot (UPDATE_EXAMPLE_SNAPSHOTS=1 to rewrite)');
+            graph.clear();
         } finally {
             Math.random = random;
             LiteGraph.getTime = getTime;
         }
-    });
+    }));
 }
 
 test.after(() => {

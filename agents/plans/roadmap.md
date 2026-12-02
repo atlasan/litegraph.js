@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-11-29 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-12-02 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -54,13 +54,15 @@ See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) f
 - **Canvas context menu.** Remove the `(execution: …)` suffix from the right-click **Options** item. The execution model remains accessible from the Options panel and graph status control.
 - **Function nodes example.** Reproduce the reported warning when opening or running **Function nodes** (`function-replication`), fix its cause, and verify that each instance runs independently through its `call` input and produces the expected Watch value without a warning.
 
-The 0.18.1 Bun integration suite passes all 182 tests with per-file isolation, including the original random-console workflow snapshot. [Release checks](../../docs/development.md#local-ci)
+The 0.18.1 Bun integration suite passes all 182 tests with per-file isolation, including the original random-console workflow snapshot. Bun remains the preferred app and script runner, with Node compatibility checked alongside it. `bun run check:bun` validates the native Bun suite and launcher after a build; requested Bun local CI checks now fail the run on errors. Fresh working-tree verification and remaining dependency-audit findings: [Bun and Node verification](../executions/2026-12-02-bun-node-0181-verification.md). [Release checks](../../docs/development.md#local-ci)
 
 **Current editor follow-up.** Compact Sequence layouts, typed slot and widget bindings with bulk property exposure and opt-in custom inputs, named workflow saves, the collapsible Nodes palette, keyboard context menus, and link-drag panning are implemented in the 0.18.1 release candidate. Expanded title renaming, compact collapsed controls, and configurable screen-size hover help are also included. Input widgets use full controls at 100% zoom and editable compact controls below it. Group-title overflow and the subdued overview type label are opt-in. See the [editor guide](../../docs/guide.md#node-titles-controls-and-tooltips).
 
 The [typed inputs as widgets plan](2026-11-29-input-widgets.md) records the shared value contract, optional property exposure, and the audit of all 25 base-pack nodes.
 
 The release includes automatic typed input editors, reviewed base and math bindings, and registry-wide compatibility checks. [Peer review and rollout plan](2026-11-29-automatic-input-widget-review.md)
+
+**Fresh 0.18.1 checks (2026-12-02).** After the approved Engine.IO 6.6.12 and ws 8.23.0 updates, the runtime dependency audit reports zero vulnerabilities. The working-tree gate passes 1,211 Jest tests, 185 Node integration tests, 25 Firefox smoke scenarios and five browser/Node parity cases. Bun passes 185/185 integration tests and its launcher; installed-package checks pass 9/9 on each runtime. Dependency release age is now a preference rather than a strict minimum: younger releases require disclosure and confirmation, with the approval for Engine.IO 6.6.12 recorded. [Engine.IO security verification](../executions/2026-12-02-engineio-security-verification.md). [Earlier WebSocket update](../executions/2026-12-02-websocket-dependency-security.md)
 
 ## Status at a glance
 

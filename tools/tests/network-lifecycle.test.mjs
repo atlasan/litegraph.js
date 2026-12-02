@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import dgram from 'node:dgram';
 import { WebSocket } from 'ws';
+import { io } from 'socket.io-client';
 import { createRequire } from 'node:module';
 import { bundlePath } from '../local-build.mjs';
 
@@ -104,3 +105,49 @@ test('Socket.IO server constructor is independent of a loaded client global', { 
         assert.equal(node.server, null);
     } finally { graph.clear(); }
 });
+
+test('Socket.IO tolerates a socket reset after an unrelated HTTP upgrade', { timeout: 5000 }, async () => {
+    const { graph, node } = await fixture('network/server/socketio');
+    try {
+        node.startServer();
+        const httpServer = node.server.httpServer;
+        if (!httpServer.listening) await once(httpServer, 'listening');
+        // Drive the public HTTP upgrade event, then simulate the peer resetting
+        // the connection before Engine.IO's delayed destruction of this socket.
+        const socket = new EventEmitter();
+        socket.writable = true;
+        socket.bytesWritten = 0;
+        httpServer.emit('upgrade', { url: '/unrelated-upgrade' }, socket, Buffer.alloc(0));
+        socket.writable = false;
+        assert.doesNotThrow(() => socket.emit('error', Object.assign(new Error('peer reset'), { code: 'ECONNRESET' })));
+    } finally { await graph.clearAsync(); }
+});
+
+for (const transport of ['polling', 'websocket']) {
+    test(`Socket.IO exchanges events over ${transport} and closes with the graph`, { timeout: 8000 }, async () => {
+        const { graph, node } = await fixture('network/server/socketio');
+        let client;
+        try {
+            node.startServer();
+            const httpServer = node.server.httpServer;
+            if (!httpServer.listening) await once(httpServer, 'listening');
+            client = io(`http://127.0.0.1:${httpServer.address().port}`, {
+                transports: [transport], reconnection: false, timeout: 2000,
+            });
+            await Promise.race([
+                once(client, 'connect'),
+                once(client, 'connect_error').then(([error]) => { throw error; }),
+            ]);
+            assert.equal(client.io.engine.transport.name, transport);
+            const payload = { value: 42, transport };
+            const echoed = once(client, 'dependency-probe');
+            client.emit('dependency-probe', payload);
+            assert.deepEqual(await echoed, [[payload]]);
+            const disconnected = once(client, 'disconnect');
+            await graph.clearAsync();
+            await disconnected;
+            assert.equal(httpServer.listening, false);
+            assert.equal(node.server, null);
+        } finally { client?.disconnect(); await graph.clearAsync(); }
+    });
+}

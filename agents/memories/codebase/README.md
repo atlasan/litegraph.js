@@ -190,7 +190,7 @@ Listed in build order (`build.py` `lib_js_files`):
 - **Package exports:** `.`, `./core`, `./node` (ESM and CJS), plus `./build/*` wildcards that Wave 5 removes.
 - **Tests:**
   - Jest: 45 files, 856 tests (26 golden snapshots, documents frozen in `test/fixtures/golden-examples/`), in `test/`. Wave 6: `event-models.test.js` (flow nodes × every model), `execution-models.test.js`, `execution-golden.test.js` (snapshots that must stay identical under `legacy`).
-  - node:test: 23 files, in `tools/tests/`; covers the launcher (`launcher`, also under `bun test`), the local CI (`ci`: parsers, reports, the GitHub switch with a fake `gh`, parallel runs on a tiny repository), the node catalog (`node-catalog`), the examples library (`examples`), the generated callback tables (`hook-docs`), the runner (incl. Wave 6 parity fixtures), tester, network lifecycle, upstream issues and undeclared names.
+  - Node and Bun integration tests: `tools/tests/`; Node uses `node --test`, and `bun run test:integration:bun` uses `bun test --isolate` to keep global registries and browser stubs separate per file. `bun run check:bun` also checks the Bun launcher after a local build. Requested Bun CI checks fail the run on errors. Covers the launcher, local CI, node catalog, examples library, generated callback tables, runner, tester, network lifecycle, upstream issues and undeclared names.
 
 ## Known traps
 

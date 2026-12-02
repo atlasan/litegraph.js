@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Install smoke test for the packed library, used by the local CI's `pack` step (tools/ci/ci.mjs).
 // Run with the working directory set to a project where the tarball is installed:
-//   node pack-smoke.mjs <expected-version>
+//   bun pack-smoke.mjs <expected-version> (or node)
 // Every entry is loaded in its own process, because all bundles share one global LiteGraph.
 // Prints one JSON object ({ok, checks: [...]}) and exits 1 when a check fails.
 import fs from 'node:fs';
@@ -48,7 +48,11 @@ for (const [label, type, code] of [
   ['src/ not exported (CJS)', 'commonjs', `try { require('@litegraph/litegraph/src/litegraph.js'); console.log(JSON.stringify({code: null})); } catch (e) { console.log(JSON.stringify({code: e.code})); }`],
 ]) {
   const r = run(label, type, code);
-  record(label, r.value?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED', r.value ?? r.stderr);
+  // Bun rejects this private path too, using module-not-found error codes.
+  const expectedCode = process.versions.bun
+    ? (type === 'module' ? 'ERR_MODULE_NOT_FOUND' : 'MODULE_NOT_FOUND')
+    : 'ERR_PACKAGE_PATH_NOT_EXPORTED';
+  record(label, r.status === 0 && r.value?.code === expectedCode, r.value ?? r.stderr);
 }
 
 // no runtime dependencies were installed (optional ones are omitted)

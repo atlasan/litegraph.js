@@ -7,13 +7,14 @@ Setup, the validation gate and the package contracts. The full stabilization rec
 Requires Node.js 22 (pinned in `.nvmrc`), Python 3, and preferably Bun.
 
 - **Node through nvm:** `nvm install` once, then `nvm use` in each shell (both read `.nvmrc`). Jest and the integration tests run on Node, so the gate always needs it.
-- **Bun as the preferred runner:** `bun run <script>` runs the package scripts (they still call Node where they say `node`), and the apps and the launcher run on Bun (`npm run editor:bun`, `graphrunner:bun`, `./lg.sh`). Bun is advisory in the local CI (`--bun`).
+- **Bun as the preferred runner:** `bun run <script>` runs the package scripts (they still call Node where they say `node`), and the apps and the launcher run on Bun (`bun run editor:bun`, `bun run graphrunner:bun`, `./lg.sh`). Node remains fully supported. Validate both runtimes with `bun run check` followed by `bun run check:bun`; requested local CI Bun checks (`--bun`, also in `--full`) fail the run on errors.
 - **Install with npm:** `package-lock.json` is the lock file, so install with `npm ci`; don't commit a `bun.lock`.
 
 ```sh
 nvm use                  # Node 22 from .nvmrc
 npm ci --ignore-scripts
 bun run check            # the gate (or npm run check): run before every commit that touches code
+bun run check:bun        # native Bun integration tests and launcher, after the build in check
 bun run editor:bun       # http://127.0.0.1:8000/  (editor_build.html loads the extensions)
 bun run graphrunner:bun  # http://127.0.0.1:3000/
 ```
@@ -21,6 +22,8 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/
 | Command | What it does |
 |---|---|
 | `npm run check` | Lint, builds, type checks, Jest, integration, package, browser smoke, and execution parity |
+| `bun run check:bun` | Native Bun integration tests with per-file isolation, then the Bun launcher; requires a current local build (`bun run build` or `bun run check`) |
+| `bun run test:integration:bun` | `bun test --isolate tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
 | `npm run check:browser` | The [browser smoke test](#browser-smoke-test): `editor_build.html` in a headless Firefox, driven by pointer and key input. Skipped (exit 0) when no Firefox is found |
 | `npm run check:execution-parity` | [Browser and Node execution parity](#browser-and-node-execution-parity) across the built editor and Node runner. Requires Firefox. |
 | `npm run build` | Builds the current source into the ignored package at `.lg/local-build/` |
@@ -37,6 +40,10 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/
 | `npm run docs` | JSDoc from `src/` into [docs/api](api/index.html); the plugin `docs/jsdoc-ts-types.cjs` turns TypeScript-style types JSDoc cannot parse into `function` / `Object` / `*` and keeps the original in the description |
 
 `--ignore-scripts` skips native integration bindings. Browser GPU, audio and MIDI nodes, and external services, are outside the gate.
+
+Runtime dependency security checks use `npm audit --omit=dev` with the npm lockfile. The direct `ws` dependency is pinned to 8.23.0, and the `ws: "$ws"` override makes nested Socket.IO/Engine.IO copies use the same reviewed version. Engine.IO is overridden to 6.6.12 for its invalid-upgrade error fix. Check both Socket.IO polling and WebSocket transport behavior on Bun and Node when changing these overrides. The [Engine.IO security verification](../agents/executions/2026-12-02-engineio-security-verification.md) records the completed fixes and clean runtime audit, following the [WebSocket update](../agents/executions/2026-12-02-websocket-dependency-security.md).
+
+Read changelogs before dependency upgrades. Prefer releases at least two weeks old, without a strict minimum: for a younger release, disclose its version, publication date, age and reason, and obtain confirmation before applying it. Confirmation already given for the task is sufficient. Engine.IO 6.6.12 (published 2026-11-19, 13 days old on 2026-12-02) was explicitly approved for this security fix.
 
 ## Browser smoke test
 
@@ -98,7 +105,7 @@ npm run ci:local -- list                  # recent runs; show [run] --md|--json|
 | `audit` | `npm audit --omit=dev` (needs the network) | `--audit` |
 | `pack` | `npm pack` from the local build package, installed with `--omit=optional` into an empty project: ESM `.`, `/core`, a deep import; CJS `.` and `/node`; the version; `allow_scripts` false; `definitions`; `ancestors`; a graph run; `src/` not exported; no dependencies (`tools/ci/pack-smoke.mjs`) | `--pack` |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
-| `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Both results are advisory | `--bun` |
+| `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
 
 Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
 
