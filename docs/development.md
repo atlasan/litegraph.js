@@ -43,7 +43,7 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/
 
 Runtime dependency security checks use `npm audit --omit=dev` with the npm lockfile. The direct `ws` dependency is pinned to 8.23.0, and the `ws: "$ws"` override makes nested Socket.IO/Engine.IO copies use the same reviewed version. Engine.IO is overridden to 6.6.12 for its invalid-upgrade error fix. Check both Socket.IO polling and WebSocket transport behavior on Bun and Node when changing these overrides. The [Engine.IO security verification](../agents/executions/2026-12-02-engineio-security-verification.md) records the completed fixes and clean runtime audit, following the [WebSocket update](../agents/executions/2026-12-02-websocket-dependency-security.md).
 
-Read changelogs before dependency upgrades. Prefer releases at least two weeks old, without a strict minimum: for a younger release, disclose its version, publication date, age and reason, and obtain confirmation before applying it. Confirmation already given for the task is sufficient. Engine.IO 6.6.12 (published 2026-11-19, 13 days old on 2026-12-02) was explicitly approved for this security fix.
+Assess security fixes promptly and verify confirmed patches on Bun and Node. For routine modernization, review the benefit, license, dependency tree and migration impact and allow 14 days for the release to settle. Prefer supported stable or LTS lines. See [dependency maintenance](../agents/memories/decisions/0010-dependency-free-core.md#dependency-maintenance).
 
 ## Browser smoke test
 
@@ -103,7 +103,7 @@ npm run ci:local -- list                  # recent runs; show [run] --md|--json|
 | `check` | `npm run check`; the Jest, node:test and browser smoke counts are read from the log | always |
 | `snapshot` | Verifies that validation left the tracked bundle directories untouched. Older refs keep their original `fresh` check. | always |
 | `audit` | `npm audit --omit=dev` (needs the network) | `--audit` |
-| `pack` | `npm pack` from the local build package, installed with `--omit=optional` into an empty project: ESM `.`, `/core`, a deep import; CJS `.` and `/node`; the version; `allow_scripts` false; `definitions`; `ancestors`; a graph run; `src/` not exported; no dependencies (`tools/ci/pack-smoke.mjs`) | `--pack` |
+| `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
 | `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
 

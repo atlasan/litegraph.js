@@ -223,6 +223,10 @@ export function runId(shortSha, date = new Date()) {
 
 const pair = (counts) => (counts ? `${counts.passed}/${counts.total}` : 'n/a');
 
+function packedCounts(counts) {
+  return counts.runtimes ? Object.entries(counts.runtimes).map(([name, count]) => name + ' ' + pair(count)).join(', ') : pair(counts);
+}
+
 /**
  * The one-line proof, usable as a commit trailer:
  * `Local-CI: pass f944f3d node22.23.4 jest 1016/1016 int 151/151 fresh ok`.
@@ -244,7 +248,7 @@ export function summaryLine(report) {
     if (s.status === 'skip' || waiting(s)) { parts.push(`${name} ${s.status === 'skip' ? 'skip' : '…'}`); continue; }
     let detail = s.status === 'pass' ? 'ok' : 'FAIL';
     if (name === 'audit' && s.counts) detail = `${s.counts.vulnerabilities}`;
-    if (name === 'pack' && s.counts) detail = `${s.counts.passed}/${s.counts.total}`;
+    if (name === 'pack' && s.counts) detail = packedCounts(s.counts);
     if (name === 'comfy' && s.counts?.schema) detail = `${s.counts.schema.passed}/${s.counts.schema.total}`;
     if (name === 'bun' && s.counts) detail = `${s.counts.passed}/${s.counts.total}${s.status !== 'pass' && s.advisory ? ' (advisory)' : ''}`;
     parts.push(`${name} ${detail}`);
@@ -278,7 +282,7 @@ function stepDetail(step) {
     case 'snapshot': return c.ok ? 'The milestone snapshot was untouched' : `changed: ${c.files.join(', ')}`;
     case 'fresh': return c.ok ? 'build/ and build_node/ match the sources' : `differs: ${c.files.join(', ')}`;
     case 'audit': return `${c.vulnerabilities} vulnerabilities`;
-    case 'pack': return `${pair(c)} checks; ${c.files ?? '?'} files, ${c.size ?? '?'}`;
+    case 'pack': return `${packedCounts(c)} checks; ${c.files ?? '?'} files, ${c.size ?? '?'}`;
     case 'comfy': return [c.schema && `schema ${pair(c.schema)}`, c.content && `${c.content.differing} of ${c.content.total} fixtures with a content difference`].filter(Boolean).join('; ');
     case 'bun': return `bun test ${pair(c)}${c.failed ? ` (${c.failed} failing${step.advisory ? '; advisory' : ''})` : ''}${c.launcher ? `, launcher ${c.launcher}` : ''}`;
     default: return '';

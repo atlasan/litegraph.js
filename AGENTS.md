@@ -65,7 +65,7 @@ The full conventions are in [agents/README.md](agents/README.md).
   - Adapt code only from the MIT standalone `Comfy-Org/litegraph.js` at or before `ea0e1a8`, with attribution.
   - The ComfyUI frontend (GPL-3.0, with ambiguous `src/lib/litegraph` changes after the merge) is a design reference only.
   - Check the license of every plugin before reusing anything; see the license tables in the ecosystem study.
-- **Dependencies:** read the changelog before upgrading. Prefer releases at least two weeks old; this is a review guideline, not a strict minimum. For a younger release, state its version, publication date, age and reason for choosing it, then get the user's confirmation before applying it. Reuse confirmation already given in the current task.
+- **Dependencies:** keep core independent of third-party packages. Review security fixes promptly and confirm young patches once. For modernization, review compatibility and wait the 14-day grace period. See [decision 0010](agents/memories/decisions/0010-dependency-free-core.md).
 - **Runner security:** `apps/runner` executes pushed graphs. Keep the Origin/Host checks, the recursive node-type denylist (`nodePolicy.js`) and the script lockdown (`LiteGraph.allow_scripts` is off unless `RUNNER_ALLOW_SYS=1`).
 - **Modes 4 and 5:** mode 4 is BYPASS (as in ComfyUI) and 5 is ON_REQUEST since mode numbering 2 ([decision 0004](agents/memories/decisions/0004-mode-4-bypass.md)). Use the constants, never the numbers. Documents from before are renumbered on load by `LGraph.migrateModes`; `tools/migrate-modes.mjs` rewrites files.
 

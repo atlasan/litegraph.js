@@ -28,6 +28,8 @@ Routine changes build into the ignored `.lg/local-build/` package. Refresh the t
 
 `LG/dev` at merge commit `6d65e20` passed full local CI on Linux. The classic script and host-driven lifecycle landed with the tracked bundle snapshot intact. The optional ComfyUI comparison lacked local inputs and Bun retained three advisory failures. [Merge and CI results](../executions/2026-11-27-host-pipeline-merge.md)
 
+Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-dependency-free-core.md). Full release validation exercises minimal packed consumers on both Bun and Node.
+
 ## Current priorities
 
 1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.

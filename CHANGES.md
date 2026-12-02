@@ -15,6 +15,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Changed
 
+* Full local CI verifies the dependency-free core against an installed tarball on Bun and Node, including graph persistence and missing optional integrations.
+
 * Number widgets support click-to-replace typing and wheel steps. Connected input rows dim their live values, and wired number and choice widgets hide their edit arrows. As the canvas zooms out, controls become compact editable widgets below 100%, with an optional centred node type at overview zoom. Tooltips stay readable at screen size, group titles show their full text on hover, and keyboard menu filters appear as you type. Settings control both thresholds, live previews, type colors and text shade.
 * Compact **Sequence** nodes start with two inputs and two outputs, add spare ports as connections change, and offer horizontal and vertical layouts. Collapsed base nodes show an editable primary widget or a value preview where available. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
 

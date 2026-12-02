@@ -120,6 +120,16 @@ test('summary line, result and report.md', () => {
   assert.equal(extras.result, 'pass', 'an advisory failure does not fail the run');
   assert.equal(summaryLine(extras), 'Local-CI: pass f944f3d node22.23.4 jest 1016/1016 int 151/151 fresh ok audit 0 pack 9/9 comfy skip bun 150/151 (advisory)');
 
+  const packed = extras.steps.find(step => step.name === 'pack');
+  packed.counts.runtimes = { bun: { passed: 11, total: 11 }, node: { passed: 10, total: 11 } };
+  packed.status = 'fail';
+  extras.result = overallResult(extras.steps);
+  assert.equal(extras.result, 'fail');
+  assert.match(summaryLine(extras), /pack bun 11\/11, node 10\/11/);
+  assert.match(renderMarkdown(extras), /bun 11\/11, node 10\/11 checks/);
+  packed.status = 'pass';
+  packed.counts.runtimes.node.passed = 11;
+
   // Current Bun checks are required; old advisory reports still render above.
   assert.equal(EXTRA_STEPS.bun.advisory, false);
   extras.steps.at(-1).advisory = EXTRA_STEPS.bun.advisory;

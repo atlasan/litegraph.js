@@ -206,11 +206,9 @@ const EXTRA = {
     return { exitCode, counts: parseAudit(fs.readFileSync(log, 'utf8')) };
   },
 
-  async pack({ checkout, env, log, tmp, localBuild }) {
+  async pack({ checkout, env, log, tmp, localBuild, report }) {
     const dest = path.join(tmp, 'pack');
-    const project = path.join(tmp, 'pack-install');
     fs.mkdirSync(dest, { recursive: true });
-    fs.mkdirSync(project, { recursive: true });
     const jsonLog = path.join(tmp, 'pack.json');
     const packageRoot = localBuild ? path.join(checkout, '.lg', 'local-build') : checkout;
     const args = ['pack', '--ignore-scripts', '--json', '--pack-destination', dest];
@@ -220,16 +218,32 @@ const EXTRA = {
     fs.writeFileSync(jsonLog, packed.stdout);
     const info = JSON.parse(packed.stdout)[0];
     fs.appendFileSync(log, `${info.filename}: ${info.entryCount} files, ${info.size} bytes packed, ${info.unpackedSize} unpacked\n`);
-    fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ name: 'pack-smoke', private: true, version: '0.0.0' }) + '\n');
-    let exitCode = await exec(['npm', 'install', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', path.join(dest, info.filename)], { cwd: project, env, log });
-    let counts = { files: info.entryCount, size: `${(info.size / 1e6).toFixed(1)} MB` };
-    if (exitCode === 0) {
-      exitCode = await exec([NODE, SMOKE, info.version], { cwd: project, env, log });
-      const last = fs.readFileSync(log, 'utf8').trim().split('\n').pop();
-      try { const result = JSON.parse(last); counts = { ...counts, passed: result.passed, total: result.total, version: info.version }; }
-      catch { /* the log has the details */ }
-    }
-    return { exitCode, counts };
+    // Outside the checkout, so its development dependencies cannot satisfy consumer imports.
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'litegraph-consumer-'));
+    try {
+      fs.writeFileSync(path.join(project, 'package.json'), '{"name":"pack-smoke","private":true}\n');
+      const install = await exec(['npm', 'install', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', path.join(dest, info.filename)], { cwd: project, env, log });
+      if (install) return { exitCode: install };
+      let exitCode = 0;
+      const counts = { files: info.entryCount, size: `${(info.size / 1e6).toFixed(1)} MB`, runtimes: {} };
+      const runtimes = report.steps.some(step => step.name === 'bun') ? ['bun', 'node'] : ['node'];
+      for (const runtime of runtimes) {
+        if (runtime === 'bun' && !report.versions.bun) {
+          fs.appendFileSync(log, 'Bun is required for the full packed-consumer check.\n');
+          counts.runtimes.bun = null;
+          exitCode = 1;
+          continue;
+        }
+        const code = await exec([runtime === 'node' ? NODE : runtime, SMOKE, info.version], { cwd: project, env, log });
+        exitCode ||= code;
+        try {
+          const result = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').pop());
+          counts.runtimes[runtime] = { passed: result.passed, total: result.total };
+          if (!result.ok) exitCode = 1;
+        } catch { counts.runtimes[runtime] = null; exitCode = 1; }
+      }
+      return { exitCode, counts };
+    } finally { fs.rmSync(project, { recursive: true, force: true }); }
   },
 
   async comfy({ checkout, env, log, root }) {

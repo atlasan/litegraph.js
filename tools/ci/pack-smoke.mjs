@@ -15,8 +15,8 @@ const checks = [];
 function run(label, type, code) {
   const result = spawnSync(process.execPath, [`--input-type=${type}`, '-e', code], { cwd, encoding: 'utf8', timeout: 30000 });
   let value = null;
-  try { value = JSON.parse(result.stdout.trim().split('\n').pop()); } catch { /* reported below */ }
-  return { label, status: result.status, value, stderr: result.stderr.trim().split('\n').slice(-3).join('\n') };
+  try { value = JSON.parse(result.stdout?.trim().split('\n').pop()); } catch { /* reported below */ }
+  return { label, status: result.status, value, stderr: result.error?.message ?? result.stderr?.trim() };
 }
 
 function record(label, ok, detail) { checks.push({ label, ok: Boolean(ok), detail }); }
@@ -42,6 +42,48 @@ for (const [label, type, code] of entries) {
   record('graph run (const -> watch)', r.status === 0 && r.value?.value === 1, r.status === 0 ? r.value : r.stderr);
 }
 
+// Run this consumer function with both public module formats.
+async function exerciseCore({ LiteGraph, LGraph }, assert) {
+  class Producer {
+    constructor() { this.addOutput('value', 'number'); this.addProperty('value', 0); }
+    onExecute() { this.setOutputData(0, this.properties.value); }
+  }
+  class Consumer {
+    constructor() { this.addInput('value', 'number'); }
+    onExecute() { this.seen = this.getInputData(0); }
+  }
+  LiteGraph.registerNodeType('fixture/producer', Producer);
+  LiteGraph.registerNodeType('fixture/consumer', Consumer);
+  const graph = new LGraph();
+  const source = graph.add(LiteGraph.createNode('fixture/producer'));
+  const sink = graph.add(LiteGraph.createNode('fixture/consumer'));
+  source.setProperty('value', 42);
+  source.connect(0, sink, 0);
+  graph.runStep();
+  assert.equal(sink.seen, 42);
+
+  const reopened = new LGraph();
+  reopened.configure(JSON.parse(JSON.stringify(graph.serialize())));
+  reopened.runStep();
+  assert.equal(reopened.getNodeById(sink.id).seen, 42);
+  await assert.rejects(LiteGraph.LibraryManager.loadLibrary('dagre'), error => {
+    assert.match(error.message, /dagre/);
+    assert.ok(error.cause?.message.includes('npm install @dagrejs/dagre'), error.cause?.message);
+    return true;
+  });
+  reopened.getNodeById(source.id).setProperty('value', 73);
+  reopened.runStep();
+  assert.equal(reopened.getNodeById(sink.id).seen, 73);
+}
+for (const [type, imports] of [
+  ['module', "import * as core from '@litegraph/litegraph/core'; import assert from 'node:assert/strict';"],
+  ['commonjs', "const core = require('@litegraph/litegraph/core'), assert = require('node:assert/strict');"],
+]) {
+  const label = `core round trip and missing integration (${type})`;
+  const r = run(label, type, `${imports} (${exerciseCore})(core, assert).then(() => console.log('true')).catch(error => { console.error(error); process.exitCode = 1; });`);
+  record(label, r.status === 0 && r.value === true, r.status === 0 ? r.value : r.stderr);
+}
+
 // src/ is not exported
 for (const [label, type, code] of [
   ['src/ not exported (ESM)', 'module', `try { await import('@litegraph/litegraph/src/litegraph.js'); console.log(JSON.stringify({code: null})); } catch (e) { console.log(JSON.stringify({code: e.code})); }`],
@@ -60,8 +102,18 @@ for (const [label, type, code] of [
   const modules = path.join(cwd, 'node_modules');
   // packages, not folders: npm can leave empty @scope folders behind for omitted optional packages
   const names = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => !name.startsWith('.')) : []);
-  const installed = names(modules).flatMap((name) => (name.startsWith('@') ? names(path.join(modules, name)).map((sub) => `${name}/${sub}`) : [name])).filter((name) => !name.startsWith('@litegraph/'));
-  record('no dependencies installed', installed.length === 0, installed);
+  function packages(dir) {
+    const found = [];
+    for (const name of names(dir)) {
+      const entries = name.startsWith('@') ? names(path.join(dir, name)).map(sub => name + '/' + sub) : [name];
+      for (const entry of entries) {
+        found.push(entry, ...packages(path.join(dir, entry, 'node_modules')));
+      }
+    }
+    return found;
+  }
+  const installed = packages(modules);
+  record('only LiteGraph installed', installed.length === 1 && installed[0] === '@litegraph/litegraph', installed);
 }
 
 const ok = checks.every((check) => check.ok);
