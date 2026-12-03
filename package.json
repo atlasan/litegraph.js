@@ -31,6 +31,7 @@
         "check": "npm run lint -- --quiet && npm run build && npm run check:types && npm test -- --runInBand && npm run test:integration && npm run check:build && npm run check:classic && npm run check:browser && npm run check:execution-parity -- --if-browser",
         "check:types": "node tools/check-types.mjs",
         "check:browser": "node tools/browser/smoke.mjs",
+        "capture:examples": "node tools/browser/examples.mjs",
         "check:execution-parity": "node tools/execution-parity/check.mjs",
         "check:all": "npm run check && node tools/check-build.mjs --snapshot",
         "check:fresh": "npm run build && node tools/check-build.mjs --snapshot",

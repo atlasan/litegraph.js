@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-02 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-12-03 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -37,7 +37,7 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
    **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).
 2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones.
 3. **Add a headless entry for 0.19.** Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
-4. **Review one bounded editor proposal.** Example viewport fit, Basics/events node metadata and a real pack template are the first open authoring slice from the capability audit. A small browser fixture can check discovery and one-step undo.
+4. **Review one bounded editor proposal.** Example viewport fit and guide docking are implemented in the current working tree ([verification](../executions/2026-12-02-example-workability.md)). Basics/events metadata and a real pack template remain candidate authoring work. A small browser fixture can check discovery and one-step undo.
 
 See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) for tasks, status, acceptance checks, dependencies and cards.
 
@@ -58,13 +58,19 @@ See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) f
 
 The 0.18.1 Bun integration suite passes all 185 tests with per-file isolation, including the original random-console workflow snapshot and the network security regressions. Bun remains the preferred app and script runner, with Node compatibility checked alongside it. `bun run check:bun` validates the native Bun suite and launcher after a build; requested Bun local CI checks fail the run on errors. [Full local CI proof](../executions/2026-12-02-0181-full-local-ci.md). [Release checks](../../docs/development.md#local-ci)
 
-**Current editor follow-up.** Compact Sequence layouts, typed slot and widget bindings with bulk property exposure and opt-in custom inputs, named workflow saves, the collapsible Nodes palette, keyboard context menus, and link-drag panning are implemented in the 0.18.1 release candidate. Expanded title renaming, compact collapsed controls, and configurable screen-size hover help are also included. Input widgets use full controls at 100% zoom and editable compact controls below it. Group-title overflow and the subdued overview type label are opt-in. See the [editor guide](../../docs/guide.md#node-titles-controls-and-tooltips).
+**Current editor follow-up.** Compact Sequence layouts, typed slot and widget bindings with bulk property exposure and opt-in custom inputs, named workflow saves, the collapsible Nodes palette, keyboard context menus, and link-drag panning are implemented in the 0.18.1 release candidate. Expanded title renaming, compact collapsed controls, and configurable screen-size hover help are also included. Input widgets use full controls at 100% zoom and editable compact controls below it. Group-title overflow and the subdued overview type label are opt-in. See the [editor guide](../../docs/guide.md#node-titles-controls-and-tooltips). Default-on click-to-connect and the empty-drop handoff to node search are implemented. Keyboard navigation uses the command registry, with a searchable editor panel for contextual shortcuts and saved overrides. Socket and widget labels show at editing zoom by default, with a hover-only canvas option.
 
 The [typed inputs as widgets plan](2026-11-29-input-widgets.md) records the shared value contract, optional property exposure, and the audit of all 25 base-pack nodes.
 
 The release includes automatic typed input editors, reviewed base and math bindings, and registry-wide compatibility checks. [Peer review and rollout plan](2026-11-29-automatic-input-widget-review.md)
 
 **Full 0.18.1 local CI (2026-12-02).** Commit `40eecfa1`, including Engine.IO 6.6.12 and ws 8.23.0, passed all full local CI steps in a clean clone: 1,211 Jest tests, 185 Node integration tests, 25 Firefox smoke scenarios, five browser/Node parity cases, snapshot guard, zero runtime audit findings, packed install 9/9, ComfyUI schema 79/79 with no content differences, and native Bun integration 185/185 plus its launcher. Dependency release age is now a preference rather than a strict minimum: younger releases require disclosure and confirmation, with the approval for Engine.IO 6.6.12 recorded. [Committed CI proof](../executions/2026-12-02-0181-full-local-ci.md). [Engine.IO security verification](../executions/2026-12-02-engineio-security-verification.md)
+
+## Examples screenshot and workability follow-up
+
+Implemented in the working tree from `LG/dev` @ `00df4e7a`, at the user's request to verify usability, flows, nodes and presets against the ideas and plans. The local capture module, guide docking, responsive toolbar, shared DPI sizing, consistent undo/preset switching, demo discard protection and source-page startup fixes are recorded in the [execution](../executions/2026-12-02-example-workability.md). HMD-08 now includes a readable narrow-canvas starting view. Property presets (X-11), settings profiles (X-12), dockable panel layouts (X-13), touch gestures (X-09) and dynamic guided tours (FLW-28) remain separate proposals. Hardware and external-service acceptance remains host-dependent.
+
+The December 3 screenshot follow-up adds hover-first socket value display, shared tooltip appearance controls, explicit Details access, and compact binding actions shared by the inspector and menus. See the [socket and binding record](../executions/2026-12-03-socket-and-binding-polish.md) and [shared tooltip record](../executions/2026-12-03-shared-tooltip-appearance.md).
 
 ## Status at a glance
 
@@ -337,3 +343,5 @@ Virtual/broadcast links, link routing as default, app mode / published parameter
 | D12 | Release distribution (RD-4) | **Decided (2026-11-27):** Git tag and release artifacts. Keep the packed-install check as a local compatibility test. |
 | D13 | The C# port in `csharp/`: archive, or keep as a check against a shared saved-graph JSON Schema | **Open** |
 | D10 | Continuous integration: GitHub Actions or local | **Decided (user, 2026-11-24): local CI; GitHub CI kept but gated off.** The local CI (`npm run ci:local`, `tools/ci/`, [plan](2026-11-24-local-ci.md)) runs the workflow's steps in clean clones, in parallel, with proof reports (`Local-CI: pass <sha> ...`), before merges into `LG/dev` and PRs to `master`. `.github/workflows/validate.yml` stays, its job gated on the repository variable `LG_GITHUB_CI` = `on` (unset by default); only the user switches it (`npm run ci:github -- on|off`); a manual run (`workflow_dispatch`) always runs. No PR Auto-fix |
+
+Small node presentation: title reveal, content thresholds and widget bounds are configurable per canvas; resize retains a default minimum with an explicit zero-size opt-in. See [guide](../../docs/guide.md#small-node-presentation).

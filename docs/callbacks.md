@@ -348,6 +348,7 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `subgraph-closed` | `{ graph: LGraph; subgraph: LGraph; node: LGraphNode \| null }` |  |
 | `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute> }` |  |
 | `disposed` | `{ canvas: LGraphCanvas }` |  |
+| `command-executed` | `{ canvas: LGraphCanvas; commandId: string; source: string }` | a registered command ran on this canvas; source identifies the keyboard, menu, panel or API |
 | `viewport-changed` | `{ offset: [number, number]; scale: number; visible_area: number[] }` | the view moved or zoomed (checked once per drawn frame) |
 | `blueprint-error` | `{ error: unknown; file: unknown }` | a dropped blueprint file could not be inserted |
 | `link-drag-start` | `LinkDragDetail & { canvas: LGraphCanvas }` | re-emitted from the canvas LinkConnector |

@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withBrowserStubs } from '../node-reference.mjs';
+import { GraphLoader } from '../../src/graphloader.js';
 import { exampleGroups } from '../../apps/editor/js/examples.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -108,6 +109,7 @@ for (const ex of runnable) {
         LiteGraph.getTime = () => clock;
         try {
             const doc = JSON.parse(fs.readFileSync(path.join(EXAMPLES, ex.file), 'utf8'));
+            assert.deepEqual(GraphLoader.validate(doc).report.issues, [], 'example must load without structural repairs');
             const graph = new LGraph();
             const problems = [];
             graph.events.on('event-dropped', (e) => problems.push(`dropped ${e.detail?.reason ?? e.reason}: ${e.detail?.message ?? e.message}`));

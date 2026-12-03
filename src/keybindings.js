@@ -41,11 +41,13 @@ export class KeybindingRegistry {
      * @returns {string}
      */
     static normalize(combo) {
+        if (combo === "+") return "+";
         if (combo === " ") combo = "space"; // the key of a space KeyboardEvent
         if (typeof combo !== "string" || !combo.trim()) throw new TypeError("combo must be a non-empty string");
         const parts = combo.toLowerCase().split("+").map((part) => part.trim());
         // "ctrl++" means ctrl and the plus key
         if (combo.endsWith("++")) parts.splice(parts.length - 2, 2, "+");
+        if (combo.endsWith("+ ")) parts[parts.length - 1] = "space";
         const modifiers = new Set();
         let key = null;
         for (const part of parts) {
@@ -60,7 +62,7 @@ export class KeybindingRegistry {
             else throw new Error(`combo "${combo}" has more than one key`);
         }
         if (key === null) throw new Error(`combo "${combo}" has no key`);
-        return [...KeybindingRegistry.MODIFIERS.filter((m) => modifiers.has(m)), key].join("+");
+        return [...KeybindingRegistry.MODIFIERS.filter((m) => modifiers.has(m) && !(m === "shift" && key === "?")), key].join("+");
     }
 
     /** @param {KeyboardEvent} event @returns {string|null} normalized combo, null for a bare modifier */
@@ -71,7 +73,7 @@ export class KeybindingRegistry {
         const mods = [];
         if (event.ctrlKey) mods.push("ctrl");
         if (event.altKey) mods.push("alt");
-        if (event.shiftKey) mods.push("shift");
+        if (event.shiftKey && key !== "?") mods.push("shift");
         if (event.metaKey) mods.push("meta");
         return [...mods, key].join("+");
     }
@@ -115,6 +117,20 @@ export class KeybindingRegistry {
         this._userLayerChanged();
     }
 
+    /** Removes user overrides and restores hidden defaults. */
+    resetUserLayer() {
+        this._user.clear();
+        this._unset.clear();
+        this._userLayerChanged();
+    }
+
+    /** Removes a binding for the given command without revealing it as a default again. */
+    unbind(combo, commandId) {
+        const normalized = KeybindingRegistry.normalize(combo);
+        if (this._user.get(normalized) === commandId) this._user.delete(normalized);
+        this.unsetDefault(normalized, commandId);
+    }
+
     /** User layer as plain data, for persistence. */
     exportUserLayer() {
         return { bindings: Object.fromEntries(this._user), unset: [...this._unset] };
@@ -134,7 +150,9 @@ export class KeybindingRegistry {
         const normalized = KeybindingRegistry.normalize(combo);
         if (this._user.has(normalized)) {
             const commandId = this._user.get(normalized);
-            return commandId ? [{ combo: normalized, commandId, allowRepeat: true }] : [];
+            if (!commandId) return [];
+            const defaults = this._defaults.filter((entry) => entry.commandId === commandId);
+            return [{ combo: normalized, commandId, allowRepeat: !defaults.length || defaults.some((entry) => entry.allowRepeat) }];
         }
         return this._defaults
             .filter((entry) => entry.combo === normalized && !this._unset.has(`${normalized}|${entry.commandId}`))
@@ -159,15 +177,13 @@ export class KeybindingRegistry {
      * @returns {boolean} true when a command ran (the caller should stop default handling)
      */
     handleKeyDown(event, ctx = {}) {
-        if (!this.commands || KeybindingRegistry.isTextEntry(event)) return false;
+        if (!this.commands || event.isComposing || KeybindingRegistry.isTextEntry(event)) return false;
         const combo = KeybindingRegistry.fromEvent(event);
         if (!combo) return false;
         for (const binding of this.resolve(combo)) {
             if (event.repeat && !binding.allowRepeat) continue;
-            const commandCtx = { ...ctx, event };
-            if (!this.commands.isEnabled(binding.commandId, commandCtx)) continue;
-            this.commands.execute(binding.commandId, commandCtx);
-            return true;
+            const commandCtx = { ...ctx, event, source: "keyboard" };
+            if (this.commands.execute(binding.commandId, commandCtx).executed) return true;
         }
         return false;
     }

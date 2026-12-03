@@ -17,13 +17,14 @@ var webgl_canvas = null;
 LiteGraph.node_images_path = "../nodes_data/";
 
 var editor = new Editor("main",{miniwindow:false});
+editor.graphcanvas.open_node_details_on_double_click = false;
 window.graphcanvas = editor.graphcanvas;
 window.graph = editor.graph;
-updateEditorHiPPICanvas();
-window.addEventListener("resize", function() { 
- 	editor.graphcanvas.resize();
-  	updateEditorHiPPICanvas();
-});
+// The canvas owns its backing-store ratio. Observe its layout so docking guides and
+// responsive toolbars use the same CSS-pixel geometry as drawing and pointer input.
+const canvasLayout = new ResizeObserver(() => editor.graphcanvas.resize());
+canvasLayout.observe(editor.canvas.parentNode);
+window.addEventListener("resize", () => editor.graphcanvas.resize());
 //window.addEventListener("keydown", editor.graphcanvas.processKey.bind(editor.graphcanvas) );
 const confirmExit = (event) => {
     event.preventDefault();
@@ -39,26 +40,19 @@ window.addEventListener("pagehide", () => {
     localStorage.setItem("litegraphg demo backup", JSON.stringify(editor.graph.serialize()));
 });
 
-function updateEditorHiPPICanvas() {
-  	const ratio = window.devicePixelRatio;
-  	if(ratio == 1) { 
-		return 
-	}
-  	const rect = editor.canvas.parentNode.getBoundingClientRect();
-  	const { width, height } = rect;
-  	editor.canvas.width = width * ratio;
-  	editor.canvas.height = height * ratio;
-  	editor.canvas.style.width = width + "px";
-  	editor.canvas.style.height = height + "px";
-  	editor.canvas.getContext("2d").scale(ratio, ratio);
-  	return editor.canvas;
-}
-
 // allow_scripts is decided by js/defaults.js (on for the default page, off for the mobile and
 // event_based presets); do not set it here, this script runs after the presets.
 
 //test
 //editor.graphcanvas.viewport = [200,200,400,400];
+
+function clearWorkflowOverlays() {
+    graphcanvas.closePanels();
+    const host = graphcanvas.canvas.parentNode;
+    host.querySelector("#missing-nodes-panel")?.close?.();
+    graphcanvas._executionNotice?.remove();
+    graphcanvas._executionNotice = null;
+}
 
 function frameDemo() {
     const { graph, graphcanvas } = editor;
@@ -75,9 +69,12 @@ function frameDemo() {
             right = Math.max(right, x + width);
             bottom = Math.max(bottom, y + height);
         }
-        ds.scale = Math.max(ds.min_scale, Math.min(1, (cssWidth - 96) / (right - left), (cssHeight - 96) / (bottom - top)));
-        ds.offset[0] = (cssWidth / ds.scale - left - right) / 2;
-        ds.offset[1] = (cssHeight / ds.scale - top - bottom) / 2;
+        // Below 60% the renderer uses overview shapes. Start narrow canvases at
+        // readable zoom and expose the first controls; users can pan or zoom out.
+        const minimum = cssWidth < 600 ? Math.max(ds.min_scale, 0.6) : ds.min_scale;
+        ds.scale = Math.max(minimum, Math.min(1, (cssWidth - 96) / (right - left), (cssHeight - 96) / (bottom - top)));
+        ds.offset[0] = right - left > (cssWidth - 96) / ds.scale ? 48 / ds.scale - left : (cssWidth / ds.scale - left - right) / 2;
+        ds.offset[1] = bottom - top > (cssHeight - 96) / ds.scale ? 48 / ds.scale - top : (cssHeight / ds.scale - top - bottom) / 2;
     }
     graphcanvas.setDirty(true, true);
 }
@@ -104,9 +101,16 @@ window.addEventListener("load", (event) => {
     exampleHelp.hidden = true;
     exampleHelp.open = true;
     editor.content.appendChild(exampleHelp);
+    exampleHelp.addEventListener("toggle", () => {
+        graphcanvas.resize();
+        frameDemo();
+    });
     let pendingDemo;
     const setDemoGroups = createDemoMenu(elem, async (item) => {
+        if (graph.isModified && !window.confirm("Discard unsaved changes and open this demo?")) return;
         pendingDemo?.abort();
+        graph.stop();
+        clearWorkflowOverlays();
         const { url } = item;
         renderExampleHelp(exampleHelp, null);
         if (url) {
@@ -134,13 +138,14 @@ window.addEventListener("load", (event) => {
             graph.onGraphChanged({ action: "openDemo" });
             graph.markSaved();
         }
-        frameDemo();
         renderExampleHelp(exampleHelp, item.url || item.data ? item : null);
+        graphcanvas.resize();
+        frameDemo();
     }, [
         { id: "empty", title: "Empty" },
         { id: "autobackup", title: "Auto backup", callback: () => {
             const data = localStorage.getItem("litegraphg demo backup");
-            if (data) graph.configure(JSON.parse(data));
+            if (data) graph._configureOpened(data, "auto backup");
         } },
     ]);
     const starter = editor.root.querySelector("#starter_button");
@@ -151,6 +156,7 @@ window.addEventListener("load", (event) => {
         if (graph.isModified && !window.confirm("Discard unsaved changes and start a new workflow?")) return;
         pendingDemo?.abort();
         graph.stop();
+        clearWorkflowOverlays();
         graph.clear();
         graph.markSaved();
         editor.draft_bar?.remove();
@@ -180,7 +186,12 @@ window.addEventListener("load", (event) => {
     elem.querySelector("#load").addEventListener("click", () => {
         const latest = localStorage.getItem("graphdemo_save");
         if (!latest) return;
-        const defaultName = JSON.parse(latest).extra?.workflowName ?? "";
+        let defaultName;
+        try { defaultName = JSON.parse(latest).extra?.workflowName ?? ""; }
+        catch (error) {
+            editor.graphcanvas.showExecutionNotice(`Could not read the saved workflow. ${error.message}`);
+            return;
+        }
         const name = window.prompt("Name of saved workflow", defaultName);
         if (name === null) return;
         const data = name.trim() ? localStorage.getItem(`litegraph.workflow:${name.trim()}`) : latest;
@@ -190,6 +201,7 @@ window.addEventListener("load", (event) => {
         }
         if (graph.isModified && !window.confirm("Discard unsaved changes and open this workflow?")) return;
         pendingDemo?.abort();
+        clearWorkflowOverlays();
         if (graph._configureOpened(data, name || "saved workflow").ok) {
             renderExampleHelp(exampleHelp, null);
             frameDemo();

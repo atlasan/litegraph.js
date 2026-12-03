@@ -10,6 +10,7 @@ import { LinkConnector } from "./linkconnector.js";
 import { widgetImplementation } from "./widgets.js";
 import { PanelBuilder } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
+import { KeybindingRegistry } from "./keybindings.js";
 import { LGraphEventTarget } from "./eventtarget.js";
 
 /**
@@ -49,7 +50,6 @@ export class LGraphCanvas {
             groups_add_around_selected: true,
             groups_add_default_spacing: 15,
 
-            hide_widget_label_when_small: 150, //false,
 
         };
         this.options = options;
@@ -134,7 +134,17 @@ export class LGraphCanvas {
         this.autoresize = options.autoresize;
         this.skip_render = options.skip_render;
         this.clip_all_nodes = options.clip_all_nodes;
-        this.free_resize = options.free_resize;
+        this.free_resize = options.free_resize ?? true;
+        this.node_min_size = options.node_min_size ?? Array.from(LiteGraph.NODE_MIN_SIZE);
+        this.node_title_overflow = "selected";
+        this.node_content_min_width = 0;
+        this.node_label_visibility = "zoom";
+        this.node_label_visibility_near = "inherit";
+        this.node_label_visibility_mid = "inherit";
+        this.node_label_visibility_overview = "inherit";
+        this.node_content_reveal = "hover";
+        this.node_bound_widgets = true;
+        this.node_widget_min_width = 60;
 
         this.mouse = [0, 0]; // mouse in canvas coordinates, where 0,0 is the top-left corner of the blue rectangle
         this.graph_mouse = [0, 0]; // mouse in graph coordinates, where 0,0 is the top-left corner of the blue rectangle
@@ -162,6 +172,7 @@ export class LGraphCanvas {
         this.current_node = null;
         this.node_widget = null; // used for widgets: active (clicked) widget
         this.over_widget = null;
+        this.over_slot = null;
         this.over_node = null;
         this.over_link_center = null;
         this.last_mouse_position = [0, 0];
@@ -199,6 +210,7 @@ export class LGraphCanvas {
      * @method clear
      */
     clear() {
+        this._clearClickConnection();
         this.frame = 0;
         this.last_draw_time = 0;
         this.render_time = 0;
@@ -260,6 +272,7 @@ export class LGraphCanvas {
             return;
         }
 
+        if (this._clickConnection) this.cancelClickConnection();
         if (!skip_clear) {
             this.clear();
         }
@@ -337,6 +350,7 @@ export class LGraphCanvas {
         if (!this._graph_stack || this._graph_stack.length == 0) {
             return;
         }
+        if (this._clickConnection) this.cancelClickConnection();
         var subgraph_node = this.graph._subgraph_node;
         var prev_graph = this.graph;
         var graph = this._graph_stack.pop();
@@ -460,6 +474,8 @@ export class LGraphCanvas {
         }
 
         if (this.canvas) {
+            if (this._clickConnection) this.cancelClickConnection();
+            this._forgetKeyboardPointer();
             // listeners belong to the old element: detach them before switching (or detaching)
             if (this._events_binded) {
                 this.unbindEvents();
@@ -544,6 +560,7 @@ export class LGraphCanvas {
         this._mouseup_callback = this.processMouseUp.bind(this);
         canvas.addEventListener("pointerdown", this._mousedown_callback); //, true);
         canvas.addEventListener("pointermove", this._mousemove_callback);
+        canvas.addEventListener("pointerleave", this._forgetKeyboardPointer);
         canvas.addEventListener("pointerup", this._mouseup_callback); //, true);
         this._pointercancel_callback = this.processPointerCancel.bind(this);
         canvas.addEventListener("pointercancel", this._pointercancel_callback);
@@ -584,6 +601,7 @@ export class LGraphCanvas {
         // Pointer
         canvas.removeEventListener("pointerdown", this._mousedown_callback); //, true);
         canvas.removeEventListener("pointermove", this._mousemove_callback);
+        canvas.removeEventListener("pointerleave", this._forgetKeyboardPointer);
         canvas.removeEventListener("pointerup", this._mouseup_callback); //, true);
         canvas.removeEventListener("pointercancel", this._pointercancel_callback);
         this._restoreDocumentPointerListeners();
@@ -929,6 +947,7 @@ export class LGraphCanvas {
         }
 
         this.adjustMouseEvent(e);
+        this._lastPointerClient = [e.clientX, e.clientY];
 
         var ref_window = this.getCanvasWindow();
         LGraphCanvas.active_canvas = this;
@@ -986,6 +1005,18 @@ export class LGraphCanvas {
         
         LiteGraph.ContextMenuClass.closeAll(ref_window);
         
+        if (this._clickConnection && is_primary && e.button === 0 && !this._space_pan) {
+            if (this._canCompleteClickConnection()) {
+                this._pauseClickPreview?.();
+                this._linkDragGesture();
+                this.pointer.onClick = this.pointer.onDoubleClick = (event) => this._dropLink(event);
+                e.preventDefault();
+                e.stopPropagation();
+                return false;
+            }
+            this.cancelClickConnection();
+        }
+
         // if (this.onMouse?.(e))
         //     return;
 
@@ -1128,14 +1159,14 @@ export class LGraphCanvas {
                                     this.linkConnector.startFromOutput(node, i);
                                     LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on output slot", node, output);
                                     
-                                    if (LiteGraph.shift_click_do_break_link_from) {
+                                    if (LiteGraph.shift_click_do_break_link_from && !this._canClickConnect(e)) {
                                         // break with shift
                                         if (e.shiftKey) {
                                             node.disconnectOutput(i);
                                         }
                                     }else{
                                         // move with shift: detach every link of this output and drag them together
-                                        if (e.shiftKey && this.linkConnector.moveOutputLinks(node, i)) {
+                                        if (e.shiftKey && this.linkConnector.moveOutputLinks(node, i, this._canClickConnect(e))) {
                                             LiteGraph.log_debug("lgraphcanvas","processMouseDown","moving links source slot",this.linkConnector.movingInputs);
                                             this.dirty_bgcanvas = true;
                                             skip_action = true;
@@ -1192,12 +1223,11 @@ export class LGraphCanvas {
                                         var link_info = this.graph.links[
                                             input.link
                                         ]; // before disconnecting
-                                        if (LiteGraph.click_do_break_link_to) {
+                                        const breakOnClick = LiteGraph.click_do_break_link_to && !(e.shiftKey && this._canClickConnect(e));
+                                        if (breakOnClick) {
                                             node.disconnectInput(i);
                                             this.dirty_bgcanvas = true;
                                             skip_action = true;
-                                        }else{
-                                            // do same action as has not node ?
                                         }
 
                                         if (
@@ -1205,9 +1235,9 @@ export class LGraphCanvas {
                                             // this.move_destination_link_without_shift ||
                                             e.shiftKey
                                         ) {
-                                            if (!LiteGraph.click_do_break_link_to) {
+                                            if (!breakOnClick) {
                                                 // detach and drag it from its origin; cancelling restores it
-                                                this.linkConnector.moveInputLink(node, i);
+                                                this.linkConnector.moveInputLink(node, i, this._canClickConnect(e));
                                             } else if (this.graph._nodes_by_id[link_info.origin_id]) {
                                                 this.linkConnector.startFromOutput(this.graph._nodes_by_id[link_info.origin_id], link_info.origin_slot);
                                             }
@@ -1233,7 +1263,7 @@ export class LGraphCanvas {
                         }
 
                         // a link drag started on a slot is a pointer gesture
-                        if (this.linkConnector.isConnecting) this._linkDragGesture();
+                        if (this.linkConnector.isConnecting) this._linkDragGesture({ latchOnClick: this._canClickConnect(e) });
                     } // not resizing
                 }
 
@@ -1519,21 +1549,7 @@ export class LGraphCanvas {
             // right button
             if (this.allow_interaction && !skip_action && !this.read_only) {
 
-                // is it hover a node ?
-                if (node) {
-                    if(Object.keys(this.selected_nodes).length
-                        && (this.selected_nodes[node.id] || e.shiftKey || e.ctrlKey || e.metaKey)
-                    ) {
-                        // is multiselected or using shift to include the now node
-                        if (!this.selected_nodes[node.id]) this.selectNodes([node],true); // add this if not present
-                    }else{
-                        // update selection
-                        this.selectNodes([node]);
-                    }
-                }
-
-                // show menu on this node
-                this.processContextMenu(node, e);
+                this._openPointerContextMenu(node, e);
             }
 
         }
@@ -1591,6 +1607,8 @@ export class LGraphCanvas {
 
         LGraphCanvas.active_canvas = this;
         this.adjustMouseEvent(e);
+        this._lastPointerClient = [e.clientX, e.clientY];
+        if (this._clickConnection && !this._canCompleteClickConnection()) this.cancelClickConnection();
         if (e.isPrimary !== false) this.pointer.move(e);
         var mouse = [e.clientX, e.clientY];
         this.mouse[0] = mouse[0];
@@ -1607,6 +1625,12 @@ export class LGraphCanvas {
         if (this.pointer.isDown && this.pointer.hasHandlers) {
             return;
         }
+        if (this._clickConnection && e.isPrimary !== false) {
+            if (this._space_pan && this.allow_dragcanvas) this.panViewport(delta[0], delta[1]);
+            this._trackClickPreview(e);
+            e.preventDefault();
+            return;
+        }
 
         // DBG EXCESS LiteGraph.log_verbose("pointerevents: processMouseMove "+e.pointerId+" "+e.isPrimary);
 
@@ -1617,7 +1641,8 @@ export class LGraphCanvas {
             return false;
         }
 
-        if (this.over_widget) this.dirty_canvas = true;
+        if (this.over_widget || this.over_slot) this.dirty_canvas = true;
+        this.over_slot = null;
         this.over_widget = false; // will set again later on here
 
         e.dragging = this.last_mouse_dragging;
@@ -1725,6 +1750,14 @@ export class LGraphCanvas {
                     this.over_widget = widgetOver;
                 }
 
+                if (!node.flags?.collapsed && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode) {
+                    const hit = node.getSlotInPosition(e.canvasX, e.canvasY);
+                    if (hit) {
+                        this.over_slot = { node, ...hit };
+                        this.dirty_canvas = true;
+                    }
+                }
+
                 // if dragging a link: highlight the slot it would connect to
                 if (this.connecting_node) {
                     this._updateLinkDragHighlight(node, e.canvasX, e.canvasY);
@@ -1808,7 +1841,7 @@ export class LGraphCanvas {
             if (this.resizing_node && !this.live_mode) {
                 // convert mouse to node space
                 var desired_size = [ e.canvasX - this.resizing_node.pos[0], e.canvasY - this.resizing_node.pos[1] ];
-                var min_size = this.free_resize?LiteGraph.NODE_MIN_SIZE:this.resizing_node.computeSize(); //this.resizing_node.size_basic; // .computeSize();
+                var min_size = this.free_resize?(this.node_min_size ?? LiteGraph.NODE_MIN_SIZE):this.resizing_node.computeSize(); //this.resizing_node.size_basic; // .computeSize();
                 desired_size[0] = Math.max( min_size[0], desired_size[0] );
                 desired_size[1] = Math.max( min_size[1], desired_size[1] );
                 this.resizing_node.setSize( desired_size );
@@ -1990,7 +2023,7 @@ export class LGraphCanvas {
 
                 }
                 this.dragging_rectangle = null;
-            } else if (this.connecting_node) {
+            } else if (this.connecting_node && !this._clickConnection) {
                 // dropping a dragged link that was not started as a pointer gesture
                 this._dropLink(e);
             } else if (this.resizing_node) { // not dragging connection
@@ -2113,6 +2146,7 @@ export class LGraphCanvas {
         if (e && e.isPrimary === false) return;
         this.pointer.cancel();
         this._restoreDocumentPointerListeners();
+        this._clearClickConnection();
         this.linkConnector?.cancel(); // moved links go back where they were
         if (this.node_dragged) {
             this.graph?.afterChange(this.node_dragged);
@@ -2440,7 +2474,7 @@ export class LGraphCanvas {
         let r = null;
         LiteGraph.log_verbose("lgraphcanvas","processKey",e);
 
-        if (e.target.localName == "input") {
+        if (e.isComposing || KeybindingRegistry.isTextEntry(e)) {
             return;
         }
 
@@ -2449,8 +2483,15 @@ export class LGraphCanvas {
             LGraphCanvas.active_canvas = this;
         }
 
+        if (e.type === "keydown" && e.key === "Escape" && this.linkConnector?.isConnecting) {
+            this.cancelClickConnection();
+            e.preventDefault();
+            e.stopImmediatePropagation?.();
+            return;
+        }
+
         // bound key combos run their command instead of the built-in handling below
-        if (e.type == "keydown" && LiteGraph.keybindings?.handleKeyDown(e, LiteGraph.commands.contextFor(this))) {
+        if (e.type === "keydown" && !this.linkConnector?.isConnecting && LiteGraph.keybindings?.handleKeyDown(e, LiteGraph.commands.contextFor(this))) {
             e.preventDefault();
             e.stopImmediatePropagation?.();
             return;
@@ -2458,7 +2499,7 @@ export class LGraphCanvas {
 
         if (e.type == "keydown") {
             
-            if (e.keyCode == 32) {
+            if (e.keyCode == 32 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
                 // space: moving the pointer pans (legacy flag), a press pans as a gesture (processMouseDown)
                 this._space_pan = true;
                 this.dragging_canvas = !this.linkConnector?.isConnecting;
@@ -2466,59 +2507,9 @@ export class LGraphCanvas {
             }
 
             if (e.keyCode == 27) {
-                // esc
-                if(this.node_panel) this.node_panel.close();
-                if (this.linkConnector?.isConnecting) { // abandon a link drag; moved links are restored
-                    this.linkConnector.cancel();
-                    this.clearSlotHighlights();
-                    this.dirty_canvas = true;
-                    this.dirty_bgcanvas = true;
-                }
+                if (this.shortcuts_panel) this.shortcuts_panel.close();
+                else this.node_panel?.close();
                 block_default = true;
-            }
-
-            // select all Control A
-            if (e.keyCode == 65 && e.ctrlKey) {
-                this.selectNodes();
-                block_default = true;
-            }
-
-            if ((e.keyCode === 67) && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-                // copy
-                if (this.selected_nodes) {
-                    this.copyToClipboard();
-                    block_default = true;
-                }
-            }
-
-            if ((e.keyCode === 86) && (e.metaKey || e.ctrlKey)) {
-                // paste
-                this.pasteFromClipboard(e.shiftKey);
-            }
-
-            // delete or backspace
-            if (e.keyCode == 46 || (LiteGraph.backspace_delete && e.keyCode == 8)) {
-                if (
-                    e.target.localName != "input" &&
-                    e.target.localName != "textarea"
-                ) {
-                    this.deleteSelected();
-                    block_default = true;
-                }
-            }
-
-            // collapse
-            // ...
-
-            // ctlr+Z, ctlr+Y (or ctlr+shift+Z)
-            if (LiteGraph.actionHistory_enabled) {
-                if ((e.keyCode == 89 && e.ctrlKey) || (e.keyCode == 90 && e.ctrlKey && e.shiftKey)) {
-                    // Y
-                    this.graph.actionHistoryForward();
-                }else if (e.keyCode == 90 && e.ctrlKey) {
-                    // Z
-                    this.graph.actionHistoryBack();
-                }
             }
 
             if (Object.keys(this.selected_nodes).length) {
@@ -2871,7 +2862,7 @@ export class LGraphCanvas {
 
     processNodeDblClicked(n) {
 
-        this.openNodePanel(n);
+        if (this.open_node_details_on_double_click !== false) this.openNodePanel(n);
 
         this.processCallbackHandlers("onNodeDblClicked",{
             def_cb: this.onNodeDblClicked
@@ -3137,8 +3128,8 @@ export class LGraphCanvas {
             return true;
         }
         if (action === "context-menu") {
-            if (dropped.output) this.showConnectionMenu({ nodeFrom: dropped.node, slotFrom: dropped.output, e });
-            else this.showConnectionMenu({ nodeTo: dropped.node, slotTo: dropped.input, e });
+            if (dropped.output) this.showConnectionMenu({ nodeFrom: dropped.node, slotFrom: dropped.output, e, searchOnType: true });
+            else this.showConnectionMenu({ nodeTo: dropped.node, slotTo: dropped.input, e, searchOnType: true });
             return true;
         }
         return false;
@@ -3164,7 +3155,67 @@ export class LGraphCanvas {
      * would connect to, releasing drops it (see _dropLink). A press released without a drag cancels
      * it, so moved links go back.
      */
-    _linkDragGesture() {
+    get read_only() { return this._readOnly ?? false; }
+    set read_only(value) {
+        this._readOnly = value;
+        if (value && this._clickConnection) this.cancelClickConnection();
+    }
+
+    _canClickConnect(event) {
+        return event.isPrimary !== false && event.button === 0 && LiteGraph.settings?.get("LiteGraph.Canvas.ClickToConnect") !== false;
+    }
+
+    _canCompleteClickConnection() {
+        const connector = this.linkConnector;
+        const node = connector?.node;
+        return !this.read_only && this.allow_interaction && !this.live_mode &&
+            LiteGraph.settings?.get("LiteGraph.Canvas.ClickToConnect") !== false && !!node && node.graph === this.graph && (connector.output ?
+                node.outputs?.[connector.slot] === connector.output : node.inputs?.[connector.slot] === connector.input);
+    }
+
+    _clearClickConnection() {
+        if (!this._clickConnection) return;
+        const cleanup = this._clickConnection;
+        this._clickConnection = null;
+        cleanup();
+    }
+
+    cancelClickConnection() {
+        this._clearClickConnection();
+        this.linkConnector?.cancel();
+        this.clearSlotHighlights();
+        this.setDirty(true, true);
+    }
+
+    _holdClickConnection(track, stop) {
+        if (!this._canCompleteClickConnection()) return;
+        const view = this.getCanvasWindow();
+        const document = this.canvas.ownerDocument;
+        const cancel = () => this.cancelClickConnection();
+        const outside = event => {
+            if (event.button !== 0 || !event.composedPath().includes(this.canvas)) cancel();
+        };
+        const removal = this.graph.events.on("node-removed", ({ detail }) => {
+            const connector = this.linkConnector;
+            if (detail.node === connector.node || detail.node === connector.pendingMove?.node ||
+                connector.movingInputs?.some(end => end.node === detail.node)) cancel();
+        });
+        const configure = this.graph.events.on("configuring", cancel);
+        this._trackClickPreview = track;
+        this._pauseClickPreview = stop;
+        document.addEventListener("pointerdown", outside, true);
+        view.addEventListener("blur", cancel);
+        this._clickConnection = () => {
+            stop();
+            this._trackClickPreview = this._pauseClickPreview = null;
+            document.removeEventListener("pointerdown", outside, true);
+            view.removeEventListener("blur", cancel);
+            removal();
+            configure();
+        };
+    }
+
+    _linkDragGesture({ latchOnClick = false } = {}) {
         const pointer = this.pointer;
         const view = this.getCanvasWindow();
         let frame = null;
@@ -3228,9 +3279,22 @@ export class LGraphCanvas {
             frame = view.requestAnimationFrame(tick);
         };
 
+        const track = (event) => {
+            client = [event.clientX, event.clientY];
+            updatePreview();
+            if (frame == null && view?.requestAnimationFrame && edgeTarget()) frame = view.requestAnimationFrame(tick);
+        };
+        const stop = () => {
+            if (frame != null) view.cancelAnimationFrame?.(frame);
+            frame = time = null;
+            velocity = [0, 0];
+        };
+        if (latchOnClick) pointer.onClick = () => this._holdClickConnection(track, stop);
+        pointer.onDragStart = () => {
+            if (!this.linkConnector.activateMove()) this.cancelClickConnection();
+        };
         pointer.onDrag = (e) => {
             if (!this.linkConnector?.isConnecting) return;
-            client = [e.clientX, e.clientY];
             if (this._space_pan && this.allow_dragcanvas) {
                 this.ds.offset[0] += (e.clientX - this.last_mouse[0]) / this.ds.scale;
                 this.ds.offset[1] += (e.clientY - this.last_mouse[1]) / this.ds.scale;
@@ -3238,13 +3302,12 @@ export class LGraphCanvas {
                 e.canvasY = e.canvasY - (e.clientY - this.last_mouse[1]) / this.ds.scale;
                 this.dirty_bgcanvas = true;
             }
-            updatePreview();
-            if (frame == null && view?.requestAnimationFrame && edgeTarget()) frame = view.requestAnimationFrame(tick);
+            track(e);
         };
         pointer.onDragEnd = (e) => this._dropLink(e);
-        pointer.finally = () => {
-            if (frame != null) view.cancelAnimationFrame?.(frame);
-            if (this.linkConnector?.isConnecting) this.linkConnector.cancel();
+        pointer.finally = (event) => {
+            stop();
+            if (!event || !this._clickConnection) this.cancelClickConnection();
             this.clearSlotHighlights();
             this.dirty_canvas = true;
             this.dirty_bgcanvas = true;
@@ -3256,9 +3319,12 @@ export class LGraphCanvas {
      * body picks), or on empty space (link-dropped-on-empty, then the release action).
      */
     _dropLink(e) {
+        if (this._clickConnection && !this._canCompleteClickConnection()) return this.cancelClickConnection();
+        this._clearClickConnection();
         this.dirty_canvas = true;
         this.dirty_bgcanvas = true;
         if (!this.linkConnector?.isConnecting) return;
+        if (this.read_only || this.live_mode) return this.cancelClickConnection();
         const node = this.graph.getNodeOnPos(e.canvasX, e.canvasY);
         if (node) {
             // slot below the pointer, or -1 to pick the first compatible one
@@ -3545,6 +3611,101 @@ export class LGraphCanvas {
         this.highlighted_links = {};
         this.setDirty(true);
         this.graph.afterChange();
+    }
+
+    _forgetKeyboardPointer = (event) => {
+        this._lastPointerClient = null;
+        this._pauseClickPreview?.();
+        if (event && this.nodeLabelMode() === "hover" && this.node_over?.mouseOver) {
+            const node = this.node_over;
+            this.node_over = null;
+            node.mouseOver = false;
+            node.processCallbackHandlers("onMouseLeave", { def_cb: node.onMouseLeave }, event);
+            this.setDirty(true, true);
+        }
+    };
+
+    _keyboardViewport() {
+        const rect = this.canvas?.getBoundingClientRect();
+        return this.viewport ?? [0, 0, rect?.width ?? 0, rect?.height ?? 0];
+    }
+
+    _keyboardPointer() {
+        const rect = this.canvas.getBoundingClientRect();
+        const [left, top, width, height] = this._keyboardViewport();
+        const [x, y] = this._lastPointerClient ?? [];
+        if (x >= rect.left + left && x < rect.left + left + width && y >= rect.top + top && y < rect.top + top + height) {
+            return [x, y];
+        }
+        return [rect.left + left + width / 2, rect.top + top + height / 2];
+    }
+
+    _keyboardMenuEvent() {
+        const [clientX, clientY] = this._keyboardPointer();
+        const rect = this.canvas.getBoundingClientRect();
+        const event = new (this.getCanvasWindow().MouseEvent)("contextmenu", { clientX, clientY, button: 2 });
+        [event.canvasX, event.canvasY] = this.ds.convertCanvasToOffset([clientX - rect.left, clientY - rect.top]);
+        return event;
+    }
+
+    nodeAtKeyboardPointer() {
+        if (!this._lastPointerClient || !this.canvas || !this.graph) return null;
+        const [x, y] = this._keyboardPointer();
+        if (x !== this._lastPointerClient[0] || y !== this._lastPointerClient[1]) return null;
+        const event = this._keyboardMenuEvent();
+        return this.graph.getNodeOnPos(event.canvasX, event.canvasY, this.visible_nodes, 5);
+    }
+
+    _openPointerContextMenu(node, event) {
+        if (node) {
+            if (Object.keys(this.selected_nodes).length && (this.selected_nodes[node.id] || event.shiftKey || event.ctrlKey || event.metaKey)) {
+                if (!this.selected_nodes[node.id]) this.selectNodes([node], true);
+            } else this.selectNodes([node]);
+        }
+        return this.processContextMenu(node, event);
+    }
+
+    openContextMenuAtPointer() {
+        LGraphCanvas.active_canvas = this;
+        const event = this._keyboardMenuEvent();
+        const node = this.graph.getNodeOnPos(event.canvasX, event.canvasY, this.visible_nodes, 5);
+        return this._openPointerContextMenu(node, event);
+    }
+
+    panViewport(dx, dy) {
+        this.ds.offset[0] += dx / this.ds.scale;
+        this.ds.offset[1] += dy / this.ds.scale;
+        this.setDirty(true, true);
+    }
+
+    zoomBy(factor) {
+        const [x, y, width, height] = this._keyboardViewport();
+        this.ds.changeDeltaScale(factor, [x + width / 2, y + height / 2]);
+    }
+
+    fitGraph() {
+        if (!this.graph) return;
+        const [x, y, width, height] = this._keyboardViewport();
+        if (width <= 0 || height <= 0) return;
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        const bounds = new Float32Array(4);
+        const include = (x, y, w, h) => {
+            if (![x, y, w, h].every(Number.isFinite)) return;
+            left = Math.min(left, x); top = Math.min(top, y);
+            right = Math.max(right, x + w); bottom = Math.max(bottom, y + h);
+        };
+        for (const node of this.graph._nodes) include(...node.getBounding(bounds, true));
+        for (const group of this.graph._groups) include(...group.getBounding(bounds));
+        for (const reroute of this.graph.reroutes.values()) include(reroute.pos[0] - 6, reroute.pos[1] - 6, 12, 12);
+        const scale = this.ds.scale = LiteGraph.clamp(Number.isFinite(left) ? Math.min(
+            Math.max(width - 96, width * 0.5) / Math.max(1, right - left),
+            Math.max(height - 96, height * 0.5) / Math.max(1, bottom - top), 1,
+        ) : 1, this.ds.min_scale, this.ds.max_scale);
+        if (Number.isFinite(left)) {
+            this.ds.offset[0] = (x + width / 2) / scale - (left + right) / 2;
+            this.ds.offset[1] = (y + height / 2) / scale - (top + bottom) / 2;
+        } else this.ds.offset.fill(0);
+        this.setDirty(true, true);
     }
 
     /**
@@ -4644,8 +4805,9 @@ export class LGraphCanvas {
         ctx.shadowColor = "transparent";
 
         const detail = this.widgetDetail();
+        const showLabels = this.nodeLabelsVisible(node, detail);
         if (detail === "overview" && !node.flags.collapsed) {
-            if (LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") && node.type) {
+            if (!showLabels && LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") && node.type) {
                 ctx.save();
                 ctx.font = `${Math.min(17, Math.max(11, size[1] * 0.32))}px sans-serif`;
                 ctx.globalAlpha *= 0.75;
@@ -4663,7 +4825,7 @@ export class LGraphCanvas {
         ctx.textAlign = horizontal ? "center" : "left";
         ctx.font = this.inner_text_font;
 
-        var render_text = detail === "values" || (detail === "controls" && !this.lowQualityRenderingRequired(0.6));
+        const render_text = this.nodeContentVisible(node) && (detail !== "overview" || showLabels);
 
         var out_slot = this.connecting_output;
         var in_slot = this.connecting_input;
@@ -4770,10 +4932,12 @@ export class LGraphCanvas {
                     }
 
                     // Automatic input editors use the existing socket row and keep its anchor fixed.
-                    const autoWidget = render_text && !horizontal && slot.dir !== LiteGraph.UP && node.getAutoInputWidget?.(slot);
-                    if (autoWidget && (slot.link == null || this.showsConnectedValues())) this.drawAutoInputWidget(ctx, node, slot, autoWidget, pos, i);
-                    else if (render_text && !is_widget_input && !is_exec) {
-                        let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
+                    const autoWidget = render_text && pos[1] >= 0 && pos[1] <= size[1] && !horizontal && slot.dir !== LiteGraph.UP && node.getAutoInputWidget?.(slot);
+                    if (autoWidget && (slot.link == null || this.showsInlineSocketValue(node, slot))) this.drawAutoInputWidget(ctx, node, slot, autoWidget, pos, i);
+                    else if (render_text && pos[1] >= 0 && pos[1] <= size[1] && !is_widget_input && !is_exec) {
+                        const sharedRow = !horizontal && !!node.outputs?.[i];
+                        const labelWidth = Math.max(0, (horizontal || sharedRow ? size[0] * 0.5 : size[0]) - 20);
+                        const text = showLabels ? LGraphCanvas.fitText(ctx, LiteGraph.getSlotLabel(node, slot, this.slot_label_mode) || "", labelWidth) : "";
                         const preview = !horizontal && slot.dir !== LiteGraph.UP && this.drawConnectedSlotValue(ctx, node, slot, true, i, pos, text);
                         if (text && !preview) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
@@ -4884,8 +5048,10 @@ export class LGraphCanvas {
                         ctx.stroke();
 
                     // render output name
-                    if (render_text && !widgetOutput && !is_exec) {
-                        let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
+                    if (render_text && pos[1] >= 0 && pos[1] <= size[1] && !widgetOutput && !is_exec) {
+                        const sharedRow = !horizontal && !!node.inputs?.[i];
+                        const labelWidth = Math.max(0, (horizontal || sharedRow ? size[0] * 0.5 : size[0]) - 20);
+                        const text = showLabels ? LGraphCanvas.fitText(ctx, LiteGraph.getSlotLabel(node, slot, this.slot_label_mode) || "", labelWidth) : "";
                         const preview = !horizontal && slot.dir !== LiteGraph.DOWN && this.drawConnectedSlotValue(ctx, node, slot, false, i, pos, text);
                         if (text && !preview) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
@@ -5054,17 +5220,21 @@ export class LGraphCanvas {
     }
 
     drawNodeTooltip(ctx, node) {
+        const socket = this.over_slot?.node === node ? this.over_slot : null;
         const widget = this.over_widget;
-        const text = widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") :
-            [this.widgetDetail() === "overview" ? node.type : "", this.getNodeTooltipText(node)].filter(Boolean).join("\n");
+        const slotText = socket ? this.getSlotTooltipText(socket) : null;
+        const text = slotText ?? (widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") :
+            [this.widgetDetail() === "overview" ? node.type : "", this.getNodeTooltipText(node)].filter(Boolean).join("\n"));
         if (!text) return;
         const scale = this.ds.scale;
         const [left, top, width, viewportHeight] = Array.from(this.visible_area, v => v * scale);
         const nodeWidth = (node.flags?.collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0]) * scale;
-        const cardWidth = Math.min(310, width - 16);
+        const settings = LiteGraph.settings;
+        const maxWidth = settings?.get("LiteGraph.Node.TooltipMaxWidth") ?? 310;
+        const cardWidth = Math.min(maxWidth, width - 16);
         if (!(cardWidth > 64)) return;
         const padding = 10;
-        const fontSize = LiteGraph.settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
+        const fontSize = settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
         const lineHeight = fontSize + 3;
         ctx.save();
         ctx.scale(1 / scale, 1 / scale);
@@ -5083,7 +5253,7 @@ export class LGraphCanvas {
         }
         if (lines.length > 9) lines.splice(8, lines.length - 8, "…");
         const height = lines.length * lineHeight + padding * 2;
-        const atPointer = widget || this.widgetDetail() === "overview";
+        const atPointer = socket || widget || this.widgetDetail() === "overview";
         const nodeCenter = atPointer ? this.graph_mouse[0] * scale : node.pos[0] * scale + nodeWidth / 2;
         const x = Math.max(left + 8, Math.min(nodeCenter - cardWidth / 2, left + width - cardWidth - 8));
         const anchorY = this.graph_mouse[1] * scale;
@@ -5091,12 +5261,15 @@ export class LGraphCanvas {
         const below = (atPointer ? anchorY : (node.pos[1] + (node.flags?.collapsed ? 0 : node.size[1])) * scale) + 15;
         const fitsAbove = above >= top + 8;
         const y = fitsAbove ? above : Math.max(top + 8, Math.min(below, top + viewportHeight - height - 8));
-        ctx.globalAlpha = 0.7 * this.editor_alpha;
+        const style = settings?.get("LiteGraph.Node.TooltipStyle");
+        const styles = LGraphCanvas.tooltipStyles;
+        const [background, foreground, opacity] = styles[Object.hasOwn(styles, style) ? style : "classic"];
+        ctx.globalAlpha = opacity * this.editor_alpha;
         ctx.shadowColor = "black";
         ctx.shadowOffsetX = 2;
         ctx.shadowOffsetY = 2;
         ctx.shadowBlur = 3;
-        ctx.fillStyle = "#454";
+        ctx.fillStyle = background;
         ctx.beginPath();
         if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, cardWidth, height, 3);
         else ctx.rect(x, y, cardWidth, height);
@@ -5112,7 +5285,7 @@ export class LGraphCanvas {
         ctx.fill();
         ctx.shadowColor = "transparent";
         ctx.globalAlpha = this.editor_alpha;
-        ctx.fillStyle = "#cec";
+        ctx.fillStyle = foreground;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         lines.forEach((line, index) => ctx.fillText(line, x + cardWidth / 2, y + padding + index * lineHeight, cardWidth - padding * 2));
@@ -6094,7 +6267,11 @@ export class LGraphCanvas {
         if (!title) return;
         ctx.fillStyle = textColor;
         if (node.flags?.collapsed) ctx.fillText(title, x, y, Math.max(0, node._collapsed_width - x - 8));
-        else ctx.fillText(title, x, y);
+        else {
+            const mode = this.node_title_overflow ?? "selected";
+            const reveal = mode === "always" || this.nodeDetailRevealed(node, mode);
+            ctx.fillText(reveal ? title : LGraphCanvas.fitText(ctx, title, Math.max(0, node.size[0] - x - 8)), x, y);
+        }
     }
 
     /**
@@ -6285,7 +6462,8 @@ export class LGraphCanvas {
      **/
     drawNodeWidgets(node, posY, ctx, active_widget, compact) {
         const detail = this.widgetDetail();
-        if (!node.widgets?.length || detail === "overview") return 0;
+        const showLabels = this.nodeLabelsVisible(node, detail);
+        if (!node.widgets?.length || (detail === "overview" && (compact || !showLabels))) return 0;
         var width = compact?.width ?? node.size[0];
         var widgets = compact ? [compact.widget] : node.widgets;
         posY += 2;
@@ -6298,7 +6476,7 @@ export class LGraphCanvas {
         var text_color = LiteGraph.WIDGET_TEXT_COLOR;
         var secondary_text_color = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
         var margin = 15;
-        var is_over_widget = false;
+        const legacyThreshold = this.options?.hide_widget_label_when_small;
 
         for (let i = 0; i < widgets.length; ++i) {
             var w = widgets[i];
@@ -6310,6 +6488,12 @@ export class LGraphCanvas {
             if (w.y && !compact) {
                 y = w.y;
             }
+            const rowHeight = w.computeSize ? w.computeSize(w.width || width)[1] : (w.height || H);
+            if (!compact && (!this.nodeContentVisible(node) || !this.nodeWidgetFits(node, w.width || width, y, rowHeight))) {
+                delete w.last_y;
+                posY += rowHeight + 4;
+                continue;
+            }
             w.last_y = y;
             ctx.strokeStyle = outline_color;
             ctx.fillStyle = "#222";
@@ -6320,8 +6504,7 @@ export class LGraphCanvas {
             if (w.disabled || linked) ctx.globalAlpha *= 0.65;
             var widget_width = compact ? width : w.width || width;
 
-            // is over this widget?
-            is_over_widget = this.over_widget == w;
+            const showLabel = showLabels && (this.over_widget === w || typeof legacyThreshold !== "number" || legacyThreshold < widget_width);
             // is this widget active(clicked)?
             if(active_widget == w){
                 //
@@ -6336,13 +6519,13 @@ export class LGraphCanvas {
                 const valueColor = this.valueTextColor(slot, slot?.type ?? w._valueType ?? w.type, w.value, text_color);
                 const structured = linked && typeof w.value === "object" && w.value !== null &&
                     /[,|]/.test(node._effectiveWidgetInput(w)?.type);
-                if (detail === "values" && (!linked || this.showsConnectedValues())) {
+                if (detail === "overview" || (detail === "values" && (!linked || this.showsConnectedValues()))) {
                     const text = w.type === "button" ? w.label || w.name : this.valuePreview(w.value);
-                    this.drawCompactWidget(ctx, w.label || w.name, text, margin, y + 1, widget_width - 2 * margin, H - 2, valueColor, !linked && !w.disabled);
+                    this.drawCompactWidget(ctx, showLabel ? w.label || w.name : "", text, margin, y + 1, widget_width - 2 * margin, H - 2, valueColor, !linked && !w.disabled);
                 } else if (linked && !this.showsConnectedValues()) {
                     ctx.fillStyle = secondary_text_color;
                     ctx.textAlign = "center";
-                    if (show_text) ctx.fillText(w.label || w.name, widget_width / 2, y + H * 0.7, Math.max(1, widget_width - 16));
+                    if (show_text && showLabel) ctx.fillText(w.label || w.name, widget_width / 2, y + H * 0.7, Math.max(1, widget_width - 16));
                 } else if (linked && (w.value == null || structured)) {
                     ctx.fillStyle = valueColor;
                     ctx.textAlign = "center";
@@ -6352,7 +6535,7 @@ export class LGraphCanvas {
                     impl.draw.call(w, ctx, node, widget_width, y, H, {
                         canvas: this,
                         show_text,
-                        show_label: compact ? w.type === "button" : (is_over_widget || this.options.hide_widget_label_when_small === true || this.options.hide_widget_label_when_small < width),
+                        show_label: w.type === "button" || (!compact && showLabel),
                         active: active_widget == w,
                         linked,
                         margin,
@@ -6376,6 +6559,33 @@ export class LGraphCanvas {
      * process an event on widgets, or check overed widget if no event 
      * @method processNodeWidgets
      **/
+    nodeDetailRevealed(node, mode) {
+        return !!((mode === "selected" || mode === "both") && node.is_selected ||
+            (mode === "hover" || mode === "both") && node.mouseOver);
+    }
+
+    nodeContentVisible(node) {
+        return node.size[0] >= (this.node_content_min_width ?? 0) ||
+            this.nodeDetailRevealed(node, this.node_content_reveal ?? "hover");
+    }
+
+    nodeLabelMode(detail = this.widgetDetail()) {
+        const override = detail === "controls" ? this.node_label_visibility_near :
+            detail === "values" ? this.node_label_visibility_mid : this.node_label_visibility_overview;
+        if (override && override !== "inherit") return override;
+        return detail === "overview" ? "hide" : this.node_label_visibility === "hover" ? "hover" : "show";
+    }
+
+    nodeLabelsVisible(node, detail) {
+        const mode = this.nodeLabelMode(detail);
+        return mode === "show" || (mode === "hover" && !!node.mouseOver);
+    }
+
+    nodeWidgetFits(node, width, y, height) {
+        return this.node_bound_widgets === false ||
+            (width >= (this.node_widget_min_width ?? 60) && width <= node.size[0] && y >= 0 && y + height <= node.size[1]);
+    }
+
     widgetDetail() {
         const scale = this.ds?.scale ?? 1;
         if (scale >= (LiteGraph.settings?.get("LiteGraph.Canvas.ValueDetailZoom") ?? 1)) return "controls";
@@ -6406,8 +6616,31 @@ export class LGraphCanvas {
         return tone ? `color-mix(in srgb, ${color}, ${tone > 0 ? "white" : "black"} ${Math.min(1, Math.abs(tone)) * 100}%)` : color;
     }
 
+    socketValueDisplay() {
+        return LiteGraph.settings?.get("LiteGraph.Canvas.SocketValueDisplay") ?? "hover";
+    }
+
+    showsInlineSocketValue(node, slot) {
+        if (this.widgetDetail() === "overview" || this.connecting_node || this.node_dragged || this.node_widget) return false;
+        const mode = this.socketValueDisplay();
+        const hit = this.over_slot;
+        return mode === "always" || (mode === "hover" && hit?.node === node && (hit.input ?? hit.output) === slot);
+    }
+
+    getSlotTooltipText({ node, input, output, slot: index }) {
+        const slot = input ?? output;
+        const label = slot.label || slot.localized_name || slot.name || (input ? "Input" : "Output");
+        if (slot.type === LiteGraph.EVENT) return `${label} · ${input ? "action" : "event"}`;
+        const heading = `${label} · ${slot.type || "*"}`;
+        if (this.socketValueDisplay() === "off") return heading;
+        const widget = input && node.getWidgetFromSlot(slot);
+        if (input && slot.link == null && !widget) return heading;
+        const value = input ? (slot.link != null ? node.getInputData(index) : node.getSlotWidgetValue(widget)) : node.getOutputData(index);
+        return `${heading}\n${this.valuePreview(value)}`;
+    }
+
     drawConnectedSlotValue(ctx, node, slot, input, index, pos, label) {
-        if (slot.type === LiteGraph.EVENT || !this.showsConnectedValues()) return false;
+        if (slot.type === LiteGraph.EVENT || !this.showsInlineSocketValue(node, slot)) return false;
         const link = node.graph?.links[input ? slot.link : slot.links?.[0]];
         if (!link) return false;
         const value = link.data;
@@ -6451,12 +6684,16 @@ export class LGraphCanvas {
         const width = Math.max(24, (node.size[0] - left - 6) * (node.outputs?.[index] ? 0.60 : 1));
         const height = Math.min(LiteGraph.NODE_WIDGET_HEIGHT, LiteGraph.NODE_SLOT_HEIGHT - 2);
         const top = pos[1] - height * 0.5;
+        if (!this.nodeWidgetFits(node, left + width, top, height)) {
+            delete widget._rowBounds;
+            return;
+        }
         const linked = slot.link != null;
         const hasValue = linked || widget.options.property || Object.hasOwn(slot, "localValue");
         const value = linked ? node.getInputData(index) : widget.value;
         const valueType = linked && typeof value === "object" && /[,|]/.test(slot.type) ? null : widget._valueType;
         const shown = !hasValue ? "—" : value == null ? String(value) : LiteGraph.valueTypes.format(valueType, value, widget.options);
-        const label = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
+        const label = this.nodeLabelsVisible(node) ? LiteGraph.getSlotLabel(node, slot, this.slot_label_mode) : "";
         widget._rowBounds = [left, top, width, height];
         ctx.save();
         if (linked) ctx.globalAlpha *= 0.65;
@@ -6468,7 +6705,7 @@ export class LGraphCanvas {
             ctx.rect(0, 0, width, height);
             ctx.clip();
             full.draw.call(widget, ctx, node, width, 0, height, {
-                canvas: this, margin: 2, show_text: true, show_label: width >= 130, active: this.node_widget?.[1] === widget,
+                canvas: this, margin: 2, show_text: true, show_label: !!label, active: this.node_widget?.[1] === widget,
                 colors: { background: LiteGraph.WIDGET_BGCOLOR, outline: LiteGraph.WIDGET_OUTLINE_COLOR, text: color, secondary: LiteGraph.WIDGET_SECONDARY_TEXT_COLOR }
             });
         } else {
@@ -6482,8 +6719,7 @@ export class LGraphCanvas {
         // if node has no widgets or not allowed interaction, return null
         const compact = node.flags?.collapsed ? this.getCollapsedWidget(node) : null;
         if (node.flags?.collapsed && !compact) return null;
-        const autoWidgets = !node.flags?.collapsed && !node.horizontal && node.getAutoInputWidgetsVisible?.() &&
-            (this.widgetDetail?.() === "values" || !this.lowQualityRenderingRequired?.(0.6))
+        const autoWidgets = !node.flags?.collapsed && !node.horizontal && node.getAutoInputWidgetsVisible?.()
             ? (node.inputs ?? []).map((slot) => slot.dir !== LiteGraph.UP && node.getAutoInputWidget(slot)).filter((w) => w?._rowBounds) : [];
         const widgets = autoWidgets.length ? [...(node.widgets ?? []), ...autoWidgets] : node.widgets;
         if (!widgets?.length || (!this.allow_interaction && !node.flags.allow_interaction)) {
@@ -6525,6 +6761,8 @@ export class LGraphCanvas {
                 widget_width = w.width || width;
                 widget_height = w.height || height;
             }
+            if (!compact && w !== active_widget && (!this.nodeContentVisible(node) ||
+                !this.nodeWidgetFits(node, w._autoInputSlot ? w._rowBounds[0] + widget_width : widget_width, w.last_y, widget_height))) continue;
             // outside
             if ( !w._autoInputSlot && w != active_widget &&
                 (x < 6 || x > widget_width - 12 || y < w.last_y || y > w.last_y + widget_height || w.last_y === undefined) ){
@@ -6873,6 +7111,7 @@ export class LGraphCanvas {
      * @method switchLiveMode
      **/
     switchLiveMode(transition) {
+        if (this._clickConnection) this.cancelClickConnection();
         if (!transition) {
             this.live_mode = !this.live_mode;
             this.dirty_canvas = true;
@@ -8024,10 +8263,26 @@ export class LGraphCanvas {
             }
         }
 
+        const graph = this.graph;
+        const search = (event, initialQuery = "") => {
+            if (that.graph !== graph || nodeX.graph !== graph || that.read_only) return;
+            const currentSlots = isFrom ? nodeX.outputs : nodeX.inputs;
+            if (!currentSlots?.includes(slotX)) return;
+            that.showSearchBox(event, {
+                ...(isFrom ? { node_from: nodeX, type_filter_in: fromSlotType } : { node_to: nodeX, type_filter_out: fromSlotType }),
+                slot_from: slotX,
+                initialQuery,
+            });
+        };
+
         // build menu
         var menu = LiteGraph.ContextMenu(options, {
             event: opts.e,
             isCustomEvent: opts.isCustomEvent,
+            onType: opts.searchOnType && that.allow_searchbox ? (key) => {
+                menu.close();
+                search(opts.e, key);
+            } : undefined,
             title: (slotX && slotX.name!="" ? (slotX.name + (fromSlotType?" | ":"")) : "")+(slotX && fromSlotType ? fromSlotType : ""),
             callback: (v, options, e) => {
                 const cases = {
@@ -8043,7 +8298,7 @@ export class LGraphCanvas {
                         that.setDirty(true, true);
                     },
                     "Search": () => {
-                        isFrom ? that.showSearchBox(e, {node_from: opts.nodeFrom, slot_from: slotX, type_filter_in: fromSlotType}) : that.showSearchBox(e, {node_to: opts.nodeTo, slot_from: slotX, type_filter_out: fromSlotType});
+                        search(opts.searchOnType ? opts.e : e);
                     },
                     "default": () => {
                         LiteGraph.log_debug("lgraphcanvas","showConnectionMenu","callback","createDefaultNodeForSlot",v,options,e);
@@ -8505,10 +8760,12 @@ export class LGraphCanvas {
         canvas.parentNode.appendChild(dialog);
         */
 
+        input.value = options.initialQuery ?? "";
         input.focus();
+        if (input.value) input.setSelectionRange?.(input.value.length, input.value.length);
         // Firefox can drop focus requested in the same frame the dialog is attached (Comfy 6f121fc)
         (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => { if (that.search_box === dialog) input.focus(); });
-        if (options.show_all_on_open) refreshHelper();
+        if (input.value || options.show_all_on_open) refreshHelper();
 
         function select(name) {
             if (name) {
@@ -9212,6 +9469,10 @@ export class LGraphCanvas {
         }
     }
 
+    showKeyboardShortcuts() {
+        return PanelBuilder.showKeyboardShortcuts(this);
+    }
+
     /**
      * Opens the graph options panel: Graph (execution model, document facts), Canvas (this view's
      * options, LGraphCanvas.optionInfo) and Settings (LiteGraph.settings) tabs, with search.
@@ -9266,7 +9527,7 @@ export class LGraphCanvas {
     }
 
     /**
-     * Opens the node panel the way a double click does: the onShowNodePanel callback may handle it.
+     * Opens the node panel unless the onShowNodePanel callback handles the request.
      * @returns {boolean} true when the built-in panel was opened
      */
     openNodePanel(node) {
@@ -9408,6 +9669,7 @@ export class LGraphCanvas {
     closePanels() {
         this.node_panel?.close?.();
         this.options_panel?.close?.();
+        this.shortcuts_panel?.close?.();
         const doc = this.canvas?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
         doc?.querySelector("#node-panel")?.close?.();
         doc?.querySelector("#option-panel")?.close?.();
@@ -9712,7 +9974,7 @@ export class LGraphCanvas {
                 {
                     content: "Search",
                     has_submenu: false,
-                    callback: that.showSearchBox,
+                    callback: (_value, options, event) => that.showSearchBox(options.event ?? event),
                 },
                 { content: "Add Group", callback: LGraphCanvas.onGroupAdd },
                 { content: "Insert subgraph", has_submenu: true, callback: LGraphCanvas.onMenuInsertSubgraph },
@@ -9723,6 +9985,9 @@ export class LGraphCanvas {
             if (LiteGraph.showCanvasOptions) {
                 options.push({ content: "Options", callback: () => this.showShowGraphOptionsPanel() });
             }
+
+            options.push({ content: "Keyboard Shortcuts", callback: () =>
+                LiteGraph.commands.execute("litegraph.canvas.shortcuts", LiteGraph.commands.contextFor(this, { source: "menu" })) });
 
             if (this.selectedItems.length) {
                 options.push({ content: "Group selected", callback: () => this.groupSelected() });
@@ -9779,7 +10044,7 @@ export class LGraphCanvas {
         if (standard) {
             options = [
                 { content: "Rename", callback: (_item, _opts, event) => this.renameNodes([node], event) },
-                { content: "Details", callback: () => this.openNodePanel(node) },
+                { content: "Details", callback: () => { this.openNodePanel(node); } },
                 { content: node.flags?.collapsed ? "Expand" : "Collapse", callback: LGraphCanvas.onMenuNodeCollapse },
                 { content: "Properties", has_submenu: true, callback: LGraphCanvas.onShowMenuNodeProperties },
                 { content: "Mode", has_submenu: true, callback: LGraphCanvas.onMenuNodeMode },
@@ -9789,6 +10054,9 @@ export class LGraphCanvas {
                 { content: "Optional inputs", has_submenu: true, callback: LGraphCanvas.showMenuNodeOptionalInputs },
                 { content: "Optional outputs", has_submenu: true, callback: LGraphCanvas.showMenuNodeOptionalOutputs },
             );
+        }
+        if (!standard && !options.some((entry) => entry?.content === "Details")) {
+            options = [...options, { content: "Details", callback: () => { this.openNodePanel(node); } }];
         }
         const slotMenu = standard ? slotActions : options;
         slotMenu.push({ content: "Automatic input widgets", submenu: {
@@ -9918,8 +10186,9 @@ export class LGraphCanvas {
         return ["Inputs", "Outputs", "Widgets"].map((label, side) => {
             const eligible = names.filter((name) => !this.getValueExposureOptions(node, name)[side].disabled);
             return {
-                content: ["→ Inputs", "← Outputs", "▣ Widgets"][side],
-                title: "Expose all eligible properties as " + label.toLowerCase(),
+                content: label,
+                className: ["lg-bind-input", "lg-bind-output", "lg-bind-widget"][side],
+                tooltip: "Expose all eligible properties as " + label.toLowerCase(),
                 disabled: !eligible.length,
                 callback: () => this.editSlotBinding(node, () => {
                     let changed = false;
@@ -9944,24 +10213,27 @@ export class LGraphCanvas {
             const attached = (input ? node.getSlotFromWidget(boundWidget) : node.getOutputFromWidget(boundWidget)) ??
                 slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property)));
             return {
-                content: (attached ? "✓ " : input ? "→ " : "← ") + (input ? "In" : "Out"),
-                title: attached ? "Already exposed as " + side : "Expose as " + side,
+                content: input ? "Input" : "Output",
+                className: `lg-bind-${side}${attached ? " lg-bind-active" : ""}`,
+                tooltip: attached ? "Already exposed as " + side : "Expose as " + side,
                 disabled: !!attached || (input ? !!(info?.readonly || info?.prevent_input_bind) : !!info?.prevent_output_bind),
                 callback: () => this.editSlotBinding(node, () => node.exposeSlotValue(input, name, widget)),
             };
         });
         if (!widget) {
+            const attached = !!node.widgets?.some((item) => item.options?.property === name);
             actions.push({
-                content: "▣ Widget",
-                title: "Show a widget for this property",
-                disabled: !!info?.readonly || !node.getSlotWidgetType(info?.widget ?? info?.type) ||
-                    !!node.widgets?.some((item) => item.options?.property === name),
+                content: "Widget",
+                className: `lg-bind-widget${attached ? " lg-bind-active" : ""}`,
+                tooltip: attached ? "Already shown as a widget" : "Show a widget for this property",
+                disabled: attached || !!info?.readonly || !node.getSlotWidgetType(info?.widget ?? info?.type),
                 callback: () => this.editSlotBinding(node, () => node.bindPropertyWidget(name)),
             });
         } else if (!property) {
             actions.push({
-                content: "↔ Property…",
-                title: "Bind this widget to a property",
+                content: "Property…",
+                className: "lg-bind-property",
+                tooltip: "Bind this widget to a property",
                 callback: (...args) => this.prompt("Property name", name, (text) => {
                     this.editSlotBinding(node, () => node.bindPropertyWidget(text.trim(), widget));
                 }, args[2] ?? args[0]),
@@ -9977,6 +10249,8 @@ export class LGraphCanvas {
         if (!widget) {
             return node.getSlotWidgetType(slot.type) ? [{
                 content: "Add typed widget",
+                className: "lg-bind-widget",
+                tooltip: "Show an editor for this socket's value",
                 callback: () => this.editSlotBinding(node, () => node.attachSlotWidget(input, index)),
             }] : [];
         }
@@ -9986,6 +10260,7 @@ export class LGraphCanvas {
             ["hide-unconnected", "Hide widget when unconnected"],
         ].map(([value, content]) => ({
             content,
+            className: `lg-bind-widget${(slot.widget.visibility ?? "value") === value ? " lg-bind-active" : ""}`,
             disabled: (slot.widget.visibility ?? "value") === value,
             callback: () => this.editSlotBinding(node, () => {
                 slot.widget.visibility = value;
@@ -10359,6 +10634,12 @@ export class LGraphCanvas {
 
     static DEFAULT_BACKGROUND_IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAIAAAD/gAIDAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAQBJREFUeNrs1rEKwjAUhlETUkj3vP9rdmr1Ysammk2w5wdxuLgcMHyptfawuZX4pJSWZTnfnu/lnIe/jNNxHHGNn//HNbbv+4dr6V+11uF527arU7+u63qfa/bnmh8sWLBgwYJlqRf8MEptXPBXJXa37BSl3ixYsGDBMliwFLyCV/DeLIMFCxYsWLBMwSt4Be/NggXLYMGCBUvBK3iNruC9WbBgwYJlsGApeAWv4L1ZBgsWLFiwYJmCV/AK3psFC5bBggULloJX8BpdwXuzYMGCBctgwVLwCl7Be7MMFixYsGDBsu8FH1FaSmExVfAxBa/gvVmwYMGCZbBg/W4vAQYA5tRF9QYlv/QAAAAASUVORK5CYII=";
 
+    static tooltipStyles = {
+        classic: ["#454", "#cec", 0.7],
+        neutral: ["#2b2d31", "#eee", 0.95],
+        "high-contrast": ["#101010", "#fff", 1],
+    };
+
     static link_type_colors = {
         "-1": "#A86",
         "number": "#AAA",
@@ -10408,6 +10689,19 @@ export class LGraphCanvas {
         allow_dragcanvas: { category: "Interaction", label: "Pan by dragging", default: true, tooltip: "Pan the view by dragging the background." },
         allow_searchbox: { category: "Interaction", label: "Search on double click", default: true, tooltip: "Double-clicking the background opens the node search." },
         read_only: { category: "Interaction", label: "Read only", default: false, tooltip: "Nodes can be selected and inspected, but the graph cannot be changed from this canvas." },
+        node_title_overflow: { category: "Nodes", label: "Reveal full title", type: "enum", values: ["never", "selected", "hover", "both", "always"], default: "selected", always: true, tooltip: "Truncate titles to fit; reveal the full title on selection or hover." },
+        node_label_visibility: { category: "Nodes", label: "Socket and widget labels", type: "enum",
+            values: { "Show at editing zoom": "zoom", "Show on hover": "hover" },
+            default: "zoom", always: true, tooltip: "Show names on the node without hovering, or reveal them when the pointer is over it. Overview zoom hides labels unless its separate setting overrides this." },
+        ...Object.fromEntries([["near", "near"], ["mid", "midrange"], ["overview", "overview"]].map(([key, label]) => [
+            "node_label_visibility_" + key, { category: "Nodes", label: "Labels at " + label + " zoom", type: "enum",
+                values: { "Use general setting": "inherit", "Show": "show", "Show on hover": "hover", "Hide": "hide" },
+                default: "inherit", always: true, tooltip: "Override the general socket and widget label setting at this zoom level." },
+        ])),
+        node_content_min_width: { category: "Nodes", label: "Content minimum width", type: "number", min: 0, default: 0, always: true, tooltip: "Hide labels and widgets below this width. Zero disables the width threshold." },
+        node_content_reveal: { category: "Nodes", label: "Reveal small node content", type: "enum", values: ["never", "selected", "hover", "both"], default: "hover", always: true, tooltip: "Reveal hidden content on hover or selection. Widgets still need room to fit." },
+        node_widget_min_width: { category: "Nodes", label: "Widget minimum width", type: "number", min: 0, default: 60, always: true, tooltip: "Minimum width for a bounded widget row, in graph units." },
+        node_bound_widgets: { category: "Nodes", label: "Keep widgets inside nodes", default: true, always: true, tooltip: "Hide widget rows that do not fit inside the node." },
         free_resize: { category: "Interaction", label: "Free resize", tooltip: "Resize nodes to any size, below their computed minimum." },
         live_mode: { category: "Interaction", label: "Live mode", default: false, tooltip: "Hide the editing chrome (titles, slots) and show only the nodes' live content." },
         pause_rendering: { category: "Advanced", label: "Pause drawing", default: false, tooltip: "Stop drawing this canvas. The graph keeps running." },

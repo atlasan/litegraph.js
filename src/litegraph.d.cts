@@ -172,6 +172,7 @@ export interface IContextMenuItem {
     callback?: ContextMenuEventListener;
     /** Used as innerHTML for extra child element */
     title?: string;
+    tooltip?: string;
     disabled?: boolean;
     has_submenu?: boolean;
     submenu?: {
@@ -182,6 +183,8 @@ export interface IContextMenuItem {
 export interface IContextMenuOptions {
     callback?: ContextMenuEventListener;
     ignore_item_callbacks?: Boolean;
+    /** Receives the first printable key when a keyboard menu filter would open. */
+    onType?: (key: string) => void;
     event?: MouseEvent | CustomEvent;
     parentMenu?: ContextMenu;
     autoopen?: boolean;
@@ -1618,6 +1621,8 @@ export interface LGraphCanvasEventMap {
     "subgraph-closed": { graph: LGraph; subgraph: LGraph; node: LGraphNode | null };
     "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute> };
     disposed: { canvas: LGraphCanvas };
+    /** a registered command ran on this canvas; source identifies the keyboard, menu, panel or API */
+    "command-executed": { canvas: LGraphCanvas; commandId: string; source: string };
     /** the view moved or zoomed (checked once per drawn frame) */
     "viewport-changed": { offset: [number, number]; scale: number; visible_area: number[] };
     /** a dropped blueprint file could not be inserted */
@@ -1658,8 +1663,9 @@ export declare class LinkConnector {
     reset(): void;
     startFromOutput(node: LGraphNode, slot: number): this;
     startFromInput(node: LGraphNode, slot: number): this;
-    moveInputLink(node: LGraphNode, slot: number): boolean;
-    moveOutputLinks(node: LGraphNode, slot: number): boolean;
+    moveInputLink(node: LGraphNode, slot: number, defer?: boolean): boolean;
+    moveOutputLinks(node: LGraphNode, slot: number, defer?: boolean): boolean;
+    activateMove(): boolean;
     /** starts a new link from a reroute (the output feeding it, or the input a floating chain is attached to), routed through it; false when nothing uses it */
     startFromReroute(reroute: Reroute, graph: LGraph): boolean;
     /** where a link started from the reroute is anchored, and the route it takes; null when nothing uses the reroute */
@@ -1851,6 +1857,8 @@ export declare class LGraphCanvas {
         options?: {
             skip_render?: boolean;
             autoresize?: boolean;
+            free_resize?: boolean;
+            node_min_size?: Vector2;
         }
     );
 
@@ -1974,6 +1982,19 @@ export declare class LGraphCanvas {
     selected_group_resizing: boolean;
     selected_nodes: Record<GraphId, LGraphNode>;
     show_info: boolean;
+    node_min_size: Vector2;
+    node_title_overflow: "never" | "selected" | "hover" | "both" | "always";
+    node_label_visibility: "zoom" | "hover";
+    node_label_visibility_near: "inherit" | "show" | "hover" | "hide";
+    node_label_visibility_mid: "inherit" | "show" | "hover" | "hide";
+    node_label_visibility_overview: "inherit" | "show" | "hover" | "hide";
+    node_content_min_width: number;
+    node_content_reveal: "never" | "selected" | "hover" | "both";
+    node_bound_widgets: boolean;
+    node_widget_min_width: number;
+    nodeDetailRevealed(node: LGraphNode, mode: string): boolean;
+    nodeContentVisible(node: LGraphNode): boolean;
+    nodeWidgetFits(node: LGraphNode, width: number, y: number, height: number): boolean;
     title_text_font: string;
     /** set to true to render title bar with gradients */
     use_gradients: boolean;
@@ -2241,7 +2262,14 @@ export declare class LGraphCanvas {
         event?: any,
         multiline?: boolean
     ): HTMLDivElement;
-    showSearchBox(event?: MouseEvent): void;
+    showSearchBox(event?: MouseEvent, options?: { initialQuery?: string; [key: string]: any }): void;
+    showKeyboardShortcuts(): HTMLElement;
+    openContextMenuAtPointer(): void;
+    nodeAtKeyboardPointer(): LGraphNode | null;
+    fitGraph(): void;
+    panViewport(dx: number, dy: number): void;
+    zoomBy(factor: number): void;
+    cancelClickConnection(): void;
     showEditPropertyValue(node: LGraphNode, property: any, options: any): void;
     createDialog(
         html: string,
@@ -2256,6 +2284,7 @@ export declare class LGraphCanvas {
     adjustMouseEvent(e: MouseEvent): void;
 
     getCanvasMenuOptions(): ContextMenuItem[];
+    open_node_details_on_double_click?: boolean;
     getNodeMenuOptions(node: LGraphNode): ContextMenuItem[];
     getGroupMenuOptions(): ContextMenuItem[];
     /** Called by `getCanvasMenuOptions`, replace default options */
@@ -2687,7 +2716,9 @@ export interface CommandContext {
     canvas?: LGraphCanvas | null;
     graph?: LGraph | null;
     selectedNodes?: LGraphNode[];
+    selectedItems?: Array<LGraphNode | LGraphGroup | Reroute>;
     event?: Event;
+    source?: string;
     [key: string]: any;
 }
 export interface CommandDefinition {
@@ -2728,6 +2759,8 @@ export declare class KeybindingRegistry {
     setUserBinding(combo: string, commandId: string | null): void;
     clearUserBinding(combo: string): void;
     unsetDefault(combo: string, commandId: string): void;
+    unbind(combo: string, commandId: string): void;
+    resetUserLayer(): void;
     exportUserLayer(): { bindings: Record<string, string | null>; unset: string[] };
     importUserLayer(data: { bindings?: Record<string, string | null>; unset?: string[] }): void;
     resolve(combo: string): Array<{ combo: string; commandId: string; allowRepeat: boolean }>;
@@ -3293,7 +3326,7 @@ export interface CanvasOptionInfo {
     always?: boolean;
     /** "index": the canvas stores the index of the chosen value (links_render_mode) */
     store?: "index";
-    values?: any[] | (() => any[]);
+    values?: any[] | Record<string, any> | (() => any[]);
     [key: string]: any;
 }
 export interface PanelOptions {

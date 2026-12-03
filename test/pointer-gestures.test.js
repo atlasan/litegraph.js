@@ -277,15 +277,26 @@ describe('gestures on CanvasPointer (wave 2b)', () => {
         expect(Array.from(group.pos)).toEqual([600, 400]);
     });
 
-    test('a press on an output released without dragging creates no link', () => {
+    test('a socket click holds a wire until Escape, or cancels immediately in drag-only mode', () => {
         const { canvas, graph, src } = setup();
         const ends = [];
         canvas.events.on('link-drag-end', (event) => ends.push(event.detail.outcome));
         const out = src.getConnectionPos(false, 0);
         drag(canvas, [out, out]);
         expect(Object.keys(graph.links)).toHaveLength(0);
+        expect(ends).toEqual([]);
+        expect(canvas.linkConnector.isConnecting).toBe(true);
+        canvas.processKey({ type: 'keydown', key: 'Escape', target: canvas.canvas, preventDefault() {} });
         expect(ends).toEqual(['cancelled']);
         expect(canvas.linkConnector.isConnecting).toBe(false);
+
+        LiteGraph.settings.set('LiteGraph.Canvas.ClickToConnect', false);
+        try {
+            drag(canvas, [out, out]);
+            expect(Object.keys(graph.links)).toHaveLength(0);
+            expect(ends).toEqual(['cancelled', 'cancelled']);
+            expect(canvas.linkConnector.isConnecting).toBe(false);
+        } finally { LiteGraph.settings.reset('LiteGraph.Canvas.ClickToConnect'); }
     });
 });
 

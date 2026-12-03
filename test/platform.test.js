@@ -222,7 +222,9 @@ describe('canvas integration', () => {
         expect(event.defaultPrevented).toBe(true);
         expect(node.pos[0]).toBe(Math.round(before[0] / LiteGraph.CANVAS_GRID_SIZE) * LiteGraph.CANVAS_GRID_SIZE + LiteGraph.CANVAS_GRID_SIZE);
         canvas.deselectAllNodes();
-        expect(press(el, 'ArrowRight').defaultPrevented).toBe(false); // nothing selected: not handled
+        const camera = canvas.ds.offset[0];
+        expect(press(el, 'ArrowRight').defaultPrevented).toBe(true);
+        expect(canvas.ds.offset[0]).toBeLessThan(camera); // nothing selected: pan the viewport
         canvas.dispose();
         expect(LiteGraph.extensions.canvases).not.toContain(canvas);
     });

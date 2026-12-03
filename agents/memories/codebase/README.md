@@ -1,6 +1,6 @@
 # Codebase map
 
-> **Updated** 2026-11-27 · **Kind** reference · **Status** living · **Base** `LG/dev` after Wave 4e
+> **Updated** 2026-12-02 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `00df4e7a` plus working-tree editor fixes
 
 This is a map for finding things, not a contract; contracts are in [docs/development.md](../../../docs/development.md). Paths are relative to the repository root. The [node runtime catalog](node-runtime-catalog.md) covers node families in depth.
 
@@ -20,7 +20,7 @@ This is a map for finding things, not a contract; contracts are in [docs/develop
 | `vendor/` | Third-party browser libraries (litegl, gl-matrix, audiosynth, midi-parser, dds, sillyclient), formerly `editor/js/libs/`; the GL nodes use the global `gl` |
 | `headless/examples/` | Node scripts that run graphs from `build_node/` |
 | `experiments/` | Bounded probes (`comfy-interop/`) |
-| `tools/browser/` | Browser smoke test (`npm run check:browser`): `firefox-bidi.mjs` locates and controls Firefox, and `smoke.mjs` checks editor gestures and undo. |
+| `tools/browser/` | Browser smoke test (`npm run check:browser`): `firefox-bidi.mjs` locates and controls Firefox, `smoke.mjs` checks editor gestures, preset pages, DPI/layout and undo; `examples.mjs` (`npm run capture:examples`) captures visible examples through the Demo picker and records geometry and execution/page errors locally. |
 | `tools/execution-parity/` | `npm run check:execution-parity` compares ordered traces and stopped checkpoints in the built editor and Node runner, including deferred actions inside linked subgraphs. |
 | `tools/ci/`, `.github/workflows/validate.yml` | Local CI (`npm run ci:local`, `lg ci`): `ci.mjs` (clean clones under `.lg/ci/work/`, parallel runs, steps, reports in `.lg/ci/runs/`, notes, PR comments, the GitHub switch), `core.mjs` (arguments, step table, log parsers, summary line, `report.md`), `pack-smoke.mjs` (isolated packed consumers, including the dependency-free core round trip on Bun and Node in full CI). The workflow is gated on the repository variable `LG_GITHUB_CI` = `on` (off by default) |
 | `tools/` | Gate scripts (`check-build`, `check-types`), node:test suites, fixtures; `node-reference.mjs` (`npm run docs:nodes`: the node reference in `docs/nodes/`, and the catalog loader the catalog test uses); `hook-docs.mjs` (`npm run docs:callbacks`: the generated hook and event tables of `docs/callbacks.md`) |
@@ -51,7 +51,7 @@ Listed in build order (`build.py` `lib_js_files`):
 | `packs.js` | `PackRegistry` (`LiteGraph.packs`): pack manifests, type attribution, index, version ranges, replacement mappings; `replaceNodeInGraph` (Wave 4a) |
 | `widgets.js` | `BaseWidget` and its subclasses (`ColorWidget`, `VectorWidget` included); `widgetImplementation` (follows a changed `type` on built-in instances; a plain object's own `draw`/`mouse` wins for types without a pre-value-types class); the safe arithmetic parser |
 | `valuetypes.js` | `ValueTypeRegistry` (`LiteGraph.valueTypes`): type → canvas widget, panel editor, options, coerce / validate / format / parse, help; aliases and base types; `resolveEditor`, `resolveWidgetClass` |
-| `panels.js` | `PanelBuilder` (what `createPanel` returns: sections, tabs, toolbar, typed rows; `showGraphOptions`, `showNode`), `PanelHost` (dock side, width, resize), `defaultPanelEditors`; contributed sections (`LiteGraph.panel_sections`) |
+| `panels.js` | `PanelBuilder` (what `createPanel` returns: sections, tabs, toolbar, typed rows; `showGraphOptions`, `showNode`, `showKeyboardShortcuts`), `PanelHost` (dock side, width, resize), `defaultPanelEditors`; contributed sections (`LiteGraph.panel_sections`) |
 | `init_litegraph.js` | Calls `LiteGraph.initialize()`; last in the build, so bundles initialize themselves |
 | `litegraph-editor.js` | `Editor` shell, including `showStarterGenerator` (pack/category preview, insertion and metadata export); included in full builds only |
 | `*.d.ts`, `*.d.cts` | Type declarations. `litegraph.d.cts` is the core one, checked for parity with runtime exports |
@@ -146,7 +146,7 @@ Listed in build order (`build.py` `lib_js_files`):
 
 ## Canvas
 
-- **Owned objects:** `ds` (DragAndScale), `pointer` (CanvasPointer), `linkConnector` (made by `_createLinkConnector`, which re-emits its `link-drag-start` / `link-drag-end`). The `connecting_*` fields are accessors over `linkConnector`.
+- **Owned objects:** `ds` (DragAndScale), `pointer` (CanvasPointer), `linkConnector` (made by `_createLinkConnector`, which re-emits its `link-drag-start` / `link-drag-end` for drag and latched click connections). The `connecting_*` fields are accessors over `linkConnector`.
 - **Input:** `processMouseDown`, `processMouseMove`, `processMouseUp`, `processMouseWheel` and `processKey`.
 - **Gestures:** drags are `pointer` handlers set at pointer down: `_dragNodesGesture`, `_dragGroupGesture`, `_dragRerouteGesture`, `_linkDragGesture` (drop in `_dropLink`), `_linkCenterGesture`. While handlers are set, `processMouseMove` returns early; `processMouseUp` skips the empty-canvas deselect and node `onMouseUp` for a handled gesture. The legacy `node_dragged` / `connecting_*` move and up paths remain for code that sets those fields directly.
 - **Node pin (title box):**
@@ -163,7 +163,7 @@ Listed in build order (`build.py` `lib_js_files`):
   - `drawBackCanvas`: background, groups, links.
   - `drawFrontCanvas`: nodes, overlays, tooltips.
   - Widgets are drawn by `drawNodeWidgets`; changes emit `widget-changed`.
-- **Panels:** `createPanel`, `showShowGraphOptionsPanel` and `showShowNodePanel` delegate to `src/panels.js`. `openNodePanel(node)` runs the `onShowNodePanel` callback first (double click, follow selection in `processNodeSelected`). The widget write path is `applyWidgetValue` (pointer edits and the node panel). `LGraphCanvas.optionInfo` describes the canvas options. The constructor applies the `LiteGraph.Canvas.Defaults` setting.
+- **Panels:** `createPanel`, `showShowGraphOptionsPanel`, `showShowNodePanel` and `showKeyboardShortcuts` delegate to `src/panels.js`. `openNodePanel(node)` runs the `onShowNodePanel` callback first (node menu, keyboard toggle, follow selection in `processNodeSelected`, or double click when enabled). The widget write path is `applyWidgetValue` (pointer edits and the node panel). `LGraphCanvas.optionInfo` describes the canvas options. The constructor applies the `LiteGraph.Canvas.Defaults` setting.
 - **Search and menus:** `showSearchBox` and the Nodes palette share `NodeSearch` filters. `ContextMenu` handles keyboard search and navigation, including nested menus. The canvas and node menus collect `LiteGraph.menus` contributions.
 - **Node authoring:** `renameNodes` handles title double-click, the node menu, and F2. `LGraphNode` manages typed slot and property widget bindings, and `drawNodeWidgets` renders the primary widget in compact collapsed nodes. `drawNodeTooltip` resolves custom text or node definition help and draws the overlay.
 
@@ -206,3 +206,7 @@ Listed in build order (`build.py` `lib_js_files`):
 ## Human feedback usability additions
 
 The [first-pass plan](../../plans/2026-11-23-hmd-usability-first-pass.md) adds canonical Watch `auto` inspection in `src/nodes/base.js`, boolean state/usage improvements and linked-number widget fallback. `LiteGraph.getSlotLabel` resolves optional glyph labels for both `LGraphCanvas` drawing and `LGraphNode.computeSize`; precedence is slot, node property, canvas. UI/docs: [examples reference](../../../docs/examples.md).
+
+Small node presentation lives in `LGraphCanvas`: `nodeContentVisible`, `nodeLabelsVisible`,
+`nodeWidgetFits`, and `drawNodeTitleText` share canvas presentation options;
+widget hit testing enforces the same visibility and bounds policy.

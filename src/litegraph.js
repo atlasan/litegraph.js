@@ -788,7 +788,10 @@ export class LiteGraphClass {
      */
     setupPlatform() {
         this.commands ??= new CommandRegistry();
-        this.keybindings ??= new KeybindingRegistry(this.commands);
+        if (!this.keybindings) {
+            this.keybindings = new KeybindingRegistry(this.commands);
+            this.commands.installCanvasCommands(this.keybindings, this);
+        }
         this.settings ??= new SettingsRegistry();
         this.menus ??= new MenuRegistry(this.commands);
         this.widget_types ??= defaultWidgetTypes();
@@ -910,16 +913,28 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Canvas.ValueTextTone", name: "Value text shade", type: "number", default: 0.25, min: -1, max: 1, step: 0.05, tooltip: "Zero matches the socket. Positive values lighten text and negative values darken it." });
             this.settings.define({ id: "LiteGraph.Canvas.ValuePreviewZoom", name: "Minimum zoom for compact widgets", type: "number", default: 0.45, min: 0, max: 4, step: 0.05 });
             this.settings.define({ id: "LiteGraph.Canvas.OverviewNodeType", name: "Show node type in the centre when zoomed out", default: false });
-            this.settings.define({ id: "LiteGraph.Canvas.ConnectedValues", name: "Show connected widget and socket values", default: true });
+            this.settings.define({ id: "LiteGraph.Canvas.SocketValueDisplay", name: "Socket value display", type: "combo", default: "hover", options: [
+                { text: "On socket hover", value: "hover" }, { text: "Tooltip only", value: "tooltip" },
+                { text: "Always beside socket", value: "always" }, { text: "Hide values", value: "off" },
+            ] });
+            this.settings.define({ id: "LiteGraph.Canvas.ConnectedValues", name: "Show connected standalone widget values", default: true });
             this.settings.define({ id: "LiteGraph.Canvas.ValueDetailZoom", name: "Minimum zoom for widget controls and type colors", type: "number", default: 1, min: 0, max: 4, step: 0.1, tooltip: "1 is normal zoom. Below this zoom widgets use compact controls." });
         }
         if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
             this.settings.define({ id: "LiteGraph.Node.AutoInputWidgets", name: "Show automatic input widgets", default: true });
         }
         if (!this.settings.has("LiteGraph.Node.TooltipMode")) {
-            this.settings.define({ id: "LiteGraph.Node.TooltipMode", name: "Node tooltips", type: "combo", options: ["hover", "selected", "off"], default: "hover" });
+            this.settings.define({ id: "LiteGraph.Node.TooltipMode", name: "Node, widget and socket tooltips", type: "combo", options: ["hover", "selected", "off"], default: "hover" });
             this.settings.define({ id: "LiteGraph.Node.TooltipUsage", name: "Include usage in node tooltips", default: true });
-            this.settings.define({ id: "LiteGraph.Node.TooltipFontSize", name: "Node tooltip font size", type: "number", default: 12, min: 9, max: 18, step: 1, unit: "px" });
+            this.settings.define({ id: "LiteGraph.Node.TooltipFontSize", name: "Tooltip font size", type: "number", default: 12, min: 9, max: 18, step: 1, unit: "px" });
+            this.settings.define({ id: "LiteGraph.Node.TooltipStyle", name: "Tooltip style", type: "combo", default: "classic", options: [
+                { text: "Classic", value: "classic" }, { text: "Neutral", value: "neutral" }, { text: "High contrast", value: "high-contrast" },
+            ] });
+            this.settings.define({ id: "LiteGraph.Node.TooltipMaxWidth", name: "Tooltip maximum width", type: "number", default: 310, min: 140, max: 480, step: 10, unit: "px" });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
+            this.settings.define({ id: "LiteGraph.Canvas.ClickToConnect", name: "Click to connect", default: true,
+                tooltip: "Click a socket to pick up a wire, then click to connect or press Escape to cancel. Dragging still works." });
         }
         if (!this.settings.has("LiteGraph.Canvas.LinkPan.Enabled")) {
             this.settings.define({ id: "LiteGraph.Canvas.LinkPan.Enabled", name: "Pan at the edge while dragging a link", default: true });

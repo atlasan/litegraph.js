@@ -1231,3 +1231,86 @@
 
 .litecontextmenu .context-menu-filter[hidden],
 .litecontextmenu .litemenu-entry[hidden] { display: none; }
+
+/* Shared binding symbols for the inspector and socket menus. */
+.lg-bind-input { --lg-binding-icon: '⇥'; --lg-binding-color: #9dcaff; }
+.lg-bind-output { --lg-binding-icon: '↗'; --lg-binding-color: #91dbbd; }
+.lg-bind-widget { --lg-binding-icon: '▣'; --lg-binding-color: #cbb8ff; }
+.lg-bind-property { --lg-binding-icon: '↔'; --lg-binding-color: #f0c992; }
+.litegraph .lg-binding-button::before,
+.litecontextmenu .litemenu-entry[class*='lg-bind-']::before {
+    content: var(--lg-binding-icon);
+    color: var(--lg-binding-color);
+    font: 600 14px/1 system-ui, sans-serif;
+}
+.litecontextmenu .litemenu-entry[class*='lg-bind-']::before { display: inline-block; width: 20px; }
+.litegraph.dialog.lg-panel .lg-row-tail { align-items: center; gap: 3px; }
+.litegraph.dialog.lg-panel .lg-slot-actions { display: inline-flex; gap: 2px; }
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+}
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button:hover:not(:disabled),
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button:focus-visible { background: var(--lg-panel-hover); border-color: var(--lg-panel-input-border); }
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button.lg-bind-active {
+    background: color-mix(in srgb, var(--lg-binding-color) 16%, transparent);
+    opacity: 1;
+}
+.litecontextmenu .litemenu-entry.lg-bind-active::before { opacity: 1; }
+.litegraph.dialog.lg-panel .lg-expose-all { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; padding: 2px 12px; color: var(--lg-panel-muted); }
+
+/* Keyboard shortcut editor shares the Options/Details panel shell. */
+.litegraph.dialog.lg-shortcuts .lg-shortcut-tools {
+    flex: none;
+    padding: 8px;
+    border-bottom: 1px solid var(--lg-panel-border);
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-search {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    color: inherit;
+    background: var(--lg-panel-input-bg);
+    border: 1px solid var(--lg-panel-input-border);
+    border-radius: 4px;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-status {
+    margin: 6px 0 0;
+    line-height: 1.4;
+    color: inherit;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-actions:not(:empty) { margin-top: 6px; }
+.litegraph.dialog.lg-shortcuts .lg-shortcut-category {
+    margin: 0;
+    padding: 7px 10px 4px;
+    color: var(--lg-panel-accent);
+    font-size: 0.9em;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+    min-height: 30px;
+    padding: 3px 10px;
+    border-bottom: 1px solid var(--lg-panel-border);
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-keys {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: auto;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-unbound { opacity: 0.75; }
+.litegraph.dialog.lg-shortcuts .lg-shortcut-keys .btn,
+.litegraph.dialog.lg-shortcuts .lg-shortcut-actions .btn { padding: 3px 6px; }
+.litegraph.dialog.lg-shortcuts .lg-shortcut-search:focus-visible,
+.litegraph.dialog.lg-shortcuts button:focus-visible { outline: 2px solid var(--lg-panel-accent); outline-offset: -2px; }

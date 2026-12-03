@@ -164,8 +164,11 @@ export class ContextMenu {
             const items = selectable();
             const index = items.indexOf(selected);
             if (filter?.hidden && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
-                filter.value = event.key;
-                updateFilter();
+                if (this.options.onType) this.options.onType(event.key);
+                else {
+                    filter.value = event.key;
+                    updateFilter();
+                }
             } else if (event.key === "Escape" && filter?.value) {
                 filter.value = "";
                 updateFilter();
@@ -292,6 +295,7 @@ export class ContextMenu {
         } else {
             element.innerHTML = value?.title ?? name;
             element.value = value;
+            if (value?.tooltip) element.title = value.tooltip;
 
             if (value) {
                 if (value.disabled) {

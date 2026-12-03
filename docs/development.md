@@ -24,6 +24,7 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/
 | `npm run check` | Lint, builds, type checks, Jest, integration, package, browser smoke, and execution parity |
 | `bun run check:bun` | Native Bun integration tests with per-file isolation, then the Bun launcher; requires a current local build (`bun run build` or `bun run check`) |
 | `bun run test:integration:bun` | `bun test --isolate tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
+| `npm run capture:examples` | Local Firefox screenshots and one-step workability audit of the visible examples; [options and limits](examples.md#local-screenshots-and-workability-audit) |
 | `npm run check:browser` | The [browser smoke test](#browser-smoke-test): `editor_build.html` in a headless Firefox, driven by pointer and key input. Skipped (exit 0) when no Firefox is found |
 | `npm run check:execution-parity` | [Browser and Node execution parity](#browser-and-node-execution-parity) across the built editor and Node runner. Requires Firefox. |
 | `npm run build` | Builds the current source into the ignored package at `.lg/local-build/` |

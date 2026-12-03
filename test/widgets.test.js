@@ -74,12 +74,14 @@ test('text widgets report the new value and the old one (used to report the stal
     const text = node.addWidget('text', 'label', 'old');
     const seen = [];
     graph.events.on('widget-changed', (event) => seen.push([event.detail.value, event.detail.previous]));
-    const canvas = {
+    const canvas = Object.assign(Object.create(LiteGraph.LGraphCanvas.prototype), {
+        ds: { scale: 1 },
         allow_interaction: true,
         getCanvasWindow: () => ({}),
         prompt: (title, value, callback) => callback('new'),
         processNodeWidgets: LiteGraph.LGraphCanvas.prototype.processNodeWidgets,
-    };
+    });
+    node.size = [140, 60];
     text.last_y = 10;
     node.pos = [0, 0];
     canvas.processNodeWidgets(node, [50, 15], { type: 'pointerdown' });
