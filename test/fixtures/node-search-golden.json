@@ -1,0 +1,74 @@
+{
+    "about": "Golden ranking cases for node search (agents/plans/2026-12-04-node-search.md, step 1). Each case says what a user expects, not what the search does today. `status: pass` cases must keep passing; `target` cases fail today and name the plan step meant to fix them (the test marks them test.failing, so a fixed case must be switched to pass). Run `node tools/bench-search.mjs --golden` for a table.",
+    "modules": ["base", "math", "logic", "events", "strings", "math3d", "objects", "watch", "interface", "input", "graphics", "html"],
+    "expectations": {
+        "first": "this type is the first result",
+        "top": "every listed type is within the first `within` results (default: the list's length)",
+        "order": "each type comes before the next one in the list (both must be present)",
+        "absent": "the type is not within the first `within` results"
+    },
+    "cases": [
+        { "id": "exact-clamp", "query": "clamp", "first": "math/clamp", "status": "pass" },
+        { "id": "exact-floor", "query": "floor", "first": "math/floor", "status": "pass" },
+        { "id": "exact-watch", "query": "watch", "first": "basic/watch", "status": "pass" },
+        { "id": "exact-timer", "query": "timer", "first": "events/timer", "status": "pass" },
+        { "id": "exact-rand", "query": "rand", "first": "math/rand", "status": "pass" },
+        { "id": "exact-or", "query": "or", "first": "logic/OR", "status": "pass" },
+        { "id": "exact-lerp-both", "query": "lerp", "top": ["math/lerp", "math3d/vec3-lerp"], "status": "pass" },
+        { "id": "type-segment-if", "query": "if", "first": "logic/IF", "status": "pass" },
+
+        { "id": "prefix-clam", "query": "clam", "first": "math/clamp", "status": "pass" },
+        { "id": "prefix-smooth", "query": "smooth", "first": "math/smoothstep", "status": "pass" },
+        { "id": "prefix-trig", "query": "trig", "first": "math/trigonometry", "step": 3, "status": "target" },
+        { "id": "prefix-concat", "query": "concat", "first": "string/concatenate", "status": "pass" },
+
+        { "id": "camel-upper", "query": "upper", "first": "string/toUpperCase", "status": "pass" },
+        { "id": "camel-upper-case", "query": "upper case", "first": "string/toUpperCase", "status": "pass" },
+        { "id": "camel-to-upper", "query": "to upper", "first": "string/toUpperCase", "status": "pass" },
+        { "id": "camel-for-each", "query": "for each", "first": "logic/CycleForEach", "status": "pass" },
+        { "id": "joined-foreach", "query": "foreach", "first": "logic/CycleForEach", "status": "pass" },
+        { "id": "words-json-parse", "query": "json parse", "first": "basic/jsonparse", "status": "pass" },
+        { "id": "words-vec3-length", "query": "vec3 length", "first": "math3d/vec3-length", "status": "pass" },
+        { "id": "words-html-get", "query": "html get", "first": "html/element_value", "status": "pass" },
+        { "id": "words-set-prop", "query": "set prop", "first": "objects/set_property", "status": "pass" },
+        { "id": "words-array-length", "query": "array length", "first": "basic/array_length", "status": "pass" },
+
+        { "id": "initials-tuc", "query": "tuc", "first": "string/toUpperCase", "step": 3, "status": "target" },
+        { "id": "initials-jp", "query": "jp", "top": ["basic/jsonparse"], "within": 3, "step": 3, "status": "target" },
+        { "id": "initials-ctn", "query": "ctn", "first": "math/to_number", "step": 3, "status": "target" },
+
+        { "id": "typo-clmap", "query": "clmap", "first": "math/clamp", "step": 3, "status": "target" },
+        { "id": "typo-trigonometri", "query": "trigonometri", "first": "math/trigonometry", "step": 3, "status": "target" },
+        { "id": "typo-smothstep", "query": "smothstep", "first": "math/smoothstep", "step": 3, "status": "target" },
+        { "id": "typo-concatinate", "query": "concatinate", "first": "string/concatenate", "step": 3, "status": "target" },
+        { "id": "typo-normalise", "query": "normalise", "first": "math3d/vec3-normalize", "step": 3, "status": "target" },
+        { "id": "typo-guard-or", "query": "or", "absent": "logic/CycleFOR", "within": 1, "status": "pass" },
+
+        { "id": "alias-toggle", "query": "toggle", "top": ["basic/boolean", "widget/toggle"], "status": "pass" },
+        { "id": "alias-bool", "query": "bool", "top": ["basic/boolean"], "within": 3, "status": "pass" },
+
+        { "id": "desc-absolute", "query": "absolute", "first": "math/abs", "status": "pass" },
+        { "id": "desc-dot-product", "query": "dot product", "first": "math3d/vec3-dot", "status": "pass" },
+        { "id": "desc-random", "query": "random", "top": ["math/rand"], "within": 2, "status": "pass" },
+
+        { "id": "many-branch", "query": "branch", "top": ["logic/IF", "events/branch", "math/branch"], "status": "pass" },
+        { "id": "many-sequence", "query": "sequence", "top": ["logic/sequence", "events/sequence"], "status": "pass" },
+        { "id": "many-compare", "query": "compare", "top": ["math/compare", "string/compare"], "within": 3, "status": "pass" },
+        { "id": "segments-xyz", "query": "xyz", "top": ["math3d/vec3-to-xyz", "math3d/xyz-to-vec3"], "step": 3, "status": "target" },
+        { "id": "segments-vec2", "query": "vec2", "top": ["math3d/vec2-to-xy", "math3d/xy-to-vec2"], "status": "pass" },
+        { "id": "word-order-vec3-to-xyz", "query": "vec3 to xyz", "first": "math3d/vec3-to-xyz", "status": "pass" },
+        { "id": "word-order-xyz-to-vec3", "query": "xyz to vec3", "first": "math3d/xyz-to-vec3", "step": 3, "status": "target" },
+        { "id": "filter-category", "query": "c:events delay", "first": "events/delay", "status": "pass" },
+
+        { "id": "ctx-number-clamp", "query": "clamp", "context": { "from": "output", "type": "number" }, "first": "math/clamp", "status": "pass" },
+        { "id": "ctx-number-offers-watch", "query": "", "context": { "from": "output", "type": "number" }, "top": ["basic/watch"], "within": 200, "step": 5, "status": "target" },
+        { "id": "ctx-number-watch", "query": "watch", "context": { "from": "output", "type": "number" }, "first": "basic/watch", "step": 5, "status": "target" },
+        { "id": "ctx-number-to-string", "query": "to string", "context": { "from": "output", "type": "number" }, "first": "string/toString", "step": 5, "status": "target" },
+        { "id": "ctx-number-exact-first", "query": "", "context": { "from": "output", "type": "number" }, "order": ["math/abs", "basic/watch"], "step": 5, "status": "target" },
+        { "id": "ctx-vec3-exact-first", "query": "", "context": { "from": "output", "type": "vec3" }, "order": ["math3d/vec3-length", "basic/watch"], "step": 5, "status": "target" },
+        { "id": "ctx-boolean-not", "query": "not", "context": { "from": "output", "type": "boolean" }, "first": "logic/NOT", "status": "pass" },
+        { "id": "ctx-string-upper", "query": "upper", "context": { "from": "output", "type": "string" }, "first": "string/toUpperCase", "status": "pass" },
+        { "id": "ctx-wants-boolean-and", "query": "and", "context": { "from": "input", "type": "boolean" }, "first": "logic/AND", "status": "pass" },
+        { "id": "ctx-event-delay", "query": "delay", "context": { "from": "output", "type": "event" }, "first": "events/delay", "step": 5, "status": "target" }
+    ]
+}

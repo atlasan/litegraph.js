@@ -314,6 +314,10 @@ Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priori
 
 **Done** ([plan](2026-11-23-hmd-usability-first-pass.md), [execution](../executions/2026-11-24-hmd-usability-first-pass.md)), authorized 2026-11-23 and verified 2026-11-24. Feedback intake on `LG/dev_hmd_examples_nodes_icons`, then implementation on `LG/dev_hmd_usability`, merged into `LG/dev`: pack/section starter workflows in the existing editor, six explained examples, boolean and bounded auto-watch improvements, optional glyph/emoji slot labels. SVG asset management, schema validation, automatic wiring and generated-workflow reconciliation stay deferred. This is a named track, not a wave.
 
+## Node search track
+
+**Accepted** 2026-12-04 ([plan](2026-12-04-node-search.md), [record](../executions/2026-12-04-node-search.md)); parallel work on `LG/dev_node_search`. Step 1 (golden ranking cases, `tools/bench-search.mjs`) done: 37/54 cases pass at baseline. One search service (`NodeSearchIndex`) for the search box and the Nodes palette: forgiving matching (prefix, initials, typos, tags), connection-aware ranking with the slot to connect, recents and favourites (USE-07), presets and subgraph providers, a structured and accessible search box (`src/searchbox.js`), and `LiteGraph.Search.*` tunables.
+
 ## Deferred (each needs its own proposal)
 
 Virtual/broadcast links, link routing as default, app mode / published parameters, graph tabs, remote pack registry, TypeScript migration, renderer change, async workflow scheduler.

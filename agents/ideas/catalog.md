@@ -50,7 +50,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | USE-04 | Publish a saved graph as an endpoint or MCP tool | P7 P8 | runtime | M | ref | sketched |
 | USE-05 | Editor / manager / runner application split | P8 | app | M | ref | seed |
 | USE-06 | Node reference generated from the registry, searchable by agents (→ FLW-23) | P9 P10 | ext | S | ref | promoted |
-| USE-07 | Recent-nodes palette | P10 | ext | S | ref | seed |
+| USE-07 | Recent-nodes palette ([node search plan](../plans/2026-12-04-node-search.md), usage store) | P10 | ext | S | ref | promoted |
 | USE-08 | Code-generation targets (LangGraph, JS, server steps) | P6 P7 P8 | io | L | adapt | seed |
 | USE-09 | Headless-browser smoke test of built bundles in the gate (done with Firefox through WebDriver BiDi: [plan](../plans/2026-11-25-browser-smoke.md)) | P10 | runtime | S | none | promoted |
 | USE-10 | Domain-object slot type and host-plugin embedding | P6 | core | M | none | seed |

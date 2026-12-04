@@ -23,7 +23,7 @@ This is a map for finding things, not a contract; contracts are in [docs/develop
 | `tools/browser/` | Browser smoke test (`npm run check:browser`): `firefox-bidi.mjs` locates and controls Firefox, and `smoke.mjs` checks editor gestures and undo. |
 | `tools/execution-parity/` | `npm run check:execution-parity` compares ordered traces and stopped checkpoints in the built editor and Node runner, including deferred actions inside linked subgraphs. |
 | `tools/ci/`, `.github/workflows/validate.yml` | Local CI (`npm run ci:local`, `lg ci`): `ci.mjs` (clean clones under `.lg/ci/work/`, parallel runs, steps, reports in `.lg/ci/runs/`, notes, PR comments, the GitHub switch), `core.mjs` (arguments, step table, log parsers, summary line, `report.md`), `pack-smoke.mjs` (the packed-install checks). The workflow is gated on the repository variable `LG_GITHUB_CI` = `on` (off by default) |
-| `tools/` | Gate scripts (`check-build`, `check-types`), node:test suites, fixtures; `node-reference.mjs` (`npm run docs:nodes`: the node reference in `docs/nodes/`, and the catalog loader the catalog test uses); `hook-docs.mjs` (`npm run docs:callbacks`: the generated hook and event tables of `docs/callbacks.md`) |
+| `tools/` | Gate scripts (`check-build`, `check-types`), node:test suites, fixtures; `node-reference.mjs` (`npm run docs:nodes`: the node reference in `docs/nodes/`, and the catalog loader the catalog test uses); `hook-docs.mjs` (`npm run docs:callbacks`: the generated hook and event tables of `docs/callbacks.md`); `search-golden.mjs` and `bench-search.mjs` (node search golden ranking cases from `test/fixtures/node-search-golden.json`, and the per-keystroke benchmark) |
 | `test/` | Jest suites |
 | `csharp/` | Experimental C#/Unity port, untouched since 2023 |
 
