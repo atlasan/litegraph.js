@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-02 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-12-03 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -58,6 +58,8 @@ The 0.18.1 Bun integration suite passes all 185 tests with per-file isolation, i
 
 **Current editor follow-up.** Compact Sequence layouts, typed slot and widget bindings with bulk property exposure and opt-in custom inputs, named workflow saves, the collapsible Nodes palette, keyboard context menus, and link-drag panning are implemented in the 0.18.1 release candidate. Expanded title renaming, compact collapsed controls, and configurable screen-size hover help are also included. Input widgets use full controls at 100% zoom and editable compact controls below it. Group-title overflow and the subdued overview type label are opt-in. See the [editor guide](../../docs/guide.md#node-titles-controls-and-tooltips).
 
+**Open issue (found 2026-12-03 in nunuStudio).** Since `0398ca0b`, a canvas below `LiteGraph.Canvas.ValuePreviewZoom` (0.45) is in overview detail and skips `onDrawBackground` and `onDrawForeground` for every node. Nodes whose body is content rather than controls go blank when a host fits a graph into a small view. nunuStudio's Graph Debug fits its texture graph at zoom 0.40, so its Texture Preview node shows no image, and `test/e2e/shadertexture.spec.mjs` fails with the `ec5b93c4` bundle while it passes with the `5e9e9a54` milestone bundle. Proposed fix: a per-node opt-in to keep drawing its background in overview detail, with a browser check. nunuStudio uses the marked `ec5b93c4` build with this issue open.
+
 The [typed inputs as widgets plan](2026-11-29-input-widgets.md) records the shared value contract, optional property exposure, and the audit of all 25 base-pack nodes.
 
 The release includes automatic typed input editors, reviewed base and math bindings, and registry-wide compatibility checks. [Peer review and rollout plan](2026-11-29-automatic-input-widget-review.md)
@@ -68,7 +70,7 @@ The release includes automatic typed input editors, reviewed base and math bindi
 
 | Wave | Theme | Status |
 |---|---|---|
-| Track | [Legacy project compatibility and 3D editor integration](2026-11-27-legacy-projects-and-editor-integration.md) | **In progress.** WebGLStudio’s bundled and Atlasan classic runtimes pass the same code, material shader, and integration suites. The host’s `test/legacy-compat/modern-comparison.json` records the results. nunuStudio has a prototype-format import, graph tab, and host-driven playback ([verification](../executions/2026-11-27-nunustudio-litegraph.md)). Reverse export and the separate nunuStudio shader pilot remain open. |
+| Track | [Legacy project compatibility and 3D editor integration](2026-11-27-legacy-projects-and-editor-integration.md) | **In progress.** WebGLStudio’s bundled and Atlasan classic runtimes pass the same code, material shader, and integration suites. The host’s `test/legacy-compat/modern-comparison.json` records the results. nunuStudio (branch `nunu_litegraph`, three.js r187) has milestone 4 done: the prototype-format import, graph tab, object bindings, host-driven Play and Stop, Graph Debug, bundled starters, and the published web runtime ([verification](../executions/2026-11-27-nunustudio-litegraph.md)). Its milestone 6 work also landed: Shader Graph materials, WebGLStudio `.GRAPH.json` import and export, and ShaderCode ports, covered by its Playwright suites. Reverse export remains open. Open issue: overview detail blanks nunuStudio's Texture Preview (see [0.18.1](#0181-legacy-editor-restoration-and-editor-polish)). |
 | Track | [Browser and Node execution parity](2026-11-27-browser-node-execution-parity.md) | Trace comparison covers linked instance state and deferred queues across stop/start, reopen, and explicit clearing, plus paused inspection for unavailable models |
 | 0 | Safety and correctness | **Done**: [PR #5](https://github.com/atlasan/litegraph.js/pull/5) merged into `master`; follow-up [PR #6](https://github.com/atlasan/litegraph.js/pull/6) merged into `master` and `LG/dev` |
 | 1 | Platform layer | **Done** (`LG/wave1_platform` + `LG/wave1_finish`), merged into `LG/dev` and `master` ([PR #8](https://github.com/atlasan/litegraph.js/pull/8)) |
