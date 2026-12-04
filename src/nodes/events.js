@@ -2,12 +2,14 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/events" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/events", version: LiteGraph.VERSION, title: "Events", description: "Execution flow: triggers, sequences, timers, delays, counters, gates and filters that pass events between nodes.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/events", version: LiteGraph.VERSION, title: "Events", description: "Execution flow: triggers, sequences, timers, delays, counters, gates and filters that pass events between nodes.", tags: ["event", "flow"], builtin: true });
 
 // Show value inside the debug console
 class LogEvent {
 
     static title = "Log Event";
+    static tags = ["debug"];
+    static keywords = ["print"];
     static desc = "Log event in console";
 
     constructor() {
@@ -427,6 +429,7 @@ LiteGraph.registerNodeType("events/branch", EventBranch);
 class EventCounter {
 
     static title = "Counter";
+    static keywords = ["count"];
     static desc = "Counts events";
 
     constructor() {
@@ -502,6 +505,7 @@ class DelayEvent {
     static inputProperties = { time_in_ms: "time_in_ms" };
 
     static title = "Delay";
+    static keywords = ["wait"];
     static desc = "Delays one event";
     // counts time in the step loop: ALWAYS only (B7)
     static def = {
@@ -561,6 +565,7 @@ class TimerEvent {
     static inputProperties = { interval: "interval" };
 
     static title = "Timer";
+    static keywords = ["interval", "clock", "tick"];
     static desc = "Sends an event every N milliseconds";
     static def = {
         execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },

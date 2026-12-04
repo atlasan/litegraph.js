@@ -553,6 +553,10 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     execSlotLayoutName(): string | ExecSlotLayout;
     /** declares the execution needs of registered types (in-class form: static def.execution) */
     declareNodeExecution(types: string | string[], execution: NodeExecutionDeclaration): void;
+    /** appends search tags and keywords to registered types (the in-class form is `static tags` / `static keywords`) */
+    declareNodeSearch(types: string | string[], search?: { tags?: string[]; keywords?: string[] }): void;
+    /** tags a definition earns from its declarations: pure, volatile, ticks, loop, branches, event */
+    deriveNodeTags(def: object, execution: Readonly<NodeExecutionDeclaration> | null): string[];
     /** the modes a node may use under its graph's model */
     getValidNodeModes(node: LGraphNode): number[];
     listExecutionModels(): ExecutionModel[];
@@ -2830,6 +2834,10 @@ export interface NodeDefinition {
     usage: string;
     category: string;
     search_aliases: readonly string[];
+    /** lower-case search labels: the type's own (`tags`), its pack's, and derived ones (see LiteGraph.deriveNodeTags) */
+    tags: readonly string[];
+    /** lower-case searchable synonyms, not shown */
+    keywords: readonly string[];
     /** what the type needs from its runtime: "browser", "node", "webgl", "audio", "midi", "dom", "network", "sys", or custom */
     capabilities: readonly string[];
     deprecated: boolean;
@@ -2878,6 +2886,8 @@ export interface PackManifest {
     version: string;
     title?: string;
     description?: string;
+    /** search tags inherited by the pack's node types */
+    tags?: string[];
     /** true for the node families shipped with litegraph (never stamped, always compatible) */
     builtin?: boolean;
     /** e.g. { litegraph: ">=0.10.0" } */

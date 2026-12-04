@@ -355,7 +355,7 @@ export class LiteGraphClass {
     }
 
     includeBasicNodes(){
-        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call.", builtin: true });
+        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call.", tags: ["subgraph"], builtin: true });
         try {
             this.registerNodeType("graph/subgraph", Subgraph);
             this.registerNodeType("graph/input", GraphInput);
@@ -414,6 +414,10 @@ export class LiteGraphClass {
             if (rule.match(type)) rule.capabilities.forEach((capability) => capabilities.add(capability));
         }
         const slots = (value) => Array.isArray(value) ? value.map((slot) => Object.freeze({ ...slot })) : null;
+        const words = (value) => [...new Set(list(value).filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase()).filter(Boolean))];
+        const execution = ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution);
+        const packOf = this.packs?.packOf(type) ?? null;
+        const packTags = packOf ? (this.packs.get(packOf.id)?.tags ?? []) : [];
         return Object.freeze({
             type,
             title: own.display_name ?? own.title ?? base_class.title ?? type,
@@ -422,18 +426,42 @@ export class LiteGraphClass {
             usage: own.usage ?? base_class.usage ?? "",
             category: own.category ?? base_class.category ?? "",
             search_aliases: Object.freeze([...list(own.search_aliases), ...list(base_class.search_aliases)]),
+            // searchable labels, shown in search results: the type's own, its pack's, and derived ones (see deriveNodeTags)
+            tags: Object.freeze(words([...list(own.tags), ...list(base_class.tags), ...packTags, ...this.deriveNodeTags(own, execution)])),
+            // more searchable words (synonyms), never shown
+            keywords: Object.freeze(words([...list(own.keywords), ...list(base_class.keywords)])),
             capabilities: Object.freeze([...capabilities]),
             deprecated: !!(own.deprecated ?? base_class.deprecated),
             experimental: !!(own.experimental ?? base_class.experimental),
             hidden: !!(own.hidden ?? base_class.skip_list),
             source: own.source ?? base_class.source ?? null,
             icon: own.icon ?? base_class.icon ?? null,
-            pack: this.packs?.packOf(type) ? Object.freeze(this.packs.packOf(type)) : null,
+            pack: packOf ? Object.freeze(packOf) : null,
             inputs: slots(own.inputs),
             outputs: slots(own.outputs),
             // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
-            execution: ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution),
+            execution,
         });
+    }
+
+    /**
+     * Tags a definition earns from what it declares: `pure` / `volatile` / `ticks` / `loop` /
+     * `branches` from its execution declaration, and `event` when a declared slot carries events.
+     * @param {object} def - the class's `static def` (or {})
+     * @param {object|null} execution - the normalized execution declaration
+     * @returns {string[]}
+     */
+    deriveNodeTags(def, execution) {
+        const tags = [];
+        if (execution) {
+            if (execution.volatile) tags.push("volatile");
+            else if (execution.pure) tags.push("pure");
+            for (const flag of ["ticks", "loop", "branches"]) if (execution[flag]) tags.push(flag);
+        }
+        const eventTypes = [this.EVENT, this.ACTION, String(this.EVENT), "_event_", "event", "action"];
+        const slots = [...(Array.isArray(def.inputs) ? def.inputs : []), ...(Array.isArray(def.outputs) ? def.outputs : [])];
+        if (slots.some((slot) => eventTypes.includes(typeof slot?.type === "string" ? slot.type.toLowerCase() : slot?.type))) tags.push("event");
+        return tags;
     }
 
     /**
@@ -447,6 +475,23 @@ export class LiteGraphClass {
             const base_class = this.registered_node_types[type];
             if (!base_class) continue;
             base_class.execution = { ...(base_class.execution ?? {}), ...execution };
+            this.refreshNodeDefinition(type);
+        }
+    }
+
+    /**
+     * Adds search tags and keywords to registered node types without editing their classes
+     * (`static tags` / `static keywords`, or the same fields of `static def`, are the in-class form).
+     * They are appended to what the class declares, then the definitions are recomputed.
+     * @param {string|string[]} types
+     * @param {{tags?: string[], keywords?: string[]}} search
+     */
+    declareNodeSearch(types, { tags = [], keywords = [] } = {}) {
+        for (const type of Array.isArray(types) ? types : [types]) {
+            const base_class = this.registered_node_types[type];
+            if (!base_class) continue;
+            base_class.tags = [...[].concat(base_class.tags ?? []), ...tags];
+            base_class.keywords = [...[].concat(base_class.keywords ?? []), ...keywords];
             this.refreshNodeDefinition(type);
         }
     }
@@ -664,13 +709,13 @@ export class LiteGraphClass {
     }
 
     /**
-     * Lower-case text the search box matches against: type, title, aliases and description.
+     * Lower-case text the search box matches against: type, title, aliases, tags, keywords and description.
      * @returns {string}
      */
     getNodeSearchText(type) {
         const def = this.node_definitions[type];
         if (!def) return String(type).toLowerCase();
-        return [type, def.title, ...def.search_aliases, def.description].filter(Boolean).join(" \n").toLowerCase();
+        return [type, def.title, ...def.search_aliases, ...def.tags, ...def.keywords, def.description].filter(Boolean).join(" \n").toLowerCase();
     }
 
     /**

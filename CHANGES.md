@@ -1,7 +1,12 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
-# 0.18.1
+# Unreleased
+
+## Added
+
+* **Node search metadata:** node definitions have `tags` (shown labels) and `keywords` (hidden synonyms), from `static tags` / `static keywords`, `static def`, the pack manifest's `tags` and tags derived from the execution declaration and event slots. `LiteGraph.declareNodeSearch` adds them to registered types. The built-in packs and common nodes are tagged (for example *Lerp*: `mix`, `interpolate`). `getNodeSearchText` includes them; ranking uses them from the next node search step.
+
 
 ## Added
 

@@ -1,6 +1,6 @@
 // built-in pack: node types registered below belong to "litegraph/nodejs-process" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/nodejs-process", version: LiteGraph.VERSION, title: "Node.js process", description: "Node.js process and host information (runner and Node.js only).", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/nodejs-process", version: LiteGraph.VERSION, title: "Node.js process", description: "Node.js process and host information (runner and Node.js only).", tags: ["process", "node"], builtin: true });
 
 class NodeProcessInfo {
     static title = "Process info";

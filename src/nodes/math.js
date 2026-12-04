@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/math" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/math", version: LiteGraph.VERSION, title: "Math", description: "Number operations, comparisons, ranges, random and noise, formulas, interpolation and vector helpers.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/math", version: LiteGraph.VERSION, title: "Math", description: "Number operations, comparisons, ranges, random and noise, formulas, interpolation and vector helpers.", tags: ["math", "number"], builtin: true });
 
 // Converter
 class Converter {
@@ -105,6 +105,7 @@ LiteGraph.registerNodeType("math/bypass", Bypass);
 class ToNumber {
 
     static title = "to Number";
+    static keywords = ["parse", "cast", "convert"];
     static desc = "Cast to number";
 
     constructor() {
@@ -124,6 +125,7 @@ class MathRange {
     static inputProperties = { in: "in", in_min: "in_min", in_max: "in_max", out_min: "out_min", out_max: "out_max" };
 
     static title = "Range";
+    static keywords = ["remap", "map"];
     static desc = "Convert a number from one range to another";
 
     constructor() {
@@ -185,6 +187,7 @@ class MathRand {
     static inputProperties = { min: "min", max: "max" };
 
     static title = "Rand";
+    static keywords = ["random"];
     static desc = "Random number";
 
     constructor() {
@@ -221,6 +224,7 @@ LiteGraph.registerNodeType("math/rand", MathRand);
 class MathNoise {
 
     static title = "Noise";
+    static keywords = ["perlin", "random"];
     static desc = "Random number with temporal continuity";
 
     constructor() {
@@ -337,6 +341,7 @@ LiteGraph.registerNodeType("math/spikes", MathSpikes);
 class MathClamp {
 
     static title = "Clamp";
+    static keywords = ["limit", "constrain"];
     static desc = "Clamp number between min and max";
 
     constructor() {
@@ -379,6 +384,7 @@ class MathLerp {
     static inputProperties = { f: "f" };
 
     static title = "Lerp";
+    static keywords = ["mix", "interpolate", "blend"];
     static desc = "Linear Interpolation";
 
     constructor() {
@@ -414,6 +420,7 @@ LiteGraph.registerNodeType("math/lerp", MathLerp);
 class MathAbs {
 
     static title = "Abs";
+    static keywords = ["absolute"];
     static desc = "Absolute";
 
     constructor() {
@@ -513,6 +520,7 @@ LiteGraph.registerNodeType("math/smoothstep", MathSmoothStep);
 class MathScale {
 
     static title = "Scale";
+    static keywords = ["multiply"];
     static desc = "v * factor";
 
     constructor() {
@@ -555,6 +563,7 @@ LiteGraph.registerNodeType("math/gate", Gate);
 class MathAverageFilter {
 
     static title = "Average";
+    static keywords = ["smooth", "mean"];
     static desc = "Average Filter";
 
     constructor() {
@@ -645,6 +654,7 @@ class MathOperation {
 
     static resultType = "number,array,object";
     static title = "Operation";
+    static keywords = ["add", "subtract", "multiply", "divide", "plus", "minus", "sum", "power", "modulo"];
     static desc = "Easy math operators";
 
     constructor() {
@@ -783,6 +793,7 @@ class MathCompare {
     static inputProperties = { A: "A", B: "B" };
 
     static title = "Compare";
+    static keywords = ["equal", "greater", "less"];
     static desc = "compares between two values";
 
     constructor() {
@@ -970,6 +981,7 @@ class MathAccumulate {
     static inputProperties = { increment: "inc" };
 
     static title = "Accumulate";
+    static keywords = ["sum", "integrate"];
     static desc = "Increments a value every time";
 
     constructor() {
@@ -995,6 +1007,7 @@ class MathTrigonometry {
     static inputProperties = { amplitude: "amplitude", offset: "offset" };
 
     static title = "Trigonometry";
+    static keywords = ["sin", "cos", "tan"];
     static desc = "Sin Cos Tan";
 
     constructor() {
@@ -1082,6 +1095,7 @@ class MathFormula {
     static inputProperties = { x: "x", y: "y" };
 
     static title = "Formula";
+    static keywords = ["expression", "equation"];
     static desc = "Compute formula";
 
     constructor() {

@@ -124,6 +124,8 @@ function normalizePackManifest(manifest) {
         version: manifest.version,
         title: typeof manifest.title === "string" ? manifest.title : manifest.id,
         description: typeof manifest.description === "string" ? manifest.description : "",
+        // inherited by the pack's node types (NodeDefinition.tags), lower-cased
+        tags: Object.freeze([...new Set(packStringList(manifest.tags).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]),
         builtin: manifest.builtin === true,
         requires: Object.freeze(requires),
         nodes: Object.freeze(packStringList(manifest.nodes)),

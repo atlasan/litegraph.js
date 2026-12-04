@@ -55,6 +55,40 @@ Some cases already pass, and they guard against regressions:
 | `node tools/bench-search.mjs --golden` | 37/54 pass; 0 differ from their status |
 | `npm run check` (Node 22.23.5) | pass: Jest 67 suites / 1268 tests, integration 185/185, builds, types, browser smoke, execution parity 5/5 |
 
+## Step 2: search metadata
+
+### Changes
+
+- `describeNodeType` gains two fields.
+  - **`tags`:** the type's own (`static def.tags`, `static tags`), then its pack's, then derived ones, lower-cased, trimmed and deduplicated.
+  - **`keywords`:** own synonyms, never shown.
+- `LiteGraph.deriveNodeTags(def, execution)` gives the derived tags:
+  - `pure`, or `volatile` instead of it;
+  - `ticks`, `loop` and `branches` from the execution declaration;
+  - `event` when a declared slot type is `EVENT` / `ACTION` / `_event_`.
+- Pack manifests normalize `tags`, and the pack's types inherit them. Types are attributed to their pack before their definition is built, so no extra refresh is needed.
+- `LiteGraph.declareNodeSearch(types, {tags, keywords})` appends to registered types and refreshes their definitions. This was not in the plan. It is needed for `wrapFunctionAsNode` types (`src/nodes/strings.js`), which have no class to carry the statics, and it lets hosts tag another pack's nodes.
+- `getNodeSearchText` includes the tags and keywords.
+- **Built-in catalog:**
+  - every built-in pack has tags (for example `litegraph/math`: `math`, `number`; `litegraph/strings`: `text`, `string`);
+  - 35 nodes have synonyms (`static keywords`, or `declareNodeSearch` for the string functions), for example *Lerp*: `mix`, `interpolate`, `blend`; *Operation*: `add`, `subtract`, `multiply`, …;
+  - *Watch*, *Console*, *Alert* and *Log Event* are tagged `debug`.
+- Declarations: `NodeDefinition.tags` / `keywords`, `PackManifest.tags`, `declareNodeSearch`, `deriveNodeTags`. Docs: `docs/guide.md` (node definitions) and `CHANGES.md` (Unreleased).
+
+### Deviation from the plan
+
+The plan listed `exec` and the execution `models` among the derived tags. Both are left out:
+- exec slots are a per-model rule, not a property of the type;
+- model names would tag almost every declared node.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `test/node-definitions.test.js` | 4 new tests: merge order and case, pack inheritance, derived tags, `declareNodeSearch`, built-in tags and keywords |
+| `node tools/bench-search.mjs --golden` | 37/54, unchanged: `NodeSearch.score` does not read the new fields yet (step 3) |
+| `npm run check` (Node 22.23.5) | pass: Jest 67 suites / 1272 tests, integration 185/185, builds, types, browser smoke, execution parity 5/5 |
+
 ## Left open
 
-- Steps 2–9 of the plan.
+- Steps 3–9 of the plan.
