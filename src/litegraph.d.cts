@@ -1055,6 +1055,8 @@ export declare class LGraphNode {
     widgets_start_y: number;
     /** if you render outside the node, it will be clipped */
     clip_area: boolean;
+    /** Keep drawing the expanded node background at overview zoom. */
+    draw_background_in_overview?: boolean;
     /** if set to false it wont be resizable with the mouse */
     resizable: boolean;
     /** slots are distributed horizontally */

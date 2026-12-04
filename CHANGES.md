@@ -5,6 +5,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Added
 
+* Preview nodes can opt into background drawing at overview zoom with `draw_background_in_overview`.
 * Automatic typed input widgets share their local value with Details and declared property bindings. Selected nodes can show or hide these editors or inherit the graph and editor preference. The math family preserves saved operands while wired, including when a wire carries `undefined`.
 
 * Restored the **legacy editor** with its original shell and a catalog of original and new upstream-compatible demos. Both editors link to each other from the toolbar. The minimal legacy editor and canvas embed example have their own pages.

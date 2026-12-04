@@ -5247,7 +5247,7 @@ export class LGraphCanvas {
         }
         ctx.shadowColor = "transparent";
         
-        if (this.widgetDetail() !== "overview") {
+        if (this.widgetDetail() !== "overview" || (node.draw_background_in_overview && !node.flags.collapsed)) {
             node.processCallbackHandlers("onDrawBackground", {
                 def_cb: node.onDrawBackground
             }, ctx, this, this.canvas, this.graph_mouse);
