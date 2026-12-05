@@ -3459,10 +3459,19 @@ export interface NodeTitleButton {
     onClick?(node: LGraphNode, canvas: LGraphCanvas, e: any): void;
 }
 
+export interface NodeSearchQueryFilters { i: string[]; o: string[]; c: string[]; s: string[]; p?: string[]; t?: string[]; is?: string[]; [prefix: string]: string[] | undefined }
+export interface NodeSearchQueryToken { kind: 'term' | 'phrase' | 'filter'; prefix?: string; value: string; negate: boolean; raw: string; start: number; end: number }
 export interface NodeSearchQuery {
     terms: string[];
-    filters: { i: string[]; o: string[]; c: string[]; s: string[] };
+    filters: NodeSearchQueryFilters;
+    /** quoted phrases (parseQuery always sets it) */
+    phrases?: string[];
+    /** what a leading `-` excludes */
+    exclude?: { terms: string[]; phrases: string[]; filters: NodeSearchQueryFilters } | null;
+    /** every piece with its position in the text */
+    tokens?: NodeSearchQueryToken[];
 }
+export interface NodeSearchPrefixContext { search: NodeSearch; inputs(): string[]; outputs(): string[]; favorites(): Set<string>; recent(): Set<string> }
 /** Node search without a DOM: `add i:number c:math s:core` (see src/nodesearch.js). */
 export interface SubgraphComponentEntry {
     type: string;
@@ -3571,10 +3580,20 @@ export declare const SubgraphDefs: {
 };
 
 /** The search entry of a node definition (see NodeSearch.entryFor). */
-export interface NodeSearchValue { text: string; tokens: string[]; starts: number[]; initials: string; mask: number; tokenMasks: number[] }
+export interface NodeSearchValue { text: string; tokens: string[]; starts: number[]; joined: string; initials: string; mask: number; tokenMasks: number[] }
 export interface NodeSearchResult { type: string; score: number; def: NodeDefinition; /** matched character ranges of the title */ ranges: Array<[number, number]> }
 export declare class NodeSearch {
+    /** the 0.18 prefixes; QUERY_PREFIXES lists every built-in */
     static FILTER_PREFIXES: string[];
+    static readonly QUERY_PREFIXES: Readonly<Record<string, { describe: string; empty?: boolean; values?(): string[]; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean }>>;
+    /** `is:` flags: favorite, recent, deprecated, experimental */
+    static readonly QUERY_FLAGS: Readonly<Record<string, (def: NodeDefinition, context: NodeSearchPrefixContext) => boolean>>;
+    static readonly QUERY_FLAG_ALIASES: Readonly<Record<string, string>>;
+    /** the flag an `is:` value names (exact, alias or unique start), else null */
+    static resolveFlag(value: string): string | null;
+    /** adds a `prefix:value` filter; built-ins cannot be replaced */
+    registerQueryPrefix(prefix: string, spec: { describe?: string; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean; values?(): string[] }): () => void;
+    listQueryPrefixes(): Array<{ prefix: string; describe: string; builtin: boolean; values: string[] | null }>;
     /** default field weights: title, type, aliases, tags, keywords, category, pack, description */
     static readonly WEIGHTS: Readonly<Record<string, number>>;
     /** tier scores: exact, firstWord, word, prefix, wordPrefix, initials, initialsPrefix, substring, typo, typo2, subsequence, orderBonus */
@@ -3589,19 +3608,20 @@ export declare class NodeSearch {
     /** forgets cached entries (all, or one type) */
     invalidate(type?: string): void;
     /** null when a word matches nothing */
-    scoreDefinition(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms">): { score: number; ranges: Array<[number, number]> } | null;
+    scoreDefinition(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): { score: number; ranges: Array<[number, number]> } | null;
     /** matchesFilters with slot types cached per slot-type registry version */
-    matchesQueryFilters(def: NodeDefinition, filters: NodeSearchQuery["filters"]): boolean;
+    matchesQueryFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     static normalize(text: string): string;
     static tokenize(text: string): string[];
     static editDistance(a: string, b: string, max?: number): number;
     static letterMask(text: string): number;
-    registerFilter(filter: { id: string; name?: string; predicate(def: NodeDefinition): boolean; enabled?(): boolean }): () => void;
+    /** `lift`: an `is:` flag that switches the filter off for that query */
+    registerFilter(filter: { id: string; name?: string; predicate(def: NodeDefinition): boolean; enabled?(): boolean; lift?: string | null }): () => void;
     listFilters(): Array<{ id: string; name: string }>;
-    passesFilters(def: NodeDefinition): boolean;
-    static parseQuery(text: string): NodeSearchQuery;
-    static matchesFilters(def: NodeDefinition, filters: NodeSearchQuery["filters"]): boolean;
+    passesFilters(def: NodeDefinition, query?: NodeSearchQuery): boolean;
+    static parseQuery(text: string, search?: NodeSearch): Required<NodeSearchQuery>;
+    static matchesFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     /** -1 when a word does not match */
-    static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms">): number;
+    static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): number;
     search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean }): NodeSearchResult[];
 }

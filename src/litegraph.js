@@ -869,8 +869,8 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Search.ShowDeprecated", name: "Show deprecated nodes in search", default: false });
             this.settings.define({ id: "LiteGraph.Search.ShowExperimental", name: "Show experimental nodes in search", default: true });
             this.settings.define({ id: "LiteGraph.Search.Fuzzy", name: "Forgiving node search", type: "combo", options: ["typo", "subsequence", "off"], default: "typo", tooltip: "typo: also match one or two wrong letters and letters in order; subsequence: letters in order only; off: prefixes, words, initials and substrings only." });
-            this.nodeSearch.registerFilter({ id: "core.deprecated", name: "Deprecated", predicate: (def) => !def.deprecated, enabled: () => !this.settings.get("LiteGraph.Search.ShowDeprecated") });
-            this.nodeSearch.registerFilter({ id: "core.experimental", name: "Experimental", predicate: (def) => !def.experimental, enabled: () => !this.settings.get("LiteGraph.Search.ShowExperimental") });
+            this.nodeSearch.registerFilter({ id: "core.deprecated", name: "Deprecated", predicate: (def) => !def.deprecated, lift: "deprecated", enabled: () => !this.settings.get("LiteGraph.Search.ShowDeprecated") });
+            this.nodeSearch.registerFilter({ id: "core.experimental", name: "Experimental", predicate: (def) => !def.experimental, lift: "experimental", enabled: () => !this.settings.get("LiteGraph.Search.ShowExperimental") });
         }
         if (!this.nodeBadges) {
             this.nodeBadges = createNodeBadgeRegistry();

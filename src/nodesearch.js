@@ -5,9 +5,12 @@ import { LiteGraph } from "./litegraph.js";
  * (LiteGraph.getNodeDefinition), plus a registry of definition filters.
  * Plan: agents/plans/2026-12-04-node-search.md.
  *
- * Query syntax: plain words must all match; filters narrow the result: `i:number` (has an input of
- * that type), `o:string` (has an output of that type), `c:math` (category, or a sub-category),
- * `s:core` (source). Words and filters combine freely: `add i:number c:math`.
+ * Query syntax (see parseQuery): plain words must all match; `"two words"` is a phrase; prefixes
+ * narrow the result: `i:number` / `o:string` (has an input / output of that type; `i:` alone: has
+ * inputs), `c:math` (category, or a sub-category), `s:core` (source), `p:strings` (pack), `#pure` or
+ * `t:pure` (tag), `is:favorite|recent|deprecated|experimental` (flags; the last two also show what
+ * the definition filters hide). A leading `-` excludes: `-vec3`, `-"to string"`, `-c:math`.
+ * Everything combines freely: `add i:number -c:math3d`. registerQueryPrefix adds prefixes.
  *
  * Matching. Each definition gets a cached search entry (rebuilt when its definition object is
  * replaced): one or more values per field (title; type and its last segment; aliases; tags;
@@ -43,9 +46,48 @@ const INITIALS_FIELDS = new Set(["title", "type", "aliases"]);
 
 export class NodeSearch {
 
+    /** the 0.18 prefixes (kept for compatibility; see QUERY_PREFIXES for all built-ins) */
     static FILTER_PREFIXES = ["i", "o", "c", "s"];
     static WEIGHTS = NODE_SEARCH_WEIGHTS;
     static TIERS = NODE_SEARCH_TIERS;
+
+    /**
+     * Built-in query prefixes: `match(def, value, context)` with a lower-case value. `empty: true`
+     * gives an empty value a meaning (`i:` = has inputs); other prefixes ignore it while typed.
+     */
+    static QUERY_PREFIXES = Object.freeze({
+        i: { describe: "has an input of this type (i: alone: has inputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.inputs(), value) },
+        o: { describe: "has an output of this type (o: alone: has outputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.outputs(), value) },
+        c: { describe: "category, or a sub-category", match: (def, value) => { const category = String(def.category ?? "").toLowerCase(); return category === value || category.startsWith(value + "/"); } },
+        s: { describe: "source", match: (def, value) => String(def.source ?? "").toLowerCase().includes(value) },
+        p: { describe: "pack id or title", match: (def, value) => {
+            const id = def.pack?.id;
+            if (!id) return false;
+            if (String(id).toLowerCase().includes(value)) return true;
+            return NodeSearch.normalize(LiteGraph.packs?.get?.(id)?.title ?? "").includes(NodeSearch.normalize(value));
+        } },
+        t: { describe: "tag (also #tag)", match: (def, value) => (def.tags ?? []).some((tag) => tag === value || tag.startsWith(value)) },
+        is: { describe: "flag: favorite, recent, deprecated, experimental", values: () => Object.keys(NodeSearch.QUERY_FLAGS), match: (def, value, context) => {
+            const flag = NodeSearch.resolveFlag(value);
+            return flag ? NodeSearch.QUERY_FLAGS[flag](def, context) : false;
+        } },
+    });
+
+    /** `is:` flags; `is:deprecated` and `is:experimental` also lift the filters that hide those types */
+    static QUERY_FLAGS = Object.freeze({
+        favorite: (def, context) => context.favorites().has(def.type),
+        recent: (def, context) => context.recent().has(def.type),
+        deprecated: (def) => !!def.deprecated,
+        experimental: (def) => !!def.experimental,
+    });
+
+    static QUERY_FLAG_ALIASES = Object.freeze({ favourite: "favorite", favorites: "favorite", favourites: "favorite", fav: "favorite", recents: "recent" });
+
+    /** true when one of `types` is `wanted` (a type list "a,b" counts each); an empty `wanted` means any slot */
+    static _hasSlotType(types, wanted) {
+        if (wanted === "") return types.length > 0;
+        return types.some((type) => type === wanted || type.split(",").includes(wanted));
+    }
 
     constructor() {
         /** @type {Map<string, {id: string, name: string, predicate: (def: object) => boolean, enabled: () => boolean}>} */
@@ -53,6 +95,8 @@ export class NodeSearch {
         /** @type {Map<string, object>} type → search entry (see entryFor) */
         this._entries = new Map();
         this._options = { fuzzy: null, weights: { ...NODE_SEARCH_WEIGHTS } };
+        /** @type {Map<string, {prefix: string, describe: string, match: Function, values?: Function}>} see registerQueryPrefix */
+        this._prefixes = new Map();
     }
 
     /**
@@ -78,13 +122,14 @@ export class NodeSearch {
 
     /**
      * Registers a definition filter. `predicate(def)` returns true to keep a definition;
-     * `enabled()` (default: always) decides whether the filter applies right now.
+     * `enabled()` (default: always) decides whether the filter applies right now. `lift` names an
+     * `is:` flag that switches the filter off for that query (`is:deprecated` shows deprecated types).
      * @returns {() => void} disposer
      */
-    registerFilter({ id, name = id, predicate, enabled = () => true }) {
+    registerFilter({ id, name = id, predicate, enabled = () => true, lift = null }) {
         if (typeof id !== "string" || !id) throw new TypeError("filter id must be a non-empty string");
         if (typeof predicate !== "function") throw new TypeError(`filter ${id}: predicate must be a function`);
-        const entry = { id, name, predicate, enabled };
+        const entry = { id, name, predicate, enabled, lift };
         this._filters.set(id, entry);
         return () => { if (this._filters.get(id) === entry) this._filters.delete(id); };
     }
@@ -94,9 +139,15 @@ export class NodeSearch {
         return [...this._filters.values()].map(({ id, name }) => ({ id, name }));
     }
 
-    /** true when no enabled definition filter rejects the definition */
-    passesFilters(def) {
+    /**
+     * true when no enabled definition filter rejects the definition
+     * @param {object} def
+     * @param {object} [query] - a parsed query: its `is:` flags lift filters registered with `lift`
+     */
+    passesFilters(def, query) {
+        const asked = query ? this._queryPlan(query).asked : null;
         for (const filter of this._filters.values()) {
+            if (filter.lift && asked?.has(filter.lift)) continue;
             let active = true;
             try { active = filter.enabled(); } catch { active = true; }
             if (active && !filter.predicate(def)) return false;
@@ -175,7 +226,7 @@ export class NodeSearch {
             if (at >= 0) from = at + token.length;
         }
         return {
-            text, tokens, starts, initials: tokens.map((token) => token[0]).join(""),
+            text, tokens, starts, joined: tokens.join(" "), initials: tokens.map((token) => token[0]).join(""),
             mask: NodeSearch.letterMask(text), tokenMasks: tokens.map((token) => NodeSearch.letterMask(token)),
         };
     }
@@ -301,6 +352,52 @@ export class NodeSearch {
         return null;
     }
 
+    /** a quoted phrase ready to match: its normalized text and its tokens joined by spaces; null when empty */
+    static _preparePhrase(phrase) {
+        const text = NodeSearch.normalize(phrase).trim().replace(/\s+/g, " ");
+        if (!text) return null;
+        return { text, joined: NodeSearch.tokenize(phrase).join(" "), compact: text.replace(/ /g, "") };
+    }
+
+    /**
+     * Best tier of a phrase against one value: whole value, whole words (first or later), words
+     * starting the phrase, else anywhere. No typos: a phrase is meant literally.
+     */
+    static _matchPhrase(phrase, value) {
+        const T = NODE_SEARCH_TIERS;
+        const { text, joined, starts } = value;
+        if (!text) return null;
+        if (text === phrase.text || (phrase.joined && joined === phrase.joined)) return { score: T.exact, token: 0, range: [0, text.length] };
+        let best = null;
+        if (phrase.joined) {
+            const words = phrase.joined.split(" ");
+            for (let at = joined.indexOf(phrase.joined); at >= 0; at = joined.indexOf(phrase.joined, at + 1)) {
+                const startsWord = at === 0 || joined[at - 1] === " ";
+                const end = at + phrase.joined.length;
+                const endsWord = end === joined.length || joined[end] === " ";
+                const token = joined.slice(0, at).split(" ").length - 1;
+                const score = startsWord && endsWord ? (token === 0 ? T.firstWord : T.word)
+                    : startsWord ? (token === 0 ? T.prefix : T.wordPrefix) : T.substring;
+                if (best && score <= best.score) continue;
+                const first = starts[token], last = starts[token + words.length - 1];
+                best = { score, token, range: startsWord && first >= 0 && last >= 0 ? [first, last + words[words.length - 1].length] : null };
+            }
+        }
+        if (!best) {
+            const at = text.indexOf(phrase.text);
+            if (at >= 0) best = { score: T.substring, token: Math.max(starts.findLastIndex((start) => start >= 0 && start <= at), 0), range: [at, at + phrase.text.length] };
+        }
+        return best;
+    }
+
+    /** where a phrase sits in a title, for highlighting ("to upper" in "toUpperCase" too) */
+    static _phraseRange(phrase, title) {
+        const match = NodeSearch._matchPhrase(phrase, title);
+        if (match?.range) return match.range;
+        const at = title.text.indexOf(phrase.compact);
+        return at >= 0 ? [at, at + phrase.compact.length] : null;
+    }
+
     /**
      * Scores a definition for the query's words.
      * @param {object} def - from LiteGraph.getNodeDefinition
@@ -320,13 +417,14 @@ export class NodeSearch {
         const ranges = [];
         // per value (field + index): the token each word matched, for the word-order bonus
         const hits = terms.length > 1 ? new Map() : null;
-        for (const { term, mask } of terms) {
+        for (const item of terms) {
+            const { term, mask, phrase } = item;
             let best = null;
             const consider = (field, valueIndex, match, weight) => {
                 if (hits) {
                     const key = `${field}:${valueIndex}`;
                     if (!hits.has(key)) hits.set(key, []);
-                    hits.get(key).push({ term, token: match.token });
+                    hits.get(key).push({ item, token: match.token });
                 }
                 const score = match.score * weight;
                 if (!best || score > best.score) best = { score, field, valueIndex, match };
@@ -337,11 +435,11 @@ export class NodeSearch {
                 const values = entry.fields[field];
                 const initialsToo = INITIALS_FIELDS.has(field);
                 for (let i = 0; i < values.length; i++) {
-                    const match = NodeSearch._matchStrict(term, values[i], initialsToo);
+                    const match = phrase ? NodeSearch._matchPhrase(phrase, values[i]) : NodeSearch._matchStrict(term, values[i], initialsToo);
                     if (match) consider(field, i, match, weight);
                 }
             }
-            if ((!best || best.score < fuzzyCeiling) && term.length >= 3) {
+            if (!phrase && (!best || best.score < fuzzyCeiling) && term.length >= 3) {
                 for (const field of FUZZY_FIELDS) {
                     const weight = weights[field] ?? 0;
                     const values = entry.fields[field];
@@ -354,20 +452,20 @@ export class NodeSearch {
             }
             if (!best) return null;
             total += best.score;
-            if (best.field === "title") {
+            if (best.field === "title" && (best.match.range || best.match.ranges)) {
                 if (best.match.range) ranges.push(best.match.range);
                 if (best.match.ranges) ranges.push(...best.match.ranges);
             } else {
                 // still highlight the word in the title when it appears there
                 const title = entry.fields.title[0];
-                const match = NodeSearch._matchValue(term, title, "off");
-                if (match?.range) ranges.push(match.range);
+                const range = phrase ? NodeSearch._phraseRange(phrase, title) : NodeSearch._matchValue(term, title, "off")?.range;
+                if (range) ranges.push(range);
             }
         }
         // words in query order inside one value (title or type): "xyz to vec3" prefers XYZ->Vec3
         if (hits) {
             for (const list of hits.values()) {
-                const tokens = terms.map(({ term }) => list.find((hit) => hit.term === term)?.token);
+                const tokens = terms.map((item) => list.find((hit) => hit.item === item)?.token);
                 if (tokens.every((token, i) => token !== undefined && (i === 0 || token > tokens[i - 1]))) {
                     total += NODE_SEARCH_TIERS.orderBonus;
                     break;
@@ -377,14 +475,29 @@ export class NodeSearch {
         return { score: total, ranges: NodeSearch._mergeRanges(ranges) };
     }
 
-    /** normalized words of a query with their letter masks, cached per query object */
+    /**
+     * The words and phrases a query must match, in the order typed (`tokens` when parsed, else
+     * `terms` then `phrases`), normalized, with letter masks; cached per query object.
+     */
     static _prepareTerms(query) {
         NodeSearch._prepared ??= new WeakMap();
+        const source = query.tokens ?? query.terms;
         let prepared = NodeSearch._prepared.get(query);
-        if (!prepared || prepared.source !== query.terms) {
-            const terms = (query.terms ?? []).map((term) => NodeSearch.normalize(term)).filter(Boolean)
-                .map((term) => ({ term, mask: NodeSearch.letterMask(term) }));
-            prepared = { source: query.terms, terms };
+        if (!prepared || prepared.source !== source || prepared.terms0 !== query.terms) {
+            const pieces = query.tokens
+                ? query.tokens.filter((token) => !token.negate && (token.kind === "term" || token.kind === "phrase"))
+                : [...(query.terms ?? []).map((value) => ({ kind: "term", value })), ...(query.phrases ?? []).map((value) => ({ kind: "phrase", value }))];
+            const terms = [];
+            for (const piece of pieces) {
+                if (piece.kind === "phrase") {
+                    const phrase = NodeSearch._preparePhrase(piece.value);
+                    if (phrase) terms.push({ term: phrase.text, mask: 0, phrase });
+                } else {
+                    const term = NodeSearch.normalize(piece.value);
+                    if (term) terms.push({ term, mask: NodeSearch.letterMask(term), phrase: null });
+                }
+            }
+            prepared = { source, terms0: query.terms, terms };
             NodeSearch._prepared.set(query, prepared);
         }
         return prepared.terms;
@@ -404,18 +517,116 @@ export class NodeSearch {
     // ---- query -----------------------------------------------------------------------------------
 
     /**
-     * @param {string} text
-     * @returns {{terms: string[], filters: {i: string[], o: string[], c: string[], s: string[]}}}
+     * Adds a query prefix: `prefix:value` (and `-prefix:value`) then keeps or drops definitions by
+     * `match(def, value, context)`, where `value` is lower case and `context` gives `inputs()`,
+     * `outputs()` (slot types) and `search` (this instance). An empty value is ignored while it is
+     * being typed. Built-in prefixes cannot be replaced.
+     * @param {string} prefix - letters, digits, `_` or `-`, starting with a letter
+     * @param {{describe?: string, match: (def: object, value: string, context: object) => boolean, values?: () => string[]}} spec
+     * @returns {() => void} disposer
      */
-    static parseQuery(text) {
-        const query = { terms: [], filters: { i: [], o: [], c: [], s: [] } };
-        for (const token of String(text ?? "").trim().split(/\s+/)) {
-            if (!token) continue;
-            const match = /^([ioIOcCsS]):(.+)$/.exec(token);
-            if (match) query.filters[match[1].toLowerCase()].push(match[2].toLowerCase());
-            else query.terms.push(token.toLowerCase());
+    registerQueryPrefix(prefix, { describe = "", match, values } = {}) {
+        const key = String(prefix ?? "").toLowerCase();
+        if (!/^[a-z][a-z0-9_-]*$/.test(key)) throw new TypeError(`query prefix "${prefix}": use letters, digits, _ or -, starting with a letter`);
+        if (NodeSearch.QUERY_PREFIXES[key]) throw new Error(`query prefix "${key}" is built in`);
+        if (typeof match !== "function") throw new TypeError(`query prefix ${key}: match must be a function`);
+        const entry = { prefix: key, describe: String(describe), match, values };
+        this._prefixes.set(key, entry);
+        return () => { if (this._prefixes.get(key) === entry) this._prefixes.delete(key); };
+    }
+
+    /**
+     * Every prefix the parser knows, built-ins first, for help text, chips and completion.
+     * @returns {Array<{prefix: string, describe: string, builtin: boolean, values: string[]|null}>}
+     */
+    listQueryPrefixes() {
+        const out = Object.entries(NodeSearch.QUERY_PREFIXES).map(([prefix, spec]) => ({
+            prefix, describe: spec.describe, builtin: true, values: spec.values ? spec.values() : null,
+        }));
+        for (const entry of this._prefixes.values()) {
+            let values = null;
+            try { values = entry.values ? [...entry.values()] : null; } catch { values = null; }
+            out.push({ prefix: entry.prefix, describe: entry.describe, builtin: false, values });
+        }
+        return out;
+    }
+
+    /** the spec of a prefix (built-in or registered), or null */
+    _prefixSpec(prefix) {
+        return NodeSearch.QUERY_PREFIXES[prefix] ?? this._prefixes.get(prefix) ?? null;
+    }
+
+    /** the search whose registered prefixes and caches the static helpers use */
+    static _instance() {
+        return LiteGraph.nodeSearch instanceof NodeSearch ? LiteGraph.nodeSearch : (NodeSearch._default ??= new NodeSearch());
+    }
+
+    /**
+     * Parses query text. Plain words go to `terms` and known prefixes to `filters`, exactly as
+     * before; the rest is new:
+     *
+     *   "two words"  phrase (`phrases`)        -word, -"a b", -c:math  exclusion (`exclude`)
+     *   p:pack       pack id or title          #tag, t:tag             tag (prefix of a tag)
+     *   is:favorite|recent|deprecated|experimental                     flags
+     *   i: / o:      with no type: has inputs / outputs
+     *
+     * Unknown prefixes stay plain words (`http:x` is a word). `tokens` keeps each piece with its
+     * position in the text (`start`, `end`), for chips and completion.
+     * @param {string} text
+     * @param {NodeSearch} [search] - whose registered prefixes count (default LiteGraph.nodeSearch)
+     * @returns {{terms: string[], phrases: string[], filters: Object<string, string[]>,
+     *   exclude: {terms: string[], phrases: string[], filters: Object<string, string[]>},
+     *   tokens: Array<{kind: "term"|"phrase"|"filter", raw: string, value: string, prefix?: string, negate: boolean, start: number, end: number}>}}
+     */
+    static parseQuery(text, search = NodeSearch._instance()) {
+        const source = String(text ?? "");
+        const emptyFilters = () => Object.fromEntries(Object.keys(NodeSearch.QUERY_PREFIXES).map((key) => [key, []]));
+        const query = { terms: [], phrases: [], filters: emptyFilters(), exclude: { terms: [], phrases: [], filters: emptyFilters() }, tokens: [] };
+        const known = (prefix) => !!(search?._prefixSpec ? search._prefixSpec(prefix) : NodeSearch.QUERY_PREFIXES[prefix]);
+        const isSpace = (ch) => /\s/.test(ch);
+        // a quoted run from `at` (on the opening quote): its text and where it ends (after the closing quote, or the end)
+        const quoted = (at) => {
+            const close = source.indexOf('"', at + 1);
+            return close < 0 ? { value: source.slice(at + 1), end: source.length } : { value: source.slice(at + 1, close), end: close + 1 };
+        };
+        const word = (at) => { let end = at; while (end < source.length && !isSpace(source[end])) end++; return end; };
+        let pos = 0;
+        while (pos < source.length) {
+            if (isSpace(source[pos])) { pos++; continue; }
+            const start = pos;
+            const negate = source[pos] === "-" && pos + 1 < source.length && /[\p{L}#"_]/u.test(source[pos + 1]);
+            const body = negate ? pos + 1 : pos;
+            const target = negate ? query.exclude : query;
+            let token;
+            const prefixed = /^([A-Za-z][A-Za-z0-9_-]*):/.exec(source.slice(body, word(body)));
+            if (source[body] === '"') {
+                const { value, end } = quoted(body);
+                token = { kind: "phrase", value: value.toLowerCase().trim(), end };
+            } else if (source[body] === "#" && body + 1 < source.length && !isSpace(source[body + 1])) {
+                const end = word(body);
+                token = { kind: "filter", prefix: "t", value: source.slice(body + 1, end).toLowerCase(), end };
+            } else if (prefixed && known(prefixed[1].toLowerCase())) {
+                const at = body + prefixed[0].length;
+                const { value, end } = source[at] === '"' ? quoted(at) : { value: source.slice(at, word(at)), end: word(at) };
+                token = { kind: "filter", prefix: prefixed[1].toLowerCase(), value: value.toLowerCase().trim(), end };
+            } else {
+                const end = word(body);
+                token = { kind: "term", value: source.slice(body, end).toLowerCase(), end };
+            }
+            pos = token.end;
+            if (token.kind === "phrase" && !token.value) continue; // "" while typing
+            if (token.kind === "term") target.terms.push(token.value);
+            else if (token.kind === "phrase") target.phrases.push(token.value);
+            else (target.filters[token.prefix] ??= []).push(token.value);
+            query.tokens.push({ kind: token.kind, ...(token.prefix ? { prefix: token.prefix } : {}), value: token.value, negate, raw: source.slice(start, token.end), start, end: token.end });
         }
         return query;
+    }
+
+    /** a parsed query, or a bare filters object (the 0.18 shape) wrapped as one */
+    static _asQuery(queryOrFilters) {
+        if (queryOrFilters?.filters) return queryOrFilters;
+        return { terms: [], phrases: [], filters: queryOrFilters ?? {}, exclude: null };
     }
 
     /**
@@ -455,28 +666,118 @@ export class NodeSearch {
         return probed;
     }
 
-    /** true when slot types, category and source pass the query's i:/o:/c:/s: filters */
-    static _passesQueryFilters(def, filters, inputs, outputs) {
-        const typeMatch = (types, wanted) => types().some((type) => type === wanted || type.split(",").includes(wanted));
-        for (const wanted of filters.i) if (!typeMatch(inputs, wanted)) return false;
-        for (const wanted of filters.o) if (!typeMatch(outputs, wanted)) return false;
-        const category = String(def.category ?? "").toLowerCase();
-        for (const wanted of filters.c) if (category !== wanted && !category.startsWith(wanted + "/")) return false;
-        const source = String(def.source ?? "").toLowerCase();
-        for (const wanted of filters.s) if (!source.includes(wanted)) return false;
-        return true;
+    /** the flag an `is:` value names (exact, alias, or the only flag it starts), else null */
+    static resolveFlag(value) {
+        const flags = NodeSearch.QUERY_FLAGS;
+        const v = String(value ?? "").toLowerCase();
+        if (flags[v]) return v;
+        if (NodeSearch.QUERY_FLAG_ALIASES[v]) return NodeSearch.QUERY_FLAG_ALIASES[v];
+        const candidates = Object.keys(flags).filter((flag) => flag.startsWith(v));
+        return candidates.length === 1 ? candidates[0] : null;
     }
 
-    /** true when a definition passes the query's i:/o:/c:/s: filters (uncached; see matchesQueryFilters) */
-    static matchesFilters(def, filters) {
-        return NodeSearch._passesQueryFilters(def, filters, () => NodeSearch._slotTypes(def, true), () => NodeSearch._slotTypes(def, false));
+    /** the flags a query asks for with `is:` (not `-is:`): they lift the matching definition filters */
+    static _askedFlags(query) {
+        const asked = new Set();
+        for (const value of query?.filters?.is ?? []) {
+            const flag = NodeSearch.resolveFlag(value);
+            if (flag) asked.add(flag);
+        }
+        return asked;
+    }
+
+    /**
+     * What a query checks besides its words, resolved once per query object: the prefix filters to
+     * pass and the filters, words and phrases that exclude (empty values dropped, except i: and o:).
+     */
+    _queryPlan(query) {
+        const q = NodeSearch._asQuery(query);
+        this._plans ??= new WeakMap();
+        const cached = this._plans.get(q);
+        if (cached && cached.filters === q.filters && cached.exclude === q.exclude && cached.prefixCount === this._prefixes.size) return cached.plan;
+        const pairs = (filters) => {
+            const out = [];
+            for (const prefix in filters ?? {}) {
+                const spec = this._prefixSpec(prefix);
+                if (!spec) continue;
+                for (const value of filters[prefix] ?? []) if (value !== "" || spec.empty) out.push({ spec, value });
+            }
+            return out;
+        };
+        const exclude = q.exclude ?? {};
+        const plan = {
+            require: pairs(q.filters),
+            excludeFilters: pairs(exclude.filters),
+            excludeWords: (exclude.terms ?? []).map((term) => NodeSearch.normalize(term)).filter(Boolean),
+            excludePhrases: (exclude.phrases ?? []).map((phrase) => NodeSearch._preparePhrase(phrase)).filter(Boolean),
+            asked: NodeSearch._askedFlags(q),
+        };
+        plan.empty = !plan.require.length && !plan.excludeFilters.length && !plan.excludeWords.length && !plan.excludePhrases.length;
+        this._plans.set(q, { filters: q.filters, exclude: q.exclude, prefixCount: this._prefixes.size, plan });
+        return plan;
+    }
+
+    /** a context for prefix matchers: lazy slot types, favourites and recents */
+    static _matchContext(search, inputs, outputs) {
+        let favorites, recent;
+        const list = (id) => {
+            const settings = LiteGraph.settings;
+            const value = settings?.has?.(id) ? settings.get(id) : null;
+            return new Set(Array.isArray(value) ? value : []);
+        };
+        return {
+            search, inputs, outputs,
+            favorites: () => (favorites ??= list("LiteGraph.Palette.Favorites")),
+            recent: () => (recent ??= list("LiteGraph.Palette.Recent")),
+        };
+    }
+
+    /** true when an excluded word or phrase matches a field other than the description */
+    _excludedByText(def, plan) {
+        const { excludeWords: words, excludePhrases: phrases } = plan;
+        if (!words.length && !phrases.length) return false;
+        const entry = this.entryFor(def);
+        const weights = this._options.weights;
+        for (const field in entry.fields) {
+            // descriptions are prose: "-sum" should not drop Add for "sum of two numbers"
+            if (field === "description" || !(weights[field] ?? 0)) continue;
+            for (const value of entry.fields[field]) {
+                for (const term of words) {
+                    const match = NodeSearch._matchStrict(term, value, false);
+                    if (match && match.score >= NODE_SEARCH_TIERS.wordPrefix) return true;
+                }
+                for (const phrase of phrases) if (NodeSearch._matchPhrase(phrase, value)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * true when a definition passes the query's prefix filters and exclusions.
+     * @param {object} def
+     * @param {object} query - a parsed query (or, as in 0.18, its `filters` alone)
+     * @param {() => string[]} inputs - lazy slot types
+     * @param {() => string[]} outputs
+     */
+    _passesQuery(def, query, inputs, outputs) {
+        const plan = this._queryPlan(query);
+        if (plan.empty) return true;
+        const context = NodeSearch._matchContext(this, inputs, outputs);
+        for (const { spec, value } of plan.require) if (!spec.match(def, value, context)) return false;
+        for (const { spec, value } of plan.excludeFilters) if (spec.match(def, value, context)) return false;
+        return !this._excludedByText(def, plan);
+    }
+
+    /** true when a definition passes the query's filters and exclusions (uncached; see matchesQueryFilters) */
+    static matchesFilters(def, query) {
+        return NodeSearch._instance()._passesQuery(def, query, () => NodeSearch._slotTypes(def, true), () => NodeSearch._slotTypes(def, false));
     }
 
     /** {@link matchesFilters} with the slot types cached in the definition's search entry */
-    matchesQueryFilters(def, filters) {
-        if (!filters.i.length && !filters.o.length) return NodeSearch._passesQueryFilters(def, filters, () => [], () => []);
-        const entry = this.entryFor(def);
-        return NodeSearch._passesQueryFilters(def, filters, () => this._entrySlots(entry).inputs, () => this._entrySlots(entry).outputs);
+    matchesQueryFilters(def, query) {
+        let slots = null;
+        const resolve = () => (slots ??= this._entrySlots(this.entryFor(def)));
+        return this._passesQuery(def, query, () => resolve().inputs, () => resolve().outputs);
     }
 
     /**
@@ -502,8 +803,8 @@ export class NodeSearch {
         for (const type of types) {
             const def = LiteGraph.getNodeDefinition(type);
             if (!def) continue;
-            if (applyFilters && !this.passesFilters(def)) continue;
-            if (!this.matchesQueryFilters(def, query.filters)) continue;
+            if (applyFilters && !this.passesFilters(def, query)) continue;
+            if (!this.matchesQueryFilters(def, query)) continue;
             const scored = this.scoreDefinition(def, query);
             if (!scored) continue;
             results.push({ type, score: scored.score, def, ranges: scored.ranges });

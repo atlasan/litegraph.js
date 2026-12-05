@@ -21,8 +21,14 @@ const types = () => Object.keys(LiteGraph.registered_node_types).filter((t) => t
 const search = (q) => LiteGraph.nodeSearch.search(q, { types: types() }).map((r) => r.type);
 
 test('parseQuery separates words from i:/o:/c:/s: filters', () => {
-    expect(NodeSearch.parseQuery('Add  i:Number c:math s:core extra')).toEqual({ terms: ['add', 'extra'], filters: { i: ['number'], o: [], c: ['math'], s: ['core'] } });
-    expect(NodeSearch.parseQuery('')).toEqual({ terms: [], filters: { i: [], o: [], c: [], s: [] } });
+    const q = NodeSearch.parseQuery('Add  i:Number c:math s:core extra');
+    expect(q.terms).toEqual(['add', 'extra']);
+    expect(q.filters).toMatchObject({ i: ['number'], o: [], c: ['math'], s: ['core'] });
+    const empty = NodeSearch.parseQuery('');
+    expect(empty.terms).toEqual([]);
+    expect(empty.phrases).toEqual([]);
+    expect(empty.tokens).toEqual([]);
+    expect(empty.filters).toMatchObject({ i: [], o: [], c: [], s: [] });
 });
 
 test('ranking: exact title beats prefix beats alias beats description', () => {
@@ -176,5 +182,141 @@ describe('index and matcher (node search plan, step 3)', () => {
         expect(built).toBeLessThanOrEqual(1);                     // probed once at most, then cached
         LiteGraph.registerNodeAndSlotType('qs/counted', 'other_in');
         expect(search('i:other_in')).toEqual(['qs/counted']);     // a new registry entry is seen
+    });
+});
+
+describe('query language (node search plan, step 4)', () => {
+    /** the 0.18 parser, kept here to prove that old queries parse the same way */
+    const parse018 = (text) => {
+        const query = { terms: [], filters: { i: [], o: [], c: [], s: [] } };
+        for (const token of String(text ?? '').trim().split(/\s+/)) {
+            if (!token) continue;
+            const match = /^([ioIOcCsS]):(.+)$/.exec(token);
+            if (match) query.filters[match[1].toLowerCase()].push(match[2].toLowerCase());
+            else query.terms.push(token.toLowerCase());
+        }
+        return query;
+    };
+
+    test('every query without the new syntax parses as in 0.18', () => {
+        const old = [
+            '', '   ', 'add', 'Add  i:Number c:math s:core extra', 'O:String', 'c:math/trig sin', 'vec3-length', 'nothing-like-this',
+            'a-b c_d', 'x:y', 'http://example', '-', '- add', '-1', '3-4', 'i:number,string', 'math/clamp', 'toUpperCase', 'ÉTÉ',
+            'i:a i:b o:c', 'tab\tseparated', 'S:core-x', 'e:mail', 'é:x',
+        ];
+        for (const text of old) {
+            const expected = parse018(text);
+            const q = NodeSearch.parseQuery(text);
+            expect({ text, terms: q.terms, filters: { i: q.filters.i, o: q.filters.o, c: q.filters.c, s: q.filters.s } }).toEqual({ text, ...expected });
+            expect(q.phrases).toEqual([]);
+            expect(q.exclude.terms).toEqual([]);
+        }
+    });
+
+    test('tokens keep their positions in the text', () => {
+        const text = 'add  -c:math "to upper" #pure is:fav p:"my pack" i: -vec3';
+        const q = NodeSearch.parseQuery(text);
+        expect(q.tokens.map((t) => [t.kind, t.prefix ?? null, t.value, t.negate])).toEqual([
+            ['term', null, 'add', false], ['filter', 'c', 'math', true], ['phrase', null, 'to upper', false], ['filter', 't', 'pure', false],
+            ['filter', 'is', 'fav', false], ['filter', 'p', 'my pack', false], ['filter', 'i', '', false], ['term', null, 'vec3', true],
+        ]);
+        for (const token of q.tokens) expect(text.slice(token.start, token.end)).toBe(token.raw);
+        expect(q.phrases).toEqual(['to upper']);
+        expect(q.filters).toMatchObject({ c: [], t: ['pure'], is: ['fav'], p: ['my pack'], i: [''] });
+        expect(q.exclude).toMatchObject({ terms: ['vec3'], filters: { c: ['math'] } });
+    });
+
+    test('an unclosed quote runs to the end (still typing); an empty one is ignored', () => {
+        expect(NodeSearch.parseQuery('"to upp').phrases).toEqual(['to upp']);
+        expect(NodeSearch.parseQuery('add ""').tokens.map((t) => t.raw)).toEqual(['add']);
+        expect(NodeSearch.parseQuery('c:"my cat').filters.c).toEqual(['my cat']);
+    });
+
+    test('phrases match words next to each other, in order', () => {
+        expect(search('"deluxe adder"')).toEqual(['qs/adder_deluxe']);
+        expect(search('"adder deluxe"')).toEqual(['qs/adder_deluxe']);   // the type's words, in that order
+        expect(search('"add deluxe"')).toEqual([]);
+        expect(search('"of two"')).toEqual(['qs/add']);                   // anywhere, the description too
+        expect(search('"two of"')).toEqual([]);
+        const [hit] = LiteGraph.nodeSearch.search('"deluxe ad"', { types: types() });
+        expect(hit.ranges).toEqual([[0, 9]]);                             // highlighted in the title
+    });
+
+    test('a leading - excludes words, phrases and prefixes', () => {
+        expect(search('add')).toContain('qs/adder_deluxe');
+        expect(search('add -deluxe')).not.toContain('qs/adder_deluxe');
+        expect(search('add -delu')).not.toContain('qs/adder_deluxe');     // a word start is enough
+        expect(search('add -"deluxe adder"')).not.toContain('qs/adder_deluxe');
+        expect(search('add -s:core')).not.toContain('qs/add');
+        expect(search('add -sum')).toContain('qs/add');                   // descriptions do not exclude
+        expect(search('-c:qs/text c:qs')).not.toContain('qs/text/concat');
+        expect(search('i: c:qs')).toEqual(expect.arrayContaining(['qs/add', 'qs/text/concat']));
+        expect(search('-i: c:qs')).not.toContain('qs/add');
+        expect(search('-i: c:qs')).toContain('qs/adder_deluxe');
+    });
+
+    test('#tag and t:tag match a tag or its start', () => {
+        LiteGraph.declareNodeSearch(['qs/text/concat'], { tags: ['textual'] });
+        expect(search('#textual')).toEqual(['qs/text/concat']);
+        expect(search('t:text')).toEqual(['qs/text/concat']);
+        expect(search('#text -t:textual')).toEqual([]);
+        expect(search('#nope')).toEqual([]);
+    });
+
+    test('p: matches a pack id', () => {
+        const all = Object.keys(LiteGraph.registered_node_types);
+        const def = all.map((t) => LiteGraph.getNodeDefinition(t)).find((d) => d?.pack?.id);
+        expect(def).toBeTruthy();
+        const id = def.pack.id;
+        const hits = LiteGraph.nodeSearch.search(`p:${id}`);
+        expect(hits.length).toBeGreaterThan(0);
+        for (const hit of hits) expect(hit.def.pack.id.toLowerCase()).toContain(id.toLowerCase());
+        expect(LiteGraph.nodeSearch.search(`-p:${id}`).some((hit) => hit.def.pack?.id === id)).toBe(false);
+    });
+
+    test('is: flags read favourites and recents, and lift the hiding filters', () => {
+        expect(search('is:deprecated')).toEqual(['qs/old_add']);          // hidden by default, asked for here
+        expect(search('old -is:deprecated')).toEqual([]);
+        expect(search('is:exp')).toEqual(['qs/beta_add']);                // a unique start names the flag
+        expect(search('is:nonsense')).toEqual([]);
+        LiteGraph.settings.set('LiteGraph.Palette.Favorites', ['qs/add']);
+        LiteGraph.settings.set('LiteGraph.Palette.Recent', ['qs/text/concat', 'qs/add']);
+        try {
+            expect(search('is:favorite')).toEqual(['qs/add']);
+            expect(search('is:favourite')).toEqual(['qs/add']);
+            expect(search('is:recent').sort()).toEqual(['qs/add', 'qs/text/concat']);
+            expect(search('is:recent -is:fav')).toEqual(['qs/text/concat']);
+        } finally {
+            LiteGraph.settings.reset('LiteGraph.Palette.Favorites');
+            LiteGraph.settings.reset('LiteGraph.Palette.Recent');
+        }
+        expect(NodeSearch.resolveFlag('fav')).toBe('favorite');
+        expect(NodeSearch.resolveFlag('e')).toBe('experimental');
+    });
+
+    test('registerQueryPrefix adds a prefix the parser and the search know; built-ins stay', () => {
+        const ns = LiteGraph.nodeSearch;
+        expect(NodeSearch.parseQuery('src:pack-x').terms).toEqual(['src:pack-x']); // unknown: a word
+        const dispose = ns.registerQueryPrefix('src', { describe: 'exact source', match: (def, value) => String(def.source ?? '').toLowerCase() === value });
+        try {
+            expect(NodeSearch.parseQuery('SRC:Pack-X').filters.src).toEqual(['pack-x']);
+            expect(search('src:pack-x')).toEqual(['qs/adder_deluxe']);
+            expect(search('add -src:core')).not.toContain('qs/add');
+            expect(ns.listQueryPrefixes().map((p) => p.prefix)).toEqual(['i', 'o', 'c', 's', 'p', 't', 'is', 'src']);
+            expect(ns.listQueryPrefixes().find((p) => p.prefix === 'is').values).toEqual(['favorite', 'recent', 'deprecated', 'experimental']);
+        } finally {
+            dispose();
+        }
+        expect(NodeSearch.parseQuery('src:pack-x').terms).toEqual(['src:pack-x']);
+        expect(() => ns.registerQueryPrefix('c', { match: () => true })).toThrow(/built in/);
+        expect(() => ns.registerQueryPrefix('9x', { match: () => true })).toThrow(TypeError);
+        expect(() => ns.registerQueryPrefix('ok', {})).toThrow(TypeError);
+    });
+
+    test('a bare filters object (the 0.18 shape) still works with matchesFilters', () => {
+        const def = LiteGraph.getNodeDefinition('qs/add');
+        expect(NodeSearch.matchesFilters(def, { i: ['number'], o: [], c: [], s: [] })).toBe(true);
+        expect(NodeSearch.matchesFilters(def, { i: ['string'], o: [], c: [], s: [] })).toBe(false);
+        expect(LiteGraph.nodeSearch.matchesQueryFilters(def, { i: [], o: [], c: ['qs'], s: [] })).toBe(true);
     });
 });

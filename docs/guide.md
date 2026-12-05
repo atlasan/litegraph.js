@@ -487,16 +487,23 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 - typos: one wrong, missing, extra or swapped letter from 4 letters (`clmap` → *Clamp*), two from 8;
 - letters in order: `mltpy` → *Multiply*.
 
-Exact titles rank first, then words, prefixes, initials, substrings, typos and letters in order. Words in query order rank higher (`xyz to vec3` puts *XYZ->Vec3* first). The setting `LiteGraph.Search.Fuzzy` (`typo`, `subsequence` or `off`) turns the forgiving tiers down; `LiteGraph.nodeSearch.configure({fuzzy, weights})` does the same from code and changes the field weights. Filters can be added to the words:
+Exact titles rank first, then words, prefixes, initials, substrings, typos and letters in order. Words in query order rank higher (`xyz to vec3` puts *XYZ->Vec3* first). The setting `LiteGraph.Search.Fuzzy` (`typo`, `subsequence` or `off`) turns the forgiving tiers down; `LiteGraph.nodeSearch.configure({fuzzy, weights})` does the same from code and changes the field weights. Phrases and filters can be added to the words:
 
-| Filter | Keeps nodes |
+| Syntax | Keeps nodes |
 |---|---|
-| `i:number` | with an input of that type |
-| `o:string` | with an output of that type |
+| `"to upper"` | with these words next to each other, in this order (no typos) |
+| `i:number` | with an input of that type; `i:` alone: with inputs |
+| `o:string` | with an output of that type; `o:` alone: with outputs |
 | `c:math` | in that category or a subcategory |
 | `s:core` | from that source |
+| `p:strings` | from a pack whose id or title contains it |
+| `#pure`, `t:pure` | with a tag that is, or starts with, the word |
+| `is:favorite`, `is:recent` | marked as favourite, or recently inserted, in the Nodes palette |
+| `is:deprecated`, `is:experimental` | deprecated or experimental, including ones the settings hide |
 
-Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters, and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI; each result has `type`, `score`, `def` and `ranges` (the matched characters of the title).
+A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywhere but the description), `-"to string"` a phrase, `-c:math3d` a category, `-i:` nodes with inputs. A filter value with spaces goes in quotes (`p:"my pack"`). Prefixes are case-insensitive; an unknown prefix is an ordinary word (`http:x`). `LiteGraph.nodeSearch.registerQueryPrefix("src", {describe, match(def, value, context)})` adds a prefix, and `listQueryPrefixes()` lists them for help and completion.
+
+Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on, or the query asks for `is:deprecated`. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters (`lift: "flag"` lets an `is:` flag switch one off), and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI; each result has `type`, `score`, `def` and `ranges` (the matched characters of the title).
 
 **Default keys:**
 

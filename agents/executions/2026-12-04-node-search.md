@@ -160,6 +160,41 @@ The target is p95 under 5 ms at 1,000 types. The first version without letter ma
 
 - The Nodes palette already keeps favourites and recent types (`LiteGraph.palette.toggleFavorite` / `recent()`, settings `LiteGraph.Palette.Favorites` and `LiteGraph.Palette.Recent`). Step 6's usage store should build on them rather than add a second store.
 
+## Step 4: query language
+
+### Changes
+
+- `NodeSearch.parseQuery(text, search?)` is a small scanner instead of a split on spaces. It keeps `terms` and `filters.i/o/c/s` as before and adds:
+  - `phrases` (`"two words"`; an unclosed quote runs to the end while typing; `""` is dropped);
+  - `exclude` (`terms`, `phrases`, `filters`) for a leading `-` followed by a letter, `#`, `"` or `_` (so `-1` and `3-4` stay words);
+  - `filters.p`, `filters.t` (also `#tag`), `filters.is`, and one array per registered prefix;
+  - `tokens`, each with `kind`, `prefix`, `value`, `negate`, `raw`, `start` and `end`, for the step 8 chips and Tab completion.
+- Filter values can be quoted (`p:"my pack"`). Prefixes are case-insensitive. A prefix the search does not know stays a word (`http:x`), as in 0.18.
+- `NodeSearch.QUERY_PREFIXES` holds the built-ins as `{describe, match(def, value, context), empty?, values?}`; `registerQueryPrefix` adds more (built-ins are protected) and `listQueryPrefixes` lists them all. An empty value is ignored while typed, except `i:` and `o:`, which then mean "has inputs / outputs".
+- `is:` reads `QUERY_FLAGS` (favorite, recent, deprecated, experimental). A unique start (`is:exp`) or an alias (`favourite`, `fav`) names a flag; an unknown flag matches nothing. Favourites and recents come from the palette's settings (`LiteGraph.Palette.Favorites` / `Recent`), read at most once per definition check.
+- `registerFilter` takes `lift: "<flag>"`: an `is:<flag>` in the query switches that filter off. `core.deprecated` and `core.experimental` lift on `is:deprecated` and `is:experimental`. `passesFilters(def, query?)` takes the query for this.
+- Phrases match by tokens joined with spaces: the whole value, whole words (first or later), words starting the phrase, else a substring of the text. They never match by typo. Title highlighting finds `"to upper"` in *toUpperCase* too.
+- Excluded words drop a definition when they match a word start or better in any field except the description (`-sum` keeps *Add*, whose description says "sum"). Excluded phrases and filters drop it on any match.
+- `matchesQueryFilters` / `matchesFilters` take the parsed query (and still a bare 0.18 filters object). The filters, exclusions and asked flags are resolved once per query object (`_queryPlan`), not per definition.
+- The search box passes the whole query to these, and scores phrases as well as words. Its result loop is otherwise unchanged until step 8.
+- Docs (`docs/guide.md` search table), `CHANGES.md`, declarations (`NodeSearchQueryFilters`, `NodeSearchQueryToken`, `NodeSearchPrefixContext`) and the codebase map are updated.
+
+### Results
+
+The golden table stays at **48/54** (no ranking change; the 6 left belong to step 5).
+
+The benchmark is unchanged: p95 3.1 ms on Node and 2.6 ms on Bun at 1,138 types. A first version resolved the filters per definition; it is now done once per query.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `test/node-search.test.js` | 10 new tests: every query without the new syntax parses as by the 0.18 parser (a copy kept in the test, 24 queries), token positions, unclosed and empty quotes, phrase adjacency and highlighting, exclusions (words, word starts, phrases, prefixes, `-i:`, descriptions ignored), `#`/`t:`, `p:`, `is:` flags with favourites, recents and lifted filters, `registerQueryPrefix` and `listQueryPrefixes`, the bare 0.18 filters object |
+| `node tools/bench-search.mjs --golden` | 48/54; 0 differ from their status |
+| `node tools/bench-search.mjs`, both sets (1,138 types) | Node 22.23.5: p95 3.07–3.18 ms over three runs; Bun 1.4.5: p95 2.57 ms |
+| `npm run check` (Node 22.23.5) | pass: Jest 1291 tests, integration 185/185, builds, types, execution parity 5/5 |
+| Browser | not exercised by hand; the search box UI changes in step 8 |
+
 ## Left open
 
-- Steps 4–9 of the plan.
+- Steps 5–9 of the plan.
