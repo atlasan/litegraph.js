@@ -480,7 +480,14 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Clipboard and fragments:** `canvas.serializeSelection()` returns a fragment: nodes, their links, reroute chains and the selected groups. `canvas.insertFragment(fragment, pos)` inserts it with fresh ids as one undo step, so snippets and templates use the same path as paste.
 
-**Search:** use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match, and results are ranked from best to weakest match: exact, prefix, whole word, alias, description. Filters can be added to the words:
+**Search:** use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match somewhere: the title, the type, aliases, tags, keywords, the category, the pack or the description (strongest to weakest). Matching is forgiving:
+
+- camelCase and punctuation split words: `upper case` finds *toUpperCase*, `xyz` finds *Vec3->XYZ*;
+- initials: `tuc` finds *toUpperCase*, `mtn` finds `math/to_number`;
+- typos: one wrong, missing, extra or swapped letter from 4 letters (`clmap` → *Clamp*), two from 8;
+- letters in order: `mltpy` → *Multiply*.
+
+Exact titles rank first, then words, prefixes, initials, substrings, typos and letters in order. Words in query order rank higher (`xyz to vec3` puts *XYZ->Vec3* first). The setting `LiteGraph.Search.Fuzzy` (`typo`, `subsequence` or `off`) turns the forgiving tiers down; `LiteGraph.nodeSearch.configure({fuzzy, weights})` does the same from code and changes the field weights. Filters can be added to the words:
 
 | Filter | Keeps nodes |
 |---|---|
@@ -489,7 +496,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 | `c:math` | in that category or a subcategory |
 | `s:core` | from that source |
 
-Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters, and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI.
+Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters, and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI; each result has `type`, `score`, `def` and `ranges` (the matched characters of the title).
 
 **Default keys:**
 

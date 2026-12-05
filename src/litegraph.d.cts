@@ -3570,9 +3570,32 @@ export declare const SubgraphDefs: {
     findCycles(definitions: Map<string, SubgraphDefinition>): Set<string>;
 };
 
+/** The search entry of a node definition (see NodeSearch.entryFor). */
+export interface NodeSearchValue { text: string; tokens: string[]; starts: number[]; initials: string; mask: number; tokenMasks: number[] }
+export interface NodeSearchResult { type: string; score: number; def: NodeDefinition; /** matched character ranges of the title */ ranges: Array<[number, number]> }
 export declare class NodeSearch {
     static FILTER_PREFIXES: string[];
+    /** default field weights: title, type, aliases, tags, keywords, category, pack, description */
+    static readonly WEIGHTS: Readonly<Record<string, number>>;
+    /** tier scores: exact, firstWord, word, prefix, wordPrefix, initials, initialsPrefix, substring, typo, typo2, subsequence, orderBonus */
+    static readonly TIERS: Readonly<Record<string, number>>;
     constructor();
+    /** tunes matching; returns the options in force */
+    configure(options?: { fuzzy?: 'off' | 'subsequence' | 'typo' | null; weights?: Partial<Record<string, number>> }): { fuzzy: 'off' | 'subsequence' | 'typo'; weights: Record<string, number> };
+    /** the fuzzy level in force: configure(), then the setting LiteGraph.Search.Fuzzy, else "typo" */
+    readonly fuzzy: 'off' | 'subsequence' | 'typo';
+    /** the cached search entry of a definition, rebuilt when the definition object changes */
+    entryFor(def: NodeDefinition): { def: NodeDefinition; fields: Record<string, NodeSearchValue[]> };
+    /** forgets cached entries (all, or one type) */
+    invalidate(type?: string): void;
+    /** null when a word matches nothing */
+    scoreDefinition(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms">): { score: number; ranges: Array<[number, number]> } | null;
+    /** matchesFilters with slot types cached per slot-type registry version */
+    matchesQueryFilters(def: NodeDefinition, filters: NodeSearchQuery["filters"]): boolean;
+    static normalize(text: string): string;
+    static tokenize(text: string): string[];
+    static editDistance(a: string, b: string, max?: number): number;
+    static letterMask(text: string): number;
     registerFilter(filter: { id: string; name?: string; predicate(def: NodeDefinition): boolean; enabled?(): boolean }): () => void;
     listFilters(): Array<{ id: string; name: string }>;
     passesFilters(def: NodeDefinition): boolean;
@@ -3580,5 +3603,5 @@ export declare class NodeSearch {
     static matchesFilters(def: NodeDefinition, filters: NodeSearchQuery["filters"]): boolean;
     /** -1 when a word does not match */
     static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms">): number;
-    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean }): Array<{ type: string; score: number; def: NodeDefinition }>;
+    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean }): NodeSearchResult[];
 }

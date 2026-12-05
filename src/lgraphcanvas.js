@@ -8735,9 +8735,10 @@ export class LGraphCanvas {
 
                     // words, i:/o:/c:/s: filters and definition filters (see src/nodesearch.js)
                     const def = LiteGraph.getNodeDefinition(type);
+                    const search = LiteGraph.nodeSearch; // cached entries and slot types (see src/nodesearch.js)
                     if (def) {
-                        if (LiteGraph.nodeSearch && !LiteGraph.nodeSearch.passesFilters(def)) return false;
-                        if (!NodeSearch.matchesFilters(def, query.filters)) return false;
+                        if (search && !search.passesFilters(def)) return false;
+                        if (!(search ? search.matchesQueryFilters(def, query.filters) : NodeSearch.matchesFilters(def, query.filters))) return false;
                     }
                     const textScore = def && query.terms.length ? NodeSearch.score(def, query) : 0;
                     if ((!options.show_all_if_empty || str) && textScore < 0)

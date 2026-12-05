@@ -563,7 +563,7 @@ LiteGraph.registerNodeType("math/gate", Gate);
 class MathAverageFilter {
 
     static title = "Average";
-    static keywords = ["smooth", "mean"];
+    static keywords = ["mean", "filter"];
     static desc = "Average Filter";
 
     constructor() {
@@ -1007,7 +1007,7 @@ class MathTrigonometry {
     static inputProperties = { amplitude: "amplitude", offset: "offset" };
 
     static title = "Trigonometry";
-    static keywords = ["sin", "cos", "tan"];
+    static keywords = ["trig", "sin", "cos", "tan"];
     static desc = "Sin Cos Tan";
 
     constructor() {

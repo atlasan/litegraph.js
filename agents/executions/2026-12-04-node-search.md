@@ -89,6 +89,77 @@ The plan listed `exec` and the execution `models` among the derived tags. Both a
 | `node tools/bench-search.mjs --golden` | 37/54, unchanged: `NodeSearch.score` does not read the new fields yet (step 3) |
 | `npm run check` (Node 22.23.5) | pass: Jest 67 suites / 1272 tests, integration 185/185, builds, types, browser smoke, execution parity 5/5 |
 
+## Step 3: index and matcher
+
+### Changes
+
+- **Search entry** (`src/nodesearch.js`, `NodeSearch.entryFor`): one entry per definition holding the values of each field:
+  - the title;
+  - the type and its last segment;
+  - aliases, tags and keywords;
+  - the category, the pack id and the description.
+
+  Each value keeps its normalized text (lower case, accents removed), tokens (split on punctuation and camelCase), token start offsets, initials and letter bit masks.
+- **Invalidation** needs no hooks. An entry is rebuilt when its definition object changes: registration, `refreshNodeDefinition`, pack attribution and `declareNodeSearch` all replace the object. Slot types are cached per entry and resolved again when `LiteGraph.slot_types_version` changes (`registerNodeAndSlotType` bumps it). `invalidate()` clears the cache by hand.
+- **Tiers:**
+
+  | Tier | Score |
+  |---|---|
+  | exact value | 100 |
+  | first word | 80 |
+  | whole word | 65 |
+  | value prefix | 60 |
+  | word prefix | 50 |
+  | initials (prefix of the initials) | 48 (40) |
+  | substring | 25 |
+  | one edit (two edits) | 22 (18) |
+  | letters in order | up to 15 |
+
+  - A word in query order inside one value adds 10.
+  - Each score is multiplied by the field weight: title 1, type 0.9, aliases 0.85, tags 0.8, keywords 0.7, category 0.5, pack 0.4, description 0.25.
+  - Initials apply to titles, types and aliases only. Typo and subsequence matching apply to titles, types, aliases and keywords, and only when no strict match reaches the fuzzy ceiling.
+  - Letter masks reject a value before computing edit distance.
+  - A subsequence whose letters are spread too thin (density < 0.4) is dropped.
+- **API:**
+  - `configure({fuzzy, weights})` and the `fuzzy` getter; the new setting `LiteGraph.Search.Fuzzy` (`typo` / `subsequence` / `off`);
+  - `scoreDefinition` returns `{score, ranges}` (title ranges for highlighting), and `search()` results carry `ranges`;
+  - `matchesQueryFilters` uses the cached slot types;
+  - `NodeSearch.WEIGHTS` / `TIERS`, plus the static helpers `normalize`, `tokenize`, `editDistance` and `letterMask`;
+  - the static `score` and `matchesFilters` remain, and `score` goes through `LiteGraph.nodeSearch`.
+- **Canvas:** `showSearchBox` filters with `matchesQueryFilters`, so it uses the cache and does no probing while typing. Its result loop is unchanged until step 8.
+- **Metadata fixes** found by the golden cases:
+  - *Average* loses the keyword `smooth`, which outranked *Smoothstep*; it gets `mean` and `filter` instead;
+  - *Trigonometry* gains the keyword `trig`.
+- **Golden fixture:** the case `initials-ctn` became `initials-mtn`. `ctn` was *Cast to Number*, the description, and initials are deliberately not matched there.
+- Declarations (`NodeSearch` members, `NodeSearchResult`, `NodeSearchValue`), `docs/guide.md` (node search) and `CHANGES.md` (Changed: the ranking differs from 0.18).
+
+### Results
+
+The golden table is at **48/54**. All 11 step 3 targets pass; the 6 left are the connection-context cases of step 5.
+
+The benchmark (`node tools/bench-search.mjs`, times per keystroke) compared with the step 1 baseline:
+
+| Runtime | Set | p50 (ms) | p95 (ms) | max (ms) | Cold first query (ms) |
+|---|---|---|---|---|---|
+| Node 22.23.5 | built-in, 138 | 0.29 (was 0.13) | 0.75 (0.42) | 3.43 | 6.19 (1.11) |
+| Node 22.23.5 | both, 1,138 | 2.04 (1.46) | **3.12** (1.86) | 3.81 | 2.53 (1.67) |
+| Bun 1.4.5 | both, 1,138 | 1.81 (1.60) | **2.69** (1.89) | 4.27 | 2.11 (1.79) |
+
+The target is p95 under 5 ms at 1,000 types. The first version without letter masks or the fuzzy ceiling measured p95 8.7 ms on Node. The cold cost is building the entries once.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `test/node-search.test.js` | 9 new tests: normalize and tokenize, edit distance, the tier order, typo thresholds and fuzzy levels, initials and fuzzy not applied to descriptions plus title ranges, word-order bonus, `configure` and the setting, entry invalidation (refresh, unregister, `declareNodeSearch`), slot cache with no probing while typing |
+| `node tools/bench-search.mjs --golden` | 48/54; 0 differ from their status |
+| `npm run check` (Node 22.23.5) | pass: Jest 67 suites / 1281 tests, integration 185/185, builds, types, browser smoke, execution parity 5/5 |
+| Browser | not exercised by hand; the search box UI is unchanged until step 8 |
+
+### Found for later steps
+
+- The Nodes palette already keeps favourites and recent types (`LiteGraph.palette.toggleFavorite` / `recent()`, settings `LiteGraph.Palette.Favorites` and `LiteGraph.Palette.Recent`). Step 6's usage store should build on them rather than add a second store.
+
 ## Left open
 
-- Steps 3–9 of the plan.
+- Steps 4–9 of the plan.

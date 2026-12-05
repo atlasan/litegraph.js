@@ -316,7 +316,7 @@ Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priori
 
 ## Node search track
 
-**Accepted** 2026-12-04 ([plan](2026-12-04-node-search.md), [record](../executions/2026-12-04-node-search.md)); parallel work on `LG/dev_node_search`. Step 1 (golden ranking cases, `tools/bench-search.mjs`) done: 37/54 cases pass at baseline. Step 2 (definition `tags` and `keywords`, pack tags, `declareNodeSearch`) done. One search service (`NodeSearchIndex`) for the search box and the Nodes palette: forgiving matching (prefix, initials, typos, tags), connection-aware ranking with the slot to connect, recents and favourites (USE-07), presets and subgraph providers, a structured and accessible search box (`src/searchbox.js`), and `LiteGraph.Search.*` tunables.
+**Accepted** 2026-12-04 ([plan](2026-12-04-node-search.md), [record](../executions/2026-12-04-node-search.md)); parallel work on `LG/dev_node_search`. Step 1 (golden ranking cases, `tools/bench-search.mjs`) done: 37/54 cases pass at baseline. Step 2 (definition `tags` and `keywords`, pack tags, `declareNodeSearch`) done. Step 3 (cached search entries, camelCase/initials/typo/subsequence tiers, field weights, `LiteGraph.Search.Fuzzy`) done: 48/54 cases, p95 3.1 ms at 1,138 types. One search service (`NodeSearchIndex`) for the search box and the Nodes palette: forgiving matching (prefix, initials, typos, tags), connection-aware ranking with the slot to connect, recents and favourites (USE-07), presets and subgraph providers, a structured and accessible search box (`src/searchbox.js`), and `LiteGraph.Search.*` tunables.
 
 ## Deferred (each needs its own proposal)
 

@@ -5,7 +5,11 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Added
 
-* **Node search metadata:** node definitions have `tags` (shown labels) and `keywords` (hidden synonyms), from `static tags` / `static keywords`, `static def`, the pack manifest's `tags` and tags derived from the execution declaration and event slots. `LiteGraph.declareNodeSearch` adds them to registered types. The built-in packs and common nodes are tagged (for example *Lerp*: `mix`, `interpolate`). `getNodeSearchText` includes them; ranking uses them from the next node search step.
+* **Node search metadata:** node definitions have `tags` (shown labels) and `keywords` (hidden synonyms), from `static tags` / `static keywords`, `static def`, the pack manifest's `tags` and tags derived from the execution declaration and event slots. `LiteGraph.declareNodeSearch` adds them to registered types. The built-in packs and common nodes are tagged (for example *Lerp*: `mix`, `interpolate`). `getNodeSearchText` includes them; ranking uses them.
+
+## Changed
+
+* **Node search matching:** forgiving and faster. Words split on camelCase and punctuation, initials match (`tuc` → *toUpperCase*), typos match (one edit from 4 letters, two from 8), and letters in order match last. Tags, keywords and the pack are searched with their own weights, and words in query order rank higher. Results carry the matched title ranges. The search keeps an entry per definition and caches slot types, so typing never constructs nodes. The setting `LiteGraph.Search.Fuzzy` and `LiteGraph.nodeSearch.configure({fuzzy, weights})` tune it. The ranking differs from 0.18: for example `trig` now finds *Trigonometry* before *TriggerEvent*.
 
 
 ## Added

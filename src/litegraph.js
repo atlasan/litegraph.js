@@ -227,6 +227,7 @@ export class LiteGraphClass {
 
     // set these values if not using auto_load_slot_types
     registered_slot_in_types = {}; // slot types for nodeclass
+    slot_types_version = 0; // bumped when a type joins a slot-type list (node search caches slot types until it changes)
     registered_slot_out_types = {}; // slot types for nodeclass
     slot_types_in = []; // slot types IN
     slot_types_out = []; // slot types OUT
@@ -867,6 +868,7 @@ export class LiteGraphClass {
             // definition filters: deprecated nodes are hidden unless a setting shows them
             this.settings.define({ id: "LiteGraph.Search.ShowDeprecated", name: "Show deprecated nodes in search", default: false });
             this.settings.define({ id: "LiteGraph.Search.ShowExperimental", name: "Show experimental nodes in search", default: true });
+            this.settings.define({ id: "LiteGraph.Search.Fuzzy", name: "Forgiving node search", type: "combo", options: ["typo", "subsequence", "off"], default: "typo", tooltip: "typo: also match one or two wrong letters and letters in order; subsequence: letters in order only; off: prefixes, words, initials and substrings only." });
             this.nodeSearch.registerFilter({ id: "core.deprecated", name: "Deprecated", predicate: (def) => !def.deprecated, enabled: () => !this.settings.get("LiteGraph.Search.ShowDeprecated") });
             this.nodeSearch.registerFilter({ id: "core.experimental", name: "Experimental", predicate: (def) => !def.experimental, enabled: () => !this.settings.get("LiteGraph.Search.ShowExperimental") });
         }
@@ -1248,6 +1250,8 @@ export class LiteGraphClass {
             }
             if (!this[registerTo][slotType].nodes.includes(class_type)) {
                 this[registerTo][slotType].nodes.push(class_type);
+                // node search caches slot types per type until this changes
+                this.slot_types_version = (this.slot_types_version ?? 0) + 1;
             }
 
             // check if is a new type
