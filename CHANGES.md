@@ -34,6 +34,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Fixed
 
+* Query-dependent node search providers insert the item shown in the search box. Palette recents apply the row limit after filtering to registered node types.
+
 * **Network dependencies:** pin `ws` to 8.23.0 and override nested copies to the same version, addressing the automatic-pong memory exhaustion advisory throughout the Socket.IO and Engine.IO dependency tree. Upgrade Engine.IO to 6.6.12 to fix unhandled errors during invalid upgrades. Socket.IO polling and WebSocket event delivery and graph shutdown are checked on both Bun and Node.
 
 * Bun release checks now isolate integration test files. The legacy random-console demo reproduces its recorded values, the built-in catalog starts with a clean registry, and the browser module fixture checks successful evaluation and errors on both runtimes. `bun run check:bun` runs the native Bun integration suite and launcher after a local build. Requested Bun CI checks now fail the run on errors; example random and clock stubs cover only synchronous graph execution after browser setup.

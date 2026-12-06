@@ -8385,9 +8385,11 @@ export class LGraphCanvas {
 
         var helper = dialog.querySelector(".helper");
 
-        var first = null;
+        let first = null;
+        let renderedQuery = null;
         var timeout = null;
         var selected = null;
+        const providerEntries = new WeakMap();
 
         var input = dialog.querySelector("input");
         if (input) {
@@ -8402,11 +8404,10 @@ export class LGraphCanvas {
                     // The dialog handles Escape for the input and its other controls.
                     return;
                 } else if (e.keyCode == 13) {
-                    refreshHelper();
-                    if (selected) {
-                        select(unescape(selected.dataset["type"])); // the label may differ from the type (Comfy 49a3e31)
-                    } else if (first) {
-                        select(first);
+                    if (renderedQuery !== input.value) refreshHelper();
+                    const row = selected ?? first;
+                    if (row) {
+                        select(unescape(row.dataset["type"]), providerEntries.get(row));
                     } else {
                         dialog.close();
                     }
@@ -8519,7 +8520,7 @@ export class LGraphCanvas {
         (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => { if (that.search_box === dialog) input.focus(); });
         if (options.show_all_on_open) refreshHelper();
 
-        function select(name) {
+        function select(name, entry) {
             if (name) {
                 if(!that || typeof(that)!=="object" || typeof(that.processCallbackHandlers)=="undefined"){
                     LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "that reference is wrong", that, dialog, this, options);
@@ -8531,14 +8532,15 @@ export class LGraphCanvas {
                 if(CallbackHandler.is(r, true)){
                     // managed
                 } else {
-                    var extra = LiteGraph.searchbox_extras[name.toLowerCase()];
-                    // the usage key: the node type, or the provider item's key
-                    let usageKey = extra ? "presets:" + name.toLowerCase() : name;
+                    const extra = entry
+                        ? (entry.provider.id === "presets" ? entry.item.extra : null)
+                        : LiteGraph.searchbox_extras[name.toLowerCase()];
+                    const usageKey = entry?.key ?? (extra ? "presets:" + name.toLowerCase() : name);
                     if (extra) {
                         name = extra.type;
                     }
-                    // a provider item that is not a preset (a subgraph definition): its provider inserts it
-                    const providerItem = !extra ? LiteGraph.nodeSearch?.resolveItem?.(name, { graph: graphcanvas.graph }) : null;
+                    // Keep the item from the displayed row. Providers can depend on the query and link context.
+                    const providerItem = !extra ? (entry ?? LiteGraph.nodeSearch?.resolveItem?.(name, { graph: graphcanvas.graph })) : null;
 
                     const insertGraph = graphcanvas.graph;
                     if (!options.splice_link) {
@@ -8692,9 +8694,12 @@ export class LGraphCanvas {
         }
 
         function refreshHelper() {
+            clearTimeout(timeout);
             timeout = null;
             var str = input.value;
+            renderedQuery = str;
             first = null;
+            selected = null;
             helper.innerHTML = "";
             if (!str && !options.show_all_if_empty) {
                 return;
@@ -8740,7 +8745,7 @@ export class LGraphCanvas {
                     const search = LiteGraph.nodeSearch; // cached entries and slot types (see src/nodesearch.js)
                     if (def) {
                         if (search && !search.passesFilters(def, query)) return false;
-                        if (!(search ? search.matchesQueryFilters(def, query) : NodeSearch.matchesFilters(def, query))) return false;
+                        if (!(search ? search.matchesQueryFilters(def, query, { probe: false }) : NodeSearch.matchesFilters(def, query))) return false;
                     }
                     const textScore = def && (query.terms.length || query.phrases.length) ? NodeSearch.score(def, query) : 0;
                     if ((!options.show_all_if_empty || str) && textScore < 0)
@@ -8791,7 +8796,7 @@ export class LGraphCanvas {
                 // provider items (presets from registerSearchboxExtra, the document's subgraphs), ranked
                 // with the node types (NodeSearch.providerItems)
                 const providerRows = new Map(); // key -> providerItems entry
-                for (const entry of LiteGraph.nodeSearch?.providerItems?.({ graph: graphcanvas.graph, query }) ?? []) {
+                for (const entry of LiteGraph.nodeSearch?.providerItems?.({ graph: graphcanvas.graph, query, context: contexts[0] ?? null }) ?? []) {
                     if (inner_test_filter(entry.key, { def: entry.def })) providerRows.set(entry.key, entry);
                 }
 
@@ -8837,7 +8842,7 @@ export class LGraphCanvas {
                         // a preset keeps its 0.18 row: its description is the name passed to select and onSearchBoxSelection
                         const preset = entry.provider.id === "presets" && entry.item.extra;
                         const classes = [preset ? "searchbox_extra" : `search_provider_${entry.provider.kind}`, genericTypes.has(filtered[i]) ? "generic_type" : ""].filter(Boolean).join(" ");
-                        addResult(preset ? preset.desc : entry.key, classes, preset ? undefined : entry.def.title);
+                        addResult(preset ? preset.desc : entry.key, classes, preset ? undefined : entry.def.title, entry);
                     } else {
                         addResult(filtered[i], genericTypes.has(filtered[i]) ? "generic_type" : undefined);
                     }
@@ -8866,11 +8871,10 @@ export class LGraphCanvas {
 
             }
 
-            function addResult(type, className, label) {
+            function addResult(type, className, label, entry) {
                 var help = document.createElement("div");
-                if (!first) {
-                    first = type;
-                }
+                first ??= help;
+                if (entry) providerEntries.set(help, entry);
                 help.innerText = label ?? type;
                 help.dataset["type"] = escape(type); // @TODO: deprecated
                 help.className = "litegraph lite-search-item";
@@ -8878,7 +8882,7 @@ export class LGraphCanvas {
                     help.className += " " + className;
                 }
                 help.addEventListener("click", function(_event) {
-                    select(unescape(this.dataset["type"]));
+                    select(unescape(this.dataset["type"]), providerEntries.get(this));
                 });
                 helper.appendChild(help);
             }

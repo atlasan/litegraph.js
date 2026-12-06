@@ -162,7 +162,8 @@ export class NodePalette {
 
     /** @returns {string[]} recently used node types, newest first (at most RECENT_LIMIT) */
     recent() {
-        return (this._usage?.recent() ?? this._list("LiteGraph.Palette.Recent")).slice(0, NodePalette.RECENT_LIMIT);
+        const recent = this._usage?.recent() ?? this._list("LiteGraph.Palette.Recent");
+        return recent.filter((type) => this.host.getNodeDefinition(type)).slice(0, NodePalette.RECENT_LIMIT);
     }
 
     /** Records that a type was inserted (NodeSearchUsage.record: recents and search frequency). */

@@ -3733,7 +3733,7 @@ export declare class NodeSearch {
     /** null when a word matches nothing */
     scoreDefinition(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): { score: number; ranges: Array<[number, number]> } | null;
     /** matchesFilters with slot types cached per slot-type registry version */
-    matchesQueryFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
+    matchesQueryFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters, options?: { probe?: boolean }): boolean;
     static normalize(text: string): string;
     static tokenize(text: string): string[];
     static editDistance(a: string, b: string, max?: number): number;
@@ -3746,5 +3746,5 @@ export declare class NodeSearch {
     static matchesFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     /** -1 when a word does not match */
     static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): number;
-    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean; sort?: NodeSearchSortMode; node?: { type: string } | null; now?: number; providers?: boolean | string[]; graph?: LGraph | null }): NodeSearchResult[];
+    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean; sort?: NodeSearchSortMode; node?: { type: string } | null; now?: number; providers?: boolean | string[]; graph?: LGraph | null; probe?: boolean }): NodeSearchResult[];
 }

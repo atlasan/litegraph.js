@@ -381,6 +381,33 @@ describe('type compatibility (node search plan, step 5)', () => {
         expect(results[1].slot).toMatchObject({ index: 0, grade: 2 });
     });
 
+    test('no-probe search uses only known slots for link contexts and query filters', () => {
+        let constructed = 0;
+        class Dynamic {
+            constructor() {
+                constructed++;
+                this.addInput('in', 'number');
+                this.addOutput('out', 'number');
+            }
+        }
+        const type = 'qc/dynamic-no-probe';
+        LiteGraph.registerNodeType(type, Dynamic);
+        try {
+            const search = LiteGraph.nodeSearch;
+            const context = { from: 'output', type: 'number' };
+            const noProbe = { types: [type], probe: false };
+            expect(search.search('', { ...noProbe, context })).toEqual([]);
+            expect(search.search('i:number o:number', noProbe)).toEqual([]);
+            expect(search.search('-i:text', noProbe)[0].type).toBe(type);
+            expect(constructed).toBe(0);
+            expect(search.search('', { types: ['qc/exact'], probe: false, context })[0].slot).toMatchObject({ index: 1 });
+            expect(search.search('', { types: [type], context })[0].slot).toMatchObject({ index: 0 });
+            expect(constructed).toBe(1);
+        } finally {
+            LiteGraph.unregisterNodeType(type);
+        }
+    });
+
     test('a type known only from the slot-type registry: the type without an index, the slot found on the instance', () => {
         const [hit] = LiteGraph.nodeSearch.search('', { types: ['ql/legacy'], context: { from: 'output', type: 'number' } });
         expect(hit.slot).toMatchObject({ index: -1, name: null, type: 'number', grade: 3 });

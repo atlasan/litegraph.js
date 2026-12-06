@@ -166,6 +166,39 @@ describe('providers in the search box (node search plan, step 7)', () => {
         }
     });
 
+    test.each(['click', 'Enter'])('a query- and context-dependent provider row inserts via %s', (method) => {
+        const items = jest.fn(({ query, context }) => (
+            query?.terms.includes('special') && context?.from === 'output' && context.type === 'number'
+                ? [{ id: 'special', title: 'Special Pair', type: 'sbx/pair' }]
+                : []
+        ));
+        const dispose = LiteGraph.nodeSearch.registerSearchProvider({
+            id: 'sbx-query',
+            items,
+            create: () => LiteGraph.createNode('sbx/pair'),
+        });
+        jest.useFakeTimers({ doNotFake: ['performance'] });
+        try {
+            const { graph, canvas, source } = setup();
+            const selection = jest.fn();
+            canvas.onSearchBoxSelection = selection;
+            canvas.showSearchBox(event(canvas), { node_from: source, slot_from: 0, type_filter_in: 'number' });
+            expect(rows(canvas, 'special')[0].name).toBe('sbx-query:special');
+            items.mockClear();
+            const row = canvas.search_box.querySelector('.lite-search-item');
+            if (method === 'click') row.click();
+            else enter(canvas, 'special');
+            expect(items).not.toHaveBeenCalled();
+            expect(selection).toHaveBeenCalledWith('sbx-query:special', expect.anything(), canvas);
+            const inserted = graph._nodes.find((node) => node.type === 'sbx/pair');
+            expect(inserted?.inputs[1].link).toEqual(expect.any(Number));
+            expect(LiteGraph.nodeSearch.usage.recent()[0]).toBe('sbx-query:special');
+        } finally {
+            dispose();
+            jest.useRealTimers();
+        }
+    });
+
     test('a subgraph definition shows by name, inserts linked and connected, in one undo step', () => {
         jest.useFakeTimers({ doNotFake: ['performance'] });
         try {

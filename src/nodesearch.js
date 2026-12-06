@@ -691,12 +691,14 @@ export class NodeSearch {
         const cached = entry.slots;
         if (cached && cached.version === version && cached.in === LiteGraph.registered_slot_in_types && cached.out === LiteGraph.registered_slot_out_types) return cached;
         const def = entry.def;
-        let inputs, outputs, inputList, outputList;
+        let inputs, outputs, knownInputs, knownOutputs, inputList, outputList;
         entry.slots = {
             version, in: LiteGraph.registered_slot_in_types, out: LiteGraph.registered_slot_out_types,
             // lower-case slot types for i:/o: (may probe), resolved on first use
             get inputs() { return (inputs ??= NodeSearch._slotTypes(def, true)); },
             get outputs() { return (outputs ??= NodeSearch._slotTypes(def, false)); },
+            get knownInputs() { return (knownInputs ??= NodeSearch._slotTypes(def, true, false)); },
+            get knownOutputs() { return (knownOutputs ??= NodeSearch._slotTypes(def, false, false)); },
             // slots with index and name, resolved on first use (connection contexts)
             get inputList() { return (inputList ??= NodeSearch._slotList(def, true)); },
             get outputList() { return (outputList ??= NodeSearch._slotList(def, false)); },
@@ -1074,7 +1076,7 @@ export class NodeSearch {
      * created (outputs reach the registry only with `auto_load_slot_types`). A constructor that throws
      * leaves the type without slot types.
      */
-    static _slotTypes(def, input) {
+    static _slotTypes(def, input, probe = true) {
         const declared = input ? def.inputs : def.outputs;
         if (declared) return declared.map((slot) => String(slot.type ?? "").toLowerCase());
         const registry = input ? LiteGraph.registered_slot_in_types : LiteGraph.registered_slot_out_types;
@@ -1082,7 +1084,7 @@ export class NodeSearch {
         for (const [slotType, entry] of Object.entries(registry ?? {})) {
             if (entry?.nodes?.includes?.(def.type)) types.push(String(slotType).toLowerCase());
         }
-        if (types.length) return types;
+        if (types.length || !probe) return types;
         const probed = NodeSearch._probeSlots(def.type);
         return probed ? (input ? probed.inputs : probed.outputs) : types;
     }
@@ -1248,10 +1250,12 @@ export class NodeSearch {
     }
 
     /** {@link matchesFilters} with the slot types cached in the definition's search entry */
-    matchesQueryFilters(def, query) {
+    matchesQueryFilters(def, query, { probe = true } = {}) {
         let slots = null;
         const resolve = () => (slots ??= this._entrySlots(this.entryFor(def)));
-        return this._passesQuery(def, query, () => resolve().inputs, () => resolve().outputs);
+        return this._passesQuery(def, query,
+            () => probe ? resolve().inputs : resolve().knownInputs,
+            () => probe ? resolve().outputs : resolve().knownOutputs);
     }
 
     /**
@@ -1323,11 +1327,12 @@ export class NodeSearch {
      * `item`; insert it with insertItem.
      * @param {string|object} text - query text, or a parsed query
      * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: {from: "output"|"input", type: *, node?: object}|null,
-     *   fallback?: boolean, sort?: string, node?: object|null, now?: number, providers?: boolean|string[], graph?: object|null}} [options]
+     *   fallback?: boolean, sort?: string, node?: object|null, now?: number, providers?: boolean|string[], graph?: object|null, probe?: boolean}} [options]
      *   `providers`: true for every provider, or their ids (default: none); `graph`: what providers list from (subgraphs)
+     *   `probe: false` avoids constructing nodes for connection contexts and slot filters.
      * @returns {Array<{kind: string, id: string, type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, group?: string, provider?: string, item?: object}>}
      */
-    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false, sort = this.sortMode, node = null, now, providers = false, graph = null } = {}) {
+    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false, sort = this.sortMode, node = null, now, providers = false, graph = null, probe = true } = {}) {
         const query = typeof text === "string" ? NodeSearch.parseQuery(text) : text;
         const state = this.rankState({ context, node, query, now });
         const contextWeight = state.weights.context ?? 0;
@@ -1340,14 +1345,14 @@ export class NodeSearch {
         const others = [];
         const consider = (def, extra) => {
             if (applyFilters && !this.passesFilters(def, query)) return;
-            if (!this.matchesQueryFilters(def, query)) return;
+            if (!this.matchesQueryFilters(def, query, { probe })) return;
             const scored = this.scoreDefinition(def, query);
             if (!scored) return;
             const id = extra.id;
             const result = { kind: extra.kind, id, type: def.type, score: scored.score + this.rankBonus(def, state), def, ranges: scored.ranges, favorite: state.usage.favorites.has(id) };
             if (extra.provider) { result.provider = extra.provider; result.item = extra.item; }
             if (context) {
-                const { grade, slot } = this.contextMatch(def, context);
+                const { grade, slot } = this.contextMatch(def, context, { probe });
                 if (!grade) {
                     if (fallback) others.push({ ...result, slot: null, group: "other" });
                     return;
@@ -1356,7 +1361,7 @@ export class NodeSearch {
                 result.slot = slot;
                 result.group = NodeSearch.groupOf(grade);
             } else {
-                for (const wanted of implied) result.score += this.contextMatch(def, wanted).grade * contextWeight;
+                for (const wanted of implied) result.score += this.contextMatch(def, wanted, { probe }).grade * contextWeight;
             }
             results.push(result);
         };

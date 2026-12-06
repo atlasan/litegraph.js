@@ -127,10 +127,24 @@ describe('node palette (step 16)', () => {
         palette.toggleFavorite('math/operation');
         expect(palette.favorites()).toEqual([]);
 
-        for (let i = 0; i < 30; i++) palette.recordUse(i % 2 ? 'ly/src' : `x/${i}`);
+        const types = palette.definitions().map((def) => def.type).filter((type) => type !== 'ly/src');
+        for (const type of types.slice(0, palette.constructor.RECENT_LIMIT)) palette.recordUse(type);
+        palette.recordUse('ly/src');
+        palette.recordUse('ly/src');
         expect(palette.recent()[0]).toBe('ly/src');
         expect(palette.recent()).toHaveLength(LiteGraph.palette.constructor.RECENT_LIMIT);
         expect(palette.recent().filter((t) => t === 'ly/src')).toHaveLength(1);
+    });
+
+    test('provider keys and unregistered types do not take up palette recent slots', () => {
+        const palette = LiteGraph.palette;
+        const usage = LiteGraph.nodeSearch.usage;
+        palette.recordUse('ly/src');
+        palette.recordUse('ly/sink');
+        usage.record('ly/unregistered');
+        for (let i = 0; i < palette.constructor.RECENT_LIMIT; i++) usage.record(`presets:example-${i}`);
+        expect(palette.recent()).toEqual(['ly/sink', 'ly/src']);
+        expect(usage.recent()[0]).toBe(`presets:example-${palette.constructor.RECENT_LIMIT - 1}`);
     });
 
     test('preview from slots; insert is one undo step, selects and records; a drop on the canvas inserts', () => {
