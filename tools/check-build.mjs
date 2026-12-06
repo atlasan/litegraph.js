@@ -86,4 +86,11 @@ for (const file of ['build/litegraph.full.js', 'build_node/litegraph.full.cjs', 
 }
 // runtime dependencies: the library needs none; integrations are optional
 assert.equal(Object.keys(manifest.dependencies ?? {}).length, 0, 'The library must not have required dependencies (integrations are optionalDependencies)');
+for (const name of Object.keys(manifest.peerDependencies ?? {})) {
+  assert.equal(manifest.peerDependenciesMeta?.[name]?.optional, true, `Required peer dependency: ${name}`);
+}
+for (const key of ['bundleDependencies', 'bundledDependencies']) {
+  const value = manifest[key];
+  assert.ok(value == null || value === false || (Array.isArray(value) && !value.length), `Unexpected ${key}`);
+}
 console.log(`Validated ${checked} build artifacts, package contents, exports, and ESM/CommonJS entry points.`);

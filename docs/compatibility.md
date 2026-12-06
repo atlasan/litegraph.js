@@ -17,6 +17,8 @@ What this library stays compatible with, how far, and how a change that touches 
 
 For source references and opt-in comparisons with downstream projects and forks, see the [ecosystem guide](ecosystem.md#optional-checks).
 
+The ESM and CommonJS `./core` entries support custom graph execution and persistence with zero third-party runtime dependencies. Optional integrations load on demand. See [decision 0010](../agents/memories/decisions/0010-dependency-free-core.md).
+
 ## Package baseline
 
 On Linux, `f5c5437` passed full local CI. A separate comparison with `v0.18.0-dev.2` found all 17 package export paths and all previous runtime export names across the 12 bundles. The existing `./core` entry keeps its ESM, CommonJS and TypeScript contract, including canvas exports. Headless support is planned as an additional entry. [CI baseline and remaining coverage](../agents/plans/roadmap.md#integration-baseline)

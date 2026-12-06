@@ -21,6 +21,11 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Added
 
+* Click a socket to pick up a wire and click again to connect or open the connection menu. Escape cancels, and Shift-click reconnect keeps the original wire in place until the drop. The default-on setting can be disabled for drag-only editing. Typing in the empty-drop connection menu opens compatible node search at the drop point.
+* The editor adds contextual shortcuts for the right-click menu, Details, fitting the graph, zooming, and panning. A searchable Keyboard Shortcuts panel supports rebinding, conflict confirmation, and restoring defaults. Registered commands emit `command-executed` on their canvas.
+
+* `npm run capture:examples` captures the visible examples through the local Firefox driver, with selectable editor pages, narrow-screen captures and a JSON workability report.
+
 * Preview nodes can opt into background drawing at overview zoom with `draw_background_in_overview`.
 * Automatic typed input widgets share their local value with Details and declared property bindings. Selected nodes can show or hide these editors or inherit the graph and editor preference. The math family preserves saved operands while wired, including when a wire carries `undefined`.
 
@@ -32,6 +37,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Changed
 
+* Socket and widget labels are visible by default at editing zoom, including on narrow nodes. Canvas options offer hover-only labels and separate overrides for near, midrange and overview zoom.
+
+* Connected socket values appear on hover by default, with tooltip-only, always-visible, and hidden modes. Open Details from the node menu or toolbar. Binding actions share compact, color-coded icons and tooltips across the inspector and menus. Socket, widget, and node tooltips share the existing canvas tooltip style and visibility, with adjustable font size, maximum width, and three style presets.
+
+* Full local CI verifies the dependency-free core against an installed tarball on Bun and Node, including graph persistence and missing optional integrations.
+
 * Number widgets support click-to-replace typing and wheel steps. Connected input rows dim their live values, and wired number and choice widgets hide their edit arrows. As the canvas zooms out, controls become compact editable widgets below 100%, with an optional centred node type at overview zoom. Tooltips stay readable at screen size, group titles show their full text on hover, and keyboard menu filters appear as you type. Settings control both thresholds, live previews, type colors and text shade.
 * Compact **Sequence** nodes start with two inputs and two outputs, add spare ports as connections change, and offer horizontal and vertical layouts. Collapsed base nodes show an editable primary widget or a value preview where available. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
 
@@ -39,6 +50,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 * The node search dialog stays within the viewport at canvas zoom. Choosing a sort from its footer also updates the effective order when a host configured a sort override.
 * Query-dependent node search providers insert the item shown in the search box. Palette recents apply the row limit after filtering to registered node types.
+
+* Search from the canvas context menu now opens node search on both right-click and `A`, and places the chosen node at the original pointer position.
+
+* Example guides dock clear of graph controls, narrow toolbars keep playback reachable, and canvas sizing uses one DPI implementation. Demo switching clears stale workflow panels/notices, stops playback and confirms unsaved changes; malformed local saves show a notice. All editor presets enable undo and restore their defaults when switched. The reverb example no longer contains dangling links. Sequence registration works before runtime initialization, and browser preset pages no longer load Node-only system modules.
 
 * **Network dependencies:** pin `ws` to 8.23.0 and override nested copies to the same version, addressing the automatic-pong memory exhaustion advisory throughout the Socket.IO and Engine.IO dependency tree. Upgrade Engine.IO to 6.6.12 to fix unhandled errors during invalid upgrades. Socket.IO polling and WebSocket event delivery and graph shutdown are checked on both Bun and Node.
 
@@ -724,3 +739,5 @@ This pre-release was prepared but never pushed or tagged; its content ships in 0
 ## Breaking
 
 * Integrated Atlasan's fork
+
+- Small nodes: configurable title truncation/reveal, content width threshold and widget bounds; per-canvas resize minimum supports opting into `[0, 0]` while retaining the default minimum.

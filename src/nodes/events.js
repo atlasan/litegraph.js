@@ -1,4 +1,5 @@
 import { LiteGraph } from "../litegraph.js";
+import { LGraphNode } from "../lgraphnode.js";
 
 // built-in pack: node types registered below belong to "litegraph/events" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -141,7 +142,7 @@ class EvSequence {
     }
 
     computeSize(out) {
-        const count = (slots) => slots?.filter((slot) => !LiteGraph.LGraphNode.isExecSlot(slot)).length ?? 0;
+        const count = (slots) => slots?.filter((slot) => !LGraphNode.isExecSlot(slot)).length ?? 0;
         const size = out ?? new Float32Array(2);
         if (this._legacySequenceLayout) {
             if (!this.horizontal) return LiteGraph.LGraphNode.prototype.computeSize.call(this, out);
@@ -158,10 +159,10 @@ class EvSequence {
     getConnectionPos(input, index, out = new Float32Array(2)) {
         const slots = input ? this.inputs : this.outputs;
         const slot = slots?.[index];
-        if (this.flags.collapsed || !slot || LiteGraph.LGraphNode.isExecSlot(slot) || (this._legacySequenceLayout && !this.horizontal)) {
+        if (this.flags.collapsed || !slot || LGraphNode.isExecSlot(slot) || (this._legacySequenceLayout && !this.horizontal)) {
             return LiteGraph.LGraphNode.prototype.getConnectionPos.call(this, input, index, out);
         }
-        const column = slots.slice(0, index).filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry)).length;
+        const column = slots.slice(0, index).filter((entry) => !LGraphNode.isExecSlot(entry)).length;
         if (this.horizontal) {
             out[0] = this.pos[0] + (this._legacySequenceLayout ? 24 * (column + 1) : 10 + 20 * column);
             out[1] = this.pos[1] + (input ? (this._legacySequenceLayout ? -LiteGraph.NODE_TITLE_HEIGHT : 0) : this.size[1]);
@@ -173,7 +174,7 @@ class EvSequence {
     }
 
     onConnectionsChange(side, _index, connected, link, slot) {
-        if (this.properties.auto_slots === false || !link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LiteGraph.LGraphNode.isExecSlot(slot)) return;
+        if (this.properties.auto_slots === false || !link || this.graph?.isConfiguring || this.graph?._removingNodes?.has(this) || !slot || LGraphNode.isExecSlot(slot)) return;
         if (!connected && slot === this._preservedConnectionSlot) return;
         this.updateSequenceSlots(side === LiteGraph.INPUT);
     }
@@ -181,11 +182,11 @@ class EvSequence {
     updateSequenceSlots(input) {
         const slots = input ? this.inputs : this.outputs;
         const occupied = (entry) => input ? entry.link != null : !!entry.links?.length;
-        const sequenceSlots = slots.filter((entry) => !LiteGraph.LGraphNode.isExecSlot(entry));
+        const sequenceSlots = slots.filter((entry) => !LGraphNode.isExecSlot(entry));
         if (!sequenceSlots.length || occupied(sequenceSlots.at(-1))) {
             this.addSequenceSlot(input);
         } else {
-            const spareAfter = slots.findLastIndex((entry) => !LiteGraph.LGraphNode.isExecSlot(entry) && occupied(entry)) + 2;
+            const spareAfter = slots.findLastIndex((entry) => !LGraphNode.isExecSlot(entry) && occupied(entry)) + 2;
             const min = Math.max(2, spareAfter);
             if (slots.length <= min || !slots.at(-1)?.sequenceAuto) return;
             while (slots.length > min && slots.at(-1)?.sequenceAuto) slots.pop();
@@ -206,7 +207,7 @@ class EvSequence {
         if (this.outputs && this.graph && !LiteGraph.ExecutionEngine.rulesFor(this.graph).legacy) {
             // the engine gives each output its child scope, whose id is the call id
             for (let i = 0; i < this.outputs.length; ++i) {
-                if (!LiteGraph.LGraphNode.isExecSlot(this.outputs[i])) this.triggerSlot(i, param, null, { ...options });
+                if (!LGraphNode.isExecSlot(this.outputs[i])) this.triggerSlot(i, param, null, { ...options });
             }
             return;
         }
@@ -214,7 +215,7 @@ class EvSequence {
             // legacy: each output gets its own call id on a copy: the caller's options are not changed (B4)
             const base = options?.action_call ?? this.id + "_" + (action ? action : "action");
             for (var i = 0; i < this.outputs.length; ++i) {
-                if (LiteGraph.LGraphNode.isExecSlot(this.outputs[i])) continue;
+                if (LGraphNode.isExecSlot(this.outputs[i])) continue;
                 const call = { ...options, action_call: base + "_seq_" + i + "_" + Math.floor(Math.random() * 9999) };
                 this.triggerSlot(i, param, null, call);
             }

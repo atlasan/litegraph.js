@@ -58,7 +58,7 @@ export class MenuRegistry {
             ...item,
             content: label,
             disabled: item.disabled ?? !this.commands.isEnabled(item.command, ctx),
-            callback: () => { this.commands.execute(item.command, ctx); },
+            callback: () => { this.commands.execute(item.command, { ...ctx, source: "menu" }); },
         };
     }
 

@@ -309,7 +309,7 @@ Extensions register value types as `ctx.valueTypes.register(...)`, and they are 
 
 ## Panels
 
-**Node details panel:** double-click a node to open it. It has:
+**Node details panel:** right-click a node and choose **Details**, or select it and use **Details** in the editor toolbar. It has:
 - a header with the type, id, category, pack, deprecated and experimental chips, a warning about missing capabilities, the description and `def.usage`;
 - these sections: General (title, mode, colour, shape, collapsed, pinned), Properties, Widgets, Inputs, Outputs (a link selects the node at the other end), Execution (declaration, state, `checkExecution` issues) and Advanced (position, size, colours, JSON).
 
@@ -551,19 +551,24 @@ With the bundled extensions (full builds, or `editor_build.html`), these keys ar
 
 | Key | Action |
 |---|---|
-| `a` | Autoconnect |
+| `A` | Open the right-click menu at the pointer (or the center of the canvas) with no selection; arm Auto-connect with nodes selected |
+| `D` | Toggle Details for the selected or hovered node |
 | F2 | Rename |
-| Arrows | Move the selection |
+| Arrows | Move the selection one grid step, or pan the viewport with no selection |
 | Shift+→ | Search and connect |
 | Tab / Shift+Tab | Walk connected nodes |
-| `f` | Focus the selection |
+| `F` / Shift+F | Focus the selection / fit the whole graph, including groups and reroutes |
+| `=` / `-` | Zoom in or out around the viewport center |
+| `?` | Open Keyboard Shortcuts |
 | Ctrl+G | Group the selection |
 
 The `quick_connect` extension adds:
 - The settings `LiteGraph.LinkRelease.Action` and `LiteGraph.LinkRelease.ShiftAction` (`context-menu`, `search-box` or `none`). They choose what a link released on empty space opens, where `LiteGraph.release_link_on_empty_shows_menu` is on.
 - The command `litegraph.link.chainSelection`, which connects the selected nodes left to right.
 
-Users can rebind keys through `LiteGraph.keybindings`.
+Open **Keyboard Shortcuts** from the canvas menu or **Options** to search by command or key. Click a key to change or remove it, or use **+** to add another. A key shared by contextual defaults (such as `A`) still appears under each relevant command. Replacing a shared key requires confirmation. **Restore defaults** clears your custom shortcuts. The editor saves changes in `LiteGraph.Keybindings.UserLayer` through the platform settings adapter.
+
+Native editing keys (select all, copy, paste, delete, undo and redo) use the core registry. The `keyboard_helper` extension adds the view and navigation keys, and `autoconnect` supplies Auto-connect's `A` binding. Escape while connecting and hold-to-pan with Space are canvas interactions. Hosts can install their own defaults through `LiteGraph.keybindings` and listen to `canvas.events.on("command-executed", ...)` for the command ID and its source.
 
 ## Extensions
 
@@ -610,9 +615,13 @@ graph.applyExecutionState(messageFromRunner);
 
 ## Links and the view
 
-Hold a wire near the edge of the canvas to pan the view. Hold **Space** and move the pointer during a link drag to pan manually. **Options → Settings → Canvas / LinkPan** controls edge panning, the distance from the edge, acceleration, and maximum speed.
+Click an input or output socket to pick up a wire, then click a compatible socket or node to connect. Escape cancels the pending wire. Shift-click a connected socket to reconnect it; the original stays in the graph until you drop the wire. The same sockets also support click and drag. Turn off **Click to connect** in **Options → Settings** (`LiteGraph.Canvas.ClickToConnect`) if you prefer drag only.
 
-Context menus support **↑/↓** to select, **→** to open a submenu, **←** or **Esc** to return, and **Enter** to activate. Each submenu has its own filter. Change **Context menu keyboard controls** in **Options → Settings** to navigate without the filter or turn off keyboard handling.
+Dropping a fresh wire on empty space can open a connection menu. With the default menu keyboard settings, start typing to open node search with the text already entered. Search keeps the original socket, its type filter, and the drop position. An occupied socket can offer to insert a node on its existing link; when several outgoing links exist, choose the link to insert on first. The Quick Connect settings also let you open search directly or skip the menu entirely.
+
+Hold a wire near the edge of the canvas to pan the view. Hold **Space** and move the pointer while a wire is active to pan manually. **Options → Settings → Canvas / LinkPan** controls edge panning, the distance from the edge, acceleration, and maximum speed.
+
+Context menus support **↑/↓** to select, **→** to open a submenu, **←** or **Esc** to return, and **Enter** to activate. Each submenu has its own filter. Choose **Search** in the canvas menu to add a node at the position where you opened the menu, using either right-click or **A**. Change **Context menu keyboard controls** in **Options → Settings** to navigate without the filter or turn off keyboard handling.
 
 ```js
 // routers: how a link runs ("spline", "linear", "straight" built in; canvas.link_router picks one by name)
@@ -659,9 +668,13 @@ Hosts can use `LiteGraph.palette.searchGroups({query, favoritesOnly, sort, group
 
 Double-click an expanded node's title to rename it. The node menu puts **Rename**, **Details**, and **Collapse** or **Expand** first, with socket and widget commands under **Slots and widgets**.
 
+Hover over a socket to see its label, type, and live value. Connected values appear next to the socket on hover when there is room. In **Options → Settings**, search for **Socket value display** to choose **Tooltip only**, **Always beside socket**, or **Hide values**. Unconnected editors and standalone widget controls keep their own display behavior.
+
+Properties and widgets in **Details** use compact binding buttons. Blue marks input, green marks output, and violet marks widget. Hover over each button for its action and current status. The right-click **Slots and widgets** menu uses the same icons and labels.
+
 Collapsed base nodes can show a live value preview. Nodes such as constants and toggles keep their primary widget in the title bar, where you can still edit the value. Click the collapse control to see the complete node again.
 
-Hover over a node to read its built-in description and usage. Use **Details** or **Appearance → Edit tooltip** to save a custom note with that node. The `LiteGraph.Node.TooltipMode` setting supports `hover`, `selected` (only for hovered selected nodes), and `off`. Adjust `LiteGraph.Node.TooltipFontSize` to change the default 12 px text. Turn off `LiteGraph.Node.TooltipUsage` to show descriptions without usage notes.
+Hover over a node to read its built-in description and usage. Use **Details** or **Appearance → Edit tooltip** to save a custom note with that node. Node, widget, and socket tooltips share the same appearance and visibility settings. In **Options → Settings**, search for **tooltip**. Choose **Classic**, **Neutral**, or **High contrast**, and adjust the font size and maximum width in screen pixels. The visibility setting offers `hover`, `selected` (only on hovered selected nodes), and `off`. Inline socket values have a separate display setting. Turn off `LiteGraph.Node.TooltipUsage` to show descriptions without usage notes.
 
 ## Renamed node types
 
@@ -809,3 +822,24 @@ These are display-only strings, never HTML or asset URLs. Node-title icons conti
 ### Diagnostic logging
 
 Graph opening reports errors, missing node types and repaired links at the default **Warnings and errors** level. Open **Settings → Diagnostic logging** to select a threshold. **Trace** includes detailed traces and diagnostic payloads. Programmatic hosts can set `LiteGraph.debug_level` to `1` for warnings and errors, `4` for detailed traces, or `-1` for silence. Packs can emit diagnostics through `LiteGraph.logDiagnostic(severity, source, message, ...details)` using `error`, `warn` or `trace` and the source node's registered type. Graph nodes that explicitly print user-supplied values keep their console behavior.
+
+### Small node presentation
+
+Free resize retains `LiteGraph.NODE_MIN_SIZE` (default `[50, 0]`). Set
+`canvas.node_min_size = [0, 0]` to opt into unrestricted shrinking on one canvas,
+or pass `node_min_size` in its constructor options. With `free_resize = false`,
+the computed content minimum still applies.
+
+Small node presentation is configurable per canvas (also in the Nodes options):
+
+- `node_title_overflow`: `"selected"` (default), `"hover"`, `"both"`, `"never"`, or `"always"`. Titles truncate with an ellipsis and reveal in full under the chosen condition.
+- **Socket and widget labels** (Options → Canvas → Nodes, `node_label_visibility`): **Show at editing zoom** (`"zoom"`, default) or **Show on hover** (`"hover"`). The three **Labels at … zoom** options independently override that setting with **Show**, **Show on hover**, or **Hide**. By default, near (100% and above) and midrange (45–99%) inherit the general setting; overview (below 45%) hides names. **Minimum zoom for widget controls and type colors** and **Minimum zoom for compact widgets** in Settings move the boundaries. Labels forced on in overview use compact previews; zoom in to edit them. Button captions stay visible at editing zoom so their actions are identifiable.
+- `node_content_min_width`: `0` by default, so width alone does not hide content. Set a positive threshold to hide slot labels, inline values and widgets below that width.
+- `node_content_reveal`: `"hover"` (default), `"selected"`, `"both"`, or `"never"`.
+- `node_bound_widgets`: `true` hides widget rows that cannot fit inside the body or are narrower than `node_widget_min_width` (default `60` graph units, configurable down to `0`). Hidden widgets cannot be clicked. Set `false` for legacy overflow.
+
+Sockets and links keep their anchors, including when a node is shorter than its
+slot rows. Hover reveal does not expand the node or move connections; widgets
+still require sufficient room. Resize the node to recover hidden controls.
+Custom foreground drawing remains the node author's responsibility. Explicit
+node/canvas clipping can also clip revealed titles.

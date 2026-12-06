@@ -103,6 +103,18 @@ test('keyboard only: type, move down, Enter adds that node and closes the box', 
     expect(graph._nodes.map((n) => n.type)).toEqual([listed[1]]);
 });
 
+test('the initial query renders immediately, with the caret ready for more text', () => {
+    const { graph, canvas } = setup();
+    canvas.showSearchBox(at(), { initialQuery: 'ubx upp', show_all_on_open: false });
+    const input = canvas.search_box.querySelector('input');
+    expect(input.value).toBe('ubx upp');
+    expect(input.selectionStart).toBe(input.value.length);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(types(canvas)[0]).toBe('ubx/upper');
+    key(canvas, 'Enter');
+    expect(graph._nodes.map((node) => node.type)).toEqual(['ubx/upper']);
+});
+
 test('Enter right after typing searches first (no wait for the delay)', () => {
     const { graph, canvas } = setup();
     canvas.showSearchBox(at());

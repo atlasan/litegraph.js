@@ -68,7 +68,7 @@ function selectSibling(ctx, step) {
 }
 
 const move = (id, label, dx, dy, combo) => ({
-    command: { id, label, category: "selection", when: hasAnySelection, mutatesGraph: true, run: (ctx) => moveSelection(ctx, dx, dy) },
+    command: { id, label, category: "selection", when: (ctx) => hasAnySelection(ctx) && !ctx.canvas.read_only, mutatesGraph: true, run: (ctx) => moveSelection(ctx, dx, dy) },
     binding: { combo, commandId: id, allowRepeat: true },
 });
 
@@ -154,6 +154,15 @@ export const keyboardHelperExtension = {
         { combo: "tab", commandId: "litegraph.selection.nextConnected", allowRepeat: true },
         { combo: "shift+tab", commandId: "litegraph.selection.previousConnected", allowRepeat: true },
         { combo: "f", commandId: "litegraph.view.focus" },
+        { combo: "a", commandId: "litegraph.canvas.menu" },
+        { combo: "d", commandId: "litegraph.canvas.details" },
+        { combo: "shift+f", commandId: "litegraph.view.fitAll" },
+        { combo: "=", commandId: "litegraph.view.zoomIn", allowRepeat: true },
+        { combo: "-", commandId: "litegraph.view.zoomOut", allowRepeat: true },
+        { combo: "?", commandId: "litegraph.canvas.shortcuts" },
+        ...["Left", "Right", "Up", "Down"].map((direction) => ({
+            combo: `arrow${direction.toLowerCase()}`, commandId: `litegraph.view.pan${direction}`, allowRepeat: true,
+        })),
         { combo: "ctrl+g", commandId: "litegraph.selection.group" },
     ],
 };

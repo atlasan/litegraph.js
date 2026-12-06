@@ -91,8 +91,10 @@ export class NodeSearchBox {
         canvas.search_box?.close?.(false);
         this._build();
         this._position();
+        this.input.value = this.options.initialQuery ?? "";
         this._focus();
-        if (this.options.show_all_on_open) this.refresh();
+        if (this.input.value) this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+        if (this.input.value || this.options.show_all_on_open) this.refresh();
     }
 
     // ---- settings ----------------------------------------------------------------------------------

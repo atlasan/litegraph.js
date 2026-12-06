@@ -125,7 +125,9 @@ async function main() {
                 const { status } = params.response;
                 if (status >= 400 && url.startsWith(origin) && !url.endsWith('/favicon.ico')) pageErrors.push(`HTTP ${status}: ${url.slice(origin.length)}`);
             } else if (method === 'network.fetchError') {
-                if (params.request.url.startsWith(origin)) pageErrors.push(`request failed: ${params.request.url.slice(origin.length)}: ${params.errorText}`);
+                const { url } = params.request;
+                // Firefox may request the implicit favicon and cancel it on tab navigation.
+                if (url.startsWith(origin) && !url.endsWith('/favicon.ico')) pageErrors.push(`request failed: ${url.slice(origin.length)}: ${params.errorText}`);
             }
         });
         await browser.send('session.subscribe', { events: ['log.entryAdded', 'network.responseCompleted', 'network.fetchError'] });
@@ -381,18 +383,26 @@ async function main() {
             for (let section = button.closest('details'); section; section = section.parentElement.closest('details')) {
                 section.open = true;
             }
-            button.click();
+            const confirm = window.confirm;
+            window.confirm = () => true;
+            try { button.click(); } finally { window.confirm = confirm; }
         })()`);
         await step('load and frame successive demos', async () => {
             await waitFor('document.querySelector("[data-example=essentials-boolean-toggle]") !== null', 'the Demo manifest');
+            await chooseDemo('replace-legacy-node');
+            await waitFor("!!document.querySelector('#missing-nodes-panel')", 'the missing-node report');
+            await evaluate("graphcanvas.showExecutionNotice('Previous workflow notice')");
             await evaluate('graphcanvas.ds.offset.set([100000, 100000])');
             await chooseDemo('essentials-boolean-toggle');
             await waitFor(`graph._nodes.length === 3 && graph._nodes[0].type === 'basic/boolean' &&
                 graphcanvas.visible_nodes.length === 3 && document.querySelector('.lg-example-help summary')?.textContent === 'Boolean: value and toggle action'`,
             'the boolean demo and guide');
+            expect(await json("!document.querySelector('#missing-nodes-panel') && !document.querySelector('.litegraph-execution-notice')"),
+                'old missing-node reports and notices must close when switching workflows');
             const demoControl = (selector, text) => waitFor(`(() => {
                 const item = [...document.querySelectorAll(${JSON.stringify(selector)})].find((node) => node.textContent === ${JSON.stringify(text)});
                 if (!item) return null;
+                item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                 const rect = item.getBoundingClientRect();
                 const at = [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
                 return item.contains(document.elementFromPoint(...at)) ? at : null;
@@ -404,6 +414,31 @@ async function main() {
             await waitFor(`graph._nodes.length === 10 && graphcanvas.visible_nodes.length === 10 &&
                 document.querySelector('.lg-example-help summary')?.textContent === 'Numbers and math'`,
             'the replacement math demo and guide');
+        });
+
+        await step('keep lesson controls clear of the guide at desktop, phone and high DPI', async () => {
+            for (const [width, height, dpr] of [[1280, 800, 1], [390, 844, 1], [1280, 800, 2]]) {
+                await browser.send('browsingContext.setViewport', { context, viewport: { width, height }, devicePixelRatio: dpr });
+                await chooseDemo('essentials-widget-input');
+                await waitFor("document.querySelector('.lg-example-help summary')?.textContent === 'Widget input: linked value'", 'the widget lesson');
+                await frame();
+                const layout = await json(`(() => {
+                    const c = graphcanvas.canvas.getBoundingClientRect();
+                    const h = document.querySelector('.lg-example-help').getBoundingClientRect();
+                    const controls = ['#playnode_button', '#playstepnode_button', '.lg-demo-menu > summary'].map(selector => {
+                        const el = document.querySelector(selector), r = el.getBoundingClientRect();
+                        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                    });
+                    return { separate:c.right <= h.left || c.bottom <= h.top, controls,
+                        size:Math.abs(c.width - graphcanvas.cssWidth) < 1 && Math.abs(c.height - graphcanvas.cssHeight) < 1,
+                        ratio:graphcanvas.pixel_ratio === devicePixelRatio };
+                })()`);
+                expect(layout.separate && layout.controls.every(Boolean) && layout.size && layout.ratio, `lesson layout at ${width}, DPR ${dpr}: ${JSON.stringify(layout)}`);
+                await evaluate("document.querySelector('#playstepnode_button').click()");
+                expect(await json("graph._nodes.find(n => n.type === 'basic/watch').value") === 7, 'linked widget did not execute');
+            }
+            await browser.send('browsingContext.setViewport', { context, viewport: VIEWPORT, devicePixelRatio: 1 });
+            await frame();
         });
 
         await step('cover the active editor extensions with guided workflows', async () => {
@@ -651,9 +686,12 @@ async function main() {
                     const expose = (side) => [...graphcanvas.node_panel._rows]
                         .find((row) => row.dataset.property === 'value')
                         .querySelectorAll('.lg-slot-actions button')[side];
+                    const bindingRow = property.querySelector('.lg-row-tail .lg-slot-actions');
+                    const compact = bindingRow.children.length === 3 && [...bindingRow.children].every(button =>
+                        button.getAttribute('aria-label') && button.getBoundingClientRect().width <= 24);
                     expose(0).click();
                     expose(1).click();
-                    const bound = property !== null && number.inputs.some((slot) => slot.property === 'value') &&
+                    const bound = compact && number.inputs.some((slot) => slot.property === 'value') &&
                         number.outputs.some((slot) => slot.property === 'value') && number.widgets.length === 1;
                     const slotActions = (node) => graphcanvas.getNodeMenuOptions(node)
                         .find((action) => action?.content === 'Slots and widgets').submenu.options;
@@ -688,6 +726,91 @@ async function main() {
             })()`);
             expect(state.bound && state.bulk && state.fixedInputs && state.optedIn && state.warns && state.savedWithoutWarning && state.kept && state.cleared && state.clean &&
                 state.savedName === 'Authoring smoke workflow', `workflow or Details controls failed: ${JSON.stringify(state)}`);
+        });
+
+        await step('show socket values on hover and open Details from the node menu', async () => {
+            const setup = await json(`(() => {
+                graph.clear();
+                graphcanvas.ds.reset();
+                const source = graph.add(__lgSmoke.LiteGraph.createNode('basic/const'));
+                const target = graph.add(__lgSmoke.LiteGraph.createNode('math/abs'));
+                const watch = graph.add(__lgSmoke.LiteGraph.createNode('basic/watch'));
+                source.pos = [100, 160]; target.pos = [440, 160]; watch.pos = [740, 160];
+                source.setProperty('value', -7);
+                source.connect(0, target, 0);
+                target.connect(0, watch, 0);
+                graph.runStep(1);
+                graphcanvas.setDirty(true, true);
+                return { id: target.id, socket: Array.from(target.getConnectionPos(true, 0)) };
+            })()`);
+            const node = `__lgSmoke.node(${setup.id})`;
+            const inline = `graphcanvas.showsInlineSocketValue(${node}, ${node}.inputs[0])`;
+            await frame();
+            expect(!await json(inline), 'idle sockets should not show values');
+            await mouse([move(await toClient([setup.socket[0] + 2, setup.socket[1]]))]);
+            await waitFor(inline, 'hovered socket preview');
+            const modes = await json(`(() => {
+                const settings = __lgSmoke.LiteGraph.settings;
+                const key = 'LiteGraph.Canvas.SocketValueDisplay';
+                const text = () => graphcanvas.getSlotTooltipText(graphcanvas.over_slot);
+                const hover = text();
+                settings.set(key, 'tooltip');
+                const tooltipOnly = !(${inline}) && text() === hover;
+                settings.set(key, 'always');
+                const always = graphcanvas.showsInlineSocketValue(${node}, ${node}.outputs[0]);
+                settings.set(key, 'off');
+                const hidden = !(${inline}) && !text().includes('-7');
+                settings.set(key, 'hover');
+                const style = 'LiteGraph.Node.TooltipStyle';
+                const width = 'LiteGraph.Node.TooltipMaxWidth';
+                const font = 'LiteGraph.Node.TooltipFontSize';
+                const drawCard = () => {
+                    const captured = {};
+                    const ctx = new Proxy({}, { get: (target, key) => target[key] ?? (() => {}) });
+                    ctx.measureText = (text) => ({ width: text.length * 8 });
+                    ctx.roundRect = (_x, _y, width) => { captured.width = width; captured.background = ctx.fillStyle; };
+                    ctx.fillText = () => { captured.font = ctx.font; captured.foreground = ctx.fillStyle; };
+                    graphcanvas.drawNodeTooltip(ctx, ${node});
+                    return captured;
+                };
+                const oldTooltip = ${node}.tooltip;
+                const oldSocket = graphcanvas.over_slot;
+                try {
+                    settings.set(style, 'high-contrast');
+                    settings.set(width, 200);
+                    settings.set(font, 15);
+                    const socketCard = drawCard();
+                    graphcanvas.over_slot = null;
+                    ${node}.tooltip = 'Node help';
+                    const nodeCard = drawCard();
+                    const shared = JSON.stringify(socketCard) === JSON.stringify(nodeCard) && socketCard.width === 200 &&
+                        socketCard.font.startsWith('15px') && socketCard.background === '#101010' && socketCard.foreground === '#fff';
+                    return { hover, tooltipOnly, always, hidden, shared };
+                } finally {
+                    settings.set(style, 'classic');
+                    settings.set(width, 310);
+                    settings.set(font, 12);
+                    graphcanvas.over_slot = oldSocket;
+                    ${node}.tooltip = oldTooltip;
+                }
+            })()`);
+            expect(modes.hover.includes('number') && modes.hover.includes('-7') && modes.tooltipOnly && modes.always && modes.hidden && modes.shared,
+                `socket display modes: ${JSON.stringify(modes)}`);
+            const body = await toClient([490, 180]);
+            await pause();
+            await doubleClick(body);
+            expect(!await json('!!graphcanvas.node_panel'), 'double-clicking a node body opened Details');
+            await rightClick(body);
+            const point = await waitFor(`(() => {
+                const item = [...document.querySelectorAll('.litemenu-entry')].find(el => el.textContent.trim() === 'Details');
+                if (!item) return null;
+                const rect = item.getBoundingClientRect();
+                const at = [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
+                return item.contains(document.elementFromPoint(...at)) ? at : null;
+            })()`, 'Details in the node menu');
+            await click(point);
+            await waitFor(`graphcanvas.node_panel?.node === ${node} && !document.querySelector('.litecontextmenu')`, 'Details to replace the node menu');
+            await evaluate('graphcanvas.node_panel.close()');
         });
 
         await step('rename from the title and use a collapsed widget', async () => {
@@ -826,6 +949,7 @@ async function main() {
             const fixture = await json(`(() => {
                 graphcanvas.ds.reset();
                 const node = graph.add(__lgSmoke.LiteGraph.createNode('math/operation'));
+                node.size = [180, 80]; // numeric editing needs room under the small-node presentation policy
                 node.flags.autoInputWidgets = true;
                 node.pos = [280, 180];
                 graphcanvas.draw(true, true);
@@ -972,6 +1096,264 @@ async function main() {
                 }
             })()`);
             expect(result.flatMatch && result.groupMatch, `palette sort or grouping mismatch: ${JSON.stringify(result)}`);
+        });
+
+        await step('open source presets and run, save and reopen a base-node flow', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                for (const page of ['index.html', 'editor_mobile.html', 'editor_debug.html', 'editor_event_based.html']) {
+                    await browser.send('browsingContext.navigate', { context: tab, url: origin + '/editor/' + page, wait: 'complete' });
+                    const response = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                        const { LiteGraph } = await import('/src/litegraph.js');
+                        graph.clear();
+                        const source = LiteGraph.createNode('basic/const');
+                        const watch = LiteGraph.createNode('basic/watch');
+                        const sequence = LiteGraph.createNode('events/sequence');
+                        if (!source || !watch || !sequence) return false;
+                        graph.add(source); graph.add(watch); graph.add(sequence);
+                        source.setProperty('value', 42); source.connect(0, watch, 0);
+                        graph.runStep(1);
+                        if (watch.value !== 42) return false;
+                        const data = JSON.parse(JSON.stringify(graph.serialize()));
+                        graph.configure(data); graph.runStep(1);
+                        return graph._nodes.find(n => n.type === 'basic/watch').value === 42 &&
+                            LiteGraph.actionHistory_enabled && sequence.inputs.length === 2 && sequence.outputs.length === 2;
+                    })()` });
+                    expect(response.type === 'success' && response.result.value === true, `preset base flow failed: ${page}: ${JSON.stringify(response)}`);
+                }
+            } finally { await browser.send('browsingContext.close', { context: tab }).catch(() => {}); }
+        });
+
+        await step('cancel a demo switch and recover from a corrupt saved workflow', async () => {
+            const state = await json(`(() => {
+                const confirm = window.confirm;
+                const old = localStorage.getItem('graphdemo_save');
+                const before = JSON.stringify(graph.serialize());
+                try {
+                    graph.markModified();
+                    window.confirm = () => false;
+                    document.querySelector('[data-example=essentials-bypass]').click();
+                    const preserved = JSON.stringify(graph.serialize()) === before && graph.isModified;
+                    localStorage.setItem('graphdemo_save', '{broken');
+                    document.querySelector('#load').click();
+                    const notice = document.querySelector('.litegraph-execution-notice')?.textContent;
+                    return preserved && notice?.startsWith('Could not read the saved workflow.');
+                } finally {
+                    window.confirm = confirm;
+                    if (old === null) localStorage.removeItem('graphdemo_save'); else localStorage.setItem('graphdemo_save', old);
+                    graph.markSaved();
+                }
+            })()`);
+            expect(state, 'demo cancellation or saved-workflow recovery failed');
+        });
+
+        const ESCAPE = '\uE00C';
+        const SHIFT = '\uE008';
+        const RIGHT = '\uE014';
+        const tapKey = (value) => keys([{ type: 'keyDown', value }, { type: 'keyUp', value }]);
+        const shifted = (value) => keys([{ type: 'keyDown', value: SHIFT }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: SHIFT }]);
+        const wireFixture = () => json(`(() => {
+            graphcanvas.closePanels(); graphcanvas.search_box?.close();
+            graph.stop(); graph.clear(); graphcanvas.ds.reset();
+            const { LiteGraph } = __lgSmoke;
+            const add = (type, x, y) => { const n = graph.add(LiteGraph.createNode(type)); n.pos = [x, y]; return n; };
+            const from = add('basic/const', 150, 210);
+            const to = add('basic/watch', 425, 210);
+            const other = add('basic/watch', 425, 335);
+            graphcanvas.draw(true, true);
+            window.wireFixture = { from, to, other };
+            return [Array.from(from.getConnectionPos(false, 0)), Array.from(to.getConnectionPos(true, 0)), Array.from(other.getConnectionPos(true, 0))];
+        })()`);
+
+        await step('click to connect in both directions, cancel, reconnect and keep drag available', async () => {
+            const points = await wireFixture();
+            const [source, target, other] = await Promise.all(points.map(toClient));
+            const connecting = 'graphcanvas.linkConnector.isConnecting';
+            const linked = '(wireFixture.to.inputs[0].link != null)';
+            await pause();
+            await click(source);
+            expect(await json(`${connecting} && !${linked}`), 'first socket click should hold an unconnected wire');
+            await tapKey(ESCAPE);
+            expect(await json(`!${connecting} && !${linked}`), 'Escape should cancel the pending wire');
+            await pause();
+            await click(target);
+            await click(source);
+            expect(await json(`${linked} && !${connecting}`), 'input to output click should connect');
+            const shiftClick = (at) => perform([
+                { type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value: SHIFT }, { type: 'pause', duration: 80 }, { type: 'pause', duration: 80 }, { type: 'keyUp', value: SHIFT }] },
+                { type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [move(at), { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] },
+            ]);
+            await pause();
+            await shiftClick(target);
+            expect(await json(`${linked} && ${connecting} && graphcanvas.linkConnector.isMoving`), 'Shift-click must keep the original link while pending');
+            await tapKey(ESCAPE);
+            expect(await json(`${linked} && !${connecting}`), 'cancel must preserve the original link');
+            await pause();
+            await shiftClick(target);
+            await click(other);
+            expect(await json(`!${linked} && wireFixture.other.inputs[0].link != null && !${connecting}`), 'a second click should move the link');
+            await ctrl('z');
+            expect(await json(`graph.getNodeById(wireFixture.to.id).inputs[0]?.link != null && graph.getNodeById(wireFixture.other.id).inputs[0]?.link == null`), 'reconnect should undo in one step');
+            const fresh = await wireFixture();
+            const [a, b] = await Promise.all(fresh.map(toClient));
+            await evaluate('__lgSmoke.LiteGraph.settings.set("LiteGraph.Canvas.ClickToConnect", false)');
+            try {
+                await pause();
+                await click(a);
+                expect(await json(`!${connecting} && !${linked}`), 'setting off should keep simple clicks idle');
+                await drag(a, b);
+                expect(await json(linked), 'setting off should retain drag to connect');
+            } finally { await evaluate('__lgSmoke.LiteGraph.settings.set("LiteGraph.Canvas.ClickToConnect", true)'); }
+        });
+
+        await step('type directly into compatible node search from either empty-drop gesture', async () => {
+            for (const gesture of ['click', 'drag']) {
+                const [from] = await wireFixture();
+                const start = await toClient(from);
+                const empty = await toClient([460, 110]);
+                await pause();
+                if (gesture === 'drag') await drag(start, empty);
+                else { await click(start); await click(empty); }
+                await waitFor('!!document.querySelector(".litecontextmenu")', `${gesture} release menu`);
+                await type('wat');
+                const query = 'document.querySelector(".litesearchbox input")';
+                await waitFor(`${query} === document.activeElement && ${query}.value === "wat" && !document.querySelector(".litecontextmenu")`, 'focused search with the whole query');
+                await tapKey(ENTER);
+                await waitFor('graph._nodes.length === 4 && graph._nodes.some(n => n !== wireFixture.to && n !== wireFixture.other && n.type === "basic/watch" && n.inputs[0]?.link != null)', 'inserted Watch connected to the original socket');
+            }
+        });
+
+        await step('use contextual shortcuts and configure them from the keyboard panel', async () => {
+            await wireFixture();
+            const empty = await toClient([385, 110]);
+            await click(empty);
+            await evaluate(`window.canvasCommands = [];
+                graphcanvas.events.on('command-executed', ({ detail }) => canvasCommands.push([detail.commandId, detail.source]));
+                undefined`);
+            await tapKey('a');
+            await waitFor('document.querySelector(".litecontextmenu")?.textContent.includes("Keyboard Shortcuts")', 'the context menu opened by A');
+            await type('opt');
+            expect(await json('!graphcanvas.search_box && !!document.querySelector(".litecontextmenu")'), 'ordinary context menus should keep their own filter');
+            await tapKey(ESCAPE); // clear menu filter
+            await tapKey(ESCAPE); // close menu
+            await waitFor('document.activeElement === graphcanvas.canvas', 'canvas focus restored');
+            await tapKey(RIGHT);
+            expect(await json('graphcanvas.ds.offset[0] < 0 && wireFixture.from.pos[0] === 150'), 'arrows should pan when nothing is selected');
+            await tapKey('=');
+            expect(await json('graphcanvas.ds.scale > 1'), 'zoom in should affect the viewport');
+            await tapKey('-');
+            expect(await json('Math.abs(graphcanvas.ds.scale - 1) < 0.001'), 'zoom out should restore the original scale');
+            await shifted('f');
+            expect(await json('canvasCommands.some(([id]) => id === "litegraph.view.fitAll")'), 'Shift+F should run Fit the whole graph');
+            await evaluate('graphcanvas.selectNodes([wireFixture.from]); graphcanvas.canvas.focus()');
+            const x = await json('wireFixture.from.pos[0]');
+            await tapKey(RIGHT);
+            expect(await json(`wireFixture.from.pos[0] > ${x}`), 'arrows should still move the selection');
+            await tapKey('d');
+            expect(await json('graphcanvas.node_panel?.node === wireFixture.from'), 'D should open Details for the selection');
+            await tapKey('d');
+            expect(await json('!graphcanvas.node_panel'), 'D should close Details');
+            await tapKey('a');
+            expect(await json('canvasCommands.filter(([id]) => id === "litegraph.autoconnect").length === 1'), 'A with a node selected should still arm Auto-connect');
+            await tapKey('?');
+            const selector = '#shortcuts-panel [data-command="litegraph.canvas.details"]';
+            await waitFor('document.activeElement?.classList.contains("lg-shortcut-search")', 'searchable shortcuts panel');
+            await type('toggle node');
+            const changeKey = `document.querySelector(${JSON.stringify(selector + ' button')})`;
+            await waitFor(`!!${changeKey}`, 'the filtered Toggle node details command');
+            await evaluate(`${changeKey}.click()`);
+            await tapKey('a');
+            expect(await json('document.querySelector(".lg-shortcut-status").textContent.includes("Replace")'), 'shared contextual bindings should raise a conflict');
+            await tapKey(ESCAPE);
+            await waitFor(`!!${changeKey}`, 'the Details command after cancelling a conflict');
+            await evaluate(`${changeKey}.click()`);
+            await tapKey('j');
+            expect(await json(`(() => { const { LiteGraph } = __lgSmoke; const keys = LiteGraph.keybindings;
+                const stored = LiteGraph.settings.get('LiteGraph.Keybindings.UserLayer');
+                return keys.combosFor('litegraph.canvas.details').includes('j') && !keys.combosFor('litegraph.canvas.details').includes('d') && stored.bindings.j === 'litegraph.canvas.details'; })()`), 'the new binding should replace D and persist via settings');
+            await tapKey(ESCAPE);
+            await tapKey('j');
+            expect(await json('!!graphcanvas.node_panel && canvasCommands.filter(([id, source]) => id === "litegraph.canvas.details" && source === "keyboard").length === 3'), 'the remapped key should open Details and emit exactly one command event per invocation');
+            await tapKey('?');
+            const restore = `Array.from(document.querySelectorAll('#shortcuts-panel button')).find(e => e.textContent === 'Restore defaults')`;
+            const confirm = `document.querySelector('#shortcuts-panel [aria-label="Restore all default shortcuts"]')`;
+            await waitFor(`!!${restore}`, 'the Restore defaults button');
+            await evaluate(`${restore}.click()`);
+            await waitFor(`!!${confirm}`, 'the Restore defaults confirmation');
+            await evaluate(`${confirm}.click()`);
+            expect(await json('__lgSmoke.LiteGraph.keybindings.combosFor("litegraph.canvas.details").join() === "d"'), 'restore should bring back D');
+            await tapKey(ESCAPE);
+        });
+
+        await step('insert a node from Search in the A and right-click menus', async () => {
+            await wireFixture();
+            for (const [mode, point] of [['keyboard', [380, 110]], ['pointer', [650, 310]]]) {
+                const at = await toClient(point);
+                if (mode === 'keyboard') {
+                    await click(at);
+                    await tapKey('a');
+                } else await rightClick(at);
+                await waitFor('!!document.querySelector(".litecontextmenu")', mode + ' canvas menu');
+                await type('search');
+                await tapKey(ENTER);
+                await waitFor('graphcanvas.search_box?.querySelector("input") === document.activeElement', mode + ' focused node search');
+                await type('watch');
+                await tapKey(ENTER);
+                await waitFor(`graph._nodes.some(node => node.type === "basic/watch" && Math.abs(node.pos[0] - ${point[0]}) <= 1 && Math.abs(node.pos[1] - ${point[1]}) <= 1)`,
+                    mode + ' insertion at the original canvas position');
+            }
+        });
+
+        await step('show narrow node labels at editing zoom and allow hover-only display', async () => {
+            const result = await json(`(() => {
+                graph.clear();
+                graphcanvas.ds.reset();
+                const { LiteGraph } = __lgSmoke;
+                class LabelFixture {
+                    constructor() {
+                        this.addOutput('Signal', 'number');
+                        this.addWidget('number', 'Amount', 1, () => {}, { precision: 1 });
+                    }
+                }
+                LiteGraph.registerNodeType('smoke/label-visibility', LabelFixture);
+                const node = graph.add(LiteGraph.createNode('smoke/label-visibility'));
+                node.pos = [150, 210];
+                node.size = [95, 90];
+                const ctx = graphcanvas.ctx;
+                const fillText = ctx.fillText;
+                const originalMode = graphcanvas.node_label_visibility;
+                const inspect = (zoom, hover) => {
+                    graphcanvas.ds.scale = zoom;
+                    node.mouseOver = hover;
+                    const text = [];
+                    ctx.fillText = function(value, ...args) { text.push(value); return fillText.call(this, value, ...args); };
+                    try { graphcanvas.draw(true, true); } finally { ctx.fillText = fillText; }
+                    return [text.includes('Signal'), text.some(value => /^A(?:mount|.*…)$/.test(value))];
+                };
+                try {
+                    const near = inspect(1, false);
+                    const mid = inspect(0.7, false);
+                    const far = inspect(0.3, false);
+                    graphcanvas.node_label_visibility = 'hover';
+                    const idle = inspect(1, false);
+                    const hovered = inspect(1, true);
+                    graphcanvas.node_label_visibility_near = 'show';
+                    graphcanvas.node_label_visibility_mid = 'hide';
+                    graphcanvas.node_label_visibility_overview = 'show';
+                    const nearOverride = inspect(1, false);
+                    const midOverride = inspect(0.7, true);
+                    const farOverride = inspect(0.3, false);
+                    return { near, mid, far, idle, hovered, nearOverride, midOverride, farOverride };
+                } finally {
+                    graphcanvas.node_label_visibility = originalMode;
+                    graphcanvas.node_label_visibility_near = graphcanvas.node_label_visibility_mid = graphcanvas.node_label_visibility_overview = 'inherit';
+                    graph.clear();
+                    graphcanvas.ds.reset();
+                }
+            })()`);
+            expect(same(result, { near: [true, true], mid: [true, true], far: [false, false], idle: [false, false], hovered: [true, true],
+                nearOverride: [true, true], midOverride: [false, false], farOverride: [true, true] }),
+                'unexpected rendered labels: ' + JSON.stringify(result));
         });
 
         await step('round-trip a workflow in the restored legacy editor', async () => {

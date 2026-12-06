@@ -12,6 +12,14 @@ npm install --ignore-scripts 'git+https://github.com/atlasan/litegraph.js.git#v0
 
 For a local release tarball, use `npm install --ignore-scripts ./litegraph-litegraph-0.18.1.tgz`.
 
+For a minimal installation from that tarball:
+
+```sh
+npm install --ignore-scripts --omit=optional ./litegraph-litegraph-0.18.1.tgz
+```
+
+Import `@litegraph/litegraph/core` to register, execute, save and reopen graphs using only LiteGraph and host APIs. The same install flag works with the Git URL above.
+
 The library has no required dependencies. Node types that talk to the outside world rely on optional packages, which npm installs by default:
 
 | Package | Used by |

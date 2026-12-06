@@ -36,3 +36,18 @@ test('the default editor page allows scripts; the mobile and event_based presets
     }
     expect(LiteGraph.do_add_triggers_slots).toBe(true);
 });
+
+
+test('switching page presets restores their defaults and keeps undo available', () => {
+    for (const preset of ['mobile', 'debug', 'event_based', 'full']) {
+        expect(applyEditorPreset(preset)).toBe(true);
+        expect(LiteGraph.actionHistory_enabled).toBe(true);
+    }
+    expect(LiteGraph.allow_scripts).toBe(true);
+    expect(LiteGraph.pointerevents_method).toBe('mouse');
+    expect(LiteGraph.dialog_close_on_mouse_leave).toBe(true);
+    expect(LiteGraph.context_menu_filter_enabled).toBe(false);
+    expect(LiteGraph.reprocess_slot_while_node_configure).toBe(false);
+    expect(LiteGraph._do_add_triggers_slots).toBeUndefined();
+    expect(applyEditorPreset('constructor')).toBe(false);
+});

@@ -41,6 +41,7 @@ export class LinkConnector {
         this.reroute = null;
         this._routeId = undefined;
         this._graph = null;
+        this.pendingMove = null;
     }
 
     get isConnecting() {
@@ -49,7 +50,7 @@ export class LinkConnector {
 
     /** true while existing links are being moved */
     get isMoving() {
-        return !!this.detached;
+        return !!(this.detached || this.pendingMove);
     }
 
     /** type of the dragged link end */
@@ -133,15 +134,14 @@ export class LinkConnector {
      * Detach the link entering an input and drag it from its origin output.
      * @returns {boolean} false when the input has no link
      */
-    moveInputLink(node, slot) {
+    moveInputLink(node, slot, defer = false) {
         const graph = node.graph;
         const link = graph?.links[node.inputs?.[slot]?.link];
         const origin = link && graph.getNodeById(link.origin_id);
         if (!origin) return false;
         this._restart();
         this._attachOutput(origin, link.origin_slot);
-        this._beginMove(graph, [link]);
-        node.disconnectInput(slot);
+        this._prepareMove(graph, node, slot, [link], true, defer);
         this._started();
         return true;
     }
@@ -150,7 +150,7 @@ export class LinkConnector {
      * Detach every link leaving an output and drag them together from their target inputs.
      * @returns {boolean} false when the output has no links
      */
-    moveOutputLinks(node, slot) {
+    moveOutputLinks(node, slot, defer = false) {
         const graph = node.graph;
         const links = (node.outputs?.[slot]?.links ?? [])
             .map((id) => graph?.links[id])
@@ -160,9 +160,28 @@ export class LinkConnector {
         this._restart();
         this._attachInput(first, links[0].target_slot);
         this.movingInputs = links.map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot }));
-        this._beginMove(graph, links);
-        node.disconnectOutput(slot);
+        this._prepareMove(graph, node, slot, links, false, defer);
         this._started();
+        return true;
+    }
+
+    _prepareMove(graph, node, slot, links, input, defer) {
+        this.pendingMove = { graph, node, slot, links, input };
+        if (!defer) this.activateMove();
+    }
+
+    /** Detach only when the drag starts or the click-to-connect wire is dropped. */
+    activateMove() {
+        const move = this.pendingMove;
+        if (!move) return true;
+        const { graph, node, slot, links, input } = move;
+        if (node.graph !== graph || links.some(link => graph.links[link.id] !== link)) return false;
+        if (input ? node.inputs?.[slot]?.link !== links[0].id :
+            node.outputs?.[slot]?.links?.length !== links.length || links.some(link => !node.outputs[slot].links.includes(link.id))) return false;
+        this.pendingMove = null;
+        this._beginMove(graph, links);
+        if (input) node.disconnectInput(slot);
+        else node.disconnectOutput(slot);
         return true;
     }
 
@@ -174,7 +193,7 @@ export class LinkConnector {
      * @returns {*} the connection result (falsy when nothing connected)
      */
     dropOnNode(target, targetSlot = -1) {
-        if (!this.isConnecting || !target) return this.cancel();
+        if (!this.isConnecting || !target || !this.activateMove()) return this.cancel();
         const graph = this._graph ?? target.graph ?? this.node.graph;
         if (targetSlot === -1) targetSlot = this.findTargetSlot(target);
         const connect = () => {
@@ -215,7 +234,7 @@ export class LinkConnector {
      * @returns {{node, slot: number, output: object|null, input: object|null, type: *}|null}
      */
     dropOnEmpty() {
-        if (!this.isConnecting) return null;
+        if (!this.isConnecting || !this.activateMove()) return this.cancel();
         const dropped = { node: this.node, slot: this.slot, output: this.output, input: this.input, type: this.type };
         const ended = this._snapshot();
         this._finishTransaction();

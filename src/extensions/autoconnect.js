@@ -22,7 +22,7 @@ export const autoconnectExtension = {
         id: "litegraph.autoconnect",
         label: "Auto-connect selection to the next clicked node",
         category: "edit",
-        when: (ctx) => !!ctx.canvas?.graph && ctx.selectedNodes?.length > 0,
+        when: (ctx) => !!ctx.canvas?.graph && !ctx.canvas.read_only && ctx.selectedNodes?.length > 0,
         run(ctx) {
             const graphcanvas = ctx.canvas;
             const sources = [...ctx.selectedNodes];

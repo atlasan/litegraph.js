@@ -250,7 +250,19 @@
 .palette-list summary { padding: 4px 8px; cursor: pointer; color: #aed0e8; }
 .palette-list details details { margin-left: 9px; }
 
-.lg-slot-actions { display: flex; flex-wrap: wrap; gap: 3px; margin-inline-start: auto; }
 .lg-starter-panel { right: max(8px, env(safe-area-inset-right)); width: min(360px, calc(100% - 16px)); }
-.lg-expose-all { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
-.lg-slot-actions .lg-btn { font-size: 11px; line-height: 16px; padding: 1px 5px; }
+
+/* Dock lesson instructions beside the canvas so they never cover editable nodes. */
+.litegraph-editor { display:flex; flex-direction:column; }
+.litegraph-editor > .header, .litegraph-editor > .footer { flex:none; }
+.litegraph-editor > .content { flex:1; min-height:0; height:auto; }
+.lg-example-help[open] { left:auto; right:12px; top:12px; bottom:12px; width:320px; max-height:none; }
+.litegraph-editor .content:has(> .lg-example-help[open]:not([hidden])) > .editor-area { width:calc(100% - 344px); }
+.litegraph-editor .btn:focus-visible, .lg-demo-menu summary:focus-visible { outline:2px solid #aacfff; outline-offset:-2px; }
+@media (max-width: 800px) {
+    .litegraph-editor > .header { height:80px; flex-wrap:wrap; gap:0; }
+    .litegraph-editor .header > .tools-left { flex-basis:100%; height:40px; }
+    .litegraph-editor .header > .tools-right { margin-left:auto; height:40px; }
+    .lg-example-help[open] { left:12px; right:12px; top:auto; bottom:12px; width:auto; height:210px; max-height:40%; }
+    .litegraph-editor .content:has(> .lg-example-help[open]:not([hidden])) > .editor-area { width:100%; height:calc(100% - min(234px, 40% + 24px)); }
+}

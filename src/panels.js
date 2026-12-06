@@ -1,5 +1,6 @@
 import { LiteGraph } from "./litegraph.js";
 import { LGraphCanvas } from "./lgraphcanvas.js";
+import { KeybindingRegistry } from "./keybindings.js";
 import { CallbackHandler } from "./callbackhandler.js";
 
 /**
@@ -1288,6 +1289,8 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                 refresh();
             }).title = "Sets the mode each node type declares under this execution model (one undo step)";
         }
+        panel.addButton("Keyboard Shortcuts", () => LiteGraph.commands.execute("litegraph.canvas.shortcuts",
+            LiteGraph.commands.contextFor(graphcanvas, { source: "panel" })));
         panel.addButton("Save canvas as defaults", () => {
             const values = {};
             for (const key of panelCanvasOptionKeys()) values[key] = graphcanvas[key];
@@ -1315,6 +1318,155 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
     refresh();
     panel.refresh = refresh;
     PanelHost.place(panel, graphcanvas.canvas.parentNode);
+    return panel;
+};
+
+// ---- keyboard shortcuts panel ----
+
+PanelBuilder.showKeyboardShortcuts = function(canvas) {
+    if (canvas.shortcuts_panel) {
+        canvas.shortcuts_panel.querySelector("input")?.focus();
+        return canvas.shortcuts_panel;
+    }
+    canvas.closePanels();
+    const window = canvas.getCanvasWindow();
+    const doc = canvas.canvas.ownerDocument;
+    const { commands, keybindings: keys } = LiteGraph;
+    const panel = canvas.createPanel("Keyboard Shortcuts", {
+        id: "shortcuts", window, closable: true,
+        onClose() {
+            canvas.shortcuts_panel = null;
+            if (panel.contains(doc.activeElement)) canvas.canvas.focus();
+        },
+    });
+    canvas.shortcuts_panel = panel;
+    panel.id = "shortcuts-panel";
+    panel.classList.add("settings", "lg-shortcuts");
+    const header = panelEl(doc, "div", "lg-shortcut-tools");
+    const search = panelEl(doc, "input", "lg-shortcut-search");
+    search.type = "search";
+    search.placeholder = "Find a command or key";
+    search.setAttribute("aria-label", "Find a command or key");
+    const status = panelEl(doc, "div", "lg-shortcut-status");
+    status.setAttribute("role", "status");
+    const actions = panelEl(doc, "div", "lg-shortcut-actions");
+    header.append(search, status, actions);
+    panel.content.before(header);
+    const labels = { canvas: "Editor", edit: "Editing", selection: "Selection", view: "View" };
+    const label = (command) => String(typeof command.label === "function" ? command.label(commands.contextFor(canvas)) : command.label);
+    const format = (combo) => combo.replace(/ $/, "space").replace(/arrow(left|right|up|down)/g, (_, key) => ({ left: "←", right: "→", up: "↑", down: "↓" })[key])
+        .replace(/(^|\+)([a-z])/g, (_, prefix, letter) => prefix + letter.toUpperCase());
+    const button = (parent, text, tooltip, callback) => {
+        const el = panelEl(doc, "button", "btn", text);
+        el.type = "button";
+        el.title = tooltip;
+        el.setAttribute("aria-label", tooltip);
+        el.addEventListener("click", callback);
+        parent.append(el);
+        return el;
+    };
+    let capture = null;
+    const reset = (message = "Select a key to change it, or use + to add one.") => {
+        capture = null;
+        actions.replaceChildren();
+        status.textContent = message;
+    };
+    const begin = (command, combo, target) => {
+        reset(`Press a new shortcut for ${label(command)}. Escape cancels.`);
+        capture = { command, combo, target };
+        target.focus();
+        if (combo) button(actions, "Remove shortcut", `Remove ${format(combo)} from ${label(command)}`, () => {
+            keys.unbind(combo, command.id);
+            reset(`Removed ${format(combo)} from ${label(command)}.`);
+            render();
+            search.focus();
+        });
+    };
+    function render() {
+        const query = search.value.trim().toLowerCase();
+        const groups = new Map();
+        for (const command of commands.list()) {
+            const category = labels[command.category] ?? (command.category || "Other");
+            const combos = keys.combosFor(command.id);
+            if (![label(command), category, ...combos, ...combos.map(format)].join(" ").toLowerCase().includes(query)) continue;
+            if (!groups.has(category)) groups.set(category, []);
+            groups.get(category).push({ command, combos });
+        }
+        panel.content.replaceChildren();
+        for (const [category, rows] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+            panel.content.append(panelEl(doc, "h3", "lg-shortcut-category", category));
+            for (const { command, combos } of rows.sort((a, b) => label(a.command).localeCompare(label(b.command)))) {
+                const row = panelEl(doc, "div", "lg-shortcut-row");
+                row.dataset.command = command.id;
+                row.append(panelEl(doc, "span", "lg-shortcut-label", label(command)));
+                const binding = panelEl(doc, "div", "lg-shortcut-keys");
+                for (const combo of combos) button(binding, format(combo), `Change ${format(combo)} for ${label(command)}`,
+                    (event) => begin(command, combo, event.currentTarget));
+                if (!combos.length) binding.append(panelEl(doc, "span", "lg-shortcut-unbound", "Unbound"));
+                button(binding, "+", `Add a shortcut for ${label(command)}`, (event) => begin(command, null, event.currentTarget));
+                row.append(binding);
+                panel.content.append(row);
+            }
+        }
+        if (!groups.size) panel.content.append(panelEl(doc, "p", "lg-shortcut-unbound", "No matching shortcuts."));
+    }
+    search.addEventListener("input", () => { reset(); render(); });
+    panel.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (capture || actions.childElementCount) { reset(); search.focus(); }
+            else panel.close();
+            return;
+        }
+        if (!capture || event.target !== capture.target) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.repeat || ["Unidentified", "Dead", "Process"].includes(event.key)) return;
+        const combo = KeybindingRegistry.fromEvent(event);
+        if (!combo) return;
+        if (combo === "space") {
+            status.textContent = "Space is reserved for hold-to-pan. Try a different key or add a modifier.";
+            return;
+        }
+        const previous = capture;
+        apply(previous.command, previous.combo, combo);
+    }, { capture: true });
+    function apply(command, previous, combo) {
+        combo = KeybindingRegistry.normalize(combo);
+        if (keys.combosFor(command.id).includes(combo)) {
+            reset(`${format(combo)} is already assigned to ${label(command)}.`);
+            search.focus();
+            return;
+        }
+        const conflicts = [...new Set(keys.resolve(combo).map((entry) => entry.commandId))].filter(id => id !== command.id);
+        const save = () => {
+            if (previous) keys.unbind(previous, command.id);
+            keys.setUserBinding(combo, command.id);
+            reset(`Assigned ${format(combo)} to ${label(command)}.`);
+            render();
+            search.focus();
+        };
+        if (!conflicts.length) { save(); return; }
+        reset(`${format(combo)} is assigned to ${conflicts.map(id => commands.get(id) ? label(commands.get(id)) : id).join(", ")}. Replace these bindings?`);
+        button(actions, "Replace", `Replace bindings for ${format(combo)}`, save).focus();
+        button(actions, "Cancel", "Keep existing shortcuts", () => { reset(); search.focus(); });
+    }
+    panel.addButton("Restore defaults", () => {
+        reset("Restore all default shortcuts and clear custom bindings?");
+        button(actions, "Restore", "Restore all default shortcuts", () => {
+            keys.resetUserLayer();
+            reset("Default shortcuts restored.");
+            render();
+            search.focus();
+        }).focus();
+        button(actions, "Cancel", "Keep custom shortcuts", () => { reset(); search.focus(); });
+    });
+    reset();
+    render();
+    PanelHost.place(panel, canvas.canvas.parentNode);
+    search.focus();
     return panel;
 };
 
@@ -1539,14 +1691,15 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             if (!actions.length) return;
             const controls = panelEl(doc, "span", "lg-slot-actions");
             for (const entry of actions) {
-                const button = panelEl(doc, "button", "lg-btn", entry.content);
+                const button = panelEl(doc, "button", `lg-btn lg-binding-button ${entry.className ?? ""}`);
                 button.type = "button";
                 button.disabled = !!entry.disabled;
-                button.title = entry.title ?? entry.content;
+                button.title = entry.tooltip ?? entry.content;
+                button.setAttribute("aria-label", button.title);
                 button.addEventListener("click", entry.callback);
                 controls.appendChild(button);
             }
-            row.appendChild(controls);
+            (row.querySelector(".lg-row-tail") ?? row).prepend(controls);
         };
 
         // Properties
@@ -1697,13 +1850,16 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 row.append(name, value);
                 const widgetOptions = graphcanvas.getSlotWidgetMenu(node, isInput, index);
                 if (widgetOptions.length) {
-                    const control = panelEl(doc, "button", "lg-btn", node.getWidgetFromSlot(slot) ? "Widget…" : "Add typed widget");
+                    const hasWidget = !!node.getWidgetFromSlot(slot);
+                    const control = panelEl(doc, "button", `lg-btn lg-binding-button lg-bind-widget${hasWidget ? " lg-bind-active" : ""}`);
                     control.type = "button";
+                    control.title = hasWidget ? "Slot widget settings" : (widgetOptions[0].tooltip ?? widgetOptions[0].content);
+                    control.setAttribute("aria-label", control.title);
                     control.addEventListener("click", (event) => {
                         if (!node.getWidgetFromSlot(slot)) widgetOptions[0].callback();
                         else LiteGraph.ContextMenu(widgetOptions, { event }, graphcanvas.getCanvasWindow());
                     });
-                    value.appendChild(control);
+                    row.appendChild(control);
                 }
                 row.dataset.search = [slot.name, slot.label, slot.type].filter(Boolean).join(" ").toLowerCase();
                 row.setValue = () => {};

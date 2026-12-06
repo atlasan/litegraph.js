@@ -1,6 +1,6 @@
 # Examples and starter workflows
 
-Run `npm run editor` and open `/editor/editor_build.html`. In the **Demo** menu, start with **Editor lessons**. Selecting a lesson loads the workflow and opens a collapsible guide with steps and an expected result. Save or download your graph before switching demos.
+Run `npm run editor` and open `/editor/editor_build.html`. In the **Demo** menu, start with **Editor lessons**. Selecting a lesson loads the workflow and opens a collapsible guide with steps and an expected result. The editor asks before discarding unsaved changes when switching demos. Opening a demo stops playback.
 
 **Step** runs one graph cycle. **Play** runs continuously. Network and audio examples have their own prerequisites.
 
@@ -68,3 +68,20 @@ Click **Starter workflow** in the existing editor. Choose a **Node pack**, a **S
 Hidden/deprecated types, subgraph interface types, unsupported types and nodes declaring device/DOM/network or other individual-setup capabilities are reported as skipped. Constructors that fail are reported after insertion; unexpected graph insertion failures roll the operation back. Capability filtering depends on the pack's declarations and does not sandbox third-party constructors. The runner's existing execution policy remains authoritative when a graph is sent to it.
 
 For embedders, `LiteGraph.palette.starterPreview({pack, category})` returns metadata without constructing nodes; `insertStarter(canvas, {pack, category})` returns `{nodes, skipped, entries}`. Pack and category filters are optional; categories include descendants. The UI remains part of the existing editor/runner direction, with no new runner shell or automatic wiring contract.
+
+## Local screenshots and workability audit
+
+Build current sources, then capture every visible example through the actual Demo picker:
+
+```sh
+npm run build
+npm run capture:examples
+npm run capture:examples -- --mobile --shortcuts --only quick-connect,sequence-branch
+npm run capture:examples -- --page editor_event_based.html --output .lg/event-captures
+```
+
+The local module `tools/browser/examples.mjs` reuses the repository's Firefox BiDi driver, starts a temporary localhost server and writes PNGs plus `report.json` to `.lg/example-captures/` by default. `--output` chooses another folder; `--only` accepts comma-separated manifest IDs. Add `--shortcuts` to capture the keyboard panel and check that it fits and focuses its search field. `--page` selects `editor_build.html`, `index.html`, `editor_mobile.html`, `editor_debug.html` or `editor_event_based.html`. Firefox is required; set `LG_FIREFOX` to choose its executable. No browser package is downloaded.
+
+Each capture opens the normal picker item, waits for its guide, and runs one step for examples without declared service/device prerequisites. The missing-node repair lesson remains a deliberate placeholder and is not executed. The JSON records graph geometry, guide bounds, zoom, execution errors and browser errors; errors fail the command. These captures supplement the integration output snapshots and pointer/keyboard smoke checks. They do not prove audio, MIDI, GPU or remote-service behavior.
+
+Expanded guides dock beside the canvas on wide screens and below it on narrow screens. Collapse a guide to recover canvas space. Opening a lesson frames its nodes; narrow canvases start at a readable 60% minimum zoom, so wide graphs require panning or zooming out. The toolbar scrolls horizontally when needed and keeps playback on its own row on narrow screens. Canvas resize and pointer coordinates share the library's DPI handling. All source-page presets enable undo; switching presets restores their owned defaults.

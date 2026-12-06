@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-11-27 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-02 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -375,4 +375,4 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | HMD-05 | Optional slot `label_icon`, icon+text or compact icon-only labels, name/type disclosure ([card](cards/HMD-05-slot-label-icons.md)); bounded first pass ([plan](../plans/2026-11-23-hmd-usability-first-pass.md)) | P9 P10 | core | M | — | promoted |
 | HMD-06 | Editor/runner auto workflow generator: add all nodes from sections/packs, propose organization/descriptions/metadata, seed and refresh starter workflows ([card](cards/HMD-06-workflow-builder-runner.md)); bounded first pass ([plan](../plans/2026-11-23-hmd-usability-first-pass.md)) | P9 P10 | app | L | — | promoted |
 | HMD-07 | Shared native, SVG and emoji icon contract for nodes, slots and app surfaces ([card](cards/HMD-07-shared-icons.md)); bounded first pass ([plan](../plans/2026-11-23-hmd-usability-first-pass.md)) | P9 P10 | core | M | — | promoted |
-| HMD-08 | Fit or restore the viewport when opening an example ([follow-ups](landscape/remaining-platform-gaps.md)) | P9 P10 | app | S | — | sketched |
+| HMD-08 | Fit examples with guides clear of controls and readable narrow-canvas zoom ([verification](../executions/2026-12-02-example-workability.md)) | P9 P10 | app | S | — | promoted |

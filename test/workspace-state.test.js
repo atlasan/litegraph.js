@@ -256,6 +256,7 @@ describe('title with icon and overlays (step 10)', () => {
             const canvas = new LGraphCanvas(document.createElement('canvas'), graph, { skip_render: true });
             const node = make(graph, 'ws/src');
             node.icon = '★';
+            canvas.node_title_overflow = 'always';
             const { ctx, calls } = recorder();
             canvas.drawNodeTitleText(node, ctx, 30, false);
             const texts = calls.filter((c) => c[0] === 'fillText');

@@ -6,7 +6,14 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-06 | [LG/dev local and remote integration](2026-12-06-dev-remote-merge.md) | final; clean-clone local CI passed on `921b9047` |
 | 2026-12-04 | [Node search track](2026-12-04-node-search.md): step 1 baseline (54 golden ranking cases, keystroke benchmark); step 2 tags and keywords; step 3 index and forgiving matcher; step 4 query language; step 5 type compatibility; step 6 ranking and usage; step 7 providers; step 8 search box; step 9 shared palette search | 54/54 cases pass; p95 4.24 ms at 1,000 synthetic types |
+| 2026-12-03 | [Socket and widget labels at editing zoom](2026-12-03-editing-zoom-labels.md) | final; default editing visibility and hover-only option |
+| 2026-12-03 | [Connection and keyboard controls](2026-12-03-connection-and-keyboard-controls.md) | final; click wiring, drop search, configurable shortcuts, working-tree gate passed |
+| 2026-12-03 | [Shared canvas tooltip appearance](2026-12-03-shared-tooltip-appearance.md) | final, node/widget/socket tooltip settings |
+| 2026-12-03 | [Socket values and binding controls](2026-12-03-socket-and-binding-polish.md) | final, editor screenshot follow-up |
+| 2026-12-02 | [Examples screenshots and editor workability](2026-12-02-example-workability.md): guide docking, presets, source startup and local capture module | final; full working-tree gate passed |
+| 2026-12-02 | [Dependency-free core release checks](2026-12-02-dependency-free-core-ci.md) for 0.18.1 | final, full local CI passed on `6332609f`, packed consumers 11/11 on each runtime |
 | 2026-12-02 | [0.18.1 full local CI](2026-12-02-0181-full-local-ci.md): committed security fixes and required Bun/Node checks in a clean clone | final; `Local-CI: pass 40eecfa`, audit 0, Jest 1211/1211, Node/Bun integration 185/185 on each |
 | 2026-12-02 | [Engine.IO security verification](2026-12-02-engineio-security-verification.md): approved Engine.IO 6.6.12 patch, flexible release-age policy and invalid-upgrade regression | final; zero runtime audit findings, Bun/Node integration 185/185 on each |
 | 2026-12-02 | [WebSocket dependency security](2026-12-02-websocket-dependency-security.md): ws 8.23.0 throughout the tree; Bun and Node Socket.IO transport checks | final; remaining findings resolved by the Engine.IO follow-up above |
@@ -90,3 +97,5 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 From Wave 2 on, each wave gets a dated execution record: what changed, the gate result, browser checks, and what was left open.
 
 **Evidence:** capture screenshots or logs only when they prove something a test cannot. Store them in `evidence/YYYY-MM-DD-topic/`, next to the record that cites them. The 2026-10 screenshots were dropped as outdated.
+
+| [2026-12-03 Small node presentation](2026-12-03-small-node-presentation.md) | Configurable title reveal, content thresholds and bounded widget interaction |

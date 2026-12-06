@@ -90,7 +90,7 @@
       "guide": {
         "steps": [
           "Press Step and try the knob, slider, toggle, combo and text widgets. Step again to see the latest values.",
-          "Double-click a node to open its details. Find the Widgets and Properties sections, then edit a value.",
+          "Right-click a node and choose Details. Find the Widgets and Properties sections, then edit a value.",
           "Right-click empty canvas and choose Options to explore the Graph, Canvas and Settings tabs.",
           "Open Nodes, search for Watch and drag a result onto the canvas. “Starter workflow” previews a full pack or section."
         ],
@@ -1219,7 +1219,7 @@
       "id": "quick-connect",
       "file": "features/quick-connect.json",
       "title": "Quick connect on an empty drop",
-      "description": "Insert a compatible node by dragging a numeric output into empty space.",
+      "description": "Drop a numeric wire on the canvas and type to search for a compatible node.",
       "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
@@ -1234,13 +1234,13 @@
       "level": "basic",
       "guide": {
         "steps": [
-          "Hold Shift and drag the source’s output into the empty middle of the canvas.",
-          "Search for Absolute and choose math/abs. The new node receives the input link.",
+          "Click the source’s output socket, then click empty space. You can also drag from the socket.",
+          "Start typing Absolute in the connection menu. Search opens with your text; choose math/abs.",
           "Connect its output to Watch and press Step."
         ],
         "expected": "The inserted node is already connected to the source. When the chain is complete, Watch reads 7.",
         "settings": [
-          "Options → Settings → Link released on empty space"
+          "Options → Settings → Click to connect; Link released on empty space"
         ],
         "extensions": [
           "litegraph.quickconnect"
