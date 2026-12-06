@@ -228,15 +228,23 @@ export class NodeSearch {
     static QUERY_PREFIXES = Object.freeze({
         i: { describe: "has an input that accepts this type (i: alone: has inputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.inputs(), value, "input") },
         o: { describe: "has an output that gives this type (o: alone: has outputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.outputs(), value, "output") },
-        c: { describe: "category, or a sub-category", match: (def, value) => { const category = String(def.category ?? "").toLowerCase(); return category === value || category.startsWith(value + "/"); } },
-        s: { describe: "source", match: (def, value) => String(def.source ?? "").toLowerCase().includes(value) },
+        c: {
+            describe: "category, or a sub-category",
+            match: (def, value) => { const category = String(def.category ?? "").toLowerCase(); return category === value || category.startsWith(value + "/"); },
+            // every category and its parents ("math/trig" also gives "math")
+            values: () => NodeSearch._definitionValues((def) => {
+                const parts = String(def.category ?? "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+                return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+            }),
+        },
+        s: { describe: "source", match: (def, value) => String(def.source ?? "").toLowerCase().includes(value), values: () => NodeSearch._definitionValues((def) => [def.source]) },
         p: { describe: "pack id or title", match: (def, value) => {
             const id = def.pack?.id;
             if (!id) return false;
             if (String(id).toLowerCase().includes(value)) return true;
             return NodeSearch.normalize(LiteGraph.packs?.get?.(id)?.title ?? "").includes(NodeSearch.normalize(value));
-        } },
-        t: { describe: "tag (also #tag)", match: (def, value) => (def.tags ?? []).some((tag) => tag === value || tag.startsWith(value)) },
+        }, values: () => NodeSearch._definitionValues((def) => [def.pack?.id]) },
+        t: { describe: "tag (also #tag)", match: (def, value) => (def.tags ?? []).some((tag) => tag === value || tag.startsWith(value)), values: () => NodeSearch._definitionValues((def) => def.tags ?? []) },
         is: { describe: "flag: favorite, recent, deprecated, experimental", values: () => Object.keys(NodeSearch.QUERY_FLAGS), match: (def, value, context) => {
             const flag = NodeSearch.resolveFlag(value);
             return flag ? NodeSearch.QUERY_FLAGS[flag](def, context) : false;
@@ -252,6 +260,17 @@ export class NodeSearch {
     });
 
     static QUERY_FLAG_ALIASES = Object.freeze({ favourite: "favorite", favorites: "favorite", favourites: "favorite", fav: "favorite", recents: "recent" });
+
+    /** sorted distinct values `pick(def)` gives over the registered, visible definitions (prefix completion) */
+    static _definitionValues(pick) {
+        const values = new Set();
+        for (const type of Object.keys(LiteGraph.registered_node_types ?? {})) {
+            const def = LiteGraph.getNodeDefinition(type);
+            if (!def || def.hidden) continue;
+            for (const value of pick(def) ?? []) if (value !== null && value !== undefined && value !== "") values.add(String(value));
+        }
+        return [...values].sort((a, b) => a.localeCompare(b));
+    }
 
     /** true when one of the slot `types` connects with `wanted` (see slotMatch); an empty `wanted` means any slot */
     static _hasSlotType(types, wanted, direction) {
@@ -999,7 +1018,7 @@ export class NodeSearch {
 
     /** the search whose registered prefixes and caches the static helpers use */
     static _instance() {
-        return LiteGraph.nodeSearch instanceof NodeSearch ? LiteGraph.nodeSearch : (NodeSearch._default ??= new NodeSearch());
+        return typeof LiteGraph.nodeSearch?.scoreDefinition === "function" ? LiteGraph.nodeSearch : (NodeSearch._default ??= new NodeSearch());
     }
 
     /**
@@ -1305,7 +1324,7 @@ export class NodeSearch {
      * @param {{terms: string[]}} query
      */
     static score(def, query) {
-        const search = LiteGraph.nodeSearch instanceof NodeSearch ? LiteGraph.nodeSearch : (NodeSearch._default ??= new NodeSearch());
+        const search = typeof LiteGraph.nodeSearch?.scoreDefinition === "function" ? LiteGraph.nodeSearch : (NodeSearch._default ??= new NodeSearch());
         return search.scoreDefinition(def, query)?.score ?? -1;
     }
 
@@ -1325,25 +1344,37 @@ export class NodeSearch {
      * `id` (the node type, or the item key `provider:item`, also its usage key). A provider result's
      * `type` is the node type it makes (a subgraph's is "graph/subgraph"), plus `provider` and
      * `item`; insert it with insertItem.
+     * Options for hosts with their own UI (the search box): `context` may be an array (splicing a
+     * node into a link needs both an input and an output; every context must connect, the grades
+     * add up, `slot` is the first context's and `slots` has one per context); `contextMode: "rank"`
+     * keeps the nodes that do not connect (group "other", after the rest) instead of dropping them;
+     * `generic: false` drops wildcard-only matches; `probe: false` never constructs a node to learn
+     * its slots while evaluating connection contexts or slot filters (a type whose slots nothing
+     * declares is kept unranked, group "other", in rank mode);
+     * `accept(def)` rejects definitions (node types and provider items alike).
      * @param {string|object} text - query text, or a parsed query
-     * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: {from: "output"|"input", type: *, node?: object}|null,
-     *   fallback?: boolean, sort?: string, node?: object|null, now?: number, providers?: boolean|string[], graph?: object|null, probe?: boolean}} [options]
+     * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: object|object[]|null,
+     *   fallback?: boolean, sort?: string, node?: object|null, now?: number, providers?: boolean|string[], graph?: object|null,
+     *   contextMode?: "filter"|"rank", generic?: boolean, probe?: boolean, accept?: (def: object) => boolean}} [options]
      *   `providers`: true for every provider, or their ids (default: none); `graph`: what providers list from (subgraphs)
-     *   `probe: false` avoids constructing nodes for connection contexts and slot filters.
-     * @returns {Array<{kind: string, id: string, type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, group?: string, provider?: string, item?: object}>}
+     * @returns {Array<{kind: string, id: string, type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, slots?: Array<object|null>, group?: string, provider?: string, item?: object}>}
      */
-    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false, sort = this.sortMode, node = null, now, providers = false, graph = null, probe = true } = {}) {
+    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false, sort = this.sortMode, node = null, now, providers = false, graph = null,
+        contextMode = "filter", generic = true, probe = true, accept = null } = {}) {
         const query = typeof text === "string" ? NodeSearch.parseQuery(text) : text;
-        const state = this.rankState({ context, node, query, now });
+        const contexts = (Array.isArray(context) ? context : context ? [context] : []).filter(Boolean);
+        const state = this.rankState({ context: contexts[0] ?? null, node, query, now });
         const contextWeight = state.weights.context ?? 0;
+        const rankAll = contextMode === "rank";
         // i:/o: filter values rank like a context when there is none
-        const implied = context ? [] : [
+        const implied = contexts.length ? [] : [
             ...(query.filters?.i ?? []).filter(Boolean).map((type) => ({ from: "output", type })),
             ...(query.filters?.o ?? []).filter(Boolean).map((type) => ({ from: "input", type })),
         ];
         const results = [];
         const others = [];
         const consider = (def, extra) => {
+            if (accept && !accept(def)) return;
             if (applyFilters && !this.passesFilters(def, query)) return;
             if (!this.matchesQueryFilters(def, query, { probe })) return;
             const scored = this.scoreDefinition(def, query);
@@ -1351,15 +1382,27 @@ export class NodeSearch {
             const id = extra.id;
             const result = { kind: extra.kind, id, type: def.type, score: scored.score + this.rankBonus(def, state), def, ranges: scored.ranges, favorite: state.usage.favorites.has(id) };
             if (extra.provider) { result.provider = extra.provider; result.item = extra.item; }
-            if (context) {
-                const { grade, slot } = this.contextMatch(def, context, { probe });
-                if (!grade) {
-                    if (fallback) others.push({ ...result, slot: null, group: "other" });
+            if (contexts.length) {
+                let lowest = Infinity;
+                let total = 0;
+                const slots = [];
+                for (const wanted of contexts) {
+                    const match = this.contextMatch(def, wanted, { probe });
+                    lowest = Math.min(lowest, match.grade);
+                    total += match.grade;
+                    slots.push(match.slot);
+                }
+                const connects = lowest > 0 && (generic || lowest > 1);
+                if (!connects) {
+                    const other = { ...result, slot: null, slots: slots.map(() => null), group: "other" };
+                    if (rankAll) results.push(other);
+                    else if (fallback) others.push(other);
                     return;
                 }
-                result.score += grade * contextWeight;
-                result.slot = slot;
-                result.group = NodeSearch.groupOf(grade);
+                result.score += total * contextWeight;
+                result.slot = slots[0];
+                result.slots = slots;
+                result.group = NodeSearch.groupOf(lowest);
             } else {
                 for (const wanted of implied) result.score += this.contextMatch(def, wanted, { probe }).grade * contextWeight;
             }
@@ -1373,16 +1416,32 @@ export class NodeSearch {
                 if (def) consider(def, { kind: "node", id: type });
             }
             if (providers) {
-                for (const entry of this.providerItems({ graph, query, context }, providers)) {
+                for (const entry of this.providerItems({ graph, query, context: contexts[0] ?? null }, providers)) {
                     consider(entry.def, { kind: entry.provider.kind, id: entry.key, provider: entry.provider.id, item: entry.item });
                 }
             }
         } finally {
             this._frame = outer;
         }
-        const list = results.length || !context ? results : others;
+        const list = results.length || !contexts.length ? results : others;
         this.sortResults(list, sort, state);
+        // rank mode: the nodes that do not connect come after the rest (the others keep score order:
+        // a generic match with a better text, such as toString for "to string", may lead)
+        if (rankAll && contexts.length) {
+            const position = new Map(list.map((result, index) => [result, index]));
+            list.sort((a, b) => (a.group === "other") - (b.group === "other") || position.get(a) - position.get(b));
+        }
         return limit >= 0 ? list.slice(0, limit) : list;
+    }
+
+    /**
+     * The slots of a definition as far as they are known without constructing a node: its
+     * declared slots, else the slot-type registry (index -1), else null.
+     * @returns {{inputs: Array<{index: number, name: string|null, type: *}>|null, outputs: Array<{index: number, name: string|null, type: *}>|null}}
+     */
+    knownSlots(def) {
+        const slots = this._entrySlots(this.entryFor(def));
+        return { inputs: slots.knownInputList, outputs: slots.knownOutputList };
     }
 
     // ---- providers -------------------------------------------------------------------------------
@@ -1494,10 +1553,11 @@ export class NodeSearch {
     /**
      * Inserts a provider item: through its provider's `insert`, else `create` plus `graph.add` at
      * `pos`; one undo step unless `transact: false` (the caller has its own). Records the usage
-     * unless `record: false`.
+     * unless `record: false`. With `detached: true`, calls only `create` and leaves insertion and
+     * usage to the caller, for example when splicing into a link.
      * @param {string|{provider: object, item: object, key: string}} keyOrEntry - an item key, a
      *   providerItems entry, or a search result with `provider` and `item`
-     * @param {{graph: object, pos?: number[], canvas?: object, transact?: boolean, record?: boolean}} ctx
+     * @param {{graph: object, pos?: number[], canvas?: object, transact?: boolean, record?: boolean, detached?: boolean}} ctx
      * @returns {object|null} the node
      */
     insertItem(keyOrEntry, ctx = {}) {
@@ -1506,7 +1566,8 @@ export class NodeSearch {
         else if (typeof keyOrEntry?.provider === "string") entry = { provider: this._providers.get(keyOrEntry.provider), item: keyOrEntry.item, key: keyOrEntry.id };
         const provider = entry?.provider;
         if (!provider || !entry.item) return null;
-        const { graph, pos = [0, 0], transact = true, record = true } = ctx;
+        const { graph, pos = [0, 0], transact = true, record = true, detached = false } = ctx;
+        if (detached) return provider.create?.(entry.item, { ...ctx, pos }) ?? null;
         let node = null;
         const run = () => {
             if (provider.insert) {

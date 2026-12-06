@@ -6,7 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
-| 2026-12-04 | [Node search track](2026-12-04-node-search.md): step 1 baseline (54 golden ranking cases, keystroke benchmark); step 2 tags and keywords; step 3 index and forgiving matcher; step 4 query language; step 5 type compatibility; step 6 ranking and usage; step 7 providers | in progress; 54/54 cases pass, p95 3.0 ms at 1,138 types (3.6 ms while dragging a link) |
+| 2026-12-04 | [Node search track](2026-12-04-node-search.md): step 1 baseline (54 golden ranking cases, keystroke benchmark); step 2 tags and keywords; step 3 index and forgiving matcher; step 4 query language; step 5 type compatibility; step 6 ranking and usage; step 7 providers; step 8 search box | in progress; 54/54 cases pass, p95 3.0 ms at 1,138 types (3.6 ms while dragging a link) |
 | 2026-12-02 | [0.18.1 full local CI](2026-12-02-0181-full-local-ci.md): committed security fixes and required Bun/Node checks in a clean clone | final; `Local-CI: pass 40eecfa`, audit 0, Jest 1211/1211, Node/Bun integration 185/185 on each |
 | 2026-12-02 | [Engine.IO security verification](2026-12-02-engineio-security-verification.md): approved Engine.IO 6.6.12 patch, flexible release-age policy and invalid-upgrade regression | final; zero runtime audit findings, Bun/Node integration 185/185 on each |
 | 2026-12-02 | [WebSocket dependency security](2026-12-02-websocket-dependency-security.md): ws 8.23.0 throughout the tree; Bun and Node Socket.IO transport checks | final; remaining findings resolved by the Engine.IO follow-up above |

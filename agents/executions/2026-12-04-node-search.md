@@ -360,6 +360,72 @@ All 54 golden ranking cases still pass. The provider tests cover preset data, li
 | `node tools/bench-search.mjs --golden` | 54/54 passed |
 | `npm run check` stages (Node 22.23.5) | Lint, builds, strict types, package and classic script checks passed. Jest 1,327/1,327, integration 185/185, Firefox smoke 25/25, browser and Node execution parity 5/5. |
 
+## Step 8: search box
+
+### Changes
+
+- `src/searchbox.js` (new, in `build.py` after `nodesearch.js`): `NodeSearchBox`.
+  - `LGraphCanvas.showSearchBox(event, options)` is now a wrapper: it opens `LGraphCanvas.SearchBox ?? NodeSearchBox` and returns the dialog element, as before (`canvas.search_box`, `close(restoreFocus)`).
+  - When a context menu calls it with the menu as `this`, it uses `LGraphCanvas.active_canvas`.
+  - `SearchBox` defaults to `null`, not to the class: `lgraphcanvas.js` comes before `searchbox.js` in the concatenated bundle, so a static field naming the class would fail there.
+- Layout:
+  - an input with the connection chips;
+  - a `role=listbox` result list (rows `role=option`, `aria-selected`, `aria-activedescendant` on the `role=combobox` input);
+  - a details pane (description, usage, slots, pack, source, tags);
+  - a footer with the count, a sort select (writes `LiteGraph.Search.Sort`) and key hints.
+- Rows show:
+  - the icon (a short string icon only);
+  - the title with `<mark>` over the matched ranges;
+  - the category path;
+  - slot chips coloured by type, with the connecting slot marked and always shown, and listed first when only registry types are known;
+  - badges (provider kind, `any`, deprecated, experimental, pack);
+  - a favourite star.
+- The 0.18 classes and `data-type` (the name `onSearchBoxSelection` receives) are kept.
+- Results come from `nodeSearch.search` with `providers`, `probe: false`, `node` (source bonus) and `accept` (the canvas `filter`). The box's own ranking loop is gone. `search()` gained:
+  - several contexts: splicing needs an input and an output, and `slots` gives one per context;
+  - `contextMode: "rank"`: incompatible nodes stay, last, which is what the box did with type filtering off;
+  - `generic: false` (`show_general_after_typefiltered`);
+  - `probe` and `accept`;
+  - `knownSlots(def)`.
+  With a context the results keep score order. Forcing typed matches above generic ones broke `ctx-number-to-string` (*toString* takes `*`).
+- Connection chips:
+  - the dragged link's type is a chip (`takes number` / `gives string`); removing it searches everything;
+  - with `do_type_filter` and the setting `LiteGraph.Search.TypeSelects`, the two legacy `<select>`s come back instead.
+- Browse mode (empty query, no link): Favourites, Recent (8) and top-level Categories with counts. → or Enter enters a category (`c:path `, with its sub-categories listed first), and ← goes up.
+- Keys:
+  - ↑/↓, PageUp/PageDown, Ctrl+Home/End move;
+  - Enter adds and closes. It searches first if the text changed, so Enter right after typing needs no wait;
+  - Shift+Enter adds and keeps the box open, and the next node goes 40 px below the last;
+  - Alt+1…9 adds that row;
+  - Tab completes a prefix value or name, or enters the selected category, and moves the focus when there is nothing to complete;
+  - Ctrl+D toggles the favourite;
+  - Esc closes.
+- `c:`, `s:`, `p:` and `t:` now list their values (`listQueryPrefixes`), for completion.
+- Insertion keeps the one-step history mechanics (`beforeChange` + transaction + `onGraphChanged`), the splice path, preset `data`, and provider items. It connects the offered slot; with index -1 or no result (a host's `onSearchBox` names) it uses the best slot on the instance, then `connectByType`.
+- The box stays inside the viewport. It is clamped again after each render, because the first clamp ran with no rows.
+- Settings: `LiteGraph.Search.Limit` (100; `LGraphCanvas.search_limit` wins when not -1), `.Debounce` (60 ms, was 250), `.ShowDetails`, `.ShowSlots`, `.GroupBy` (headers by category or pack), `.TypeSelects`.
+- CSS: a `NODE SEARCH BOX` block in `css/litegraph.css` using the `--lg-panel-*` variables with fallbacks, and a phone rule that hides details, slots and hints below 600 px.
+- `tools/browser/smoke.mjs` matches rows by `data-type`, since a row's text is no longer the bare type.
+- Docs (`docs/guide.md` key table and settings), `CHANGES.md` (Added, and the visible changes under Changed), declarations (`NodeSearchBox`, `NodeSearchBoxOptions`, `LGraphCanvas.SearchBox`, the new `search()` options, `knownSlots`) and the codebase map are updated.
+
+### Found while checking in the browser
+
+- `editor_build.html` loads the bundle and some `src/` modules. `LiteGraph.nodeSearch` can then be an instance of the other copy of `NodeSearch`, so `instanceof` failed and the box searched nothing (the smoke test timed out on "search results"). The box and `NodeSearch._instance` / `score` now check for the methods instead (duck typing). The first gate run of this step had passed the smoke test, which suggests that the module load order decides which copy wins.
+- A first layout let three-input rows squeeze the title to nothing and wrapped the count. Fixed with flex limits and three slots per side.
+- The plan's Home/End became Ctrl+Home/End, so that Home/End still move the caret in the input.
+
+### Results
+
+All 54 golden ranking cases still pass. The rewritten box uses the shared search with probing disabled. Click, Enter and link splicing reuse the provider item from the displayed row, including when the item depends on the query or connection context. The preset callback still receives the description, and the palette filters out provider keys before limiting its Recent list.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `npm run check` (Node 22.23.5) | Passed lint, builds, strict types, package and classic script checks. Jest 1,348/1,348, integration 185/185, browser and Node execution parity 5/5. |
+| Firefox smoke in `editor_build.html` | 27/27 passed, including double-click insertion, Shift link release with one-step undo, Shift+Right category browsing, and layout at a 390 px viewport. |
+| `node tools/bench-search.mjs --golden` | 54/54 passed. |
+
 ## Left open
 
-- Steps 8–9 of the plan.
+- Step 9 of the plan: the palette on `search()` groups and sort, the docs pass, `npm run ci:local` before merging into `LG/dev`.

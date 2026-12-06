@@ -480,7 +480,22 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Clipboard and fragments:** `canvas.serializeSelection()` returns a fragment: nodes, their links, reroute chains and the selected groups. `canvas.insertFragment(fragment, pos)` inserts it with fresh ids as one undo step, so snippets and templates use the same path as paste.
 
-**Search:** use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match somewhere: the title, the type, aliases, tags, keywords, the category, the pack or the description (strongest to weakest). Matching is forgiving:
+**Search:** double-click empty canvas, or release a dragged link and choose **Search**. Each row shows the node's title (matched letters marked), its category, its slot types (the one that will connect is marked), badges (preset, subgraph, deprecated, experimental, pack) and a favourite star; the pane beside the list shows the description, usage and slots of the selected row. With an empty query the box lists your favourites, recent nodes and the categories to browse. A dragged link shows as a chip (`takes number`); remove it to search every node.
+
+| Key | Does |
+|---|---|
+| ↑ / ↓, PageUp / PageDown, Ctrl+Home / Ctrl+End | move through the results |
+| Enter | add the node and close |
+| Shift+Enter | add the node and keep the box open; the next one goes below |
+| Alt+1…9 | add that row |
+| Tab | complete a filter value (`c:ma` → `c:math`) or a filter name (`is` → `is:`) |
+| Ctrl+D | add or remove the row from your favourites |
+| → / ← | enter or leave a category while browsing |
+| Esc | close |
+
+Settings: `LiteGraph.Search.Limit` (rows shown, 100; `LGraphCanvas.search_limit` still wins when set), `.Debounce` (60 ms after the last key), `.ShowDetails`, `.ShowSlots`, `.GroupBy` (`none`, `category`, `pack`) and `.TypeSelects` (the two slot-type lists of earlier versions instead of the chip, with `search_filter_enabled`). The sort mode can be changed in the box's footer. A host can open a subclass with `LGraphCanvas.SearchBox = MySearchBox` (extends `NodeSearchBox`).
+
+Use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match somewhere: the title, the type, aliases, tags, keywords, the category, the pack or the description (strongest to weakest). Matching is forgiving:
 
 - camelCase and punctuation split words: `upper case` finds *toUpperCase*, `xyz` finds *Vec3->XYZ*;
 - initials: `tuc` finds *toUpperCase*, `mtn` finds `math/to_number`;

@@ -137,7 +137,7 @@ describe('providers in the search box (node search plan, step 7)', () => {
         input.value = text;
         input.dispatchEvent(new window.KeyboardEvent('keydown', { keyCode: 65 }));
         jest.runOnlyPendingTimers();
-        return [...canvas.search_box.querySelectorAll('.lite-search-item')].map((item) => ({ name: unescape(item.dataset.type), label: item.innerText ?? item.textContent, className: item.className }));
+        return [...canvas.search_box.querySelectorAll('.lite-search-item')].map((item) => ({ name: unescape(item.dataset.type), label: item.querySelector('.lg-sb-title')?.textContent, className: item.className }));
     };
     afterEach(() => {
         delete LiteGraph.searchbox_extras['sbx doubled'];

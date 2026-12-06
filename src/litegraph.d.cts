@@ -1796,7 +1796,10 @@ export declare class LGraphCanvas {
     >;
     static link_type_colors: Record<string, string>;
     static gradients: object;
+    /** -1 (default): the setting LiteGraph.Search.Limit decides */
     static search_limit: number;
+    /** the class showSearchBox opens; null: NodeSearchBox */
+    static SearchBox: typeof NodeSearchBox | null;
     /** resolve a shape constant or shape name to a shape constant */
     static resolveShape(shape: number | string | undefined, fallback: number): number;
     /** the unit vector an arrow slot points along (into the node for inputs) */
@@ -2247,7 +2250,8 @@ export declare class LGraphCanvas {
         event?: any,
         multiline?: boolean
     ): HTMLDivElement;
-    showSearchBox(event?: MouseEvent): void;
+    /** opens the node search box (NodeSearchBox) and returns its dialog element (also `search_box`) */
+    showSearchBox(event?: MouseEvent | null, options?: NodeSearchBoxOptions): (HTMLElement & { close(restoreFocus?: boolean): void; searchBox: NodeSearchBox }) | null;
     showEditPropertyValue(node: LGraphNode, property: any, options: any): void;
     createDialog(
         html: string,
@@ -3582,6 +3586,61 @@ export declare const SubgraphDefs: {
 /** The search entry of a node definition (see NodeSearch.entryFor). */
 export interface NodeSearchValue { text: string; tokens: string[]; starts: number[]; joined: string; initials: string; mask: number; tokenMasks: number[] }
 export interface NodeSearchSlot { index: number; name: string | null; type: string | number; grade: number }
+/** Options of LGraphCanvas.showSearchBox. */
+export interface NodeSearchBoxOptions {
+    /** connect the new node to this node's output `slot_from` */
+    node_from?: LGraphNode | null;
+    /** connect the new node to this node's input `slot_from` */
+    node_to?: LGraphNode | null;
+    slot_from?: number | string | { name?: string; slot_index?: number } | null;
+    /** the dragged link's type (from an output; `takes …` chip) */
+    type_filter_in?: string | number | false;
+    /** the dragged link's type (from an input; `gives …` chip) */
+    type_filter_out?: string | number | false;
+    /** insert the node into this link */
+    splice_link?: LLink | null;
+    /** only nodes that connect (default LiteGraph.search_filter_enabled); otherwise they rank first */
+    do_type_filter?: boolean;
+    show_general_if_none_on_typefilter?: boolean;
+    show_general_after_typefiltered?: boolean;
+    show_all_if_empty?: boolean;
+    show_all_on_open?: boolean;
+    event?: MouseEvent;
+}
+/** The node search box (src/searchbox.js). */
+export declare class NodeSearchBox {
+    static readonly DEFAULTS: Readonly<NodeSearchBoxOptions>;
+    static BROWSE_RECENT: number;
+    static ROW_SLOTS: number;
+    static open(canvas: LGraphCanvas, event?: MouseEvent | null, options?: NodeSearchBoxOptions): NodeSearchBox;
+    constructor(canvas: LGraphCanvas, event?: MouseEvent | null, options?: NodeSearchBoxOptions);
+    canvas: LGraphCanvas;
+    options: NodeSearchBoxOptions;
+    dialog: HTMLElement;
+    input: HTMLInputElement;
+    list: HTMLElement;
+    /** rendered rows: results, categories (browsing), a host's names (onSearchBox), headers */
+    rows: Array<{ kind: 'result' | 'category' | 'custom' | 'header'; name?: string; result?: NodeSearchResult; def?: NodeDefinition | null; path?: string; label?: string; element?: HTMLElement }>;
+    selectedIndex: number;
+    /** nodes added while the box stayed open (Shift+Enter) */
+    inserted: LGraphNode[];
+    readonly limit: number;
+    readonly debounce: number;
+    /** the connection contexts in force (chips, or the type lists) */
+    contexts(): NodeSearchContext[];
+    refresh(): void;
+    move(step: number): void;
+    selectRow(index: number): void;
+    /** Tab: completes a prefix value or name, or enters the selected category; false when nothing to complete */
+    complete(): boolean;
+    enterCategory(path: string): void;
+    leaveCategory(): void;
+    toggleFavorite(index: number): boolean;
+    choose(index: number, options?: { keepOpen?: boolean }): LGraphNode | null;
+    /** adds the node for a row name (onSearchBoxSelection may handle it), connected, as one undo step */
+    select(name: string, result?: NodeSearchResult | null, options?: { keepOpen?: boolean }): LGraphNode | null;
+    close(restoreFocus?: boolean): void;
+}
 export interface NodeSearchContext { from: 'output' | 'input'; type: string | number; /** the node the link comes from (its category and pack earn a bonus) */ node?: { type: string } | null }
 export type NodeSearchSortMode = 'relevance' | 'az' | 'category' | 'recent' | 'frequent';
 export type NodeSearchFuzzy = 'off' | 'subsequence' | 'typo';
@@ -3630,7 +3689,17 @@ export interface NodeSearchItem {
     [key: string]: unknown;
 }
 export interface NodeSearchProviderContext { graph?: LGraph | null; query?: NodeSearchQuery | null; context?: NodeSearchContext | null }
-export interface NodeSearchInsertContext { graph: LGraph; pos?: number[]; canvas?: LGraphCanvas; /** default true: one undo step */ transact?: boolean; /** default true: record the usage */ record?: boolean }
+export interface NodeSearchInsertContext {
+    graph: LGraph;
+    pos?: number[];
+    canvas?: LGraphCanvas;
+    /** default true: one undo step */
+    transact?: boolean;
+    /** default true: record the usage */
+    record?: boolean;
+    /** call the provider's create method without adding the node or recording usage */
+    detached?: boolean;
+}
 export interface NodeSearchProvider {
     id: string; kind?: string; title?: string;
     items(ctx: NodeSearchProviderContext): NodeSearchItem[];
@@ -3654,6 +3723,8 @@ export interface NodeSearchResult {
     ranges: Array<[number, number]>;
     /** with a context: the slot to connect (index -1 when only its type is known), null in the "other" group */
     slot?: Readonly<NodeSearchSlot> | null;
+    /** with several contexts: the slot for each (null where it does not connect) */
+    slots?: Array<Readonly<NodeSearchSlot> | null>;
     /** with a context: "match" (typed), "generic" (wildcard) or "other" (fallback) */
     group?: 'match' | 'generic' | 'other';
     /** a favourite type */
@@ -3746,5 +3817,19 @@ export declare class NodeSearch {
     static matchesFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     /** -1 when a word does not match */
     static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): number;
-    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean; sort?: NodeSearchSortMode; node?: { type: string } | null; now?: number; providers?: boolean | string[]; graph?: LGraph | null; probe?: boolean }): NodeSearchResult[];
+    search(text: string | NodeSearchQuery, options?: {
+        types?: string[]; limit?: number; applyFilters?: boolean;
+        /** several contexts: every one must connect (splicing a node into a link) */
+        context?: NodeSearchContext | NodeSearchContext[] | null;
+        fallback?: boolean; sort?: NodeSearchSortMode; node?: { type: string } | null; now?: number; providers?: boolean | string[]; graph?: LGraph | null;
+        /** "rank": keep the nodes that do not connect, last (group "other") */
+        contextMode?: 'filter' | 'rank';
+        /** false: drop wildcard-only matches */
+        generic?: boolean;
+        /** false: never construct a node to learn its slots */
+        probe?: boolean;
+        accept?(def: NodeDefinition): boolean;
+    }): NodeSearchResult[];
+    /** slots known without constructing a node: declared, else the registry (index -1), else null */
+    knownSlots(def: NodeDefinition): { inputs: Array<{ index: number; name: string | null; type: string | number }> | null; outputs: Array<{ index: number; name: string | null; type: string | number }> | null };
 }

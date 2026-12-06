@@ -316,7 +316,7 @@ async function main() {
             const focused = await json('document.activeElement === document.querySelector(".litesearchbox input")');
             expect(focused, `the search input does not have the focus (focus on ${await json('document.activeElement?.tagName + "." + document.activeElement?.className')})`);
             await type('watch');
-            await delay(400); // the result list refreshes 250 ms after the last key
+            await delay(400); // the result list refreshes after the last key (LiteGraph.Search.Debounce, 60 ms)
             insertedType = await waitFor(`(() => {
                 const item = document.querySelector('.litesearchbox .lite-search-item.selected') ?? document.querySelector('.litesearchbox .lite-search-item');
                 return item ? unescape(item.dataset.type) : null;
@@ -530,8 +530,8 @@ async function main() {
                 await click(entry);
                 await waitFor('document.querySelector(".litesearchbox input") === document.activeElement', `${side} insertion search`);
                 await type('math/operation');
-                await waitFor(`[...document.querySelectorAll('.lite-search-item')].some((item) => item.textContent === 'math/operation')`, 'compatible insertion node');
-                await evaluate(`[...document.querySelectorAll('.lite-search-item')].find((item) => item.textContent === 'math/operation').click()`);
+                await waitFor(`[...document.querySelectorAll('.lite-search-item')].some((item) => unescape(item.dataset.type ?? '') === 'math/operation')`, 'compatible insertion node');
+                await evaluate(`[...document.querySelectorAll('.lite-search-item')].find((item) => unescape(item.dataset.type ?? '') === 'math/operation').click()`);
                 const after = await snapshot();
                 const middle = after.nodes.find((node) => node.type === 'math/operation');
                 expect(middle && middle.pos[0] > 100 && middle.pos[0] < 650 &&
@@ -542,6 +542,72 @@ async function main() {
                 debug(`inserted and undid from the ${side}`);
                 await waitFor('graphcanvas.visible_nodes.length === 2 && graphcanvas.visible_nodes.every((node) => node.graph === graph)', 'the restored wire to render');
                 await pause();
+            }
+        });
+
+        await step('node search handles Shift link release and keyboard category browsing', async () => {
+            await evaluate(`(() => {
+                graph.clear();
+                graphcanvas.ds.reset();
+                const source = __lgSmoke.LiteGraph.createNode('basic/const');
+                source.pos = [100, 160];
+                graph.add(source);
+            })()`);
+            await waitFor('graphcanvas.visible_nodes.length === 1', 'the source node to render');
+            const source = await json('Array.from(graph._nodes[0].getConnectionPos(false, 0))');
+            const shift = '\uE008';
+            await keys([{ type: 'keyDown', value: shift }]);
+            try {
+                await drag(await toClient(source), await toClient([450, 160]));
+            } finally {
+                await keys([{ type: 'keyUp', value: shift }]);
+            }
+            await waitFor('document.querySelector(".litesearchbox [role=combobox]") === document.activeElement', 'link-release search');
+            await waitFor('document.querySelector(".litesearchbox .lg-sb-chip")?.textContent.includes("number")', 'the number connection chip');
+            await type('math/operation');
+            const result = await waitFor(`[...document.querySelectorAll('.litesearchbox [data-type]')].find((row) =>
+                unescape(row.dataset.type) === 'math/operation')?.querySelector('.lg-sb-slot-link')?.title`, 'the offered math input');
+            expect(result.includes('connects'), 'the selected connection slot should be marked');
+            await evaluate(`[...document.querySelectorAll('.litesearchbox [data-type]')].find((row) =>
+                unescape(row.dataset.type) === 'math/operation').click()`);
+            const linked = await snapshot();
+            expect(linked.nodes.length === 2 && linked.links.length === 1, 'link-release insertion must add and connect a node');
+            await ctrl('z');
+            const restored = await snapshot();
+            expect(restored.nodes.length === 1 && restored.links.length === 0, 'one undo must remove the node and link');
+
+            await pause();
+            await doubleClick(await toClient([450, 340]));
+            const categorySteps = await waitFor(`[...document.querySelectorAll('.litesearchbox .lite-search-item')]
+                .findIndex((row) => row.hasAttribute('data-category')) + 1`, 'a browse category');
+            const arrowDown = '\uE015';
+            await keys(Array.from({ length: categorySteps }, () => [
+                { type: 'keyDown', value: arrowDown }, { type: 'keyUp', value: arrowDown },
+            ]).flat());
+            const arrowRight = '\uE014';
+            await keys([{ type: 'keyDown', value: shift }, { type: 'keyDown', value: arrowRight }, { type: 'keyUp', value: arrowRight }, { type: 'keyUp', value: shift }]);
+            await waitFor('document.querySelector(".litesearchbox input")?.value.startsWith("c:")', 'Shift+Right to enter the category');
+            const escape = '\uE00C';
+            await keys([{ type: 'keyDown', value: escape }, { type: 'keyUp', value: escape }]);
+        });
+
+        await step('node search fits a phone-width viewport', async () => {
+            await browser.send('browsingContext.setViewport', { context, viewport: { width: 390, height: 700 } });
+            try {
+                await evaluate(`graphcanvas.showSearchBox(new MouseEvent('dblclick', { clientX: 378, clientY: 680 }))`);
+                await waitFor('document.querySelector(".litesearchbox input") === document.activeElement', 'the narrow search box');
+                await type('math/operation');
+                await waitFor('!!document.querySelector(".litesearchbox .lg-sb-title")', 'search results on a narrow viewport');
+                const layout = await json(`(() => {
+                    const dialog = document.querySelector('.litesearchbox');
+                    const r = dialog.getBoundingClientRect();
+                    return { fits: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+                        detailsHidden: getComputedStyle(dialog.querySelector('.lg-sb-details')).display === 'none' };
+                })()`);
+                expect(layout.fits && layout.detailsHidden, 'phone-width search must fit and hide the details pane');
+            } finally {
+                await evaluate('graphcanvas.search_box?.close()');
+                await browser.send('browsingContext.setViewport', { context, viewport: VIEWPORT });
             }
         });
 
