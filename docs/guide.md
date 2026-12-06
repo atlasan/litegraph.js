@@ -493,7 +493,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 | → / ← | enter or leave a category while browsing |
 | Esc | close |
 
-Settings: `LiteGraph.Search.Limit` (rows shown, 100; `LGraphCanvas.search_limit` still wins when set), `.Debounce` (60 ms after the last key), `.ShowDetails`, `.ShowSlots`, `.GroupBy` (`none`, `category`, `pack`) and `.TypeSelects` (the two slot-type lists of earlier versions instead of the chip, with `search_filter_enabled`). The sort mode can be changed in the box's footer. A host can open a subclass with `LGraphCanvas.SearchBox = MySearchBox` (extends `NodeSearchBox`).
+Settings: `LiteGraph.Search.Limit` (rows shown, 100; `LGraphCanvas.search_limit` still wins when set), `.Debounce` (60 ms after the last key), `.ShowDetails`, `.ShowSlots`, `.GroupBy` (`none`, `category`, `pack`) and `.TypeSelects` (the two slot-type lists of earlier versions instead of the chip, with `search_filter_enabled`). Choosing a sort in the footer saves the preference and replaces a conflicting programmatic sort override. A host can open a subclass with `LGraphCanvas.SearchBox = MySearchBox` (extends `NodeSearchBox`).
 
 Use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match somewhere: the title, the type, aliases, tags, keywords, the category, the pack or the description (strongest to weakest). Matching is forgiving:
 

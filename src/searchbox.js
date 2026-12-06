@@ -187,8 +187,13 @@ export class NodeSearchBox {
             sort.value = this.search.sortMode;
             sort.addEventListener("change", () => {
                 const settings = LiteGraph.settings;
-                if (settings?.has?.("LiteGraph.Search.Sort")) settings.set("LiteGraph.Search.Sort", sort.value);
-                else this.search.configure({ sort: sort.value });
+                if (settings?.has?.("LiteGraph.Search.Sort")) {
+                    settings.set("LiteGraph.Search.Sort", sort.value);
+                    // An explicit choice in the editor replaces a conflicting host override.
+                    if (this.search.sortMode !== sort.value) this.search.configure({ sort: null });
+                } else {
+                    this.search.configure({ sort: sort.value });
+                }
                 this.refresh();
                 this.input.focus();
             });
@@ -219,7 +224,6 @@ export class NodeSearchBox {
         input.addEventListener("input", () => this._schedule());
         // the canvas closes or replaces the box through these
         dialog.close = (restoreFocus = true) => this.close(restoreFocus);
-        if (this.canvas.ds?.scale > 1) dialog.style.transform = `scale(${this.canvas.ds.scale})`;
         this.canvas.search_box = dialog;
     }
 
@@ -244,33 +248,22 @@ export class NodeSearchBox {
     }
 
     _position() {
-        const canvasElement = this.canvas.canvas;
-        const rect = canvasElement.getBoundingClientRect();
-        const event = this.event;
-        let left = (event ? event.clientX : rect.left + rect.width * 0.5) - 80;
-        let top = (event ? event.clientY : rect.top + rect.height * 0.5) - 20;
-        if (rect.width - left < 470) left = rect.width - 470;
-        if (rect.height - top < 220) top = rect.height - 220;
-        if (left < rect.left + 20) left = rect.left + 20;
-        if (top < rect.top + 20) top = rect.top + 20;
-        // stay inside the viewport
-        const view = this.doc.defaultView;
-        const box = this.dialog.getBoundingClientRect();
-        if (view && box.width) {
-            left = Math.max(8, Math.min(left, view.innerWidth - box.width - 8));
-            top = Math.max(8, Math.min(top, view.innerHeight - box.height - 8));
-        }
-        this.dialog.style.left = left + "px";
-        this.dialog.style.top = top + "px";
+        const rect = this.canvas.canvas.getBoundingClientRect();
+        const x = this.event?.clientX ?? rect.left + rect.width * 0.5;
+        const y = this.event?.clientY ?? rect.top + rect.height * 0.5;
+        this.dialog.style.left = `${x - 80}px`;
+        this.dialog.style.top = `${y - 20}px`;
+        this._clamp();
     }
 
-    /** keeps the box inside the viewport as its rows change its height (moves it up, never down) */
+    /** Keeps the viewport-positioned dialog visible as its content changes size. */
     _clamp() {
         const view = this.doc.defaultView;
         const box = this.dialog.getBoundingClientRect();
-        if (!view || !box.height) return;
-        const overflow = box.bottom - (view.innerHeight - 8);
-        if (overflow > 0) this.dialog.style.top = Math.max(8, box.top - overflow) + "px";
+        if (!view || !box.width || !box.height) return;
+        const withinViewport = (start, size, extent) => Math.max(8, Math.min(start, extent - size - 8));
+        this.dialog.style.left = `${withinViewport(box.left, box.width, view.innerWidth)}px`;
+        this.dialog.style.top = `${withinViewport(box.top, box.height, view.innerHeight)}px`;
     }
 
     _focus() {
@@ -570,6 +563,7 @@ export class NodeSearchBox {
         clearTimeout(this.timer);
         this.timer = null;
         if (this.closed) return;
+        if (this.sortSelect) this.sortSelect.value = this.search.sortMode;
         const text = this.input.value;
         this.lastQuery = text;
         this.list.textContent = "";

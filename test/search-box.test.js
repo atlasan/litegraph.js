@@ -281,6 +281,36 @@ test('LiteGraph.Search.Limit caps the rows; LGraphCanvas.search_limit still wins
     canvas.search_box.close();
 });
 
+test('the sort control uses the effective order when a host configured a sort', () => {
+    const { canvas } = setup();
+    const search = LiteGraph.nodeSearch;
+    const sortKey = 'LiteGraph.Search.Sort';
+    search.configure({ sort: 'az' });
+    search.usage.record('ubx/upper');
+    try {
+        canvas.showSearchBox(at());
+        type(canvas, 'ubx');
+        const select = canvas.search_box.querySelector('.lg-sb-sort');
+        expect(select.value).toBe('az');
+        expect(types(canvas)[0]).toBe('ubx/adder');
+
+        select.value = 'recent';
+        select.dispatchEvent(new window.Event('change'));
+        expect(LiteGraph.settings.get(sortKey)).toBe('recent');
+        expect(search.sortMode).toBe('recent');
+        expect(select.value).toBe('recent');
+        expect(types(canvas)[0]).toBe('ubx/upper');
+
+        LiteGraph.settings.set(sortKey, 'az');
+        box(canvas).refresh();
+        expect(select.value).toBe('az');
+        expect(types(canvas)[0]).toBe('ubx/adder');
+    } finally {
+        search.configure({ sort: null });
+        LiteGraph.settings.reset(sortKey);
+    }
+});
+
 test('LiteGraph.Search.GroupBy category puts headers over the results', () => {
     LiteGraph.settings.set('LiteGraph.Search.GroupBy', 'category');
     const { canvas } = setup();

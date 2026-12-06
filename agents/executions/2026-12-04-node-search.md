@@ -451,3 +451,8 @@ All 54 golden ranking cases still pass. The rewritten box uses the shared search
 ```text
 Local-CI: pass 0c64820 node22.23.5 jest 1349/1349 int 185/185 browser 28/28 execution parity 5/5 snapshot ok
 ```
+
+### Final review fixes
+
+- The search box uses viewport positioning at every canvas zoom. Its dimensions and controls stay independent of the canvas transform. Firefox smoke covers 100%, 150% and 250% canvas zoom, including typing enough text to populate the results and opening near the right edge.
+- The footer saves the chosen sort and clears a conflicting host override so the displayed and effective orders agree. The regression test checks actual row order and a subsequent shared setting change.

@@ -591,6 +591,33 @@ async function main() {
             await keys([{ type: 'keyDown', value: escape }, { type: 'keyUp', value: escape }]);
         });
 
+        await step('node search stays inside the viewport at canvas zoom', async () => {
+            const previousScale = await json('graphcanvas.ds.scale');
+            let dialogWidth;
+            try {
+                for (const [scale, x] of [[1, 150], [1.5, 150], [2.5, 1240]]) {
+                    await evaluate(`graphcanvas.ds.scale = ${scale};
+                        graphcanvas.showSearchBox(new MouseEvent('dblclick', { clientX: ${x}, clientY: 390 }))`);
+                    await waitFor('document.querySelector(".litesearchbox input") === document.activeElement', 'the zoomed search box');
+                    await type('math');
+                    await waitFor('!!document.querySelector(".litesearchbox [data-type]")', 'zoomed search results');
+                    const layout = await json(`(() => {
+                        const dialog = graphcanvas.search_box;
+                        const { left, top, right, bottom, width } = dialog.getBoundingClientRect();
+                        const input = dialog.querySelector('input').getBoundingClientRect();
+                        return { width, fits: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight,
+                            inputFits: input.left >= 0 && input.top >= 0 && input.right <= innerWidth && input.bottom <= innerHeight };
+                    })()`);
+                    dialogWidth ??= layout.width;
+                    expect(layout.fits && layout.inputFits && layout.width === dialogWidth,
+                        `zoom ${scale}: the dialog and input should fit at a constant width; got ${JSON.stringify(layout)}`);
+                    await evaluate('graphcanvas.search_box?.close()');
+                }
+            } finally {
+                await evaluate(`graphcanvas.search_box?.close(); graphcanvas.ds.scale = ${previousScale}`);
+            }
+        });
+
         await step('node search fits a phone-width viewport', async () => {
             await browser.send('browsingContext.setViewport', { context, viewport: { width: 390, height: 700 } });
             try {

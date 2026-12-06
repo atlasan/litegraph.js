@@ -37,6 +37,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Fixed
 
+* The node search dialog stays within the viewport at canvas zoom. Choosing a sort from its footer also updates the effective order when a host configured a sort override.
 * Query-dependent node search providers insert the item shown in the search box. Palette recents apply the row limit after filtering to registered node types.
 
 * **Network dependencies:** pin `ws` to 8.23.0 and override nested copies to the same version, addressing the automatic-pong memory exhaustion advisory throughout the Socket.IO and Engine.IO dependency tree. Upgrade Engine.IO to 6.6.12 to fix unhandled errors during invalid upgrades. Socket.IO polling and WebSocket event delivery and graph shutdown are checked on both Bun and Node.
