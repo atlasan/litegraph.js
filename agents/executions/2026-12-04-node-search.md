@@ -442,3 +442,12 @@ All 54 golden ranking cases still pass. The rewritten box uses the shared search
 | Synthetic | 1,000 | 1.82 ms | 4.24 ms |
 | Combined | 1,138 | 2.18 ms | 5.06 ms |
 | Combined, from a number output | 1,138 | 2.97 ms | 5.36 ms |
+
+### Verification
+
+- `npm run check` passed on the working tree.
+- `npm run ci:local -- LG/dev_node_search` passed on implementation commit `0c648206`.
+
+```text
+Local-CI: pass 0c64820 node22.23.5 jest 1349/1349 int 185/185 browser 28/28 execution parity 5/5 snapshot ok
+```
