@@ -61,14 +61,14 @@
         { "id": "filter-category", "query": "c:events delay", "first": "events/delay", "status": "pass" },
 
         { "id": "ctx-number-clamp", "query": "clamp", "context": { "from": "output", "type": "number" }, "first": "math/clamp", "status": "pass" },
-        { "id": "ctx-number-offers-watch", "query": "", "context": { "from": "output", "type": "number" }, "top": ["basic/watch"], "within": 200, "step": 5, "status": "target" },
-        { "id": "ctx-number-watch", "query": "watch", "context": { "from": "output", "type": "number" }, "first": "basic/watch", "step": 5, "status": "target" },
-        { "id": "ctx-number-to-string", "query": "to string", "context": { "from": "output", "type": "number" }, "first": "string/toString", "step": 5, "status": "target" },
-        { "id": "ctx-number-exact-first", "query": "", "context": { "from": "output", "type": "number" }, "order": ["math/abs", "basic/watch"], "step": 5, "status": "target" },
-        { "id": "ctx-vec3-exact-first", "query": "", "context": { "from": "output", "type": "vec3" }, "order": ["math3d/vec3-length", "basic/watch"], "step": 5, "status": "target" },
+        { "id": "ctx-number-offers-watch", "query": "", "context": { "from": "output", "type": "number" }, "top": ["basic/watch"], "within": 200, "status": "pass" },
+        { "id": "ctx-number-watch", "query": "watch", "context": { "from": "output", "type": "number" }, "first": "basic/watch", "status": "pass" },
+        { "id": "ctx-number-to-string", "query": "to string", "context": { "from": "output", "type": "number" }, "first": "string/toString", "status": "pass" },
+        { "id": "ctx-number-exact-first", "query": "", "context": { "from": "output", "type": "number" }, "order": ["math/abs", "basic/watch"], "status": "pass" },
+        { "id": "ctx-vec3-exact-first", "query": "", "context": { "from": "output", "type": "vec3" }, "order": ["math3d/vec3-length", "basic/watch"], "status": "pass" },
         { "id": "ctx-boolean-not", "query": "not", "context": { "from": "output", "type": "boolean" }, "first": "logic/NOT", "status": "pass" },
         { "id": "ctx-string-upper", "query": "upper", "context": { "from": "output", "type": "string" }, "first": "string/toUpperCase", "status": "pass" },
         { "id": "ctx-wants-boolean-and", "query": "and", "context": { "from": "input", "type": "boolean" }, "first": "logic/AND", "status": "pass" },
-        { "id": "ctx-event-delay", "query": "delay", "context": { "from": "output", "type": "event" }, "first": "events/delay", "step": 5, "status": "target" }
+        { "id": "ctx-event-delay", "query": "delay", "context": { "from": "output", "type": "event" }, "first": "events/delay", "status": "pass" }
     ]
 }

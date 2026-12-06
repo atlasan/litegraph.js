@@ -30,18 +30,13 @@ function contextType(LiteGraph, type) {
 }
 
 /**
- * Runs one case. Today a connection context becomes an `i:` / `o:` filter, which is what the
- * search box's slot-type filter does (step 5 replaces this with ranked compatibility).
+ * Runs one case. A connection context is passed as the search's `context` (what the search box
+ * does while a link is dragged): only compatible nodes, ranked by slot grade.
  * @returns {string[]} the result types, best first
  */
 export function runCase(LiteGraph, testCase, types) {
-    let query = testCase.query ?? '';
-    const context = testCase.context;
-    if (context) {
-        const prefix = context.from === 'output' ? 'i' : 'o';
-        query = `${query} ${prefix}:${contextType(LiteGraph, context.type)}`.trim();
-    }
-    return LiteGraph.nodeSearch.search(query, { types }).map((result) => result.type);
+    const context = testCase.context ? { from: testCase.context.from, type: contextType(LiteGraph, testCase.context.type) } : null;
+    return LiteGraph.nodeSearch.search(testCase.query ?? '', { types, context }).map((result) => result.type);
 }
 
 /**

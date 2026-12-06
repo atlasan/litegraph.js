@@ -11,6 +11,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 ## Changed
 
 * **Node search matching:** forgiving and faster. Words split on camelCase and punctuation, initials match (`tuc` → *toUpperCase*), typos match (one edit from 4 letters, two from 8), and letters in order match last. Tags, keywords and the pack are searched with their own weights, and words in query order rank higher. Results carry the matched title ranges. The search keeps an entry per definition and caches slot types, so typing never constructs nodes. The setting `LiteGraph.Search.Fuzzy` and `LiteGraph.nodeSearch.configure({fuzzy, weights})` tune it. The ranking differs from 0.18: for example `trig` now finds *Trigonometry* before *TriggerEvent*.
+* **Node search while dragging a link:** results are graded by slot type (exact, multi-type member, related, wildcard; `NodeSearch.slotMatch`), with `LiteGraph.isValidConnection` as the guard. Wildcard nodes such as *Watch* are offered for a number output, ranked after exact types and marked generic, instead of in a separate pass; event outputs find action inputs. Inserting a result connects the slot the search found (a node with `*` and `number` inputs gets the link on `number`). `i:` / `o:` filters accept compatible slots the same way. `search(text, {context, fallback})` returns each result's `slot` and `group`. A word that matches only the category part of a type (`string` in `string/toFixed`) now scores as the category, and all words inside one title earn a bonus.
 
 
 ## Added

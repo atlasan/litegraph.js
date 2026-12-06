@@ -195,6 +195,65 @@ The benchmark is unchanged: p95 3.1 ms on Node and 2.6 ms on Bun at 1,138 types.
 | `npm run check` (Node 22.23.5) | pass: Jest 1291 tests, integration 185/185, builds, types, execution parity 5/5 |
 | Browser | not exercised by hand; the search box UI changes in step 8 |
 
+## Step 5: type compatibility
+
+### Changes
+
+- `NodeSearch.slotMatch(wanted, slotType, direction)` (cached as `slotGrade` per pair while `LiteGraph.isValidConnection` is the same function) grades a slot:
+  - 3 exact (also event to event);
+  - 2 member of a multi-type (`number,string`, `string|number`);
+  - 1.5 related: other names that `isValidConnection` still accepts. The default check never does, so this grade is for hosts with their own rule (aliases, conversions). The plan's "through a value-type alias or `base`" became this, because the canvas refuses those links by default and a grade must never offer a link the canvas would refuse;
+  - 1 wildcard (`*`, `""`, `0`);
+  - 0 none.
+  `isValidConnection` is called on every non-zero grade with the canonical types (`*` for wildcards, `LiteGraph.EVENT` for `-1`, `_event_`, `event`, `action`). This removes the two spellings that hid wildcard and event nodes: `0` vs `*` and `-1` vs `_event_`.
+- `contextMatch(def, {from, type})` returns the best slot with index, name, type and grade, cached per entry and context. Slot lists come, in the order `_slotTypes` already used, from the definition, else the slot-type registry (index -1: only the type is known), else a probe instance (now also keeping names and indices).
+  - A first version probed before reading the registry, to know every index. In the browser smoke run, that constructed the MIDI nodes, which ask for device access. Their asynchronous "Failed to get MIDI access" error then failed whichever smoke test was running (a different one each run). Probing stays the last resort.
+  - For a registry-only type, `bestNodeSlot(node, context)` picks the slot on the inserted instance.
+  - The search box goes further and never probes (`contextMatch(def, context, {probe: false})`). The step 3 cache had resolved the plain type lists eagerly, which probed too; they are now lazy. Before step 5 the box never graded with the type selects off. Now it builds a context from the dropped link and would have constructed every unknown type. A type that neither its definition nor the registry describes (`unknown: true`) is listed unranked when the type filter is off, and its slot is found on the inserted node. With the filter on it is left out, as the old registry filter did; that filter has always needed `auto_load_slot_types` or registered slot types.
+  - The registry splits multi-types (`number,string` is stored as `number` and `string`), so a registry-only multi-type grades as exact. Declared `static def` slots give exact indices and grades.
+- `search(text, {context, fallback})`:
+  - drops nodes with no compatible slot;
+  - adds `weights.context` (8) points per grade step;
+  - gives each result its `slot` and `group` (`match` above 1, `generic` for wildcards);
+  - with `fallback: true`, returns the other matches as group `other` when nothing connects.
+  `i:` / `o:` filters accept compatible slots the same way and rank by grade when there is no context.
+- Two text-ranking fixes found by `ctx-number-to-string`:
+  - a word matching the path part of a type (`string` in `string/toFixed`) is weighted as the category, not the type;
+  - a new tier `sameValue` (12) is awarded once when every word hits one title, type or alias. The plan's ranking section had this bonus; step 3 had not implemented it.
+- The search box (`showSearchBox`):
+  - builds the connection context from the type selects, or from `type_filter_in/out` when the selects are off;
+  - with `do_type_filter`, keeps compatible nodes only; otherwise it ranks them first;
+  - marks wildcard matches `generic_type` in the main list. The separate "generic" pass is gone. The "nothing connects" pass stays, as in the plan's `other` group;
+  - on insertion, connects the slot the search found (or, with index -1, the best slot of the new node) when `isValidConnection` accepts it, else falls back to `connectByType`.
+- `tools/search-golden.mjs` runs connection contexts through `search({context})`. `tools/bench-search.mjs` has a row for typing while a link from a number output is dragged.
+- Docs (`docs/guide.md`, "Dragging a link"), `CHANGES.md`, declarations (`NodeSearchSlot`, `NodeSearchContext`, result `slot` / `group`) and the codebase map are updated.
+
+### Results
+
+The golden table is at **54/54**: the six connection-context targets pass and none remain.
+
+| Runtime | Set | p95 (ms) |
+|---|---|---|
+| Node 22.23.5 | both, 1,138 | 3.0 |
+| Node 22.23.5 | both, while dragging from a number output | 3.5–3.6 |
+| Bun 1.4.5 | both, 1,138 | 2.7 |
+| Bun 1.4.5 | both, while dragging from a number output | 3.0 |
+
+Without the per-entry context cache, dragging measured 4.6 ms.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `test/node-search.test.js` | 9 new tests: a registry-only type (slot type without index, `bestNodeSlot` on the instance); grades (exact, member, wildcard, none, events), `isValidConnection` as the final word (a host rule gives related, a refusing check gives 0), order exact > multi > wildcard with slot and group, the input direction, event to action, no offered slot the canvas would refuse (every registered type outside the `qs/` fixtures, 7 types, both directions), fallback, `i:`/`o:` grading |
+| `test/search-box-context.test.js` (new, jsdom) | inserting *Pair* (`*` then `number` inputs, slots undeclared) from a number output links the `number` input; with the type filter on, a string-only node is left out and the wildcard node is marked generic and ranks after the exact one (both fail on the step 4 search box); typing and inserting from a link constructs only the inserted node |
+| `node tools/bench-search.mjs --golden` | 54/54 |
+| `npm run check` (Node 22.23.5) | pass: Jest 1303 tests, integration 185/185, builds, types, browser smoke 25/25, execution parity 5/5 |
+| `node tools/browser/smoke.mjs`, four more runs | 25/25 each. The probing version failed 1–3 tests in four of five runs, from the MIDI error; the step 4 commit passed twice. |
+| Browser by hand | not exercised; the search box UI changes in step 8 |
+
+The `qs/` fixtures of `test/node-search.test.js` declare `def.inputs` that their constructors never add; a definition's slots describe the class and do not build it. The search box checks the real slot before connecting, so such a mismatch falls back to `connectByType`.
+
 ## Left open
 
-- Steps 5–9 of the plan.
+- Steps 6–9 of the plan.

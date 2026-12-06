@@ -8320,6 +8320,15 @@ export class LGraphCanvas {
             show_all_on_open: LiteGraph.search_show_all_on_open,
         };
         options = Object.assign(def_options, options || {});
+        // type → the slot a result offered for the dragged link ({index, grade, from, type}), see refreshHelper
+        const chosenSlots = new Map();
+        // the offered slot on the inserted node: its index, or (when the search only knew the slot
+        // type, index -1) the best slot of the real node for the dragged type
+        const resolveOffered = (offered, node, from) => {
+            if (!offered || offered.from !== from) return null;
+            if (offered.index >= 0) return offered;
+            return LiteGraph.nodeSearch?.bestNodeSlot?.(node, { from, type: offered.type }) ?? null;
+        };
 
         if(typeof(event)!=="object" || typeof(event.target)=="undefined"){
             if(typeof(options.event)!=="undefined"){
@@ -8615,7 +8624,12 @@ export class LGraphCanvas {
                         }
                         if (typeof options.node_from.outputs[iS] !== "undefined") {
                             if (iS!==false && iS>-1) {
-                                options.node_from.connectByType( iS, node, options.node_from.outputs[iS].type );
+                                // the input the search offered, else the first compatible one
+                                const offered = resolveOffered(chosenSlots.get(name), node, "output");
+                                const linked = offered && node.inputs?.[offered.index]
+                                    && LiteGraph.isValidConnection(options.node_from.outputs[iS].type, node.inputs[offered.index].type)
+                                    ? options.node_from.connect(iS, node, offered.index) : null;
+                                if (!linked) options.node_from.connectByType( iS, node, options.node_from.outputs[iS].type );
                             }
                         }else{
                             LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "cant find slot node_from to join using from slot type", "iS", iS, "ofFromOut", options.node_from.outputs, options.slot_from);
@@ -8643,8 +8657,12 @@ export class LGraphCanvas {
                         }
                         if (typeof options.node_to.inputs[iS] !== "undefined") {
                             if (iS!==false && iS>-1) {
-                                // try connection
-                                options.node_to.connectByTypeOutput(iS,node,options.node_to.inputs[iS].type);
+                                // the output the search offered, else the first compatible one
+                                const offered = resolveOffered(chosenSlots.get(name), node, "input");
+                                const linked = offered && node.outputs?.[offered.index]
+                                    && LiteGraph.isValidConnection(node.outputs[offered.index].type, options.node_to.inputs[iS].type)
+                                    ? node.connect(offered.index, options.node_to, iS) : null;
+                                if (!linked) options.node_to.connectByTypeOutput(iS,node,options.node_to.inputs[iS].type);
                             }
                         }else{
                             LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "cant find slot node_to to join using from slot type", options.slot_from, options.node_to.inputs);
@@ -8725,8 +8743,6 @@ export class LGraphCanvas {
                 const inner_test_filter = function(type, optsIn = {}) {
                     var optsDef = {
                         skipFilter: false,
-                        inTypeOverride: false,
-                        outTypeOverride: false,
                     };
                     var opts = Object.assign(optsDef,optsIn);
                     var ctor = LiteGraph.registered_node_types[type];
@@ -8745,51 +8761,44 @@ export class LGraphCanvas {
                         return false;
                     scores.set(type, textScore);
 
-                    // filter by slot IN, OUT types
-                    if(options.do_type_filter && !opts.skipFilter) {
-                        var sType = type;
-                        let doesInc;
-
-                        var sV = sIn.value;
-                        if (opts.inTypeOverride!==false) sV = opts.inTypeOverride;
-                        // if (sV.toLowerCase() == "_event_") sV = LiteGraph.EVENT; // -1
-
-                        if(sIn && sV) {
-                            // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN will check filter against "+sV);
-                            if (LiteGraph.registered_slot_in_types[sV] && LiteGraph.registered_slot_in_types[sV].nodes) { // type is stored
-                                // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN check "+sType+" in "+LiteGraph.registered_slot_in_types[sV].nodes);
-                                doesInc = LiteGraph.registered_slot_in_types[sV].nodes.includes(sType);
-                                if (doesInc!==false) {
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+sType+" HAS "+sV);
-                                }else{
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+LiteGraph.registered_slot_in_types[sV]," DONT includes "+type);
-                                    return false;
-                                }
-                            }
+                    // slot types: the dragged link's type (or the type selects) as a connection context
+                    // (NodeSearch.contextMatch): only compatible nodes when filtering, the best slot
+                    // remembered for the insertion, and closer types ranked higher
+                    if (opts.skipFilter || !def || !search) return true;
+                    let generic = false;
+                    for (const context of contexts) {
+                        // never construct nodes while typing (a probe may have side effects, such as MIDI access)
+                        const { grade, slot, unknown } = search.contextMatch(def, context, { probe: false });
+                        if (unknown && !options.do_type_filter) {
+                            // slots unknown: listed, not ranked; the inserted node's best slot is connected
+                            chosenSlots.set(type, { index: -1, from: context.from, type: context.type });
+                            continue;
                         }
-
-                        sV = sOut.value;
-                        if (opts.outTypeOverride!==false) {
-                            sV = opts.outTypeOverride;
+                        if (!grade) {
+                            if (options.do_type_filter) return false;
+                            continue;
                         }
-                        // if (sV.toLowerCase() == "_event_") sV = LiteGraph.EVENT; // -1
-
-                        if(sOut && sV) {
-                            // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN will check filter against "+sV);
-                            if (LiteGraph.registered_slot_out_types[sV] && LiteGraph.registered_slot_out_types[sV].nodes) { // type is stored
-                                // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN check "+sType+" in "+LiteGraph.registered_slot_in_types[sV].nodes);
-                                doesInc = LiteGraph.registered_slot_out_types[sV].nodes.includes(sType);
-                                if (doesInc!==false) {
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+sType+" HAS "+sV);
-                                }else{
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+LiteGraph.registered_slot_in_types[sV]," DONT includes "+type);
-                                    return false;
-                                }
-                            }
+                        if (grade <= 1) {
+                            if (options.do_type_filter && !options.show_general_after_typefiltered) return false;
+                            generic = true;
                         }
+                        scores.set(type, scores.get(type) + grade * contextWeight);
+                        if (slot) chosenSlots.set(type, { ...slot, from: context.from, type: context.type });
                     }
+                    if (generic) genericTypes.add(type);
                     return true;
                 };
+
+                // the connection contexts: from the type selects when they show, else from the options
+                const contextType = (value) => (value === "_event_" ? LiteGraph.EVENT : value);
+                const contexts = [];
+                const typeIn = options.do_type_filter ? (sIn && sIn.value) : options.type_filter_in;
+                const typeOut = options.do_type_filter ? (sOut && sOut.value) : options.type_filter_out;
+                if (typeIn !== false && typeIn !== null && typeIn !== undefined && typeIn !== "") contexts.push({ from: "output", type: contextType(typeIn) });
+                if (typeOut !== false && typeOut !== null && typeOut !== undefined && typeOut !== "") contexts.push({ from: "input", type: contextType(typeOut) });
+                const genericTypes = new Set();
+                const contextWeight = LiteGraph.nodeSearch ? (LiteGraph.nodeSearch.configure().weights.context ?? 0) : 0;
+                chosenSlots.clear();
 
                 // extras
                 for (let i in LiteGraph.searchbox_extras) {
@@ -8853,31 +8862,14 @@ export class LGraphCanvas {
                 } */
 
                 for (let i = 0; i < filtered.length; i++) {
-                    addResult(filtered[i]);
+                    addResult(filtered[i], genericTypes.has(filtered[i]) ? "generic_type" : undefined);
                     if ( LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit ) {
                         break;
                     }
                 }
 
-                // add general type if filtering
-                if (options.show_general_after_typefiltered
-                    && (sIn.value || sOut.value)
-                ) {
-                    let filtered_extra = [];
-                    for (let i in LiteGraph.registered_node_types) {
-                        if( inner_test_filter(i, {inTypeOverride: sIn&&sIn.value?"*":false, outTypeOverride: sOut&&sOut.value?"*":false}) )
-                            filtered_extra.push(i);
-                    }
-                    for (let i = 0; i < filtered_extra.length; i++) {
-                        addResult(filtered_extra[i], "generic_type");
-                        if ( LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit ) {
-                            break;
-                        }
-                    }
-                }
-
-                // check il filtering gave no results
-                if ((sIn.value || sOut.value) &&
+                // nothing connects: show the other matches (NodeSearch groups this as "other")
+                if (contexts.length && options.do_type_filter &&
                     ( (helper.childNodes.length == 0 && options.show_general_if_none_on_typefilter) )
                 ) {
                     let filtered_extra = [];

@@ -3581,7 +3581,17 @@ export declare const SubgraphDefs: {
 
 /** The search entry of a node definition (see NodeSearch.entryFor). */
 export interface NodeSearchValue { text: string; tokens: string[]; starts: number[]; joined: string; initials: string; mask: number; tokenMasks: number[] }
-export interface NodeSearchResult { type: string; score: number; def: NodeDefinition; /** matched character ranges of the title */ ranges: Array<[number, number]> }
+export interface NodeSearchSlot { index: number; name: string | null; type: string | number; grade: number }
+export interface NodeSearchContext { from: 'output' | 'input'; type: string | number }
+export interface NodeSearchResult {
+    type: string; score: number; def: NodeDefinition;
+    /** matched character ranges of the title */
+    ranges: Array<[number, number]>;
+    /** with a context: the slot to connect (index -1 when only its type is known), null in the "other" group */
+    slot?: Readonly<NodeSearchSlot> | null;
+    /** with a context: "match" (typed), "generic" (wildcard) or "other" (fallback) */
+    group?: 'match' | 'generic' | 'other';
+}
 export declare class NodeSearch {
     /** the 0.18 prefixes; QUERY_PREFIXES lists every built-in */
     static FILTER_PREFIXES: string[];
@@ -3591,12 +3601,22 @@ export declare class NodeSearch {
     static readonly QUERY_FLAG_ALIASES: Readonly<Record<string, string>>;
     /** the flag an `is:` value names (exact, alias or unique start), else null */
     static resolveFlag(value: string): string | null;
+    /** grade of a slot type against the type at the other end: 3 exact, 2 member, 1.5 related (accepted by isValidConnection only), 1 wildcard, 0 none */
+    static slotMatch(wanted: string | number, slotType: string | number, direction?: 'input' | 'output'): number;
+    /** slotMatch, cached per pair while LiteGraph.isValidConnection stays the same */
+    slotGrade(wanted: string | number, slotType: string | number, direction?: 'input' | 'output'): number;
+    /** the best slot of a definition for a connection context (frozen, cached) */
+    /** `probe: false` never constructs a node: a type whose slots nothing declares gets `unknown: true` */
+    contextMatch(def: NodeDefinition, context: NodeSearchContext, options?: { probe?: boolean }): Readonly<{ grade: number; slot: Readonly<NodeSearchSlot> | null; unknown?: boolean }>;
+    static groupOf(grade: number): 'match' | 'generic' | 'other';
+    /** the best slot of a node instance for a connection context (highest grade, first on ties), or null */
+    bestNodeSlot(node: { inputs?: Array<{ name?: string; type?: string | number }>; outputs?: Array<{ name?: string; type?: string | number }> }, context: NodeSearchContext): NodeSearchSlot | null;
     /** adds a `prefix:value` filter; built-ins cannot be replaced */
     registerQueryPrefix(prefix: string, spec: { describe?: string; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean; values?(): string[] }): () => void;
     listQueryPrefixes(): Array<{ prefix: string; describe: string; builtin: boolean; values: string[] | null }>;
-    /** default field weights: title, type, aliases, tags, keywords, category, pack, description */
+    /** default field weights: title, type, aliases, tags, keywords, category, pack, description; `context`: points per slot grade */
     static readonly WEIGHTS: Readonly<Record<string, number>>;
-    /** tier scores: exact, firstWord, word, prefix, wordPrefix, initials, initialsPrefix, substring, typo, typo2, subsequence, orderBonus */
+    /** tier scores: exact, firstWord, word, prefix, wordPrefix, initials, initialsPrefix, substring, typo, typo2, subsequence, orderBonus, sameValue */
     static readonly TIERS: Readonly<Record<string, number>>;
     constructor();
     /** tunes matching; returns the options in force */
@@ -3623,5 +3643,5 @@ export declare class NodeSearch {
     static matchesFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     /** -1 when a word does not match */
     static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): number;
-    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean }): NodeSearchResult[];
+    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean }): NodeSearchResult[];
 }

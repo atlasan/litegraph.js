@@ -109,8 +109,8 @@ function percentile(sorted, p) {
     return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
 }
 
-function measure(label, types) {
-    const time = (text) => { const start = performance.now(); const n = LiteGraph.nodeSearch.search(text, { types }).length; return { ms: performance.now() - start, n }; };
+function measure(label, types, context = null) {
+    const time = (text) => { const start = performance.now(); const n = LiteGraph.nodeSearch.search(text, { types, context }).length; return { ms: performance.now() - start, n }; };
     const cold = QUERIES.map((q) => time(q).ms);
     const samples = [];
     const results = {};
@@ -137,6 +137,8 @@ const reports = [
     measure('built-in catalog', catalog),
     measure(`synthetic ${synthetic.length}`, synthetic),
     measure('both', [...catalog, ...synthetic]),
+    // typing while a link is dragged from a number output (step 5: slot grades per result)
+    measure('both, from number', [...catalog, ...synthetic], { from: 'output', type: 'number' }),
 ];
 
 if (flag('--json')) {

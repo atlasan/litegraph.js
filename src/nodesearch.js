@@ -31,13 +31,21 @@ import { LiteGraph } from "./litegraph.js";
 /** default field weights; `configure({weights})` overrides them (also NodeSearch.WEIGHTS) */
 const NODE_SEARCH_WEIGHTS = Object.freeze({
     title: 1, type: 0.9, aliases: 0.85, tags: 0.8, keywords: 0.7, category: 0.5, pack: 0.4, description: 0.25,
+    // not a field: points per slot grade in a connection context (exact 3 × 8 = 24, wildcard 8)
+    context: 8,
 });
 
 /** tier scores of one word against one value (also NodeSearch.TIERS) */
 const NODE_SEARCH_TIERS = Object.freeze({
     exact: 100, firstWord: 80, word: 65, prefix: 60, wordPrefix: 50, initials: 48, initialsPrefix: 40,
-    substring: 25, typo: 22, typo2: 18, subsequence: 15, orderBonus: 10,
+    substring: 25, typo: 22, typo2: 18, subsequence: 15, orderBonus: 10, sameValue: 12,
 });
+
+/** contextMatch without probing, for a type whose slots nothing declares */
+const UNKNOWN_SLOTS = Object.freeze({ grade: 0, slot: null, unknown: true });
+
+/** names of the event slot type (LiteGraph.EVENT / ACTION are -1) */
+const EVENT_TYPE_NAMES = new Set(["_event_", "event", "action", "-1"]);
 
 /** fields where typo and subsequence matching applies (the rest are too long or too noisy) */
 const FUZZY_FIELDS = new Set(["title", "type", "aliases", "keywords"]);
@@ -56,8 +64,8 @@ export class NodeSearch {
      * gives an empty value a meaning (`i:` = has inputs); other prefixes ignore it while typed.
      */
     static QUERY_PREFIXES = Object.freeze({
-        i: { describe: "has an input of this type (i: alone: has inputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.inputs(), value) },
-        o: { describe: "has an output of this type (o: alone: has outputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.outputs(), value) },
+        i: { describe: "has an input that accepts this type (i: alone: has inputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.inputs(), value, "input") },
+        o: { describe: "has an output that gives this type (o: alone: has outputs)", empty: true, match: (def, value, context) => NodeSearch._hasSlotType(context.outputs(), value, "output") },
         c: { describe: "category, or a sub-category", match: (def, value) => { const category = String(def.category ?? "").toLowerCase(); return category === value || category.startsWith(value + "/"); } },
         s: { describe: "source", match: (def, value) => String(def.source ?? "").toLowerCase().includes(value) },
         p: { describe: "pack id or title", match: (def, value) => {
@@ -83,10 +91,80 @@ export class NodeSearch {
 
     static QUERY_FLAG_ALIASES = Object.freeze({ favourite: "favorite", favorites: "favorite", favourites: "favorite", fav: "favorite", recents: "recent" });
 
-    /** true when one of `types` is `wanted` (a type list "a,b" counts each); an empty `wanted` means any slot */
-    static _hasSlotType(types, wanted) {
+    /** true when one of the slot `types` connects with `wanted` (see slotMatch); an empty `wanted` means any slot */
+    static _hasSlotType(types, wanted, direction) {
         if (wanted === "") return types.length > 0;
-        return types.some((type) => type === wanted || type.split(",").includes(wanted));
+        const search = NodeSearch._instance();
+        return types.some((type) => search.slotGrade(wanted, type, direction) > 0);
+    }
+
+    // ---- slot types ------------------------------------------------------------------------------
+
+    /** what a slot type is: a wildcard ("*", "", 0), an event (EVENT/ACTION, "_event_"), or a list of names */
+    static _slotKind(type) {
+        if (type === 0 || type === null || type === undefined) return { wild: true };
+        if (type === LiteGraph.EVENT || type === LiteGraph.ACTION) return { event: true };
+        const text = String(type).trim().toLowerCase();
+        if (text === "" || text === "*" || text === "0") return { wild: true };
+        if (EVENT_TYPE_NAMES.has(text) || text === String(LiteGraph.EVENT)) return { event: true };
+        const members = [...new Set(text.split(/[|,]/).map((member) => member.trim()).filter(Boolean))];
+        return members.includes("*") ? { wild: true } : { members };
+    }
+
+    /** a slot type as LiteGraph.isValidConnection expects it */
+    static _canonicalSlotType(type, kind = NodeSearch._slotKind(type)) {
+        if (kind.wild) return "*";
+        if (kind.event) return LiteGraph.EVENT;
+        return String(type);
+    }
+
+    /**
+     * How well a slot of type `slotType` connects with `wanted`, the type at the other end:
+     *
+     *   3   exact: the same type (also an event to an event)
+     *   2   member: they share one member of a multi-type ("number,string")
+     *   1.5 related: other names that LiteGraph.isValidConnection still accepts (a host's own rule,
+     *       for example value-type aliases)
+     *   1   wildcard: either side is "*", "" or 0
+     *   0   none
+     *
+     * `direction` is the side `slotType` is on: "input" (it receives `wanted`) or "output" (it gives
+     * `wanted`). LiteGraph.isValidConnection has the final word: a link it refuses grades 0.
+     * @param {string|number} wanted
+     * @param {string|number} slotType
+     * @param {"input"|"output"} [direction]
+     * @returns {number}
+     */
+    static slotMatch(wanted, slotType, direction = "input") {
+        return NodeSearch._instance().slotGrade(wanted, slotType, direction);
+    }
+
+    /** {@link NodeSearch.slotMatch}, cached per pair while LiteGraph.isValidConnection stays the same */
+    slotGrade(wanted, slotType, direction = "input") {
+        const check = LiteGraph.isValidConnection;
+        if (this._grades?.check !== check) this._grades = { check, map: new Map() };
+        const key = `${direction}\u0000${typeof wanted}:${wanted}\u0000${typeof slotType}:${slotType}`;
+        let grade = this._grades.map.get(key);
+        if (grade !== undefined) return grade;
+        const a = NodeSearch._slotKind(wanted);
+        const b = NodeSearch._slotKind(slotType);
+        if (a.event || b.event) grade = a.event && b.event ? 3 : 0;   // events meet events only
+        else if (a.wild || b.wild) grade = 1;
+        else if (a.members.join("|") === b.members.join("|")) grade = 3;
+        else if (a.members.some((member) => b.members.includes(member))) grade = 2;
+        else grade = 1.5;                                              // only if the canvas accepts it (below)
+        if (grade > 0) {
+            const from = direction === "input" ? wanted : slotType;
+            const to = direction === "input" ? slotType : wanted;
+            const fromKind = direction === "input" ? a : b;
+            const toKind = direction === "input" ? b : a;
+            let valid = false;
+            try { valid = !!check.call(LiteGraph, NodeSearch._canonicalSlotType(from, fromKind), NodeSearch._canonicalSlotType(to, toKind)); } catch { valid = false; }
+            if (!valid) grade = 0;
+        }
+        if (this._grades.map.size > 4096) this._grades.map.clear();
+        this._grades.map.set(key, grade);
+        return grade;
     }
 
     constructor() {
@@ -255,6 +333,8 @@ export class NodeSearch {
                 description: def.description ? [value(def.description)] : [],
             },
             slots: null, // {version, registries, inputs, outputs}: see _entrySlots
+            // tokens of the full type that belong to its path ("string" in string/toFixed): they score as the category
+            typePathTokens: lastSegment ? NodeSearch.tokenize(def.type.slice(0, def.type.lastIndexOf("/"))).length : 0,
         };
         this._entries.set(def.type, entry);
         return entry;
@@ -271,9 +351,19 @@ export class NodeSearch {
         const version = LiteGraph.slot_types_version ?? 0;
         const cached = entry.slots;
         if (cached && cached.version === version && cached.in === LiteGraph.registered_slot_in_types && cached.out === LiteGraph.registered_slot_out_types) return cached;
+        const def = entry.def;
+        let inputs, outputs, inputList, outputList;
         entry.slots = {
             version, in: LiteGraph.registered_slot_in_types, out: LiteGraph.registered_slot_out_types,
-            inputs: NodeSearch._slotTypes(entry.def, true), outputs: NodeSearch._slotTypes(entry.def, false),
+            // lower-case slot types for i:/o: (may probe), resolved on first use
+            get inputs() { return (inputs ??= NodeSearch._slotTypes(def, true)); },
+            get outputs() { return (outputs ??= NodeSearch._slotTypes(def, false)); },
+            // slots with index and name, resolved on first use (connection contexts)
+            get inputList() { return (inputList ??= NodeSearch._slotList(def, true)); },
+            get outputList() { return (outputList ??= NodeSearch._slotList(def, false)); },
+            // the same without probing: null when neither the definition nor the registry knows the slots
+            get knownInputList() { return inputList ?? NodeSearch._slotList(def, true, false); },
+            get knownOutputList() { return outputList ?? NodeSearch._slotList(def, false, false); },
         };
         return entry.slots;
     }
@@ -421,8 +511,11 @@ export class NodeSearch {
             const { term, mask, phrase } = item;
             let best = null;
             const consider = (field, valueIndex, match, weight) => {
+                // a word on the type's path ("string" in string/toFixed) counts as the category
+                const onPath = field === "type" && valueIndex === 0 && match.token < entry.typePathTokens;
+                if (onPath) weight = Math.min(weight, weights.category ?? 0);
                 if (hits) {
-                    const key = `${field}:${valueIndex}`;
+                    const key = onPath ? "typePath:0" : `${field}:${valueIndex}`;
                     if (!hits.has(key)) hits.set(key, []);
                     hits.get(key).push({ item, token: match.token });
                 }
@@ -460,6 +553,16 @@ export class NodeSearch {
                 const title = entry.fields.title[0];
                 const range = phrase ? NodeSearch._phraseRange(phrase, title) : NodeSearch._matchValue(term, title, "off")?.range;
                 if (range) ranges.push(range);
+            }
+        }
+        // every word inside one title, type or alias: "to string" prefers toString to toFixed (tagged "string")
+        if (hits) {
+            for (const [key, list] of hits) {
+                if (!INITIALS_FIELDS.has(key.slice(0, key.indexOf(":")))) continue;
+                if (terms.every((item) => list.some((hit) => hit.item === item))) {
+                    total += NODE_SEARCH_TIERS.sameValue;
+                    break;
+                }
             }
         }
         // words in query order inside one value (title or type): "xyz to vec3" prefers XYZ->Vec3
@@ -648,6 +751,44 @@ export class NodeSearch {
         return probed ? (input ? probed.inputs : probed.outputs) : types;
     }
 
+    /**
+     * The slots of a registered type with index, name and type (as declared, not lower-cased), in the
+     * order _slotTypes uses: its definition, else the slot-type registry (index -1: only the type is
+     * known), else a probe instance. A probe constructs a node, which may have side effects (a MIDI
+     * node asks for device access), so it stays the last resort.
+     * @returns {Array<{index: number, name: string|null, type: *}>}
+     */
+    static _slotList(def, input, probe = true) {
+        const declared = input ? def.inputs : def.outputs;
+        if (declared) return declared.map((slot, index) => ({ index, name: slot.name ?? null, type: slot.type ?? 0 }));
+        const registry = input ? LiteGraph.registered_slot_in_types : LiteGraph.registered_slot_out_types;
+        const known = [];
+        for (const [slotType, entry] of Object.entries(registry ?? {})) {
+            if (entry?.nodes?.includes?.(def.type)) known.push({ index: -1, name: null, type: slotType });
+        }
+        if (known.length) return known;
+        if (!probe) return null;
+        const probed = NodeSearch._probeSlots(def.type);
+        return probed ? (input ? probed.inputSlots : probed.outputSlots) : [];
+    }
+
+    /**
+     * The best slot of a node instance for a connection context (the search box uses it when the
+     * search only knew the slot's type): highest grade, first on ties.
+     * @param {object} node
+     * @param {{from: "output"|"input", type: *}} context
+     * @returns {{index: number, name: string|null, type: *, grade: number}|null}
+     */
+    bestNodeSlot(node, context) {
+        const input = context?.from !== "input";
+        let best = null;
+        (input ? node?.inputs : node?.outputs)?.forEach((slot, index) => {
+            const grade = this.slotGrade(context.type, slot?.type ?? 0, input ? "input" : "output");
+            if (grade > (best?.grade ?? 0)) best = { index, name: slot?.name ?? null, type: slot?.type ?? 0, grade };
+        });
+        return best;
+    }
+
     /** the slot types of one instance of a type, cached per class; null when it cannot be built */
     static _probeSlots(type) {
         const Class = LiteGraph.registered_node_types?.[type];
@@ -658,7 +799,8 @@ export class NodeSearch {
         try {
             const node = new Class();
             const list = (slots) => (slots ?? []).flatMap((slot) => String(slot?.type ?? "").toLowerCase().split(","));
-            probed = { inputs: list(node.inputs), outputs: list(node.outputs) };
+            const detail = (slots) => (slots ?? []).map((slot, index) => ({ index, name: slot?.name ?? null, type: slot?.type ?? 0 }));
+            probed = { inputs: list(node.inputs), outputs: list(node.outputs), inputSlots: detail(node.inputs), outputSlots: detail(node.outputs) };
         } catch {
             probed = null;
         }
@@ -781,6 +923,46 @@ export class NodeSearch {
     }
 
     /**
+     * The best slot of a definition for a connection context.
+     * @param {object} def
+     * @param {{from: "output"|"input", type: *}} context - `from: "output"`: a link dragged from an
+     *   output of `type`, so the node needs an input that accepts it; `from: "input"`: the other way
+     * @param {{probe?: boolean}} [options] - `probe: false` never constructs a node to learn its slots
+     *   (the search box): a type whose definition and registry say nothing gets `unknown: true`
+     * @returns {{grade: number, slot: {index: number, name: string|null, type: *, grade: number}|null}}
+     *   (frozen, cached per definition and context) grade 0 and slot null when no slot connects;
+     *   `slot.index` is -1 when only the type is known
+     */
+    contextMatch(def, context, { probe = true } = {}) {
+        const input = context?.from !== "input";
+        const slots = this._entrySlots(this.entryFor(def));
+        if (!probe) {
+            const known = input ? slots.knownInputList : slots.knownOutputList;
+            if (!known) return UNKNOWN_SLOTS;
+        }
+        // the same context repeats on every keystroke: cache per entry (slots are rebuilt with the registry)
+        const check = LiteGraph.isValidConnection;
+        if (slots.contexts?.check !== check) slots.contexts = { check, map: new Map() };
+        const key = `${input ? "i" : "o"}${typeof context.type}:${context.type}`;
+        const cached = slots.contexts.map.get(key);
+        if (cached) return cached;
+        const list = input ? slots.inputList : slots.outputList;
+        let best = null;
+        for (const slot of list) {
+            const grade = this.slotGrade(context.type, slot.type, input ? "input" : "output");
+            if (grade > (best?.grade ?? 0)) best = { ...slot, grade };
+        }
+        const result = Object.freeze({ grade: best?.grade ?? 0, slot: best && Object.freeze(best) });
+        slots.contexts.map.set(key, result);
+        return result;
+    }
+
+    /** the group of a result in a connection context: "match" (typed), "generic" (wildcard), "other" (fallback) */
+    static groupOf(grade) {
+        return grade > 1 ? "match" : grade > 0 ? "generic" : "other";
+    }
+
+    /**
      * Score of a definition for the query's words: -1 when a word does not match at all.
      * Uses LiteGraph.nodeSearch (its cache and options) when there is one.
      * @param {object} def - from LiteGraph.getNodeDefinition
@@ -793,13 +975,26 @@ export class NodeSearch {
 
     /**
      * Searches registered node types.
+     *
+     * With a connection `context` ({from, type}, see contextMatch), only nodes with a compatible slot
+     * are kept, each result carries that `slot` and its `group`, and the slot grade adds
+     * `weights.context` points per grade step, so exact types rank above multi-types above
+     * wildcards. `fallback: true` returns the other matches (group "other", no slot) when nothing
+     * connects. `i:` / `o:` filters rank the same way when there is no context.
      * @param {string|object} text - query text, or a parsed query
-     * @param {{types?: string[], limit?: number, applyFilters?: boolean}} [options]
-     * @returns {Array<{type: string, score: number, def: object, ranges: Array<[number, number]>}>}
+     * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: {from: "output"|"input", type: *}|null, fallback?: boolean}} [options]
+     * @returns {Array<{type: string, score: number, def: object, ranges: Array<[number, number]>, slot?: object|null, group?: string}>}
      */
-    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true } = {}) {
+    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false } = {}) {
         const query = typeof text === "string" ? NodeSearch.parseQuery(text) : text;
+        const contextWeight = this._options.weights.context ?? 0;
+        // i:/o: filter values rank like a context when there is none
+        const implied = context ? [] : [
+            ...(query.filters?.i ?? []).filter(Boolean).map((type) => ({ from: "output", type })),
+            ...(query.filters?.o ?? []).filter(Boolean).map((type) => ({ from: "input", type })),
+        ];
         const results = [];
+        const others = [];
         for (const type of types) {
             const def = LiteGraph.getNodeDefinition(type);
             if (!def) continue;
@@ -807,9 +1002,23 @@ export class NodeSearch {
             if (!this.matchesQueryFilters(def, query)) continue;
             const scored = this.scoreDefinition(def, query);
             if (!scored) continue;
-            results.push({ type, score: scored.score, def, ranges: scored.ranges });
+            const result = { type, score: scored.score, def, ranges: scored.ranges };
+            if (context) {
+                const { grade, slot } = this.contextMatch(def, context);
+                if (!grade) {
+                    if (fallback) others.push({ ...result, slot: null, group: "other" });
+                    continue;
+                }
+                result.score += grade * contextWeight;
+                result.slot = slot;
+                result.group = NodeSearch.groupOf(grade);
+            } else {
+                for (const wanted of implied) result.score += this.contextMatch(def, wanted).grade * contextWeight;
+            }
+            results.push(result);
         }
-        results.sort((a, b) => b.score - a.score || String(a.def.title).localeCompare(String(b.def.title)) || a.type.localeCompare(b.type));
-        return limit >= 0 ? results.slice(0, limit) : results;
+        const list = results.length || !context ? results : others;
+        list.sort((a, b) => b.score - a.score || String(a.def.title).localeCompare(String(b.def.title)) || a.type.localeCompare(b.type));
+        return limit >= 0 ? list.slice(0, limit) : list;
     }
 }

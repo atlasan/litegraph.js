@@ -320,3 +320,116 @@ describe('query language (node search plan, step 4)', () => {
         expect(LiteGraph.nodeSearch.matchesQueryFilters(def, { i: [], o: [], c: ['qs'], s: [] })).toBe(true);
     });
 });
+
+describe('type compatibility (node search plan, step 5)', () => {
+    const qc = () => Object.keys(LiteGraph.registered_node_types).filter((t) => t.startsWith('qc/'));
+    const ctxSearch = (q, context, options = {}) => LiteGraph.nodeSearch.search(q, { types: qc(), context, ...options });
+    beforeAll(() => {
+        // slots declared in the definition (the precise path) and added by the constructor alike
+        const reg = (type, inputs, outputs = [], declare = true) => {
+            class N { constructor() { for (const [n, t] of inputs) this.addInput(n, t); for (const [n, t] of outputs) this.addOutput(n, t); } }
+            if (declare) N.def = { inputs: inputs.map(([name, t]) => ({ name, type: t })), outputs: outputs.map(([name, t]) => ({ name, type: t })) };
+            LiteGraph.registerNodeType(type, N);
+        };
+        reg('qc/exact', [['flag', 'boolean'], ['x', 'number']], [['y', 'number']]);
+        reg('qc/multi', [['v', 'number,string']], [['s', 'string']]);
+        reg('qc/any', [['in', '*']], [['out', '*']]);
+        reg('qc/text', [['s', 'string']], [['n', 'number']]);
+        reg('qc/on_event', [['go', LiteGraph.ACTION]], [['done', LiteGraph.EVENT]]);
+        // no definition slots: the search knows its types from the slot-type registry only
+        reg('ql/legacy', [['any', '*'], ['n', 'number']], [], false);
+        LiteGraph.registerNodeAndSlotType('ql/legacy', '*');
+        LiteGraph.registerNodeAndSlotType('ql/legacy', 'number');
+    });
+
+    test('slotMatch grades: exact, member, wildcard, none; events meet events', () => {
+        const m = NodeSearch.slotMatch;
+        expect(m('number', 'number')).toBe(3);
+        expect(m('NUMBER', 'number')).toBe(3);
+        expect(m('number', 'number,string')).toBe(2);
+        expect(m('number', 'string|number', 'output')).toBe(2);
+        expect(m('number', '*')).toBe(1);
+        expect(m('number', '')).toBe(1);
+        expect(m('number', 0)).toBe(1);
+        expect(m('number', 'string')).toBe(0);
+        expect(m(LiteGraph.EVENT, LiteGraph.ACTION)).toBe(3);
+        expect(m('_event_', LiteGraph.ACTION)).toBe(3);
+        expect(m('event', '-1')).toBe(3);
+        expect(m(LiteGraph.EVENT, '*')).toBe(0);
+        expect(m('number', LiteGraph.ACTION)).toBe(0);
+    });
+
+    test('LiteGraph.isValidConnection has the final word: related when it accepts more, 0 when it refuses', () => {
+        const original = LiteGraph.isValidConnection;
+        try {
+            LiteGraph.isValidConnection = function (a, b) { return (a === 'int' && b === 'number') || original.call(this, a, b); };
+            expect(NodeSearch.slotMatch('int', 'number')).toBe(1.5);         // a host's rule
+            expect(NodeSearch.slotMatch('int', 'number', 'output')).toBe(0); // number → int is not accepted
+            LiteGraph.isValidConnection = () => false;
+            expect(NodeSearch.slotMatch('number', 'number')).toBe(0);
+        } finally {
+            LiteGraph.isValidConnection = original;
+        }
+        expect(NodeSearch.slotMatch('number', 'number')).toBe(3);
+    });
+
+    test('from a number output: exact before multi-type before wildcard, each with its slot and group', () => {
+        const results = ctxSearch('', { from: 'output', type: 'number' });
+        expect(results.map((r) => r.type)).toEqual(['qc/exact', 'qc/multi', 'qc/any']);
+        expect(results.map((r) => r.group)).toEqual(['match', 'match', 'generic']);
+        expect(results[0].slot).toEqual({ index: 1, name: 'x', type: 'number', grade: 3 }); // not the first input
+        expect(results[1].slot).toMatchObject({ index: 0, grade: 2 });
+    });
+
+    test('a type known only from the slot-type registry: the type without an index, the slot found on the instance', () => {
+        const [hit] = LiteGraph.nodeSearch.search('', { types: ['ql/legacy'], context: { from: 'output', type: 'number' } });
+        expect(hit.slot).toMatchObject({ index: -1, name: null, type: 'number', grade: 3 });
+        const legacy = LiteGraph.createNode('ql/legacy');
+        expect(LiteGraph.nodeSearch.bestNodeSlot(legacy, { from: 'output', type: 'number' })).toEqual({ index: 1, name: 'n', type: 'number', grade: 3 });
+        const node = LiteGraph.createNode('qc/exact');
+        expect(LiteGraph.nodeSearch.bestNodeSlot(node, { from: 'output', type: 'number' })).toEqual({ index: 1, name: 'x', type: 'number', grade: 3 }); // not the first input
+        expect(LiteGraph.nodeSearch.bestNodeSlot(node, { from: 'input', type: 'number' })).toMatchObject({ index: 0, name: 'y' });
+        expect(LiteGraph.nodeSearch.bestNodeSlot(node, { from: 'output', type: 'quaternion42' })).toBeNull();
+    });
+
+    test('towards an input: the node needs an output that gives the type', () => {
+        const results = ctxSearch('', { from: 'input', type: 'number' });
+        expect(results.map((r) => r.type)).toEqual(['qc/exact', 'qc/text', 'qc/any']);
+        expect(results[1].slot).toMatchObject({ index: 0, name: 'n' });
+    });
+
+    test('an event output finds action inputs only', () => {
+        expect(ctxSearch('', { from: 'output', type: LiteGraph.EVENT }).map((r) => r.type)).toEqual(['qc/on_event']);
+        expect(ctxSearch('', { from: 'input', type: LiteGraph.ACTION }).map((r) => r.type)).toEqual(['qc/on_event']);
+    });
+
+    test('no result offers a slot the canvas would refuse', () => {
+        // the qs/ fixtures declare def slots their constructors do not add; the search box checks the real slot
+        const all = Object.keys(LiteGraph.registered_node_types).filter((t) => !t.startsWith('qs/'));
+        for (const type of ['number', 'string', 'boolean', '*', LiteGraph.EVENT, 'vec3', 'number,string']) {
+            for (const from of ['output', 'input']) {
+                for (const result of LiteGraph.nodeSearch.search('', { types: all, context: { from, type } })) {
+                    if (result.slot.index < 0) continue;
+                    const node = LiteGraph.createNode(result.type);
+                    const slot = from === 'output' ? node.inputs[result.slot.index] : node.outputs[result.slot.index];
+                    expect({ type: result.type, from, index: result.slot.index, found: !!slot }).toEqual({ type: result.type, from, index: result.slot.index, found: true });
+                    const ok = from === 'output' ? LiteGraph.isValidConnection(type === '*' ? '*' : type, slot.type) : LiteGraph.isValidConnection(slot.type, type);
+                    expect({ type: result.type, from, wanted: type, ok }).toEqual({ type: result.type, from, wanted: type, ok: true });
+                }
+            }
+        }
+    });
+
+    test('nothing connects: no results, or the other matches with fallback', () => {
+        expect(ctxSearch('', { from: 'output', type: 'quaternion42' }).map((r) => r.type)).toEqual(['qc/any']); // only the wildcard
+        expect(ctxSearch('text', { from: 'output', type: 'quaternion42' })).toEqual([]);
+        const others = ctxSearch('exact', { from: 'output', type: 'quaternion42' }, { fallback: true });
+        expect(others.map((r) => [r.type, r.group, r.slot])).toEqual([['qc/exact', 'other', null]]);
+    });
+
+    test('i: and o: accept compatible slots and rank exact types first', () => {
+        expect(ctxSearch('i:number').map((r) => r.type)).toEqual(['qc/exact', 'qc/multi', 'qc/any']);
+        expect(ctxSearch('o:string').map((r) => r.type)).toEqual(['qc/multi', 'qc/any']);
+        expect(ctxSearch('-i:number').map((r) => r.type)).toEqual(['qc/on_event', 'qc/text']);
+    });
+});

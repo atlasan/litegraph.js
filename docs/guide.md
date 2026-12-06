@@ -492,8 +492,8 @@ Exact titles rank first, then words, prefixes, initials, substrings, typos and l
 | Syntax | Keeps nodes |
 |---|---|
 | `"to upper"` | with these words next to each other, in this order (no typos) |
-| `i:number` | with an input of that type; `i:` alone: with inputs |
-| `o:string` | with an output of that type; `o:` alone: with outputs |
+| `i:number` | with an input that accepts that type (including wildcard inputs, ranked lower); `i:` alone: with inputs |
+| `o:string` | with an output that gives that type; `o:` alone: with outputs |
 | `c:math` | in that category or a subcategory |
 | `s:core` | from that source |
 | `p:strings` | from a pack whose id or title contains it |
@@ -502,6 +502,8 @@ Exact titles rank first, then words, prefixes, initials, substrings, typos and l
 | `is:deprecated`, `is:experimental` | deprecated or experimental, including ones the settings hide |
 
 A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywhere but the description), `-"to string"` a phrase, `-c:math3d` a category, `-i:` nodes with inputs. A filter value with spaces goes in quotes (`p:"my pack"`). Prefixes are case-insensitive; an unknown prefix is an ordinary word (`http:x`). `LiteGraph.nodeSearch.registerQueryPrefix("src", {describe, match(def, value, context)})` adds a prefix, and `listQueryPrefixes()` lists them for help and completion.
+
+**Dragging a link:** when a link is dropped on empty canvas, the search shows only nodes that can take it (with `LiteGraph.search_filter_enabled`; otherwise it ranks them first). Exact types rank above multi-types (`number,string`) above wildcards (`*`), which are marked as generic. Inserting a result connects the slot the search found, not just the first slot that fits. The search box never constructs nodes to learn their slots: it reads them from the node definition (`static def` inputs and outputs, the precise path) or the slot-type registry, and lists types that declare neither without ranking them. An event output finds action inputs only. `LiteGraph.isValidConnection` has the final word, so a host that accepts more types (aliases, conversions) sees them too, ranked as related. From code: `LiteGraph.nodeSearch.search(text, {context: {from: "output", type: "number"}})` gives each result its `slot` (`index`, `name`, `type`, `grade`; `index` is -1 for a type that declares no slots in its definition, whose slot is then found on the inserted node with `bestNodeSlot(node, context)`) and `group` (`match`, `generic`); `fallback: true` returns the other matches (group `other`) when nothing connects. `NodeSearch.slotMatch(wanted, slotType, direction)` returns the grade: 3 exact, 2 member, 1.5 related, 1 wildcard, 0 none.
 
 Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on, or the query asks for `is:deprecated`. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters (`lift: "flag"` lets an `is:` flag switch one off), and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI; each result has `type`, `score`, `def` and `ranges` (the matched characters of the title).
 
