@@ -2,11 +2,12 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/logic" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/logic", version: LiteGraph.VERSION, title: "Logic", description: "Boolean logic, branching (IF, selector, sequence) and loops (FOR, WHILE).", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/logic", version: LiteGraph.VERSION, title: "Logic", description: "Boolean logic, branching (IF, selector, sequence) and loops (FOR, WHILE).", tags: ["logic", "flow"], builtin: true });
 
 class Selector {
 
     static title = "Selector";
+    static keywords = ["switch", "choose", "pick"];
     static desc = "selects an output";
 
     constructor() {
@@ -212,6 +213,7 @@ LiteGraph.registerNodeType("logic/CompareBool", logicCompare);
 class logicBranch {
 
     static title = "Branch";
+    static keywords = ["if", "condition", "else"];
     static desc = "Branch execution on condition";
     // a trigger node; in ALWAYS mode it branches only when the condition changes (B14)
     static def = {
@@ -277,6 +279,7 @@ class logicFor {
     }
 
     static title = "FOR";
+    static keywords = ["loop", "repeat"];
     static desc = "Cycle FOR";
     static def = {
         execution: LOOP_EXECUTION,
@@ -336,6 +339,7 @@ class logicForEach {
     }
 
     static title = "ForEach";
+    static keywords = ["loop", "iterate", "each"];
     static desc = "Cycle for each element in array";
     static def = {
         execution: LOOP_EXECUTION,
@@ -402,6 +406,7 @@ class logicWhile {
     }
 
     static title = "WHILE";
+    static keywords = ["loop"];
     static desc = "Cycle WHILE";
     // re-evaluating the condition re-runs its nodes in the frame, which the "strict" model refuses
     static def = {

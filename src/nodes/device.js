@@ -2,7 +2,7 @@
 import { LiteGraph } from "../litegraph.js";
 
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/device", version: LiteGraph.VERSION, title: "Device", description: "Browser information and device orientation.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/device", version: LiteGraph.VERSION, title: "Device", description: "Browser information and device orientation.", tags: ["device", "sensor"], builtin: true });
 
 class MobileOrientationNode {
     static desc = "Reports calibrated device orientation angles in the browser.";

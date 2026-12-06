@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/geometry" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/geometry", version: LiteGraph.VERSION, title: "Geometry", description: "WebGL geometry: points, primitives, polygons, extrusion, transforms and rendering of meshes.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/geometry", version: LiteGraph.VERSION, title: "Geometry", description: "WebGL geometry: points, primitives, polygons, extrusion, transforms and rendering of meshes.", tags: ["3d", "mesh", "webgl"], builtin: true });
 
 // @BUG: Gotta finish cleaning the file up so this doesn't cause the whole thing to crash
 // import { GL } from "../../vendor/litegl.js";

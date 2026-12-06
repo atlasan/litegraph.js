@@ -227,6 +227,7 @@ export class LiteGraphClass {
 
     // set these values if not using auto_load_slot_types
     registered_slot_in_types = {}; // slot types for nodeclass
+    slot_types_version = 0; // bumped when a type joins a slot-type list (node search caches slot types until it changes)
     registered_slot_out_types = {}; // slot types for nodeclass
     slot_types_in = []; // slot types IN
     slot_types_out = []; // slot types OUT
@@ -355,7 +356,7 @@ export class LiteGraphClass {
     }
 
     includeBasicNodes(){
-        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call.", builtin: true });
+        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call.", tags: ["subgraph"], builtin: true });
         try {
             this.registerNodeType("graph/subgraph", Subgraph);
             this.registerNodeType("graph/input", GraphInput);
@@ -414,6 +415,10 @@ export class LiteGraphClass {
             if (rule.match(type)) rule.capabilities.forEach((capability) => capabilities.add(capability));
         }
         const slots = (value) => Array.isArray(value) ? value.map((slot) => Object.freeze({ ...slot })) : null;
+        const words = (value) => [...new Set(list(value).filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase()).filter(Boolean))];
+        const execution = ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution);
+        const packOf = this.packs?.packOf(type) ?? null;
+        const packTags = packOf ? (this.packs.get(packOf.id)?.tags ?? []) : [];
         return Object.freeze({
             type,
             title: own.display_name ?? own.title ?? base_class.title ?? type,
@@ -422,18 +427,42 @@ export class LiteGraphClass {
             usage: own.usage ?? base_class.usage ?? "",
             category: own.category ?? base_class.category ?? "",
             search_aliases: Object.freeze([...list(own.search_aliases), ...list(base_class.search_aliases)]),
+            // searchable labels, shown in search results: the type's own, its pack's, and derived ones (see deriveNodeTags)
+            tags: Object.freeze(words([...list(own.tags), ...list(base_class.tags), ...packTags, ...this.deriveNodeTags(own, execution)])),
+            // more searchable words (synonyms), never shown
+            keywords: Object.freeze(words([...list(own.keywords), ...list(base_class.keywords)])),
             capabilities: Object.freeze([...capabilities]),
             deprecated: !!(own.deprecated ?? base_class.deprecated),
             experimental: !!(own.experimental ?? base_class.experimental),
             hidden: !!(own.hidden ?? base_class.skip_list),
             source: own.source ?? base_class.source ?? null,
             icon: own.icon ?? base_class.icon ?? null,
-            pack: this.packs?.packOf(type) ? Object.freeze(this.packs.packOf(type)) : null,
+            pack: packOf ? Object.freeze(packOf) : null,
             inputs: slots(own.inputs),
             outputs: slots(own.outputs),
             // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
-            execution: ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution),
+            execution,
         });
+    }
+
+    /**
+     * Tags a definition earns from what it declares: `pure` / `volatile` / `ticks` / `loop` /
+     * `branches` from its execution declaration, and `event` when a declared slot carries events.
+     * @param {object} def - the class's `static def` (or {})
+     * @param {object|null} execution - the normalized execution declaration
+     * @returns {string[]}
+     */
+    deriveNodeTags(def, execution) {
+        const tags = [];
+        if (execution) {
+            if (execution.volatile) tags.push("volatile");
+            else if (execution.pure) tags.push("pure");
+            for (const flag of ["ticks", "loop", "branches"]) if (execution[flag]) tags.push(flag);
+        }
+        const eventTypes = [this.EVENT, this.ACTION, String(this.EVENT), "_event_", "event", "action"];
+        const slots = [...(Array.isArray(def.inputs) ? def.inputs : []), ...(Array.isArray(def.outputs) ? def.outputs : [])];
+        if (slots.some((slot) => eventTypes.includes(typeof slot?.type === "string" ? slot.type.toLowerCase() : slot?.type))) tags.push("event");
+        return tags;
     }
 
     /**
@@ -447,6 +476,23 @@ export class LiteGraphClass {
             const base_class = this.registered_node_types[type];
             if (!base_class) continue;
             base_class.execution = { ...(base_class.execution ?? {}), ...execution };
+            this.refreshNodeDefinition(type);
+        }
+    }
+
+    /**
+     * Adds search tags and keywords to registered node types without editing their classes
+     * (`static tags` / `static keywords`, or the same fields of `static def`, are the in-class form).
+     * They are appended to what the class declares, then the definitions are recomputed.
+     * @param {string|string[]} types
+     * @param {{tags?: string[], keywords?: string[]}} search
+     */
+    declareNodeSearch(types, { tags = [], keywords = [] } = {}) {
+        for (const type of Array.isArray(types) ? types : [types]) {
+            const base_class = this.registered_node_types[type];
+            if (!base_class) continue;
+            base_class.tags = [...[].concat(base_class.tags ?? []), ...tags];
+            base_class.keywords = [...[].concat(base_class.keywords ?? []), ...keywords];
             this.refreshNodeDefinition(type);
         }
     }
@@ -664,13 +710,13 @@ export class LiteGraphClass {
     }
 
     /**
-     * Lower-case text the search box matches against: type, title, aliases and description.
+     * Lower-case text the search box matches against: type, title, aliases, tags, keywords and description.
      * @returns {string}
      */
     getNodeSearchText(type) {
         const def = this.node_definitions[type];
         if (!def) return String(type).toLowerCase();
-        return [type, def.title, ...def.search_aliases, def.description].filter(Boolean).join(" \n").toLowerCase();
+        return [type, def.title, ...def.search_aliases, ...def.tags, ...def.keywords, def.description].filter(Boolean).join(" \n").toLowerCase();
     }
 
     /**
@@ -825,8 +871,23 @@ export class LiteGraphClass {
             // definition filters: deprecated nodes are hidden unless a setting shows them
             this.settings.define({ id: "LiteGraph.Search.ShowDeprecated", name: "Show deprecated nodes in search", default: false });
             this.settings.define({ id: "LiteGraph.Search.ShowExperimental", name: "Show experimental nodes in search", default: true });
-            this.nodeSearch.registerFilter({ id: "core.deprecated", name: "Deprecated", predicate: (def) => !def.deprecated, enabled: () => !this.settings.get("LiteGraph.Search.ShowDeprecated") });
-            this.nodeSearch.registerFilter({ id: "core.experimental", name: "Experimental", predicate: (def) => !def.experimental, enabled: () => !this.settings.get("LiteGraph.Search.ShowExperimental") });
+            this.settings.define({ id: "LiteGraph.Search.Fuzzy", name: "Forgiving node search", type: "combo", options: ["typo", "subsequence", "off"], default: "typo", tooltip: "typo: also match one or two wrong letters and letters in order; subsequence: letters in order only; off: prefixes, words, initials and substrings only." });
+            this.settings.define({ id: "LiteGraph.Search.Weights", name: "Node search ranking", type: "combo", options: Object.keys(NodeSearch.PRESETS), default: "balanced", tooltip: "balanced: text first, then favourites, recents and frequency; strict: text only, no typo or subsequence matching; habit: favourites, recents and frequency weigh more." });
+            this.settings.define({ id: "LiteGraph.Search.Sort", name: "Node search order", type: "combo", options: [...NodeSearch.SORT_MODES], default: "relevance", tooltip: "relevance: best match first; az: by title; category: by category, then relevance; recent: recently inserted first; frequent: most inserted first." });
+            this.settings.define({ id: "LiteGraph.Search.RememberUsage", name: "Remember inserted nodes for search ranking", default: true, tooltip: "Off: inserted types are not recorded, and recents and frequency no longer rank. Favourites still do." });
+            // the search box (src/searchbox.js)
+            this.settings.define({ id: "LiteGraph.Search.Limit", name: "Node search: results shown", type: "number", default: 100, min: 0, max: 2000, step: 10, tooltip: "0 shows every result. LGraphCanvas.search_limit, when set (not -1), takes precedence." });
+            this.settings.define({ id: "LiteGraph.Search.Debounce", name: "Node search: delay after typing", type: "number", default: 60, min: 0, max: 1000, step: 10, unit: "ms" });
+            this.settings.define({ id: "LiteGraph.Search.ShowDetails", name: "Node search: show the details pane", default: true });
+            this.settings.define({ id: "LiteGraph.Search.ShowSlots", name: "Node search: show slot types in results", default: true });
+            this.settings.define({ id: "LiteGraph.Search.GroupBy", name: "Node search: group results", type: "combo", options: ["none", "category", "pack"], default: "none" });
+            this.settings.define({ id: "LiteGraph.Search.TypeSelects", name: "Node search: type lists instead of chips", default: false, tooltip: "With type filtering on (search_filter_enabled), show the two slot-type lists of earlier versions instead of the connection chips." });
+            this.settings.define({ id: "LiteGraph.Search.Usage", type: "json", name: "Node search usage counts", default: () => ({ version: 1, types: {} }), hidden: true });
+            this.nodeSearch.registerFilter({ id: "core.deprecated", name: "Deprecated", predicate: (def) => !def.deprecated, lift: "deprecated", enabled: () => !this.settings.get("LiteGraph.Search.ShowDeprecated") });
+            this.nodeSearch.registerFilter({ id: "core.experimental", name: "Experimental", predicate: (def) => !def.experimental, lift: "experimental", enabled: () => !this.settings.get("LiteGraph.Search.ShowExperimental") });
+            // more kinds of results: search box extras (presets) and the document's subgraph definitions
+            this.nodeSearch.registerSearchProvider(NodeSearch.presetsProvider());
+            this.nodeSearch.registerSearchProvider(NodeSearch.subgraphsProvider());
         }
         if (!this.nodeBadges) {
             this.nodeBadges = createNodeBadgeRegistry();
@@ -1218,6 +1279,8 @@ export class LiteGraphClass {
             }
             if (!this[registerTo][slotType].nodes.includes(class_type)) {
                 this[registerTo][slotType].nodes.push(class_type);
+                // node search caches slot types per type until this changes
+                this.slot_types_version = (this.slot_types_version ?? 0) + 1;
             }
 
             // check if is a new type
@@ -1630,13 +1693,15 @@ export class LiteGraphClass {
      * @param {String} node_type the node recommended
      * @param {String} description text to show next to it
      * @param {Object} data it could contain info of how the node should be configured
-     * @return {Boolean} true if they can be connected
+     *   (`properties`, `inputs` / `outputs` as [name, type] pairs, `title`, `json`; see NodeSearch.applyPresetData)
+     *
+     * The search ranks extras with node types through the `presets` search provider
+     * (NodeSearch.presetsProvider): the description is the title, and the node type gives the slots.
      */
     registerSearchboxExtra(node_type, description, data) {
         this.searchbox_extras[description.toLowerCase()] = {
             type: node_type,
             desc: description,
-            // title: node_type.title, TODO implement searching by title, desc, and extra pars
             data: data,
         };
     }

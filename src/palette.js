@@ -6,7 +6,8 @@ import { LiteGraph } from "./litegraph.js";
  * can draw their own from the same data.
  *
  * Favourites live in the setting `LiteGraph.Palette.Favorites`, recently used types in
- * `LiteGraph.Palette.Recent`, so they persist with the other settings.
+ * `LiteGraph.Palette.Recent`, so they persist with the other settings. Both go through the node
+ * search's usage store (LiteGraph.nodeSearch.usage), so search ranking sees them too.
  */
 export class NodePalette {
 
@@ -39,23 +40,29 @@ export class NodePalette {
     /**
      * Definitions matching a query (through LiteGraph.nodeSearch) or every one, with a
      * `favorite` flag, optionally limited to a pack, a category or the favourites.
-     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean}} [options]
+     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string}} [options]
      * @returns {Array<object>} definitions (frozen) wrapped as `{...def, favorite}`
      */
-    list({ query = "", pack, category, favoritesOnly = false } = {}) {
+    list({ query = "", pack, category, favoritesOnly = false, sort } = {}) {
         const favorites = new Set(this.favorites());
-        let defs;
-        if (query && this.host.nodeSearch) {
-            const allowed = new Set(this.definitions().map((def) => def.type));
-            defs = this.host.nodeSearch.search(query).map((result) => this.host.getNodeDefinition(result.type)).filter((def) => def && allowed.has(def.type));
-        } else {
-            defs = this.definitions().sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
-        }
-        return defs
+        const search = query ? this.host.nodeSearch : null;
+        const eligible = this.definitions({ includeDeprecated: !!search })
             .filter((def) => (pack === undefined || (def.pack?.id ?? "") === pack)
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
-                && (!favoritesOnly || favorites.has(def.type)))
-            .map((def) => ({ ...def, favorite: favorites.has(def.type) }));
+                && (!favoritesOnly || favorites.has(def.type)));
+        const defs = search
+            ? search.search(query, { types: eligible.map((def) => def.type), sort, probe: false }).map(({ def }) => def)
+            : eligible.sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
+        return defs.map((def) => ({ ...def, favorite: favorites.has(def.type) }));
+    }
+
+    /** Search sections use the shared sort and grouping. Browse sections use groups(). */
+    searchGroups({ groupBy, ...options } = {}) {
+        const items = this.list(options);
+        const search = this.host.nodeSearch;
+        if (!search) return items.length ? [{ key: "", label: "", items }] : [];
+        return search.groupResults(items.map((def) => ({ def })), groupBy)
+            .map((group) => ({ ...group, items: group.items.map(({ def }) => def) }));
     }
 
     /**
@@ -136,9 +143,14 @@ export class NodePalette {
         return { nodes, skipped, entries };
     }
 
+    /** the search's usage store (LiteGraph.nodeSearch.usage), which owns favourites and recents */
+    get _usage() {
+        return this.host?.nodeSearch?.usage ?? null;
+    }
+
     /** @returns {string[]} favourite node types */
     favorites() {
-        return this._list("LiteGraph.Palette.Favorites");
+        return this._usage?.favorites() ?? this._list("LiteGraph.Palette.Favorites");
     }
 
     isFavorite(type) {
@@ -147,20 +159,23 @@ export class NodePalette {
 
     /** Adds or removes a favourite; returns whether it is now a favourite. */
     toggleFavorite(type, on = !this.isFavorite(type)) {
+        if (this._usage) return this._usage.toggleFavorite(type, on);
         const list = this.favorites().filter((entry) => entry !== type);
         if (on) list.push(type);
         this._settings?.set("LiteGraph.Palette.Favorites", list);
         return on;
     }
 
-    /** @returns {string[]} recently used node types, newest first */
+    /** @returns {string[]} recently used node types, newest first (at most RECENT_LIMIT) */
     recent() {
-        return this._list("LiteGraph.Palette.Recent");
+        const recent = this._usage?.recent() ?? this._list("LiteGraph.Palette.Recent");
+        return recent.filter((type) => this.host.getNodeDefinition(type)).slice(0, NodePalette.RECENT_LIMIT);
     }
 
-    /** Records that a type was inserted (newest first, at most RECENT_LIMIT). */
+    /** Records that a type was inserted (NodeSearchUsage.record: recents and search frequency). */
     recordUse(type) {
         if (typeof type !== "string" || !type) return;
+        if (this._usage) { this._usage.record(type); return; }
         const list = [type, ...this.recent().filter((entry) => entry !== type)].slice(0, NodePalette.RECENT_LIMIT);
         this._settings?.set("LiteGraph.Palette.Recent", list);
     }

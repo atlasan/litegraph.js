@@ -689,8 +689,8 @@ export class DraftAutosave {
 
 /**
  * The Editor's node palette: a DOM panel over the left side of the canvas, built from
- * LiteGraph.palette. Types are grouped by pack and category; a search box filters them; the star
- * marks favourites (setting LiteGraph.Palette.Favorites); "Recent" lists the last inserted types.
+ * LiteGraph.palette. Browse mode groups types by pack and category. A query uses shared search
+ * sorting and grouping. Starred rows are favourites, and Recent lists the last inserted types.
  * Drag an entry onto the canvas (or double-click it) to insert it; hover shows a preview.
  */
 export class NodePalettePanel {
@@ -780,18 +780,27 @@ export class NodePalettePanel {
                 for (const def of recent) group.appendChild(this.item({ ...def, favorite: palette.isFavorite(def.type) }));
             }
         }
-        const groups = palette.groups({ query: this.query, favoritesOnly: this.favoritesOnly });
-        for (const group of groups) {
-            const pack = section(group.pack.id, group.pack.title);
-            for (const { category, items } of group.categories) {
-                const key = `${group.pack.id}:${category}`;
-                const categorySection = section(key, category || "Uncategorized", pack);
-                for (const def of items) categorySection.appendChild(this.item(def));
+        const options = { query: this.query, favoritesOnly: this.favoritesOnly };
+        const groups = this.query ? palette.searchGroups(options) : palette.groups(options);
+        if (this.query) {
+            for (const { key, label, items } of groups) {
+                const parent = label ? section(key, label) : this.list;
+                for (const def of items) parent.appendChild(this.item(def));
+            }
+        } else {
+            for (const group of groups) {
+                const pack = section(group.pack.id, group.pack.title);
+                for (const { category, items } of group.categories) {
+                    const key = `${group.pack.id}:${category}`;
+                    const categorySection = section(key, category || "Uncategorized", pack);
+                    for (const def of items) categorySection.appendChild(this.item(def));
+                }
             }
         }
+        this.root.querySelector(".palette-sections").hidden = !this.list.querySelector("details");
         if (!groups.length) {
             const empty = document.createElement("div");
-            empty.textContent = this.favoritesOnly ? "No favourites yet: star a node." : "No node matches.";
+            empty.textContent = !this.query && this.favoritesOnly ? "No favourites yet: star a node." : "No node matches.";
             empty.style.cssText = "padding:8px;color:#888";
             this.list.appendChild(empty);
         }

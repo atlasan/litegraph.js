@@ -7,6 +7,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | Date | Record | Status |
 |---|---|---|
 | 2026-12-06 | [LG/dev local and remote integration](2026-12-06-dev-remote-merge.md) | final; clean-clone local CI passed on `921b9047` |
+| 2026-12-04 | [Node search track](2026-12-04-node-search.md): step 1 baseline (54 golden ranking cases, keystroke benchmark); step 2 tags and keywords; step 3 index and forgiving matcher; step 4 query language; step 5 type compatibility; step 6 ranking and usage; step 7 providers; step 8 search box; step 9 shared palette search | 54/54 cases pass; p95 4.24 ms at 1,000 synthetic types |
 | 2026-12-03 | [Socket and widget labels at editing zoom](2026-12-03-editing-zoom-labels.md) | final; default editing visibility and hover-only option |
 | 2026-12-03 | [Connection and keyboard controls](2026-12-03-connection-and-keyboard-controls.md) | final; click wiring, drop search, configurable shortcuts, working-tree gate passed |
 | 2026-12-03 | [Shared canvas tooltip appearance](2026-12-03-shared-tooltip-appearance.md) | final, node/widget/socket tooltip settings |

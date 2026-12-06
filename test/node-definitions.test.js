@@ -67,6 +67,54 @@ test('search text covers type, title, aliases and description', () => {
     expect(LiteGraph.getNodeSearchText('not/registered')).toBe('not/registered');
 });
 
+describe('search tags and keywords (node search plan, step 2)', () => {
+    test('own, static, pack and derived tags merge lower-cased and deduplicated; keywords stay separate', () => {
+        LiteGraph.packs.open({ id: 'test/tagged', version: '1.0.0', tags: ['Audio', ' audio ', 'fx', 7] });
+        class Own {
+            static tags = ['FX', 'Delay'];
+            static keywords = ['Echo'];
+            static def = { tags: ['time'], keywords: ['wait', 'echo'], execution: { pure: true, loop: true }, inputs: [{ name: 'in', type: LiteGraph.EVENT }] };
+        }
+        class Plain {}
+        try {
+            LiteGraph.registerNodeType('tagged/own', Own);
+            LiteGraph.registerNodeType('tagged/plain', Plain);
+        } finally {
+            LiteGraph.packs.close('test/tagged');
+        }
+        expect(LiteGraph.packs.get('test/tagged').tags).toEqual(['audio', 'fx']);
+        const def = LiteGraph.getNodeDefinition('tagged/own');
+        expect(def.tags).toEqual(['time', 'fx', 'delay', 'audio', 'pure', 'loop', 'event']);
+        expect(def.keywords).toEqual(['wait', 'echo']);
+        expect(Object.isFrozen(def.tags) && Object.isFrozen(def.keywords)).toBe(true);
+        expect(LiteGraph.getNodeDefinition('tagged/plain')).toMatchObject({ tags: ['audio', 'fx'], keywords: [] });
+        const text = LiteGraph.getNodeSearchText('tagged/own');
+        for (const word of ['delay', 'audio', 'pure', 'wait']) expect(text).toContain(word);
+    });
+
+    test('derived tags: volatile instead of pure, ticks and branches, event from declared slot types', () => {
+        expect(LiteGraph.deriveNodeTags({}, null)).toEqual([]);
+        expect(LiteGraph.deriveNodeTags({}, { pure: true, volatile: true, ticks: true, branches: true })).toEqual(['volatile', 'ticks', 'branches']);
+        expect(LiteGraph.deriveNodeTags({ outputs: [{ type: '_event_' }] }, null)).toEqual(['event']);
+        expect(LiteGraph.deriveNodeTags({ outputs: [{ type: 'number' }] }, { pure: true })).toEqual(['pure']);
+    });
+
+    test('declareNodeSearch appends to a registered type and refreshes its definition', () => {
+        class Wrapped { static keywords = ['first']; }
+        LiteGraph.registerNodeType('tagged/wrapped', Wrapped);
+        LiteGraph.declareNodeSearch(['tagged/wrapped', 'tagged/not-registered'], { tags: ['Text'], keywords: ['join'] });
+        expect(LiteGraph.getNodeDefinition('tagged/wrapped')).toMatchObject({ tags: ['text'], keywords: ['first', 'join'] });
+    });
+
+    test('the built-in families carry pack tags and synonyms', async () => {
+        await import('../src/nodes/math.js');
+        await import('../src/nodes/strings.js');
+        expect(LiteGraph.getNodeDefinition('math/lerp')).toMatchObject({ tags: expect.arrayContaining(['math', 'number']), keywords: expect.arrayContaining(['mix']) });
+        expect(LiteGraph.getNodeDefinition('string/concatenate').keywords).toEqual(expect.arrayContaining(['join']));
+        expect(LiteGraph.getNodeDefinition('string/concatenate').tags).toEqual(expect.arrayContaining(['text', 'string']));
+    });
+});
+
 describe('execution declarations (Wave 6c)', () => {
     let LGraph;
     beforeAll(async () => {

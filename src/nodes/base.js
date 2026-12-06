@@ -2,11 +2,12 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/basic" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/basic", version: LiteGraph.VERSION, title: "Basic", description: "Constants, variables, watches, arrays, JSON and console helpers, scripts: the everyday data nodes.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/basic", version: LiteGraph.VERSION, title: "Basic", description: "Constants, variables, watches, arrays, JSON and console helpers, scripts: the everyday data nodes.", tags: ["data"], builtin: true });
 
 class Time {
 
     static title = "Time";
+    static keywords = ["clock", "seconds"];
     static desc = "Time";
 
     constructor() {
@@ -40,6 +41,7 @@ LiteGraph.registerNodeType("basic/empty", Empty);
 class ConstantNumber {
 
     static title = "Const Number";
+    static keywords = ["value", "float", "integer"];
     static desc = "Constant number";
 
     constructor() {
@@ -132,6 +134,7 @@ LiteGraph.registerNodeType("basic/boolean", ConstantBoolean);
 class ConstantString {
 
     static title = "Const String";
+    static keywords = ["text"];
     static desc = "Constant string";
 
     constructor() {
@@ -275,6 +278,7 @@ LiteGraph.registerNodeType("basic/file", ConstantFile);
 class JSONParse {
 
     static title = "JSON Parse";
+    static keywords = ["decode"];
     static desc = "Parses JSON String into object";
 
     constructor() {
@@ -562,6 +566,7 @@ LiteGraph.registerNodeType("basic/table[][]", TableElement);
 class Variable {
 
     static title = "Variable";
+    static keywords = ["store", "global"];
     static desc = "store/read variable value";
 
     constructor() {
@@ -708,6 +713,8 @@ LiteGraph.registerNodeType("basic/download", DownloadData);
 class Watch {
 
     static title = "Watch";
+    static tags = ["debug"];
+    static keywords = ["inspect", "show", "preview"];
     static desc = "Show value of input";
 
     /** displays by name: {setup?(node), execute?(node), draw?(node, ctx, ...), mouseDown?(node, e, pos), menu?(node, canvas)} */
@@ -1142,6 +1149,8 @@ class Console {
     static inputProperties = { msg: "msg" };
 
     static title = "Console";
+    static tags = ["debug"];
+    static keywords = ["log", "print"];
     static desc = "Show value inside the console";
     // @BUG: Didn't output text to console, either in browser or cmd
 
@@ -1188,6 +1197,7 @@ LiteGraph.registerNodeType("basic/console", Console);
 class Alert {
 
     static title = "Alert";
+    static tags = ["debug"];
     static desc = "Show an alert window";
 
     constructor() {

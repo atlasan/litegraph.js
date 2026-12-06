@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/meta" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/meta", version: LiteGraph.VERSION, title: "LiteGraph", description: "Nodes that expose LiteGraph itself to a graph: the library object and the current graph.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/meta", version: LiteGraph.VERSION, title: "LiteGraph", description: "Nodes that expose LiteGraph itself to a graph: the library object and the current graph.", tags: ["litegraph"], builtin: true });
 
 //LiteGraph library related nodes
 

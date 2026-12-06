@@ -1,6 +1,6 @@
 // built-in pack: node types registered below belong to "litegraph/nodejs-sys" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/nodejs-sys", version: LiteGraph.VERSION, title: "Node.js system", description: "Node.js file system and command nodes: read, write, list and run (runner and Node.js only; denied by the runner unless allowed).", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/nodejs-sys", version: LiteGraph.VERSION, title: "Node.js system", description: "Node.js file system and command nodes: read, write, list and run (runner and Node.js only; denied by the runner unless allowed).", tags: ["sys", "file", "node"], builtin: true });
 
 /**
  * NodeJsSysHelper - shared helpers for the Node.js system nodes (libraries: LiteGraph.LibraryManager)

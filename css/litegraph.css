@@ -231,6 +231,158 @@
     color: black;
 }
 
+/* NODE SEARCH BOX (src/searchbox.js) ******
+ * Uses the --lg-panel-* variables when an ancestor defines them (see SIDE PANELS), else the
+ * fallbacks below. The 0.18 classes (litesearchbox, lite-search-item, selected, generic_type,
+ * not_in_filter, searchbox_extra) stay on the same elements. */
+
+.litegraph.litesearchbox.lg-searchbox {
+    position: fixed;
+    width: min(560px, calc(100vw - 16px));
+    max-height: min(520px, calc(100vh - 16px));
+    display: flex;
+    flex-direction: column;
+    padding: 6px;
+    box-sizing: border-box;
+    background: var(--lg-panel-bg, #232425);
+    color: var(--lg-panel-fg, #d0d0d0);
+    font: var(--lg-panel-font, 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif);
+    border: 1px solid var(--lg-panel-border, #141414);
+    border-radius: var(--lg-panel-radius, 6px);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    z-index: 1000;
+}
+.lg-searchbox .lg-sb-head { display: flex; align-items: center; gap: 6px; }
+.lg-searchbox .lg-sb-head .name { min-width: 0; padding-left: 4px; color: var(--lg-panel-muted, #8a8a8a); }
+.lg-searchbox .lg-sb-field {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 2px 4px;
+    background: var(--lg-panel-input-bg, #18191a);
+    border: 1px solid var(--lg-panel-input-border, #3a3b3d);
+    border-radius: 4px;
+}
+.lg-searchbox .lg-sb-field:focus-within { border-color: var(--lg-panel-accent, #6f9bd1); }
+.litegraph.litesearchbox.lg-searchbox .lg-sb-field input {
+    flex: 1;
+    min-width: 120px;
+    margin: 0;
+    padding: 3px 2px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    border: 0;
+    outline: none;
+}
+.lg-searchbox .lg-sb-chips { display: contents; }
+.lg-searchbox .lg-sb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 2px 0 6px;
+    border: 1px solid var(--lg-panel-accent, #6f9bd1);
+    border-radius: 10px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+.lg-searchbox .lg-sb-chip-remove,
+.lg-searchbox .lg-sb-star,
+.lg-searchbox .close_searchbox {
+    background: none;
+    border: 0;
+    color: var(--lg-panel-muted, #8a8a8a);
+    cursor: pointer;
+    font: inherit;
+    padding: 0 4px;
+}
+.litegraph.litesearchbox.lg-searchbox .close_searchbox {
+    margin: 0;
+    min-height: 0;
+    padding: 2px 6px;
+    background: none;
+    border-radius: 4px;
+    font-size: 14px;
+}
+.lg-searchbox .lg-sb-chip-remove:hover,
+.lg-searchbox .lg-sb-star:hover,
+.lg-searchbox .close_searchbox:hover { color: var(--lg-panel-fg, #d0d0d0); }
+.lg-searchbox .lg-sb-body { display: flex; gap: 6px; min-height: 0; flex: 1; margin-top: 6px; }
+.litegraph.litesearchbox.lg-searchbox .helper { flex: 1.6; min-width: 0; max-height: none; margin: 0; overflow-x: hidden; overflow-y: auto; }
+.lg-searchbox .lg-sb-group {
+    padding: 6px 6px 2px;
+    color: var(--lg-panel-muted, #8a8a8a);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.litegraph.lg-searchbox .lite-search-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.litegraph.lg-searchbox .lite-search-item:hover { background: var(--lg-panel-hover, #2f3032); color: inherit; }
+.litegraph.lg-searchbox .lite-search-item.selected { background: var(--lg-panel-accent, #6f9bd1); color: var(--lg-panel-accent-fg, #0d1420); }
+.litegraph.lg-searchbox .lite-search-item.generic_type .lg-sb-title,
+.litegraph.lg-searchbox .lite-search-item.lg-sb-other .lg-sb-title { font-style: italic; opacity: 0.8; }
+.litegraph.lg-searchbox .lite-search-item.not_in_filter .lg-sb-title { font-style: italic; color: #c9a0a0; }
+.lg-searchbox .lg-sb-icon { width: 1.2em; flex: none; text-align: center; }
+.lg-searchbox .lg-sb-main { display: flex; flex-direction: column; min-width: 90px; flex: 1 1 40%; }
+.lg-searchbox .lg-sb-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-searchbox .lg-sb-title mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.lg-searchbox .lg-sb-path { font-size: 11px; opacity: 0.65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-searchbox .lg-sb-slots { display: flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 11px; }
+.lg-searchbox .lg-sb-side { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+.lg-searchbox .lg-sb-slot { padding: 0 4px; border: 1px solid var(--lg-panel-line, #4a4b4d); border-radius: 3px; opacity: 0.85; }
+.lg-searchbox .lg-sb-slot.lg-sb-slot-link { border-width: 2px; font-weight: 700; opacity: 1; }
+.lg-searchbox .lg-sb-arrow { opacity: 0.5; }
+.lg-searchbox .lg-sb-badges { display: flex; gap: 3px; flex: none; }
+.lg-searchbox .lg-sb-badge { padding: 0 5px; border-radius: 8px; font-size: 10px; background: rgba(127, 127, 127, 0.25); white-space: nowrap; }
+.lg-searchbox .lg-sb-deprecated { background: rgba(160, 50, 50, 0.6); }
+.lg-searchbox .lg-sb-experimental { background: rgba(140, 115, 30, 0.6); }
+.lg-searchbox .lite-search-item.selected .lg-sb-star { color: inherit; }
+.lg-searchbox .lg-sb-details {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding: 6px 8px;
+    background: var(--lg-panel-bg-raised, #2b2c2e);
+    border-radius: 4px;
+    font-size: 12px;
+}
+.lg-searchbox .lg-sb-d-title { font-weight: 700; font-size: 13px; }
+.lg-searchbox .lg-sb-d-type { display: block; margin: 2px 0 6px; font: var(--lg-panel-mono, 12px ui-monospace, monospace); opacity: 0.7; overflow-wrap: anywhere; }
+.lg-searchbox .lg-sb-d-desc, .lg-searchbox .lg-sb-d-usage { margin: 0 0 6px; }
+.lg-searchbox .lg-sb-d-usage { opacity: 0.8; }
+.lg-searchbox .lg-sb-d-slots { margin-bottom: 6px; }
+.lg-searchbox .lg-sb-d-label { display: block; color: var(--lg-panel-muted, #8a8a8a); font-size: 11px; }
+.lg-searchbox .lg-sb-d-meta { color: var(--lg-panel-muted, #8a8a8a); font-size: 11px; }
+.lg-searchbox .lg-sb-footer { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--lg-panel-muted, #8a8a8a); white-space: nowrap; }
+.lg-searchbox .lg-sb-hints { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.litegraph.litesearchbox.lg-searchbox select {
+    margin: 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 1px 4px;
+    background: var(--lg-panel-input-bg, #18191a);
+    color: inherit;
+    border: 1px solid var(--lg-panel-input-border, #3a3b3d);
+    border-radius: 3px;
+    font: inherit;
+}
+@media (max-width: 600px) {
+    .lg-searchbox .lg-sb-details, .lg-searchbox .lg-sb-hints, .lg-searchbox .lg-sb-slots { display: none; }
+}
+
 /* DIALOGs ******/
 
 .litegraph.dialog {

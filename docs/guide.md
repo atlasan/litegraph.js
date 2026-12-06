@@ -49,7 +49,8 @@ class Sum {
 LiteGraph.registerNodeType("math/my_sum", Sum);
 ```
 
-- **`static def`** feeds the search box and `LiteGraph.getNodeDefinition(type)`. It accepts `display_name`, `description`, `usage` (a short how-to), `category`, `search_aliases`, `capabilities`, `deprecated`, `experimental`, `hidden`, `inputs`, `outputs` and `execution`.
+- **`static def`** feeds the search box and `LiteGraph.getNodeDefinition(type)`. It accepts `display_name`, `description`, `usage` (a short how-to), `category`, `search_aliases`, `tags`, `keywords`, `capabilities`, `deprecated`, `experimental`, `hidden`, `inputs`, `outputs` and `execution`.
+- **Search tags and keywords:** `tags` are short labels shown in search results; `keywords` are hidden synonyms (`keywords: ["join", "append"]`). Both are lower-cased. A definition's `tags` also include its pack's `tags` (pack manifest field) and derived tags: `pure`, `volatile`, `ticks`, `loop` and `branches` from `execution`, and `event` when a declared slot carries events. `LiteGraph.declareNodeSearch(types, {tags, keywords})` adds them to registered types without editing the classes, for example wrapped functions or another pack's nodes.
 - **Node reference:** `npm run docs:nodes` writes `docs/nodes/` from the registry: a README with the packs, one page per pack (type, title, description, slots as `name:type`, execution declarations, usage) and `nodes.json` for tools. The pages are generated locally and not committed (roadmap decision D9). Run `npm run build` first, to generate the bundled catalog from the current sources.
 - **Classic statics** still work: `title`, `desc`, `title_color`, `shape`, `priority`, `skip_list`.
 - **`LiteGraph.wrapFunctionAsNode(type, fn, inputTypes, outputType)`** turns a plain function into a node.
@@ -479,16 +480,59 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Clipboard and fragments:** `canvas.serializeSelection()` returns a fragment: nodes, their links, reroute chains and the selected groups. `canvas.insertFragment(fragment, pos)` inserts it with fresh ids as one undo step, so snippets and templates use the same path as paste.
 
-**Search:** use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match, and results are ranked from best to weakest match: exact, prefix, whole word, alias, description. Filters can be added to the words:
+**Search:** double-click empty canvas, or release a dragged link and choose **Search**. Each row shows the node's title (matched letters marked), its category, its slot types (the one that will connect is marked), badges (preset, subgraph, deprecated, experimental, pack) and a favourite star; the pane beside the list shows the description, usage and slots of the selected row. With an empty query the box lists your favourites, recent nodes and the categories to browse. A dragged link shows as a chip (`takes number`); remove it to search every node.
 
-| Filter | Keeps nodes |
+| Key | Does |
 |---|---|
-| `i:number` | with an input of that type |
-| `o:string` | with an output of that type |
+| ↑ / ↓, PageUp / PageDown, Ctrl+Home / Ctrl+End | move through the results |
+| Enter | add the node and close |
+| Shift+Enter | add the node and keep the box open; the next one goes below |
+| Alt+1…9 | add that row |
+| Tab | complete a filter value (`c:ma` → `c:math`) or a filter name (`is` → `is:`) |
+| Ctrl+D | add or remove the row from your favourites |
+| → / ← | enter or leave a category while browsing |
+| Esc | close |
+
+Settings: `LiteGraph.Search.Limit` (rows shown, 100; `LGraphCanvas.search_limit` still wins when set), `.Debounce` (60 ms after the last key), `.ShowDetails`, `.ShowSlots`, `.GroupBy` (`none`, `category`, `pack`) and `.TypeSelects` (the two slot-type lists of earlier versions instead of the chip, with `search_filter_enabled`). Choosing a sort in the footer saves the preference and replaces a conflicting programmatic sort override. A host can open a subclass with `LGraphCanvas.SearchBox = MySearchBox` (extends `NodeSearchBox`).
+
+Use its X, press Esc, or click outside to dismiss it. Moving the pointer away keeps it open. Every word must match somewhere: the title, the type, aliases, tags, keywords, the category, the pack or the description (strongest to weakest). Matching is forgiving:
+
+- camelCase and punctuation split words: `upper case` finds *toUpperCase*, `xyz` finds *Vec3->XYZ*;
+- initials: `tuc` finds *toUpperCase*, `mtn` finds `math/to_number`;
+- typos: one wrong, missing, extra or swapped letter from 4 letters (`clmap` → *Clamp*), two from 8;
+- letters in order: `mltpy` → *Multiply*.
+
+Exact titles rank first, then words, prefixes, initials, substrings, typos and letters in order. Words in query order rank higher (`xyz to vec3` puts *XYZ->Vec3* first). The setting `LiteGraph.Search.Fuzzy` (`typo`, `subsequence` or `off`) turns the forgiving tiers down; `LiteGraph.nodeSearch.configure({fuzzy, weights})` does the same from code and changes the field weights. Phrases and filters can be added to the words:
+
+| Syntax | Keeps nodes |
+|---|---|
+| `"to upper"` | with these words next to each other, in this order (no typos) |
+| `i:number` | with an input that accepts that type (including wildcard inputs, ranked lower); `i:` alone: with inputs |
+| `o:string` | with an output that gives that type; `o:` alone: with outputs |
 | `c:math` | in that category or a subcategory |
 | `s:core` | from that source |
+| `p:strings` | from a pack whose id or title contains it |
+| `#pure`, `t:pure` | with a tag that is, or starts with, the word |
+| `is:favorite`, `is:recent` | marked as favourite, or recently inserted, in the Nodes palette |
+| `is:deprecated`, `is:experimental` | deprecated or experimental, including ones the settings hide |
 
-Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters, and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI.
+A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywhere but the description), `-"to string"` a phrase, `-c:math3d` a category, `-i:` nodes with inputs. A filter value with spaces goes in quotes (`p:"my pack"`). Prefixes are case-insensitive; an unknown prefix is an ordinary word (`http:x`). `LiteGraph.nodeSearch.registerQueryPrefix("src", {describe, match(def, value, context)})` adds a prefix, and `listQueryPrefixes()` lists them for help and completion.
+
+**Dragging a link:** when a link is dropped on empty canvas, the search shows only nodes that can take it (with `LiteGraph.search_filter_enabled`; otherwise it ranks them first). Exact types rank above multi-types (`number,string`) above wildcards (`*`), which are marked as generic. Inserting a result connects the slot the search found, not just the first slot that fits. The search box never constructs nodes to learn their slots: it reads them from the node definition (`static def` inputs and outputs, the precise path) or the slot-type registry, and lists types that declare neither without ranking them. An event output finds action inputs only. `LiteGraph.isValidConnection` has the final word, so a host that accepts more types (aliases, conversions) sees them too, ranked as related. From code: `LiteGraph.nodeSearch.search(text, {context: {from: "output", type: "number"}})` gives each result its `slot` (`index`, `name`, `type`, `grade`; `index` is -1 for a type that declares no slots in its definition, whose slot is then found on the inserted node with `bestNodeSlot(node, context)`) and `group` (`match`, `generic`); `fallback: true` returns the other matches (group `other`) when nothing connects. Pass `probe: false` to evaluate connection contexts and `i:` / `o:` filters without constructing nodes. `NodeSearch.slotMatch(wanted, slotType, direction)` returns the grade: 3 exact, 2 member, 1.5 related, 1 wildcard, 0 none.
+
+**Ranking and habits:** a result's score adds its text score, the slot grade while dragging a link, and your habits: favourites, recently inserted types and how often you insert each one (a frecency that halves every 14 days), so a type you use daily this week outranks one you used daily last month. With an empty query, favourites and recents come first. While dragging from a node, nodes of its category and pack get a small bonus; deprecated and experimental types lose a little when they are shown at all. Every insertion from the search box or the palette is recorded (`LiteGraph.nodeSearch.usage.record(type)`). Favourites and recents are the palette's (`LiteGraph.Palette.Favorites`, `LiteGraph.Palette.Recent`); counts go in the hidden setting `LiteGraph.Search.Usage`. **Options → Forget node search history** clears recents and counts and keeps favourites (`usage.clear()`; `clear({favorites: true})` drops them too). The setting `LiteGraph.Search.RememberUsage` off stops recording, and recents and counts stop ranking.
+
+| Setting | Values |
+|---|---|
+| `LiteGraph.Search.Weights` | `balanced` (default); `strict`: text only, no typos or letters in order, no habits (close to 0.18); `habit`: favourites, recents and frequency weigh more |
+| `LiteGraph.Search.Sort` | `relevance` (default), `az` (title), `category` (then relevance), `recent` (recently inserted first), `frequent` (most inserted first) |
+| `LiteGraph.Search.RememberUsage` | on (default) / off |
+
+From code: `LiteGraph.nodeSearch.configure({preset, weights, sort, fuzzy, halfLife})` (`null` returns an option to its setting; a weight set to `null` drops its override; `NodeSearch.WEIGHTS` lists the weights and `NodeSearch.PRESETS` the presets), `search(text, {sort, node, now})`, and `registerRanker(id, (def, state) => points, {weight})` for a term of your own, such as "used in this project" (`state` has the usage snapshot, the source node's definition, the query and the context; the disposer removes it). Results have `favorite`.
+
+**Presets, subgraphs and other kinds of results:** the search box also lists the presets registered with `LiteGraph.registerSearchboxExtra(type, description, data)` and the document's subgraph definitions, ranked with the node types (text, slot types, habits). A preset is found by its description and connects like its node type; choosing it inserts that node with `data` applied, and `onSearchBoxSelection` still receives the description. A subgraph definition is found by its name and inserts another instance that shares the definition; definitions that would contain the graph being edited, and component definitions (already node types), are left out. Hosts add their own kinds with `LiteGraph.nodeSearch.registerSearchProvider({id, kind, items(ctx), create(item, ctx) | insert(item, ctx)})` (returns a disposer). Each item is `{id, title, type?, description?, aliases?, tags?, keywords?, category?, inputs?, outputs?}`: with a `type` it inherits that node type's slots and flags. `search(text, {providers: true, graph})` includes them: every result has `kind` (`node`, `preset`, `subgraph`, …) and `id` (the node type, or `provider:item`, also its usage key), and `insertItem(result, {graph, pos})` inserts one as one undo step.
+
+Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on, or the query asks for `is:deprecated`. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters (`lift: "flag"` lets an `is:` flag switch one off), and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI; each result has `type`, `score`, `def` and `ranges` (the matched characters of the title).
 
 **Default keys:**
 
@@ -612,9 +656,13 @@ LiteGraph.layout.register("elk", LiteGraph.layout.constructor.elkEngine(new ELK(
 - **dagre** (`@dagrejs/dagre` 3.1.3) is loaded on first use through the LibraryManager (browser: pinned CDN URL; Node: `npm install @dagrejs/dagre`). When it cannot load, the error says so and names the `layered` engine, which needs nothing.
 - **Command** `litegraph.layout.auto` ("Arrange all nodes" / "Arrange selected nodes" in the canvas menu).
 
-**Palette** (`LiteGraph.palette`): `groups({query, favoritesOnly})` (by pack, then category), `list`, `toggleFavorite` (setting `LiteGraph.Palette.Favorites`), `recent()` (`LiteGraph.Palette.Recent`), `preview(type)` and `insert(canvas, type, pos)` (one undo step). A DOM element dragged onto the canvas with the data type `LGraphCanvas.NODE_DRAG_MIME` (the value is a node type) inserts that node where it is dropped. The Editor's "Nodes" button opens a palette panel with search, favourites, recent types, previews on hover, and drag-to-canvas (setting `LiteGraph.Editor.Palette`).
+The Editor's **Nodes** button opens the palette. With an empty query, browse by pack and category and see recently inserted node types. Star a node to add it to favourites, hover for a preview, and drag or double-click to insert. Use **Expand all** and **Collapse all** when sections are visible.
 
-Expand or collapse each pack and category separately, or use the **Expand all** and **Collapse all** buttons beside the search field. The palette and node search accept the same filters, such as `c:math i:number`.
+With a query, the palette and the canvas search box use the same matcher, filters and ranking. For example, `c:math i:number` finds math nodes that accept a number. The palette includes node types supported by the host. Presets and linked subgraph definitions are available in the canvas search box.
+
+Both search views use **Node search order** (`LiteGraph.Search.Sort`: relevance, A–Z, category, recent or frequent) and **Node search: group results** (`LiteGraph.Search.GroupBy`: none, category or pack). Search results are flat by default. Groups appear in the order of their first match and keep the selected sort order within each group.
+
+Hosts can use `LiteGraph.palette.searchGroups({query, favoritesOnly, sort, groupBy})` for ranked sections, `groups()` for the pack and category browse tree, or `list()` for definitions. The palette also exposes `toggleFavorite(type)`, `recent()`, `preview(type)`, and `insert(canvas, type, pos)` (one undo step). To insert by drag and drop, set `LGraphCanvas.NODE_DRAG_MIME` to the node type in the drag data.
 
 ## Node titles, controls and tooltips
 

@@ -5,7 +5,7 @@ import { LGraphTexture } from "./gltextures.js";
 
 // built-in pack: node types registered below belong to "litegraph/glshaders" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/glshaders", version: LiteGraph.VERSION, title: "WebGL shaders", description: "Shader graph: nodes that generate GLSL code for a texture shader (constants, inputs, math, texture sampling, output).", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/glshaders", version: LiteGraph.VERSION, title: "WebGL shaders", description: "Shader graph: nodes that generate GLSL code for a texture shader (constants, inputs, math, texture sampling, output).", tags: ["shader", "glsl", "webgl"], builtin: true });
 
 var SHADERNODES_COLOR = "#345";
 

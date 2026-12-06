@@ -1,5 +1,5 @@
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/osc", version: LiteGraph.VERSION, title: "Browser OSC", description: "Messages and events over an OSC WebSocket bridge.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/osc", version: LiteGraph.VERSION, title: "Browser OSC", description: "Messages and events over an OSC WebSocket bridge.", tags: ["osc", "network", "music"], builtin: true });
 
 // Load OSC-JS library for both browser and server
 LiteGraph.LibraryManager.registerLibrary({
