@@ -64,7 +64,12 @@ A finishing pass on the node search track after its merge ([PR #12](https://gith
 | `node tools/bench-search.mjs --golden` | 54/54 |
 | `node tools/bench-search.mjs` (Node 22.23.4), twice against `24a8972f` in a worktree | No measurable change. Synthetic 1,000 types: p50 3.3–3.7 ms against 3.3 ms at `24a8972f`, p95 5.1–8.4 ms against 6.2–7.5 ms. This machine is slower than for the step 9 figures. |
 | `npm run check` (Node 22.23.4) | pass: Jest 71 suites / 1,372 tests, integration 185/185, browser smoke 38/38 (Firefox 161), execution parity 5/5, lint, builds, types |
+| `npm run ci:local -- 89d61036` (clean clone of the implementation commit) | pass, see below |
 | Browser: `editor_build.html` at 1280×800 | Browse, typed query, drag from *Const Number* → Search (85 typed results, offered slot bold, hover details), `clamp` + Enter (linked `basic/const[0] → math/clamp[0]`), ← in `c:mat` keeps the text, footer click keeps focus and Esc closes, ↓↓ + Ctrl+C keeps row 1, Ctrl+D stars it and the open palette follows. |
+
+```text
+Local-CI: pass 89d6103 node22.23.4 jest 1372/1372 int 185/185 browser 38/38 execution parity 5/5 snapshot ok
+```
 
 Note: `editor_build.html` loads `build/litegraph.js` from `.lg/local-build/` first. A local build older than the source (here, from before the search merge) mixes an old `NodeSearch` with the new `src/searchbox.js`, and the box throws in browse mode. Run `npm run build` before checking the editor by hand.
 
