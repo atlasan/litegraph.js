@@ -1294,6 +1294,12 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
             panelSaveSetting("LiteGraph.Canvas.Defaults", values);
             graphcanvas.showExecutionNotice?.("Canvas options saved as defaults for new canvases", 2500);
         }).title = "New canvases start with these Canvas options (setting LiteGraph.Canvas.Defaults)";
+        if (LiteGraph.nodeSearch?.usage) {
+            panel.addButton("Forget node search history", () => {
+                LiteGraph.nodeSearch.usage.clear();
+                graphcanvas.showExecutionNotice?.("Recent nodes and search frequency cleared (favourites kept)", 2500);
+            }).title = "Clears recently inserted nodes and how often each was inserted; favourites stay (NodeSearchUsage.clear)";
+        }
 
         panel.filter_state.query = query;
         panel.filter_state.modified = modified;

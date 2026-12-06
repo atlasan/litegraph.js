@@ -28,12 +28,173 @@ import { LiteGraph } from "./litegraph.js";
  * one value. Results are sorted by score, then title, then type.
  */
 
-/** default field weights; `configure({weights})` overrides them (also NodeSearch.WEIGHTS) */
+/** default weights; presets and `configure({weights})` override them (also NodeSearch.WEIGHTS) */
 const NODE_SEARCH_WEIGHTS = Object.freeze({
+    // text: multipliers per field
     title: 1, type: 0.9, aliases: 0.85, tags: 0.8, keywords: 0.7, category: 0.5, pack: 0.4, description: 0.25,
-    // not a field: points per slot grade in a connection context (exact 3 × 8 = 24, wildcard 8)
+    // points per slot grade in a connection context (exact 3 × 8 = 24, wildcard 8)
     context: 8,
+    // points from the source node of a connection: same category, same pack
+    sameCategory: 4, samePack: 3,
+    // usage: a favourite; a recent type (newest gets it all, the oldest of the ring almost none);
+    // frequency (frecency f with a half-life, scaled by 1 − e^(−f/3): 28% after one use, 63% after three)
+    favorite: 15, recent: 8, frequent: 12,
+    // subtracted: deprecated and experimental types (when the filters show them at all)
+    deprecated: 30, experimental: 4,
 });
+
+/** named weight sets (setting LiteGraph.Search.Weights, configure({preset})); also NodeSearch.PRESETS */
+const NODE_SEARCH_PRESETS = Object.freeze({
+    /** the defaults */
+    balanced: Object.freeze({ weights: Object.freeze({}) }),
+    /** close to the 0.18 ranking: no typos or subsequences, no habits, no source node bonus */
+    strict: Object.freeze({ fuzzy: "off", weights: Object.freeze({ favorite: 0, recent: 0, frequent: 0, sameCategory: 0, samePack: 0 }) }),
+    /** your own habits weigh more than small text differences */
+    habit: Object.freeze({ weights: Object.freeze({ favorite: 35, recent: 25, frequent: 35 }) }),
+});
+
+/** sort orders of search results (setting LiteGraph.Search.Sort); also NodeSearch.SORT_MODES */
+const NODE_SEARCH_SORT_MODES = Object.freeze(["relevance", "az", "category", "recent", "frequent"]);
+
+/**
+ * What the user picks: favourites, recently inserted types and how often each type is inserted
+ * (`LiteGraph.nodeSearch.usage`). Favourites and recents are the palette's settings
+ * (`LiteGraph.Palette.Favorites`, `LiteGraph.Palette.Recent`), so the palette and the search agree;
+ * counts live in the hidden setting `LiteGraph.Search.Usage`. With `LiteGraph.Search.RememberUsage`
+ * off nothing is recorded and recents and counts do not rank (favourites still do).
+ *
+ * Frequency is a frecency: each insertion adds 1 to a score that halves every `halfLife` ms
+ * (default 14 days), so a type used daily last month ranks below one used daily this week.
+ */
+export class NodeSearchUsage {
+
+    static RECENT_LIMIT = 30;
+    /** types whose counts are kept (the lowest frecency is dropped first) */
+    static COUNT_LIMIT = 500;
+    static HALF_LIFE = 14 * 24 * 3600 * 1000;
+    static SETTINGS = Object.freeze({
+        favorites: "LiteGraph.Palette.Favorites", recent: "LiteGraph.Palette.Recent",
+        counts: "LiteGraph.Search.Usage", remember: "LiteGraph.Search.RememberUsage",
+    });
+
+    /** @param {() => object|null} [settings] - the settings store (default: LiteGraph.settings) */
+    constructor(settings = () => LiteGraph.settings) {
+        this._settings = settings;
+        this.halfLife = NodeSearchUsage.HALF_LIFE;
+        /** without a settings store (or before its settings are defined), values live here */
+        this._memory = {};
+    }
+
+    _get(key) {
+        const id = NodeSearchUsage.SETTINGS[key];
+        const settings = this._settings?.();
+        if (settings?.has?.(id)) return settings.get(id);
+        return this._memory[id];
+    }
+
+    _set(key, value) {
+        const id = NodeSearchUsage.SETTINGS[key];
+        const settings = this._settings?.();
+        if (settings?.has?.(id)) settings.set(id, value);
+        else this._memory[id] = value;
+    }
+
+    static _types(value) {
+        return Array.isArray(value) ? value.filter((type) => typeof type === "string" && type) : [];
+    }
+
+    /** false when LiteGraph.Search.RememberUsage is off */
+    get remember() {
+        return this._get("remember") !== false;
+    }
+
+    /** @returns {string[]} */
+    favorites() {
+        return NodeSearchUsage._types(this._get("favorites"));
+    }
+
+    isFavorite(type) {
+        return this.favorites().includes(type);
+    }
+
+    /** Adds or removes a favourite (`on` defaults to the opposite); returns whether it is one now. */
+    toggleFavorite(type, on = !this.isFavorite(type)) {
+        if (typeof type !== "string" || !type) return false;
+        const list = this.favorites().filter((entry) => entry !== type);
+        if (on) list.push(type);
+        this._set("favorites", list);
+        return on;
+    }
+
+    /** @returns {string[]} recently inserted types, newest first */
+    recent() {
+        return NodeSearchUsage._types(this._get("recent"));
+    }
+
+    _counts() {
+        const value = this._get("counts");
+        return value && typeof value === "object" && value.types && typeof value.types === "object" ? value.types : {};
+    }
+
+    _decayed(entry, now) {
+        if (!entry || !(entry.score > 0)) return 0;
+        const age = Math.max(0, now - (entry.last ?? now));
+        return entry.score * 2 ** (-age / this.halfLife);
+    }
+
+    /** how many times a type was inserted */
+    count(type) {
+        return this._counts()[type]?.count ?? 0;
+    }
+
+    /** the type's frecency at `now`: insertions, each halved every halfLife */
+    frecency(type, now = Date.now()) {
+        return this._decayed(this._counts()[type], now);
+    }
+
+    /**
+     * Records an insertion: the type moves to the front of the recents and its frecency grows by one.
+     * @returns {boolean} false when nothing was recorded (RememberUsage off, or no type)
+     */
+    record(type, { now = Date.now() } = {}) {
+        if (typeof type !== "string" || !type || !this.remember) return false;
+        this._set("recent", [type, ...this.recent().filter((entry) => entry !== type)].slice(0, NodeSearchUsage.RECENT_LIMIT));
+        const types = { ...this._counts() };
+        const previous = types[type];
+        types[type] = { count: (previous?.count ?? 0) + 1, score: this._decayed(previous, now) + 1, last: now };
+        const names = Object.keys(types);
+        if (names.length > NodeSearchUsage.COUNT_LIMIT) {
+            names.sort((a, b) => this._decayed(types[a], now) - this._decayed(types[b], now));
+            for (const name of names.slice(0, names.length - NodeSearchUsage.COUNT_LIMIT)) if (name !== type) delete types[name];
+        }
+        this._set("counts", { version: 1, types });
+        return true;
+    }
+
+    /** Forgets recents and counts; `favorites: true` forgets the favourites too. */
+    clear({ favorites = false } = {}) {
+        this._set("recent", []);
+        this._set("counts", { version: 1, types: {} });
+        if (favorites) this._set("favorites", []);
+    }
+
+    /**
+     * Everything ranking needs, read once per search.
+     * @returns {{now: number, remember: boolean, favorites: Set<string>, recent: Map<string, number>,
+     *   recentLimit: number, frecency(type: string): number}}
+     */
+    snapshot(now = Date.now()) {
+        const counts = this._counts();
+        const remember = this.remember;
+        return {
+            now, remember,
+            favorites: new Set(this.favorites()),
+            recent: new Map((remember ? this.recent() : []).map((type, index) => [type, index])),
+            recentLimit: NodeSearchUsage.RECENT_LIMIT,
+            frecency: (type) => (remember ? this._decayed(counts[type], now) : 0),
+        };
+    }
+}
 
 /** tier scores of one word against one value (also NodeSearch.TIERS) */
 const NODE_SEARCH_TIERS = Object.freeze({
@@ -172,30 +333,199 @@ export class NodeSearch {
         this._filters = new Map();
         /** @type {Map<string, object>} type → search entry (see entryFor) */
         this._entries = new Map();
-        this._options = { fuzzy: null, weights: { ...NODE_SEARCH_WEIGHTS } };
+        /** configure() choices; `weights` holds overrides only (see the `weights` getter) */
+        this._options = { fuzzy: null, weights: {}, preset: null, sort: null };
+        this._weights = null;
         /** @type {Map<string, {prefix: string, describe: string, match: Function, values?: Function}>} see registerQueryPrefix */
         this._prefixes = new Map();
+        /** @type {Map<string, {id: string, rank: Function, weight: number}>} see registerRanker */
+        this._rankers = new Map();
+        /** favourites, recents and frequencies (see NodeSearchUsage) */
+        this.usage = new NodeSearchUsage();
+    }
+
+    static PRESETS = NODE_SEARCH_PRESETS;
+    static SORT_MODES = NODE_SEARCH_SORT_MODES;
+
+    static _setting(id) {
+        const settings = LiteGraph.settings;
+        return settings?.has?.(id) ? settings.get(id) : null;
     }
 
     /**
-     * Tunes matching. `fuzzy`: "off" (prefix and substring only), "subsequence" (adds letters in
-     * order), "typo" (adds both; the default). Without a `fuzzy` here, the setting
-     * `LiteGraph.Search.Fuzzy` decides. `weights`: per-field multipliers (see NodeSearch.WEIGHTS).
-     * @param {{fuzzy?: "off"|"subsequence"|"typo"|null, weights?: object}} options
-     * @returns {object} the current options
+     * Tunes matching and ranking. Every option left out keeps its value; `null` goes back to the setting.
+     * - `fuzzy`: "off" (prefixes, words, initials, substrings), "subsequence" (adds letters in order),
+     *   "typo" (adds both). Order: configure, then the preset, then `LiteGraph.Search.Fuzzy`, else "typo".
+     * - `preset`: a name from NodeSearch.PRESETS ("balanced", "strict", "habit"); else
+     *   `LiteGraph.Search.Weights`.
+     * - `weights`: overrides on top of the preset (see NodeSearch.WEIGHTS); a key set to null drops
+     *   its override, `weights: null` drops them all.
+     * - `sort`: a mode from NodeSearch.SORT_MODES; else `LiteGraph.Search.Sort`, else "relevance".
+     * - `halfLife`: of the usage frecency, in ms.
+     * @param {{fuzzy?: "off"|"subsequence"|"typo"|null, preset?: string|null, weights?: object|null, sort?: string|null, halfLife?: number}} options
+     * @returns {{fuzzy: string, preset: string, sort: string, weights: object, halfLife: number}} the options in force
      */
-    configure({ fuzzy, weights } = {}) {
+    configure({ fuzzy, preset, weights, sort, halfLife } = {}) {
         if (fuzzy !== undefined) this._options.fuzzy = fuzzy;
-        if (weights) this._options.weights = { ...this._options.weights, ...weights };
-        return { fuzzy: this.fuzzy, weights: { ...this._options.weights } };
+        if (preset !== undefined) {
+            if (preset !== null && !Object.hasOwn(NODE_SEARCH_PRESETS, preset)) throw new RangeError(`unknown node search preset: ${preset}`);
+            this._options.preset = preset;
+        }
+        if (sort !== undefined) {
+            if (sort !== null && !NODE_SEARCH_SORT_MODES.includes(sort)) throw new RangeError(`unknown node search sort: ${sort}`);
+            this._options.sort = sort;
+        }
+        if (weights === null) this._options.weights = {};
+        else if (weights) {
+            const next = { ...this._options.weights, ...weights };
+            for (const key of Object.keys(next)) if (next[key] === null || next[key] === undefined) delete next[key];
+            this._options.weights = next;
+        }
+        if (halfLife !== undefined) this.usage.halfLife = halfLife > 0 ? halfLife : NodeSearchUsage.HALF_LIFE;
+        this._weights = null;
+        this._scoringCache = null;
+        return { fuzzy: this.fuzzy, preset: this.preset, sort: this.sortMode, weights: { ...this.weights }, halfLife: this.usage.halfLife };
     }
 
-    /** the fuzzy level in force: configure() first, then the setting, else "typo" */
+    /** the preset in force: configure(), then LiteGraph.Search.Weights, else "balanced" */
+    get preset() {
+        if (this._options.preset) return this._options.preset;
+        const value = NodeSearch._setting("LiteGraph.Search.Weights");
+        return Object.hasOwn(NODE_SEARCH_PRESETS, value) ? value : "balanced";
+    }
+
+    /** the weights in force: defaults, then the preset, then configure() overrides (frozen) */
+    get weights() {
+        const preset = this.preset;
+        if (this._weights?.preset !== preset) {
+            this._weights = { preset, value: Object.freeze({ ...NODE_SEARCH_WEIGHTS, ...NODE_SEARCH_PRESETS[preset].weights, ...this._options.weights }) };
+        }
+        return this._weights.value;
+    }
+
+    /** the sort mode in force: configure(), then LiteGraph.Search.Sort, else "relevance" */
+    get sortMode() {
+        if (this._options.sort) return this._options.sort;
+        const value = NodeSearch._setting("LiteGraph.Search.Sort");
+        return NODE_SEARCH_SORT_MODES.includes(value) ? value : "relevance";
+    }
+
+    /** weights, fuzzy level and the best fuzzy score in force (search() keeps one per call in `_frame`) */
+    _scoring() {
+        const weights = this.weights;
+        const fuzzy = this.fuzzy;
+        let cached = this._scoringCache;
+        if (cached?.weights !== weights || cached.fuzzy !== fuzzy) {
+            // the best a fuzzy match can score: tried only when no strict match reaches it
+            const fuzzyCeiling = fuzzy === "off" ? 0 : NODE_SEARCH_TIERS.typo * Math.max(...[...FUZZY_FIELDS].map((field) => weights[field] ?? 0));
+            cached = this._scoringCache = { weights, fuzzy, fuzzyCeiling };
+        }
+        return cached;
+    }
+
+    /** the fuzzy level in force: configure(), then the preset, then the setting, else "typo" */
     get fuzzy() {
         if (this._options.fuzzy) return this._options.fuzzy;
-        const settings = LiteGraph.settings;
-        const value = settings?.has?.("LiteGraph.Search.Fuzzy") ? settings.get("LiteGraph.Search.Fuzzy") : null;
+        const fromPreset = NODE_SEARCH_PRESETS[this.preset].fuzzy;
+        if (fromPreset) return fromPreset;
+        const value = NodeSearch._setting("LiteGraph.Search.Fuzzy");
         return ["off", "subsequence", "typo"].includes(value) ? value : "typo";
+    }
+
+    /**
+     * Adds a ranking term. `rank(def, state)` returns points (or a fraction to scale by `weight`);
+     * `state` is what rankState() returns (usage snapshot, source definition, query, context, now).
+     * A ranker that throws or returns a non-number adds nothing.
+     * @param {string} id
+     * @param {(def: object, state: object) => number} rank
+     * @param {{weight?: number}} [options]
+     * @returns {() => void} disposer
+     */
+    registerRanker(id, rank, { weight = 1 } = {}) {
+        if (typeof id !== "string" || !id) throw new TypeError("ranker id must be a non-empty string");
+        if (typeof rank !== "function") throw new TypeError(`ranker ${id}: rank must be a function`);
+        const entry = { id, rank, weight };
+        this._rankers.set(id, entry);
+        return () => { if (this._rankers.get(id) === entry) this._rankers.delete(id); };
+    }
+
+    /** @returns {Array<{id: string, weight: number}>} */
+    listRankers() {
+        return [...this._rankers.values()].map(({ id, weight }) => ({ id, weight }));
+    }
+
+    /**
+     * What the non-text ranking terms need, computed once per search.
+     * @param {{context?: object|null, node?: object|null, query?: object|null, now?: number}} [options]
+     *   `node`: the node a link is dragged from (its category and pack earn a bonus)
+     */
+    rankState({ context = null, node = null, query = null, now = Date.now() } = {}) {
+        const sourceType = node?.type ?? context?.node?.type ?? null;
+        return {
+            weights: this.weights, now, query, context,
+            source: sourceType ? LiteGraph.getNodeDefinition(sourceType) : null,
+            usage: this.usage.snapshot(now),
+            rankers: [...this._rankers.values()],
+        };
+    }
+
+    /**
+     * Points beyond the text and the slot grade: favourite, recent, frequency, the source node's
+     * category and pack, registered rankers, minus the deprecated / experimental penalties.
+     * @param {object} def
+     * @param {object} [state] - from rankState()
+     */
+    rankBonus(def, state = this.rankState()) {
+        const weights = state.weights;
+        const usage = state.usage;
+        const type = def.type;
+        let points = 0;
+        if (usage.favorites.has(type)) points += weights.favorite ?? 0;
+        if (usage.remember) {
+            const index = usage.recent.get(type);
+            if (index !== undefined) points += (weights.recent ?? 0) * (1 - index / usage.recentLimit);
+            const frecency = usage.frecency(type);
+            if (frecency > 0) points += (weights.frequent ?? 0) * (1 - Math.exp(-frecency / 3));
+        }
+        if (def.deprecated) points -= weights.deprecated ?? 0;
+        if (def.experimental) points -= weights.experimental ?? 0;
+        const source = state.source;
+        if (source) {
+            if (source.category && def.category === source.category) points += weights.sameCategory ?? 0;
+            if (source.pack && def.pack === source.pack) points += weights.samePack ?? 0;
+        }
+        for (const ranker of state.rankers) {
+            let value = 0;
+            try { value = Number(ranker.rank(def, state)); } catch { value = 0; }
+            if (Number.isFinite(value)) points += value * ranker.weight;
+        }
+        return points;
+    }
+
+    /**
+     * Sorts results in place: `relevance` (score, then title, then type), `az` (title), `category`
+     * (category path, then relevance), `recent` (newest recent first, the rest by relevance),
+     * `frequent` (frecency, then relevance). Results need `type`, `score` and `def`.
+     * @param {Array<{type: string, score: number, def?: object}>} results
+     * @param {string} [mode]
+     * @param {object} [state] - from rankState(), for the usage modes
+     */
+    sortResults(results, mode = this.sortMode, state = null) {
+        const title = (result) => String(result.def?.title ?? result.type);
+        const relevance = (a, b) => b.score - a.score || title(a).localeCompare(title(b)) || a.type.localeCompare(b.type);
+        let compare = relevance;
+        if (mode === "az") {
+            compare = (a, b) => title(a).localeCompare(title(b)) || a.type.localeCompare(b.type);
+        } else if (mode === "category") {
+            compare = (a, b) => String(a.def?.category ?? "").localeCompare(String(b.def?.category ?? "")) || relevance(a, b);
+        } else if (mode === "recent" || mode === "frequent") {
+            const usage = (state ?? this.rankState()).usage;
+            const key = new Map(results.map((result) => [result, mode === "recent"
+                ? usage.recent.get(result.type) ?? Infinity
+                : -usage.frecency(result.type)]));
+            compare = (a, b) => (key.get(a) - key.get(b)) || relevance(a, b);
+        }
+        return results.sort(compare);
     }
 
     /**
@@ -499,10 +829,7 @@ export class NodeSearch {
         const terms = NodeSearch._prepareTerms(query);
         if (!terms.length) return { score: 0, ranges: [] };
         const entry = this.entryFor(def);
-        const weights = this._options.weights;
-        const fuzzy = this.fuzzy;
-        // the best a fuzzy match can score: tried only when no strict match reaches it
-        const fuzzyCeiling = fuzzy === "off" ? 0 : NODE_SEARCH_TIERS.typo * Math.max(...[...FUZZY_FIELDS].map((field) => weights[field] ?? 0));
+        const { weights, fuzzy, fuzzyCeiling } = this._frame ?? this._scoring();
         let total = 0;
         const ranges = [];
         // per value (field + index): the token each word matched, for the word-order bonus
@@ -862,15 +1189,11 @@ export class NodeSearch {
     /** a context for prefix matchers: lazy slot types, favourites and recents */
     static _matchContext(search, inputs, outputs) {
         let favorites, recent;
-        const list = (id) => {
-            const settings = LiteGraph.settings;
-            const value = settings?.has?.(id) ? settings.get(id) : null;
-            return new Set(Array.isArray(value) ? value : []);
-        };
+        const usage = search?.usage ?? new NodeSearchUsage();
         return {
             search, inputs, outputs,
-            favorites: () => (favorites ??= list("LiteGraph.Palette.Favorites")),
-            recent: () => (recent ??= list("LiteGraph.Palette.Recent")),
+            favorites: () => (favorites ??= new Set(usage.favorites())),
+            recent: () => (recent ??= new Set(usage.recent())),
         };
     }
 
@@ -879,7 +1202,7 @@ export class NodeSearch {
         const { excludeWords: words, excludePhrases: phrases } = plan;
         if (!words.length && !phrases.length) return false;
         const entry = this.entryFor(def);
-        const weights = this._options.weights;
+        const weights = this.weights;
         for (const field in entry.fields) {
             // descriptions are prose: "-sum" should not drop Add for "sum of two numbers"
             if (field === "description" || !(weights[field] ?? 0)) continue;
@@ -976,18 +1299,23 @@ export class NodeSearch {
     /**
      * Searches registered node types.
      *
-     * With a connection `context` ({from, type}, see contextMatch), only nodes with a compatible slot
-     * are kept, each result carries that `slot` and its `group`, and the slot grade adds
-     * `weights.context` points per grade step, so exact types rank above multi-types above
-     * wildcards. `fallback: true` returns the other matches (group "other", no slot) when nothing
-     * connects. `i:` / `o:` filters rank the same way when there is no context.
+     * score = text + slot grade × `weights.context` + rankBonus (favourite, recent, frequency,
+     * source node, rankers, penalties); see NodeSearch.WEIGHTS and the presets.
+     *
+     * With a connection `context` ({from, type, node?}, see contextMatch), only nodes with a
+     * compatible slot are kept, each result carries that `slot` and its `group`, and exact types
+     * rank above multi-types above wildcards. `fallback: true` returns the other matches (group
+     * "other", no slot) when nothing connects. `i:` / `o:` filters rank the same way when there is no
+     * context. An empty query lists everything the filters keep, favourites and recents first.
      * @param {string|object} text - query text, or a parsed query
-     * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: {from: "output"|"input", type: *}|null, fallback?: boolean}} [options]
-     * @returns {Array<{type: string, score: number, def: object, ranges: Array<[number, number]>, slot?: object|null, group?: string}>}
+     * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: {from: "output"|"input", type: *, node?: object}|null,
+     *   fallback?: boolean, sort?: string, node?: object|null, now?: number}} [options]
+     * @returns {Array<{type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, group?: string}>}
      */
-    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false } = {}) {
+    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false, sort = this.sortMode, node = null, now } = {}) {
         const query = typeof text === "string" ? NodeSearch.parseQuery(text) : text;
-        const contextWeight = this._options.weights.context ?? 0;
+        const state = this.rankState({ context, node, query, now });
+        const contextWeight = state.weights.context ?? 0;
         // i:/o: filter values rank like a context when there is none
         const implied = context ? [] : [
             ...(query.filters?.i ?? []).filter(Boolean).map((type) => ({ from: "output", type })),
@@ -995,30 +1323,36 @@ export class NodeSearch {
         ];
         const results = [];
         const others = [];
-        for (const type of types) {
-            const def = LiteGraph.getNodeDefinition(type);
-            if (!def) continue;
-            if (applyFilters && !this.passesFilters(def, query)) continue;
-            if (!this.matchesQueryFilters(def, query)) continue;
-            const scored = this.scoreDefinition(def, query);
-            if (!scored) continue;
-            const result = { type, score: scored.score, def, ranges: scored.ranges };
-            if (context) {
-                const { grade, slot } = this.contextMatch(def, context);
-                if (!grade) {
-                    if (fallback) others.push({ ...result, slot: null, group: "other" });
-                    continue;
+        const outer = this._frame;
+        this._frame = this._scoring(); // settings read once per search, not per definition
+        try {
+            for (const type of types) {
+                const def = LiteGraph.getNodeDefinition(type);
+                if (!def) continue;
+                if (applyFilters && !this.passesFilters(def, query)) continue;
+                if (!this.matchesQueryFilters(def, query)) continue;
+                const scored = this.scoreDefinition(def, query);
+                if (!scored) continue;
+                const result = { type, score: scored.score + this.rankBonus(def, state), def, ranges: scored.ranges, favorite: state.usage.favorites.has(type) };
+                if (context) {
+                    const { grade, slot } = this.contextMatch(def, context);
+                    if (!grade) {
+                        if (fallback) others.push({ ...result, slot: null, group: "other" });
+                        continue;
+                    }
+                    result.score += grade * contextWeight;
+                    result.slot = slot;
+                    result.group = NodeSearch.groupOf(grade);
+                } else {
+                    for (const wanted of implied) result.score += this.contextMatch(def, wanted).grade * contextWeight;
                 }
-                result.score += grade * contextWeight;
-                result.slot = slot;
-                result.group = NodeSearch.groupOf(grade);
-            } else {
-                for (const wanted of implied) result.score += this.contextMatch(def, wanted).grade * contextWeight;
+                results.push(result);
             }
-            results.push(result);
+        } finally {
+            this._frame = outer;
         }
         const list = results.length || !context ? results : others;
-        list.sort((a, b) => b.score - a.score || String(a.def.title).localeCompare(String(b.def.title)) || a.type.localeCompare(b.type));
+        this.sortResults(list, sort, state);
         return limit >= 0 ? list.slice(0, limit) : list;
     }
 }

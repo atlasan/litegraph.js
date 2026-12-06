@@ -3582,7 +3582,43 @@ export declare const SubgraphDefs: {
 /** The search entry of a node definition (see NodeSearch.entryFor). */
 export interface NodeSearchValue { text: string; tokens: string[]; starts: number[]; joined: string; initials: string; mask: number; tokenMasks: number[] }
 export interface NodeSearchSlot { index: number; name: string | null; type: string | number; grade: number }
-export interface NodeSearchContext { from: 'output' | 'input'; type: string | number }
+export interface NodeSearchContext { from: 'output' | 'input'; type: string | number; /** the node the link comes from (its category and pack earn a bonus) */ node?: { type: string } | null }
+export type NodeSearchSortMode = 'relevance' | 'az' | 'category' | 'recent' | 'frequent';
+export type NodeSearchFuzzy = 'off' | 'subsequence' | 'typo';
+/** Usage read once per search (NodeSearchUsage.snapshot). */
+export interface NodeSearchUsageSnapshot { now: number; remember: boolean; favorites: Set<string>; recent: Map<string, number>; recentLimit: number; frecency(type: string): number }
+/** What the non-text ranking terms see (NodeSearch.rankState). */
+export interface NodeSearchRankState {
+    weights: Readonly<Record<string, number>>; now: number; query: NodeSearchQuery | null; context: NodeSearchContext | null;
+    /** the definition of the node a link comes from */
+    source: NodeDefinition | null;
+    usage: NodeSearchUsageSnapshot;
+    rankers: Array<{ id: string; rank(def: NodeDefinition, state: NodeSearchRankState): number; weight: number }>;
+}
+/** Favourites, recents (the palette's settings) and frecency counts (LiteGraph.Search.Usage); LiteGraph.nodeSearch.usage. */
+export declare class NodeSearchUsage {
+    static RECENT_LIMIT: number;
+    static COUNT_LIMIT: number;
+    /** default half-life of the frecency, in ms (14 days) */
+    static HALF_LIFE: number;
+    static readonly SETTINGS: Readonly<{ favorites: string; recent: string; counts: string; remember: string }>;
+    constructor(settings?: () => SettingsRegistry | null);
+    halfLife: number;
+    /** false when LiteGraph.Search.RememberUsage is off */
+    readonly remember: boolean;
+    favorites(): string[];
+    isFavorite(type: string): boolean;
+    toggleFavorite(type: string, on?: boolean): boolean;
+    /** newest first */
+    recent(): string[];
+    count(type: string): number;
+    frecency(type: string, now?: number): number;
+    /** false when nothing was recorded (RememberUsage off, or no type) */
+    record(type: string, options?: { now?: number }): boolean;
+    /** forgets recents and counts; `favorites: true` forgets the favourites too */
+    clear(options?: { favorites?: boolean }): void;
+    snapshot(now?: number): NodeSearchUsageSnapshot;
+}
 export interface NodeSearchResult {
     type: string; score: number; def: NodeDefinition;
     /** matched character ranges of the title */
@@ -3591,6 +3627,8 @@ export interface NodeSearchResult {
     slot?: Readonly<NodeSearchSlot> | null;
     /** with a context: "match" (typed), "generic" (wildcard) or "other" (fallback) */
     group?: 'match' | 'generic' | 'other';
+    /** a favourite type */
+    favorite: boolean;
 }
 export declare class NodeSearch {
     /** the 0.18 prefixes; QUERY_PREFIXES lists every built-in */
@@ -3614,15 +3652,34 @@ export declare class NodeSearch {
     /** adds a `prefix:value` filter; built-ins cannot be replaced */
     registerQueryPrefix(prefix: string, spec: { describe?: string; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean; values?(): string[] }): () => void;
     listQueryPrefixes(): Array<{ prefix: string; describe: string; builtin: boolean; values: string[] | null }>;
-    /** default field weights: title, type, aliases, tags, keywords, category, pack, description; `context`: points per slot grade */
+    /** default weights: per field (title, type, aliases, tags, keywords, category, pack, description); points for `context` (per slot grade), `sameCategory`, `samePack`, `favorite`, `recent`, `frequent`; penalties `deprecated`, `experimental` */
     static readonly WEIGHTS: Readonly<Record<string, number>>;
+    /** named weight sets: balanced, strict (no fuzzy, no habits), habit */
+    static readonly PRESETS: Readonly<Record<string, Readonly<{ fuzzy?: NodeSearchFuzzy; weights: Readonly<Record<string, number>> }>>>;
+    static readonly SORT_MODES: readonly NodeSearchSortMode[];
     /** tier scores: exact, firstWord, word, prefix, wordPrefix, initials, initialsPrefix, substring, typo, typo2, subsequence, orderBonus, sameValue */
     static readonly TIERS: Readonly<Record<string, number>>;
     constructor();
-    /** tunes matching; returns the options in force */
-    configure(options?: { fuzzy?: 'off' | 'subsequence' | 'typo' | null; weights?: Partial<Record<string, number>> }): { fuzzy: 'off' | 'subsequence' | 'typo'; weights: Record<string, number> };
-    /** the fuzzy level in force: configure(), then the setting LiteGraph.Search.Fuzzy, else "typo" */
-    readonly fuzzy: 'off' | 'subsequence' | 'typo';
+    /** favourites, recents and frecency */
+    usage: NodeSearchUsage;
+    /** tunes matching and ranking (null: back to the setting; a weight set to null drops its override); returns the options in force */
+    configure(options?: { fuzzy?: NodeSearchFuzzy | null; preset?: string | null; weights?: Partial<Record<string, number | null>> | null; sort?: NodeSearchSortMode | null; halfLife?: number }): { fuzzy: NodeSearchFuzzy; preset: string; sort: NodeSearchSortMode; weights: Record<string, number>; halfLife: number };
+    /** the fuzzy level in force: configure(), then the preset, then the setting LiteGraph.Search.Fuzzy, else "typo" */
+    readonly fuzzy: NodeSearchFuzzy;
+    /** configure(), then LiteGraph.Search.Weights, else "balanced" */
+    readonly preset: string;
+    /** defaults, then the preset, then configure() overrides */
+    readonly weights: Readonly<Record<string, number>>;
+    /** configure(), then LiteGraph.Search.Sort, else "relevance" */
+    readonly sortMode: NodeSearchSortMode;
+    /** adds a ranking term: `rank` returns points, times `weight` (default 1) */
+    registerRanker(id: string, rank: (def: NodeDefinition, state: NodeSearchRankState) => number, options?: { weight?: number }): () => void;
+    listRankers(): Array<{ id: string; weight: number }>;
+    rankState(options?: { context?: NodeSearchContext | null; node?: { type: string } | null; query?: NodeSearchQuery | null; now?: number }): NodeSearchRankState;
+    /** favourite, recent, frequency, source node, rankers, minus penalties */
+    rankBonus(def: NodeDefinition, state?: NodeSearchRankState): number;
+    /** sorts in place and returns the array */
+    sortResults<T extends { type: string; score: number; def?: NodeDefinition }>(results: T[], mode?: NodeSearchSortMode, state?: NodeSearchRankState | null): T[];
     /** the cached search entry of a definition, rebuilt when the definition object changes */
     entryFor(def: NodeDefinition): { def: NodeDefinition; fields: Record<string, NodeSearchValue[]> };
     /** forgets cached entries (all, or one type) */
@@ -3643,5 +3700,5 @@ export declare class NodeSearch {
     static matchesFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     /** -1 when a word does not match */
     static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): number;
-    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean }): NodeSearchResult[];
+    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean; sort?: NodeSearchSortMode; node?: { type: string } | null; now?: number }): NodeSearchResult[];
 }

@@ -6,7 +6,8 @@ import { LiteGraph } from "./litegraph.js";
  * can draw their own from the same data.
  *
  * Favourites live in the setting `LiteGraph.Palette.Favorites`, recently used types in
- * `LiteGraph.Palette.Recent`, so they persist with the other settings.
+ * `LiteGraph.Palette.Recent`, so they persist with the other settings. Both go through the node
+ * search's usage store (LiteGraph.nodeSearch.usage), so search ranking sees them too.
  */
 export class NodePalette {
 
@@ -136,9 +137,14 @@ export class NodePalette {
         return { nodes, skipped, entries };
     }
 
+    /** the search's usage store (LiteGraph.nodeSearch.usage), which owns favourites and recents */
+    get _usage() {
+        return this.host?.nodeSearch?.usage ?? null;
+    }
+
     /** @returns {string[]} favourite node types */
     favorites() {
-        return this._list("LiteGraph.Palette.Favorites");
+        return this._usage?.favorites() ?? this._list("LiteGraph.Palette.Favorites");
     }
 
     isFavorite(type) {
@@ -147,20 +153,22 @@ export class NodePalette {
 
     /** Adds or removes a favourite; returns whether it is now a favourite. */
     toggleFavorite(type, on = !this.isFavorite(type)) {
+        if (this._usage) return this._usage.toggleFavorite(type, on);
         const list = this.favorites().filter((entry) => entry !== type);
         if (on) list.push(type);
         this._settings?.set("LiteGraph.Palette.Favorites", list);
         return on;
     }
 
-    /** @returns {string[]} recently used node types, newest first */
+    /** @returns {string[]} recently used node types, newest first (at most RECENT_LIMIT) */
     recent() {
-        return this._list("LiteGraph.Palette.Recent");
+        return (this._usage?.recent() ?? this._list("LiteGraph.Palette.Recent")).slice(0, NodePalette.RECENT_LIMIT);
     }
 
-    /** Records that a type was inserted (newest first, at most RECENT_LIMIT). */
+    /** Records that a type was inserted (NodeSearchUsage.record: recents and search frequency). */
     recordUse(type) {
         if (typeof type !== "string" || !type) return;
+        if (this._usage) { this._usage.record(type); return; }
         const list = [type, ...this.recent().filter((entry) => entry !== type)].slice(0, NodePalette.RECENT_LIMIT);
         this._settings?.set("LiteGraph.Palette.Recent", list);
     }

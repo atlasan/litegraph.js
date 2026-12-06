@@ -254,6 +254,58 @@ Without the per-entry context cache, dragging measured 4.6 ms.
 
 The `qs/` fixtures of `test/node-search.test.js` declare `def.inputs` that their constructors never add; a definition's slots describe the class and do not build it. The search box checks the real slot before connecting, so such a mismatch falls back to `connectByType`.
 
+## Step 6: ranking and usage
+
+### Changes
+
+- `NodeSearchUsage` (`LiteGraph.nodeSearch.usage`):
+  - favourites and recents are the palette's settings (`LiteGraph.Palette.Favorites`, `LiteGraph.Palette.Recent`), so the palette and the search share one list. The plan's own `LiteGraph.Search.Usage` store for them would have split them;
+  - frecency counts go in the hidden setting `LiteGraph.Search.Usage` (`{version: 1, types: {type: {count, score, last}}}`, at most 500 types). Each insertion adds 1 to a score that halves every `halfLife` (14 days);
+  - `record(type, {now})` keeps a ring of 30 recents (the palette still shows 12);
+  - also `toggleFavorite`, `count`, `frecency`, `clear({favorites})` and `snapshot(now)`, which ranking reads once per search;
+  - with `LiteGraph.Search.RememberUsage` off nothing is recorded, and recents and counts stop ranking; favourites still rank.
+- Ranking: `score = text + slot grade × context + rankBonus`. `rankBonus(def, rankState(...))` adds:
+  - `favorite` (15);
+  - `recent` (8, scaled down along the ring);
+  - `frequent` (12 × (1 − e^(−f/3)): 28% after one use, 63% after three);
+  - `sameCategory` (4) and `samePack` (3) when a link comes from a node (`node` option, or `context.node`);
+  - registered rankers;
+  - minus `deprecated` (30) and `experimental` (4).
+  An empty query therefore lists favourites and recents first.
+- Presets `NodeSearch.PRESETS` (setting `LiteGraph.Search.Weights`, `configure({preset})`):
+  - `balanced`: the defaults;
+  - `strict`: fuzzy off and no habit or source terms, close to 0.18;
+  - `habit`: favourite 35, recent 25, frequent 35.
+  `weights` = defaults, then the preset, then `configure({weights})` overrides (a key set to null drops its override). The fuzzy order is configure, then the preset, then `LiteGraph.Search.Fuzzy`.
+- Sort modes `NodeSearch.SORT_MODES`: `relevance`, `az`, `category`, `recent`, `frequent` (setting `LiteGraph.Search.Sort`, `configure({sort})`, `search(text, {sort})`). `sortResults(results, mode, state)` does the sorting for the search and the box.
+- `registerRanker(id, rank, {weight})` returns a disposer. A ranker that throws or returns a non-number adds nothing.
+- The search box adds `rankBonus`, sorts by the mode in force, passes the source node, and records each insertion (both the plain one and the splice). `NodePalette` favourites, recents and `recordUse` go through the usage store. Options gains a **Forget node search history** button (`usage.clear()`).
+- The plan's "wildcard-only" penalty was not added: the slot grade already ranks a wildcard match 16 points below an exact one.
+- Docs (`docs/guide.md`, "Ranking and habits"), `CHANGES.md`, declarations (`NodeSearchUsage`, `NodeSearchRankState`, `NodeSearchSortMode`, the new methods and options) and the codebase map are updated.
+
+### Results
+
+The golden table stays at **54/54**: its catalog has no usage, so only the penalties could move it, and none did.
+
+The workstation was under load during this step, so absolute times are higher than step 5's (3.0 ms then). The benchmark alternated runs of the step 5 commit and this step on the same machine (p95 per keystroke, both sets, 1,138 types):
+
+| Version | p95 (ms), three alternating runs | while dragging from a number output |
+|---|---|---|
+| step 5 (`fe598556`) | 5.0, 4.3, 6.3 | 5.3, 5.8, 5.5 |
+| step 6 | 4.2, 5.2, 4.1 | 4.9, 6.0, 4.8 |
+
+A first version was about 15% slower than step 5, because the new `weights` and `fuzzy` getters read three settings per definition on every keystroke. `search()` now resolves them once per call (`_scoring`, kept in `_frame`).
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `test/node-search.test.js` | 12 new tests: recents ring and counts; frecency halving and `halfLife`; favourites, recents and frequency lifting equal text matches, shared with the palette; last month's habit below this week's; `RememberUsage` off; `clear()` with and without favourites; each sort mode from the option, `configure` and the setting; presets (`strict` drops typos and habits, `habit` lets a favourite beat a closer word match, overrides and `null`); `registerRanker` (points, failure, disposer); source category bonus and penalties; empty query lists favourites and recents first |
+| `test/search-box-context.test.js` | inserting from the box records the type; a favourite leads the box when the text ties |
+| `node tools/bench-search.mjs --golden` | 54/54 |
+| `npm run check` (Node 22.23.5) | pass: Jest 1315 tests, integration 185/185, builds, types, browser smoke 25/25, execution parity 5/5 |
+| Browser by hand | not exercised; the search box UI changes in step 8 |
+
 ## Left open
 
-- Steps 6–9 of the plan.
+- Steps 7–9 of the plan.

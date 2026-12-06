@@ -99,3 +99,24 @@ test('the search box never constructs a node to learn its slots', () => {
     expect(built).toBe(1); // only the inserted node
     LiteGraph.unregisterNodeType('sbx/probe_counter');
 });
+
+test('an insertion is recorded for ranking, and a favourite leads the box (node search plan, step 6)', () => {
+    const usage = LiteGraph.nodeSearch.usage;
+    usage.clear({ favorites: true });
+    jest.useFakeTimers({ doNotFake: ['performance'] });
+    try {
+        const { canvas, source } = setup();
+        canvas.showSearchBox(event(canvas), { node_from: source, slot_from: 0, type_filter_in: 'number' });
+        enter(canvas, 'sbx pair');
+        expect(usage.recent()[0]).toBe('sbx/pair');
+        expect(usage.count('sbx/pair')).toBe(1);
+        // with no link dragged, the text ties: the favourite first, then the recent type
+        usage.toggleFavorite('sbx/only_any');
+        canvas.showSearchBox(event(canvas), {});
+        expect(shown(canvas).slice(0, 2).map(([type]) => type)).toEqual(['sbx/only_any', 'sbx/pair']);
+        canvas.search_box.close();
+    } finally {
+        jest.useRealTimers();
+        usage.clear({ favorites: true });
+    }
+});

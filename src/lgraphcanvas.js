@@ -8594,6 +8594,7 @@ export class LGraphCanvas {
                             graphcanvas.showExecutionNotice("Choose a node that can connect to both sides of this link.");
                             return false;
                         }
+                        LiteGraph.nodeSearch?.usage?.record(node.type); // recents and frequency (NodeSearchUsage)
                         dialog.close();
                         return true;
                     }
@@ -8670,6 +8671,7 @@ export class LGraphCanvas {
                     }
 
                     insertGraph.onGraphChanged({ action: "insertNode" }); // the add itself skips history
+                    LiteGraph.nodeSearch?.usage?.record(node.type); // recents and frequency (NodeSearchUsage)
                     } finally {
                         if (!options.splice_link) {
                             insertGraph.commitTransaction();
@@ -8759,7 +8761,8 @@ export class LGraphCanvas {
                     const textScore = def && (query.terms.length || query.phrases.length) ? NodeSearch.score(def, query) : 0;
                     if ((!options.show_all_if_empty || str) && textScore < 0)
                         return false;
-                    scores.set(type, textScore);
+                    // favourites, recents, frequency, the source node, rankers, penalties (NodeSearch.rankBonus)
+                    scores.set(type, def && rank ? textScore + search.rankBonus(def, rank) : textScore);
 
                     // slot types: the dragged link's type (or the type selects) as a connection context
                     // (NodeSearch.contextMatch): only compatible nodes when filtering, the best slot
@@ -8797,7 +8800,8 @@ export class LGraphCanvas {
                 if (typeIn !== false && typeIn !== null && typeIn !== undefined && typeIn !== "") contexts.push({ from: "output", type: contextType(typeIn) });
                 if (typeOut !== false && typeOut !== null && typeOut !== undefined && typeOut !== "") contexts.push({ from: "input", type: contextType(typeOut) });
                 const genericTypes = new Set();
-                const contextWeight = LiteGraph.nodeSearch ? (LiteGraph.nodeSearch.configure().weights.context ?? 0) : 0;
+                const contextWeight = LiteGraph.nodeSearch?.weights?.context ?? 0;
+                const rank = LiteGraph.nodeSearch?.rankState?.({ node: options.node_from ?? options.node_to ?? null, query }) ?? null;
                 chosenSlots.clear();
 
                 // extras
@@ -8836,9 +8840,14 @@ export class LGraphCanvas {
                 if (Array.prototype.filter) { // filter supported
                     let keys = Object.keys( LiteGraph.registered_node_types ); // types
                     filtered = keys.filter( inner_test_filter );
-                    // best matches first (see NodeSearch.score), then alphabetical by title
-                    filtered.sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)
-                        || String(LiteGraph.getNodeDefinition(a)?.title ?? a).localeCompare(String(LiteGraph.getNodeDefinition(b)?.title ?? b)));
+                    // the sort mode in force (NodeSearch.sortResults; relevance: best score, then title)
+                    if (LiteGraph.nodeSearch?.sortResults) {
+                        const rows = filtered.map((type) => ({ type, score: scores.get(type) ?? 0, def: LiteGraph.getNodeDefinition(type) }));
+                        filtered = LiteGraph.nodeSearch.sortResults(rows, undefined, rank).map((row) => row.type);
+                    } else {
+                        filtered.sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)
+                            || String(LiteGraph.getNodeDefinition(a)?.title ?? a).localeCompare(String(LiteGraph.getNodeDefinition(b)?.title ?? b)));
+                    }
                 } else {
                     filtered = [];
                     for (let i in LiteGraph.registered_node_types) {

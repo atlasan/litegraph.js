@@ -433,3 +433,162 @@ describe('type compatibility (node search plan, step 5)', () => {
         expect(ctxSearch('-i:number').map((r) => r.type)).toEqual(['qc/on_event', 'qc/text']);
     });
 });
+
+describe('ranking and usage (node search plan, step 6)', () => {
+    const ns = () => LiteGraph.nodeSearch;
+    const DAY = 24 * 3600 * 1000;
+    beforeAll(() => {
+        // three tools with the same text score for "tool": ties fall back to the title
+        for (const [type, title, category] of [['qr/alpha', 'Tool Alpha', 'zeta'], ['qr/beta', 'Tool Beta', 'alpha'], ['qr/gamma', 'Tool Gamma', 'mid']]) {
+            class N { static def = { display_name: title, category }; }
+            LiteGraph.registerNodeType(type, N);
+        }
+    });
+    afterEach(() => {
+        ns().usage.clear({ favorites: true });
+        ns().configure({ preset: null, sort: null, weights: null, halfLife: 0 });
+        for (const id of ['LiteGraph.Search.Weights', 'LiteGraph.Search.Sort', 'LiteGraph.Search.RememberUsage']) LiteGraph.settings.reset(id);
+    });
+    const tools = (q = 'tool', options = {}) => ns().search(q, { types: ['qr/alpha', 'qr/beta', 'qr/gamma'], ...options }).map((r) => r.type);
+
+    test('record keeps recents newest first in a ring and counts each type', () => {
+        const usage = ns().usage;
+        expect(usage.record('qr/beta')).toBe(true);
+        usage.record('qr/alpha');
+        usage.record('qr/beta');
+        expect(usage.recent().slice(0, 2)).toEqual(['qr/beta', 'qr/alpha']);
+        expect(usage.count('qr/beta')).toBe(2);
+        for (let i = 0; i < 40; i++) usage.record(`qr/ring${i}`);
+        expect(usage.recent()).toHaveLength(usage.constructor.RECENT_LIMIT);
+        expect(usage.recent()[0]).toBe('qr/ring39');
+        expect(usage.record('')).toBe(false);
+    });
+
+    test('frecency halves every half-life', () => {
+        const usage = ns().usage;
+        const now = Date.UTC(2026, 0, 1);
+        usage.record('qr/alpha', { now });
+        usage.record('qr/alpha', { now });
+        expect(usage.frecency('qr/alpha', now)).toBeCloseTo(2);
+        expect(usage.frecency('qr/alpha', now + 14 * DAY)).toBeCloseTo(1);
+        ns().configure({ halfLife: 7 * DAY });
+        expect(usage.frecency('qr/alpha', now + 14 * DAY)).toBeCloseTo(0.5);
+        // a use after the decay starts from what is left
+        usage.record('qr/alpha', { now: now + 14 * DAY });
+        expect(usage.frecency('qr/alpha', now + 14 * DAY)).toBeCloseTo(1.5);
+        expect(usage.count('qr/alpha')).toBe(3);
+    });
+
+    test('favourites, recents and frequency lift equal text matches', () => {
+        expect(tools()).toEqual(['qr/alpha', 'qr/beta', 'qr/gamma']); // ties: by title
+        ns().usage.record('qr/gamma');
+        expect(tools()[0]).toBe('qr/gamma');
+        ns().usage.toggleFavorite('qr/beta');
+        expect(tools()[0]).toBe('qr/beta');                            // a favourite outweighs one use
+        const results = ns().search('tool', { types: ['qr/beta', 'qr/gamma'] });
+        expect(results.map((r) => r.favorite)).toEqual([true, false]);
+        // the palette sees the same favourites and recents
+        expect(LiteGraph.palette.favorites()).toEqual(['qr/beta']);
+        expect(LiteGraph.palette.recent()[0]).toBe('qr/gamma');
+        LiteGraph.palette.recordUse('qr/alpha');
+        expect(ns().usage.count('qr/alpha')).toBe(1);
+    });
+
+    test('a type used often last month ranks below one used this week', () => {
+        const now = Date.UTC(2026, 5, 1);
+        for (let i = 0; i < 4; i++) ns().usage.record('qr/alpha', { now: now - 60 * DAY });
+        ns().usage.record('qr/gamma', { now: now - DAY });
+        LiteGraph.settings.set('LiteGraph.Palette.Recent', []);    // frequency alone
+        expect(tools('tool', { now, sort: 'frequent' })[0]).toBe('qr/gamma');
+        expect(tools('tool', { now })[0]).toBe('qr/gamma');
+        expect(ns().usage.frecency('qr/alpha', now)).toBeLessThan(ns().usage.frecency('qr/gamma', now));
+    });
+
+    test('RememberUsage off: nothing is recorded, recents and frequency stop ranking, favourites still do', () => {
+        ns().usage.record('qr/gamma');
+        LiteGraph.settings.set('LiteGraph.Search.RememberUsage', false);
+        expect(ns().usage.record('qr/beta')).toBe(false);
+        expect(ns().usage.count('qr/beta')).toBe(0);
+        expect(tools()[0]).toBe('qr/alpha');
+        ns().usage.toggleFavorite('qr/gamma');
+        expect(tools()[0]).toBe('qr/gamma');
+    });
+
+    test('clear forgets recents and counts and keeps favourites unless asked', () => {
+        ns().usage.record('qr/gamma');
+        ns().usage.toggleFavorite('qr/beta');
+        ns().usage.clear();
+        expect(ns().usage.recent()).toEqual([]);
+        expect(ns().usage.count('qr/gamma')).toBe(0);
+        expect(ns().usage.favorites()).toEqual(['qr/beta']);
+        ns().usage.clear({ favorites: true });
+        expect(ns().usage.favorites()).toEqual([]);
+    });
+
+    test('sort modes: relevance, az, category, recent, frequent; from the option, configure or the setting', () => {
+        ns().usage.record('qr/beta');
+        ns().usage.record('qr/gamma');
+        ns().usage.record('qr/beta');
+        expect(tools('tool', { sort: 'relevance' })).toEqual(['qr/beta', 'qr/gamma', 'qr/alpha']);
+        expect(tools('tool', { sort: 'az' })).toEqual(['qr/alpha', 'qr/beta', 'qr/gamma']);
+        expect(tools('tool', { sort: 'category' })).toEqual(['qr/beta', 'qr/gamma', 'qr/alpha']); // alpha, mid, zeta
+        expect(tools('tool', { sort: 'recent' })).toEqual(['qr/beta', 'qr/gamma', 'qr/alpha']);
+        expect(tools('tool', { sort: 'frequent' })).toEqual(['qr/beta', 'qr/gamma', 'qr/alpha']);
+        LiteGraph.settings.set('LiteGraph.Search.Sort', 'az');
+        expect(ns().sortMode).toBe('az');
+        expect(tools()).toEqual(['qr/alpha', 'qr/beta', 'qr/gamma']);
+        ns().configure({ sort: 'category' });
+        expect(tools()[0]).toBe('qr/beta');
+        expect(() => ns().configure({ sort: 'random' })).toThrow(RangeError);
+        expect(() => LiteGraph.settings.set('LiteGraph.Search.Sort', 'random')).toThrow(RangeError);
+        // a better text match still leads in relevance order
+        expect(ns().search('gamma', { types: ['qr/alpha', 'qr/beta', 'qr/gamma'], sort: 'relevance' })[0].type).toBe('qr/gamma');
+    });
+
+    test('presets: strict drops typos and habits, habit lets usage beat a small text difference', () => {
+        ns().usage.toggleFavorite('qr/gamma');
+        expect(tools()[0]).toBe('qr/gamma');
+        ns().configure({ preset: 'strict' });
+        expect(ns().fuzzy).toBe('off');
+        expect(tools()[0]).toBe('qr/alpha');                       // favourites do not rank
+        expect(ns().search('concta', { types: ['qs/text/concat'] })).toEqual([]);
+        ns().configure({ preset: null });
+        LiteGraph.settings.set('LiteGraph.Search.Weights', 'habit');
+        expect(ns().preset).toBe('habit');
+        expect(ns().weights.favorite).toBe(NodeSearch.PRESETS.habit.weights.favorite);
+        // "Tool A" is a closer match for alpha (word prefix) than for gamma (initials); habit wins it back
+        const habit = ns().search('tool a', { types: ['qr/alpha', 'qr/gamma'] }).map((r) => r.type);
+        expect(habit[0]).toBe('qr/gamma');
+        // configure overrides sit on top of the preset, and null drops them
+        ns().configure({ weights: { favorite: 0 } });
+        expect(ns().weights.favorite).toBe(0);
+        ns().configure({ weights: { favorite: null } });
+        expect(ns().weights.favorite).toBe(NodeSearch.PRESETS.habit.weights.favorite);
+        expect(() => ns().configure({ preset: 'nope' })).toThrow(RangeError);
+    });
+
+    test('registerRanker adds points; a failing ranker adds nothing; the disposer removes it', () => {
+        const dispose = ns().registerRanker('test.gamma', (def) => (def.type === 'qr/gamma' ? 1 : 0), { weight: 50 });
+        const broken = ns().registerRanker('test.broken', () => { throw new Error('no'); });
+        expect(ns().listRankers()).toEqual(expect.arrayContaining([{ id: 'test.gamma', weight: 50 }]));
+        expect(tools()[0]).toBe('qr/gamma');
+        dispose();
+        broken();
+        expect(tools()[0]).toBe('qr/alpha');
+        expect(() => ns().registerRanker('', () => 0)).toThrow(TypeError);
+    });
+
+    test('the source node of a connection: its category earns a bonus; deprecated types lose points', () => {
+        const state = ns().rankState({ node: { type: 'qr/gamma' } });
+        expect(ns().rankBonus(LiteGraph.getNodeDefinition('qr/gamma'), state)).toBe(ns().weights.sameCategory);
+        expect(ns().rankBonus(LiteGraph.getNodeDefinition('qr/alpha'), state)).toBe(0);
+        expect(ns().rankBonus(LiteGraph.getNodeDefinition('qs/old_add'))).toBe(-ns().weights.deprecated);
+        expect(ns().rankBonus(LiteGraph.getNodeDefinition('qs/beta_add'))).toBe(-ns().weights.experimental);
+    });
+
+    test('an empty query lists favourites and recents first', () => {
+        ns().usage.record('qr/beta');
+        ns().usage.toggleFavorite('qr/gamma');
+        expect(tools('')).toEqual(['qr/gamma', 'qr/beta', 'qr/alpha']);
+    });
+});
