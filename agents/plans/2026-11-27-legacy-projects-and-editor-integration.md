@@ -1,6 +1,6 @@
 # Legacy project compatibility and 3D editor integration
 
-> **Date** 2026-11-27 · **Kind** plan · **Status** proposed · **Base** `LG/dev_plan` @ `f80ca96`
+> **Date** 2026-11-27 · **Kind** plan · **Status** in progress · **Base** `LG/dev_plan` @ `f80ca96`
 
 Use WebGLStudio as the first downstream acceptance target for [LiteGraph's legacy compatibility decision](../memories/decisions/0008-legacy-compatibility-scope.md). Keep existing projects usable as the editors gain current LiteGraph authoring and diagnostics. Develop WebGLStudio and nunuStudio in parallel once each has a tested way to load and run graphs with the same LiteGraph build.
 
@@ -32,3 +32,6 @@ Use WebGLStudio as the first downstream acceptance target for [LiteGraph's legac
 ## History
 
 - 2026-11-27 — Recorded WebGLStudio browser findings and proposed a coordinated track for legacy projects and both editors.
+- 2026-11-29 — nunuStudio milestone 4 done on `nunu_litegraph` with LiteGraph 0.18.1 (`5e9e9a54`): `LiteGraphScript` loading, graph tab, bindings, Play/Stop, Graph Debug, starters and the exported runtime. Its milestone 6 shader material work (Shader Graph materials, `.GRAPH.json` import and export, ShaderCode ports) also landed there.
+- 2026-12-03 — The `ec5b93c4` development bundle blanks nunuStudio's Texture Preview at overview zoom; recorded as an open issue on the [roadmap](roadmap.md#0181-legacy-editor-restoration-and-editor-polish).
+- 2026-12-04 — Resolved: nodes can set `draw_background_in_overview` to keep `onDrawBackground` at overview zoom; nunuStudio's Texture Preview uses it and its Graph Debug check passes again.
