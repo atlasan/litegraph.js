@@ -456,3 +456,9 @@ Local-CI: pass 0c64820 node22.23.5 jest 1349/1349 int 185/185 browser 28/28 exec
 
 - The search box uses viewport positioning at every canvas zoom. Its dimensions and controls stay independent of the canvas transform. Firefox smoke covers 100%, 150% and 250% canvas zoom, including typing enough text to populate the results and opening near the right edge.
 - The footer saves the chosen sort and clears a conflicting host override so the displayed and effective orders agree. The regression test checks actual row order and a subsequent shared setting change.
+
+The working-tree gate and all 54 golden ranking cases passed. Clean-clone CI passed on fix commit `a213f32e`.
+
+```text
+Local-CI: pass a213f32 node22.23.5 jest 1350/1350 int 185/185 browser 29/29 execution parity 5/5 snapshot ok
+```
