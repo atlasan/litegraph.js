@@ -24,7 +24,7 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
-| 2026-12-04 | [Node search](2026-12-04-node-search.md): search index, forgiving matching, connection-aware ranking, usage memory, structured search box, tunables | accepted; steps 1–6 done |
+| 2026-12-04 | [Node search](2026-12-04-node-search.md): search index, forgiving matching, connection-aware ranking, usage memory, structured search box, tunables | accepted; steps 1–7 done |
 | 2026-11-29 | [Peer review and automatic widgets for typed inputs](2026-11-29-automatic-input-widget-review.md) | accepted for 0.18.1 |
 | 2026-11-29 | [Typed inputs as widgets](2026-11-29-input-widgets.md) | implemented |
 | 2026-11-28 | [Fork follow-up roadmap cards](2026-11-28-fork-follow-up.md) | 0.18 regression checks passed on the working tree, later work proposed |

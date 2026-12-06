@@ -1,4 +1,5 @@
 import { LiteGraph } from "./litegraph.js";
+import { SubgraphDefs } from "./subgraphdefs.js";
 
 /**
  * Node search without a DOM: query parsing, matching and ranking over node definitions
@@ -342,6 +343,10 @@ export class NodeSearch {
         this._rankers = new Map();
         /** favourites, recents and frequencies (see NodeSearchUsage) */
         this.usage = new NodeSearchUsage();
+        /** @type {Map<string, object>} see registerSearchProvider */
+        this._providers = new Map();
+        /** provider item → its search definition (see providerDefinition) */
+        this._itemDefs = new WeakMap();
     }
 
     static PRESETS = NODE_SEARCH_PRESETS;
@@ -478,7 +483,7 @@ export class NodeSearch {
     rankBonus(def, state = this.rankState()) {
         const weights = state.weights;
         const usage = state.usage;
-        const type = def.type;
+        const type = def._searchKey ?? def.type;
         let points = 0;
         if (usage.favorites.has(type)) points += weights.favorite ?? 0;
         if (usage.remember) {
@@ -505,24 +510,26 @@ export class NodeSearch {
     /**
      * Sorts results in place: `relevance` (score, then title, then type), `az` (title), `category`
      * (category path, then relevance), `recent` (newest recent first, the rest by relevance),
-     * `frequent` (frecency, then relevance). Results need `type`, `score` and `def`.
-     * @param {Array<{type: string, score: number, def?: object}>} results
+     * `frequent` (frecency, then relevance). Results need `type`, `score` and `def`; `id` (the
+     * usage key, a provider item's key) defaults to `type`.
+     * @param {Array<{type: string, id?: string, score: number, def?: object}>} results
      * @param {string} [mode]
      * @param {object} [state] - from rankState(), for the usage modes
      */
     sortResults(results, mode = this.sortMode, state = null) {
         const title = (result) => String(result.def?.title ?? result.type);
-        const relevance = (a, b) => b.score - a.score || title(a).localeCompare(title(b)) || a.type.localeCompare(b.type);
+        const id = (result) => String(result.id ?? result.type);
+        const relevance = (a, b) => b.score - a.score || title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
         let compare = relevance;
         if (mode === "az") {
-            compare = (a, b) => title(a).localeCompare(title(b)) || a.type.localeCompare(b.type);
+            compare = (a, b) => title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
         } else if (mode === "category") {
             compare = (a, b) => String(a.def?.category ?? "").localeCompare(String(b.def?.category ?? "")) || relevance(a, b);
         } else if (mode === "recent" || mode === "frequent") {
             const usage = (state ?? this.rankState()).usage;
             const key = new Map(results.map((result) => [result, mode === "recent"
-                ? usage.recent.get(result.type) ?? Infinity
-                : -usage.frecency(result.type)]));
+                ? usage.recent.get(id(result)) ?? Infinity
+                : -usage.frecency(id(result))]));
             compare = (a, b) => (key.get(a) - key.get(b)) || relevance(a, b);
         }
         return results.sort(compare);
@@ -646,7 +653,9 @@ export class NodeSearch {
      * (registration, refreshNodeDefinition, pack changes all replace it).
      */
     entryFor(def) {
-        const cached = this._entries.get(def.type);
+        // provider items share their node type with the plain node: they have their own key
+        const key = def._searchKey ?? def.type;
+        const cached = this._entries.get(key);
         if (cached && cached.def === def) return cached;
         const value = NodeSearch._value;
         const lastSegment = def.type.includes("/") ? def.type.slice(def.type.lastIndexOf("/") + 1) : null;
@@ -666,7 +675,7 @@ export class NodeSearch {
             // tokens of the full type that belong to its path ("string" in string/toFixed): they score as the category
             typePathTokens: lastSegment ? NodeSearch.tokenize(def.type.slice(0, def.type.lastIndexOf("/"))).length : 0,
         };
-        this._entries.set(def.type, entry);
+        this._entries.set(key, entry);
         return entry;
     }
 
@@ -1297,7 +1306,7 @@ export class NodeSearch {
     }
 
     /**
-     * Searches registered node types.
+     * Searches registered node types, and with `providers` the items of search providers.
      *
      * score = text + slot grade × `weights.context` + rankBonus (favourite, recent, frequency,
      * source node, rankers, penalties); see NodeSearch.WEIGHTS and the presets.
@@ -1307,12 +1316,18 @@ export class NodeSearch {
      * rank above multi-types above wildcards. `fallback: true` returns the other matches (group
      * "other", no slot) when nothing connects. `i:` / `o:` filters rank the same way when there is no
      * context. An empty query lists everything the filters keep, favourites and recents first.
+     *
+     * Every result has `kind` ("node", or the provider's kind such as "preset" or "subgraph") and
+     * `id` (the node type, or the item key `provider:item`, also its usage key). A provider result's
+     * `type` is the node type it makes (a subgraph's is "graph/subgraph"), plus `provider` and
+     * `item`; insert it with insertItem.
      * @param {string|object} text - query text, or a parsed query
      * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: {from: "output"|"input", type: *, node?: object}|null,
-     *   fallback?: boolean, sort?: string, node?: object|null, now?: number}} [options]
-     * @returns {Array<{type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, group?: string}>}
+     *   fallback?: boolean, sort?: string, node?: object|null, now?: number, providers?: boolean|string[], graph?: object|null}} [options]
+     *   `providers`: true for every provider, or their ids (default: none); `graph`: what providers list from (subgraphs)
+     * @returns {Array<{kind: string, id: string, type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, group?: string, provider?: string, item?: object}>}
      */
-    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false, sort = this.sortMode, node = null, now } = {}) {
+    search(text, { types = Object.keys(LiteGraph.registered_node_types), limit = -1, applyFilters = true, context = null, fallback = false, sort = this.sortMode, node = null, now, providers = false, graph = null } = {}) {
         const query = typeof text === "string" ? NodeSearch.parseQuery(text) : text;
         const state = this.rankState({ context, node, query, now });
         const contextWeight = state.weights.context ?? 0;
@@ -1323,30 +1338,39 @@ export class NodeSearch {
         ];
         const results = [];
         const others = [];
+        const consider = (def, extra) => {
+            if (applyFilters && !this.passesFilters(def, query)) return;
+            if (!this.matchesQueryFilters(def, query)) return;
+            const scored = this.scoreDefinition(def, query);
+            if (!scored) return;
+            const id = extra.id;
+            const result = { kind: extra.kind, id, type: def.type, score: scored.score + this.rankBonus(def, state), def, ranges: scored.ranges, favorite: state.usage.favorites.has(id) };
+            if (extra.provider) { result.provider = extra.provider; result.item = extra.item; }
+            if (context) {
+                const { grade, slot } = this.contextMatch(def, context);
+                if (!grade) {
+                    if (fallback) others.push({ ...result, slot: null, group: "other" });
+                    return;
+                }
+                result.score += grade * contextWeight;
+                result.slot = slot;
+                result.group = NodeSearch.groupOf(grade);
+            } else {
+                for (const wanted of implied) result.score += this.contextMatch(def, wanted).grade * contextWeight;
+            }
+            results.push(result);
+        };
         const outer = this._frame;
         this._frame = this._scoring(); // settings read once per search, not per definition
         try {
             for (const type of types) {
                 const def = LiteGraph.getNodeDefinition(type);
-                if (!def) continue;
-                if (applyFilters && !this.passesFilters(def, query)) continue;
-                if (!this.matchesQueryFilters(def, query)) continue;
-                const scored = this.scoreDefinition(def, query);
-                if (!scored) continue;
-                const result = { type, score: scored.score + this.rankBonus(def, state), def, ranges: scored.ranges, favorite: state.usage.favorites.has(type) };
-                if (context) {
-                    const { grade, slot } = this.contextMatch(def, context);
-                    if (!grade) {
-                        if (fallback) others.push({ ...result, slot: null, group: "other" });
-                        continue;
-                    }
-                    result.score += grade * contextWeight;
-                    result.slot = slot;
-                    result.group = NodeSearch.groupOf(grade);
-                } else {
-                    for (const wanted of implied) result.score += this.contextMatch(def, wanted).grade * contextWeight;
+                if (def) consider(def, { kind: "node", id: type });
+            }
+            if (providers) {
+                for (const entry of this.providerItems({ graph, query, context }, providers)) {
+                    consider(entry.def, { kind: entry.provider.kind, id: entry.key, provider: entry.provider.id, item: entry.item });
                 }
-                results.push(result);
             }
         } finally {
             this._frame = outer;
@@ -1354,5 +1378,244 @@ export class NodeSearch {
         const list = results.length || !context ? results : others;
         this.sortResults(list, sort, state);
         return limit >= 0 ? list.slice(0, limit) : list;
+    }
+
+    // ---- providers -------------------------------------------------------------------------------
+
+    /**
+     * Adds a source of searchable items besides node types: presets, subgraph definitions, a
+     * host's templates. Items are ranked with node types (text, slots, usage, sort).
+     * - `items(ctx)` returns `{id, title, type?, description?, aliases?, tags?, keywords?, category?,
+     *   inputs?, outputs?}` objects; `ctx` is `{graph, query, context}`. `type` is the node type the
+     *   item makes: the item inherits its definition (slots, flags, pack) and is left out while that
+     *   type is not registered. `inputs` / `outputs` (`{name, type}`) describe its slots when they differ.
+     * - `create(item, ctx)` returns a node not yet in a graph, or `insert(item, ctx)` adds it itself
+     *   (`ctx.graph`, `ctx.pos`) and returns it. One of them is required.
+     * - `kind` (default: the id) labels the results and is added to the item's tags.
+     * - `enabled(ctx)` (default: always) can switch the provider off.
+     * Item keys are `provider:item` (NodeSearch.itemKey); usage is recorded under them.
+     * @returns {() => void} disposer
+     */
+    registerSearchProvider({ id, kind = id, title = kind, items, create = null, insert = null, enabled = () => true } = {}) {
+        if (typeof id !== "string" || !id || id.includes(":")) throw new TypeError("search provider id must be a non-empty string without ':'");
+        if (typeof items !== "function") throw new TypeError(`search provider ${id}: items must be a function`);
+        if (typeof create !== "function" && typeof insert !== "function") throw new TypeError(`search provider ${id}: needs create or insert`);
+        const entry = { id, kind, title, items, create, insert, enabled };
+        this._providers.set(id, entry);
+        return () => { if (this._providers.get(id) === entry) this._providers.delete(id); };
+    }
+
+    /** @returns {Array<{id: string, kind: string, title: string}>} */
+    listSearchProviders() {
+        return [...this._providers.values()].map(({ id, kind, title }) => ({ id, kind, title }));
+    }
+
+    /** the key of a provider item: `provider:item` */
+    static itemKey(providerId, itemId) {
+        return `${providerId}:${itemId}`;
+    }
+
+    /**
+     * The items of the enabled providers with their search definitions. A provider that throws is skipped.
+     * @param {{graph?: object|null, query?: object|null, context?: object|null}} [ctx]
+     * @param {boolean|string[]} [which] - true for all, or provider ids
+     * @returns {Array<{provider: object, item: object, key: string, def: object}>}
+     */
+    providerItems(ctx = {}, which = true) {
+        const out = [];
+        for (const provider of this._providers.values()) {
+            if (which !== true && !(Array.isArray(which) && which.includes(provider.id))) continue;
+            let list;
+            try {
+                if (provider.enabled(ctx) === false) continue;
+                list = provider.items(ctx) ?? [];
+            } catch (error) {
+                LiteGraph.log_warn?.("nodesearch", "providerItems", provider.id, error);
+                continue;
+            }
+            for (const item of list) {
+                if (!item || item.id === undefined || item.id === null || item.id === "") continue;
+                const def = this.providerDefinition(provider, item);
+                if (def) out.push({ provider, item, key: def._searchKey, def });
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The search definition of a provider item (frozen, cached per item object): its node type's
+     * definition (if any) with the item's title, description, aliases, tags, keywords, category and
+     * slots, plus `kind`, `provider` and `_searchKey`. null when its node type is not registered.
+     */
+    providerDefinition(provider, item) {
+        const base = item.type ? LiteGraph.getNodeDefinition(item.type) : null;
+        if (item.type && !base) return null;
+        const cached = this._itemDefs.get(item);
+        if (cached && cached.base === base && cached.provider === provider) return cached.def;
+        const key = NodeSearch.itemKey(provider.id, item.id);
+        const strings = (value) => (Array.isArray(value) ? value.filter((v) => v !== null && v !== undefined).map(String) : []);
+        const slots = (value) => (Array.isArray(value) ? Object.freeze(value.map((slot) => Object.freeze({ name: slot?.name ?? "", type: slot?.type ?? 0 }))) : undefined);
+        const def = Object.freeze({
+            ...(base ?? {}),
+            type: item.type ?? key,
+            title: String(item.title ?? base?.title ?? item.id),
+            description: item.description ?? base?.description ?? "",
+            search_aliases: Object.freeze(strings(item.aliases)),
+            tags: Object.freeze([...new Set([...strings(item.tags).map((tag) => tag.toLowerCase()), String(provider.kind).toLowerCase()])]),
+            keywords: Object.freeze(strings(item.keywords)),
+            category: item.category ?? base?.category ?? "",
+            inputs: slots(item.inputs) ?? base?.inputs,
+            outputs: slots(item.outputs) ?? base?.outputs,
+            kind: provider.kind,
+            provider: provider.id,
+            _searchKey: key,
+        });
+        this._itemDefs.set(item, { base, provider, def });
+        return def;
+    }
+
+    /**
+     * Finds a provider item by key (`provider:item`).
+     * @returns {{provider: object, item: object, key: string, def: object}|null}
+     */
+    resolveItem(key, ctx = {}) {
+        const at = typeof key === "string" ? key.indexOf(":") : -1;
+        if (at < 1) return null;
+        const provider = this._providers.get(key.slice(0, at));
+        if (!provider) return null;
+        return this.providerItems(ctx, [provider.id]).find((entry) => entry.key === key) ?? null;
+    }
+
+    /**
+     * Inserts a provider item: through its provider's `insert`, else `create` plus `graph.add` at
+     * `pos`; one undo step unless `transact: false` (the caller has its own). Records the usage
+     * unless `record: false`.
+     * @param {string|{provider: object, item: object, key: string}} keyOrEntry - an item key, a
+     *   providerItems entry, or a search result with `provider` and `item`
+     * @param {{graph: object, pos?: number[], canvas?: object, transact?: boolean, record?: boolean}} ctx
+     * @returns {object|null} the node
+     */
+    insertItem(keyOrEntry, ctx = {}) {
+        let entry = keyOrEntry;
+        if (typeof keyOrEntry === "string") entry = this.resolveItem(keyOrEntry, ctx);
+        else if (typeof keyOrEntry?.provider === "string") entry = { provider: this._providers.get(keyOrEntry.provider), item: keyOrEntry.item, key: keyOrEntry.id };
+        const provider = entry?.provider;
+        if (!provider || !entry.item) return null;
+        const { graph, pos = [0, 0], transact = true, record = true } = ctx;
+        let node = null;
+        const run = () => {
+            if (provider.insert) {
+                node = provider.insert(entry.item, { ...ctx, pos }) ?? null;
+            } else {
+                node = provider.create(entry.item, { ...ctx, pos }) ?? null;
+                if (node && graph) {
+                    node.pos = [pos[0], pos[1]];
+                    graph.add(node);
+                }
+            }
+        };
+        if (transact && graph?.transact) graph.transact("insertSearchItem", run);
+        else run();
+        if (node && record) this.usage.record(entry.key ?? NodeSearch.itemKey(provider.id, entry.item.id));
+        return node;
+    }
+
+    /**
+     * Applies a search box extra's `data` to a new node (as `registerSearchboxExtra` documents):
+     * `properties` (added), `inputs` / `outputs` ([name, type] pairs, replacing the slots), `title`, `json` (configure).
+     */
+    static applyPresetData(node, data) {
+        if (!node || !data) return node;
+        if (data.properties) for (const name in data.properties) node.addProperty(name, data.properties[name]);
+        if (data.inputs) {
+            node.inputs = [];
+            for (const i in data.inputs) node.addInput(data.inputs[i][0], data.inputs[i][1]);
+        }
+        if (data.outputs) {
+            node.outputs = [];
+            for (const i in data.outputs) node.addOutput(data.outputs[i][0], data.outputs[i][1]);
+        }
+        if (data.title) node.title = data.title;
+        if (data.json) node.configure(data.json);
+        return node;
+    }
+
+    /**
+     * The built-in `presets` provider: LiteGraph.searchbox_extras (registerSearchboxExtra), read live.
+     * An extra's description is its title; the node type it configures gives its slots and flags.
+     */
+    static presetsProvider() {
+        const items = new WeakMap();
+        const pairs = (list) => (Array.isArray(list) ? list.map((pair) => ({ name: pair?.[0] ?? "", type: pair?.[1] ?? 0 })) : undefined);
+        return {
+            id: "presets", kind: "preset", title: "Presets",
+            items: () => Object.entries(LiteGraph.searchbox_extras ?? {}).map(([key, extra]) => {
+                if (!extra || typeof extra !== "object" || !extra.type) return null;
+                const cached = items.get(extra);
+                if (cached?.key === key) return cached.item;
+                const title = extra.title ?? extra.desc ?? key;
+                const item = {
+                    id: key, title, type: extra.type, data: extra.data, extra,
+                    aliases: extra.desc && extra.desc !== title ? [extra.desc] : [],
+                    inputs: pairs(extra.data?.inputs), outputs: pairs(extra.data?.outputs),
+                };
+                items.set(extra, { key, item });
+                return item;
+            }),
+            create: (item) => NodeSearch.applyPresetData(LiteGraph.createNode(item.type), item.data),
+        };
+    }
+
+    /**
+     * The built-in `subgraphs` provider: the subgraph definitions of the graph's document, inserted
+     * as linked instances (graph.insertDefinition). Component definitions (registerSubgraphType) are
+     * node types already and are left out, and so are definitions that would contain the graph being
+     * edited (inserting one would nest it in itself).
+     */
+    static subgraphsProvider() {
+        const slots = (list) => (Array.isArray(list) ? list.map((slot) => ({ name: slot?.label ?? slot?.name ?? "", type: slot?.type ?? 0 })) : []);
+        return {
+            id: "subgraphs", kind: "subgraph", title: "Subgraphs",
+            items: ({ graph } = {}) => {
+                const root = graph?.rootGraph;
+                if (!root?.subgraphs?.size) return [];
+                const components = new Set([...(LiteGraph.subgraph_components?.values?.() ?? [])].map((entry) => entry.id));
+                const blocked = NodeSearch._enclosingDefinitions(graph, root);
+                const out = [];
+                for (const definition of root.subgraphs.values()) {
+                    if (!definition?.id || components.has(definition.id) || blocked.has(definition.id)) continue;
+                    out.push({
+                        id: definition.id, title: definition.name || "Subgraph", type: "graph/subgraph",
+                        description: definition.description ?? "", category: definition.category ?? "subgraphs",
+                        keywords: ["blueprint"], inputs: slots(definition.inputs), outputs: slots(definition.outputs),
+                    });
+                }
+                return out;
+            },
+            insert: (item, { graph, pos }) => graph.insertDefinition(item.id, { pos, linked: true }),
+        };
+    }
+
+    /** ids of definitions that contain `graph` (it is open inside them), directly or through nesting */
+    static _enclosingDefinitions(graph, root) {
+        const open = new Set();
+        for (let current = graph; current && current !== root; current = current._subgraph_node?.graph) {
+            const id = current._subgraph_node?.properties?.subgraph_id ?? current.id;
+            if (id) open.add(id);
+        }
+        const blocked = new Set();
+        if (!open.size) return blocked;
+        const contains = new Map();
+        const reaches = (id, seen = new Set()) => {
+            if (contains.has(id)) return contains.get(id);
+            if (seen.has(id)) return false;
+            seen.add(id);
+            let found = open.has(id);
+            for (const next of SubgraphDefs.directDefinitionIds(root.subgraphs.get(id))) if (!found && reaches(next, seen)) found = true;
+            contains.set(id, found);
+            return found;
+        };
+        for (const id of root.subgraphs.keys()) if (reaches(id)) blocked.add(id);
+        return blocked;
     }
 }

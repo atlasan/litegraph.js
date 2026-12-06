@@ -120,3 +120,75 @@ test('an insertion is recorded for ranking, and a favourite leads the box (node 
         usage.clear({ favorites: true });
     }
 });
+
+describe('providers in the search box (node search plan, step 7)', () => {
+    /** a definition [x * 3] (ComfyUI shape) over sbx/pair */
+    const triple = () => ({
+        id: 'sbx-triple-0000-4000-8000-000000000001', version: 1, name: 'Triple Box',
+        inputNode: { id: -10, bounding: [-200, 0, 120, 60] }, outputNode: { id: -20, bounding: [400, 0, 120, 60] },
+        inputs: [{ id: 'in-x', name: 'x', type: 'number', linkIds: [1] }], outputs: [{ id: 'out-y', name: 'y', type: 'number', linkIds: [2] }],
+        nodes: [{ id: 5, type: 'sbx/pair', pos: [0, 0], size: [140, 60], flags: {}, mode: 0, properties: {},
+            inputs: [{ name: 'any', type: '*', link: null }, { name: 'n', type: 'number', link: 1 }], outputs: [{ name: 'out', type: 'number', links: [2] }] }],
+        links: [{ id: 1, origin_id: -10, origin_slot: 0, target_id: 5, target_slot: 1, type: 'number' },
+            { id: 2, origin_id: 5, origin_slot: 0, target_id: -20, target_slot: 0, type: 'number' }],
+    });
+    const rows = (canvas, text) => {
+        const input = canvas.search_box.querySelector('input');
+        input.value = text;
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { keyCode: 65 }));
+        jest.runOnlyPendingTimers();
+        return [...canvas.search_box.querySelectorAll('.lite-search-item')].map((item) => ({ name: unescape(item.dataset.type), label: item.innerText ?? item.textContent, className: item.className }));
+    };
+    afterEach(() => {
+        delete LiteGraph.searchbox_extras['sbx doubled'];
+        LiteGraph.nodeSearch.usage.clear({ favorites: true });
+        LiteGraph.actionHistory_enabled = false;
+    });
+
+    test('a search box extra is ranked by its description and inserts configured, as before', () => {
+        LiteGraph.registerSearchboxExtra('sbx/pair', 'SBX Doubled', { title: 'Doubled' });
+        jest.useFakeTimers({ doNotFake: ['performance'] });
+        try {
+            const { graph, canvas } = setup();
+            canvas.showSearchBox(event(canvas), {});
+            const listed = rows(canvas, 'doubled');
+            expect(listed[0]).toEqual(expect.objectContaining({ name: 'SBX Doubled' }));
+            expect(listed[0].className).toContain('searchbox_extra');
+            const chosen = [];
+            canvas.onSearchBoxSelection = (name) => { chosen.push(name); }; // observed, not handled
+            enter(canvas, 'doubled');
+            const node = graph._nodes.find((n) => n.type === 'sbx/pair');
+            expect(node.title).toBe('Doubled');
+            expect(chosen).toEqual(['SBX Doubled']);
+            expect(LiteGraph.nodeSearch.usage.recent()[0]).toBe('presets:sbx doubled');
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a subgraph definition shows by name, inserts linked and connected, in one undo step', () => {
+        jest.useFakeTimers({ doNotFake: ['performance'] });
+        try {
+            const { graph, canvas, source } = setup();
+            LiteGraph.actionHistory_enabled = true;
+            const first = graph.insertDefinition(triple(), { pos: [0, 300] }); // the first saved change is the history baseline
+            const id = first.properties.subgraph_id;
+            graph.add(LiteGraph.createNode('sbx/text'));                       // so undo has a step to go back to
+            canvas.showSearchBox(event(canvas), { node_from: source, slot_from: 0, type_filter_in: 'number' });
+            const listed = rows(canvas, 'triple box');
+            expect(listed[0]).toEqual(expect.objectContaining({ name: `subgraphs:${id}`, label: 'Triple Box' }));
+            expect(listed[0].className).toContain('search_provider_subgraph');
+            const count = graph._nodes.length;
+            enter(canvas, 'triple box');
+            const inserted = graph._nodes.filter((n) => n.type === 'graph/subgraph' && n !== first);
+            expect(inserted).toHaveLength(1);
+            expect(inserted[0].properties.subgraph_id).toBe(id);
+            expect(inserted[0].inputs[0].link).not.toBeNull();
+            expect(graph._nodes.length).toBe(count + 1);
+            graph.actionHistoryBack();
+            expect(graph._nodes.length).toBe(count);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+});

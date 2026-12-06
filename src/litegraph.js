@@ -875,6 +875,9 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Search.Usage", type: "json", name: "Node search usage counts", default: () => ({ version: 1, types: {} }), hidden: true });
             this.nodeSearch.registerFilter({ id: "core.deprecated", name: "Deprecated", predicate: (def) => !def.deprecated, lift: "deprecated", enabled: () => !this.settings.get("LiteGraph.Search.ShowDeprecated") });
             this.nodeSearch.registerFilter({ id: "core.experimental", name: "Experimental", predicate: (def) => !def.experimental, lift: "experimental", enabled: () => !this.settings.get("LiteGraph.Search.ShowExperimental") });
+            // more kinds of results: search box extras (presets) and the document's subgraph definitions
+            this.nodeSearch.registerSearchProvider(NodeSearch.presetsProvider());
+            this.nodeSearch.registerSearchProvider(NodeSearch.subgraphsProvider());
         }
         if (!this.nodeBadges) {
             this.nodeBadges = createNodeBadgeRegistry();
@@ -1668,13 +1671,15 @@ export class LiteGraphClass {
      * @param {String} node_type the node recommended
      * @param {String} description text to show next to it
      * @param {Object} data it could contain info of how the node should be configured
-     * @return {Boolean} true if they can be connected
+     *   (`properties`, `inputs` / `outputs` as [name, type] pairs, `title`, `json`; see NodeSearch.applyPresetData)
+     *
+     * The search ranks extras with node types through the `presets` search provider
+     * (NodeSearch.presetsProvider): the description is the title, and the node type gives the slots.
      */
     registerSearchboxExtra(node_type, description, data) {
         this.searchbox_extras[description.toLowerCase()] = {
             type: node_type,
             desc: description,
-            // title: node_type.title, TODO implement searching by title, desc, and extra pars
             data: data,
         };
     }

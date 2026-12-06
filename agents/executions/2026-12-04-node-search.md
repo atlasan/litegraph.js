@@ -306,6 +306,60 @@ A first version was about 15% slower than step 5, because the new `weights` and 
 | `npm run check` (Node 22.23.5) | pass: Jest 1315 tests, integration 185/185, builds, types, browser smoke 25/25, execution parity 5/5 |
 | Browser by hand | not exercised; the search box UI changes in step 8 |
 
+## Step 7: providers
+
+### Changes
+
+- `registerSearchProvider({id, kind, title, items(ctx), create | insert, enabled})` returns a disposer; `listSearchProviders()` lists them.
+  - `items({graph, query, context})` returns plain items: `{id, title, type?, description?, aliases?, tags?, keywords?, category?, inputs?, outputs?}`.
+  - `providerDefinition` turns each item into a frozen search definition. That definition is the item's node type definition (slots, flags, pack, source) overlaid with the item's text and slots, plus `kind`, `provider` and `_searchKey` (`provider:item`), and it is cached per item object.
+  - The search entry cache and the usage store are keyed by `_searchKey`, so a preset and its node type never share an entry or a frecency.
+  - An item whose node type is not registered is left out. A provider that throws is skipped with a warning.
+- `search(text, {providers, graph})`:
+  - runs provider items through the same steps as node types (definition filters, query filters, text, slot grade, `rankBonus`, sort);
+  - is off by default, so palette and API callers keep receiving node types only;
+  - gives every result `kind` and `id`; provider results also carry `provider` and `item`.
+- `resolveItem(key, ctx)` finds an item by key.
+- `insertItem(keyOrEntry, {graph, pos, transact, record})`:
+  - uses the provider's `insert`, else its `create` plus `graph.add`;
+  - is one undo step unless `transact: false`;
+  - records usage under the item key.
+- Built-in `presets` provider (`NodeSearch.presetsProvider()`):
+  - reads `LiteGraph.searchbox_extras` live (the Editor's `defaults.js` replaces the object);
+  - an extra's description is the title, and its node type gives description, slots and flags;
+  - `data.inputs` / `data.outputs` become the item's slots;
+  - `NodeSearch.applyPresetData` applies `data`; the search box and the provider share it, instead of the box's inline copy.
+- Built-in `subgraphs` provider:
+  - lists the subgraph definitions of the graph's document, typed `graph/subgraph`, with the definition's interface as slots;
+  - inserts them linked (`graph.insertDefinition(id, {linked: true})`), the same as "Insert subgraph → name";
+  - leaves out component definitions, which are node types already;
+  - leaves out definitions that contain the open graph directly or through nesting (`_enclosingDefinitions`), so a definition is never offered inside itself.
+- The search box:
+  - lists provider items in the one sorted list, instead of the extras loop. That loop listed matching extras first, by substring on the description;
+  - keeps the 0.18 row for presets: the description is the name, the class is `searchbox_extra`, and `onSearchBoxSelection` receives the description;
+  - shows other providers' items with their title as the label, the key as the name, and the class `search_provider_<kind>`;
+  - on Enter, inserts a provider item through `insertItem` inside its own transaction, then connects the offered slot as for nodes;
+  - records the item key.
+- `registerSearchboxExtra` documentation corrected: it had a copied `@return` and a TODO about titles.
+- Docs (`docs/guide.md`, "Presets, subgraphs and other kinds of results"), `CHANGES.md`, declarations (`NodeSearchProvider`, `NodeSearchItem`, `NodeSearchProviderEntry`, result `kind` / `id` / `provider` / `item`) and the codebase map are updated.
+
+### Deviations and limits
+
+- The plan's step 7 acceptance said "existing `registerSearchboxExtra` callers behave the same". Registration, selection, the `data` applied and the `onSearchBoxSelection` argument are unchanged. The **order** changed: extras are ranked with node types instead of listed first, and they match the full query language (typos, initials) instead of a substring of the description or title.
+- Splicing a node into a link (`splice_link`) needs a node outside the graph. A provider with only `insert` (subgraphs) cannot provide one, so the box reports that the node could not be created; presets splice as before.
+- Pack templates (the plan's "later") are not a provider yet.
+
+### Results
+
+All 54 golden ranking cases still pass. The provider tests cover preset data, linked subgraphs, provider failures and usage tracking.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `node tools/bench-search.mjs --golden` | 54/54 passed |
+| `npm run check` stages (Node 22.23.5) | Lint, builds, strict types, package and classic script checks passed. Jest 1,327/1,327, integration 185/185, Firefox smoke 25/25, browser and Node execution parity 5/5. |
+
 ## Left open
 
-- Steps 7–9 of the plan.
+- Steps 8–9 of the plan.

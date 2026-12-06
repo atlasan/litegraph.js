@@ -8532,9 +8532,13 @@ export class LGraphCanvas {
                     // managed
                 } else {
                     var extra = LiteGraph.searchbox_extras[name.toLowerCase()];
+                    // the usage key: the node type, or the provider item's key
+                    let usageKey = extra ? "presets:" + name.toLowerCase() : name;
                     if (extra) {
                         name = extra.type;
                     }
+                    // a provider item that is not a preset (a subgraph definition): its provider inserts it
+                    const providerItem = !extra ? LiteGraph.nodeSearch?.resolveItem?.(name, { graph: graphcanvas.graph }) : null;
 
                     const insertGraph = graphcanvas.graph;
                     if (!options.splice_link) {
@@ -8543,7 +8547,15 @@ export class LGraphCanvas {
                     }
                     // every exit below (failure, early return, exception) must close the change
                     try {
-                    var node = LiteGraph.createNode(name);
+                    var node = null;
+                    if (providerItem && options.splice_link) {
+                        // splicing needs a node outside the graph: only providers that create one
+                        node = providerItem.provider.create?.(providerItem.item, { graph: insertGraph, canvas: graphcanvas }) ?? null;
+                    } else if (providerItem) {
+                        node = LiteGraph.nodeSearch.insertItem(providerItem, { graph: insertGraph, canvas: graphcanvas, pos: graphcanvas.convertEventToCanvasOffset(event), transact: false, record: false });
+                    } else {
+                        node = LiteGraph.createNode(name);
+                    }
 
                     if(!node){
                         LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "failed creating the node", node);
@@ -8551,42 +8563,13 @@ export class LGraphCanvas {
                         return false;
                     }
 
-                    if (!options.splice_link) {
+                    if (!options.splice_link && !(providerItem && node.graph)) {
                         node.pos = graphcanvas.convertEventToCanvasOffset(event);
                         insertGraph.add(node, false, { doProcessChange: false });
                     }
 
                     if (extra && extra.data) {
-                        if (extra.data.properties) {
-                            for (let i in extra.data.properties) {
-                                node.addProperty( i, extra.data.properties[i] );
-                            }
-                        }
-                        if (extra.data.inputs) {
-                            node.inputs = [];
-                            for (let i in extra.data.inputs) {
-                                node.addInput(
-                                    extra.data.inputs[i][0],
-                                    extra.data.inputs[i][1],
-                                );
-                            }
-                        }
-                        if (extra.data.outputs) {
-                            node.outputs = [];
-                            for (let i in extra.data.outputs) {
-                                node.addOutput(
-                                    extra.data.outputs[i][0],
-                                    extra.data.outputs[i][1],
-                                );
-                            }
-                        }
-                        if (extra.data.title) {
-                            node.title = extra.data.title;
-                        }
-                        if (extra.data.json) {
-                            node.configure(extra.data.json);
-                        }
-
+                        NodeSearch.applyPresetData(node, extra.data); // properties, slots, title, json
                     }
 
                     if (options.splice_link) {
@@ -8594,7 +8577,7 @@ export class LGraphCanvas {
                             graphcanvas.showExecutionNotice("Choose a node that can connect to both sides of this link.");
                             return false;
                         }
-                        LiteGraph.nodeSearch?.usage?.record(node.type); // recents and frequency (NodeSearchUsage)
+                        LiteGraph.nodeSearch?.usage?.record(usageKey); // recents and frequency (NodeSearchUsage)
                         dialog.close();
                         return true;
                     }
@@ -8626,7 +8609,7 @@ export class LGraphCanvas {
                         if (typeof options.node_from.outputs[iS] !== "undefined") {
                             if (iS!==false && iS>-1) {
                                 // the input the search offered, else the first compatible one
-                                const offered = resolveOffered(chosenSlots.get(name), node, "output");
+                                const offered = resolveOffered(chosenSlots.get(usageKey) ?? chosenSlots.get(name), node, "output");
                                 const linked = offered && node.inputs?.[offered.index]
                                     && LiteGraph.isValidConnection(options.node_from.outputs[iS].type, node.inputs[offered.index].type)
                                     ? options.node_from.connect(iS, node, offered.index) : null;
@@ -8659,7 +8642,7 @@ export class LGraphCanvas {
                         if (typeof options.node_to.inputs[iS] !== "undefined") {
                             if (iS!==false && iS>-1) {
                                 // the output the search offered, else the first compatible one
-                                const offered = resolveOffered(chosenSlots.get(name), node, "input");
+                                const offered = resolveOffered(chosenSlots.get(usageKey) ?? chosenSlots.get(name), node, "input");
                                 const linked = offered && node.outputs?.[offered.index]
                                     && LiteGraph.isValidConnection(node.outputs[offered.index].type, options.node_to.inputs[iS].type)
                                     ? node.connect(offered.index, options.node_to, iS) : null;
@@ -8671,7 +8654,7 @@ export class LGraphCanvas {
                     }
 
                     insertGraph.onGraphChanged({ action: "insertNode" }); // the add itself skips history
-                    LiteGraph.nodeSearch?.usage?.record(node.type); // recents and frequency (NodeSearchUsage)
+                    LiteGraph.nodeSearch?.usage?.record(usageKey); // recents and frequency (NodeSearchUsage)
                     } finally {
                         if (!options.splice_link) {
                             insertGraph.commitTransaction();
@@ -8747,12 +8730,13 @@ export class LGraphCanvas {
                         skipFilter: false,
                     };
                     var opts = Object.assign(optsDef,optsIn);
-                    var ctor = LiteGraph.registered_node_types[type];
-                    if(filter && ctor.filter != filter )
+                    // `type` is a node type, or a provider item's key with its search definition in opts.def
+                    const def = opts.def ?? LiteGraph.getNodeDefinition(type);
+                    var ctor = LiteGraph.registered_node_types[def?.type ?? type];
+                    if(filter && ctor?.filter != filter )
                         return false;
 
                     // words, phrases, prefix filters, exclusions and definition filters (see src/nodesearch.js)
-                    const def = LiteGraph.getNodeDefinition(type);
                     const search = LiteGraph.nodeSearch; // cached entries and slot types (see src/nodesearch.js)
                     if (def) {
                         if (search && !search.passesFilters(def, query)) return false;
@@ -8804,35 +8788,11 @@ export class LGraphCanvas {
                 const rank = LiteGraph.nodeSearch?.rankState?.({ node: options.node_from ?? options.node_to ?? null, query }) ?? null;
                 chosenSlots.clear();
 
-                // extras
-                for (let i in LiteGraph.searchbox_extras) {
-                    var extra = LiteGraph.searchbox_extras[i];
-                    // var passTextSearch = extra.desc.toLowerCase().indexOf(str) !== -1;
-                    let str_node = extra.desc.toLowerCase();
-                    let str_title = extra.title ? extra.title.toLowerCase() : "";
-                    let a_srch_parts = str.toLowerCase().split(" ");
-                    let passTextSearch = true;
-                    for(let i_srch of a_srch_parts){
-                        // DBG EXCESS LiteGraph.log_verbose("search","check",i_srch,str_node); // verbose debug, make new higher level
-                        if(i_srch.trim() === "") continue;
-                        if(str_node.indexOf(i_srch) == -1 && str_title.indexOf(i_srch) == -1){
-                            passTextSearch = false;
-                            // DBG EXCESS LiteGraph.log_verbose("search","do not pass",i_srch,str_node); // verbose debug, make new higher level
-                            break;
-                        }
-                    }
-                    if ((!options.show_all_if_empty || str) && !passTextSearch) {
-                        continue;
-                    }
-                    var ctor = LiteGraph.registered_node_types[extra.type];
-                    if( ctor && ctor.filter != filter )
-                        continue;
-                    if( ! inner_test_filter(extra.type) )
-                        continue;
-                    addResult( extra.desc, "searchbox_extra" );
-                    if ( LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit ) {
-                        break;
-                    }
+                // provider items (presets from registerSearchboxExtra, the document's subgraphs), ranked
+                // with the node types (NodeSearch.providerItems)
+                const providerRows = new Map(); // key -> providerItems entry
+                for (const entry of LiteGraph.nodeSearch?.providerItems?.({ graph: graphcanvas.graph, query }) ?? []) {
+                    if (inner_test_filter(entry.key, { def: entry.def })) providerRows.set(entry.key, entry);
                 }
 
                 var filtered = null;
@@ -8843,6 +8803,7 @@ export class LGraphCanvas {
                     // the sort mode in force (NodeSearch.sortResults; relevance: best score, then title)
                     if (LiteGraph.nodeSearch?.sortResults) {
                         const rows = filtered.map((type) => ({ type, score: scores.get(type) ?? 0, def: LiteGraph.getNodeDefinition(type) }));
+                        for (const [key, entry] of providerRows) rows.push({ type: key, score: scores.get(key) ?? 0, def: entry.def });
                         filtered = LiteGraph.nodeSearch.sortResults(rows, undefined, rank).map((row) => row.type);
                     } else {
                         filtered.sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)
@@ -8871,7 +8832,15 @@ export class LGraphCanvas {
                 } */
 
                 for (let i = 0; i < filtered.length; i++) {
-                    addResult(filtered[i], genericTypes.has(filtered[i]) ? "generic_type" : undefined);
+                    const entry = providerRows.get(filtered[i]);
+                    if (entry) {
+                        // a preset keeps its 0.18 row: its description is the name passed to select and onSearchBoxSelection
+                        const preset = entry.provider.id === "presets" && entry.item.extra;
+                        const classes = [preset ? "searchbox_extra" : `search_provider_${entry.provider.kind}`, genericTypes.has(filtered[i]) ? "generic_type" : ""].filter(Boolean).join(" ");
+                        addResult(preset ? preset.desc : entry.key, classes, preset ? undefined : entry.def.title);
+                    } else {
+                        addResult(filtered[i], genericTypes.has(filtered[i]) ? "generic_type" : undefined);
+                    }
                     if ( LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit ) {
                         break;
                     }
@@ -8897,12 +8866,12 @@ export class LGraphCanvas {
 
             }
 
-            function addResult(type, className) {
+            function addResult(type, className, label) {
                 var help = document.createElement("div");
                 if (!first) {
                     first = type;
                 }
-                help.innerText = type;
+                help.innerText = label ?? type;
                 help.dataset["type"] = escape(type); // @TODO: deprecated
                 help.className = "litegraph lite-search-item";
                 if (className) {

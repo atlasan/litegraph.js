@@ -3619,8 +3619,37 @@ export declare class NodeSearchUsage {
     clear(options?: { favorites?: boolean }): void;
     snapshot(now?: number): NodeSearchUsageSnapshot;
 }
+/** An item a search provider lists (NodeSearch.registerSearchProvider). */
+export interface NodeSearchItem {
+    id: string | number; title?: string;
+    /** the node type it makes: the item inherits its definition, and is left out while the type is not registered */
+    type?: string;
+    description?: string; aliases?: string[]; tags?: string[]; keywords?: string[]; category?: string;
+    /** its slots, when they differ from its node type's */
+    inputs?: Array<{ name?: string; type?: string | number }>; outputs?: Array<{ name?: string; type?: string | number }>;
+    [key: string]: unknown;
+}
+export interface NodeSearchProviderContext { graph?: LGraph | null; query?: NodeSearchQuery | null; context?: NodeSearchContext | null }
+export interface NodeSearchInsertContext { graph: LGraph; pos?: number[]; canvas?: LGraphCanvas; /** default true: one undo step */ transact?: boolean; /** default true: record the usage */ record?: boolean }
+export interface NodeSearchProvider {
+    id: string; kind?: string; title?: string;
+    items(ctx: NodeSearchProviderContext): NodeSearchItem[];
+    /** a node not yet in a graph */
+    create?(item: NodeSearchItem, ctx: NodeSearchInsertContext): LGraphNode | null;
+    /** adds the node itself at ctx.pos and returns it */
+    insert?(item: NodeSearchItem, ctx: NodeSearchInsertContext): LGraphNode | null;
+    enabled?(ctx: NodeSearchProviderContext): boolean;
+}
+export interface NodeSearchProviderEntry { provider: Required<Pick<NodeSearchProvider, 'id' | 'kind' | 'title'>> & NodeSearchProvider; item: NodeSearchItem; key: string; def: NodeDefinition }
 export interface NodeSearchResult {
+    /** "node", or the provider's kind ("preset", "subgraph", ...) */
+    kind: string;
+    /** the node type, or the provider item's key `provider:item` (also the usage key) */
+    id: string;
+    /** the node type (a provider item: the type it makes) */
     type: string; score: number; def: NodeDefinition;
+    /** provider results: the provider id and the item */
+    provider?: string; item?: NodeSearchItem;
     /** matched character ranges of the title */
     ranges: Array<[number, number]>;
     /** with a context: the slot to connect (index -1 when only its type is known), null in the "other" group */
@@ -3679,7 +3708,24 @@ export declare class NodeSearch {
     /** favourite, recent, frequency, source node, rankers, minus penalties */
     rankBonus(def: NodeDefinition, state?: NodeSearchRankState): number;
     /** sorts in place and returns the array */
-    sortResults<T extends { type: string; score: number; def?: NodeDefinition }>(results: T[], mode?: NodeSearchSortMode, state?: NodeSearchRankState | null): T[];
+    sortResults<T extends { type: string; id?: string; score: number; def?: NodeDefinition }>(results: T[], mode?: NodeSearchSortMode, state?: NodeSearchRankState | null): T[];
+    /** adds more kinds of results (built-ins: "presets", "subgraphs"); returns a disposer */
+    registerSearchProvider(provider: NodeSearchProvider): () => void;
+    listSearchProviders(): Array<{ id: string; kind: string; title: string }>;
+    /** `provider:item` */
+    static itemKey(providerId: string, itemId: string | number): string;
+    providerItems(ctx?: NodeSearchProviderContext, which?: boolean | string[]): NodeSearchProviderEntry[];
+    /** the item's search definition (its node type's, with the item's text and slots), or null */
+    providerDefinition(provider: NodeSearchProvider, item: NodeSearchItem): NodeDefinition | null;
+    resolveItem(key: string, ctx?: NodeSearchProviderContext): NodeSearchProviderEntry | null;
+    /** inserts an item (key, providerItems entry, or provider search result); returns the node */
+    insertItem(keyOrEntry: string | NodeSearchProviderEntry | NodeSearchResult, ctx: NodeSearchInsertContext): LGraphNode | null;
+    /** applies registerSearchboxExtra data: properties, inputs/outputs ([name, type] pairs), title, json */
+    static applyPresetData<T>(node: T, data?: { properties?: Record<string, unknown>; inputs?: Array<[string, string | number]>; outputs?: Array<[string, string | number]>; title?: string; json?: object } | null): T;
+    /** the built-in provider over LiteGraph.searchbox_extras */
+    static presetsProvider(): NodeSearchProvider;
+    /** the built-in provider over the document's subgraph definitions (inserted linked) */
+    static subgraphsProvider(): NodeSearchProvider;
     /** the cached search entry of a definition, rebuilt when the definition object changes */
     entryFor(def: NodeDefinition): { def: NodeDefinition; fields: Record<string, NodeSearchValue[]> };
     /** forgets cached entries (all, or one type) */
@@ -3700,5 +3746,5 @@ export declare class NodeSearch {
     static matchesFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     /** -1 when a word does not match */
     static score(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): number;
-    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean; sort?: NodeSearchSortMode; node?: { type: string } | null; now?: number }): NodeSearchResult[];
+    search(text: string | NodeSearchQuery, options?: { types?: string[]; limit?: number; applyFilters?: boolean; context?: NodeSearchContext | null; fallback?: boolean; sort?: NodeSearchSortMode; node?: { type: string } | null; now?: number; providers?: boolean | string[]; graph?: LGraph | null }): NodeSearchResult[];
 }
