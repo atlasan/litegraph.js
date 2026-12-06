@@ -619,3 +619,42 @@ describe('ranking and usage (node search plan, step 6)', () => {
         expect(tools('')).toEqual(['qr/gamma', 'qr/beta', 'qr/alpha']);
     });
 });
+
+describe('matching details (search polish)', () => {
+    test('a short subsequence must sit close: "add" is not a·u·d·io d·elay', () => {
+        const value = (text) => NodeSearch._value(text);
+        expect(NodeSearch._matchFuzzy('add', value('audio delay'), 'typo', NodeSearch.letterMask('add'))).toBeNull();
+        expect(NodeSearch._matchFuzzy('clp', value('Clamp'), 'typo', NodeSearch.letterMask('clp'))).not.toBeNull();
+        // the tightest window wins, not the first letters found
+        expect(NodeSearch._tightestSubsequence('abc', 'a x b abc')).toEqual([6, 7, 8]);
+    });
+
+    test('title ranges point at the letters as written when normalizing changes the length', () => {
+        const entry = (title) => ({ def: { title } });
+        expect(NodeSearch._toOriginalRanges([[3, 5]], entry('ﬁlter'))).toEqual([[2, 4]]);
+        expect(NodeSearch._toOriginalRanges([[0, 1]], entry('ﬁlter'))).toEqual([[0, 1]]); // half a ligature: the whole letter
+        expect(NodeSearch._toOriginalRanges([[6, 8]], entry('한국어 노드'))).toEqual([[2, 3]]);
+        expect(NodeSearch._toOriginalRanges([[0, 4]], entry('Café'))).toEqual([[0, 4]]);
+    });
+
+    test('is:favorite and is:recent use the usage key of provider items', () => {
+        const context = { favorites: () => new Set(['presets:double']), recent: () => new Set() };
+        expect(NodeSearch.QUERY_FLAGS.favorite({ type: 'math/sum', _searchKey: 'presets:double' }, context)).toBe(true);
+        expect(NodeSearch.QUERY_FLAGS.favorite({ type: 'presets:double' }, context)).toBe(true);
+        expect(NodeSearch.QUERY_FLAGS.favorite({ type: 'math/sum', _searchKey: 'presets:other' }, context)).toBe(false);
+    });
+
+    test('a node from the same pack as the source gets the samePack points', () => {
+        const search = new NodeSearch();
+        const def = { type: 'p/a', category: 'x', pack: { id: 'pk' } };
+        const state = { ...search.rankState(), source: { category: 'y', pack: { id: 'pk' } } };
+        expect(search.rankBonus(def, state)).toBe(search.weights.samePack);
+    });
+
+    test('a provider whose items() is not iterable is skipped', () => {
+        const search = new NodeSearch();
+        search.registerSearchProvider({ id: 'broken', items: () => 42, create: () => null });
+        expect(search.providerItems({}, true)).toEqual([]);
+        expect(search.listSearchProviders()).toEqual([{ id: 'broken', kind: 'broken', title: 'broken', detachable: true }]);
+    });
+});

@@ -383,3 +383,122 @@ test('a context menu may call showSearchBox with the menu as this', () => {
     expect(dialog).toBe(canvas.search_box);
     dialog.close();
 });
+
+describe('polish: keys, focus and insertion (2026-12-06 review)', () => {
+    test('keys are left to an input method while it composes', () => {
+        const { graph, canvas } = setup();
+        canvas.showSearchBox(at());
+        type(canvas, 'ubx scaler');
+        key(canvas, 'Enter', { isComposing: true });
+        key(canvas, 'Enter', { keyCode: 229 });
+        canvas.search_box.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true }));
+        expect(graph._nodes).toHaveLength(0);
+        expect(canvas.search_box).not.toBeNull();
+        canvas.search_box.close();
+    });
+
+    test('← moves the caret in a typed c: filter and leaves only a category it entered', () => {
+        const { canvas } = setup();
+        canvas.showSearchBox(at());
+        type(canvas, 'c:ubx');
+        key(canvas, 'ArrowLeft');
+        expect(canvas.search_box.querySelector('input').value).toBe('c:ubx');
+        canvas.search_box.close();
+    });
+
+    test('a key that changes no text keeps the selected row; Ctrl+D without a selection stars the first row', () => {
+        const { canvas } = setup();
+        canvas.showSearchBox(at());
+        type(canvas, 'ubx math');
+        const first = types(canvas)[0];
+        expect(canvas.search_box.querySelector('.lite-search-item').classList.contains('lg-sb-default')).toBe(true);
+        key(canvas, 'd', { ctrlKey: true });
+        expect(LiteGraph.nodeSearch.usage.isFavorite(first)).toBe(true);
+        key(canvas, 'ArrowDown');
+        key(canvas, 'ArrowDown');
+        const selected = box(canvas).selectedIndex;
+        key(canvas, 'c', { ctrlKey: true });
+        jest.runOnlyPendingTimers();
+        expect(box(canvas).selectedIndex).toBe(selected);
+        canvas.search_box.close();
+    });
+
+    test('Alt+digit matches by code (Option+digit on macOS) and searches the text just typed', () => {
+        const { graph, canvas } = setup();
+        canvas.showSearchBox(at());
+        const input = canvas.search_box.querySelector('input');
+        input.value = 'ubx upper'; // no wait for the delay
+        key(canvas, '¡', { altKey: true, code: 'Digit1' });
+        expect(graph._nodes.map((n) => n.type)).toEqual(['ubx/upper']);
+    });
+
+    test('a mousedown on the details pane keeps the focus in the input', () => {
+        const { canvas } = setup();
+        canvas.showSearchBox(at());
+        type(canvas, 'ubx adder');
+        const down = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        canvas.search_box.querySelector('.lg-sb-details').dispatchEvent(down);
+        expect(down.defaultPrevented).toBe(true);
+        const onSelect = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        canvas.search_box.querySelector('select').dispatchEvent(onSelect);
+        expect(onSelect.defaultPrevented).toBe(false);
+        canvas.search_box.close();
+    });
+
+    test('the details pane follows the row under the pointer', () => {
+        const { canvas } = setup();
+        canvas.showSearchBox(at());
+        type(canvas, 'ubx math');
+        const rows = [...canvas.search_box.querySelectorAll('.lite-search-item')];
+        rows[1].dispatchEvent(new window.MouseEvent('mouseenter'));
+        expect(canvas.search_box.querySelector('.lg-sb-d-type').textContent).toBe(unescape(rows[1].dataset.type));
+        canvas.search_box.querySelector('.lg-sb-list').dispatchEvent(new window.MouseEvent('mouseleave'));
+        expect(canvas.search_box.querySelector('.lg-sb-d-type').textContent).toBe(unescape(rows[0].dataset.type));
+        canvas.search_box.close();
+    });
+
+    test('starring a browsed row moves it to Favourites and keeps it selected', () => {
+        const { canvas } = setup();
+        LiteGraph.nodeSearch.usage.record('ubx/upper');
+        canvas.showSearchBox(at(), { show_all_on_open: true });
+        const recent = box(canvas).rows.findIndex((row) => row.kind === 'result' && row.result.id === 'ubx/upper');
+        box(canvas).selectRow(recent);
+        key(canvas, 'd', { ctrlKey: true });
+        const groups = [...canvas.search_box.querySelectorAll('.lg-sb-group')].map((g) => g.textContent);
+        expect(groups[0]).toBe('Favourites');
+        expect(box(canvas).rows[box(canvas).selectedIndex].result.id).toBe('ubx/upper');
+        canvas.search_box.close();
+    });
+
+    test('Shift+Enter from a dragged input links only the first new node', () => {
+        const { graph, canvas } = setup();
+        const target = LiteGraph.createNode('ubx/scaler');
+        graph.add(target);
+        canvas.showSearchBox(at(), { node_to: target, slot_from: 0, type_filter_out: 'number' });
+        type(canvas, 'ubx adder');
+        key(canvas, 'Enter', { shiftKey: true });
+        type(canvas, 'ubx scaler');
+        key(canvas, 'Enter', { shiftKey: true });
+        const [first, second] = box(canvas).inserted;
+        expect(graph.links[target.inputs[0].link].origin_id).toBe(first.id);
+        expect(second.outputs[0].links ?? []).toHaveLength(0);
+        canvas.search_box.close();
+    });
+
+    test('splicing offers only providers that can create a detached node', () => {
+        const { graph, canvas } = setup();
+        const dispose = LiteGraph.nodeSearch.registerSearchProvider({ id: 'ubx_insert_only', kind: 'ubx', items: () => [{ id: 'x', title: 'Ubx Insert Only', type: 'ubx/scaler' }], insert: () => null });
+        try {
+            canvas.showSearchBox(at(), { splice_link: { id: 1 }, type_filter_in: 'number', type_filter_out: 'number' });
+            type(canvas, 'ubx insert only');
+            expect(types(canvas)).not.toContain('ubx_insert_only:x');
+            canvas.search_box.close();
+            canvas.showSearchBox(at());
+            type(canvas, 'ubx insert only');
+            expect(types(canvas)).toContain('ubx_insert_only:x');
+            canvas.search_box.close();
+        } finally {
+            dispose();
+        }
+    });
+});

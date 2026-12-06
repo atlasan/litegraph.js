@@ -51,7 +51,7 @@ export class NodePalette {
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
                 && (!favoritesOnly || favorites.has(def.type)));
         const defs = search
-            ? search.search(query, { types: eligible.map((def) => def.type), sort, probe: false }).map(({ def }) => def)
+            ? search.search(query, { types: eligible.map((def) => def.type), sort, probe: search.constructor.probeSetting?.() ?? false }).map(({ def }) => def)
             : eligible.sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
         return defs.map((def) => ({ ...def, favorite: favorites.has(def.type) }));
     }

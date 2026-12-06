@@ -735,6 +735,9 @@ export class NodePalettePanel {
         root.querySelector(".palette-close").addEventListener("click", close, { signal });
         this._stopDismissal = PanelBuilder.watchDismissal(root, close);
         search.addEventListener("input", () => { this.query = search.value.trim(); this.render(); }, { signal });
+        // stars and recents changed elsewhere (the canvas search box) show here too
+        const unsubscribe = LiteGraph.nodeSearch?.usage?.subscribe?.(() => this._renderSoon());
+        if (unsubscribe) signal.addEventListener("abort", unsubscribe);
         const favButton = root.querySelector(".palette-favorites");
         favButton.addEventListener("click", () => {
             this.favoritesOnly = !this.favoritesOnly;
@@ -751,6 +754,16 @@ export class NodePalettePanel {
         container.appendChild(root);
         container.appendChild(preview);
         this.render();
+    }
+
+    /** one render after the current task, however many changes ask for it */
+    _renderSoon() {
+        if (this._renderQueued) return;
+        this._renderQueued = true;
+        queueMicrotask(() => {
+            this._renderQueued = false;
+            if (!this._abort.signal.aborted) this.render();
+        });
     }
 
     render() {
@@ -826,7 +839,7 @@ export class NodePalettePanel {
         star.addEventListener("click", (e) => {
             e.stopPropagation();
             LiteGraph.palette.toggleFavorite(def.type);
-            this.render();
+            this._renderSoon();
         }, { signal });
         element.addEventListener("dragstart", (e) => {
             e.dataTransfer.setData(this.graphcanvas.constructor.NODE_DRAG_MIME ?? "application/x-litegraph-node-type", def.type);
@@ -837,7 +850,7 @@ export class NodePalettePanel {
         element.addEventListener("dblclick", () => {
             const area = this.graphcanvas.visible_area;
             LiteGraph.palette.insert(this.graphcanvas, def.type, [area[0] + area[2] / 2, area[1] + area[3] / 2]);
-            this.render();
+            this._renderSoon();
         }, { signal });
         element.addEventListener("mouseenter", () => this.showPreview(def.type, element), { signal });
         element.addEventListener("mouseleave", () => { this.preview.style.display = "none"; }, { signal });

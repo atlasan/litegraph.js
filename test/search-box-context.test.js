@@ -3,6 +3,7 @@ import { JSDOM } from 'jsdom';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
 import { LGraphCanvas } from '../src/lgraphcanvas.js';
+import { NodeSearch } from '../src/nodesearch.js';
 
 /**
  * The search box while a link is dragged (node search plan, step 5): results come from
@@ -86,18 +87,75 @@ test('with the type filter on, only compatible nodes show; wildcards are marked 
     }
 });
 
-test('the search box never constructs a node to learn its slots', () => {
-    let built = 0;
-    class Probe { constructor() { built++; this.addInput('n', 'number'); } }
-    LiteGraph.registerNodeType('sbx/probe_counter', Probe); // no def slots, not in the slot-type registry
-    built = 0;
-    const { canvas, source } = setup();
-    canvas.showSearchBox(event(canvas), { node_from: source, slot_from: 0, type_filter_in: 'number' });
-    const input = canvas.search_box.querySelector('input');
-    input.value = 'probe';
-    input.dispatchEvent(new window.KeyboardEvent('keydown', { keyCode: 13 }));
-    expect(built).toBe(1); // only the inserted node
-    LiteGraph.unregisterNodeType('sbx/probe_counter');
+describe('learning undeclared slots (LiteGraph.Search.ProbeSlots)', () => {
+    let built;
+    beforeAll(() => {
+        // no def slots and not in the slot-type registry: only a probe instance tells the slots
+        class Probe { constructor() { built++; this.addInput('n', 'number'); } }
+        class AudioProbe { static capabilities = ['audio']; constructor() { built++; this.addInput('n', 'number'); } }
+        LiteGraph.registerNodeType('sbx/probe_counter', Probe);
+        LiteGraph.registerNodeType('sbx/probe_audio', AudioProbe);
+    });
+    afterAll(() => {
+        LiteGraph.unregisterNodeType('sbx/probe_counter');
+        LiteGraph.unregisterNodeType('sbx/probe_audio');
+    });
+    afterEach(() => LiteGraph.settings.reset('LiteGraph.Search.ProbeSlots'));
+
+    const search = (canvas, source, text) => {
+        canvas.showSearchBox(event(canvas), { node_from: source, slot_from: 0, type_filter_in: 'number' });
+        const input = canvas.search_box.querySelector('input');
+        input.value = text;
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { keyCode: 65 }));
+        canvas.search_box.searchBox.refresh();
+        return [...canvas.search_box.querySelectorAll('.lite-search-item')].map((item) => unescape(item.dataset.type));
+    };
+
+    test('safe (default): a node without device capabilities is built once and ranked', () => {
+        const { canvas, source } = setup();
+        built = 0;
+        expect(search(canvas, source, 'probe')).toContain('sbx/probe_counter');
+        expect(built).toBe(1);
+        search(canvas, source, 'probe c');
+        expect(built).toBe(1); // cached per class
+        canvas.search_box.close();
+    });
+
+    test('safe never builds a node that declares an audio capability', () => {
+        expect(LiteGraph.getNodeDefinition('sbx/probe_audio').capabilities).toContain('audio');
+        const { canvas, source } = setup();
+        built = 0;
+        expect(search(canvas, source, 'probe audio')).toContain('sbx/probe_audio'); // considered, listed unranked
+        expect(built).toBe(0);
+        canvas.search_box.close();
+    });
+
+    test('off never builds a node: the search box only inserts', () => {
+        LiteGraph.settings.set('LiteGraph.Search.ProbeSlots', 'off');
+        let count = 0;
+        class Fresh { constructor() { count++; this.addInput('n', 'number'); } }
+        LiteGraph.registerNodeType('sbx/probe_fresh', Fresh);
+        try {
+            const { canvas, source } = setup();
+            canvas.showSearchBox(event(canvas), { node_from: source, slot_from: 0, type_filter_in: 'number' });
+            const input = canvas.search_box.querySelector('input');
+            input.value = 'fresh';
+            input.dispatchEvent(new window.KeyboardEvent('keydown', { keyCode: 13 }));
+            expect(count).toBe(1); // only the inserted node
+        } finally {
+            LiteGraph.unregisterNodeType('sbx/probe_fresh');
+        }
+    });
+
+    test('mayProbe follows the declared capabilities', () => {
+        const def = (capabilities) => ({ type: 'x', capabilities });
+        expect(NodeSearch.mayProbe(def([]), 'safe')).toBe(true);
+        expect(NodeSearch.mayProbe(def(['browser', 'dom', 'webgl']), 'safe')).toBe(true);
+        expect(NodeSearch.mayProbe(def(['midi']), 'safe')).toBe(false);
+        expect(NodeSearch.mayProbe(def(['custom-device']), 'safe')).toBe(false);
+        expect(NodeSearch.mayProbe(def(['midi']), true)).toBe(true);
+        expect(NodeSearch.mayProbe(def([]), false)).toBe(false);
+    });
 });
 
 test('an insertion is recorded for ranking, and a favourite leads the box (node search plan, step 6)', () => {

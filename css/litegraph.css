@@ -238,7 +238,7 @@
 
 .litegraph.litesearchbox.lg-searchbox {
     position: fixed;
-    width: min(560px, calc(100vw - 16px));
+    width: min(640px, calc(100vw - 16px));
     max-height: min(520px, calc(100vh - 16px));
     display: flex;
     flex-direction: column;
@@ -311,7 +311,7 @@
 .lg-searchbox .lg-sb-star:hover,
 .lg-searchbox .close_searchbox:hover { color: var(--lg-panel-fg, #d0d0d0); }
 .lg-searchbox .lg-sb-body { display: flex; gap: 6px; min-height: 0; flex: 1; margin-top: 6px; }
-.litegraph.litesearchbox.lg-searchbox .helper { flex: 1.6; min-width: 0; max-height: none; margin: 0; overflow-x: hidden; overflow-y: auto; }
+.litegraph.litesearchbox.lg-searchbox .helper { flex: 1.9; min-width: 0; max-height: none; margin: 0; overflow-x: hidden; overflow-y: auto; }
 .lg-searchbox .lg-sb-group {
     padding: 6px 6px 2px;
     color: var(--lg-panel-muted, #8a8a8a);
@@ -332,19 +332,21 @@
 }
 .litegraph.lg-searchbox .lite-search-item:hover { background: var(--lg-panel-hover, #2f3032); color: inherit; }
 .litegraph.lg-searchbox .lite-search-item.selected { background: var(--lg-panel-accent, #6f9bd1); color: var(--lg-panel-accent-fg, #0d1420); }
+.litegraph.lg-searchbox .lite-search-item.lg-sb-default { box-shadow: inset 2px 0 0 var(--lg-panel-accent, #6f9bd1); }
 .litegraph.lg-searchbox .lite-search-item.generic_type .lg-sb-title,
 .litegraph.lg-searchbox .lite-search-item.lg-sb-other .lg-sb-title { font-style: italic; opacity: 0.8; }
 .litegraph.lg-searchbox .lite-search-item.not_in_filter .lg-sb-title { font-style: italic; color: #c9a0a0; }
 .lg-searchbox .lg-sb-icon { width: 1.2em; flex: none; text-align: center; }
-.lg-searchbox .lg-sb-main { display: flex; flex-direction: column; min-width: 90px; flex: 1 1 40%; }
+.lg-searchbox .lg-sb-main { display: flex; flex-direction: column; min-width: 80px; flex: 1 1 40%; }
 .lg-searchbox .lg-sb-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-searchbox .lg-sb-title mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .lg-searchbox .lg-sb-path { font-size: 11px; opacity: 0.65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-searchbox .lg-sb-slots { display: flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 11px; }
 .lg-searchbox .lg-sb-side { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
-.lg-searchbox .lg-sb-slot { padding: 0 4px; border: 1px solid var(--lg-panel-line, #4a4b4d); border-radius: 3px; opacity: 0.85; }
+.lg-searchbox .lg-sb-slot { flex: 0 1 auto; min-width: 3.2em; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; border: 1px solid var(--lg-panel-line, #4a4b4d); border-radius: 3px; opacity: 0.85; }
+.lg-searchbox .lg-sb-slot.lg-sb-more { flex: none; min-width: 0; border-style: dashed; }
 .lg-searchbox .lg-sb-slot.lg-sb-slot-link { border-width: 2px; font-weight: 700; opacity: 1; }
-.lg-searchbox .lg-sb-arrow { opacity: 0.5; }
+.lg-searchbox .lg-sb-arrow { flex: none; opacity: 0.5; }
 .lg-searchbox .lg-sb-badges { display: flex; gap: 3px; flex: none; }
 .lg-searchbox .lg-sb-badge { padding: 0 5px; border-radius: 8px; font-size: 10px; background: rgba(127, 127, 127, 0.25); white-space: nowrap; }
 .lg-searchbox .lg-sb-deprecated { background: rgba(160, 50, 50, 0.6); }
@@ -367,8 +369,11 @@
 .lg-searchbox .lg-sb-d-label { display: block; color: var(--lg-panel-muted, #8a8a8a); font-size: 11px; }
 .lg-searchbox .lg-sb-d-meta { color: var(--lg-panel-muted, #8a8a8a); font-size: 11px; }
 .lg-searchbox .lg-sb-footer { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--lg-panel-muted, #8a8a8a); white-space: nowrap; }
-.lg-searchbox .lg-sb-hints { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-searchbox .lg-sb-count { flex: none; }
+.lg-searchbox .lg-sb-hints { flex: 1 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.lg-searchbox .lg-sb-hints kbd { font: inherit; padding: 0 3px; border: 1px solid var(--lg-panel-line, #4a4b4d); border-radius: 3px; }
 .litegraph.litesearchbox.lg-searchbox select {
+    flex: none;
     margin: 0;
     min-width: 0;
     min-height: 0;

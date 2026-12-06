@@ -167,6 +167,7 @@ export class NodeSearchBox {
         list.id = `${this.id}-list`;
         list.setAttribute("role", "listbox");
         list.setAttribute("aria-label", "Node search results");
+        list.addEventListener("mouseleave", () => this._renderDetails(this._detailsRow()));
         body.append(list);
         if (this.showDetails) {
             this.details = this._el("aside", "lg-sb-details");
@@ -201,7 +202,13 @@ export class NodeSearchBox {
             });
             footer.append(sort);
         }
-        footer.append(this._el("span", "lg-sb-hints", "↑↓ choose · Enter add · Shift+Enter add more · Tab complete · Ctrl+D favourite · Esc close"));
+        const hints = this._el("span", "lg-sb-hints");
+        hints.title = "↑↓ choose · Enter add · Shift+Enter add more · Alt+1…9 add that row · Tab complete · Ctrl+D favourite · Esc close";
+        [["↑↓", "choose"], ["Enter", "add"], ["Shift+Enter", "add more"], ["Tab", "complete"], ["Ctrl+D", "favourite"], ["Esc", "close"]].forEach(([keys, action], index) => {
+            if (index) hints.append(" · ");
+            hints.append(this._el("kbd", null, keys), ` ${action}`);
+        });
+        footer.append(hints);
 
         dialog.append(head, body, footer);
         this._renderChips();
@@ -217,10 +224,14 @@ export class NodeSearchBox {
         };
         doc.addEventListener("pointerdown", this._dismissOutside, true);
         dialog.addEventListener("keydown", (key) => {
-            if (key.key !== "Escape") return;
+            if (key.key !== "Escape" || key.isComposing || key.keyCode === 229) return;
             key.preventDefault();
             key.stopPropagation();
             this.close();
+        });
+        // a click on the details, the footer or a label keeps the keys (and Esc) in the input
+        dialog.addEventListener("mousedown", (pointer) => {
+            if (!pointer.target?.closest?.("input, select, button, textarea, option")) pointer.preventDefault();
         });
         input.addEventListener("keydown", (key) => this._onKey(key));
         input.addEventListener("input", () => this._schedule());
@@ -253,8 +264,11 @@ export class NodeSearchBox {
         const rect = this.canvas.canvas.getBoundingClientRect();
         const x = this.event?.clientX ?? rect.left + rect.width * 0.5;
         const y = this.event?.clientY ?? rect.top + rect.height * 0.5;
-        this.dialog.style.left = `${x - 80}px`;
-        this.dialog.style.top = `${y - 20}px`;
+        // where the box wants to be; each clamp starts from here, so a box pushed up by a long
+        // list comes back under the pointer when the list gets shorter
+        this.anchor = { left: x - 80, top: y - 20 };
+        this.dialog.style.left = `${this.anchor.left}px`;
+        this.dialog.style.top = `${this.anchor.top}px`;
         this._clamp();
     }
 
@@ -264,8 +278,8 @@ export class NodeSearchBox {
         const box = this.dialog.getBoundingClientRect();
         if (!view || !box.width || !box.height) return;
         const withinViewport = (start, size, extent) => Math.max(8, Math.min(start, extent - size - 8));
-        this.dialog.style.left = `${withinViewport(box.left, box.width, view.innerWidth)}px`;
-        this.dialog.style.top = `${withinViewport(box.top, box.height, view.innerHeight)}px`;
+        this.dialog.style.left = `${withinViewport(this.anchor?.left ?? box.left, box.width, view.innerWidth)}px`;
+        this.dialog.style.top = `${withinViewport(this.anchor?.top ?? box.top, box.height, view.innerHeight)}px`;
     }
 
     _focus() {
@@ -360,6 +374,8 @@ export class NodeSearchBox {
     _onKey(e) {
         const key = e.key;
         const code = e.keyCode;
+        // an IME is composing: Enter commits the text and the arrows pick a candidate
+        if (e.isComposing || code === 229) return;
         const done = () => {
             e.preventDefault();
             e.stopPropagation();
@@ -382,19 +398,23 @@ export class NodeSearchBox {
             return done();
         }
         if (key === "Enter" || code === 13) {
-            if (this.timer !== null || this.lastQuery !== this.input.value) this.refresh();
+            this._flush();
             const index = this.selectedIndex >= 0 ? this.selectedIndex : this._firstSelectable(1);
             if (index >= 0) this.choose(index, { keepOpen: e.shiftKey });
             else this.close();
             return done();
         }
-        if (e.altKey && /^[1-9]$/.test(key ?? "")) {
-            const index = this._selectableIndices()[Number(key) - 1];
+        // by code: Option+1 types "¡" on macOS
+        const digit = /^Digit([1-9])$/.exec(e.code ?? "")?.[1] ?? (/^[1-9]$/.test(key ?? "") ? key : null);
+        if (e.altKey && !ctrl && digit) {
+            this._flush();
+            const index = this._selectableIndices()[Number(digit) - 1];
             if (index !== undefined) this.choose(index);
             return done();
         }
-        if ((e.ctrlKey || e.metaKey) && (key === "d" || key === "D")) {
-            this.toggleFavorite(this.selectedIndex);
+        if (ctrl && (key === "d" || key === "D")) {
+            // like Enter: the first row until a key moves the selection
+            this.toggleFavorite(this.selectedIndex >= 0 ? this.selectedIndex : this._firstSelectable(1));
             return done();
         }
         if (key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey) {
@@ -406,7 +426,8 @@ export class NodeSearchBox {
             this.enterCategory(this.rows[this.selectedIndex].path);
             return done();
         }
-        if (key === "ArrowLeft" && atEnd && this._browsedCategory() !== null) {
+        // only a query that entering a category wrote: ← still moves the caret in a typed c:mat
+        if (key === "ArrowLeft" && atEnd && this._enteredCategory() !== null) {
             this.leaveCategory();
             return done();
         }
@@ -414,9 +435,20 @@ export class NodeSearchBox {
         this._schedule();
     }
 
+    /** runs a pending search now (Enter, Alt+digit act on the rows of the current text) */
+    _flush() {
+        clearTimeout(this.timer);
+        this.timer = null;
+        if (this.lastQuery !== this.input.value) this.refresh();
+    }
+
+    /** a search after the debounce; it keeps the list (and the selection) when the text did not change (Ctrl+C) */
     _schedule() {
         clearTimeout(this.timer);
-        this.timer = setTimeout(() => this.refresh(), this.debounce);
+        this.timer = setTimeout(() => {
+            this.timer = null;
+            if (this.input.value !== this.lastQuery) this.refresh();
+        }, this.debounce);
     }
 
     _selectableIndices() {
@@ -452,9 +484,11 @@ export class NodeSearchBox {
         if (!row?.element) {
             this.selectedIndex = -1;
             this.input.removeAttribute("aria-activedescendant");
+            this._markDefault();
             this._renderDetails(null);
             return;
         }
+        this.rows[this._firstSelectable(1)]?.element?.classList.remove("lg-sb-default");
         row.element.classList.add("selected");
         row.element.setAttribute("aria-selected", "true");
         this.input.setAttribute("aria-activedescendant", row.element.id);
@@ -513,6 +547,13 @@ export class NodeSearchBox {
         return tokens[0].value;
     }
 
+    /** the browsed category when the text is exactly what enterCategory wrote, else null */
+    _enteredCategory() {
+        const path = this._browsedCategory();
+        if (path === null) return null;
+        return this.input.value.toLowerCase() === NodeSearchBox._categoryQuery(path).toLowerCase() ? path : null;
+    }
+
     enterCategory(path) {
         this.input.value = NodeSearchBox._categoryQuery(path);
         this.input.setSelectionRange?.(this.input.value.length, this.input.value.length);
@@ -520,7 +561,7 @@ export class NodeSearchBox {
     }
 
     leaveCategory() {
-        const path = this._browsedCategory();
+        const path = this._enteredCategory();
         if (path === null) return;
         const at = path.lastIndexOf("/");
         this.input.value = at > 0 ? NodeSearchBox._categoryQuery(path.slice(0, at)) : "";
@@ -581,7 +622,7 @@ export class NodeSearchBox {
         if (!this.search) return this._render(rows, 0);
 
         const contexts = this.contexts();
-        if (!text.trim() && !contexts.length) return this._renderBrowse();
+        if (this._browsing(contexts)) return this._renderBrowse();
 
         const results = this._results(text, contexts);
         const browsed = this._browsedCategory();
@@ -599,6 +640,11 @@ export class NodeSearchBox {
         this._render(rows, results.length);
     }
 
+    /** an empty query and no link: the Favourites, Recent and Categories lists */
+    _browsing(contexts = this.contexts()) {
+        return !!this.search && !this.input.value.trim() && !contexts.length && !this.canvas.onSearchBox;
+    }
+
     _results(text, contexts) {
         const options = this.options;
         const filter = this.canvas.filter || this.canvas.graph?.filter;
@@ -607,12 +653,21 @@ export class NodeSearchBox {
             contextMode: options.do_type_filter ? "filter" : "rank",
             fallback: !!(options.do_type_filter && options.show_general_if_none_on_typefilter),
             generic: !options.do_type_filter || options.show_general_after_typefiltered !== false,
-            probe: false, // never construct a node to learn its slots (a probe may open devices)
-            providers: true,
+            // learn undeclared slots only from nodes that open no device, audio context or connection
+            probe: NodeSearch.probeSetting(),
+            // splicing needs a node outside the graph: leave out providers that only insert (subgraphs)
+            providers: options.splice_link ? this._detachableProviders() : true,
             graph: this.canvas.graph,
             node: options.node_from ?? options.node_to ?? null,
             accept: filter ? (def) => LiteGraph.registered_node_types[def.type]?.filter == filter : null,
         });
+    }
+
+    /** ids of the providers that can create a node without adding it (create, not only insert) */
+    _detachableProviders() {
+        const providers = this.search.listSearchProviders?.();
+        if (!providers) return true;
+        return providers.filter((provider) => provider.detachable).map((provider) => provider.id);
     }
 
     /** result rows, under group headers when LiteGraph.Search.GroupBy asks */
@@ -672,8 +727,21 @@ export class NodeSearchBox {
         this.input.setAttribute("aria-expanded", rows.length ? "true" : "false");
         // the first row is the default for Enter; it is shown selected only after a key moves to it
         this.input.removeAttribute("aria-activedescendant");
-        this._renderDetails(rows.find((row) => row.kind === "result" || row.kind === "custom") ?? null);
+        this._markDefault();
+        this._renderDetails(this._detailsRow());
         this._clamp();
+    }
+
+    /** outlines the row Enter adds while no row is selected (the first one) */
+    _markDefault() {
+        for (const row of this.rows) row.element?.classList.remove("lg-sb-default");
+        if (this.selectedIndex >= 0) return;
+        this.rows[this._firstSelectable(1)]?.element?.classList.add("lg-sb-default");
+    }
+
+    /** the row the details pane shows when the mouse is not on one: the selection, else the first result */
+    _detailsRow() {
+        return this.rows[this.selectedIndex] ?? this.rows.find((row) => row.kind === "result" || row.kind === "custom") ?? null;
     }
 
     _headerElement(row) {
@@ -688,6 +756,7 @@ export class NodeSearchBox {
         element.setAttribute("role", "option");
         element.setAttribute("aria-selected", "false");
         element.addEventListener("click", () => this.choose(index));
+        if (row.kind !== "category") element.addEventListener("mouseenter", () => this._renderDetails(row));
         element.addEventListener("mousedown", (event) => event.preventDefault()); // keep the input focused
 
         if (row.kind === "category") {
@@ -718,7 +787,7 @@ export class NodeSearchBox {
         if (category) main.append(this._el("span", "lg-sb-path", category.split("/").join(" / ")));
         element.append(main);
         if (this.showSlots && def && this.search) {
-            const known = this.search.knownSlots(def);
+            const known = this.search.knownSlots(def, { probe: NodeSearch.probeSetting() });
             // nothing declared and nothing in the slot-type registry: no slot column
             if (known.inputs?.length || known.outputs?.length) element.append(this._slotsElement(def, result, known));
         }
@@ -749,7 +818,7 @@ export class NodeSearchBox {
         return index >= 0 ? result.slots[index] ?? null : null;
     }
 
-    _slotsElement(def, result, known = this.search.knownSlots(def)) {
+    _slotsElement(def, result, known = this.search.knownSlots(def, { probe: NodeSearch.probeSetting() })) {
         const element = this._el("span", "lg-sb-slots");
         const side = (list, from) => {
             const box = this._el("span", "lg-sb-side");
@@ -770,7 +839,9 @@ export class NodeSearchBox {
             let marked = false;
             for (const { slot, position } of shown) {
                 const name = NodeSearchBox._typeName(slot.type);
-                const chip = this._el("span", "lg-sb-slot", name);
+                // several accepted types ("number,array,object"): the first and how many more
+                const parts = name.split(",").filter(Boolean);
+                const chip = this._el("span", "lg-sb-slot", parts.length > 1 ? `${parts[0]}+${parts.length - 1}` : name);
                 chip.title = slot.name ? `${slot.name}: ${name}` : name;
                 const color = this._typeColor(slot.type);
                 if (color) chip.style.borderColor = color;
@@ -795,7 +866,7 @@ export class NodeSearchBox {
         if (result?.group === "generic") badge("any", "lg-sb-generic");
         if (def?.deprecated) badge("deprecated", "lg-sb-deprecated");
         if (def?.experimental) badge("experimental", "lg-sb-experimental");
-        if (def?.pack && !def.pack.builtin && def.pack.id) badge(def.pack.title ?? def.pack.id, "lg-sb-pack");
+        if (def?.pack && !def.pack.builtin && def.pack.id) badge(NodeSearch.packTitle(def.pack), "lg-sb-pack");
         return element;
     }
 
@@ -824,7 +895,14 @@ export class NodeSearchBox {
         const row = this.rows[index];
         const key = this._usageKey(row);
         if (!key || !this.search || row.kind === "category") return false;
+        const wasSelected = index === this.selectedIndex;
         const on = this.search.usage.toggleFavorite(key);
+        if (this._browsing()) {
+            this.refresh();
+            const at = this.rows.findIndex((other) => other.kind === "result" && this._usageKey(other) === key);
+            if (at >= 0 && wasSelected) this.selectRow(at);
+            return on;
+        }
         const star = row.element?.querySelector(".lg-sb-star");
         if (star) {
             star.textContent = on ? "★" : "☆";
@@ -850,7 +928,7 @@ export class NodeSearchBox {
         if (def.description) pane.append(this._el("p", "lg-sb-d-desc", def.description));
         if (def.usage) pane.append(this._el("p", "lg-sb-d-usage", def.usage));
         if (this.search) {
-            const known = this.search.knownSlots(def);
+            const known = this.search.knownSlots(def, { probe: NodeSearch.probeSetting() });
             const list = (label, slots) => {
                 if (!slots?.length) return;
                 const box = this._el("div", "lg-sb-d-slots");
@@ -861,7 +939,7 @@ export class NodeSearchBox {
             list("Inputs", known.inputs);
             list("Outputs", known.outputs);
         }
-        const meta = [def.pack?.title ?? def.pack?.id, def.source && def.source !== "core" ? def.source : null, ...(def.tags ?? []).map((tag) => `#${tag}`)].filter(Boolean);
+        const meta = [NodeSearch.packTitle(def.pack), def.source && def.source !== "core" ? def.source : null, ...(def.tags ?? []).map((tag) => `#${tag}`)].filter(Boolean);
         if (meta.length) pane.append(this._el("div", "lg-sb-d-meta", meta.join(" · ")));
     }
 
@@ -886,8 +964,10 @@ export class NodeSearchBox {
         const last = this.inserted[this.inserted.length - 1];
         if (last) return [last.pos[0], last.pos[1] + (last.size?.[1] ?? 60) + 40];
         if (this.event) return this.canvas.convertEventToCanvasOffset(this.event);
+        // CSS pixels: element.width/height are backing-store pixels (twice as many at devicePixelRatio 2)
         const element = this.canvas.canvas;
-        return this.canvas.convertCanvasToOffset([(element.width || 0) * 0.5, (element.height || 0) * 0.5]);
+        const rect = element.getBoundingClientRect();
+        return this.canvas.convertCanvasToOffset([(rect.width || element.width || 0) * 0.5, (rect.height || element.height || 0) * 0.5]);
     }
 
     /**
@@ -1004,7 +1084,8 @@ export class NodeSearchBox {
                 LiteGraph.log_warn("searchbox", "connect", "no slot on node_from", this.options.slot_from);
             }
         }
-        if (nodeTo) {
+        // an input takes one link: with Shift+Enter only the first node connects to it
+        if (nodeTo && !this.inserted.length) {
             const index = this._anchorSlot(nodeTo, true);
             const input = nodeTo.inputs?.[index];
             if (input && index > -1) {

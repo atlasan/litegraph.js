@@ -84,6 +84,24 @@ export class NodeSearchUsage {
         this.halfLife = NodeSearchUsage.HALF_LIFE;
         /** without a settings store (or before its settings are defined), values live here */
         this._memory = {};
+        this._listeners = new Set();
+    }
+
+    /**
+     * Calls `listener()` after favourites, recents or counts change through this store, so a view
+     * (the Nodes palette) can follow what the search box records.
+     * @returns {() => void} disposer
+     */
+    subscribe(listener) {
+        if (typeof listener !== "function") throw new TypeError("listener must be a function");
+        this._listeners.add(listener);
+        return () => this._listeners.delete(listener);
+    }
+
+    _changed() {
+        for (const listener of [...this._listeners]) {
+            try { listener(); } catch (error) { LiteGraph.log_warn?.("nodesearch", "usage listener", error); }
+        }
     }
 
     _get(key) {
@@ -124,6 +142,7 @@ export class NodeSearchUsage {
         const list = this.favorites().filter((entry) => entry !== type);
         if (on) list.push(type);
         this._set("favorites", list);
+        this._changed();
         return on;
     }
 
@@ -169,6 +188,7 @@ export class NodeSearchUsage {
             for (const name of names.slice(0, names.length - NodeSearchUsage.COUNT_LIMIT)) if (name !== type) delete types[name];
         }
         this._set("counts", { version: 1, types });
+        this._changed();
         return true;
     }
 
@@ -177,6 +197,7 @@ export class NodeSearchUsage {
         this._set("recent", []);
         this._set("counts", { version: 1, types: {} });
         if (favorites) this._set("favorites", []);
+        this._changed();
     }
 
     /**
@@ -220,6 +241,8 @@ export class NodeSearch {
     static FILTER_PREFIXES = ["i", "o", "c", "s"];
     static WEIGHTS = NODE_SEARCH_WEIGHTS;
     static TIERS = NODE_SEARCH_TIERS;
+    /** capabilities whose nodes a "safe" probe may construct (see mayProbe) */
+    static PROBE_SAFE_CAPABILITIES = new Set(["browser", "dom", "webgl"]);
 
     /**
      * Built-in query prefixes: `match(def, value, context)` with a lower-case value. `empty: true`
@@ -253,8 +276,9 @@ export class NodeSearch {
 
     /** `is:` flags; `is:deprecated` and `is:experimental` also lift the filters that hide those types */
     static QUERY_FLAGS = Object.freeze({
-        favorite: (def, context) => context.favorites().has(def.type),
-        recent: (def, context) => context.recent().has(def.type),
+        // provider items are recorded under their key (presets:x), node types under the type
+        favorite: (def, context) => context.favorites().has(def._searchKey ?? def.type),
+        recent: (def, context) => context.recent().has(def._searchKey ?? def.type),
         deprecated: (def) => !!def.deprecated,
         experimental: (def) => !!def.experimental,
     });
@@ -522,7 +546,7 @@ export class NodeSearch {
         const source = state.source;
         if (source) {
             if (source.category && def.category === source.category) points += weights.sameCategory ?? 0;
-            if (source.pack && def.pack === source.pack) points += weights.samePack ?? 0;
+            if (source.pack?.id && def.pack?.id === source.pack.id) points += weights.samePack ?? 0;
         }
         for (const ranker of state.rankers) {
             let value = 0;
@@ -580,7 +604,7 @@ export class NodeSearch {
             const key = by === "pack"
                 ? (pack?.id ? `pack:${pack.id}` : providerKind ? `provider:${providerKind}` : "pack:")
                 : `category:${root}`;
-            const label = by === "pack" ? (pack?.title ?? pack?.id ?? providerKind ?? "Other") : (root || "Other");
+            const label = by === "pack" ? (NodeSearch.packTitle(pack) ?? providerKind ?? "Other") : (root || "Other");
             if (!groups.has(key)) groups.set(key, { key, label, items: [] });
             groups.get(key).items.push(result);
         }
@@ -820,19 +844,35 @@ export class NodeSearch {
         }
         if (missing === 0) {
             // letters in order: the tighter they sit, the higher the score
-            const positions = [];
-            let from = 0;
-            for (const ch of term) {
-                const found = text.indexOf(ch, from);
-                if (found < 0) return null;
-                positions.push(found);
-                from = found + 1;
-            }
+            const positions = NodeSearch._tightestSubsequence(term, text);
+            if (!positions) return null;
             const span = positions[positions.length - 1] - positions[0] + 1;
-            if (term.length / span < 0.4) return null; // letters too scattered to mean anything
+            // letters too scattered to mean anything; short terms must sit closer ("add" is not a·u·d·io d·elay)
+            if (term.length / span < (term.length <= 4 ? 0.6 : 0.4)) return null;
             return { score: T.subsequence * (term.length / span), token: 0, range: null, ranges: positions.map((p) => [p, p + 1]) };
         }
         return null;
+    }
+
+    /**
+     * Positions of the letters of `term` in order in `text` with the smallest span (a greedy scan
+     * from each occurrence of the first letter, then pulled tight from the end); null when absent.
+     */
+    static _tightestSubsequence(term, text) {
+        let best = null;
+        for (let start = text.indexOf(term[0]); start >= 0; start = text.indexOf(term[0], start + 1)) {
+            let end = start;
+            for (let i = 1; i < term.length && end >= 0; i++) end = text.indexOf(term[i], end + 1);
+            if (end < 0) break; // no later start can complete either
+            // walk back from the end so each letter sits as late as it can
+            const positions = new Array(term.length);
+            positions[term.length - 1] = end;
+            for (let i = term.length - 2; i >= 0; i--) positions[i] = text.lastIndexOf(term[i], positions[i + 1] - 1);
+            const span = end - positions[0];
+            if (!best || span < best[best.length - 1] - best[0]) best = positions;
+            if (span === term.length - 1) break; // contiguous: cannot be tighter
+        }
+        return best;
     }
 
     /** a quoted phrase ready to match: its normalized text and its tokens joined by spaces; null when empty */
@@ -965,7 +1005,46 @@ export class NodeSearch {
                 }
             }
         }
-        return { score: total, ranges: NodeSearch._mergeRanges(ranges) };
+        return { score: total, ranges: NodeSearch._toOriginalRanges(NodeSearch._mergeRanges(ranges), entry) };
+    }
+
+    /**
+     * Ranges in the normalized title mapped to the title as written. Normalizing can change the
+     * length (Hangul syllables and kana with a voicing mark decompose, "ﬁ" becomes "fi"), so the
+     * offsets the matcher found would mark the wrong letters.
+     */
+    static _toOriginalRanges(ranges, entry) {
+        if (!ranges.length) return ranges;
+        const map = (entry.titleOffsets ??= NodeSearch._offsetMap(String(entry.def.title ?? "")) ?? false);
+        if (!map) return ranges;
+        // an end inside a decomposed letter takes the whole letter
+        const after = (end) => {
+            let k = end;
+            while (k < map.length - 1 && map[k] === map[end - 1]) k++;
+            return map[k];
+        };
+        return ranges.map(([start, end]) => [map[start], end > start ? after(end) : map[start]]);
+    }
+
+    /**
+     * For each offset of normalize(text) (and its end), the offset in `text`; null when they are the
+     * same or when normalizing letter by letter does not give the same text.
+     */
+    static _offsetMap(text) {
+        const normalized = NodeSearch.normalize(text);
+        let built = "";
+        const map = [];
+        let at = 0;
+        for (const ch of text) {
+            const part = NodeSearch.normalize(ch);
+            for (let i = 0; i < part.length; i++) map.push(at);
+            built += part;
+            at += ch.length;
+        }
+        map.push(at);
+        if (built !== normalized) return null;
+        if (normalized.length === text.length && map.every((offset, index) => offset === index)) return null;
+        return map;
     }
 
     /**
@@ -1179,6 +1258,26 @@ export class NodeSearch {
         return best;
     }
 
+    /**
+     * Whether a probe may construct a node of this definition to learn its slots. `probe` is true
+     * (always), false (never) or "safe": only when every capability the definition declares is in
+     * PROBE_SAFE_CAPABILITIES. Audio, MIDI, network and unknown capabilities are never probed in
+     * "safe" mode, since their constructors may open an audio context, a device or a connection.
+     * @param {object} def
+     * @param {boolean|"safe"} probe
+     * @returns {boolean}
+     */
+    static mayProbe(def, probe) {
+        if (probe !== "safe") return !!probe;
+        return (def?.capabilities ?? []).every((capability) => NodeSearch.PROBE_SAFE_CAPABILITIES.has(capability));
+    }
+
+    /** the probe mode of the setting LiteGraph.Search.ProbeSlots: "safe" (default), true ("all") or false ("off") */
+    static probeSetting() {
+        const value = NodeSearch._setting("LiteGraph.Search.ProbeSlots");
+        return value === "all" ? true : value === "off" ? false : "safe";
+    }
+
     /** the slot types of one instance of a type, cached per class; null when it cannot be built */
     static _probeSlots(type) {
         const Class = LiteGraph.registered_node_types?.[type];
@@ -1303,6 +1402,7 @@ export class NodeSearch {
 
     /** {@link matchesFilters} with the slot types cached in the definition's search entry */
     matchesQueryFilters(def, query, { probe = true } = {}) {
+        probe = NodeSearch.mayProbe(def, probe);
         let slots = null;
         const resolve = () => (slots ??= this._entrySlots(this.entryFor(def)));
         return this._passesQuery(def, query,
@@ -1315,13 +1415,15 @@ export class NodeSearch {
      * @param {object} def
      * @param {{from: "output"|"input", type: *}} context - `from: "output"`: a link dragged from an
      *   output of `type`, so the node needs an input that accepts it; `from: "input"`: the other way
-     * @param {{probe?: boolean}} [options] - `probe: false` never constructs a node to learn its slots
-     *   (the search box): a type whose definition and registry say nothing gets `unknown: true`
+     * @param {{probe?: boolean|"safe"}} [options] - `probe: false` never constructs a node to learn its
+     *   slots: a type whose definition and registry say nothing gets `unknown: true`; `"safe"` constructs
+     *   only types that {@link NodeSearch.mayProbe} allows (the search box and the palette)
      * @returns {{grade: number, slot: {index: number, name: string|null, type: *, grade: number}|null}}
      *   (frozen, cached per definition and context) grade 0 and slot null when no slot connects;
      *   `slot.index` is -1 when only the type is known
      */
     contextMatch(def, context, { probe = true } = {}) {
+        probe = NodeSearch.mayProbe(def, probe);
         const input = context?.from !== "input";
         const slots = this._entrySlots(this.entryFor(def));
         if (!probe) {
@@ -1343,6 +1445,12 @@ export class NodeSearch {
         const result = Object.freeze({ grade: best?.grade ?? 0, slot: best && Object.freeze(best) });
         slots.contexts.map.set(key, result);
         return result;
+    }
+
+    /** a pack's display title: its manifest title (LiteGraph.packs), else its id; null without a pack */
+    static packTitle(pack) {
+        if (!pack?.id) return null;
+        return pack.title ?? LiteGraph.packs?.get?.(pack.id)?.title ?? pack.id;
     }
 
     /** the group of a result in a connection context: "match" (typed), "generic" (wildcard), "other" (fallback) */
@@ -1383,12 +1491,13 @@ export class NodeSearch {
      * keeps the nodes that do not connect (group "other", after the rest) instead of dropping them;
      * `generic: false` drops wildcard-only matches; `probe: false` never constructs a node to learn
      * its slots while evaluating connection contexts or slot filters (a type whose slots nothing
-     * declares is kept unranked, group "other", in rank mode);
+     * declares is kept unranked, group "other", in rank mode), and `probe: "safe"` constructs only the
+     * types {@link NodeSearch.mayProbe} allows;
      * `accept(def)` rejects definitions (node types and provider items alike).
      * @param {string|object} text - query text, or a parsed query
      * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: object|object[]|null,
      *   fallback?: boolean, sort?: string, node?: object|null, now?: number, providers?: boolean|string[], graph?: object|null,
-     *   contextMode?: "filter"|"rank", generic?: boolean, probe?: boolean, accept?: (def: object) => boolean}} [options]
+     *   contextMode?: "filter"|"rank", generic?: boolean, probe?: boolean|"safe", accept?: (def: object) => boolean}} [options]
      *   `providers`: true for every provider, or their ids (default: none); `graph`: what providers list from (subgraphs)
      * @returns {Array<{kind: string, id: string, type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, slots?: Array<object|null>, group?: string, provider?: string, item?: object}>}
      */
@@ -1469,11 +1578,15 @@ export class NodeSearch {
 
     /**
      * The slots of a definition as far as they are known without constructing a node: its
-     * declared slots, else the slot-type registry (index -1), else null.
+     * declared slots, else the slot-type registry (index -1), else null. With `probe` (true or
+     * "safe", see mayProbe) a node may be constructed once to learn the slots nothing declares.
+     * @param {object} def
+     * @param {{probe?: boolean|"safe"}} [options]
      * @returns {{inputs: Array<{index: number, name: string|null, type: *}>|null, outputs: Array<{index: number, name: string|null, type: *}>|null}}
      */
-    knownSlots(def) {
+    knownSlots(def, { probe = false } = {}) {
         const slots = this._entrySlots(this.entryFor(def));
+        if (NodeSearch.mayProbe(def, probe)) return { inputs: slots.inputList, outputs: slots.outputList };
         return { inputs: slots.knownInputList, outputs: slots.knownOutputList };
     }
 
@@ -1502,9 +1615,13 @@ export class NodeSearch {
         return () => { if (this._providers.get(id) === entry) this._providers.delete(id); };
     }
 
-    /** @returns {Array<{id: string, kind: string, title: string}>} */
+    /**
+     * The registered providers. `detachable`: it can create a node outside a graph (`create`), which
+     * splicing into a link needs; a provider with only `insert` cannot.
+     * @returns {Array<{id: string, kind: string, title: string, detachable: boolean}>}
+     */
     listSearchProviders() {
-        return [...this._providers.values()].map(({ id, kind, title }) => ({ id, kind, title }));
+        return [...this._providers.values()].map(({ id, kind, title, create }) => ({ id, kind, title, detachable: typeof create === "function" }));
     }
 
     /** the key of a provider item: `provider:item` */
@@ -1526,6 +1643,7 @@ export class NodeSearch {
             try {
                 if (provider.enabled(ctx) === false) continue;
                 list = provider.items(ctx) ?? [];
+                if (typeof list[Symbol.iterator] !== "function") throw new TypeError("items() must return an array or an iterable");
             } catch (error) {
                 LiteGraph.log_warn?.("nodesearch", "providerItems", provider.id, error);
                 continue;

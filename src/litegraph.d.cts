@@ -3701,6 +3701,8 @@ export declare class NodeSearchUsage {
     static readonly SETTINGS: Readonly<{ favorites: string; recent: string; counts: string; remember: string }>;
     constructor(settings?: () => SettingsRegistry | null);
     halfLife: number;
+    /** calls `listener()` after favourites, recents or counts change through this store */
+    subscribe(listener: () => void): () => void;
     /** false when LiteGraph.Search.RememberUsage is off */
     readonly remember: boolean;
     favorites(): string[];
@@ -3782,9 +3784,17 @@ export declare class NodeSearch {
     /** slotMatch, cached per pair while LiteGraph.isValidConnection stays the same */
     slotGrade(wanted: string | number, slotType: string | number, direction?: 'input' | 'output'): number;
     /** the best slot of a definition for a connection context (frozen, cached) */
-    /** `probe: false` never constructs a node: a type whose slots nothing declares gets `unknown: true` */
-    contextMatch(def: NodeDefinition, context: NodeSearchContext, options?: { probe?: boolean }): Readonly<{ grade: number; slot: Readonly<NodeSearchSlot> | null; unknown?: boolean }>;
+    /** `probe: false` never constructs a node: a type whose slots nothing declares gets `unknown: true`; `"safe"` constructs only what `mayProbe` allows */
+    contextMatch(def: NodeDefinition, context: NodeSearchContext, options?: { probe?: boolean | "safe" }): Readonly<{ grade: number; slot: Readonly<NodeSearchSlot> | null; unknown?: boolean }>;
     static groupOf(grade: number): 'match' | 'generic' | 'other';
+    /** a pack's display title: its manifest title (LiteGraph.packs), else its id; null without a pack */
+    static packTitle(pack: { id?: string; title?: string } | null | undefined): string | null;
+    /** capabilities whose nodes a "safe" probe may construct: browser, dom, webgl */
+    static PROBE_SAFE_CAPABILITIES: Set<string>;
+    /** whether a probe may construct a node of this definition: `probe` true, false, or "safe" (every declared capability in PROBE_SAFE_CAPABILITIES) */
+    static mayProbe(def: NodeDefinition, probe: boolean | "safe"): boolean;
+    /** the probe mode of the setting LiteGraph.Search.ProbeSlots: "safe" (default), true ("all") or false ("off") */
+    static probeSetting(): boolean | "safe";
     /** the best slot of a node instance for a connection context (highest grade, first on ties), or null */
     bestNodeSlot(node: { inputs?: Array<{ name?: string; type?: string | number }>; outputs?: Array<{ name?: string; type?: string | number }> }, context: NodeSearchContext): NodeSearchSlot | null;
     /** adds a `prefix:value` filter; built-ins cannot be replaced */
@@ -3823,7 +3833,8 @@ export declare class NodeSearch {
     groupResults<T extends { def: NodeDefinition; kind?: string }>(results: T[], by?: NodeSearchGroupMode): { key: string; label: string; items: T[] }[];
     /** adds more kinds of results (built-ins: "presets", "subgraphs"); returns a disposer */
     registerSearchProvider(provider: NodeSearchProvider): () => void;
-    listSearchProviders(): Array<{ id: string; kind: string; title: string }>;
+    /** `detachable`: the provider has `create`, so its items can be spliced into a link */
+    listSearchProviders(): Array<{ id: string; kind: string; title: string; detachable: boolean }>;
     /** `provider:item` */
     static itemKey(providerId: string, itemId: string | number): string;
     providerItems(ctx?: NodeSearchProviderContext, which?: boolean | string[]): NodeSearchProviderEntry[];
@@ -3845,7 +3856,7 @@ export declare class NodeSearch {
     /** null when a word matches nothing */
     scoreDefinition(def: NodeDefinition, query: Pick<NodeSearchQuery, "terms" | "phrases" | "tokens">): { score: number; ranges: Array<[number, number]> } | null;
     /** matchesFilters with slot types cached per slot-type registry version */
-    matchesQueryFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters, options?: { probe?: boolean }): boolean;
+    matchesQueryFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters, options?: { probe?: boolean | "safe" }): boolean;
     static normalize(text: string): string;
     static tokenize(text: string): string[];
     static editDistance(a: string, b: string, max?: number): number;
@@ -3868,9 +3879,9 @@ export declare class NodeSearch {
         /** false: drop wildcard-only matches */
         generic?: boolean;
         /** false: never construct a node to learn its slots */
-        probe?: boolean;
+        probe?: boolean | "safe";
         accept?(def: NodeDefinition): boolean;
     }): NodeSearchResult[];
     /** slots known without constructing a node: declared, else the registry (index -1), else null */
-    knownSlots(def: NodeDefinition): { inputs: Array<{ index: number; name: string | null; type: string | number }> | null; outputs: Array<{ index: number; name: string | null; type: string | number }> | null };
+    knownSlots(def: NodeDefinition, options?: { probe?: boolean | "safe" }): { inputs: Array<{ index: number; name: string | null; type: string | number }> | null; outputs: Array<{ index: number; name: string | null; type: string | number }> | null };
 }
