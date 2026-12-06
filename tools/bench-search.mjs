@@ -8,8 +8,8 @@
 //
 // "Per keystroke" = one LiteGraph.nodeSearch.search() call for each prefix of a typed query
 // ("c", "cl", "cla", ...), which is what the search box does after its debounce. The first pass is
-// reported apart (cold: definitions without slots are probed once). The canvas's own result loop in
-// showSearchBox needs a DOM and is not measured here. Runs on Node 22 or Bun from src/, no build.
+// reported apart (cold: definitions without slots are probed once). This measures the shared search
+// service, excluding DOM rendering and grouping. Runs on Node 22 or Bun from src/, no build.
 import { performance } from 'node:perf_hooks';
 import { LiteGraph } from '../src/litegraph.js';
 import { loadGolden, loadCatalog, runCase, evaluate } from './search-golden.mjs';

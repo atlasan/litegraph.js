@@ -115,9 +115,6 @@ export class NodeSearchBox {
     get showSlots() {
         return NodeSearchBox._setting("LiteGraph.Search.ShowSlots", true) !== false;
     }
-    get groupBy() {
-        return NodeSearchBox._setting("LiteGraph.Search.GroupBy", "none");
-    }
     /** the legacy `<select>` type filters instead of chips (only with type filtering on) */
     get typeSelects() {
         return !!this.options.do_type_filter && NodeSearchBox._setting("LiteGraph.Search.TypeSelects", false) === true;
@@ -624,20 +621,12 @@ export class NodeSearchBox {
 
     /** result rows, under group headers when LiteGraph.Search.GroupBy asks */
     _grouped(results) {
-        const rows = results.map((result) => ({ kind: "result", name: this._nameOf(result), result, def: result.def }));
-        const by = this.groupBy;
-        if (by !== "category" && by !== "pack") return rows;
-        const groups = new Map();
-        for (const row of rows) {
-            const key = by === "pack"
-                ? (row.def.pack?.title ?? row.def.pack?.id ?? (row.result.kind !== "node" ? row.result.kind : "Other"))
-                : (String(row.def.category ?? "").split("/")[0] || "Other");
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(row);
+        const rows = [];
+        for (const { label, items } of this.search.groupResults(results)) {
+            if (label) rows.push({ kind: "header", label });
+            for (const result of items) rows.push({ kind: "result", name: this._nameOf(result), result, def: result.def });
         }
-        const out = [];
-        for (const [label, list] of groups) out.push({ kind: "header", label }, ...list);
-        return out;
+        return rows;
     }
 
     /** the name a row passes to select and onSearchBoxSelection (as in 0.18) */

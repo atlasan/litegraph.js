@@ -909,6 +909,44 @@ async function main() {
                 state.tooltipFont === 12, `toolbar or tooltip settings failed: ${JSON.stringify(state)}`);
         });
 
+        await step('Nodes palette uses shared search sorting and groups', async () => {
+            const result = await json(`(() => {
+                const { palette, settings } = __lgSmoke.LiteGraph;
+                const keys = ['LiteGraph.Search.Sort', 'LiteGraph.Search.GroupBy'];
+                const previous = keys.map((key) => settings.get(key));
+                const button = document.querySelector('#palette_button');
+                button.click();
+                try {
+                    const panel = document.querySelector('.litegraph-palette');
+                    const field = panel.querySelector('.palette-search');
+                    const list = panel.querySelector('.palette-list');
+                    const rows = (parent) => [...parent.querySelectorAll('.palette-item')].map((row) => row.dataset.type);
+                    const query = 'number';
+                    const render = (sort, groupBy) => {
+                        settings.set(keys[0], sort);
+                        settings.set(keys[1], groupBy);
+                        field.value = query;
+                        field.dispatchEvent(new Event('input'));
+                        return palette.searchGroups({ query });
+                    };
+                    const flat = render('az', 'none');
+                    const flatMatch = !list.querySelector('details') && flat[0]?.items.length > 1
+                        && getComputedStyle(panel.querySelector('.palette-sections')).display === 'none'
+                        && JSON.stringify(rows(list)) === JSON.stringify(flat[0].items.map((item) => item.type));
+                    const grouped = render('relevance', 'pack');
+                    const sections = [...list.querySelectorAll('details')];
+                    const groupMatch = grouped.length > 1 && grouped.length === sections.length && grouped.every((group, i) =>
+                        group.label === sections[i].querySelector('summary').textContent
+                        && JSON.stringify(rows(sections[i])) === JSON.stringify(group.items.map((item) => item.type)));
+                    return { flatMatch, groupMatch };
+                } finally {
+                    keys.forEach((key, index) => settings.set(key, previous[index]));
+                    button.click();
+                }
+            })()`);
+            expect(result.flatMatch && result.groupMatch, `palette sort or grouping mismatch: ${JSON.stringify(result)}`);
+        });
+
         await step('round-trip a workflow in the restored legacy editor', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {

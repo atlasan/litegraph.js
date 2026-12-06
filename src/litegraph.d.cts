@@ -3175,7 +3175,9 @@ export declare class NodePalette {
     starterPreview(options?: { pack?: string; category?: string }): StarterEntry[];
     insertStarter(canvas: LGraphCanvas, options?: { pack?: string; category?: string }): { nodes: LGraphNode[]; skipped: { type: string; reason: string }[]; entries: StarterEntry[] };
     definitions(options?: { includeDeprecated?: boolean }): Readonly<NodeDefinition>[];
-    list(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean }): (NodeDefinition & { favorite: boolean })[];
+    list(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; sort?: NodeSearchSortMode }): (NodeDefinition & { favorite: boolean })[];
+    /** Ranked search sections using the shared sort and grouping by default. */
+    searchGroups(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; sort?: NodeSearchSortMode; groupBy?: NodeSearchGroupMode }): { key: string; label: string; items: (NodeDefinition & { favorite: boolean })[] }[];
     groups(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean }): { pack: { id: string; title: string; builtin: boolean }; categories: { category: string; items: (NodeDefinition & { favorite: boolean })[] }[] }[];
     favorites(): string[];
     isFavorite(type: string): boolean;
@@ -3643,6 +3645,7 @@ export declare class NodeSearchBox {
 }
 export interface NodeSearchContext { from: 'output' | 'input'; type: string | number; /** the node the link comes from (its category and pack earn a bonus) */ node?: { type: string } | null }
 export type NodeSearchSortMode = 'relevance' | 'az' | 'category' | 'recent' | 'frequent';
+export type NodeSearchGroupMode = 'none' | 'category' | 'pack';
 export type NodeSearchFuzzy = 'off' | 'subsequence' | 'typo';
 /** Usage read once per search (NodeSearchUsage.snapshot). */
 export interface NodeSearchUsageSnapshot { now: number; remember: boolean; favorites: Set<string>; recent: Map<string, number>; recentLimit: number; frecency(type: string): number }
@@ -3772,6 +3775,7 @@ export declare class NodeSearch {
     readonly weights: Readonly<Record<string, number>>;
     /** configure(), then LiteGraph.Search.Sort, else "relevance" */
     readonly sortMode: NodeSearchSortMode;
+    readonly groupBy: NodeSearchGroupMode;
     /** adds a ranking term: `rank` returns points, times `weight` (default 1) */
     registerRanker(id: string, rank: (def: NodeDefinition, state: NodeSearchRankState) => number, options?: { weight?: number }): () => void;
     listRankers(): Array<{ id: string; weight: number }>;
@@ -3780,6 +3784,8 @@ export declare class NodeSearch {
     rankBonus(def: NodeDefinition, state?: NodeSearchRankState): number;
     /** sorts in place and returns the array */
     sortResults<T extends { type: string; id?: string; score: number; def?: NodeDefinition }>(results: T[], mode?: NodeSearchSortMode, state?: NodeSearchRankState | null): T[];
+    /** Groups already sorted results, retaining match order within groups. */
+    groupResults<T extends { def: NodeDefinition; kind?: string }>(results: T[], by?: NodeSearchGroupMode): { key: string; label: string; items: T[] }[];
     /** adds more kinds of results (built-ins: "presets", "subgraphs"); returns a disposer */
     registerSearchProvider(provider: NodeSearchProvider): () => void;
     listSearchProviders(): Array<{ id: string; kind: string; title: string }>;

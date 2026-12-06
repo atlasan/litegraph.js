@@ -434,6 +434,12 @@ export class NodeSearch {
         return NODE_SEARCH_SORT_MODES.includes(value) ? value : "relevance";
     }
 
+    /** Grouping used by the search box and palette. */
+    get groupBy() {
+        const value = NodeSearch._setting("LiteGraph.Search.GroupBy");
+        return value === "category" || value === "pack" ? value : "none";
+    }
+
     /** weights, fuzzy level and the best fuzzy score in force (search() keeps one per call in `_frame`) */
     _scoring() {
         const weights = this.weights;
@@ -552,6 +558,33 @@ export class NodeSearch {
             compare = (a, b) => (key.get(a) - key.get(b)) || relevance(a, b);
         }
         return results.sort(compare);
+    }
+
+    /**
+     * Groups already sorted results, keeping the order of the first match for each group and the
+     * order of matches within it. A flat list has a single group with a blank label.
+     * @template {{def: object, kind?: string}} T
+     * @param {T[]} results
+     * @param {"none"|"category"|"pack"} [by]
+     * @returns {Array<{key: string, label: string, items: T[]}>}
+     */
+    groupResults(results, by = this.groupBy) {
+        if (by !== "category" && by !== "pack") {
+            return results.length ? [{ key: "", label: "", items: results }] : [];
+        }
+        const groups = new Map();
+        for (const result of results) {
+            const { pack, category } = result.def;
+            const root = String(category ?? "").split("/")[0];
+            const providerKind = result.kind === "node" ? null : result.kind;
+            const key = by === "pack"
+                ? (pack?.id ? `pack:${pack.id}` : providerKind ? `provider:${providerKind}` : "pack:")
+                : `category:${root}`;
+            const label = by === "pack" ? (pack?.title ?? pack?.id ?? providerKind ?? "Other") : (root || "Other");
+            if (!groups.has(key)) groups.set(key, { key, label, items: [] });
+            groups.get(key).items.push(result);
+        }
+        return [...groups.values()];
     }
 
     /**

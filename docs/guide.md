@@ -647,9 +647,13 @@ LiteGraph.layout.register("elk", LiteGraph.layout.constructor.elkEngine(new ELK(
 - **dagre** (`@dagrejs/dagre` 3.1.3) is loaded on first use through the LibraryManager (browser: pinned CDN URL; Node: `npm install @dagrejs/dagre`). When it cannot load, the error says so and names the `layered` engine, which needs nothing.
 - **Command** `litegraph.layout.auto` ("Arrange all nodes" / "Arrange selected nodes" in the canvas menu).
 
-**Palette** (`LiteGraph.palette`): `groups({query, favoritesOnly})` (by pack, then category), `list`, `toggleFavorite` (setting `LiteGraph.Palette.Favorites`), `recent()` (`LiteGraph.Palette.Recent`), `preview(type)` and `insert(canvas, type, pos)` (one undo step). A DOM element dragged onto the canvas with the data type `LGraphCanvas.NODE_DRAG_MIME` (the value is a node type) inserts that node where it is dropped. The Editor's "Nodes" button opens a palette panel with search, favourites, recent types, previews on hover, and drag-to-canvas (setting `LiteGraph.Editor.Palette`).
+The Editor's **Nodes** button opens the palette. With an empty query, browse by pack and category and see recently inserted node types. Star a node to add it to favourites, hover for a preview, and drag or double-click to insert. Use **Expand all** and **Collapse all** when sections are visible.
 
-Expand or collapse each pack and category separately, or use the **Expand all** and **Collapse all** buttons beside the search field. The palette and node search accept the same filters, such as `c:math i:number`.
+With a query, the palette and the canvas search box use the same matcher, filters and ranking. For example, `c:math i:number` finds math nodes that accept a number. The palette includes node types supported by the host. Presets and linked subgraph definitions are available in the canvas search box.
+
+Both search views use **Node search order** (`LiteGraph.Search.Sort`: relevance, A–Z, category, recent or frequent) and **Node search: group results** (`LiteGraph.Search.GroupBy`: none, category or pack). Search results are flat by default. Groups appear in the order of their first match and keep the selected sort order within each group.
+
+Hosts can use `LiteGraph.palette.searchGroups({query, favoritesOnly, sort, groupBy})` for ranked sections, `groups()` for the pack and category browse tree, or `list()` for definitions. The palette also exposes `toggleFavorite(type)`, `recent()`, `preview(type)`, and `insert(canvas, type, pos)` (one undo step). To insert by drag and drop, set `LGraphCanvas.NODE_DRAG_MIME` to the node type in the drag data.
 
 ## Node titles, controls and tooltips
 

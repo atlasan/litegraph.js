@@ -48,7 +48,7 @@ Listed in build order (`build.py` `lib_js_files`):
 | `librarymanager.js` | Optional library loading and manifest |
 | `executionstate.js` | `ExecutionState` (`LiteGraph.ExecutionState`): the v1 execution-state messages (`create`, `isMessage`, `apply` by path, `applyToNode`, `clear`) (Wave 4b) |
 | `linkrender.js`, `minimap.js` | `RenderLink`, `LinkRouterRegistry` (`LiteGraph.linkRouters`), `LinkStyleRegistry` (`LiteGraph.linkStyles`); `MiniMap` (Wave 4c) |
-| `layout.js`, `palette.js` | `LayoutRegistry` (`LiteGraph.layout`: dagre via LibraryManager, layered, ELK adapter); `NodePalette` (`LiteGraph.palette`): palette (favourites, recents and `recordUse` through `nodeSearch.usage`) plus definition-only `starterPreview` and grouped, transactional `insertStarter` (HMD first pass) |
+| `layout.js`, `palette.js` | `LayoutRegistry` (`LiteGraph.layout`: dagre via LibraryManager, layered, ELK adapter); `NodePalette` (`LiteGraph.palette`): node-type searches through `NodeSearch.search` and `groupResults` (`searchGroups`), pack/category browsing (`groups`), favourites and recents through `nodeSearch.usage`, plus definition-only `starterPreview` and grouped, transactional `insertStarter` (HMD first pass) |
 | `packs.js` | `PackRegistry` (`LiteGraph.packs`): pack manifests, type attribution, index, version ranges, replacement mappings; `replaceNodeInGraph` (Wave 4a) |
 | `widgets.js` | `BaseWidget` and its subclasses (`ColorWidget`, `VectorWidget` included); `widgetImplementation` (follows a changed `type` on built-in instances; a plain object's own `draw`/`mouse` wins for types without a pre-value-types class); the safe arithmetic parser |
 | `valuetypes.js` | `ValueTypeRegistry` (`LiteGraph.valueTypes`): type → canvas widget, panel editor, options, coerce / validate / format / parse, help; aliases and base types; `resolveEditor`, `resolveWidgetClass` |
@@ -165,7 +165,7 @@ Listed in build order (`build.py` `lib_js_files`):
   - `drawFrontCanvas`: nodes, overlays, tooltips.
   - Widgets are drawn by `drawNodeWidgets`; changes emit `widget-changed`.
 - **Panels:** `createPanel`, `showShowGraphOptionsPanel` and `showShowNodePanel` delegate to `src/panels.js`. `openNodePanel(node)` runs the `onShowNodePanel` callback first (double click, follow selection in `processNodeSelected`). The widget write path is `applyWidgetValue` (pointer edits and the node panel). `LGraphCanvas.optionInfo` describes the canvas options. The constructor applies the `LiteGraph.Canvas.Defaults` setting.
-- **Search and menus:** `showSearchBox` and the Nodes palette share `NodeSearch` filters. `ContextMenu` handles keyboard search and navigation, including nested menus. The canvas and node menus collect `LiteGraph.menus` contributions.
+- **Search and menus:** `showSearchBox` and the Nodes palette share `NodeSearch` filters, sorting and `groupResults`; the palette keeps its pack/category tree in browse mode. `ContextMenu` handles keyboard search and navigation, including nested menus. The canvas and node menus collect `LiteGraph.menus` contributions.
 - **Node authoring:** `renameNodes` handles title double-click, the node menu, and F2. `LGraphNode` manages typed slot and property widget bindings, and `drawNodeWidgets` renders the primary widget in compact collapsed nodes. `drawNodeTooltip` resolves custom text or node definition help and draws the overlay.
 
 ## Runner

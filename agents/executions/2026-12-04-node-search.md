@@ -426,6 +426,19 @@ All 54 golden ranking cases still pass. The rewritten box uses the shared search
 | Firefox smoke in `editor_build.html` | 27/27 passed, including double-click insertion, Shift link release with one-step undo, Shift+Right category browsing, and layout at a 390 px viewport. |
 | `node tools/bench-search.mjs --golden` | 54/54 passed. |
 
-## Left open
+## Step 9: shared palette search
 
-- Step 9 of the plan: the palette on `search()` groups and sort, the docs pass, `npm run ci:local` before merging into `LG/dev`.
+- The Nodes palette sends its eligible node types to `NodeSearch.search` and uses the same `groupResults` as the canvas search box. This keeps the search sort within each group and orders groups by their first match. Category grouping uses the top-level category and pack grouping uses the pack ID.
+- A query is flat by default. Empty-query browsing still offers Recent and the pack/category tree. Presets and linked subgraph definitions remain available through the canvas search box. The palette continues to insert registered node types by double-click or drag and drop.
+- Both views read `LiteGraph.Search.Sort` and `LiteGraph.Search.GroupBy`. The guide documents the settings and the palette API, including `searchGroups` for ranked sections and `groups` for the browse tree.
+
+### Results
+
+`node tools/bench-search.mjs --golden` passed all 54 cases. The benchmark ran on Node 22.23.5 with 380 keystroke samples per set. It measures the search service without rendering or grouping.
+
+| Set | Types | p50 per keystroke | p95 per keystroke |
+|---|---:|---:|---:|
+| Built-in catalog | 138 | 0.28 ms | 0.84 ms |
+| Synthetic | 1,000 | 1.82 ms | 4.24 ms |
+| Combined | 1,138 | 2.18 ms | 5.06 ms |
+| Combined, from a number output | 1,138 | 2.97 ms | 5.36 ms |

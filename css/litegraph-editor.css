@@ -243,6 +243,7 @@
 .litegraph-editor .header :where(#maximize_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 2H2v4m8-4h4v4m0 4v4h-4m-8-4v4h4' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
 
 .palette-sections { display: flex; gap: 2px; }
+.palette-sections[hidden] { display: none; }
 .litegraph-editor .palette-sections .btn { display: grid; place-items: center; inline-size: 22px; min-inline-size: 22px; block-size: 24px; padding: 0; }
 .palette-sections .btn::before { content: ""; width: 12px; height: 12px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l4 3 4-3M2 7l4 3 4-3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E"); }
 .palette-sections .btn[data-sections="collapse"]::before { transform: rotate(180deg); }
