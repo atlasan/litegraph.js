@@ -19,6 +19,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | 2026-12-02 | [Engine.IO security verification](2026-12-02-engineio-security-verification.md): approved Engine.IO 6.6.12 patch, flexible release-age policy and invalid-upgrade regression | final; zero runtime audit findings, Bun/Node integration 185/185 on each |
 | 2026-12-02 | [WebSocket dependency security](2026-12-02-websocket-dependency-security.md): ws 8.23.0 throughout the tree; Bun and Node Socket.IO transport checks | final; remaining findings resolved by the Engine.IO follow-up above |
 | 2026-12-02 | [Bun and Node verification for 0.18.1](2026-12-02-bun-node-0181-verification.md): isolated Bun suite, required Bun CI results, portable packed-consumer checks and fresh Linux gate | final; Bun 182/182, Node integration 182/182; dependency audit has five high findings |
+| 2026-11-27 | [LiteGraph 0.18.0 release rehearsal](2026-11-27-0.18-release-rehearsal.md) | Linux release gate and both host checks passed on rehearsal candidate `612925d` |
 | 2026-11-27 | [LiteGraph host support and pipeline integration](2026-11-27-host-pipeline-merge.md) | final, full local CI passed on `6d65e20` |
 | 2026-11-27 | [Development plan integration](2026-11-27-dev-plan-merge.md) into `LG/dev` | final, full local CI passed on `9308cea` |
 | 2026-11-27 | [LiteGraph scripts in nunuStudio](2026-11-27-nunustudio-litegraph.md): host-driven execution, prototype-format import, editor and exported preview | final |
