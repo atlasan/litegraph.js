@@ -1,6 +1,6 @@
 # Built-in node runtime and dependency map
 
-> **Updated** 2026-12-06 · **Kind** reference · **Status** living · **Base** `LG/dev_node_base` @ `921b9047` plus working-tree node base fixes
+> **Updated** 2026-12-07 · **Kind** reference · **Status** living · **Base** `LG/dev_node_base` since `921b9047`
 
 This is a family-level maintenance map, not a claim that every node has been executed. Registration, construction, readiness, execution, and resource cleanup are separate checks.
 
