@@ -4,254 +4,141 @@ import { LiteGraph } from "../litegraph.js";
 LiteGraph.setupPlatform();
 LiteGraph.packs.open({ id: "litegraph/input", version: LiteGraph.VERSION, title: "Input devices", description: "Input devices read every step (the gamepad).", builtin: true });
 
+// Standard Gamepad button order. Hat outputs keep their historical bit values.
+const buttonNames = [
+    "a", "b", "x", "y", "lb", "rb", "lt", "rt",
+    "back", "start", "ls", "rs", "up", "down", "left", "right", "home",
+];
+const hatBits = { hat_left: 1, hat_right: 2, hat_up: 4, hat_down: 8 };
+
+function applyDeadZone(value, threshold) {
+    return Number.isFinite(value) && Math.abs(value) > threshold ? value : 0;
+}
+
 class GamepadInput {
 
     static title = "Gamepad";
-    static desc = "gets the input of the gamepad";
+    static desc = "Read controller sticks, triggers and buttons each graph step.";
+    static def = {
+        usage: "Press a controller button so the browser can detect it. Set gamepad_index to the first slot to check and threshold for the stick and trigger dead zone. Add optional outputs for buttons and the directional pad.",
+    };
 
     constructor() {
         this.addOutput("left_x_axis", "number");
         this.addOutput("left_y_axis", "number");
         this.addOutput("button_pressed", LiteGraph.EVENT);
-        this.properties = { gamepad_index: 0, threshold: 0.1 };
+        this.addProperty("gamepad_index", 0, "number");
+        this.addProperty("threshold", 0.1, "number");
 
         this._left_axis = new Float32Array(2);
         this._right_axis = new Float32Array(2);
         this._triggers = new Float32Array(2);
-        this._previous_buttons = new Uint8Array(17);
-        this._current_buttons = new Uint8Array(17);
+        this._previous_buttons = new Uint8Array(buttonNames.length);
+        this._current_buttons = new Uint8Array(buttonNames.length);
     }
 
     onExecute() {
-        // get gamepad
-        var gamepad = this.getGamepad();
-        var threshold = this.properties.threshold || 0.0;
+        const gamepad = this.getGamepad();
+        const threshold = this.properties.threshold || 0;
+        const axes = gamepad?.axes;
+        const buttons = gamepad?.buttons;
+        this._left_axis[0] = applyDeadZone(axes?.[0], threshold);
+        this._left_axis[1] = applyDeadZone(axes?.[1], threshold);
+        this._right_axis[0] = applyDeadZone(axes?.[2], threshold);
+        this._right_axis[1] = applyDeadZone(axes?.[3], threshold);
+        this._triggers[0] = applyDeadZone(buttons?.[6]?.value, threshold);
+        this._triggers[1] = applyDeadZone(buttons?.[7]?.value, threshold);
 
-        if (gamepad) {
-            this._left_axis[0] =
-                Math.abs(gamepad.xbox.axes["lx"]) > threshold
-                    ? gamepad.xbox.axes["lx"]
-                    : 0;
-            this._left_axis[1] =
-                Math.abs(gamepad.xbox.axes["ly"]) > threshold
-                    ? gamepad.xbox.axes["ly"]
-                    : 0;
-            this._right_axis[0] =
-                Math.abs(gamepad.xbox.axes["rx"]) > threshold
-                    ? gamepad.xbox.axes["rx"]
-                    : 0;
-            this._right_axis[1] =
-                Math.abs(gamepad.xbox.axes["ry"]) > threshold
-                    ? gamepad.xbox.axes["ry"]
-                    : 0;
-            this._triggers[0] =
-                Math.abs(gamepad.xbox.axes["ltrigger"]) > threshold
-                    ? gamepad.xbox.axes["ltrigger"]
-                    : 0;
-            this._triggers[1] =
-                Math.abs(gamepad.xbox.axes["rtrigger"]) > threshold
-                    ? gamepad.xbox.axes["rtrigger"]
-                    : 0;
-            // the node draws the pad state; without this it only updated on mouse moves
-            this.setDirtyCanvas(true);
+        const hadGamepad = this._hasGamepad;
+        if (hadGamepad && gamepad && this._gamepadIndex === gamepad.index && this._gamepadId === gamepad.id) {
+            this._previous_buttons.set(this._current_buttons);
+        } else {
+            this._previous_buttons.fill(0);
+        }
+        this._hasGamepad = !!gamepad;
+        this._gamepadIndex = gamepad?.index;
+        this._gamepadId = gamepad?.id;
+
+        for (let index = 0; index < buttonNames.length; index++) {
+            this._current_buttons[index] = buttons?.[index]?.pressed ? 1 : 0;
+        }
+        const pressed = this._current_buttons;
+        const hat = pressed[12] * hatBits.hat_up | pressed[13] * hatBits.hat_down |
+            pressed[14] * hatBits.hat_left | pressed[15] * hatBits.hat_right;
+
+        for (let slot = 0; slot < this.outputs.length; slot++) {
+            const output = this.outputs[slot];
+            if (!output?.links?.length) continue;
+            const name = output.name;
+            if (output.type === LiteGraph.EVENT) {
+                this.setOutputData(slot, gamepad || name === "button_pressed" ? null : 0);
+                continue;
+            }
+            let value;
+            switch (name) {
+                case "left_axis": value = this._left_axis; break;
+                case "right_axis": value = this._right_axis; break;
+                case "left_x_axis": value = this._left_axis[0]; break;
+                case "left_y_axis": value = this._left_axis[1]; break;
+                case "right_x_axis": value = this._right_axis[0]; break;
+                case "right_y_axis": value = this._right_axis[1]; break;
+                case "trigger_left": value = this._triggers[0]; break;
+                case "trigger_right": value = this._triggers[1]; break;
+                case "hat": value = hat; break;
+                default: {
+                    if (Object.hasOwn(hatBits, name)) {
+                        value = hat & hatBits[name];
+                    } else {
+                        const button = typeof name === "string" && name.endsWith("_button")
+                            ? buttonNames.indexOf(name.slice(0, -7)) : -1;
+                        value = pressed[button] ?? (gamepad ? null : 0);
+                    }
+                }
+            }
+            this.setOutputData(slot, value);
         }
 
-        if (this.outputs) {
-            for (var i = 0; i < this.outputs.length; i++) {
-                var output = this.outputs[i];
-                if (!output.links || !output.links.length) {
-                    continue;
-                }
-                var v = null;
-
-                if (gamepad) {
-                    switch (output.name) {
-                        case "left_axis":
-                            v = this._left_axis;
-                            break;
-                        case "right_axis":
-                            v = this._right_axis;
-                            break;
-                        case "left_x_axis":
-                            v = this._left_axis[0];
-                            break;
-                        case "left_y_axis":
-                            v = this._left_axis[1];
-                            break;
-                        case "right_x_axis":
-                            v = this._right_axis[0];
-                            break;
-                        case "right_y_axis":
-                            v = this._right_axis[1];
-                            break;
-                        case "trigger_left":
-                            v = this._triggers[0];
-                            break;
-                        case "trigger_right":
-                            v = this._triggers[1];
-                            break;
-                        case "a_button":
-                            v = gamepad.xbox.buttons["a"] ? 1 : 0;
-                            break;
-                        case "b_button":
-                            v = gamepad.xbox.buttons["b"] ? 1 : 0;
-                            break;
-                        case "x_button":
-                            v = gamepad.xbox.buttons["x"] ? 1 : 0;
-                            break;
-                        case "y_button":
-                            v = gamepad.xbox.buttons["y"] ? 1 : 0;
-                            break;
-                        case "lb_button":
-                            v = gamepad.xbox.buttons["lb"] ? 1 : 0;
-                            break;
-                        case "rb_button":
-                            v = gamepad.xbox.buttons["rb"] ? 1 : 0;
-                            break;
-                        case "ls_button":
-                            v = gamepad.xbox.buttons["ls"] ? 1 : 0;
-                            break;
-                        case "rs_button":
-                            v = gamepad.xbox.buttons["rs"] ? 1 : 0;
-                            break;
-                        case "hat_left":
-                            v = gamepad.xbox.hatmap & GamepadInput.LEFT;
-                            break;
-                        case "hat_right":
-                            v = gamepad.xbox.hatmap & GamepadInput.RIGHT;
-                            break;
-                        case "hat_up":
-                            v = gamepad.xbox.hatmap & GamepadInput.UP;
-                            break;
-                        case "hat_down":
-                            v = gamepad.xbox.hatmap & GamepadInput.DOWN;
-                            break;
-                        case "hat":
-                            v = gamepad.xbox.hatmap;
-                            break;
-                        case "start_button":
-                            v = gamepad.xbox.buttons["start"] ? 1 : 0;
-                            break;
-                        case "back_button":
-                            v = gamepad.xbox.buttons["back"] ? 1 : 0;
-                            break;
-                        case "button_pressed":
-                            for (var j = 0; j < this._current_buttons.length; ++j) {
-                                if (
-                                    this._current_buttons[j] &&
-                                    !this._previous_buttons[j]
-                                ) {
-                                    this.triggerSlot(i, GamepadInput.buttons[j]);
-                                }
-                            }
-                            break;
-                        default:
-                            break;
-                    }
-                } else {
-                    // if no gamepad is connected, output 0
-                    switch (output.name) {
-                        case "button_pressed":
-                            break;
-                        case "left_axis":
-                        case "right_axis":
-                            v = GamepadInput.zero;
-                            break;
-                        default:
-                            v = 0;
-                    }
-                }
-                this.setOutputData(i, v);
+        if (gamepad || hadGamepad) this.setDirtyCanvas(true);
+        // Keep explicit host edge hints for the named events, and derive edges for native gamepads.
+        if (!gamepad) return;
+        for (let index = 0; index < 12; index++) {
+            if (this.isButtonEdge(index) || buttons?.[index]?.was_pressed) {
+                this.trigger(buttonNames[index] + "_button_event");
+            }
+        }
+        for (let slot = 0; slot < this.outputs.length; slot++) {
+            if (this.outputs[slot]?.name !== "button_pressed" || !this.outputs[slot].links?.length) continue;
+            for (let index = 0; index < buttonNames.length; index++) {
+                if (this.isButtonEdge(index)) this.triggerSlot(slot, buttonNames[index]);
             }
         }
     }
 
+    isButtonEdge(index) {
+        return this._current_buttons[index] && !this._previous_buttons[index];
+    }
+
     getGamepad() {
-        var getGamepads =
-            navigator.getGamepads ||
-            navigator.webkitGetGamepads ||
-            navigator.mozGetGamepads;
-        if (!getGamepads) {
-            return null;
+        const host = globalThis.navigator;
+        const getGamepads = host?.getGamepads || host?.webkitGetGamepads || host?.mozGetGamepads;
+        if (typeof getGamepads !== "function") return null;
+        const indexValue = this.properties.gamepad_index;
+        const start = typeof indexValue === "string" ? Number(indexValue) : indexValue;
+        if (!Number.isInteger(start)) return null;
+
+        let gamepads;
+        try {
+            gamepads = getGamepads.call(host);
+        } catch (error) {
+            if (error?.name === "SecurityError") return null;
+            throw error;
         }
-        var gamepads = getGamepads.call(navigator);
-        var gamepad = null;
 
-        this._previous_buttons.set(this._current_buttons);
-
-        // pick the first connected
-        for (var i = this.properties.gamepad_index; i < 4; i++) {
-            if (!gamepads[i]) {
-                continue;
-            }
-            gamepad = gamepads[i];
-
-            // xbox controller mapping
-            var xbox = this.xbox_mapping;
-            if (!xbox) {
-                xbox = this.xbox_mapping = {
-                    axes: [],
-                    buttons: {},
-                    hat: "",
-                    hatmap: GamepadInput.CENTER,
-                };
-            }
-
-            xbox.axes["lx"] = gamepad.axes[0];
-            xbox.axes["ly"] = gamepad.axes[1];
-            xbox.axes["rx"] = gamepad.axes[2];
-            xbox.axes["ry"] = gamepad.axes[3];
-            xbox.axes["ltrigger"] = gamepad.buttons[6].value;
-            xbox.axes["rtrigger"] = gamepad.buttons[7].value;
-            xbox.hat = "";
-            xbox.hatmap = GamepadInput.CENTER;
-
-            for (var j = 0; j < gamepad.buttons.length; j++) {
-                this._current_buttons[j] = gamepad.buttons[j].pressed;
-
-                if (j < 12) {
-                    xbox.buttons[GamepadInput.mapping_array[j]] =
-                        gamepad.buttons[j].pressed;
-                    if (gamepad.buttons[j].was_pressed)
-                        this.trigger(GamepadInput.mapping_array[j] + "_button_event");
-                } else { // mapping of XBOX
-                    switch (
-                        j // I use a switch to ensure that a player with another gamepad could play
-                    ) {
-                        case 12:
-                            if (gamepad.buttons[j].pressed) {
-                                xbox.hat += "up";
-                                xbox.hatmap |= GamepadInput.UP;
-                            }
-                            break;
-                        case 13:
-                            if (gamepad.buttons[j].pressed) {
-                                xbox.hat += "down";
-                                xbox.hatmap |= GamepadInput.DOWN;
-                            }
-                            break;
-                        case 14:
-                            if (gamepad.buttons[j].pressed) {
-                                xbox.hat += "left";
-                                xbox.hatmap |= GamepadInput.LEFT;
-                            }
-                            break;
-                        case 15:
-                            if (gamepad.buttons[j].pressed) {
-                                xbox.hat += "right";
-                                xbox.hatmap |= GamepadInput.RIGHT;
-                            }
-                            break;
-                        case 16:
-                            xbox.buttons["home"] = gamepad.buttons[j].pressed;
-                            break;
-                        default:
-                    }
-                }
-            }
-            gamepad.xbox = xbox;
-            return gamepad;
+        for (let index = Math.max(0, start); index < (gamepads?.length ?? 0); index++) {
+            const gamepad = gamepads[index];
+            if (gamepad && gamepad.connected !== false) return gamepad;
         }
+        return null;
     }
 
     onDrawBackground(ctx) {
@@ -324,60 +211,7 @@ class GamepadInput {
         ];
     }
 
-    static zero = new Float32Array(2);
-    static buttons = [
-        "a",
-        "b",
-        "x",
-        "y",
-        "lb",
-        "rb",
-        "lt",
-        "rt",
-        "back",
-        "start",
-        "ls",
-        "rs",
-        "home",
-    ];
-
-    static mapping = {
-        a: 0,
-        b: 1,
-        x: 2,
-        y: 3,
-        lb: 4,
-        rb: 5,
-        lt: 6,
-        rt: 7,
-        back: 8,
-        start: 9,
-        ls: 10,
-        rs: 11,
-    };
-
-    static mapping_array = [
-        "a",
-        "b",
-        "x",
-        "y",
-        "lb",
-        "rb",
-        "lt",
-        "rt",
-        "back",
-        "start",
-        "ls",
-        "rs",
-    ];
 }
-
-// @TODO: Enums
-GamepadInput.CENTER = 0;
-GamepadInput.LEFT = 1;
-GamepadInput.RIGHT = 2;
-GamepadInput.UP = 4;
-GamepadInput.DOWN = 8;
 
 LiteGraph.registerNodeType("input/gamepad", GamepadInput);
 

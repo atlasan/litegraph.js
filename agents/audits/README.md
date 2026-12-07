@@ -5,6 +5,14 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 | Date | Audit | Scope |
 |---|---|---|
 | 2026-12-07 | [Watch authoring review](2026-12-07-watch-authoring.md) | Tree snapshots, branch handling, redraw, and legacy migration |
+| 2026-12-07 | [Interface authoring review](2026-12-07-interface-authoring.md) | Widget bindings, pointer gestures, saved controls and rendering |
+| 2026-12-07 | [HTML authoring review](2026-12-07-html-authoring.md) | DOM ownership, preview identity, control bindings and saved compatibility |
+| 2026-12-07 | [Network authoring review](2026-12-07-network-authoring.md) | Browser and Node lifecycle, message delivery and saved compatibility |
+| 2026-12-07 | [Audio authoring review](2026-12-07-audio-authoring.md) | Native audio routes, resource ownership, script permission and saved compatibility |
+| 2026-12-07 | [MIDI authoring review](2026-12-07-midi-authoring.md) | Message encoding, device subscriptions and saved compatibility |
+| 2026-12-07 | [Input authoring review](2026-12-07-input-authoring.md) | Gamepad polling, neutral data, press events and saved compatibility |
+| 2026-12-07 | [Color authoring review](2026-12-07-color-authoring.md) | Palette stops, output ownership and saved compatibility |
+| 2026-12-07 | [Graphics authoring review](2026-12-07-graphics-authoring.md) | All Graphics registrations, canvas state and media lifecycle |
 | 2026-12-07 | [Objects authoring review](2026-12-07-objects-authoring.md) | All Objects registrations, ownership, permissions and saved compatibility |
 | 2026-12-07 | [Strings authoring review](2026-12-07-strings-authoring.md) | All Strings registrations, text coercion and saved compatibility |
 | 2026-12-06 | [Geometry authoring review](2026-12-06-geometry-authoring.md) | Active Geometry registrations, geometry revisions and LiteGL boundaries |

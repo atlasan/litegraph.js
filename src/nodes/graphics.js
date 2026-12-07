@@ -8,7 +8,8 @@ LiteGraph.packs.open({ id: "litegraph/graphics", version: LiteGraph.VERSION, tit
 class GraphicsPlot {
 
     static title = "Plot";
-    static desc = "Plots data over time";
+    static desc = "Plot recent numeric samples over time.";
+    static usage = "Connect A, B, C or D. Each input has its own trace. A collapsed node pauses sampling.";
 
     constructor() {
         this.addInput("A", "Number");
@@ -34,9 +35,8 @@ class GraphicsPlot {
             }
             var values = this.values[i];
             values.push(v);
-            if (values.length > size[0]) {
-                values.shift();
-            }
+            const limit = Math.max(0, Math.floor(size[0]));
+            if (values.length > limit) values.splice(0, values.length - limit);
         }
     }
 
@@ -62,7 +62,7 @@ class GraphicsPlot {
         if (this.inputs) {
             for (let i = 0; i < 4; ++i) {
                 let values = this.values[i];
-                if (!this.inputs[i] || !this.inputs[i].link) {
+                if (this.inputs[i]?.link == null || !values.length) {
                     continue;
                 }
                 ctx.strokeStyle = colors[i];
@@ -85,7 +85,8 @@ LiteGraph.registerNodeType("graphics/plot", GraphicsPlot);
 class GraphicsImage {
 
     static title = "Image";
-    static desc = "Image loader";
+    static desc = "Load an image from a URL or a dropped file.";
+    static usage = "Set url or drop an image. The frame becomes available when the image has loaded. Dropped files must be selected again after reopening.";
 
     constructor() {
         this.addOutput("frame", "image");
@@ -122,59 +123,68 @@ class GraphicsImage {
     }
 
     onPropertyChanged(name, value) {
-        this.properties[name] = value;
-        if (name == "url" && value != "") {
-            this.loadImage(value);
-        }
-
-        return true;
+        if (name === "url") this.loadImage(value);
     }
 
-    loadImage(url, callback) {
-        if (url == "") {
+    releaseImage() {
+        if (this.img) {
+            this.img.onload = this.img.onerror = null;
+            this.img.removeAttribute("src");
             this.img = null;
+        }
+        if (this._url) {
+            URL.revokeObjectURL(this._url);
+            this._url = null;
+        }
+    }
+
+    loadImage(url, callback, owned = false) {
+        this.releaseImage();
+        if (typeof url !== "string" || !url || !globalThis.document) {
+            this.boxcolor = "#000";
+            this.setOutputData(0, null);
+            this.setDirtyCanvas(true);
             return;
         }
 
-        this.img = document.createElement("img");
-
-        if (url.substr(0, 4) == "http" && LiteGraph.proxy) {
-            url = LiteGraph.proxy + url.substr(url.indexOf(":") + 3);
-        }
-
-        this.img.src = url;
+        if (owned) this._url = url;
+        const img = this.img = document.createElement("img");
         this.boxcolor = "#F95";
-        var that = this;
-        this.img.onload = function () {
-            if (callback) {
-                callback(this);
-            }
-            LiteGraph.logDiagnostic("trace", "graphics/image", `Image loaded, size: ${that.img.width}x${that.img.height}`);
-            this.dirty = true;
-            that.boxcolor = "#9F9";
-            that.setDirtyCanvas(true);
+        this.setOutputData(0, null);
+        img.onload = () => {
+            if (this.img !== img) return;
+            callback?.(img);
+            img.dirty = true;
+            this.boxcolor = "#9F9";
+            this.setDirtyCanvas(true);
         };
-        this.img.onerror = function () {
-            LiteGraph.logDiagnostic("warn", "graphics/image", "error loading the image:" + url);
+        img.onerror = () => {
+            if (this.img !== img) return;
+            this.boxcolor = "red";
+            this.setDirtyCanvas(true);
+            LiteGraph.logDiagnostic("warn", "graphics/image", "Error loading the image: " + url);
         };
+        img.src = LiteGraph.proxy && /^https?:\/\//i.test(url)
+            ? LiteGraph.proxy + url.slice(url.indexOf("://") + 3) : url;
     }
 
     onWidget(e, widget) {
-        if (widget.name == "load") {
-            this.loadImage(this.properties["url"]);
-        }
+        if (widget.name === "load" && !this._url) this.loadImage(this.properties.url);
     }
 
     onDropFile(file) {
-        var that = this;
-        if (this._url) {
-            URL.revokeObjectURL(this._url);
-        }
-        this._url = URL.createObjectURL(file);
-        this.properties.url = this._url;
-        this.loadImage(this._url, function (img) {
-            that.size[1] = (img.height / img.width) * that.size[0];
-        });
+        const previous = this.properties.url;
+        this.setProperty("url", "");
+        if (this.properties.url !== "") return false;
+        this.loadImage(URL.createObjectURL(file), img => {
+            this.size[1] = (img.height / img.width) * this.size[0];
+        }, true);
+        if (previous) this.graph?.onGraphChanged({ action: "Drop image", doSave: true });
+        return true;
+    }
+
+    onRemoved() {
+        this.releaseImage();
     }
 
     static widgets = [{ name: "load", text: "Load", type: "button" }];
@@ -186,79 +196,55 @@ LiteGraph.registerNodeType("graphics/image", GraphicsImage);
 class ColorPalette {
 
     static title = "Palette";
-    static desc = "Generates a color";
+    static desc = "Interpolate between saved RGB color stops.";
+    static def = {
+        usage: "Set colorA through colorD and wire a factor from 0 to 1. Missing or non-numeric factors use 0.5. Empty or invalid stops are skipped. Color returns normalized RGB and Hex returns CSS rgba text.",
+    };
 
     constructor() {
         this.addInput("f", "number");
         this.addOutput("Color", "color");
         this.addOutput("Hex", "string");
-        this.properties = {
-            colorA: "#444444",
-            colorB: "#44AAFF",
-            colorC: "#44FFAA",
-            colorD: "#FFFFFF",
-        };
+        this.addProperty("colorA", "#444444", "string");
+        this.addProperty("colorB", "#44AAFF", "string");
+        this.addProperty("colorC", "#44FFAA", "string");
+        this.addProperty("colorD", "#FFFFFF", "string");
     }
 
     onExecute() {
-        var c = [];
-
-        if (this.properties.colorA != null) {
-            c.push(LiteGraph.hex2num(this.properties.colorA));
-        }
-        if (this.properties.colorB != null) {
-            c.push(LiteGraph.hex2num(this.properties.colorB));
-        }
-        if (this.properties.colorC != null) {
-            c.push(LiteGraph.hex2num(this.properties.colorC));
-        }
-        if (this.properties.colorD != null) {
-            c.push(LiteGraph.hex2num(this.properties.colorD));
+        const { colorA, colorB, colorC, colorD } = this.properties;
+        const stops = [];
+        for (const value of [colorA, colorB, colorC, colorD]) {
+            if (typeof value !== "string") continue;
+            const digits = value.trim().replace(/^#/, "");
+            if (!/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(digits)) continue;
+            // Keep RGB channels only, including for colors saved with an alpha component.
+            const rgb = digits.length <= 4
+                ? digits.slice(0, 3).replace(/./g, digit => digit + digit)
+                : digits.slice(0, 6);
+            stops.push(LiteGraph.hex2num(rgb));
         }
 
-        var f = this.getInputData(0);
-        if (typeof f !== "number" || Number.isNaN(f)) {
-            f = 0.5;
-        }
-        if (f > 1.0) {
-            f = 1.0;
-        } else if (f < 0.0) {
-            f = 0.0;
-        }
-
-        if (c.length == 0) {
-            return;
-        }
-
-        var result = [0, 0, 0];
-        if (f == 0) {
-            result = c[0];
-        } else if (f == 1) {
-            result = c[c.length - 1];
-        } else {
-            var pos = (c.length - 1) * f;
-            var c1 = c[Math.floor(pos)];
-            var c2 = c[Math.floor(pos) + 1];
-            var t = pos - Math.floor(pos);
-            result[0] = c1[0] * (1 - t) + c2[0] * t;
-            result[1] = c1[1] * (1 - t) + c2[1] * t;
-            result[2] = c1[2] * (1 - t) + c2[2] * t;
+        let color = null;
+        if (stops.length) {
+            const input = this.getInputData(0);
+            const factor = typeof input === "number" && !Number.isNaN(input)
+                ? LiteGraph.clamp(input, 0, 1)
+                : 0.5;
+            const position = (stops.length - 1) * factor;
+            const index = Math.floor(position);
+            const weight = position - index;
+            const next = stops[Math.min(index + 1, stops.length - 1)];
+            color = stops[index].map((channel, i) => (channel * (1 - weight) + next[i] * weight) / 255);
         }
 
-        /*
-    c[0] = 1.0 - Math.abs( Math.sin( 0.1 * reModular.getTime() * Math.PI) );
-    c[1] = Math.abs( Math.sin( 0.07 * reModular.getTime() * Math.PI) );
-    c[2] = Math.abs( Math.sin( 0.01 * reModular.getTime() * Math.PI) );
-    */
-
-        for (var i = 0; i < result.length; i++) {
-            result[i] /= 255;
+        const cssColor = color ? LiteGraph.colorToString(color) : null;
+        if (this.boxcolor !== cssColor) {
+            this.boxcolor = cssColor;
+            this.setDirtyCanvas(true);
         }
-
-        const hexColor = LiteGraph.colorToString(result);
-        this.boxcolor = hexColor;
-        this.setOutputData(0, result);
-        this.setOutputData(1, hexColor);
+        this.setOutputData(0, color);
+        this.setOutputData(1, cssColor);
     }
 }
 LiteGraph.registerNodeType("color/palette", ColorPalette);
@@ -267,7 +253,8 @@ LiteGraph.registerNodeType("color/palette", ColorPalette);
 class ImageFrame {
 
     static title = "Frame";
-    static desc = "Frame viewer";
+    static desc = "Preview an image or canvas frame.";
+    static usage = "Connect a frame. Resize box fits the node to the source dimensions. View Image uses the host preview helper when available.";
 
     constructor() {
         this.addInput("", "image,canvas");
@@ -335,7 +322,8 @@ function isDrawableImage(value) {
 class ImageFade {
 
     static title = "Image fade";
-    static desc = "Fades between images";
+    static desc = "Blend two images into one canvas.";
+    static usage = "Connect img1 and img2. A wired fade controls the second image's opacity. Width and height set the canvas dimensions.";
 
     constructor() {
         this.addInputs([
@@ -350,6 +338,7 @@ class ImageFade {
     onAdded() {
         this.createCanvas();
         var ctx = this.canvas.getContext("2d");
+        if (!ctx) return;
         ctx.fillStyle = "#000";
         ctx.fillRect(0, 0, this.properties["width"], this.properties["height"]);
     }
@@ -361,8 +350,12 @@ class ImageFade {
     }
 
     onExecute() {
-        var ctx = this.canvas.getContext("2d");
-        // this.canvas.width = this.canvas.width; //@BUG: Test with this excised, I couldn't find a setter
+        if (!this.canvas) this.createCanvas();
+        const { width, height } = this.properties;
+        if (this.canvas.width !== Number(width)) this.canvas.width = width;
+        if (this.canvas.height !== Number(height)) this.canvas.height = height;
+        const ctx = this.canvas.getContext("2d");
+        if (!ctx) return;
 
         var A = this.getInputData(0);
         if (isDrawableImage(A)) {
@@ -372,16 +365,18 @@ class ImageFade {
         var fade = this.getInputData(2);
         if (typeof fade !== "number" || !Number.isFinite(fade)) {
             fade = this.properties["fade"];
-        } else {
-            this.properties["fade"] = fade;
         }
 
-        ctx.globalAlpha = fade;
-        var B = this.getInputData(1);
+        const B = this.getInputData(1);
         if (isDrawableImage(B)) {
-            ctx.drawImage(B, 0, 0, this.canvas.width, this.canvas.height);
+            ctx.save();
+            try {
+                ctx.globalAlpha = fade;
+                ctx.drawImage(B, 0, 0, this.canvas.width, this.canvas.height);
+            } finally {
+                ctx.restore();
+            }
         }
-        ctx.globalAlpha = 1.0;
 
         this.setOutputData(0, this.canvas);
         this.setDirtyCanvas(true);
@@ -398,7 +393,8 @@ LiteGraph.registerNodeType("graphics/imagefade", ImageFade);
 class ImageCrop {
 
     static title = "Crop";
-    static desc = "Crop Image";
+    static desc = "Draw a region of an image into a fixed-size canvas.";
+    static usage = "Set width, height, x, y and scale. The result is a reusable canvas. Missing input yields no frame.";
 
     constructor() {
         this.addInput("", "image");
@@ -419,13 +415,11 @@ class ImageCrop {
 
     onExecute() {
         var input = this.getInputData(0);
-        if (!input) {
-            return;
-        }
-
-        if (input.width) {
-            var ctx = this.canvas.getContext("2d");
-
+        if (!this.canvas) this.createCanvas();
+        const ctx = this.canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        if (isDrawableImage(input) && input.width) {
             ctx.drawImage(
                 input,
                 -this.properties["x"],
@@ -482,7 +476,8 @@ LiteGraph.registerNodeType("graphics/cropImage", ImageCrop);
 class CanvasNode {
 
     static title = "Canvas";
-    static desc = "Canvas to render stuff";
+    static desc = "Provide a reusable 2D drawing canvas.";
+    static usage = "Set width and height. Enable autoclear for a fresh frame, or trigger clear to erase the canvas manually.";
 
     constructor() {
         this.addInput("clear", LiteGraph.ACTION);
@@ -522,7 +517,8 @@ LiteGraph.registerNodeType("graphics/canvas", CanvasNode);
 class DrawImageNode {
 
     static title = "DrawImage";
-    static desc = "Draws image into a canvas";
+    static desc = "Draw an image into a shared canvas.";
+    static usage = "Connect canvas and img. Supply x, y and opacity. The node modifies the incoming canvas.";
 
     constructor() {
         this.addInput("canvas", "canvas");
@@ -546,7 +542,14 @@ class DrawImageNode {
         var x = this.getInputOrProperty("x");
         var y = this.getInputOrProperty("y");
         var ctx = canvas.getContext("2d");
-        ctx.drawImage(img, x, y);
+        if (!ctx) return;
+        ctx.save();
+        try {
+            ctx.globalAlpha *= this.properties.opacity;
+            ctx.drawImage(img, x, y);
+        } finally {
+            ctx.restore();
+        }
     }
 }
 LiteGraph.registerNodeType("graphics/drawImage", DrawImageNode);
@@ -555,7 +558,8 @@ LiteGraph.registerNodeType("graphics/drawImage", DrawImageNode);
 class DrawRectangleNode {
 
     static title = "DrawRectangle";
-    static desc = "Draws rectangle in canvas";
+    static desc = "Draw a filled rectangle into a shared canvas.";
+    static usage = "Connect canvas and set or wire x, y, w and h. Color and opacity affect the fill.";
 
     constructor() {
         this.addInput("canvas", "canvas");
@@ -584,7 +588,15 @@ class DrawRectangleNode {
         var w = this.getInputOrProperty("w");
         var h = this.getInputOrProperty("h");
         var ctx = canvas.getContext("2d");
-        ctx.fillRect(x, y, w, h);
+        if (!ctx) return;
+        ctx.save();
+        try {
+            ctx.fillStyle = this.properties.color;
+            ctx.globalAlpha *= this.properties.opacity;
+            ctx.fillRect(x, y, w, h);
+        } finally {
+            ctx.restore();
+        }
     }
 }
 LiteGraph.registerNodeType("graphics/drawRectangle", DrawRectangleNode);
@@ -593,7 +605,8 @@ LiteGraph.registerNodeType("graphics/drawRectangle", DrawRectangleNode);
 class ImageVideo {
 
     static title = "Video";
-    static desc = "Video playback";
+    static desc = "Play a video and expose its current frame and timing.";
+    static usage = "Set url. Wire a normalized t from 0 to 1 to seek and pause. The other outputs report seconds.";
 
     constructor() {
         this.addInput("t", "number");
@@ -606,28 +619,22 @@ class ImageVideo {
     }
 
     onExecute() {
-        if (!this.properties.url) {
-            return;
+        const { url, use_proxy } = this.properties;
+        if (url !== this._video_url || use_proxy !== this._video_proxy) this.loadVideo(url);
+        const video = this._video;
+        if (!video?.videoWidth) return;
+
+        const input = this.getInputData(0);
+        const position = typeof input === "number" || (typeof input === "string" && input.trim()) ? Number(input) : NaN;
+        if (position >= 0 && position <= 1 && Number.isFinite(video.duration)) {
+            video.currentTime = position * video.duration;
+            video.pause();
         }
 
-        if (this.properties.url != this._video_url) {
-            this.loadVideo(this.properties.url);
-        }
-
-        if (!this._video || this._video.width == 0) {
-            return;
-        }
-
-        var t = this.getInputData(0);
-        if (t && t >= 0 && t <= 1.0) {
-            this._video.currentTime = t * this._video.duration;
-            this._video.pause();
-        }
-
-        this._video.dirty = true;
-        this.setOutputData(0, this._video);
-        this.setOutputData(1, this._video.currentTime);
-        this.setOutputData(2, this._video.duration);
+        video.dirty = true;
+        this.setOutputData(0, video);
+        this.setOutputData(1, video.currentTime);
+        this.setOutputData(2, video.duration);
         this.setDirtyCanvas(true);
     }
 
@@ -639,116 +646,87 @@ class ImageVideo {
         this.stop();
     }
 
-    loadVideo(url) {
-        this._video_url = url;
-
-        var pos = url.substr(0, 10).indexOf(":");
-        var protocol = "";
-        if (pos != -1) protocol = url.substr(0, pos);
-
-        var host = "";
-        if (protocol) {
-            host = url.substr(0, url.indexOf("/", protocol.length + 3));
-            host = host.substr(protocol.length + 3);
-        }
-
-        if (
-            this.properties.use_proxy &&
-            protocol &&
-            LiteGraph.proxy &&
-            host != location.host
-        ) {
-            url = LiteGraph.proxy + url.substr(url.indexOf(":") + 3);
-        }
-
-        this._video = document.createElement("video");
-        this._video.src = url;
-        this._video.type = "type=video/mp4";
-
-        this._video.muted = true;
-        this._video.autoplay = true;
-
-        var that = this;
-        this._video.addEventListener("loadedmetadata", (_event) => {
-            // onload
-            LiteGraph.logDiagnostic("trace", "graphics/video", "Duration: " + this.duration + " seconds");
-            LiteGraph.logDiagnostic("trace", "graphics/video", "Size: " + this.videoWidth + "," + this.videoHeight);
-            that.setDirtyCanvas(true);
-            this.width = this.videoWidth;
-            this.height = this.videoHeight;
-        });
-        this._video.addEventListener("progress", (_event) => {
-            // onload
-            LiteGraph.logDiagnostic("trace", "graphics/video", "video loading...");
-        });
-        this._video.addEventListener("error", (_event) => {
-            LiteGraph.logDiagnostic("error", "graphics/video", "Error loading video: " + this.src);
-            if (this.error) {
-                switch (this.error.code) {
-                    case this.error.MEDIA_ERR_ABORTED:
-                        LiteGraph.logDiagnostic("error", "graphics/video", "You stopped the video.");
-                        break;
-                    case this.error.MEDIA_ERR_NETWORK:
-                        LiteGraph.logDiagnostic("error", "graphics/video", "Network error - please try again later.");
-                        break;
-                    case this.error.MEDIA_ERR_DECODE:
-                        LiteGraph.logDiagnostic("error", "graphics/video", "Video is broken..");
-                        break;
-                    case this.error.MEDIA_ERR_SRC_NOT_SUPPORTED:
-                        LiteGraph.logDiagnostic("error", "graphics/video", "Sorry, your browser can't play this video.");
-                        break;
-                }
-            }
-        });
-
-        this._video.addEventListener("ended", (_event) => {
-            LiteGraph.logDiagnostic("trace", "graphics/video", "Video Ended.");
-            this.play(); // loop
-        });
-        // document.body.appendChild(this.video);
+    onRemoved() {
+        this.releaseVideo();
+        this._video_url = undefined;
     }
 
-    onPropertyChanged(name, value) {
-        this.properties[name] = value;
-        if (name == "url" && value != "") {
-            this.loadVideo(value);
-        }
+    releaseVideo() {
+        const video = this._video;
+        this._video = null;
+        if (!video) return;
+        video.onloadedmetadata = video.onerror = video.onended = null;
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+    }
 
-        return true;
+    loadVideo(url) {
+        this.releaseVideo();
+        this._video_url = url;
+        this._video_proxy = this.properties.use_proxy;
+        for (let i = 0; i < 3; i++) this.setOutputData(i, null);
+        if (typeof url !== "string" || !url || !globalThis.document) return;
+
+        const video = this._video = document.createElement("video");
+        video.muted = true;
+        video.autoplay = true;
+        video.onloadedmetadata = () => {
+            if (this._video !== video) return;
+            video.width = video.videoWidth;
+            video.height = video.videoHeight;
+            this.setDirtyCanvas(true);
+        };
+        video.onended = () => { if (this._video === video) this.play(); };
+        video.onerror = () => {
+            if (this._video === video) LiteGraph.logDiagnostic("error", "graphics/video", "Error loading video: " + video.src);
+        };
+        let source = url;
+        if (this._video_proxy && LiteGraph.proxy && /^https?:\/\//i.test(url)) {
+            try {
+                const parsed = new URL(url);
+                if (parsed.host !== globalThis.location?.host) source = LiteGraph.proxy + url.slice(url.indexOf("://") + 3);
+            } catch {
+                // Let the media element report an invalid URL through its usual error path.
+            }
+        }
+        video.src = source;
+    }
+
+    onPropertyChanged(name, _value, previous) {
+        if (previous !== undefined && (name === "url" || name === "use_proxy")) {
+            this.loadVideo(this.properties.url);
+        }
+    }
+
+    onConfigure() {
+        const { url, use_proxy } = this.properties;
+        if (url !== this._video_url || use_proxy !== this._video_proxy) this.loadVideo(url);
     }
 
     play() {
-        if (this._video && this._video.videoWidth) {
-            // is loaded
-            this._video.play();
+        const video = this._video;
+        if (video?.videoWidth) {
+            video.play()?.catch(error => {
+                if (this._video === video) LiteGraph.logDiagnostic("trace", "graphics/video", "Playback did not start", error);
+            });
         }
     }
 
     playPause() {
-        if (!this._video) {
-            return;
-        }
-        if (this._video.paused) {
-            this.play();
-        } else {
-            this.pause();
-        }
+        if (!this._video) return;
+        if (this._video.paused) this.play();
+        else this.pause();
     }
 
     stop() {
-        if (!this._video) {
-            return;
-        }
+        if (!this._video) return;
         this._video.pause();
         this._video.currentTime = 0;
     }
 
     pause() {
-        if (!this._video) {
-            return;
-        }
-        LiteGraph.logDiagnostic("trace", "graphics/video", "Video paused");
-        this._video.pause();
+        this._video?.pause();
     }
 
     onWidget(_e, _widget) { // @BUG: Consider excising this, it's dead code
@@ -787,7 +765,8 @@ LiteGraph.registerNodeType("graphics/video", ImageVideo);
 class ImageWebcam {
 
     static title = "Webcam";
-    static desc = "Webcam image";
+    static desc = "Capture frames from the browser camera.";
+    static usage = "Run the graph to request camera permission. Optional outputs expose frame dimensions and stream events. Stopping or removing the node releases capture.";
 
     constructor() {
         this.addOutput("Webcam", "image");
@@ -796,58 +775,69 @@ class ImageWebcam {
         this.frame = 0;
     }
 
-    openStream() {
-        if (!navigator.mediaDevices.getUserMedia) {
+    async openStream() {
+        if (this._captureRequest || this._webcam_stream) return;
+        const media = globalThis.navigator?.mediaDevices;
+        if (!media?.getUserMedia || !globalThis.document) {
+            this._webcam_stream = false;
             LiteGraph.logDiagnostic("warn", "graphics/webcam", "Media capture is unavailable in this browser");
             return;
         }
 
-        this._waiting_confirmation = true;
-
-        // Not showing vendor prefixes.
-        var constraints = {
+        const request = this._captureRequest = {};
+        const constraints = {
             audio: false,
-            video: !this.properties.filterFacingMode
-                ? true
-                : { facingMode: this.properties.facingMode },
+            video: this.properties.filterFacingMode ? { facingMode: this.properties.facingMode } : true,
         };
-        navigator.mediaDevices
-            .getUserMedia(constraints)
-            .then(this.streamReady.bind(this))
-            .catch(onFailSoHard);
-
-        var that = this;
-        function onFailSoHard(e) {
-            LiteGraph.logDiagnostic("trace", "graphics/webcam", "Webcam rejected", e);
-            that._webcam_stream = false;
-            ImageWebcam.is_webcam_open = false;
-            that.boxcolor = "red";
-            that.trigger("stream_error");
+        try {
+            const stream = await media.getUserMedia(constraints);
+            if (this._captureRequest !== request) {
+                for (const track of stream.getTracks()) track.stop();
+                return;
+            }
+            this.streamReady(stream);
+            if (this._captureRequest === request) this._captureRequest = null;
+        } catch (error) {
+            if (this._captureRequest !== request) return;
+            this.closeStream();
+            this._webcam_stream = false;
+            this.boxcolor = "red";
+            LiteGraph.logDiagnostic("trace", "graphics/webcam", "Webcam rejected", error);
+            this.trigger("stream_error");
         }
     }
 
     closeStream() {
-        if (this._webcam_stream) {
-            var tracks = this._webcam_stream.getTracks();
-            if (tracks.length) {
-                for (var i = 0; i < tracks.length; ++i) {
-                    tracks[i].stop();
-                }
-            }
+        this._captureRequest = null;
+        const stream = this._webcam_stream;
+        this._webcam_stream = null;
+        if (stream) {
+            for (const track of stream.getTracks()) track.stop();
             ImageWebcam.is_webcam_open = false;
-            this._webcam_stream = null;
+        }
+        if (this._video) {
+            this._video.onloadedmetadata = null;
+            this._video.srcObject = null;
             this._video = null;
-            this.boxcolor = "black";
-            this.trigger("stream_closed");
+        }
+        this.boxcolor = "black";
+        this.setOutputData(0, null);
+        for (const name of ["width", "height"]) {
+            const slot = this.findOutputSlot(name);
+            if (slot !== -1) this.setOutputData(slot, null);
+        }
+        if (stream) this.trigger("stream_closed");
+    }
+
+    onPropertyChanged(name) {
+        if ((name === "facingMode" || name === "filterFacingMode") &&
+            (this._captureRequest || this._webcam_stream != null)) {
+            this.closeStream();
         }
     }
 
-    onPropertyChanged(name, value) {
-        if (name == "facingMode") {
-            this.properties.facingMode = value;
-            this.closeStream();
-            this.openStream();
-        }
+    onStop() {
+        this.closeStream();
     }
 
     onRemoved() {
@@ -856,7 +846,6 @@ class ImageWebcam {
 
     streamReady(localMediaStream) {
         this._webcam_stream = localMediaStream;
-        // this._waiting_confirmation = false;
         this.boxcolor = "green";
 
         var video = this._video;
@@ -878,7 +867,7 @@ class ImageWebcam {
     }
 
     onExecute() {
-        if (this._webcam_stream == null && !this._waiting_confirmation) {
+        if (this._webcam_stream == null && !this._captureRequest) {
             this.openStream();
         }
 

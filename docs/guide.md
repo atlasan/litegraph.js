@@ -362,6 +362,87 @@ To Fixed formats numbers with 0–100 decimal places. Out-of-range precision is 
 | Set Property and Merge Objects | Set Property mutates the incoming object. Merge retains its output, lets B overwrite A on each execution, and keeps older keys until Clear. Copy output data before storing independent snapshots. |
 | JSON Editor+ | Navigate own JSON fields and use set to apply the selected value. A blank selection addresses the root. Paths use the existing dotted format. |
 
+### Built-in Graphics nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Plot and Frame | Plot keeps recent samples across the visible width. Frame previews the image or canvas it receives. |
+| Image | Set a URL for a reusable source. A dropped file lasts for the current session and must be selected again after reopening. The frame is null while a replacement loads. |
+| Image Fade and Crop Image | Both reuse their output canvases. Fade uses its saved fade value when no usable number arrives. Crop clears its canvas each step and outputs null when the source image is missing. |
+| Canvas, Draw Image and Draw Rectangle | Canvas provides a shared drawing surface. Both draw nodes modify that surface and restore its drawing settings. Draw Rectangle uses its saved color. Opacity scales the canvas's current alpha for that draw. |
+| Video | A normalized time input from 0 to 1 seeks and pauses the video. The time and duration outputs report seconds. Replacing the URL clears the old frame and timing data. |
+| Webcam | Run the graph to request browser camera permission. Stopping the graph or removing the node releases capture. Optional outputs report the frame dimensions and stream events. |
+
+### Built-in Color nodes
+
+Palette interpolates between the usable stops in `colorA` through `colorD`, in that order. Enter three- or six-digit hex RGB values, with an optional `#`. Four- and eight-digit values use their RGB channels. Empty and invalid stops are skipped. A single stop gives the same color at every factor. With no usable stops, both outputs are null.
+
+Wire `f` to choose a position from 0 to 1. Values outside that range are clamped, and missing or non-numeric inputs use the midpoint. `Color` publishes a fresh three-channel array scaled to 0–1. The legacy `Hex` output publishes an opaque CSS `rgba(...)` string.
+
+### Built-in Input nodes
+
+Gamepad polls the host's Gamepad API on each graph step. Press a button to make the controller available to the browser. The node scans for a connected controller starting at the zero-based `gamepad_index`. Values within the `threshold` dead zone are reported as zero.
+
+The default outputs expose the left stick components and `button_pressed`. Add optional outputs for stick vectors, the right stick, triggers, buttons and the directional pad. Stick vectors are reused between steps. Unavailable controllers and missing controls produce neutral data. Directional outputs retain their numeric masks of left 1, right 2, up 4 and down 8. The `hat` output combines them.
+
+`button_pressed` sends the button name when a press begins, including `up`, `down`, `left`, `right` and `home`. Optional named events such as `a_button_event` fire without a payload. Both read the same sampled controller state as the data outputs.
+
+### Built-in MIDI nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| MIDI Input, Output, and CC | Device nodes use Web MIDI. Select a port and start the graph to listen. Input updates its data output before emitting events. Output accepts a MIDI event or bytes on Send. CC reads the last known controller value. |
+| MIDI Event, Filter, and Show | Event builds a message from the selected command, zero-based channel, and data bytes. Assign copies an incoming message. Filter uses `-1` for unrestricted fields and Learn saves the next message as its filter. Show displays the latest message. |
+| MIDI Generator, Transpose, and Quantize Pitch | Generator accepts comma-separated notes and emits a matching note-off. Transpose shifts notes by semitones. Quantize uses the nearest scale note with lower-note precedence on ties. Both preserve the channel and pass through non-note messages. |
+| MIDI fromFile and Play | File loading needs the host's MidiParser. Enter a reusable URL or reselect a dropped file after reopening. Play sends MIDI through and uses AudioSynth for local audio when available. |
+| MIDI Keys | Incoming notes light the keys and pass through. The on-canvas keyboard releases the original pitch when the pointer leaves the held key or is released. |
+
+Existing wired controls on MIDI Event, Generator, Transpose, and Play retain their sampled values according to the node's legacy behavior. MIDI File retains its existing playback clock and track cadence.
+
+### Built-in Audio nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| Source and Convolver | Enter a reusable URL or drop an audio file. Replacing a source releases the prior load. Source also ends the voices from the old file. Dropped files must be selected again after reopening. |
+| MediaSource | Running the graph requests microphone permission. The optional Play and Stop actions unmute and mute input. Stopping the graph or removing the node releases capture. |
+| Oscillator and Destination | Start the graph to play the oscillator. Stopping and restarting creates a new native oscillator and keeps the graph's audio connections. Destination uses the browser's audio output. |
+| Gain, Mixer, Delay, Biquad Filter, Dynamics Compressor, and ADSR | These nodes use native Web Audio processing. Wire audio between their audio ports. Numeric inputs control parameters while preserving saved settings. |
+| Analyser, Visualization, and Signal | Analyser reuses byte arrays for spectrum and waveform data. Connect the spectrum to Signal to read a frequency in hertz. Visualization draws the sampled bytes. |
+| Audio Script | Custom processing requires trusted code and `LiteGraph.allow_scripts`. With scripts disabled, audio passes through. |
+
+### Built-in Network nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| WebSocket client | Set the endpoint, then run the graph. Use actions to send messages, or enable automatic data input sends. Reconnect waits for the configured interval. Incoming data is published before its event. |
+| HTTP Request | Set or wire `url`, then use Fetch or the request action. Successful responses publish text before `ready`. Failures clear the output and trigger the optional `error` event. A new request replaces an earlier one. |
+| WebRTC | Wire the initiating peer's offer into the answering peer, then wire the answer back. STUN and TURN settings are available for remote connections. The graph exchanges signaling through these ports. |
+| Socket.IO and browser OSC clients | Both require their optional libraries and connect from the browser. Trigger SEND to send a message. The OSC client uses a WebSocket bridge. |
+| Node.js WebSocket, Socket.IO, OSC, and UDP servers | Use the Node bundle. Set the listener endpoint and run the graph, or use explicit actions where available. UDP publishes decoded JSON or raw text. OSC publishes the received message object. |
+
+Stopping a graph or removing a node closes its owned connections or aborts its pending request. Server nodes can finish closing asynchronously. Hosts can use `stopAsync` or `whenIdle` to wait for the port to be released.
+
+### Built-in HTML nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| DOM Selector and DOM Selector All | Query the host document using CSS. Selector returns the first match, null when there is no match, or false for invalid CSS. Selector All returns a static NodeList for a valid query and null for an invalid or missing selector. |
+| Html Node and Json View | Html Node renders trusted markup and preserves its child elements until the markup changes. Json View displays keys and values as text, limits nesting, and inspects own data without invoking getters. |
+| HTML Listener and HTML Remove Listener | Add a listener with an action and pass its handle to the remove node. Repeating an add for the same node, element, and event type reuses the handle. Each listener node owns its registrations until explicit removal or node removal. |
+| HTML GET Value and HTML SET Value | Read or set a control value or text content. Checkboxes and radio buttons use checked state. Null or undefined writes leave the element unchanged. |
+| HTML Create El, Append Child, and Remove element | Create produces a detached element from the selected tag and trusted content. Append and Remove mutate the DOM and report their outcome. |
+| HTML Css | Apply an inline style using a CSS property name or its JavaScript form. Custom properties such as `--accent` use the native style API. |
+
+### Built-in Interface nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| Button | Click the node or Activate when collapsed. The event carries the saved message. The boolean output goes low when the press ends or is cancelled. |
+| Toggle and Combo | Changes publish the effective value before the event. Toggle uses its wire while connected and the saved value after disconnecting. Set Combo choices with a semicolon-separated list. |
+| Number, Knob, H.Slider, and Inner Slider | Number supports clicks, vertical drag and typed edits. Knob drags vertically, H.Slider drags horizontally, and Inner Slider uses the built-in slider. The direct drags save one edit per gesture. |
+| Progress and Text | Connect a value or use the saved setting. Progress limits its bar to the configured range. Text displays multiline strings or formatted numbers. |
+| Panel | Draws a decorative gradient with a configurable border radius and shadow. |
+
 ### Watch tree display
 
 Choose **Tree** on `basic/watch` to expand objects and arrays. Click **Load More** to reveal additional sampled children, and resize the node to show more rows. Expansion state stays in the current editor session. The tree refreshes when the graph samples a value or its input connection changes, and it inspects own data without invoking getters.

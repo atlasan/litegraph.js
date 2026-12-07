@@ -6,7 +6,8 @@ LiteGraph.packs.open({ id: "litegraph/network", version: LiteGraph.VERSION, titl
 
 class LGWebSocket {
     static title = "WS Client";
-    static desc = "Connect to a WebSocket to send and receive data";
+    static desc = "Exchange data and events over a WebSocket.";
+    static def = { usage: "Set url and run the graph. Use actions to send messages, or enable auto_send_input to publish changed input data. Optional room names filter incoming messages." };
 
     constructor() {
         this.size = [60, 20];
@@ -32,26 +33,28 @@ class LGWebSocket {
 
         this._ws = null;
         this._last_sent_data = [];
-        this._last_received_data = [];
         this._hasWarned = false; // To warn only once in server mode
     }
 
-    onPropertyChanged(name, _value) {
-        if (name === "url" && this.properties.url !== _value) {
-            this.connectSocket();
+    onPropertyChanged(name, value, previous) {
+        if (name === "runOnServerToo" && previous !== undefined && typeof process !== "undefined" && process.versions?.node) {
+            if (value) this._attemptedURL = undefined;
+            else this.disconnectSocket();
         }
-        // For any property change, you could consider reconnecting if needed.
+        if (name !== "url" || previous === undefined || value === previous) return;
+        if (this._ws || this._reconnect_timer) this.connectSocket();
+        else this._attemptedURL = undefined;
+    }
+
+    onStart() {
+        if (!this._ws) this._attemptedURL = undefined;
     }
 
     onExecute() {
-        // If no websocket exists or if it is closed, attempt to connect.
-        if (!this._ws || this._ws.readyState === WebSocket.CLOSED) {
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WSClient try to connect", this._ws?.readyState, this._ws);
-            this.connectSocket();
-        }
+        if (!this._ws && this._attemptedURL !== this.properties.url) this.connectSocket();
 
         // Only proceed if the socket is open.
-        if (!this._ws || this._ws.readyState !== WebSocket.OPEN) {
+        if (!this._ws || this._ws.readyState !== 1) {
             return;
         }
 
@@ -81,9 +84,9 @@ class LGWebSocket {
                 if (only_changes && this._last_sent_data[i] === payload) {
                     continue;
                 }
-                this._last_sent_data[i] = payload;
                 try {
                     this._ws.send(payload);
+                    this._last_sent_data[i] = payload;
                     LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent by execute:", i, payload);
                 } catch (err) {
                     LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data:", err);
@@ -98,190 +101,106 @@ class LGWebSocket {
     }
 
     connectSocket() {
-        // In Node.js, only allow connection if runOnServerToo is true.
-        if (typeof process !== "undefined" && process.versions && process.versions.node) {
-            if (!this.properties.runOnServerToo) {
-                if (!this._hasWarned) {
-                    LiteGraph.logDiagnostic("warn", "network/websocket", "WsClient: not allowed to run on the server. Set 'runOnServerToo' to true to enable.");
-                    this._hasWarned = true;
-                }
-                return;
+        this.disconnectSocket();
+        if (typeof process !== "undefined" && process.versions?.node && !this.properties.runOnServerToo) {
+            if (!this._hasWarned) {
+                LiteGraph.logDiagnostic("warn", "network/websocket", "Enable runOnServerToo to connect from Node.js");
+                this._hasWarned = true;
             }
-        }
-
-        // If already connected, close existing connection (cleared first, so it does not reconnect).
-        if (this._ws) {
-            const previous = this._ws;
-            this._ws = null;
-            previous.close();
-        }
-
-        // Ensure a proper WebSocket constructor is available.
-        let WSConstructor = typeof WebSocket !== "undefined" ? WebSocket : null;
-        if (!WSConstructor && typeof require !== "undefined") {
-            try {
-                WSConstructor = require("ws");
-            } catch (err) {
-                LiteGraph.logDiagnostic("error", "network/websocket", "WebSocket is not available: install the optional package with npm install ws", err);
-                return;
-            }
-        }
-        if (!WSConstructor) {
-            LiteGraph.logDiagnostic("error", "network/websocket", "WebSocket is not available in this environment.");
             return;
         }
 
-        // Ensure URL has ws:// or wss:// prefix.
-        const url = this.properties.url.startsWith("ws") ? this.properties.url : "ws://" + this.properties.url;
+        const address = this.properties.url;
+        if (typeof address !== "string" || !address.trim()) return;
+        let Socket = globalThis.WebSocket;
         try {
-            this._ws = new WSConstructor(url);
-        } catch (err) {
-            LiteGraph.logDiagnostic("error", "network/websocket", "Error creating WebSocket:", err);
-            return;
-        }
-
-        this._ws.onopen = () => {
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS ready");
-            this.boxcolor = "#6C6";
-        };
-
-        this._ws.onmessage = (e) => {
-            this.boxcolor = "#AFA";
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS on message:", e.data);
-            let data = e.data;
-
-            if (typeof data === "string") {
-                try {
-                    data = JSON.parse(data);
-                } catch (err) {
-                    LiteGraph.logDiagnostic("warn", "network/websocket", "Received non-JSON data:", data);
-                }
-            } else if (data instanceof ArrayBuffer) {
-                LiteGraph.logDiagnostic("trace", "network/websocket", "Received binary data");
-                const byteArray = new Uint8Array(data);
-                const binaryString = new TextDecoder("utf-8").decode(byteArray);
-                LiteGraph.logDiagnostic("trace", "network/websocket", "Binary data as string:", binaryString);
-                // Optionally, you can also convert binary data to Base64.
-                data = binaryString;
-            }
-
-            if (data.room && data.room !== this.properties.room) {
-                LiteGraph.logDiagnostic("trace", "network/websocket", "WS: received message for different room");
-                return;
-            }
-
-            const channelX = data.channel !== undefined ? data.channel : 1;
-            const dataDefined = typeof data.data !== "undefined";
-            let dataX = dataDefined ? data.data : data;
-            let slotX = data && data.action ? data.action : 0;
-
-            // Handle type 1 messages (intended to create temporary LiteGraph objects)
-            if (data && data.type === 1) {
-                if (data.data && data.data.object_class && LiteGraph[data.data.object_class]) {
-                    try {
-                        const obj = new LiteGraph[data.data.object_class](data.data);
-                        LiteGraph.logDiagnostic("trace", "network/websocket", "WS created temporary LG object:", obj);
-                        dataX = obj;
-                    } catch (err) {
-                        LiteGraph.logDiagnostic("error", "network/websocket", "WS Error creating object:", err);
-                    }
-                } else if (dataDefined) {
-                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS type1 received data:", data.data);
-                    dataX = data.data;
-                } else {
-                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS type1 received UNKNOWN data:", data);
-                }
-            } else {
-                if (dataDefined) {
-                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS received channel data:", data.channel, data.data);
-                } else {
-                    LiteGraph.logDiagnostic("trace", "network/websocket", "WS received UNKNOWN data:", data);
-                }
-            }
-            this._last_received_data[channelX] = dataX;
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS updating data and triggers:", "channel", channelX, "data:", dataX, "slot:", slotX);
-            // Set default output (dataRec)
-            this.setOutputData("dataRec", dataX);
-            // Set dynamic output if defined (for channel-specific data)
-            if (slotX === 0) {
-                this.setOutputData("DATA_" + channelX, dataX);
-            }
-            // Trigger default event slot
-            this.triggerSlot(0, dataX);
-            // If an action is specified, trigger that slot
-            if (slotX !== 0) {
-                this.triggerSlot(slotX, dataX);
-            }
-        };
-
-        this._ws.onerror = (err) => {
-            LiteGraph.logDiagnostic("error", "network/websocket", "WS connection error:", err);
-            this.boxcolor = "#E88";
-        };
-
-        const socket = this._ws;
-        this._ws.onclose = () => {
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS connection closed");
-            this.boxcolor = "#000";
-            // auto-reconnect only a socket that was not closed on purpose (disconnectSocket, a new
-            // connectSocket or the node's removal replace or clear this._ws first)
-            if (this.properties.auto_reconnect && this._ws === socket) {
-                clearTimeout(this._reconnect_timer);
+            if (!Socket && typeof require !== "undefined") Socket = require("ws");
+            if (!Socket) throw new Error("WebSocket is unavailable");
+            const scheme = address.toLowerCase();
+            const url = scheme.startsWith("ws://") || scheme.startsWith("wss://") ? address : "ws://" + address;
+            const socket = this._ws = new Socket(url);
+            this._last_sent_data = [];
+            socket.onopen = () => {
+                if (this._ws === socket) this.boxcolor = "#6C6";
+            };
+            socket.onmessage = event => {
+                if (this._ws === socket) this.receive(event.data);
+            };
+            socket.onerror = error => {
+                if (this._ws !== socket) return;
+                this.boxcolor = "#E88";
+                LiteGraph.logDiagnostic("warn", "network/websocket", "WebSocket connection error", error);
+            };
+            socket.onclose = () => {
+                if (this._ws !== socket) return;
+                this.boxcolor = "#000";
+                if (!this.properties.auto_reconnect) return;
                 this._reconnect_timer = setTimeout(() => {
                     this._reconnect_timer = null;
-                    if (this._ws === socket && socket.readyState === WebSocket.CLOSED) {
-                        LiteGraph.logDiagnostic("trace", "network/websocket", "Attempting to reconnect WS...");
-                        this.connectSocket();
-                    }
+                    if (this._ws === socket && this.properties.auto_reconnect) this.connectSocket();
                 }, this.properties.reconnectInterval);
-            }
-        };
+            };
+        } catch (error) {
+            this.boxcolor = "#E88";
+            LiteGraph.logDiagnostic("warn", "network/websocket", "Could not open WebSocket", error);
+        }
+    }
+
+    receive(message) {
+        if (typeof message === "string") {
+            try { message = JSON.parse(message); } catch { /* plain text is valid */ }
+        } else if (message instanceof ArrayBuffer) {
+            message = new TextDecoder().decode(message);
+        }
+        if (message?.room && message.room !== this.properties.room) return;
+
+        const channel = message?.channel ?? 1;
+        const action = message?.action || 0;
+        let data = message?.data === undefined ? message : message.data;
+        // MIDIEvent is the built-in wire format with a documented object_class marker.
+        if (message?.type === 1 && data?.object_class === "MIDIEvent" &&
+            Array.isArray(data.data) && typeof LiteGraph.MIDIEvent === "function") {
+            data = new LiteGraph.MIDIEvent(data.data);
+        }
+        this.boxcolor = "#AFA";
+        this.setOutputData("dataRec", data);
+        if (!action) this.setOutputData("DATA_" + channel, data);
+        this.triggerSlot(0, data);
+        if (action) {
+            const slot = typeof action === "string" ? this.findOutputSlot(action) : action;
+            if (Number.isInteger(slot) && slot > 0 && this.outputs?.[slot]?.type === LiteGraph.EVENT) this.triggerSlot(slot, data);
+        }
+        this.setDirtyCanvas(true);
     }
 
     disconnectSocket() {
+        this._attemptedURL = this.properties.url;
         clearTimeout(this._reconnect_timer);
         this._reconnect_timer = null;
-        if (this._ws) {
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS close connection");
-            const socket = this._ws;
-            this._ws = null;
-            socket.close();
-        } else {
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS no connection to close");
+        const socket = this._ws;
+        this._ws = null;
+        if (!socket) return;
+        socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+        socket.close();
+    }
+
+    sendPacket(packet) {
+        if (!this._ws || this._ws.readyState !== 1) return;
+        try {
+            this._ws.send(JSON.stringify(packet));
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "network/websocket", "Could not send WebSocket data", error);
         }
     }
 
     send(data) {
-        if (!this._ws || this._ws.readyState !== WebSocket.OPEN) {
-            return;
-        }
-        const msgObj = { type: 1, data: data };
-        const msg = JSON.stringify(msgObj);
-        try {
-            this._ws.send(msg);
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent:", msg);
-        } catch (err) {
-            LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data:", err);
-        }
+        this.sendPacket({ type: 1, data });
     }
 
-    onAction(action, param) {
-        if (!this._ws || this._ws.readyState !== WebSocket.OPEN) {
-            return;
-        }
-        const oMsg = {
-            type: 1,
-            action: action,
-            data: param,
-        };
-        if (this.properties.room) oMsg.room = this.properties.room;
-        const msg = JSON.stringify(oMsg);
-        try {
-            this._ws.send(msg);
-            LiteGraph.logDiagnostic("trace", "network/websocket", "WS sent by Action:", oMsg, action, param);
-        } catch (err) {
-            LiteGraph.logDiagnostic("error", "network/websocket", "Error sending data by action:", err);
-        }
+    onAction(action, data) {
+        const packet = { type: 1, action, data };
+        if (this.properties.room) packet.room = this.properties.room;
+        this.sendPacket(packet);
     }
 
     // Return additional dynamic input slots only if they exist beyond the fixed ones.
@@ -294,6 +213,10 @@ class LGWebSocket {
     onGetOutputs() {
         // Fixed outputs are: "onReceived", "dataRec", "DATA_1", "EV_1" (total 4)
         return this.outputs && this.outputs.length > 4 ? this.outputs.slice(4) : [];
+    }
+
+    onStop() {
+        this.disconnectSocket();
     }
 
     onRemoved() {
@@ -310,7 +233,8 @@ class HTTPRequestNode {
     static inputProperties = { url: "url" };
 
     static title = "HTTP Request";
-    static desc = "Fetch data through HTTP";
+    static desc = "Request a URL and publish its response text.";
+    static def = { usage: "Set or wire url, then trigger request or click Fetch. Read data when ready fires. Add the optional error event to handle failures." };
 
     constructor() {
         this.addInput("request", LiteGraph.ACTION);
@@ -318,42 +242,63 @@ class HTTPRequestNode {
         this.addProperty("url", "");
         this.addOutput("ready", LiteGraph.EVENT);
         this.addOutput("data", "string");
-        this.addWidget("button", "Fetch", null, this.fetch.bind(this));
+        this.addWidget("button", "Fetch", null, () => this.fetch());
         this._data = null;
         this._fetching = null;
     }
 
-    fetch() {
-        var url = this.getInputOrProperty("url");
-        if (!url)
-            return;
-
+    async fetch() {
+        const url = this.getInputOrProperty("url");
+        if (!url) return;
+        this.cancelFetch();
+        const request = this._fetching = new AbortController();
         this.boxcolor = "#FF0";
-        var that = this;
-        this._fetching = fetch(url)
-            .then((resp) => {
-                if (!resp.ok) {
-                    this.boxcolor = "#F00";
-                    that.trigger("error");
-                } else {
-                    this.boxcolor = "#0F0";
-                    return resp.text();
-                }
-            })
-            .then((data) => {
-                that._data = data;
-                that._fetching = null;
-                that.trigger("ready");
-            });
+        this.setDirtyCanvas(true);
+        let text;
+        try {
+            const response = await globalThis.fetch(url, { signal: request.signal });
+            if (!response.ok) throw new Error("HTTP status " + response.status);
+            text = await response.text();
+        } catch (error) {
+            if (this._fetching !== request) return;
+            this._fetching = null;
+            this._data = null;
+            this.boxcolor = "#F00";
+            this.setOutputData(1, null);
+            this.setDirtyCanvas(true);
+            LiteGraph.logDiagnostic("warn", "network/httprequest", "HTTP request failed", error);
+            this.trigger("error");
+            return;
+        }
+        if (this._fetching !== request) return;
+        this._fetching = null;
+        this._data = text;
+        this.boxcolor = "#0F0";
+        this.setOutputData(1, text);
+        this.setDirtyCanvas(true);
+        this.trigger("ready");
     }
 
-    onAction(evt) {
-        if (evt == "request")
-            this.fetch();
+    cancelFetch() {
+        const request = this._fetching;
+        this._fetching = null;
+        request?.abort();
+    }
+
+    onAction(event) {
+        if (event === "request") this.fetch();
     }
 
     onExecute() {
         this.setOutputData(1, this._data);
+    }
+
+    onStop() {
+        this.cancelFetch();
+    }
+
+    onRemoved() {
+        this.cancelFetch();
     }
 
     onGetOutputs() {
@@ -363,10 +308,10 @@ class HTTPRequestNode {
 LiteGraph.registerNodeType("network/httprequest", HTTPRequestNode);
 
 
-// -------------- TODO TEST ---------------
 class WebRTCNode {
     static title = "WebRTC";
-    static desc = "Send and receive data through WebRTC";
+    static desc = "Exchange data with a WebRTC peer.";
+    static def = { usage: "Wire one peer’s offer to the other peer’s offer input, then wire its answer back. Optional STUN and TURN settings support connections beyond the local network." };
 
     constructor() {
         this.size = [100, 60];
@@ -390,173 +335,168 @@ class WebRTCNode {
         this._lastReceivedData = null;
     }
 
-    onPropertyChanged(name, value) {
-        if (["signalingServer", "stunServer", "turnServer", "username", "credential"].includes(name)) {
-            this.createPeerConnection();
+    onPropertyChanged(name, _value, previous) {
+        if (previous !== undefined && ["signalingServer", "stunServer", "turnServer", "username", "credential"].includes(name)) {
+            this.closePeer();
         }
     }
 
-    createPeerConnection() {
-        if (!this.properties.stunServer || (!this.properties.turnServer && (this.properties.username || this.properties.credential))) {
-            LiteGraph.logDiagnostic("warn", "network/webrtc", "Incomplete WebRTC configuration. Ensure stunServer and (optionally) turnServer with username and credential are set.");
-            return;
-        }
+    createPeerConnection(createOffer = true) {
+        if (typeof globalThis.RTCPeerConnection !== "function") return null;
+        const { stunServer, turnServer, username, credential } = this.properties;
+        if (createOffer && !stunServer && !turnServer && !this.isOutputConnected(0)) return null;
 
+        const iceServers = [];
+        if (stunServer) iceServers.push({ urls: stunServer });
+        if (turnServer) iceServers.push({ urls: turnServer, username, credential });
         try {
-            if (this.peerConnection) {
-                this.peerConnection.close();
-            }
-
-            const iceServers = [
-                { urls: this.properties.stunServer }
-            ];
-
-            if (this.properties.turnServer) {
-                iceServers.push({
-                    urls: this.properties.turnServer,
-                    username: this.properties.username,
-                    credential: this.properties.credential
-                });
-            }
-
-            this.peerConnection = new RTCPeerConnection({ iceServers });
-
-            this.peerConnection.ondatachannel = (event) => {
-                this.dataChannel = event.channel;
-                this.setupDataChannel();
+            const peer = this.peerConnection = new RTCPeerConnection({ iceServers });
+            peer.ondatachannel = event => {
+                if (this.peerConnection === peer) this.setupDataChannel(event.channel);
+                else event.channel.close();
             };
-
-            this.peerConnection.onicecandidate = (event) => {
-                if (event.candidate) {
-                    LiteGraph.logDiagnostic("trace", "network/webrtc", "ICE candidate:", event.candidate);
-                } else {
-                    if (this.peerConnection.localDescription.type === "offer") {
-                        this.setOutputData(0, JSON.stringify(this.peerConnection.localDescription));
-                    } else {
-                        this.setOutputData(1, JSON.stringify(this.peerConnection.localDescription));
-                    }
-                }
+            peer.onicecandidate = event => {
+                if (this.peerConnection !== peer || event.candidate) return;
+                this.publishDescription(peer);
             };
-
-            this.dataChannel = this.peerConnection.createDataChannel("dataChannel");
-            this.setupDataChannel();
-
-            this.peerConnection.createOffer()
-                .then(offer => this.peerConnection.setLocalDescription(offer))
-                .catch(error => LiteGraph.logDiagnostic("error", "network/webrtc", "Error creating offer:", error));
+            if (createOffer) {
+                this.setupDataChannel(peer.createDataChannel("dataChannel"));
+                this._signalTask = peer.createOffer().then(offer => {
+                    if (this.peerConnection === peer) return peer.setLocalDescription(offer);
+                }).then(() => {
+                    if (peer.iceGatheringState === "complete") this.publishDescription(peer);
+                }).catch(error => this.reportPeerError(peer, error));
+            }
+            return peer;
         } catch (error) {
-            LiteGraph.logDiagnostic("error", "network/webrtc", "Error creating peer connection:", error);
+            this.closePeer();
+            LiteGraph.logDiagnostic("warn", "network/webrtc", "Could not create peer connection", error);
+            return null;
         }
     }
 
-    setupDataChannel() {
-        if (!this.dataChannel) return;
+    publishDescription(peer) {
+        if (this.peerConnection !== peer || !peer.localDescription) return;
+        const slot = peer.localDescription.type === "offer" ? 0 : 1;
+        this.setOutputData(slot, JSON.stringify(peer.localDescription));
+    }
 
-        this.dataChannel.onopen = () => {
-            LiteGraph.logDiagnostic("trace", "network/webrtc", "Data channel open");
-            this.boxcolor = "#00FF00";
+    reportPeerError(peer, error) {
+        if (this.peerConnection === peer) {
+            LiteGraph.logDiagnostic("warn", "network/webrtc", "WebRTC signaling failed", error);
+        }
+    }
+
+    setupDataChannel(channel) {
+        this.closeDataChannel();
+        this.dataChannel = channel;
+        channel.onopen = () => {
+            if (this.dataChannel === channel) this.boxcolor = "#00FF00";
         };
-
-        this.dataChannel.onclose = () => {
-            LiteGraph.logDiagnostic("trace", "network/webrtc", "Data channel closed");
-            this.boxcolor = "#990000";
+        channel.onclose = () => {
+            if (this.dataChannel === channel) this.boxcolor = "#990000";
         };
-
-        this.dataChannel.onmessage = (event) => {
+        channel.onmessage = event => {
+            if (this.dataChannel !== channel) return;
+            let data;
             try {
-                const receivedData = JSON.parse(event.data);
-                this._lastReceivedData = receivedData;
-                this.setOutputData(3, receivedData);
-                this.triggerSlot(2, receivedData);
-                LiteGraph.logDiagnostic("trace", "network/webrtc", "Data received:", event.data);
+                data = JSON.parse(event.data);
             } catch (error) {
-                LiteGraph.logDiagnostic("error", "network/webrtc", "Error parsing received data:", error);
+                LiteGraph.logDiagnostic("warn", "network/webrtc", "Could not parse WebRTC data", error);
+                return;
             }
+            this._lastReceivedData = data;
+            this.setOutputData(3, data);
+            this.triggerSlot(2, data);
         };
-
-        this.dataChannel.onerror = (error) => {
-            LiteGraph.logDiagnostic("error", "network/webrtc", "Data channel error:", error);
+        channel.onerror = error => {
+            if (this.dataChannel !== channel) return;
             this.boxcolor = "#FF0000";
+            LiteGraph.logDiagnostic("warn", "network/webrtc", "WebRTC data channel error", error);
         };
+    }
+
+    sendData(data) {
+        if (this.dataChannel?.readyState !== "open") return;
+        try {
+            this.dataChannel.send(JSON.stringify(data));
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "network/webrtc", "Could not send WebRTC data", error);
+        }
     }
 
     onExecute() {
-        if (!this.peerConnection) {
-            this.createPeerConnection();
-        }
-
-        if (this.dataChannel && this.dataChannel.readyState === "open") {
-            const data = this.getInputData(1);
-            if (data != null) {
-                try {
-                    this.dataChannel.send(JSON.stringify(data));
-                    LiteGraph.logDiagnostic("trace", "network/webrtc", "Data sent:", data);
-                } catch (error) {
-                    LiteGraph.logDiagnostic("error", "network/webrtc", "Error sending data:", error);
-                }
-            }
-        }
-
+        this.updateSignaling();
+        const data = this.getInputData(1);
+        if (data != null) this.sendData(data);
         this.setOutputData(3, this._lastReceivedData);
     }
 
-    onAction(action, param) {
-        if (!this.peerConnection) {
-            this.createPeerConnection();
-        }
+    onAction(_action, data) {
+        this.updateSignaling();
+        this.sendData(data);
+    }
 
-        if (this.dataChannel && this.dataChannel.readyState === "open") {
-            try {
-                this.dataChannel.send(JSON.stringify(param));
-                LiteGraph.logDiagnostic("trace", "network/webrtc", "Data sent by action:", param);
-            } catch (error) {
-                LiteGraph.logDiagnostic("error", "network/webrtc", "Error sending data by action:", error);
+    updateSignaling() {
+        const offer = this.getInputData(2);
+        if (!this.peerConnection && !offer && !this.isInputConnected(2)) this.createPeerConnection();
+        if (offer) this.applyDescription(offer, "offer");
+        const answer = this.getInputData(3);
+        if (answer) this.applyDescription(answer, "answer");
+    }
+
+    applyDescription(value, type) {
+        const field = type === "offer" ? "_lastOffer" : "_lastAnswer";
+        if (typeof value !== "string" || this[field] === value) return;
+        const peer = this.peerConnection ?? (type === "offer" ? this.createPeerConnection(false) : null);
+        if (!peer) return;
+        this[field] = value;
+        this._signalTask = Promise.resolve(this._signalTask).then(async () => {
+            if (this.peerConnection !== peer) return;
+            const description = JSON.parse(value);
+            if (description?.type !== type || typeof description.sdp !== "string") {
+                throw new Error("Invalid WebRTC " + type);
             }
+            await peer.setRemoteDescription(description);
+            if (type !== "offer" || this.peerConnection !== peer) return;
+            const answer = await peer.createAnswer();
+            if (this.peerConnection !== peer) return;
+            await peer.setLocalDescription(answer);
+            if (peer.iceGatheringState === "complete") this.publishDescription(peer);
+        }).catch(error => this.reportPeerError(peer, error));
+    }
+
+    closeDataChannel() {
+        const channel = this.dataChannel;
+        this.dataChannel = null;
+        if (!channel) return;
+        channel.onopen = channel.onclose = channel.onmessage = channel.onerror = null;
+        channel.close();
+    }
+
+    closePeer() {
+        const peer = this.peerConnection;
+        this.peerConnection = null;
+        this._signalTask = this._lastOffer = this._lastAnswer = null;
+        this.closeDataChannel();
+        if (peer) {
+            peer.onicecandidate = peer.ondatachannel = null;
+            peer.close();
+        }
+        this._lastReceivedData = null;
+        if (this.graph) {
+            for (const slot of [0, 1, 3]) this.setOutputData(slot, null);
         }
     }
 
-    onConnectionsChange(input) {
-        if (input && input.type === "string") {
-            if (input.name === "offer") {
-                this.handleOffer(input.data);
-            } else if (input.name === "answer") {
-                this.handleAnswer(input.data);
-            }
-        }
-    }
-
-    async handleOffer(offer) {
-        try {
-            await this.peerConnection.setRemoteDescription(new RTCSessionDescription(JSON.parse(offer)));
-            const answer = await this.peerConnection.createAnswer();
-            await this.peerConnection.setLocalDescription(answer);
-            this.setOutputData(1, JSON.stringify(answer));
-        } catch (error) {
-            LiteGraph.logDiagnostic("error", "network/webrtc", "Error handling offer:", error);
-        }
-    }
-
-    async handleAnswer(answer) {
-        try {
-            await this.peerConnection.setRemoteDescription(new RTCSessionDescription(JSON.parse(answer)));
-        } catch (error) {
-            LiteGraph.logDiagnostic("error", "network/webrtc", "Error handling answer:", error);
-        }
+    onStop() {
+        this.closePeer();
     }
 
     onRemoved() {
-        if (this.peerConnection) {
-            this.peerConnection.close();
-        }
+        this.closePeer();
     }
 
-    // onGetInputs() {
-    //     return [["send", LiteGraph.ACTION], ["data", 0], ["offer", "string"], ["answer", "string"]];
-    // }
-
-    // onGetOutputs() {
-    //     return [["offer", "string"], ["answer", "string"], ["received", LiteGraph.EVENT], ["data", 0]];
-    // }
 }
 LiteGraph.registerNodeType("network/webrtc", WebRTCNode);
 

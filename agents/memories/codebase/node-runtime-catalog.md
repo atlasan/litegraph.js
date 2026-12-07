@@ -47,6 +47,22 @@ The Strings pass covers all eight `string/*` registrations in `src/nodes/strings
 
 The Objects pass covers all ten `objects/*` registrations in `src/nodes/objects.js`. Evaluate honours the script gate, Method Widget discards disconnected receivers, and JSON Editor+ uses own-data paths. Set Property still mutates its source and Merge retains a shared result. [Objects audit](../../audits/2026-12-07-objects-authoring.md) [Objects tests](../../../test/objects-authoring.test.js)
 
+The Graphics pass covers the ten `graphics/*` registrations in `src/nodes/graphics.js`. Image and Video release replaced media, Webcam owns its pending permission request and capture tracks, and Draw Image and Draw Rectangle preserve shared context settings. Fade, Crop and Canvas reuse their output canvases. [Graphics audit](../../audits/2026-12-07-graphics-authoring.md) [Graphics tests](../../../test/graphics-authoring.test.js)
+
+Palette is the only `color/*` registration and belongs to the Graphics pack in `src/nodes/graphics.js`. It evaluates RGB stops without browser APIs. `Color` is a fresh array and the legacy `Hex` slot publishes CSS rgba text. [Color audit](../../audits/2026-12-07-color-authoring.md) [Color tests](../../../test/color-authoring.test.js)
+
+Gamepad is the only `input/*` registration. It polls the host Gamepad API per scheduled step, publishes neutral data when the API or device is unavailable and derives button edges from successive samples. It preserves the numeric hat masks and per-node stick buffers. [Input audit](../../audits/2026-12-07-input-authoring.md) [Input tests](../../../test/input-authoring.test.js)
+
+The MIDI pass covers all 12 `midi/*` registrations in `src/nodes/midi.js`. Device input shares and releases host port subscriptions. Message generation and transformation preserve channel information, and MIDI File discards superseded loads. File parsing and synthesis require host libraries. [MIDI audit](../../audits/2026-12-07-midi-authoring.md) [MIDI tests](../../../test/midi-authoring.test.js)
+
+The Audio pass covers 15 active `audio/*` registrations in `src/nodes/audio.js`. Native routes are tracked by graph link and shared native endpoint pair. Sources own their load and capture lifecycle. Audio Script is gated by `LiteGraph.allow_scripts` and uses passthrough while disabled. WaveShaper remains unregistered. [Audio audit](../../audits/2026-12-07-audio-authoring.md) [Audio tests](../../../test/audio-authoring.test.js)
+
+The Network pass covers the nine `network/*` registrations and the separately loaded `browser/network/osc_client`. Browser clients own their current connection or request. The Node listeners use `BaseServer` for retries, endpoint rebinding and asynchronous teardown. [Network audit](../../audits/2026-12-07-network-authoring.md) [Network tests](../../../test/network-authoring.test.js)
+
+The HTML pass covers all 12 `html/*` registrations in `src/nodes/html.js`. Overlays preserve unchanged DOM content. Json View escapes display data, while explicit markup nodes render trusted HTML. Event handles keep their existing shape and the listener node owns cleanup. [HTML audit](../../audits/2026-12-07-html-authoring.md) [HTML tests](../../../test/html-lifecycle.test.js)
+
+The Interface pass covers all ten `widget/*` registrations in `src/nodes/interface.js`. Number, Knob and H.Slider use saved properties and canvas pointer gestures. Bound controls read incoming widget values separately from local settings. [Interface audit](../../audits/2026-12-07-interface-authoring.md) [Interface tests](../../../test/interface-nodes.test.js)
+
 The Watch pack contributes the Tree display for `basic/watch` and the automatic `watch/value` replacement. Tree samples bounded snapshots, tracks expansion for the editor session and requests redraw after interaction. [Watch audit](../../audits/2026-12-07-watch-authoring.md) [Watch tests](../../../test/watch-tree.test.js)
 
 ## Node-only additions

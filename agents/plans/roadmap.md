@@ -94,6 +94,22 @@ Strings follows Geometry on `LG/dev_node_base`. Reviewed eight registrations, re
 
 Objects follows Strings on `LG/dev_node_base`. Reviewed ten registrations and corrected script permission, stale method receivers, property result freshness and JSON Editor paths. [Objects audit](../audits/2026-12-07-objects-authoring.md) [Implementation record](../executions/2026-12-07-objects-authoring.md)
 
+Graphics follows Objects on `LG/dev_node_base`. Reviewed ten registrations and corrected media replacement and capture cleanup, plot history, fade settings and shared canvas drawing state. [Graphics audit](../audits/2026-12-07-graphics-authoring.md) [Implementation record](../executions/2026-12-07-graphics-authoring.md)
+
+Color follows Graphics on `LG/dev_node_base`. Palette handles one usable stop, skips malformed stops and clears missing results. Its saved ports and CSS output format are preserved. [Color audit](../audits/2026-12-07-color-authoring.md) [Implementation record](../executions/2026-12-07-color-authoring.md)
+
+Input follows Color on `LG/dev_node_base`. Gamepad returns neutral data on loss, handles partial controller reports and delivers native button press events. [Input audit](../audits/2026-12-07-input-authoring.md) [Implementation record](../executions/2026-12-07-input-authoring.md)
+
+MIDI follows Input on `LG/dev_node_base`. Reviewed 12 registrations and corrected port ownership, short packets, channel-aware notes, stale file loads and keyboard note releases. [MIDI audit](../audits/2026-12-07-midi-authoring.md) [Implementation record](../executions/2026-12-07-midi-authoring.md)
+
+Audio follows MIDI on `LG/dev_node_base`. Reviewed 15 active registrations and corrected route ownership, oscillator restart, capture and decode cleanup, script permission, and spectrum bounds. [Audio audit](../audits/2026-12-07-audio-authoring.md) [Implementation record](../executions/2026-12-07-audio-authoring.md)
+
+Network follows Audio on `LG/dev_node_base`. Reviewed nine `network/*` registrations and the optional browser OSC client. Corrected request outcomes, retry timing, endpoint changes, and WebRTC and OSC message delivery. [Network audit](../audits/2026-12-07-network-authoring.md) [Implementation record](../executions/2026-12-07-network-authoring.md)
+
+HTML follows Network on `LG/dev_node_base`. Reviewed 12 registrations and corrected overlay content updates, JSON inspection, listener ownership, and DOM mutation outcomes. [HTML audit](../audits/2026-12-07-html-authoring.md) [Implementation record](../executions/2026-12-07-html-authoring.md)
+
+Interface follows HTML on `LG/dev_node_base`. Reviewed the ten `widget/*` registrations in `interface.js` and corrected control edits, linked fallbacks, pointer release, and preview rendering. [Interface audit](../audits/2026-12-07-interface-authoring.md) [Implementation record](../executions/2026-12-07-interface-authoring.md)
+
 Watch follows Interface on `LG/dev_node_base`. Reviewed the dedicated Tree display and legacy `watch/value` replacement. Corrected branch hit testing, scheduled redraws, and input refresh on stopped graphs. [Watch audit](../audits/2026-12-07-watch-authoring.md) [Implementation record](../executions/2026-12-07-watch-authoring.md)
 
 ## Status at a glance

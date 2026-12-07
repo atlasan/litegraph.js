@@ -7,6 +7,14 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | Date | Record | Status |
 |---|---|---|
 | 2026-12-07 | [Watch authoring pass](2026-12-07-watch-authoring.md) | Tree interaction, input refresh and saved compatibility |
+| 2026-12-07 | [Interface authoring pass](2026-12-07-interface-authoring.md) | Widget authoring, lifecycle and workflow verification |
+| 2026-12-07 | [HTML authoring pass](2026-12-07-html-authoring.md) | Preview, listener and DOM mutation regressions |
+| 2026-12-07 | [Network authoring pass](2026-12-07-network-authoring.md) | Request, socket, signaling and server regressions |
+| 2026-12-07 | [Audio authoring pass](2026-12-07-audio-authoring.md) | Web Audio lifecycle and compatibility regressions |
+| 2026-12-07 | [MIDI authoring pass](2026-12-07-midi-authoring.md) | MIDI lifecycle, message encoding and compatibility regressions |
+| 2026-12-07 | [Input authoring pass](2026-12-07-input-authoring.md) | Gamepad host sampling and compatibility regressions |
+| 2026-12-07 | [Color authoring pass](2026-12-07-color-authoring.md) | Palette validation and compatibility regressions |
+| 2026-12-07 | [Graphics authoring pass](2026-12-07-graphics-authoring.md) | Node help, canvas state and media lifecycle regressions |
 | 2026-12-07 | [Objects authoring pass](2026-12-07-objects-authoring.md) | Node help, script permission, cache and editor regressions |
 | 2026-12-07 | [Strings authoring pass](2026-12-07-strings-authoring.md) | Named classes, node help and targeted regressions |
 | 2026-12-06 | [Geometry authoring pass](2026-12-06-geometry-authoring.md) | Node help, CPU geometry fixes and compatibility regressions |

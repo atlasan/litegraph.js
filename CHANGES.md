@@ -37,6 +37,22 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 * Watch Tree clicks expand only the targeted branch and request a canvas redraw. Changing or disconnecting the input refreshes the tree without running the upstream node. Tree inspection uses the stored array length without invoking a proxy getter.
 
+* Interface controls keep saved values separate from wired inputs. Number, Knob and H.Slider record each drag as one edit. Button clears its pressed output on release or cancellation. Progress, Text and Panel handle degenerate ranges, multiline alignment and style edits.
+
+* HTML previews retain their child elements while markup is unchanged. Json View renders values as text and skips getters. DOM listeners belong to the node that registered them. HTML controls use checked state, CSS supports custom properties, and removing an attached element reports success.
+
+* Network requests publish before their completion events and discard obsolete responses. WebSocket honors reconnect timing and intentional disconnects. WebRTC exchanges offers and answers through its saved ports. Socket.IO and OSC clean up replaced clients, and Node listeners rebind after endpoint edits.
+
+* Audio routes disconnect independently and oscillators restart without losing their graph links. Source and Convolver ignore stale decode results. MediaSource stops all capture tracks on graph stop or removal. Audio Script honors script permission and passes audio through while disabled. Audio Signal clamps edge bins and clears missing data.
+
+* MIDI Input accepts browser-generated port IDs, publishes received data before dispatch and releases subscriptions on stop or removal. MIDI Output uses the correct packet length for short messages. Note processing preserves channels, MIDI File ignores obsolete loads, and MIDI Keys releases the pitch originally pressed.
+
+* Input Gamepad clears stale state when a controller disconnects and handles missing, blocked or partial Gamepad API data. Native button presses now fire the optional named events, and generic directional-pad and home events carry the correct names.
+
+* Color Palette handles single-stop palettes and clears both outputs when no usable stops remain. It skips malformed settings and interprets shorthand hex colors correctly. The legacy Hex output keeps its CSS rgba format.
+
+* Graphics Image and Video release replaced media, and Webcam releases capture even when permission resolves after stop or removal. Video accepts a seek to zero. Fade preserves the saved blend setting while wired, Crop clears old frames, and drawing nodes apply their saved style without changing the shared canvas settings.
+
 * Objects Evaluate enforces script permission. Method Widget clears its cached receiver results on disconnection. Property readers clear missing results, and JSON Editor+ supports root and sibling editing with own-property paths.
 
 * Strings To Fixed clamps out-of-range precision before formatting. To Table clears the table and row count when input is absent. String nodes have explicit usage and preserve their saved ports and execution modes.
