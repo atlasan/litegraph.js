@@ -21,6 +21,9 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Changed
 
+* The Basics pack includes actionable per-node usage text and explicit class implementations for Length and Not. Saved type IDs, property names and port ordering are preserved.
+* Shared node slot readers handle invalid indices and detached connections safely; connection predicates consistently return booleans. Input type declarations include named lookups and nullable/legacy numeric results.
+
 * Socket and widget labels are visible by default at editing zoom, including on narrow nodes. Canvas options offer hover-only labels and separate overrides for near, midrange and overview zoom.
 
 * Connected socket values appear on hover by default, with tooltip-only, always-visible, and hidden modes. Open Details from the node menu or toolbar. Binding actions share compact, color-coded icons and tooltips across the inspector and menus. Socket, widget, and node tooltips share the existing canvas tooltip style and visibility, with adjustable font size, maximum width, and three style presets.
@@ -31,6 +34,15 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * Compact **Sequence** nodes start with two inputs and two outputs, add spare ports as connections change, and offer horizontal and vertical layouts. Collapsed base nodes show an editable primary widget or a value preview where available. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
 
 ## Fixed
+
+* Watch Tree clicks expand only the targeted branch and request a canvas redraw. Changing or disconnecting the input refreshes the tree without running the upstream node. Tree inspection uses the stored array length without invoking a proxy getter.
+
+* Dropped File nodes reopen with a prompt to drop the file again. New saves keep the filename as metadata and leave the URL empty for older readers. File status tracks the active request through decoding, completion, failure and cancellation.
+
+* Basics Script checks permission before compiling or running. File discards superseded loads and returns dropped Blobs as Blobs. Watch handles cyclic values and accessors in its value, text and tree displays.
+* The property dialog uses the shared setter and bound widgets publish accepted values. Console supports opt-in action payload logging. Alert and Download cancel pending browser callbacks on removal.
+
+* Fixed numeric constant precision edits and maximum editor bounds, persistent array initialization/reset, stale array length/setter outputs, shallow comparison key checks and cross-type inequality. Global variables use `globalThis`, JSON constants ignore unrelated edits, empty Alert configuration is safe, and Script offers C as an optional input.
 
 * Search from the canvas context menu now opens node search on both right-click and `A`, and places the chosen node at the original pointer position.
 

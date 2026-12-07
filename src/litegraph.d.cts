@@ -1109,7 +1109,7 @@ export declare class LGraphNode {
      * @param slot
      * @return datatype in string format
      */
-    getInputDataType(slot: number): string;
+    getInputDataType(slot: number | string): string | number | null;
     /**
      * Retrieves the input data from one slot using its name instead of slot number
      * @param slot_name
@@ -1502,6 +1502,8 @@ export declare class LGraphNode {
 }
 
 export type LGraphNodeConstructor<T extends LGraphNode = LGraphNode> = {
+    /** Suppresses automatic per-turn status. Instances report the full operation with setExecutionStatus. */
+    reportsExecutionStatus?: boolean;
     new (): T;
 };
 

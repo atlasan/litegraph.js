@@ -1,391 +1,168 @@
 import { LiteGraph } from "../litegraph.js";
 
-// built-in pack: node types registered below belong to "litegraph/watch" (see LiteGraph.packs)
+// The tree display lives in this pack. The node itself is part of Basics.
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/watch", version: LiteGraph.VERSION, title: "Watch", description: "The value, text and tree displays of the basic/watch node (registers no node types).", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/watch", version: LiteGraph.VERSION, title: "Watch", description: "The expandable tree display of basic/watch and the saved watch/value replacement.", builtin: true });
 
-class WatchValue {
+class WatchTreeView {
 
-    static fontSize = 16;
-    static fontFamily = "Arial";
-    static lineHeight = this.fontSize + 4;
+    static font = "16px Arial";
+    static lineHeight = 20;
     static padding = 10;
-    
-    static COLORS = {
+    static maxChildren = 6;
+    static colors = {
         key: "#9cdcfe",
         string: "#ce9178",
         number: "#b5cea8",
         boolean: "#569cd6",
         null: "#569cd6",
         bracket: "#d4d4d4",
-        hover: "#ffffff",
         loadMore: "#ffa500",
     };
-    
-    // static myCanvas = null;
 
-    // canvas events
-    // myCanvas.addEventListener("wheel", e => {
-    //     this.state.scrollOffset += e.deltaY;
-    //     this.render();
-    // });
-
-    // myCanvas.addEventListener("mousemove", handleMouseMove);
-    // myCanvas.addEventListener("click", handleClick);
-    
     constructor() {
-        this.addInput("data", "", { label: "" });
-        this.value = null;
-        this.state = {
-            scrollOffset: 0,
-            expandedNodes: new Set(),
-            hoverNodeId: null,
-            maxChildren: 6, // Default limit for displayed children
-            expandDepth: 2, // Default depth to expand
-            loadMoreNodes: new Set(), // Tracks nodes with "Load More" clicked
-        };
+        this.expanded = new Set();
+        this.loaded = new Set();
         this.clickRegions = [];
-        this.ctx = null;
-        this.properties = {"clip_area": true}
-        this.clip_area = true;
     }
 
-    onExecute() {
-        // update values here
-        this.updateInputData();
-    }
-    onAction() {
-        // should probably execute on action
-    }
-    onGetInputs() {
-        // return [["in", 0]];
-    }
-    onGetOutputs() {
-        // return [["out", 0]];
-    }
-    getTitle() {
-        if (this.flags?.collapsed) {
-            return this.inputs[0].label;
-        }
-        return this.title;
-    }
-    onPropertyChanged(name, value, prev_value){
-        // this.widget.value = value;
-        if(name=="clip_area"){
-            this.clip_area = value;
-        }
-    }
-    onMouseDown(e, pos, node){
-        LiteGraph.logDiagnostic("trace", "litegraph/watch", this.title,this.id,"onMouseDown",arguments);
-        this.handleClick(pos);
-    }
-    onConnectionsChange(connection, slot, connected, link_info) {
-        // only process the inputs
-        if (connection != LiteGraph.INPUT) {
-            return;
-        }
-        this.value = this.getInputData(0,true); // force update
-    }
-    onDrawBackground(ctx, graphcanvas, canvas, pos) {
-        // render ctx
-        this.ctx = ctx;
-        // myCanvas = canvas;
-        this.render();
-    }
+    draw(ctx, [width, height]) {
+        this.clickRegions = [];
+        if (!(width > 0) || !(height > 6)) return;
 
-    updateInputData(){
-        if (this.inputs[0]) {
-            this.value = this.getInputData(0);
-        }
-    }
-
-    renderJSON(data, depth = 0, offsetY = 6, parentKey = "") {
-
-        const drawText = (text, color, x, y) => {
-            this.ctx.fillStyle = color;
-            if(y < this.size[1]){
-                this.ctx.fillText(text, x, y);
-            }
+        const colors = WatchTreeView.colors;
+        const lineHeight = WatchTreeView.lineHeight;
+        let y = 6;
+        const text = (value, x, color) => {
+            ctx.fillStyle = color;
+            ctx.fillText(value, x, y);
         };
-    
-        const isExpandable = (value) => ["object","function"].indexOf(typeof(value))>-1 && value !== null;
-    
-        const renderKeyValue = (key, value, depth, y, parentKey) => {
-            if(y >= this.size[1]){
-                return y;
-            }
-
-            const x = WatchValue.padding + depth * 20;
-        
-            // console.debug("Render:",key,"::",parentKey,":value:",typeof(value),value);
-            drawText(`"${key}":`, WatchValue.COLORS.key, x, y);
-        
-            if (isExpandable(value)) {
-                const nodeId = `${parentKey}-${key}`;
-                const isExpanded = this.state.expandedNodes.has(nodeId);
-        
-                const toggleX = x - 15;
+        const target = (path, loadMore, x, targetWidth) => {
+            const visibleWidth = Math.min(targetWidth, width - x);
+            if (visibleWidth > 0) {
                 this.clickRegions.push({
-                    x: toggleX,
-                    y,
-                    width: 10,
-                    height: WatchValue.lineHeight,
-                    nodeId,
+                    path, loadMore, x, y, width: visibleWidth, height: Math.min(lineHeight, height - y),
                 });
-        
-                const color = this.state.hoverNodeId === nodeId ? WatchValue.COLORS.hover : WatchValue.COLORS.bracket;
-                drawText(isExpanded ? "-" : "+", color, toggleX, y);
-        
-                if (isExpanded) {
-                    return this.renderJSON(value, depth + 1, y + WatchValue.lineHeight, nodeId);
-                }
-
-                if(typeof value === 'object') {
-                    if(value.constructor === Array){
-                        value = "array ["+value.length+"]";
-                        // TODO should cut array (value)
-                    }else{
-                        if(Object.keys(value).length){
-                            value = "object {"+Object.keys(value).length+"}"
-                        }else{
-                            value = "object " + String(value);
-                        }
-                    }
-                }else if(typeof(value) == "function"){
-                    value = "function";
-                }
-
-                drawValue(value, x + this.ctx.measureText(`"${key}": `).width, y);
-
-            } else {
-                drawValue(value, x + this.ctx.measureText(`"${key}": `).width, y);
-            }
-        
-            return y + WatchValue.lineHeight;
-        };
-    
-        const drawValue = (value, x, y) => {
-            if (typeof value === "string") {
-                drawText(`"${value}"`, WatchValue.COLORS.string, x, y);
-            } else if (typeof value === "number") {
-                drawText(value, WatchValue.COLORS.number, x, y);
-            } else if (typeof value === "boolean") {
-                drawText(value, WatchValue.COLORS.boolean, x, y);
-            } else if (value === null) {
-                drawText("null", WatchValue.COLORS.null, x, y);
             }
         };
-    
-        let currentY = offsetY;
-    
-        if (Array.isArray(data)) {
-            drawText("[", WatchValue.COLORS.bracket, WatchValue.padding + depth * 20, currentY);
-            currentY += WatchValue.lineHeight;
-        
-            const nodeId = parentKey; //`${parentKey}-array`;
-            const maxChildren = this.state.loadMoreNodes.has(nodeId)
-                ? data.length
-                : this.state.maxChildren;
-        
-            data.slice(0, maxChildren).forEach((item, index) => {
-                if(currentY >= this.size[1]){
-                    return;
-                }
-                currentY = renderKeyValue(index, item, depth + 1, currentY, `${parentKey}`);
-            });
-        
-            if (data.length > maxChildren && !this.state.loadMoreNodes.has(nodeId)) {
-                const loadMoreY = currentY;
-                drawText("... Load More", WatchValue.COLORS.loadMore, WatchValue.padding + (depth + 1) * 20, loadMoreY);
-                this.clickRegions.push({
-                    x: WatchValue.padding + (depth + 1) * 20,
-                    y: loadMoreY,
-                    width: this.ctx.measureText("... Load More").width,
-                    height: WatchValue.lineHeight,
-                    nodeId: `loadMore-${nodeId}`,
-                });
-                currentY += WatchValue.lineHeight;
-            }
-        
-            drawText("]", WatchValue.COLORS.bracket, WatchValue.padding + depth * 20, currentY);
+        const valueText = (value, x) => {
+            const type = value === null ? "null" : typeof value;
+            text(type === "string" ? '"' + value + '"' : String(value), x, colors[type] ?? colors.null);
+        };
 
-        } else if (["object","function"].indexOf(typeof(data))>-1 && data !== null) {
-
-            drawText("{", WatchValue.COLORS.bracket, WatchValue.padding + depth * 20, currentY);
-            currentY += WatchValue.lineHeight;
-        
+        // snapshot() has already copied and bounded the data. Drawing only reads that copy.
+        const drawContainer = (data, path, depth) => {
+            if (y >= height) return;
+            const array = Array.isArray(data);
+            const x = WatchTreeView.padding + depth * 20;
+            text(array ? "[" : "{", x, colors.bracket);
+            y += lineHeight;
             const keys = Object.keys(data);
-            const nodeId = parentKey; //`${parentKey}-object`;
-            const maxChildren = this.state.loadMoreNodes.has(nodeId)
-                ? keys.length
-                : this.state.maxChildren;
-        
-            keys.slice(0, maxChildren).forEach((key) => {
-                currentY = renderKeyValue(key, data[key], depth + 1, currentY, nodeId);
-            });
-        
-            if (keys.length > maxChildren && !this.state.loadMoreNodes.has(nodeId)) {
-                const loadMoreY = currentY;
-                drawText("... Load More", WatchValue.COLORS.loadMore, WatchValue.padding + (depth + 1) * 20, loadMoreY);
-                this.clickRegions.push({
-                    x: WatchValue.padding + (depth + 1) * 20,
-                    y: loadMoreY,
-                    width: this.ctx.measureText("... Load More").width,
-                    height: WatchValue.lineHeight,
-                    nodeId: `loadMore-${nodeId}`,
-                });
-                currentY += WatchValue.lineHeight;
-            }
-        
-            drawText("}", WatchValue.COLORS.bracket, WatchValue.padding + depth * 20, currentY);
-        }else{
-            let dataType = typeof(data);
-            let dataColor = WatchValue.COLORS.string;
-            if(dataType === "boolean"){
-                dataType = "bool";
-                dataColor = WatchValue.COLORS.boolean;
-            }else if(data === null){
-                dataType = "null";
-                dataColor = WatchValue.COLORS.null;
-            }else if (dataType === "string") {
-                dataColor = WatchValue.COLORS.string;
-            } else if (dataType === "number") {
-                dataColor = WatchValue.COLORS.number;
-            }
-            if (dataType === "undefined") {
-                dataColor = WatchValue.COLORS.null;
-                dataType = "";
-            }else{
-                dataType = `"${dataType}": `;
-                drawText(dataType, dataColor, 18, currentY);
-            }
-            drawText(data, dataColor, 18 + this.ctx.measureText(dataType).width, currentY);
-        }
-    
-        return currentY + WatchValue.lineHeight;
-    }
-    
-    // handleMouseMove(event) {
-    //     const rect = myCanvas.getBoundingClientRect(); // Get the canvas's bounding rectangle
-    //     const offsetX = event.clientX - rect.left; // Calculate X relative to the canvas
-    //     const offsetY = event.clientY - rect.top + this.state.scrollOffset; // Calculate Y, adjusting for scroll
-    
-    //     let hoverNodeId = null;
-    
-    //     this.clickRegions.forEach(({ x, y, width, height, nodeId }) => {
-    //         if (
-    //             offsetX >= x &&
-    //             offsetX <= x + width &&
-    //             offsetY >= y &&
-    //             offsetY <= y + height
-    //         ) {
-    //             hoverNodeId = nodeId;
-    //         }
-    //     });
-    
-    //     if (this.state.hoverNodeId !== hoverNodeId) {
-    //         this.state.hoverNodeId = hoverNodeId;
-    //         this.render();
-    //     }
-    // }
-    
-    handleClick(pos) {
-        // const rect = myCanvas.getBoundingClientRect(); // Get the canvas's bounding rectangle
-        // const offsetX = event.clientX - rect.left; // Calculate X relative to the canvas
-        // const offsetY = event.clientY - rect.top + this.state.scrollOffset; // Calculate Y, adjusting for scroll
-        
-        const offsetX = pos[0];
-        const offsetY = pos[1];
-    
-        this.clickRegions.forEach(({ x, y, width, height, nodeId }) => {
-            if (
-                offsetX >= x &&
-                offsetX <= x + width &&
-                offsetY >= y &&
-                offsetY <= y + height
-            ) {
-                if (nodeId.startsWith("loadMore-")) {
-                    const targetNode = nodeId.replace("loadMore-", "");
-                    this.state.loadMoreNodes.add(targetNode);
-                } else if (this.state.expandedNodes.has(nodeId)) {
-                    this.state.expandedNodes.delete(nodeId);
+            const limit = this.loaded.has(path) ? keys.length : Math.min(keys.length, WatchTreeView.maxChildren);
+
+            for (let index = 0; index < limit && y < height; index++) {
+                const key = keys[index];
+                const value = data[key];
+                const label = '"' + key + '":';
+                const keyX = x + 20;
+                text(label, keyX, colors.key);
+                const valueX = keyX + ctx.measureText(label + " ").width;
+                if (value !== null && typeof value === "object") {
+                    const childPath = path + "/" + key.replace(/~/g, "~0").replace(/\//g, "~1");
+                    const expanded = this.expanded.has(childPath);
+                    target(childPath, false, keyX - 15, 10);
+                    text(expanded ? "-" : "+", keyX - 15, colors.bracket);
+                    if (expanded) {
+                        y += lineHeight;
+                        drawContainer(value, childPath, depth + 1);
+                        continue;
+                    }
+                    const summary = Array.isArray(value) ? "array [" + value.length + "]" : "object {" + Object.keys(value).length + "}";
+                    valueText(summary, valueX);
                 } else {
-                    this.state.expandedNodes.add(nodeId);
+                    valueText(value, valueX);
                 }
-                this.render();
+                y += lineHeight;
             }
-        });
-    }
-    
-    render() {
-        // this.ctx.clearRect(0, 0, myCanvas.width, myCanvas.height);
-        const ctxFont = this.ctx.font;
-        const ctxBaseline = this.ctx.textBaseline
-        this.ctx.font = `${WatchValue.fontSize}px ${WatchValue.fontFamily}`;
-        this.ctx.textBaseline = "top";
 
-        this.clickRegions = [];
-        let totalHeight = this.renderJSON(this.value, 0, 6-this.state.scrollOffset);
-        // Scroll boundaries
-        // if (this.state.scrollOffset > totalHeight - myCanvas.height) {
-        //     this.state.scrollOffset = Math.max(totalHeight - myCanvas.height, 0);
-        // }
-        // if (this.state.scrollOffset < 0) {
-        //     this.state.scrollOffset = 0;
-        // }
+            if (limit < keys.length && y < height) {
+                const label = "... Load More";
+                text(label, x + 20, colors.loadMore);
+                target(path, true, x + 20, ctx.measureText(label).width);
+                y += lineHeight;
+            }
+            if (y < height) {
+                text(array ? "]" : "}", x, colors.bracket);
+                y += lineHeight;
+            }
+        };
 
-        // restore
-        this.ctx.font = ctxFont;
-        this.ctx.textBaseline = ctxBaseline;
-    }
-    
-    expandUpToDepth(data, maxDepth, currentDepth = 0, parentKey = "") {
-        if (currentDepth >= maxDepth) return;
-
-        if (["object","function"].indexOf(typeof(data))>-1 && data !== null) {
-            const nodeId = `${parentKey}`;
-            this.state.expandedNodes.add(nodeId);
-
-            Object.keys(data).forEach((key, index) => {
-                const childNodeId = `${nodeId}-${key}`;
-                LiteGraph.logDiagnostic("trace", "litegraph/watch", currentDepth+"::"+childNodeId);
-                this.expandUpToDepth(data[key], maxDepth, currentDepth + 1, childNodeId);
-            });
+        ctx.save();
+        ctx.font = WatchTreeView.font;
+        ctx.textBaseline = "top";
+        ctx.textAlign = "left";
+        try {
+            const value = this.value;
+            if (value !== null && typeof value === "object") {
+                drawContainer(value, "", 0);
+            } else {
+                const type = value === null ? "null" : typeof value === "boolean" ? "bool" : typeof value;
+                const label = type === "undefined" ? "" : '"' + type + '": ';
+                const color = colors[type === "bool" ? "boolean" : type] ?? colors.null;
+                if (label) text(label, 18, color);
+                text(String(value), 18 + ctx.measureText(label).width, color);
+            }
+        } finally {
+            ctx.restore();
         }
+    }
+
+    handleClick([x, y]) {
+        const region = this.clickRegions.find(hit =>
+            x >= hit.x && x < hit.x + hit.width && y >= hit.y && y < hit.y + hit.height);
+        if (!region) return false;
+        const { path, loadMore } = region;
+        if (loadMore) this.loaded.add(path);
+        else if (this.expanded.has(path)) this.expanded.delete(path);
+        else this.expanded.add(path);
+        return true;
     }
 }
-// the JSON tree viewer is the "tree" display of basic/watch (catalog cleanup, Wave 4e)
+
 const WatchNode = LiteGraph.registered_node_types["basic/watch"];
 if (WatchNode?.displays) {
+    const sampleTree = node => {
+        node.value = node.getInputData(0);
+        const viewer = node._treeViewer ??= new WatchTreeView();
+        viewer.value = WatchNode.snapshot(node.value);
+        node.setDirtyCanvas(true);
+    };
+
     WatchNode.displays.tree = {
         setup(node) {
             if (node.inputs?.[0]) node.inputs[0].label = "";
-            node.state ??= {
-                scrollOffset: 0,
-                expandedNodes: new Set(),
-                hoverNodeId: null,
-                maxChildren: 6,
-                expandDepth: 2,
-                loadMoreNodes: new Set(),
-            };
-            node.clickRegions ??= [];
-            // the viewer's methods call each other through `this`
-            for (const method of ["render", "renderJSON", "handleClick", "expandUpToDepth", "updateInputData"]) {
-                if (typeof node[method] !== "function") node[method] = WatchValue.prototype[method];
-            }
             if (!("clip_area" in node.properties)) node.addProperty("clip_area", true, "toggle");
             node.clip_area = node.properties.clip_area;
+            sampleTree(node);
         },
-        execute(node) {
-            WatchValue.prototype.updateInputData.call(node);
+        execute: sampleTree,
+        connectionChanged(node) {
+            sampleTree(node);
+            node._treeViewer.clickRegions = [];
         },
-        draw(node, ctx, canvas, element, pos) {
-            if (!node.state) WatchNode.displays.tree.setup(node);
-            WatchValue.prototype.onDrawBackground.call(node, ctx, canvas, element, pos);
+        draw(node, ctx) {
+            const viewer = node._treeViewer;
+            if (!viewer) return;
+            if (node.flags?.collapsed) {
+                viewer.clickRegions = [];
+                return;
+            }
+            viewer.draw(ctx, node.size);
         },
-        mouseDown(node, e, pos) {
-            if (!node.state) return;
-            WatchValue.prototype.handleClick.call(node, pos);
+        mouseDown(node, _event, pos) {
+            if (node.flags?.collapsed || !node._treeViewer?.handleClick(pos)) return;
+            node.setDirtyCanvas(true);
+            return true;
         },
     };
 }

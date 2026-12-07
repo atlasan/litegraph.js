@@ -1,6 +1,6 @@
 # Built-in node runtime and dependency map
 
-> **Updated** 2026-11-01 · **Kind** reference · **Status** living
+> **Updated** 2026-12-06 · **Kind** reference · **Status** living · **Base** `LG/dev_node_base` @ `921b9047` plus working-tree node base fixes
 
 This is a family-level maintenance map, not a claim that every node has been executed. Registration, construction, readiness, execution, and resource cleanup are separate checks.
 
@@ -8,7 +8,7 @@ This is a family-level maintenance map, not a claim that every node has been exe
 
 [`build.py`](../../../build.py) defines the bundle lists. Core contains graph classes and subgraph support; main adds the standard catalog. The Node entry adds `nodejs_network.js`, `process.js`, and `nodejs_sys.js`. Importing the Node entry does not make the browser-dependent members of the standard catalog usable in Node.
 
-In this Node 22 environment, main registers 248 types and the Node entry 266. The browser tester registers 256 standard types because it loads gl-matrix before the bundle. Eight Math3D registrations are conditional on `glMatrix`; some other Math3D constructors also require matrix/vector globals. Counts depend on initialization context and are not coverage totals or a stable API contract. **2026-11-22:** with gl-matrix loaded first, `build/litegraph_nodejs.full.js` registers 273 types; with jsdom, a fake AudioContext and the WebGL guard, all 273 construct (`tools/tests/node-catalog.test.mjs`). `npm run docs:nodes` lists them per pack.
+Current investigation: Node 22.23.4 observes 247 main types and 265 Node-full types without gl-matrix, and 273 Node-full types with it preloaded. All 273 construct with the reference harness's browser/audio/context stand-ins. Five additional geometry types register only when global LiteGL `GL` is available (also retried on `litegl:ready`). Counts vary by load environment and are not behavioral coverage. The [complete registration matrix](../research/node-authoring-2026-12-06/coverage.md) accounts for 317 distinct literal IDs at 321 sites, including 30 source-only types and nine editor demo IDs, plus dynamic recipes, replacements and the unregistered UDP class. See the [investigation](../research/2026-12-06-node-authoring-investigation.md) for source inspection, deterministic probes and host limits; `npm run docs:nodes` generates the local per-pack reference.
 
 `src/nodes/threejs.js` declares library requirements but is not in the standard build lists (`jquery.js` was removed in Wave 4e; `jquery/select` maps to `html/dom_selector`). Source-file existence does not establish packaged availability.
 
@@ -27,13 +27,23 @@ In this Node 22 environment, main registers 248 types and the Node entry 266. Th
 | `html/*` ([html](../../../src/nodes/html.js)) | DOM; overlay nodes also need an attached graph canvas. | HTML/JSON overlay disposal, reinsertion, visibility and scaling have fixtures/browser evidence. Other DOM actions need node-specific checks. |
 | `objects/*`, `libraries/*`, `litegraph/*`, and the `tree` display of `basic/watch` ([objects](../../../src/nodes/objects.js), [libraries](../../../src/nodes/libraries.js), [watch](../../../src/nodes/watch.js), [introspection](../../../src/nodes/litegraph_nodes.js)) | Supplied objects, namespaces, host graph/editor state and dynamic libraries; some paths invoke arbitrary callbacks or manipulate DOM. | Library readiness has tests. Arbitrary supplied objects/modules are not covered. |
 
+## Node base contracts
+
+`src/lgraphnode.js` owns guarded slot readers, property normalization/veto and linked/local/property precedence; `test/node-base-contracts.test.js` covers invalid indices, detached nodes, strict boolean connection predicates, wired undefined and saved fallback restoration. The Basics pack in `src/nodes/base.js` supplies actionable descriptions/usage and explicit Length/Not classes. The same suite covers number options, persistent/nonpersistent array edits and save/load, stale outputs and shallow comparison complements. See the [authoring contracts](../../../docs/guide.md#node-authoring-contracts) and [remaining stages](../../plans/2026-12-06-node-base.md); async/browser behaviors have not been comprehensively verified by these checks.
+
+The [Basics lifecycle checks](../../../test/basics-lifecycle.test.js) exercise Script permission, widget edit acceptance, File supersession and dropped Blob decoding, Watch display inspection, Console payloads and browser-action disposal. Watch text display behavior lives in `base.js` and the tree extension in `watch.js` owns its viewer per instance. See the [implementation record](../../executions/2026-12-06-basics-lifecycle.md).
+
+File stores drop identity as `properties.dropped_file` with an empty `url`. Its bytes and request state live on the instance. Its constructor opts out of automatic per-turn status and publishes its own messages through the existing execution-state protocol. [File persistence and status record](../../executions/2026-12-06-file-persistence-and-status.md)
+
+The Watch pack contributes the Tree display for `basic/watch` and the automatic `watch/value` replacement. Tree samples bounded snapshots, tracks expansion for the editor session and requests redraw after interaction. [Watch audit](../../audits/2026-12-07-watch-authoring.md) [Watch tests](../../../test/watch-tree.test.js)
+
 ## Node-only additions
 
 Source: [network nodes](../../../src/nodes/nodejs_only/nodejs_network.js), [process info](../../../src/nodes/nodejs_only/process.js), [system nodes](../../../src/nodes/nodejs_only/nodejs_sys.js).
 
 | Types | Required modules / platform | Evidence and outstanding work |
 | --- | --- | --- |
-| `server/process/NodeProcessInfo` | Node `os` | Now awaits `os` before reading it, exposes an object output and refreshes it during execution. Real Node fixture validates output shape. |
+| `sys/processInfo` (was `server/process/NodeProcessInfo`) | Node `os` | Now awaits `os` before reading it, exposes an object output and refreshes it during execution. Real Node fixture validates output shape. |
 | `sys/info` | `os`, native `diskusage`, `node-os-utils` | Native bindings are not built by `npm ci --ignore-scripts`; full system-info operation remains unverified. |
 | `sys/processList` | `ps-list` | Declaration inspected; platform-specific enumeration remains unverified. |
 | `sys/runCommand`, `sys/processControl` | `child_process` | Invoke commands/processes; no live command-control actions were used for this tranche. |

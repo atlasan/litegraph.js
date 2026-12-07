@@ -7,7 +7,8 @@ LiteGraph.packs.open({ id: "litegraph/basic", version: LiteGraph.VERSION, title:
 class Time {
 
     static title = "Time";
-    static desc = "Time";
+    static desc = "Elapsed graph time in milliseconds and seconds.";
+    static usage = "Read in ms or in sec during graph execution; values use graph time, not wall-clock time.";
 
     constructor() {
         this.addOutput("in ms", "number");
@@ -23,8 +24,9 @@ LiteGraph.registerNodeType("basic/time", Time);
 
 class Empty {
 
-    static title = "";
-    static desc = "Empty node";
+    static title = "Empty";
+    static desc = "An empty node for graph layout and custom extensions.";
+    static usage = "Use as a placeholder. It has no data or execution behavior.";
 
     constructor() {
         
@@ -40,7 +42,8 @@ LiteGraph.registerNodeType("basic/empty", Empty);
 class ConstantNumber {
 
     static title = "Const Number";
-    static desc = "Constant number";
+    static desc = "A numeric value with configurable editor precision, step and bounds.";
+    static usage = "Edit value locally or expose its widget as an input. Precision affects editing; it does not round the output.";
 
     constructor() {
         this.addOutput("value", "number");
@@ -49,19 +52,18 @@ class ConstantNumber {
         this.addProperty("step", 1, "number");
         this.addProperty("min", 0, "number");
         this.addProperty("max", Number.MAX_SAFE_INTEGER, "number");
-        this.widget = this.addWidget("number", "value", 1, "value", { readsInput: true, precision: this.properties.precision, step: this.properties.step, min: this.properties.min });
+        this.widget = this.addWidget("number", "value", 1, "value", { readsInput: true, precision: this.properties.precision, step: this.properties.step, min: this.properties.min, max: this.properties.max });
         this.widgets_up = true;
         this.size = [180, 30];
     }
 
     onPropertyChanged(name, value) {
-        if (["precision","step","min"].indexOf(name) !== -1) {
-            if(name=="precision"){
-                value = Math.max(0,Math.min(value,12));
-                return false;
-            }
-            this.widgets[0].options[name] = value;
-        }
+        if (!["precision", "step", "min", "max"].includes(name)) return;
+        if (typeof value !== "number" || !Number.isFinite(value)) return false;
+        if (name === "precision") value = Math.max(0, Math.min(Math.floor(value), 12));
+        if (name === "step" && value <= 0) return false;
+        this.properties[name] = value;
+        this.widget.options[name] = value;
     }
 
     onExecute() {
@@ -96,7 +98,7 @@ class ConstantBoolean {
 
     constructor() {
         this.addOutput("bool", "boolean");
-        this.addProperty("value", true);
+        this.addProperty("value", true, "boolean");
         this.widget = this.addWidget("toggle", "value", true, "value", { readsInput: true, on: "true", off: "false" });
         this.serialize_widgets = true;
         this.widgets_up = true;
@@ -132,11 +134,12 @@ LiteGraph.registerNodeType("basic/boolean", ConstantBoolean);
 class ConstantString {
 
     static title = "Const String";
-    static desc = "Constant string";
+    static desc = "A string value editable in the node.";
+    static usage = "Edit value, expose its widget as an input, or drop a text file to replace the saved string.";
 
     constructor() {
         this.addOutput("string", "string");
-        this.addProperty("value", "");
+        this.addProperty("value", "", "string");
         this.widget = this.addWidget("text", "value", "", "value", { readsInput: true }); // link to property value
         this.widgets_up = true;
         this.size = [180, 30];
@@ -163,7 +166,8 @@ LiteGraph.registerNodeType("basic/string", ConstantString);
 class ConstantObject {
 
     static title = "Const Object";
-    static desc = "Constant Object";
+    static desc = "A mutable object owned by this node instance.";
+    static usage = "The obj output keeps the same object between executions. Mutations are shared with its consumers; the object is not serialized.";
 
     constructor() {
         this.addOutput("obj", "object");
@@ -179,87 +183,169 @@ LiteGraph.registerNodeType("basic/object", ConstantObject);
 
 
 class ConstantFile {
+    static reportsExecutionStatus = true;
     static inputProperties = { url: "url" };
 
     static title = "Const File";
-    static desc = "Fetches a file from an url";
+    static desc = "Load text, JSON, an ArrayBuffer or a Blob from a URL.";
+    static usage = "Connect url or set the url property; choose the response format with type. Dropped files must be selected again after reopening. Loading is asynchronous.";
 
     constructor() {
         this.addInput("url", "string");
         this.addOutput("file", "string,number,boolean,array,object,arraybuffer,blob");
         this.addProperty("url", "");
         this.addProperty("type", "text");
-        this.widget = this.addWidget("text", "url", "", "url");
+        this.widget = this.addWidget("text", "url", "", "url", { readsInput: true });
         this._data = null;
     }
 
-    onPropertyChanged(name, value) {
-        if (name == "url") {
-            if (value == null || value == "") this._data = null;
-            else {
-                this.fetchFile(value);
-            }
+    onPropertyChanged(name) {
+        if (name !== "url" && name !== "type") return;
+        // Hydration and vetoable edits can assign several tentative values in one turn.
+        const ticket = {};
+        this._queued = ticket;
+        queueMicrotask(() => {
+            if (this._queued === ticket) this.reconcileFile();
+        });
+    }
+
+    cancelFile() {
+        this._queued = null;
+        this._request?.abort();
+        this._request = null;
+        this._type = null;
+        this._source = undefined;
+    }
+
+    onStop() {
+        if (this._request || this._queued) {
+            this.cancelFile();
+            this.reportFileStatus(null);
+        }
+    }
+
+    onRemoved() {
+        this.cancelFile();
+        this._droppedFile = null;
+        this.reportFileStatus(null);
+    }
+
+    onConfigure(info) {
+        this.cancelFile();
+        this._droppedFile = null;
+        this._data = null;
+        this.reportFileStatus(null);
+        if (info.properties && !Object.hasOwn(info.properties, "dropped_file")) {
+            delete this.properties.dropped_file;
+        }
+        this.onPropertyChanged("url");
+    }
+
+    onSerialize(info) {
+        // An explicit URL takes precedence even if saved before the deferred edit reconciles.
+        if (info.properties.url) delete info.properties.dropped_file;
+    }
+
+    reconcileFile() {
+        this._queued = null;
+        const url = this.getInputOrProperty("url");
+        if (this.properties.url) {
+            this._droppedFile = null;
+            delete this.properties.dropped_file;
+        }
+        const source = this.isInputConnected(0) ? url : url || this._droppedFile || null;
+        if (this._source !== source || this._type !== this.properties.type) {
+            this.fetchFile(source);
         }
     }
 
     onExecute() {
-        var url = this.getInputOrProperty("url");
-        if (url && (url != this._url || this._type != this.properties?.type))
-            this.fetchFile(url);
-        this.setOutputData(0, this.inputs[0].link != null && !url ? url : this._data);
+        this.reconcileFile();
+        this.setOutputData(0, this._data);
+        // A graph start resets the overlay even if the current request or result is still valid.
+        if (this._fileStatus) this.reportFileStatus(this._fileStatus.status, this._fileStatus.message);
     }
 
-    fetchFile(url) {
-        var that = this;
-        if (!url || url.constructor !== String) {
-            that._data = null;
-            that.boxcolor = null;
+    getTitle() {
+        return this._fileStatus?.status === "skipped" ? "Drop file again" : this.title;
+    }
+
+    reportFileStatus(status, message) {
+        if (this._fileStatus?.status !== (status ?? undefined) || this._fileStatus?.message !== message) {
+            this._fileStatus = status ? { status, message } : null;
+        }
+        const current = this.execution_state;
+        if (current?.status !== (status ?? undefined) || current?.message !== message) {
+            this.setExecutionStatus(status, message);
+        }
+    }
+
+    async fetchFile(source) {
+        this.cancelFile();
+        const type = this.properties.type;
+        this._source = source;
+        this._type = type;
+        if (!source || (typeof source !== "string" && source !== this._droppedFile)) {
+            this._data = this.isInputConnected(0) && !source ? source : null;
+            this.boxcolor = null;
+            this.setOutputData(0, this._data);
+            const filename = this.properties.dropped_file;
+            if (!this.isInputConnected(0) && !this.properties.url && typeof filename === "string" && filename) {
+                this.reportFileStatus("skipped", `Drop ${filename} again`);
+            } else {
+                this.reportFileStatus(null);
+            }
             return;
         }
 
-        this._url = url;
-        this._type = this.properties?.type;
-        if (url.substr(0, 4) == "http" && LiteGraph.proxy) {
-            url = LiteGraph.proxy + url.substr(url.indexOf(":") + 3);
+        const request = new AbortController();
+        this._request = request;
+        this.reportFileStatus("running", "Loading file");
+        let failure = null;
+        try {
+            let resource = source;
+            if (typeof source === "string") {
+                const url = LiteGraph.proxy && /^https?:\/\//i.test(source)
+                    ? LiteGraph.proxy + source.slice(source.indexOf("://") + 3) : source;
+                resource = await fetch(url, { signal: request.signal });
+                if (!resource.ok) throw new Error(`HTTP ${resource.status}`);
+            }
+            let data;
+            switch (type) {
+                case "text": data = await resource.text(); break;
+                case "json": data = typeof source === "string" ? await resource.json() : JSON.parse(await resource.text()); break;
+                case "arraybuffer": data = await resource.arrayBuffer(); break;
+                case "blob": data = typeof source === "string" ? await resource.blob() : source; break;
+                default: throw new Error(`Unknown file format: ${type}`);
+            }
+            if (this._request !== request) return;
+            this._data = data;
+            this.boxcolor = "#AEA";
+        } catch (error) {
+            if (this._request !== request) return;
+            this._data = null;
+            this.boxcolor = "red";
+            failure = error?.message || "Could not load file";
+            LiteGraph.logDiagnostic("error", "basic/file", failure);
         }
-        fetch(url)
-            .then(function (response) {
-                if (!response.ok) throw new Error("File not found");
-
-                if (that.properties.type == "arraybuffer")
-                    return response.arrayBuffer();
-                else if (that.properties.type == "text") return response.text();
-                else if (that.properties.type == "json") return response.json();
-                else if (that.properties.type == "blob") return response.blob();
-            })
-            .then(function (data) {
-                that._data = data;
-                that.boxcolor = "#AEA";
-            })
-            .catch((_error) => {
-                that._data = null;
-                that.boxcolor = "red";
-                LiteGraph.logDiagnostic("error", "basic/file", "error fetching file:", url);
-            });
+        this._request = null;
+        this.setOutputData(0, this._data);
+        this.reportFileStatus(failure ? "error" : "done", failure ?? undefined);
+        this.setDirtyCanvas(true);
     }
 
     onDropFile(file) {
-        var that = this;
-        this._url = file.name;
-        this._type = this.properties?.type;
-        this.properties.url = file.name;
-        var reader = new FileReader();
-        reader.onload = function (e) {
-            that.boxcolor = "#AEA";
-            var v = e.target.result;
-            if (that.properties.type == "json") v = JSON.parse(v);
-            that._data = v;
-        };
-        if (that.properties.type == "arraybuffer") reader.readAsArrayBuffer(file);
-        else if (that.properties.type == "text" || that.properties.type == "json")
-            reader.readAsText(file);
-        else if (that.properties.type == "blob")
-            return reader.readAsBinaryString(file);
+        const previousUrl = this.properties.url;
+        const previousName = this.properties.dropped_file;
+        // An empty URL is also safe in runtimes that ignore the dropped-file marker.
+        this.setProperty("url", "");
+        if (this.properties.url !== "") return false;
+        this.setProperty("dropped_file", file.name);
+        if (this.properties.dropped_file !== file.name) return false;
+        this._droppedFile = file;
+        this.reconcileFile();
+        if (previousUrl || previousName !== file.name) this.graph?.onGraphChanged({ action: "Drop file", doSave: true });
+        return true;
     }
 
     static "@type" = {
@@ -275,7 +361,8 @@ LiteGraph.registerNodeType("basic/file", ConstantFile);
 class JSONParse {
 
     static title = "JSON Parse";
-    static desc = "Parses JSON String into object";
+    static desc = "Parse JSON text when the parse action or button is used.";
+    static usage = "Connect json and trigger parse. The object output is updated before done fires; invalid JSON keeps the last successful value.";
 
     constructor() {
         this.addInput("parse", LiteGraph.ACTION);
@@ -320,11 +407,12 @@ LiteGraph.registerNodeType("basic/jsonparse", JSONParse);
 class ConstantData {
 
     static title = "Const Data";
-    static desc = "Constant Data";
+    static desc = "A value parsed from JSON text.";
+    static usage = "Edit the json widget with any JSON value. Invalid JSON keeps the last successful value and marks the node red.";
 
     constructor() {
         this.addOutput("data", "object,array,string,number,boolean");
-        this.addProperty("value", "");
+        this.addProperty("value", "", "string");
         this.widget = this.addWidget("text", "json", "", "value");
         this.widgets_up = true;
         this.size = [140, 30];
@@ -332,6 +420,7 @@ class ConstantData {
     }
 
     onPropertyChanged(name, value) {
+        if (name !== "value") return;
         this.widget.value = value;
         if (value == null || value == "") {
             this._value = value;
@@ -358,7 +447,8 @@ LiteGraph.registerNodeType("basic/data", ConstantData);
 class ConstantArray {
 
     static title = "Const Array";
-    static desc = "Constant Array";
+    static desc = "An array initialized from JSON or comma-separated JSON values.";
+    static usage = "Connect array to pass it through. Otherwise persistent retains mutations between executions; changing value resets the local array.";
 
     constructor() {
         this._value = [];
@@ -384,31 +474,22 @@ class ConstantArray {
         this.size = [140, 50];
     }
 
-    onPropertyChanged(name, value) {
-        if(name=="value"){
-            this.widget.value = value; // force widget update (is it needed?)
-            // if (value == null || value == "") {
-            //     return;
-            // }
-            // this._value = value;
-        }
-        this.processArray();
+    onPropertyChanged(name) {
+        if (name === "value") this.processArray(true);
     }
 
-    processArray(){
-        if (!this.properties.value || !this.properties?.persistent || this.properties?.persistent==="false"){
-            // var v = this.getInputOrProperty("array"); //getInputData(0);
-            // this._value = v;
-            this._value = new Array();
-            try {
-                if (this.properties.value && typeof(this.properties.value[0] !== "undefined") && this.properties.value[0] != "["){
-                    this._value = JSON.parse("[" + this.properties.value + "]");
-                }
-                else this._value = JSON.parse(this.properties.value);
-                this.boxcolor = "#AEA";
-            } catch (err) {
-                this.boxcolor = "red";
-            }
+    processArray(reset = false) {
+        const persistent = this.properties.persistent === true;
+        if (persistent && this._arrayInitialized && !reset) return;
+        const text = String(this.properties.value ?? "").trim();
+        try {
+            const value = JSON.parse(text.startsWith("[") ? text : `[${text}]`);
+            if (!Array.isArray(value)) throw new TypeError("Expected an array");
+            this._value = value;
+            this._arrayInitialized = true;
+            this.boxcolor = "#AEA";
+        } catch {
+            this.boxcolor = "red";
         }
     }
 
@@ -429,8 +510,9 @@ LiteGraph.registerNodeType("basic/array", ConstantArray);
 
 class ArrayLength {
 
-    static title = "aLength";
-    static desc = "Get the length of an array";
+    static title = "Array Length";
+    static desc = "Read the length of an array or array-like object.";
+    static usage = "Connect arr. Missing or unsupported input produces null instead of retaining a previous length.";
 
     constructor() {
         this.addInput("arr", "array");
@@ -438,15 +520,10 @@ class ArrayLength {
     }
 
     onExecute() {
-        var arr = this.getInputData(0);
-        if(!arr)
-            return;
-        if(["array","object"].includes(typeof(arr)) && typeof(arr.length)!=="undefined") {
-            this.setOutputData(0,arr.length);
-        }else{
-            LiteGraph.logDiagnostic("trace", "basic/array_length", "Not an array or object",typeof(arr),arr);
-            this.setOutputData(0,null);
-        }
+        const array = this.getInputData(0);
+        const length = array != null && typeof array === "object" && typeof array.length === "number"
+            ? array.length : null;
+        this.setOutputData(0, length);
     }
 }
 LiteGraph.registerNodeType("basic/array_length", ArrayLength );
@@ -455,7 +532,8 @@ LiteGraph.registerNodeType("basic/array_length", ArrayLength );
 class SetArray {
 
     static title = "Set Array";
-    static desc = "Sets index of array";
+    static desc = "Replace an existing array element in place.";
+    static usage = "Set index to a nonnegative position. Missing values and out-of-range indices leave the array unchanged; arr outputs the input reference.";
 
     constructor() {
         this.addInput("arr", "array");
@@ -472,13 +550,13 @@ class SetArray {
     }
 
     onExecute() {
-        var arr = this.getInputData(0);
-        if (!arr) return;
-        var v = this.getInputData(1);
-        if (v === undefined) return;
-        let aK = Math.floor(this.properties?.index);
-        if(typeof(arr[aK])!=="undefined") arr[aK] = v;
-        this.setOutputData(0, arr);
+        const array = this.getInputData(0);
+        const value = this.getInputData(1);
+        const index = Math.floor(this.properties.index);
+        if (Array.isArray(array) && value !== undefined && Number.isFinite(index) && index >= 0 && index < array.length) {
+            array[index] = value;
+        }
+        this.setOutputData(0, array);
     }
 }
 LiteGraph.registerNodeType("basic/set_array", SetArray);
@@ -488,7 +566,8 @@ class ArrayElement {
     static inputProperties = { index: "index" };
 
     static title = "Array[i]";
-    static desc = "Returns an element from an array";
+    static desc = "Read an indexed element from an array, table or string.";
+    static usage = "Connect index or set its property. Numeric indices are floored; missing elements produce undefined.";
 
     constructor() {
         this.addInput("array", "array,table,string");
@@ -508,7 +587,8 @@ LiteGraph.registerNodeType("basic/array[]", ArrayElement);
 
 class ArrayAppend {
     static title = "Array Append";
-    static desc = "Pushes an element to an array";
+    static desc = "Append one element to a mutable array.";
+    static usage = "Each execution mutates the connected array once and outputs success. Repeated execution appends repeatedly.";
 
     constructor() {
         this.addInput("array", "array");
@@ -534,7 +614,8 @@ class TableElement {
     static inputProperties = { row: "row", column: "col" };
 
     static title = "Table[row][col]";
-    static desc = "Returns an element from a table";
+    static desc = "Read a cell from a table by row and column.";
+    static usage = "Connect row and col or use the row and column properties. Indices are floored; a missing row produces null.";
 
     constructor() {
         this.addInput("table", "table");
@@ -562,7 +643,8 @@ LiteGraph.registerNodeType("basic/table[][]", TableElement);
 class Variable {
 
     static title = "Variable";
-    static desc = "store/read variable value";
+    static desc = "Read or write a named value in graph, library or global scope.";
+    static usage = "A connected in writes the variable on each execution. Without a wire, out reads it. Choose the scope using container.";
 
     constructor() {
         this.size = [60, 30];
@@ -591,7 +673,7 @@ class Variable {
                 if (this.graph) return this.graph.vars;
                 return {};
             case Variable.GLOBALSCOPE:
-                return global; // @BUG: not sure what to do with this now
+                return globalThis;
             default:
                 return LiteGraph.Globals;
         }
@@ -617,28 +699,60 @@ Variable["@container"] = {
 LiteGraph.registerNodeType("basic/variable", Variable);
 
 
-function length(v) {
-    if (v && v.length != null) return Number(v.length);
-    return 0;
+class Length {
+    static title = "Length";
+    static desc = "Read the numeric length of any value with a length property.";
+    static usage = "Connect v to an array, string or array-like value. Missing lengths produce zero.";
+
+    constructor() {
+        this.addInput("v", 0);
+        this.addOutput("out", "number");
+    }
+
+    onExecute() {
+        const value = this.getInputData(0);
+        this.setOutputData(0, value != null && value.length != null ? Number(value.length) : 0);
+    }
 }
-LiteGraph.wrapFunctionAsNode("basic/length", length, [""], "number");
+LiteGraph.registerNodeType("basic/length", Length);
+
+class Not {
+    static title = "Not";
+    static desc = "Invert the JavaScript truthiness of a value.";
+    static usage = "Connect a. False, zero, an empty string, null and undefined produce true; truthy values produce false.";
+
+    constructor() {
+        this.addInput("a", 0);
+        this.addOutput("out", "boolean");
+    }
+
+    onExecute() {
+        this.setOutputData(0, !this.getInputData(0));
+    }
+}
+LiteGraph.registerNodeType("basic/not", Not);
 
 
+// Browser actions may overlap. Each node owns all its pending callbacks.
+function scheduleBrowserAction(node, delay, callback) {
+    node._actionTimers ??= new Set();
+    const timer = setTimeout(() => {
+        node._actionTimers.delete(timer);
+        callback();
+    }, delay);
+    node._actionTimers.add(timer);
+}
 
-LiteGraph.wrapFunctionAsNode(
-    "basic/not",
-    function (a) {
-        return !a;
-    },
-    [""],
-    "boolean",
-);
-
+function cancelBrowserActions(node) {
+    for (const timer of node._actionTimers ?? []) clearTimeout(timer);
+    node._actionTimers?.clear();
+}
 
 class DownloadData {
 
     static title = "Download";
-    static desc = "Download some data";
+    static desc = "Download the current data as a browser file.";
+    static usage = "Connect data and trigger download or press Download. Strings are saved directly; other values use JSON. Requires a browser.";
 
     constructor() {
         this.size = [60, 30];
@@ -648,37 +762,46 @@ class DownloadData {
         this.value = null;
         var that = this;
         this.addWidget("button", "Download", "", () => {
-            if (!that.value) return;
+            if (that.value == null) return;
             that.downloadAsFile();
         });
     }
 
-    downloadAsFile() {
-        if (this.value == null) return;
-
-        var str = null;
-        if (this.value.constructor === String) str = this.value;
-        else str = JSON.stringify(this.value);
-
-        var file = new Blob([str]);
-        var url = URL.createObjectURL(file);
-        var element = document.createElement("a");
-        element.setAttribute("href", url);
-        element.setAttribute("download", this.properties?.filename);
-        element.style.display = "none";
-        document.body.appendChild(element);
-        element.click();
-        document.body.removeChild(element);
-        setTimeout(function () {
-            URL.revokeObjectURL(url);
-        }, 1000 * 60); // wait one minute to revoke url
+    downloadAsFile(value = this.value, filename = this.properties.filename) {
+        if (value == null || !globalThis.document?.body || !globalThis.URL?.createObjectURL) return;
+        const text = typeof value === "string" ? value : JSON.stringify(value);
+        const url = URL.createObjectURL(new Blob([text]));
+        this._downloadUrls ??= new Set();
+        this._downloadUrls.add(url);
+        const release = () => {
+            if (this._downloadUrls.delete(url)) URL.revokeObjectURL(url);
+        };
+        const element = document.createElement("a");
+        try {
+            element.href = url;
+            element.download = filename;
+            element.style.display = "none";
+            document.body.appendChild(element);
+            element.click();
+            scheduleBrowserAction(this, 60000, release);
+        } catch (error) {
+            release();
+            throw error;
+        } finally {
+            element.remove();
+        }
     }
 
     onAction() {
-        var that = this;
-        setTimeout(function () {
-            that.downloadAsFile();
-        }, 100); // deferred to avoid blocking the renderer with the popup
+        const value = this.getInputData(0);
+        const filename = this.properties.filename;
+        if (value != null) scheduleBrowserAction(this, 100, () => this.downloadAsFile(value, filename));
+    }
+
+    onRemoved() {
+        cancelBrowserActions(this);
+        for (const url of this._downloadUrls ?? []) URL.revokeObjectURL(url);
+        this._downloadUrls?.clear();
     }
 
     onExecute() {
@@ -708,9 +831,10 @@ LiteGraph.registerNodeType("basic/download", DownloadData);
 class Watch {
 
     static title = "Watch";
-    static desc = "Show value of input";
+    static desc = "Inspect any input value using a value, text or tree display.";
+    static usage = "Connect value and choose display in properties. Watch observes the value without modifying it.";
 
-    /** displays by name: {setup?(node), execute?(node), draw?(node, ctx, ...), mouseDown?(node, e, pos), menu?(node, canvas)} */
+    /** displays by name: {setup?(node), execute?(node), connectionChanged?(node), draw?(node, ctx, ...), mouseDown?(node, e, pos), menu?(node, canvas)} */
     static displays = {
         auto: {
             setup(node) {
@@ -749,8 +873,12 @@ class Watch {
             },
         },
         value: {
+            execute(node) {
+                node.value = node.getInputData(0);
+                node._valueLabel = Watch.toString(node.value);
+            },
             draw(node) {
-                node.inputs[0].label = Watch.toString(node.value);
+                node.inputs[0].label = node._valueLabel ?? "null";
             },
         },
         text: {
@@ -759,22 +887,82 @@ class Watch {
                 for (const [name, value, type] of [["font_family", "Arial", "string"], ["font_size", 14, "number"], ["clip", false, "toggle"]]) {
                     if (!(name in node.properties)) node.addProperty(name, value, type);
                 }
-                node.value_last = undefined;
-                node.contlines = { lines: [], lines_tot: 0 };
+                node.clip_area = node.properties.clip;
+                node.contlines = { lines: [], maxW: 0 };
                 node.changed = true;
-                // the text display's menu and resize handlers call these through `this`
-                for (const method of ["showFull", "fullWidth", "fullHeight", "copyContent", "onResize", "onResizeEnd"]) {
-                    if (typeof node[method] !== "function") node[method] = WatchAdvanced.prototype[method];
-                }
             },
             execute(node) {
-                WatchAdvanced.prototype.onExecute.call(node);
+                const text = Watch.format(node.getInputData(0), true);
+                if (text !== node.value) node.changed = true;
+                node.value = text;
             },
             draw(node, ctx) {
-                WatchAdvanced.prototype.onDrawBackground.call(node, ctx);
+                if (node.flags?.collapsed) return;
+                const fontSize = Number(node.properties.font_size) || 14;
+                const [width, height] = node.size;
+                const layout = [width, height, fontSize, node.properties.font_family].join("|");
+                ctx.font = `${fontSize}px ${node.properties.font_family || "Arial"}`;
+                ctx.fillStyle = "#FFF";
+                if (node.changed || node._textLayout !== layout) {
+                    const lines = [];
+                    let maxW = 0;
+                    const availableWidth = Math.max(1, width - 15);
+                    for (const paragraph of String(node.value ?? "").split("\n")) {
+                        maxW = Math.max(maxW, ctx.measureText(paragraph).width);
+                        let line = "";
+                        for (const word of paragraph.split(/(?<=\s)/)) {
+                            if (line && ctx.measureText(line + word).width > availableWidth) {
+                                lines.push(line);
+                                line = "";
+                            }
+                            line += word;
+                        }
+                        lines.push(line);
+                    }
+                    node.contlines = { lines, maxW };
+                    node._textLayout = layout;
+                    node.changed = false;
+                }
+                const { lines } = node.contlines;
+                const visible = Math.max(0, Math.floor((height - LiteGraph.NODE_TITLE_HEIGHT) / fontSize) + 1);
+                const shown = lines.length > visible ? Math.max(0, visible - 1) : lines.length;
+                for (let i = 0; i < shown; i++) {
+                    ctx.fillText(lines[i], 15, LiteGraph.NODE_TITLE_HEIGHT + i * fontSize);
+                }
+                if (visible && shown < lines.length) {
+                    ctx.fillText(`… +${lines.length - shown} lines`, 15, LiteGraph.NODE_TITLE_HEIGHT + shown * fontSize);
+                }
             },
             menu(node, canvas) {
-                return WatchAdvanced.prototype.getExtraMenuOptions.call(node, canvas);
+                const fit = (axis) => {
+                    const size = Array.from(node.size);
+                    if (axis !== "height") size[0] = Math.max(60, (node.contlines.maxW || 0) + 15);
+                    if (axis !== "width") size[1] = LiteGraph.NODE_TITLE_HEIGHT + (Number(node.properties.font_size) || 14) * (1 + node.contlines.lines.length);
+                    if (axis === "both") {
+                        const previous = node._previousTextSize;
+                        node._previousTextSize = previous ? null : Array.from(node.size);
+                        if (previous) size.splice(0, 2, ...previous);
+                    }
+                    const edit = () => {
+                        node.setSize(size);
+                        node.graph?.onGraphChanged({ action: "Fit Watch text", doSave: true });
+                    };
+                    if (node.graph) node.graph.transact("Fit Watch text", edit);
+                    else edit();
+                    node.setDirtyCanvas(true, true);
+                };
+                return [
+                    { content: "Toggle full", callback: () => fit("both") },
+                    { content: "Full Width", callback: () => fit("width") },
+                    { content: "Full Height", callback: () => fit("height") },
+                    ...(globalThis.navigator?.clipboard?.writeText ? [{
+                        content: "Copy displayed text",
+                        callback: async () => {
+                            try { await navigator.clipboard.writeText(String(node.value ?? "")); }
+                            catch { canvas?.showExecutionNotice?.("Could not copy Watch text"); }
+                        },
+                    }] : []),
+                ];
             },
         },
     };
@@ -793,10 +981,14 @@ class Watch {
 
     onPropertyChanged(name, value) {
         if (name === "display") {
+            this._treeViewer = null;
+            this._previousTextSize = null;
+            this.clip_area = false;
             this.getDisplay().setup?.(this);
             this.setDirtyCanvas?.(true, true);
         } else if (this.properties?.display === "text") {
             this.changed = true;
+            if (name === "clip") this.clip_area = value;
         } else if (name === "clip_area") {
             this.clip_area = value;
         }
@@ -806,16 +998,20 @@ class Watch {
         this.getDisplay().setup?.(this);
     }
 
-    onConnectionsChange(connection, slot, connected, link_info) {
-        // only process the inputs
-        if (connection != LiteGraph.INPUT) {
+    onConnectionsChange(connection) {
+        if (connection !== LiteGraph.INPUT) return;
+        const display = this.getDisplay();
+        if (display.connectionChanged) {
+            display.connectionChanged(this);
             return;
         }
-        if (this.properties?.display === "text") {
+        if (this.properties.display === "text") {
             this.changed = true;
             return;
         }
-        this.value = this.getInputData(0,true); // force update
+        // Keep the connection-time refresh expected by existing workflows.
+        this.value = this.getInputData(0, true);
+        this._valueLabel = Watch.toString(this.value);
     }
 
     onExecute() {
@@ -862,25 +1058,55 @@ class Watch {
         return visit(value, 0).slice(0, 600);
     }
 
-    static toString(o) {
-        if (o == null) {
-            return "null";
-        } else if (o.constructor === Number) {
-            return o.toFixed(3);
-        } else if (o.constructor === Array) {
-            let str = "[";
-            for (var i = 0; i < o.length; ++i) {
-                str += WatchAdvanced.toString(o[i]) + (i + 1 != o.length ? "," : "");
-            }
-            str += "]";
-            return str;
-        } else {
-            try{
-                return String(o);
-            }catch(e){
-                return typeof(o);
+    // Copy only own data properties so display code can inspect the copy repeatedly.
+    static snapshot(value) {
+        const path = new WeakSet();
+        let remaining = 128;
+        function visit(item, depth) {
+            if (--remaining < 0 || depth > 8) return "…";
+            if (typeof item === "string") return item.length > 4096 ? item.slice(0, 4096) + "…" : item;
+            if (typeof item === "function") return "[Function]";
+            if (typeof item === "symbol" || typeof item === "bigint") return String(item);
+            if (item === null || typeof item !== "object") return item;
+            if (path.has(item)) return "[Circular]";
+            path.add(item);
+            try {
+                const array = Array.isArray(item);
+                const copy = array ? [] : Object.create(null);
+                const keys = array ? null : Object.keys(item);
+                const length = array ? Object.getOwnPropertyDescriptor(item, "length")?.value ?? 0 : keys.length;
+                for (let i = 0; i < length; i++) {
+                    if (i >= 64 || remaining <= 0) {
+                        copy[array ? i : "…"] = "…";
+                        break;
+                    }
+                    const key = array ? i : keys[i];
+                    const descriptor = Object.getOwnPropertyDescriptor(item, key);
+                    copy[key] = descriptor && "value" in descriptor ? visit(descriptor.value, depth + 1) : "[Accessor]";
+                }
+                return copy;
+            } catch {
+                return "[Uninspectable]";
+            } finally {
+                path.delete(item);
             }
         }
+        return visit(value, 0);
+    }
+
+    static format(value, multiline) {
+        function format(item, objectText) {
+            if (item == null) return "null";
+            if (typeof item === "number") return item.toFixed(3);
+            if (Array.isArray(item)) return "[" + item.map((entry) => format(entry, true)).join(",") + "]";
+            if (typeof item === "object") return objectText ? JSON.stringify(item, null, 2) : "[object Object]";
+            return String(item);
+        }
+        return format(Watch.snapshot(value), multiline);
+    }
+
+    static toString(value) {
+        return Watch.format(value, false);
     }
 
     onDrawBackground(ctx, canvas, element, pos) {
@@ -898,217 +1124,6 @@ class Watch {
 LiteGraph.registerNodeType("basic/watch", Watch);
 
 
-class WatchAdvanced{
-    static title = "WatchA";
-    static desc = "Show value of input, improved formatting";
-
-    constructor() {
-        this.size = [60, 30];
-        this.addInput("value", 0, { label: "" });
-        this.addProperty("font_family","Arial","string");
-        this.addProperty("font_size",14,"number"); //, "==", "enum", { values: GenericCompare.values });
-        this.addProperty("clip",false,"toggle");
-        this.value = 0;
-        this.value_last = 0;
-        this.contlines = {};
-        this.changed = true;
-    }
-
-    onExecute() {
-        if (this.inputs[0]) {
-            this.value = WatchAdvanced.toString(this.getInputData(0));
-            if (this.value !== this.value_last){
-                this.changed = true;
-                this.value_last = this.value;
-            }
-        }
-    }
-
-    getTitle() {
-        if (this.flags.collapsed) {
-            return this.inputs[0].label;
-        }
-        return this.title;
-    }
-
-    static toString = function(o) {
-        if (o == null) {
-            return "null";
-        } else if (o.constructor === Number) {
-            return o.toFixed(3);
-        } else if (o.constructor === Object) {
-            let str = "";
-            try{
-                str = JSON.stringify(o,null,2);
-            }catch(e){
-                str = "{OBJ}";
-            }
-            return str;
-        } else if (o.constructor === Array) {
-            let str = "[";
-            for (var i = 0; i < o.length; ++i) {
-                str += WatchAdvanced.toString(o[i]) + (i + 1 != o.length ? "," : "");
-            }
-            str += "]";
-            return str;
-        } else {
-            return String(o);
-        }
-    };
-
-    onDrawBackground(ctx) {
-        //show the current value
-        //this.inputs[0].label = WatchAdvanced.toString(this.value);
-        if (this.flags.collapsed)
-            return;
-        var lS = this.properties.font_size || 9;
-        var y = this.size[1] - LiteGraph.NODE_TITLE_HEIGHT - 0.5;
-        // var oTMultiRet = {lines: [], maxW: 0, height:0}
-        ctx.font = lS+"px"
-                    +" "
-                    +(this.properties.font_family ? this.properties.font_family+"" : "Arial");
-        ctx.fillStyle = "#FFF";
-        if(this.changed){
-            var text = this.value; //WatchAdvanced.toString(this.value);
-            this.contlines = LiteGraph.canvasFillTextMultiline(ctx, text, 15, LiteGraph.NODE_TITLE_HEIGHT, this.size[0], lS, 0, y/lS); // context, text, x, y, maxWidth, lineHeight, startLine, endLine
-            this.changed = false;
-            LiteGraph.logDiagnostic("trace", "litegraph/basic", "calculated multiline",this.contlines);
-        }else{
-            //console.debug("not changed",this.contlines);
-            
-        }
-        var nL = this.contlines.lines.length;
-        var nL_dif = this.contlines.lines_tot - nL;
-        //if(nL_dif > 0) nL -= 2; // show less? stay inside with .. +x lines message 
-        for(var iL=0; iL<nL; iL++){
-            ctx.fillText(this.contlines.lines[iL], 15, LiteGraph.NODE_TITLE_HEIGHT+(lS*iL));
-        }
-        if(nL_dif > 0){
-            ctx.fillText("... +"+nL_dif+" lines", 15, LiteGraph.NODE_TITLE_HEIGHT+(lS*(iL+1)));
-        }
-        this.clip_area = this.properties.clip;
-    }
-
-    fullWidth(menuitem,contextmenu,options,e,that_node,options_node){
-        if(!that_node) that_node = this;
-        if(!that_node || !that_node.size) return;
-        if(that_node.contlines && that_node.contlines.lines_tot){
-            if(that_node.size[0] != that_node.contlines.maxW + 15){
-                that_node.size[0] = that_node.contlines.maxW + 15;
-            }else{
-                that_node.size[0] = that_node.contlines.width + 15;
-            }
-        }else{
-            that_node.size[0] = 90;
-        }
-        that_node.changed = true;
-        that_node.setDirtyCanvas(true, true);
-    }
-
-    fullHeight(menuitem,contextmenu,options,e,that_node,options_node){
-        if(!that_node) that_node = this;
-        if(!that_node || !that_node.size) return;
-        if(that_node.contlines && that_node.contlines.lines_tot){
-            if(that_node.size[1] != that_node.properties.font_size*that_node.contlines.lines_tot){
-                that_node.size[1] = that_node.properties.font_size*that_node.contlines.lines_tot;
-            }else{
-                that_node.size[1] = 90;
-            }
-        }else{
-            that_node.size[1] = that_node.size_basic ? that_node.size_basic[0] : 30;
-        }
-        that_node.changed = true;
-        that_node.setDirtyCanvas(true, true);
-    }
-
-    showFull(menuitem,contextmenu,options,e,that_node,options_node){
-        /*console.debug("menuitem",menuitem);
-        console.debug("contextmenu",contextmenu);
-        console.debug("options",options);
-        console.debug("e",e);
-        console.debug("that_node",that_node);
-        console.debug("options_node",options_node);*/
-        if(!that_node) that_node = this;
-        if(!that_node || !that_node.size) return;
-        if(that_node.contlines && that_node.contlines.lines_tot){
-            if(that_node.size[1] < that_node.properties.font_size*that_node.contlines.lines_tot){
-                that_node.size[0] = that_node.contlines.maxW + 15;
-                that_node.size[1] = that_node.properties.font_size*that_node.contlines.lines_tot;
-                //that_node.properties.clip = false;
-            }else{
-                // should recalculate to know the size
-                that_node.size[0] = that_node.contlines.width + 15;
-                //that_node.size[1] = 120;
-                that_node.size[1] = 90;
-                //that_node.properties.clip = true;
-            }
-        }else{
-            that_node.size[1] = that_node.size_basic ? that_node.size_basic[1] : 30;
-            that_node.size[0] = that_node.size_basic ? that_node.size_basic[0] : 90;
-        }
-        that_node.changed = true;
-        that_node.setDirtyCanvas(true, true);
-    }
-
-    // context menu (right click) OVERRIDE 
-    // getMenuOptions(lgcanvas){ }
-
-    // context menu (right click) ADD
-    getExtraMenuOptions(lgcanvas){
-        return [{
-            content: "Toggle full",
-            has_submenu: false,
-            callback: this.showFull
-        },{
-            content: "Full Width",
-            callback: this.fullWidth
-        },{
-            content: "Full Height",
-            callback: this.fullHeight
-        }
-        ,null
-        ,{
-            content: "TODO - Copy",
-            callback: this.copyContent
-        }];
-    }
-
-    copyContent(menuitem,contextmenu,options,e,that_node,options_node){
-        //
-    }
-
-    onPropertyChanged(property, value){
-        this.changed = true;
-    }
-
-    onDblClick(e, pos, lgcanvas){
-        // use right click Fill view
-        // this.showFull();
-    }
-
-    onResize(size){
-        if(!this.resizeStart){
-            this.resizeStart = this.size;
-            this.changed = true;
-        }
-        // if(typeof this.flags !== "undefined"){
-        //     if(typeof this.flags.resizing !== "undefined" && !this.flags.resizing){
-        //         this.changed = true;
-        //     }
-        // }
-    }
-    onResizeEnd(lgcanvas){
-        if(typeof this.flags !== "undefined"){
-            if(typeof this.flags.resizing !== "undefined" && !this.flags.resizing){
-                this.resizeEnd = this.size;
-                if(this.resizeStart[0] != this.resizeEnd[0] || this.resizeStart[1] != this.resizeEnd[1]){
-                    this.changed = true;
-                }
-                this.resizeStart = false;
-            }
-        }
-    }
-}
 // basic/watch_advanced is now basic/watch with display "text" (catalog cleanup, Wave 4e)
 LiteGraph.registerNodeReplacement({
     old_type: "basic/watch_advanced", new_type: "basic/watch", auto: true,
@@ -1122,7 +1137,8 @@ LiteGraph.registerNodeReplacement({
 class Cast {
 
     static title = "Cast";
-    static desc = "Allows to connect different types";
+    static desc = "Pass a value through without restricting its slot type.";
+    static usage = "Use to bridge slot declarations. The value is not converted or copied.";
 
     constructor() {
         this.addInput("in", 0);
@@ -1142,35 +1158,35 @@ class Console {
     static inputProperties = { msg: "msg" };
 
     static title = "Console";
-    static desc = "Show value inside the console";
-    // @BUG: Didn't output text to console, either in browser or cmd
+    static desc = "Write a message to the host console.";
+    static usage = "Connect msg or set its property. Trigger log, warn or error to choose the console level. Enable include_payload to log the incoming payload as the second argument.";
 
     constructor() {
         this.mode = LiteGraph.ON_EVENT;
         this.size = [80, 30];
         this.addProperty("msg", "");
-        this.addInput("log", LiteGraph.EVENT);
+        this.addProperty("include_payload", false, "boolean");
+        this.addInput("log", LiteGraph.ACTION);
         this.addInput("msg", 0);
     }
 
-    onAction(action, param, options, slot_index) {
-        this.onExecute(action, param, options);
+    onAction(action, param) {
+        if (["log", "warn", "error"].includes(action)) {
+            const message = this.getInputOrProperty("msg");
+            console[action](message, this.properties.include_payload ? param : action);
+        } else {
+            this.onExecute(action, param);
+        }
     }
 
     onExecute(param, options) {
-        // param is the action
-        const action = param;
-        const msg = this.getInputOrProperty("msg");
-        if (action == "log") {
-            console.log(msg,param);
-        } else if (action == "warn") {
-            console.warn(msg,param);
-        } else if (action == "error") {
-            console.error(msg,param);
-        }else{
-            console.info("[ConsoleNode]",msg,param);
-            console.debug("[ConsoleNode]",msg,param,"options:",options);
+        const message = this.getInputOrProperty("msg");
+        if (["log", "warn", "error"].includes(param)) {
+            console[param](message, param);
+            return;
         }
+        console.info("[ConsoleNode]", message, param);
+        console.debug("[ConsoleNode]", message, param, "options:", options);
     }
 
     onGetInputs() {
@@ -1188,7 +1204,8 @@ LiteGraph.registerNodeType("basic/console", Console);
 class Alert {
 
     static title = "Alert";
-    static desc = "Show an alert window";
+    static desc = "Show a browser alert in response to an action.";
+    static usage = "Set msg or edit Text, then trigger the action input. Requires a browser.";
 
     constructor() {
         this.mode = LiteGraph.ON_EVENT;
@@ -1200,15 +1217,17 @@ class Alert {
         this.size = [200, 30];
     }
 
-    onConfigure(o) {
-        this.widget.value = o.properties.msg;
+    onConfigure() {
+        this.widget.value = this.properties.msg;
     }
 
     onAction() {
-        var msg = this.properties?.msg;
-        setTimeout(function () {
-            alert(msg);
-        }, 10);
+        const message = this.properties.msg;
+        if (typeof globalThis.alert === "function") scheduleBrowserAction(this, 10, () => globalThis.alert(message));
+    }
+
+    onRemoved() {
+        cancelBrowserActions(this);
     }
 
     static color = "#510";
@@ -1220,7 +1239,8 @@ LiteGraph.registerNodeType("basic/alert", Alert);
 class NodeScript {
 
     static title = "Script";
-    static desc = "executes a code (max 256 characters)";
+    static desc = "Execute opt-in JavaScript with a 256-character source limit.";
+    static usage = "Set onExecute to a function body using A, B, optional C, DATA and node. Requires LiteGraph.allow_scripts and trusted code; this is not a sandbox.";
 
     constructor() {
         this.size = [60, 30];
@@ -1233,19 +1253,19 @@ class NodeScript {
         this.data = {};
     }
 
-    onConfigure(o) {
-        if (o.properties.onExecute && LiteGraph.allow_scripts)
-            this.compileCode(o.properties.onExecute);
-        else LiteGraph.logDiagnostic("warn", "basic/script", "Script not compiled, LiteGraph.allow_scripts is false");
+    onConfigure() {
+        this._func = null;
+        this._needsCompile = true;
     }
 
-    onPropertyChanged(name, value) {
-        if (name == "onExecute" && LiteGraph.allow_scripts) this.compileCode(value);
-        else LiteGraph.logDiagnostic("warn", "basic/script", "Script not compiled, LiteGraph.allow_scripts is false");
+    onPropertyChanged(name) {
+        if (name === "onExecute") this.onConfigure();
     }
 
     compileCode(code) {
         this._func = null;
+        this._needsCompile = !LiteGraph.allow_scripts;
+        if (!LiteGraph.allow_scripts || typeof code !== "string") return;
         if (code.length > 256) {
             LiteGraph.logDiagnostic("warn", "basic/script", "Script too long, max 256 chars");
         } else {
@@ -1274,6 +1294,12 @@ class NodeScript {
     }
 
     onExecute() {
+        if (!LiteGraph.allow_scripts) {
+            this._func = null;
+            this._needsCompile = true;
+            return;
+        }
+        if (this._needsCompile !== false) this.compileCode(this.properties.onExecute);
         if (!this._func) {
             return;
         }
@@ -1289,8 +1315,8 @@ class NodeScript {
         }
     }
 
-    onGetOutputs() {
-        return [["C", ""]];
+    onGetInputs() {
+        return [["C", 0]];
     }
 
     static widgets_info = { onExecute: { type: "code" } };
@@ -1302,7 +1328,8 @@ class GenericCompare {
     static inputProperties = { A: "A", B: "B" };
 
     static title = "Compare *";
-    static desc = "evaluates condition between A and B";
+    static desc = "Compare values by type and shallow own-property equality.";
+    static usage = "Connect A and B or set their properties. Choose == or !=; true and false are complementary. Nested objects compare by reference.";
 
     constructor() {
         this.addInput("A", 0);
@@ -1327,64 +1354,22 @@ class GenericCompare {
     onExecute() {
         const A = this.getInputOrProperty("A");
         const B = this.getInputOrProperty("B");
-
-        var result = false;
-        if (typeof A == typeof B) {
-            switch (this.properties?.OP) {
-                case "==":
-                case "!=":
-                    // traverse both objects.. consider that this is not a true deep check! consider underscore or other library for thath :: _isEqual()
-                    result = true;
-                    switch (typeof A) {
-                        case "object":
-                            if (A === null || B === null) {
-                                result = A === B;
-                                break;
-                            }
-                            var aProps = Object.getOwnPropertyNames(A);
-                            var bProps = Object.getOwnPropertyNames(B);
-                            if (aProps.length != bProps.length) {
-                                result = false;
-                                break;
-                            }
-                            for (var i = 0; i < aProps.length; i++) {
-                                var propName = aProps[i];
-                                if (A[propName] !== B[propName]) {
-                                    result = false;
-                                    break;
-                                }
-                            }
-                            break;
-                        default:
-                            result = A == B;
-                    }
-                    if (this.properties?.OP == "!=") result = !result;
-                    break;
-                /* case ">":
-                    result = A > B;
-                    break;
-                case "<":
-                    result = A < B;
-                    break;
-                case "<=":
-                    result = A <= B;
-                    break;
-                case ">=":
-                    result = A >= B;
-                    break;
-                case "||":
-                    result = A || B;
-                    break;
-                case "&&":
-                    result = A && B;
-                    break;*/
+        let equal = false;
+        if (typeof A === typeof B) {
+            if (A !== null && B !== null && typeof A === "object") {
+                const keys = Object.getOwnPropertyNames(A);
+                equal = keys.length === Object.getOwnPropertyNames(B).length &&
+                    keys.every((key) => Object.hasOwn(B, key) && A[key] === B[key]);
+            } else {
+                equal = A === B;
             }
         }
+        const result = this.properties.OP === "!=" ? !equal : equal;
         this.setOutputData(0, result);
         this.setOutputData(1, !result);
     }
 
-    static values = ["==", "!="]; // [">", "<", "==", "!=", "<=", ">=", "||", "&&" ];
+    static values = ["==", "!="];
 
     static "@OP" = {
         type: "enum",

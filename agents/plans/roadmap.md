@@ -74,6 +74,14 @@ Implemented in the working tree from `LG/dev` @ `00df4e7a`, at the user's reques
 
 The December 3 screenshot follow-up adds hover-first socket value display, shared tooltip appearance controls, explicit Details access, and compact binding actions shared by the inspector and menus. See the [socket and binding record](../executions/2026-12-03-socket-and-binding-polish.md) and [shared tooltip record](../executions/2026-12-03-shared-tooltip-appearance.md).
 
+## Node base unification track
+
+The five fixes selected from the catalog investigation are implemented on `LG/dev_node_base`. Script enforces permission at both entry points, bound widgets publish accepted values, File discards superseded completions, Watch inspects cycles and accessors, and Console supports opt-in action payloads. Alert and Download own their pending callbacks. [Implementation and checks](../executions/2026-12-06-basics-lifecycle.md)
+
+The [investigation](../memories/research/2026-12-06-node-authoring-investigation.md), [coverage matrix](../memories/research/node-authoring-2026-12-06/coverage.md) and [contributor examples](2026-12-06-node-authoring.md) explain the scope. The [initial node base work](../executions/2026-12-06-node-base.md) covers slot readers, constants and collection operations. Dropped-file persistence and pending I/O reporting are implemented. New drops save a name and a blank URL for older readers. File owns its status using the existing protocol. Unmarked URLs keep their original interpretation. Property-event timing and changes to existing defaults remain separate compatibility decisions. [File persistence and status record](../executions/2026-12-06-file-persistence-and-status.md) [Lifecycle proposal](2026-12-06-node-base-lifecycle.md)
+
+Watch follows Interface on `LG/dev_node_base`. Reviewed the dedicated Tree display and legacy `watch/value` replacement. Corrected branch hit testing, scheduled redraws, and input refresh on stopped graphs. [Watch audit](../audits/2026-12-07-watch-authoring.md) [Implementation record](../executions/2026-12-07-watch-authoring.md)
+
 ## Status at a glance
 
 | Wave | Theme | Status |

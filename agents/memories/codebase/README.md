@@ -1,6 +1,6 @@
 # Codebase map
 
-> **Updated** 2026-12-02 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `00df4e7a` plus working-tree editor fixes
+> **Updated** 2026-12-06 · **Kind** reference · **Status** living · **Base** `LG/dev_node_base` @ `921b9047` plus working-tree node base fixes
 
 This is a map for finding things, not a contract; contracts are in [docs/development.md](../../../docs/development.md). Paths are relative to the repository root. The [node runtime catalog](node-runtime-catalog.md) covers node families in depth.
 
@@ -72,7 +72,7 @@ Listed in build order (`build.py` `lib_js_files`):
   - **Transactions:** `transact(label, fn, {rollback})` records one history entry. Undo history (`actionHistory*`) records only when `LiteGraph.actionHistory_enabled` is set; it is off in the core and on in the editor defaults.
   - **Repair:** `validateLinks({repair})` repairs dangling links and back-pointers, for the current graph only.
 - **LGraphNode**
-  - **Slots:** `addInput` / `addOutput`, `connect`, `connectByType`, `disconnect*`, `findInputSlot*`.
+  - **Slots:** `addInput` / `addOutput`, `connect`, `connectByType`, `disconnect*`, `findInputSlot*`. Shared readers guard invalid indices and detached links; connection predicates return booleans. [Node base contracts](node-runtime-catalog.md#node-base-contracts) document the regression suite and remaining review stages.
   - **Widgets:** `addWidget(type, name, value, cb, options)` returns a `BaseWidget`. `options.socket` / `addWidgetInput` create a widget input. `serialize_widgets` controls whether values are saved.
   - **Readiness:** `ready`, `initialization_state`, `libraries`, `requiredLibraries`, `onPostConstruct`.
 - **LLink:** serialized as a 6-element array; `parentId` points at the reroute chain.
@@ -210,3 +210,5 @@ The [first-pass plan](../../plans/2026-11-23-hmd-usability-first-pass.md) adds c
 Small node presentation lives in `LGraphCanvas`: `nodeContentVisible`, `nodeLabelsVisible`,
 `nodeWidgetFits`, and `drawNodeTitleText` share canvas presentation options;
 widget hit testing enforces the same visibility and bounds policy.
+
+Node behavior/authoring evidence: [investigation](../research/2026-12-06-node-authoring-investigation.md), [per-type coverage](../research/node-authoring-2026-12-06/coverage.md), and [proposed contributor contracts](../../plans/2026-12-06-node-authoring.md). Source indexing and stubbed construction do not establish host behavior.

@@ -6,7 +6,11 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-07 | [Watch authoring pass](2026-12-07-watch-authoring.md) | Tree interaction, input refresh and saved compatibility |
+| 2026-12-06 | [File persistence and execution status](2026-12-06-file-persistence-and-status.md) | Backward-compatible drop metadata and explicit I/O status ownership |
+| 2026-12-06 | [Basics lifecycle fixes](2026-12-06-basics-lifecycle.md) | Five implementation priorities and regression checks |
 | 2026-12-06 | [Node behavior and authoring investigation](2026-12-06-node-authoring-investigation.md) | final; source inventory, deterministic probes, worked examples and validation |
+| 2026-12-06 | [Shared node API and Basics contract pass](2026-12-06-node-base.md) | final; 1,238 Jest, 34 browser, 5 parity; integration worker timeout passed in isolated retry |
 | 2026-12-03 | [Socket and widget labels at editing zoom](2026-12-03-editing-zoom-labels.md) | final; default editing visibility and hover-only option |
 | 2026-12-03 | [Connection and keyboard controls](2026-12-03-connection-and-keyboard-controls.md) | final; click wiring, drop search, configurable shortcuts, working-tree gate passed |
 | 2026-12-03 | [Shared canvas tooltip appearance](2026-12-03-shared-tooltip-appearance.md) | final, node/widget/socket tooltip settings |

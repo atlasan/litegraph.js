@@ -40,7 +40,6 @@ class Sum {
     this.addInput("A", "number");
     this.addInput("B", "number");
     this.addOutput("A+B", "number");
-    this.addProperty("precision", 1);
   }
   onExecute() {
     this.setOutputData(0, (this.getInputData(0) ?? 0) + (this.getInputData(1) ?? 0));
@@ -68,6 +67,50 @@ LiteGraph.registerNodeType("math/my_sum", Sum);
 **Slots:**
 - `node.inputs[i]` and `node.outputs[i]` hold `{name, type, link | links, label?, dir?, color_on?, color_off?}`.
 - An input has at most one link. An output can have many.
+
+### Node authoring contracts
+
+Give a node a stable type ID and stable port names and indices. Use `static def.description` to explain its operation and `static def.usage` to explain how to drive it. Existing nodes can also supply `static desc` and `static usage`. Mention defaults, mutation and host requirements where they affect the person wiring the graph.
+
+Declare saved settings with `addProperty(name, value, type)`. For an interactive edit, `setProperty` assigns the proposal and runs `onPropertyChanged(name, value, previous)`. The callback can normalize the property or veto the edit by returning false. Read the accepted property after the setter returns. A property-event listener can currently see the new property before its bound widget has synchronized. Use `graph.transact(label, fn)` around a user command that should undo in one step.
+
+Loading follows a different sequence. `configure` calls property callbacks as it restores individual fields, without enforcing the interactive veto. Reconcile dependent values in `onConfigure` after slots and widgets have been restored. Keep validation synchronous and schedule effects only after the effective configuration is known. A stopped editor may still load a node, disconnect it or remove it.
+
+For an input with a saved fallback, use `getInputOrProperty(inputName, propertyName = inputName)`. A wire carrying `null` or `undefined` takes precedence over that property; do not replace it using `||` or `??` unless the node explicitly defines that behavior.
+
+| Shared reader | Missing slot or link behavior |
+|---|---|
+| `getInputData(indexOrName)` | Missing slot: `undefined`. Existing disconnected input: its local editor value, otherwise `null`. Wired values are returned unchanged. |
+| `getInputDataType(indexOrName)` | Missing slot, action input or unavailable link: `null`. A connected type can be a string or a numeric legacy type. |
+| `getInputInfo(index)`, `getOutputInfo(index)`, `getInputLink(index)`, `getInputNode(index)`, `getOutputNodes(index)` | Missing index or unavailable connection: `null`. Info readers still return an existing disconnected slot. |
+| `getOutputData(index)` | Missing slot: `null`. Existing slot: the last published value, possibly `undefined`. |
+| `isInputConnected(index)`, `isOutputConnected(index)` | Always a boolean; invalid indices produce `false`. |
+
+Choose output and lifecycle behavior according to what the node does. Document what a downstream node observes on disconnect, failure and the next execution.
+
+| Node behavior | Authoring rule | Check with a connected graph |
+|---|---|---|
+| Pure transform | Compute from effective inputs and saved parameters. Declare purity only when a repeated pull has no side effects or hidden mutable inputs. | Wire zero, false or an empty string, disconnect, and check the fallback and output. |
+| Stateful node | Specify who owns mutable data, what advances it and whether stop/start retains it. | Mutate an existing object in place, fan out to two readers, then save and reopen. |
+| Event router | Receive control on an ACTION input and forward the payload and execution options through an EVENT output. Publish dependent data before triggering consumers. | Trigger twice and verify delivery order, payload and downstream data. |
+| File or resource owner | Capture the source and decoder for each request. Abort obsolete work where supported and check ownership before publishing. Release resources in `onRemoved`, including when the graph is already stopped. | Resolve two requests in reverse order, then remove the node while a third is pending. |
+| Display | Sample on execution, prepare a bounded representation and draw from it. Use own data descriptors to preview objects with accessors. | Observe a cycle and a same-reference mutation, then redraw twice and verify that upstream execution counts stay fixed. |
+
+The investigation includes runnable examples of all five patterns. [Worked examples](../agents/memories/research/node-authoring-2026-12-06/examples.mjs)
+
+**Basics behavior:** Number constants synchronize precision, step and both bounds with the editor; precision is an integer from 0 to 12, and step must be positive. Persistent arrays initialize from their saved text, retain mutations, and reset when `value` changes. Nonpersistent arrays reparse each execution; blank text means an empty array, and invalid JSON retains the last valid array. `Array Length` publishes `null` on missing/unsupported data. `Set Array` replaces an existing nonnegative index in place and republishes its input even when no replacement occurs. `Compare *` compares values only within the same type, uses shallow own-property equality for objects, and makes `!=` the complement of `==`.
+
+### Editing and running Basics nodes
+
+The property dialog and bound widgets both call `setProperty`. A widget change event carries the accepted value after normalization. A veto or an edit normalized back to the old value leaves the widget at its previous value and adds no widget history entry. Existing property-event timing still applies.
+
+| Node | Behavior |
+|---|---|
+| Script | Checks `LiteGraph.allow_scripts` at compilation and execution. After a source edit, the next permitted execution compiles the saved source. A disabled or failed run retains the last published output. |
+| File | A URL or format change supersedes the pending request. The last successful result remains available while its replacement loads. A newly dropped file saves its name with an empty URL. Reopening asks for another drop and outputs `null`. Connected URLs override the local source, and entering a URL replaces it. Older workflows with only a URL field, including relative URLs, load as before. |
+| Watch | Value, text and tree displays inspect bounded data. Cycles and accessors have visible markers. Text offers undoable size controls and a copy command when the browser exposes clipboard writing. |
+| Console | Log, warn and error actions use the message input or saved fallback. Enable `include_payload` to print the action payload as the second argument. By default the second argument is the historical action name. |
+| Alert and Download | Each action captures its input before the delayed browser callback. Removing the node or clearing the graph cancels queued callbacks and releases download URLs. |
 
 ## Execution
 
@@ -235,6 +278,12 @@ class Player {
 - **Errors** in an event chain outside a step are reported like errors in a step (`node-error` with the path, an `error` state); outside `legacy` they are rethrown only when `LiteGraph.throw_errors`.
 
 Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
+
+### Watch tree display
+
+Choose **Tree** on `basic/watch` to expand objects and arrays. Click **Load More** to reveal additional sampled children, and resize the node to show more rows. Expansion state stays in the current editor session. The tree refreshes when the graph samples a value or its input connection changes, and it inspects own data without invoking getters.
+
+Workflows saved as `watch/value` reopen as `basic/watch` with Tree selected, keeping their input link, size, execution mode, and clipping setting.
 
 ## Widgets
 
@@ -560,6 +609,8 @@ canvas.events.on("viewport-changed", (e) => e.detail.scale);
 
 **Execution state** (`LiteGraph.ExecutionState`, protocol `v: 1`): one message shape for the page and the runner.
 
+A node whose work spans execution turns can set `static reportsExecutionStatus = true` and call `setExecutionStatus(status, message)` itself. This opts out of automatic turn status for that node type without changing when it executes. File reports `running` through fetch and decoding, then `done` or `error` for the current request. Cancellation clears pending status and superseded requests cannot settle the replacement. A reopened drop reports `skipped` with the filename until a source becomes available.
+
 ```js
 { v: 1, kind: "status" | "progress" | "error" | "reset", path: "3:7", status: "running", value: 2, max: 4, message, time }
 graph.events.on("execution-state", (e) => e.detail.message);  // root graph
@@ -567,7 +618,7 @@ node.reportProgress(2, 4);  node.setExecutionStatus("running");  node.setExecuti
 graph.applyExecutionState(messageFromRunner);
 ```
 
-`runStep` sends one `done` per node (not per step) and an `error` with the failing node's path; `start()` sends a `reset`. A node run by an action, a trigger or a pull (not its own turn in the step) sends `running` then `done`, once per change. An error in an event chain outside a step (an action from a widget, the canvas or `trigger`) is reported the same way: `node-error {error, node, path}` on the root graph and an `error` state on the failing node; it is then rethrown to the caller. The runner broadcasts the same messages as `execution_state`. The canvas draws them: a coloured title box, an outline while running or failed, a progress bar, and the error text (setting `LiteGraph.Canvas.ExecutionOverlays`). A node or definition `icon` (a glyph or an image) is drawn before the title.
+For nodes using automatic status, `runStep` sends one `done` per node and reports errors with the failing node's path; `start()` sends a `reset`. A node run by an action, a trigger or a pull (not its own turn in the step) sends `running` then `done`, once per change. An error in an event chain outside a step (an action from a widget, the canvas or `trigger`) is reported the same way: `node-error {error, node, path}` on the root graph and an `error` state on the failing node; it is then rethrown to the caller. The runner broadcasts the same messages as `execution_state`. The canvas draws them: a coloured title box, an outline while running or failed, a progress bar, and the error text (setting `LiteGraph.Canvas.ExecutionOverlays`). A node or definition `icon` (a glyph or an image) is drawn before the title.
 
 ## Links and the view
 

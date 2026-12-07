@@ -41,7 +41,7 @@ supported callbacks:
     + onMouseEnter
     + onMouseLeave
     + onExecute: execute the node
-    + onPropertyChanged: when a property is changed in the panel (return true to skip default behaviour)
+    + onPropertyChanged: after assigning a property (return false to veto and restore its previous value)
     + onGetInputs: returns an array of possible extra inputs
     + onGetOutputs: returns an array of possible extra outputs
     + onBounding: in case this node has a bigger bounding than the node itself (the callback receives the bounding as [x,y,w,h])
@@ -329,6 +329,11 @@ export class LGraphNode {
         LiteGraph.log_debug("lgraphnode", "configure complete",this);
     }
 
+    /** Selects saved properties before their JSON clone. */
+    _propertiesForSerialization() {
+        return this.properties;
+    }
+
     /**
      * serialize the content
      * @method serialize
@@ -378,7 +383,7 @@ export class LGraphNode {
         }
 
         if (this.properties) {
-            o.properties = LiteGraph.cloneObject(this.properties);
+            o.properties = LiteGraph.cloneObject(this._propertiesForSerialization());
             for (const slot of this.inputs ?? []) {
                 const property = this._inputWidgetProperty(slot);
                 if (localInputProperties.has(slot)) {
@@ -641,7 +646,7 @@ export class LGraphNode {
      * @method getInputData
      * @param {number|string} slot
      * @param {boolean} force_update if set to true it will force the connected node of this slot to output data into this link
-     * @return {*} data or if it is not connected returns undefined
+     * @return {*} linked data (including undefined); local input value or null when unconnected; undefined for a missing slot
      */
     getInputData(slot, force_update, refresh_tree) {
         if (!this.inputs) {
@@ -652,7 +657,7 @@ export class LGraphNode {
             // not a niche case: consider that removable and optional slots will move indexes! just pass int value if preferred
             slot = this.findInputSlot(slot);
         }
-        if (slot == -1 || slot >= this.inputs.length) {
+        if (!Number.isInteger(slot) || !this.inputs[slot]) {
             return;
         }
 
@@ -727,17 +732,17 @@ export class LGraphNode {
             // not a niche case: consider that removable and optional slots will move indexes! just pass int value if preferred
             slot = this.findInputSlot(slot);
         }
-        if (slot >= this.inputs.length || this.inputs[slot].link == null) {
+        if (!Number.isInteger(slot) || !this.inputs[slot] || this.inputs[slot].link == null) {
             return null;
         }
 
         if(this.inputs[slot].type==LiteGraph.ACTION){
             // DBG EXCESS LiteGraph.log_verbose("lgraphnode", "getInputDataType", "skip getting data for event type", this.inputs[slot]);
-            return;
+            return null;
         }
 
         var link_id = this.inputs[slot].link;
-        var link = this.graph.links[link_id];
+        var link = this.graph?.links[link_id];
         if (!link) {
             // bug: weird case but it happens sometimes
             LiteGraph.log_warn("lgraphnode", "getInputDataType", "No link", link_id, slot, this);
@@ -780,7 +785,7 @@ export class LGraphNode {
         if (!this.inputs) {
             return false;
         }
-        return slot < this.inputs.length && this.inputs[slot].link != null;
+        return Number.isInteger(slot) && this.inputs[slot]?.link != null;
     }
 
     /**
@@ -793,7 +798,7 @@ export class LGraphNode {
         if (!this.inputs) {
             return null;
         }
-        if (slot < this.inputs.length) {
+        if (Number.isInteger(slot) && this.inputs[slot]) {
             return this.inputs[slot];
         }
         return null;
@@ -806,14 +811,8 @@ export class LGraphNode {
      * @return {LiteGraph.LLink} object or null
      */
     getInputLink(slot) {
-        if (!this.inputs) {
-            return null;
-        }
-        if (slot < this.inputs.length) {
-            var slot_info = this.inputs[slot];
-            return this.graph.links[slot_info.link];
-        }
-        return null;
+        const input = this.getInputInfo(slot);
+        return this.graph?.links[input?.link] ?? null;
     }
 
     /**
@@ -833,7 +832,7 @@ export class LGraphNode {
         if (!input || input.link === null) {
             return null;
         }
-        var link_info = this.graph.links[input.link];
+        var link_info = this.graph?.links[input.link];
         if (!link_info) {
             return null;
         }
@@ -843,8 +842,9 @@ export class LGraphNode {
     /**
      * returns the value of an input with this name, otherwise checks if there is a property with that name
      * @method getInputOrProperty
-     * @param {string} name
-     * @return {*} value
+     * @param {string} name input name
+     * @param {string} [property=name] fallback property name
+     * @return {*} linked or local input value (including null and undefined), otherwise the saved property
      */
     getInputOrProperty(name, property = name) {
         if (this.inputs) {
@@ -867,7 +867,7 @@ export class LGraphNode {
         if (!this.outputs) {
             return null;
         }
-        if (slot >= this.outputs.length) {
+        if (!Number.isInteger(slot) || !this.outputs[slot]) {
             return null;
         }
 
@@ -885,7 +885,7 @@ export class LGraphNode {
         if (!this.outputs) {
             return null;
         }
-        if (slot < this.outputs.length) {
+        if (Number.isInteger(slot) && this.outputs[slot]) {
             return this.outputs[slot];
         }
         return null;
@@ -898,14 +898,7 @@ export class LGraphNode {
      * @return {boolean}
      */
     isOutputConnected(slot) {
-        if (!this.outputs) {
-            return false;
-        }
-        return (
-            slot < this.outputs.length &&
-            this.outputs[slot].links &&
-            this.outputs[slot].links.length
-        );
+        return Boolean(this.getOutputInfo(slot)?.links?.length);
     }
 
     /**
@@ -924,7 +917,7 @@ export class LGraphNode {
      * @return {array}
      */
     getOutputNodes(slot) {
-        if (!this.outputs || slot >= this.outputs.length) {
+        if (!Number.isInteger(slot) || !this.outputs?.[slot] || !this.graph) {
             return null;
         }
 
@@ -1210,13 +1203,13 @@ export class LGraphNode {
     /** reports "running" for a run outside the node's own step turn, unless it already reported done */
     _reportRunStart() {
         const status = this.execution_state?.status;
-        if (status === "done" || status === "running" || !this.graph) return false;
+        if (this.constructor.reportsExecutionStatus || status === "done" || status === "running" || !this.graph) return false;
         this.graph.reportExecutionState(this, "status", { status: "running" });
         return true;
     }
 
     _reportRunDone() {
-        if (this.graph && this.execution_state?.status === "running") this.graph.reportExecutionState(this, "status", { status: "done" });
+        if (!this.constructor.reportsExecutionStatus && this.graph && this.execution_state?.status === "running") this.graph.reportExecutionState(this, "status", { status: "done" });
     }
 
     /**
