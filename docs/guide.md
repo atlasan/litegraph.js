@@ -449,6 +449,18 @@ Choose **Tree** on `basic/watch` to expand objects and arrays. Click **Load More
 
 Workflows saved as `watch/value` reopen as `basic/watch` with Tree selected, keeping their input link, size, execution mode, and clipping setting.
 
+### WebGL textures
+
+- **Texture** reads an available texture from its optional `in` port, the current drop, or the named texture in the host's repository, in that order. With no source it clears the texture and optional dimensions. Its Filter setting changes magnification on the shared texture. A dropped image or DDS file is loaded into the current session. A saved graph keeps the name, so reopening requires that name to resolve in the host's repository.
+- **Color** outputs a 1×1 texture. Optional RGB, RGBA and channel inputs override the saved color for the current sample. Disconnecting restores the saved components.
+- **Downsample** halves the dimensions of a 2D texture per iteration, with a minimum of 1×1. The output is backed by the GPU texture pool and is held by the node until a successful replacement or removal. Use a copy when retaining it independently of later executions.
+
+### WebGL effects and texture reuse
+
+- **Lens**, **FX**, and **Vigneting** use a separate output texture for the saved **reuse** setting, as they do for **copy**. **Pass through** returns the incoming texture directly.
+- **Bokeh** uses an image and a mask. Connect **Blurred** to supply a separate blurred image, and set a shape asset or connect **Shape** for the highlights. A wired Shape takes precedence over the saved asset.
+- **Operation**, **Warp**, **LUT**, **Mix**, **Edges**, and **Matte** update their selected texture in **reuse** mode. The same texture object goes downstream, so other consumers of that texture can see its new pixels. **Mix** can select the wider input when **size_from_biggest** is enabled. Choose **copy** to keep the source pixels available to other branches.
+
 ## Widgets
 
 Open **Details** from the editor toolbar. Node types can opt into **Create input** with `static allowCustomInputs = true`. Declared optional inputs and property bindings are available independently. The Outputs section can create a typed port. Both sections can attach widgets to existing data ports. The Properties and Widgets sections can expose a value as an input or output, show a property widget, or bind a standalone widget to a property. The node’s right-click menu offers the same controls under **Create input**, **Create output**, and **Expose value**. Use **Expose all** to expose eligible visible properties as inputs, outputs, or widgets in one undo step. Existing bindings are reused. A same-name native port with no binding declaration keeps its own behavior and the new property port receives a distinct name. An unconnected input uses its editable local value. A connected input uses the wire even when it carries undefined, null, false, zero, or an empty string. Disconnecting restores the local value, including after saving and reopening. Node authors can declare native associations with `static inputProperties = { column: "col" }` to reuse an existing socket when exposing a property. The port’s **Slot widget** menu controls when to show the widget.

@@ -65,6 +65,10 @@ The Interface pass covers all ten `widget/*` registrations in `src/nodes/interfa
 
 The Watch pack contributes the Tree display for `basic/watch` and the automatic `watch/value` replacement. Tree samples bounded snapshots, tracks expansion for the editor session and requests redraw after interaction. [Watch audit](../../audits/2026-12-07-watch-authoring.md) [Watch tests](../../../test/watch-tree.test.js)
 
+The WebGL Textures pass covers 40 registrations in `gltextures.js`. Texture opens browser file drops with a per-node reader; the GPU texture stays transient and the saved workflow retains the existing name field. Downsample retains its published pool allocation through the next render and releases scratch allocations even if rendering fails. [WebGL Textures audit](../../audits/2026-12-07-webgl-textures-authoring.md) [WebGL guard and regression tests](../../../tools/tests/webgl-guard.test.mjs)
+
+The WebGL FX pass covers the four active registrations in `glfx.js` and the shared target callers in `gltextures.js`. A render destination that aliases a sampler uses a temporary texture and copies back after the shader finishes. Texture nodes keep borrowed reuse targets out of their owned copy cache. [WebGL FX audit](../../audits/2026-12-07-webgl-fx-authoring.md)
+
 ## Node-only additions
 
 Source: [network nodes](../../../src/nodes/nodejs_only/nodejs_network.js), [process info](../../../src/nodes/nodejs_only/process.js), [system nodes](../../../src/nodes/nodejs_only/nodejs_sys.js).

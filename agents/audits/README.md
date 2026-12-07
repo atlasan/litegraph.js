@@ -4,6 +4,8 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 
 | Date | Audit | Scope |
 |---|---|---|
+| 2026-12-07 | [WebGL FX authoring review](2026-12-07-webgl-fx-authoring.md) | Shared render targets, feedback and reuse identity |
+| 2026-12-07 | [WebGL Textures authoring review](2026-12-07-webgl-textures-authoring.md) | Texture source, preview, fallback and pool ownership |
 | 2026-12-07 | [Watch authoring review](2026-12-07-watch-authoring.md) | Tree snapshots, branch handling, redraw, and legacy migration |
 | 2026-12-07 | [Interface authoring review](2026-12-07-interface-authoring.md) | Widget bindings, pointer gestures, saved controls and rendering |
 | 2026-12-07 | [HTML authoring review](2026-12-07-html-authoring.md) | DOM ownership, preview identity, control bindings and saved compatibility |

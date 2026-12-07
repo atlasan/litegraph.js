@@ -112,6 +112,10 @@ Interface follows HTML on `LG/dev_node_base`. Reviewed the ten `widget/*` regist
 
 Watch follows Interface on `LG/dev_node_base`. Reviewed the dedicated Tree display and legacy `watch/value` replacement. Corrected branch hit testing, scheduled redraws, and input refresh on stopped graphs. [Watch audit](../audits/2026-12-07-watch-authoring.md) [Implementation record](../executions/2026-12-07-watch-authoring.md)
 
+WebGL Textures follows Watch on `LG/dev_node_base`. The `gltextures.js` pass corrects native texture drops, source and preview freshness, Color's saved fallback, and Downsample's GPU pool ownership. [WebGL Textures audit](../audits/2026-12-07-webgl-textures-authoring.md) [Implementation record](../executions/2026-12-07-webgl-textures-authoring.md)
+
+WebGL FX follows WebGL Textures on `LG/dev_node_base`. The four FX types and shared texture target callers render through scratch space when a sampler and destination alias. Both input identity in Texture reuse mode and separate outputs in the existing FX reuse mode are preserved. [WebGL FX audit](../audits/2026-12-07-webgl-fx-authoring.md) [Implementation record](../executions/2026-12-07-webgl-fx-authoring.md)
+
 ## Status at a glance
 
 | Wave | Theme | Status |

@@ -35,6 +35,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Fixed
 
+* WebGL texture and FX passes render through scratch space when a sampled texture also serves as the destination. Texture nodes that reuse an input still publish that texture, and Lens, FX and Vigneting keep their separate output textures. Bokeh keeps its previous texture alive until a replacement has rendered.
+
+* WebGL Texture accepts native image and DDS drops, reads its optional input regardless of the name output, and clears stale dimensions and previews when the source is missing. Color preserves its saved fallback when driven by channel inputs. Downsample keeps its previous result available through feedback and returns scratch textures to the pool after a failure.
+
 * Watch Tree clicks expand only the targeted branch and request a canvas redraw. Changing or disconnecting the input refreshes the tree without running the upstream node. Tree inspection uses the stored array length without invoking a proxy getter.
 
 * Interface controls keep saved values separate from wired inputs. Number, Knob and H.Slider record each drag as one edit. Button clears its pressed output on release or cancellation. Progress, Text and Panel handle degenerate ranges, multiline alignment and style edits.

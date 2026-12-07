@@ -5,7 +5,7 @@ import { GL } from "../../vendor/litegl.js";
 
 // built-in pack: node types registered below belong to "litegraph/glfx" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/glfx", version: LiteGraph.VERSION, title: "WebGL effects", description: "WebGL post effects on textures: lens, depth of field, bokeh, vignette and a generic effect.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/glfx", version: LiteGraph.VERSION, title: "WebGL effects", description: "WebGL post effects for lens distortion, bokeh, vignetting and common color and pixel filters.", builtin: true });
 
 // Works with Litegl.js to create WebGL nodes
 
@@ -44,7 +44,7 @@ class LGraphFXLens {
     }
 
     static title = "Lens";
-    static desc = "Camera Lens distortion";
+    static desc = "Apply lens distortion, chromatic aberration and blur to a texture.";
     static widgets_info = {
         precision: {
             widget: "combo",
@@ -82,7 +82,7 @@ class LGraphFXLens {
         var shader = LGraphFXLens._shader;
         // var camera = LS.Renderer._current_camera;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(this._tex, [tex], function () {
             tex.bind(0);
             shader
                 .uniforms({
@@ -265,7 +265,8 @@ class LGraphFXBokeh {
     }
 
     static title = "Bokeh";
-    static desc = "applies an Bokeh effect";
+    static desc = "Blend a blurred texture through a mask and add shaped highlights.";
+    static usage = "Connect the image and mask. Choose a shape asset or connect Shape. Blurred defaults to the input image.";
     static widgets_info = { shape: { widget: "texture" } };
 
     onExecute() {
@@ -293,20 +294,6 @@ class LGraphFXBokeh {
                 precision = GL.HALF_FLOAT_OES;
             }
         }
-        if (
-            !this._temp_texture ||
-            this._temp_texture.type != precision ||
-            this._temp_texture.width != tex.width ||
-            this._temp_texture.height != tex.height
-        ) {
-            if (this._temp_texture) this._temp_texture.delete();
-            this._temp_texture = new GL.Texture(tex.width, tex.height, {
-                type: precision,
-                format: gl.RGBA,
-                filter: gl.LINEAR,
-            });
-        }
-
         var first_shader = LGraphFXBokeh._first_shader;
         if (!first_shader) {
             first_shader = LGraphFXBokeh._first_shader = new GL.Shader(
@@ -342,10 +329,19 @@ class LGraphFXBokeh {
         var blendParams = [gl.BLEND_SRC_RGB, gl.BLEND_DST_RGB, gl.BLEND_SRC_ALPHA, gl.BLEND_DST_ALPHA].map(function(p) { return gl.getParameter(p); });
         var blendEquations = [gl.getParameter(gl.BLEND_EQUATION_RGB), gl.getParameter(gl.BLEND_EQUATION_ALPHA)];
 
+        const previous = this._temp_texture;
+        const replaceTarget = !previous || previous.type !== precision ||
+            previous.width !== tex.width || previous.height !== tex.height;
+        const target = replaceTarget ? new GL.Texture(tex.width, tex.height, {
+            type: precision,
+            format: gl.RGBA,
+            filter: gl.LINEAR,
+        }) : previous;
+
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
         try {
-            this._temp_texture.drawTo(function() {
+            LGraphTexture._drawToTexture(target, [tex, blurred_tex, mask_tex, shape_tex], function () {
                 tex.bind(0);
                 blurred_tex.bind(1);
                 mask_tex.bind(2);
@@ -360,6 +356,9 @@ class LGraphFXBokeh {
                     u_pointSize: point_size, u_itexsize: [1 / tex.width, 1 / tex.height]
                 }).draw(points_mesh, gl.POINTS);
             });
+        } catch (error) {
+            if (replaceTarget) target.delete();
+            throw error;
         } finally {
             gl.blendEquationSeparate.apply(gl, blendEquations);
             gl.blendFuncSeparate.apply(gl, blendParams);
@@ -368,7 +367,9 @@ class LGraphFXBokeh {
             if (depth) gl.enable(gl.DEPTH_TEST);
         }
 
-        this.setOutputData(0, this._temp_texture);
+        this._temp_texture = target;
+        this.setOutputData(0, target);
+        if (replaceTarget) previous?.delete();
     }
 
     onGetInputs() {
@@ -503,7 +504,7 @@ class LGraphFXGeneric {
     }
 
     static title = "FX";
-    static desc = "applies an FX from a list";
+    static desc = "Apply halftone, pixelation, palette reduction, noise or gamma correction.";
     static widgets_info = {
         fx: {
             widget: "combo",
@@ -547,7 +548,7 @@ class LGraphFXGeneric {
         var mesh = GL.Mesh.getScreenQuad();
         var noise = fx === "noise" ? LGraphTexture.getNoiseTexture() : null;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(this._tex, [tex, noise], function () {
             tex.bind(0);
             if (noise) {
                 noise.bind(1);
@@ -684,7 +685,7 @@ class LGraphFXVigneting {
     }
 
     static title = "Vigneting";
-    static desc = "Vigneting";
+    static desc = "Darken the edges of a texture or invert the vignette to darken its center.";
     static widgets_info = {
         precision: {
             widget: "combo",
@@ -720,7 +721,7 @@ class LGraphFXVigneting {
         var shader = LGraphFXVigneting._shader;
         var invert = this.properties.invert;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(this._tex, [tex], function () {
             tex.bind(0);
             shader
                 .uniforms({
