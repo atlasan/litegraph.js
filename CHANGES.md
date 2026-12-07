@@ -37,6 +37,20 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 * Watch Tree clicks expand only the targeted branch and request a canvas redraw. Changing or disconnecting the input refreshes the tree without running the upstream node. Tree inspection uses the stored array length without invoking a proxy getter.
 
+* Objects Evaluate enforces script permission. Method Widget clears its cached receiver results on disconnection. Property readers clear missing results, and JSON Editor+ supports root and sibling editing with own-property paths.
+
+* Strings To Fixed clamps out-of-range precision before formatting. To Table clears the table and row count when input is absent. String nodes have explicit usage and preserve their saved ports and execution modes.
+
+* Geometry keeps point normals aligned, preserves topology through transforms, refreshes extrusion on upstream revisions, enforces connection limits and clears stale mesh attributes. Geometry Eval honours the script permission and updates its revision when code is changed.
+
+* Math3D matrix and Euler conversion support the bundled gl-matrix signature and preserve LiteGL's rotation convention. Normalize handles zero vectors, Rotate Vec3 passes through when its quaternion is missing, Remap Range retains the last raw sample, and vector splitters clear component outputs on input loss.
+
+* Math Average advances its rolling window correctly and keeps recent samples when resized. Converter parses numeric text as a scalar, Range clamps descending intervals, and Condition always publishes booleans. Accumulate skips undefined increments, and Noise falls back to one octave for non-finite counts.
+
+* Logic boolean nodes read wired optional inputs by index and exclude execution ports. Selector publishes the selected value when it is undefined. Sequence retains precedence for a valid wired list during property edits. FOR and WHILE reject non-finite loop ranges or limits safely, and ForEach discards invalid invocations.
+
+* Events Trigger sends the current branch on every execution when change-only mode is off. WaitAll excludes dedicated exec ports from its barrier. Counter and Timer publish data before their events. Delay advances work queued during delivery on the next step. Data Store honours its serialize setting, even with transient cyclic data. WaitAll and Stepper port additions support undo.
+
 * Dropped File nodes reopen with a prompt to drop the file again. New saves keep the filename as metadata and leave the URL empty for older readers. File status tracks the active request through decoding, completion, failure and cancellation.
 
 * Basics Script checks permission before compiling or running. File discards superseded loads and returns dropped Blobs as Blobs. Watch handles cyclic values and accessors in its value, text and tree displays.

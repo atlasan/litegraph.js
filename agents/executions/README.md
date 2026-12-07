@@ -7,6 +7,13 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | Date | Record | Status |
 |---|---|---|
 | 2026-12-07 | [Watch authoring pass](2026-12-07-watch-authoring.md) | Tree interaction, input refresh and saved compatibility |
+| 2026-12-07 | [Objects authoring pass](2026-12-07-objects-authoring.md) | Node help, script permission, cache and editor regressions |
+| 2026-12-07 | [Strings authoring pass](2026-12-07-strings-authoring.md) | Named classes, node help and targeted regressions |
+| 2026-12-06 | [Geometry authoring pass](2026-12-06-geometry-authoring.md) | Node help, CPU geometry fixes and compatibility regressions |
+| 2026-12-06 | [Math3D authoring pass](2026-12-06-math3d-authoring.md) | Node help, host rotation compatibility and vector regressions |
+| 2026-12-06 | [Math authoring pass](2026-12-06-math-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [Logic authoring pass](2026-12-06-logic-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [Events authoring pass](2026-12-06-events-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
 | 2026-12-06 | [File persistence and execution status](2026-12-06-file-persistence-and-status.md) | Backward-compatible drop metadata and explicit I/O status ownership |
 | 2026-12-06 | [Basics lifecycle fixes](2026-12-06-basics-lifecycle.md) | Five implementation priorities and regression checks |
 | 2026-12-06 | [Node behavior and authoring investigation](2026-12-06-node-authoring-investigation.md) | final; source inventory, deterministic probes, worked examples and validation |

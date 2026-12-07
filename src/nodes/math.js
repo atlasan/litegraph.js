@@ -8,7 +8,8 @@ LiteGraph.packs.open({ id: "litegraph/math", version: LiteGraph.VERSION, title: 
 class Converter {
 
     static title = "Converter";
-    static desc = "type A to type B";
+    static desc = "Convert a value into a number or vector.";
+    static usage = "Add a number, vec2, vec3 or vec4 output. Numeric text is parsed as a scalar. A collection supplies its first item to number or its components to a vector.";
 
     constructor() {
         this.addInput("in", 0);
@@ -32,7 +33,7 @@ class Converter {
                 var result = null;
                 switch (output.name) {
                     case "number":
-                        result = v.length ? v[0] : parseFloat(v);
+                        result = typeof v === "string" || !v.length ? parseFloat(v) : Number(v[0]);
                         break;
                     case "vec2":
                     case "vec3":
@@ -52,7 +53,7 @@ class Converter {
                         }
 
                         result = new Float32Array(count);
-                        if (v.length) {
+                        if (typeof v !== "string" && v.length) {
                             for (
                                 var j = 0;
                                 j < v.length && j < result.length;
@@ -86,7 +87,8 @@ LiteGraph.registerNodeType("math/converter", Converter);
 class Bypass {
 
     static title = "Bypass";
-    static desc = "removes the type";
+    static desc = "Pass a value through generic ports.";
+    static usage = "Connect in to out through this node to bridge type declarations. The value is not converted or copied.";
 
     constructor() {
         this.addInput("in");
@@ -105,7 +107,8 @@ LiteGraph.registerNodeType("math/bypass", Bypass);
 class ToNumber {
 
     static title = "to Number";
-    static desc = "Cast to number";
+    static desc = "Convert a value with JavaScript Number.";
+    static usage = "Connect in. Numeric text becomes a number. Non-numeric text yields NaN.";
 
     constructor() {
         this.addInput("in");
@@ -124,7 +127,8 @@ class MathRange {
     static inputProperties = { in: "in", in_min: "in_min", in_max: "in_max", out_min: "out_min", out_max: "out_max" };
 
     static title = "Range";
-    static desc = "Convert a number from one range to another";
+    static desc = "Map a number from one interval into another.";
+    static usage = "Connect in or use its saved value. Set the input and output bounds. out extrapolates and clamped stays between the output bounds, including descending ranges.";
 
     constructor() {
         this.addInput("in", "number", { locked: true });
@@ -157,12 +161,12 @@ class MathRange {
         this._last_v =
             ((v - in_min) / (in_max - in_min)) * (out_max - out_min) + out_min;
         this.setOutputData(0, this._last_v);
-        this.setOutputData(1, LiteGraph.clamp(this._last_v, out_min, out_max));
+        this.setOutputData(1, LiteGraph.clamp(this._last_v, Math.min(out_min, out_max), Math.max(out_min, out_max)));
     }
 
     onDrawBackground(_ctx) {
         // show the current value
-        if (this._last_v) {
+        if (typeof this._last_v === "number" && !Number.isNaN(this._last_v)) {
             this.outputs[0].label = this._last_v.toFixed(3);
         } else {
             this.outputs[0].label = "?";
@@ -185,7 +189,8 @@ class MathRand {
     static inputProperties = { min: "min", max: "max" };
 
     static title = "Rand";
-    static desc = "Random number";
+    static desc = "Draw a random number between two bounds.";
+    static usage = "Set min and max or expose their inputs. The execution model determines when a new number is sampled.";
 
     constructor() {
         this.addOutput("value", "number");
@@ -221,7 +226,8 @@ LiteGraph.registerNodeType("math/rand", MathRand);
 class MathNoise {
 
     static title = "Noise";
-    static desc = "Random number with temporal continuity";
+    static desc = "Sample a continuous one-dimensional noise field.";
+    static usage = "Drive in with a changing coordinate. Seed shifts the sample location. Octaves, persistence and speed control detail. The same settings and coordinate reuse the session's noise table.";
 
     constructor() {
         this.addInput("in", "number");
@@ -259,7 +265,8 @@ class MathNoise {
 
     onExecute() {
         var f = this.getInputData(0) || 0;
-        var iterations = this.properties.octaves || 1;
+        const octaves = Number(this.properties.octaves);
+        const iterations = Number.isFinite(octaves) && octaves !== 0 ? octaves : 1;
         var r = 0;
         var amp = 1;
         var seed = this.properties.seed || 0;
@@ -294,7 +301,8 @@ LiteGraph.registerNodeType("math/noise", MathNoise);
 // generates spikes every random time
 class MathSpikes {
     static title = "Spikes";
-    static desc = "Outputs random pulses: a smooth spike up to 1 that lasts duration seconds, every min_time to max_time seconds.";
+    static desc = "Generate smooth pulses at random time intervals.";
+    static usage = "Set min_time and max_time for the gap and duration for the pulse length, in seconds. The node advances with graph time.";
     constructor() {
         this.addOutput("out", "number");
         this.addProperty("min_time", 1);
@@ -337,7 +345,8 @@ LiteGraph.registerNodeType("math/spikes", MathSpikes);
 class MathClamp {
 
     static title = "Clamp";
-    static desc = "Clamp number between min and max";
+    static desc = "Limit a number to the saved bounds.";
+    static usage = "Connect in and set min and max. An absent input retains the last output.";
 
     constructor() {
         this.addInput("in", "number");
@@ -379,7 +388,8 @@ class MathLerp {
     static inputProperties = { f: "f" };
 
     static title = "Lerp";
-    static desc = "Linear Interpolation";
+    static desc = "Interpolate linearly between two numbers.";
+    static usage = "Connect A and B. Use f of 0 for A and 1 for B. Values outside that range extrapolate.";
 
     constructor() {
         this.properties = { f: 0.5 };
@@ -414,7 +424,8 @@ LiteGraph.registerNodeType("math/lerp", MathLerp);
 class MathAbs {
 
     static title = "Abs";
-    static desc = "Absolute";
+    static desc = "Output the absolute value of a number.";
+    static usage = "Connect in. An absent input retains the last output.";
 
     constructor() {
         this.addInput("in", "number");
@@ -436,7 +447,8 @@ LiteGraph.registerNodeType("math/abs", MathAbs);
 class MathFloor {
 
     static title = "Floor";
-    static desc = "Floor number to remove fractional part";
+    static desc = "Round a number down to the next integer.";
+    static usage = "Connect in. Negative fractions round toward negative infinity. An absent input retains the last output.";
 
     constructor() {
         this.addInput("in", "number");
@@ -459,7 +471,8 @@ LiteGraph.registerNodeType("math/floor", MathFloor);
 class MathFrac {
 
     static title = "Frac";
-    static desc = "Returns fractional part";
+    static desc = "Output the signed remainder after division by one.";
+    static usage = "Connect in. A negative fraction keeps its sign. An absent input retains the last output.";
 
     constructor() {
         this.addInput("in", "number");
@@ -481,7 +494,8 @@ LiteGraph.registerNodeType("math/frac", MathFrac);
 class MathSmoothStep {
 
     static title = "Smoothstep";
-    static desc = "Smoothstep";
+    static desc = "Ease a number between two edges with a cubic curve.";
+    static usage = "Connect in. Set A and B as the edges. For ascending edges, values below A produce 0 and values above B produce 1.";
 
     constructor() {
         this.addInput("in", "number");
@@ -513,7 +527,8 @@ LiteGraph.registerNodeType("math/smoothstep", MathSmoothStep);
 class MathScale {
 
     static title = "Scale";
-    static desc = "v * factor";
+    static desc = "Multiply a number by a saved factor.";
+    static usage = "Connect in and set factor. An absent input retains the last output.";
 
     constructor() {
         this.addInput("in", "number", { label: "" });
@@ -535,7 +550,8 @@ LiteGraph.registerNodeType("math/scale", MathScale);
 class Gate {
 
     static title = "Gate";
-    static desc = "if v is true, then outputs A, otherwise B";
+    static desc = "Select one of two values using a condition.";
+    static usage = "Connect v to select A when truthy or B otherwise. The selected value passes through unchanged.";
 
     constructor() {
         this.addInput("v", "boolean");
@@ -555,7 +571,8 @@ LiteGraph.registerNodeType("math/gate", Gate);
 class MathAverageFilter {
 
     static title = "Average";
-    static desc = "Average Filter";
+    static desc = "Average the latest samples in a rolling window.";
+    static usage = "Set samples to the window length. Unfilled positions count as zero. Resizing keeps the newest samples. The window is runtime state.";
 
     constructor() {
         this.addInput("in", "number");
@@ -567,45 +584,43 @@ class MathAverageFilter {
     }
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v == null) {
-            v = 0;
-        }
-
-        var num_samples = this._values.length;
-
-        this._values[this._current % num_samples] = v;
-        this._current += 1;
-        if (this._current > num_samples) {
-            this._current = 0;
-        }
-
-        var avr = 0;
-        for (var i = 0; i < num_samples; ++i) {
-            avr += this._values[i];
-        }
-
-        this.setOutputData(0, avr / num_samples);
+        const samples = this._values;
+        samples[this._current] = this.getInputData(0) ?? 0;
+        this._current = (this._current + 1) % samples.length;
+        let sum = 0;
+        for (const sample of samples) sum += sample;
+        this.setOutputData(0, sum / samples.length);
     }
 
     onPropertyChanged(name, value) {
-        if (value < 1) {
-            value = 1;
+        if (name !== "samples") return;
+        const count = Math.max(1, Math.round(Number(value)));
+        if (!Number.isSafeInteger(count)) return false;
+        if (count === this._values.length) {
+            this.properties.samples = count;
+            return;
         }
-        if (name == "formula") {
-            this.code_widget.value = value;
-        }
-        this.properties.samples = Math.round(value);
-        var old = this._values;
 
-        this._values = new Float32Array(this.properties.samples);
-        if (old.length <= this._values.length) {
-            this._values.set(old);
-        } else {
-            this._values.set(old.subarray(0, this._values.length));
+        let resized;
+        try {
+            resized = new Float32Array(count);
+        } catch {
+            return false;
         }
+        const previous = this._values;
+        const retained = Math.min(count, previous.length);
+        for (let i = 0; i < retained; i++) {
+            resized[count - retained + i] = previous[(this._current + previous.length - retained + i) % previous.length];
+        }
+        this._values = resized;
+        this._current = 0;
+        this.properties.samples = count;
     }
 
+    onConfigure() {
+        // Configure invokes property hooks but does not apply their veto.
+        this.properties.samples = this._values.length;
+    }
 }
 LiteGraph.registerNodeType("math/average", MathAverageFilter);
 
@@ -613,7 +628,8 @@ LiteGraph.registerNodeType("math/average", MathAverageFilter);
 class MathTendTo {
 
     static title = "TendTo";
-    static desc = "moves the output value always closer to the input";
+    static desc = "Move the output toward the current input on each execution.";
+    static usage = "Set factor to the fraction of the remaining difference to cover per execution. The first execution starts at the input value.";
 
     constructor() {
         this.addInput("in", "number");
@@ -645,7 +661,8 @@ class MathOperation {
 
     static resultType = "number,array,object";
     static title = "Operation";
-    static desc = "Easy math operators";
+    static desc = "Apply an arithmetic operator to a scalar or collection.";
+    static usage = "Set OP and supply A and B. For arrays or objects in A, apply the operator to each value using B. An array result reuses the same output buffer.";
 
     constructor() {
         this.addInput("A", "number,array,object");
@@ -783,7 +800,8 @@ class MathCompare {
     static inputProperties = { A: "A", B: "B" };
 
     static title = "Compare";
-    static desc = "compares between two values";
+    static desc = "Compare two numeric operands.";
+    static usage = "Connect A and B or set their saved values. Add optional comparison outputs as needed.";
 
     constructor() {
         this.addInput("A", "number");
@@ -870,7 +888,8 @@ class MathCondition {
     static inputProperties = { A: "A", B: "B" };
 
     static title = "Condition";
-    static desc = "evaluates condition between A and B";
+    static desc = "Test a comparison or logical condition.";
+    static usage = "Connect A and B or set their saved values. Choose OP. The true and false outputs always carry complementary booleans.";
 
     constructor() {
         this.addInput("A", "number");
@@ -917,10 +936,10 @@ class MathCondition {
                 result = A >= B;
                 break;
             case "||":
-                result = A || B;
+                result = Boolean(A || B);
                 break;
             case "&&":
-                result = A && B;
+                result = Boolean(A && B);
                 break;
         }
 
@@ -941,7 +960,8 @@ LiteGraph.registerNodeType("math/condition", MathCondition);
 
 class MathBranch {
     static title = "Branch";
-    static desc = "If condition is true, outputs IN in true, otherwise in false";
+    static desc = "Route a value to one of two data outputs.";
+    static usage = "Connect in and cond. The selected output receives the value and the other output receives null.";
     constructor() {
         this.addInput("in", 0);
         this.addInput("cond", "boolean");
@@ -970,7 +990,8 @@ class MathAccumulate {
     static inputProperties = { increment: "inc" };
 
     static title = "Accumulate";
-    static desc = "Increments a value every time";
+    static desc = "Add an increment to a stored total on each execution.";
+    static usage = "Connect inc or use increment. The saved value carries the running total. An undefined increment skips the update.";
 
     constructor() {
         this.addInput("inc", "number");
@@ -984,7 +1005,8 @@ class MathAccumulate {
             this.properties.value = 0;
         }
 
-        this.properties.value += this.getInputOrProperty("inc", "increment");
+        const increment = this.getInputOrProperty("inc", "increment");
+        if (increment !== undefined) this.properties.value += increment;
         this.setOutputData(0, this.properties.value);
     }
 }
@@ -995,7 +1017,8 @@ class MathTrigonometry {
     static inputProperties = { amplitude: "amplitude", offset: "offset" };
 
     static title = "Trigonometry";
-    static desc = "Sin Cos Tan";
+    static desc = "Calculate trigonometric and inverse trigonometric functions.";
+    static usage = "Connect v and add outputs as needed. Angles are in radians. Amplitude and offset scale and shift every result.";
 
     constructor() {
         this.addInput("v", "number");
@@ -1077,12 +1100,13 @@ LiteGraph.registerSearchboxExtra("math/trigonometry", "TAN()", {
 });
 
 
-// math library for safe math operations without eval
+// Trusted expression evaluation under the host script permission.
 class MathFormula {
     static inputProperties = { x: "x", y: "y" };
 
     static title = "Formula";
-    static desc = "Compute formula";
+    static desc = "Evaluate a trusted JavaScript expression using x, y and graph time.";
+    static usage = "Enter an expression using x, y or TIME. The node evaluates only when LiteGraph.allow_scripts is enabled.";
 
     constructor() {
         this.addInput("x", "number", {nameLocked: true});
@@ -1153,7 +1177,8 @@ LiteGraph.registerNodeType("math/formula", MathFormula);
 class Math3DVec2ToXY {
 
     static title = "Vec2->XY";
-    static desc = "vector 2 to components";
+    static desc = "Split a vec2 into numeric components.";
+    static usage = "Connect a vec2 to publish x, y in order. Missing input clears the component outputs.";
 
     constructor() {
         this.addInput("vec2", "vec2");
@@ -1162,13 +1187,8 @@ class Math3DVec2ToXY {
     }
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v == null) {
-            return;
-        }
-
-        this.setOutputData(0, v[0]);
-        this.setOutputData(1, v[1]);
+        const vector = this.getInputData(0);
+        for (let i = 0; i < 2; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
     }
 }
 LiteGraph.registerNodeType("math3d/vec2-to-xy", Math3DVec2ToXY);
@@ -1178,7 +1198,8 @@ class Math3DXYToVec2 {
     static inputProperties = { x: "x", y: "y" };
 
     static title = "XY->Vec2";
-    static desc = "components to vector2";
+    static desc = "Build a vec2 from numeric components.";
+    static usage = "Connect x, y or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
 
     constructor() {
         this.addInputs([
@@ -1207,7 +1228,8 @@ LiteGraph.registerNodeType("math3d/xy-to-vec2", Math3DXYToVec2);
 class Math3DVec3ToXYZ {
 
     static title = "Vec3->XYZ";
-    static desc = "vector 3 to components";
+    static desc = "Split a vec3 into numeric components.";
+    static usage = "Connect a vec3 to publish x, y, z in order. Missing input clears the component outputs.";
 
     constructor() {
         this.addInput("vec3", "vec3");
@@ -1217,14 +1239,8 @@ class Math3DVec3ToXYZ {
     }
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v == null) {
-            return;
-        }
-
-        this.setOutputData(0, v[0]);
-        this.setOutputData(1, v[1]);
-        this.setOutputData(2, v[2]);
+        const vector = this.getInputData(0);
+        for (let i = 0; i < 3; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
     }
 }
 LiteGraph.registerNodeType("math3d/vec3-to-xyz", Math3DVec3ToXYZ);
@@ -1234,7 +1250,8 @@ class Math3DXYZToVec3 {
     static inputProperties = { x: "x", y: "y", z: "z" };
 
     static title = "XYZ->Vec3";
-    static desc = "components to vector3";
+    static desc = "Build a vec3 from numeric components.";
+    static usage = "Connect x, y, z or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
 
     constructor() {
         this.addInputs([
@@ -1266,7 +1283,8 @@ LiteGraph.registerNodeType("math3d/xyz-to-vec3", Math3DXYZToVec3);
 class Math3DVec4ToXYZW {
 
     static title = "Vec4->XYZW";
-    static desc = "vector 4 to components";
+    static desc = "Split a vec4 into numeric components.";
+    static usage = "Connect a vec4 to publish x, y, z, w in order. Missing input clears the component outputs.";
 
     constructor() {
         this.addInput("vec4", "vec4");
@@ -1277,15 +1295,8 @@ class Math3DVec4ToXYZW {
     }
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v == null) {
-            return;
-        }
-
-        this.setOutputData(0, v[0]);
-        this.setOutputData(1, v[1]);
-        this.setOutputData(2, v[2]);
-        this.setOutputData(3, v[3]);
+        const vector = this.getInputData(0);
+        for (let i = 0; i < 4; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
     }
 }
 LiteGraph.registerNodeType("math3d/vec4-to-xyzw", Math3DVec4ToXYZW);
@@ -1295,7 +1306,8 @@ class Math3DXYZWToVec4 {
     static inputProperties = { x: "x", y: "y", z: "z", w: "w" };
 
     static title = "XYZW->Vec4";
-    static desc = "components to vector4";
+    static desc = "Build a vec4 from numeric components.";
+    static usage = "Connect x, y, z, w or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
 
     constructor() {
         this.addInputs([

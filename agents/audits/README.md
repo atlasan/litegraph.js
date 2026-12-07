@@ -5,6 +5,13 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 | Date | Audit | Scope |
 |---|---|---|
 | 2026-12-07 | [Watch authoring review](2026-12-07-watch-authoring.md) | Tree snapshots, branch handling, redraw, and legacy migration |
+| 2026-12-07 | [Objects authoring review](2026-12-07-objects-authoring.md) | All Objects registrations, ownership, permissions and saved compatibility |
+| 2026-12-07 | [Strings authoring review](2026-12-07-strings-authoring.md) | All Strings registrations, text coercion and saved compatibility |
+| 2026-12-06 | [Geometry authoring review](2026-12-06-geometry-authoring.md) | Active Geometry registrations, geometry revisions and LiteGL boundaries |
+| 2026-12-06 | [Math3D authoring review](2026-12-06-math3d-authoring.md) | All Math3D registrations, host signatures and saved vector wiring |
+| 2026-12-06 | [Math authoring review](2026-12-06-math-authoring.md) | All Math registrations, saved bindings, numeric contracts and state |
+| 2026-12-06 | [Logic authoring review](2026-12-06-logic-authoring.md) | All Logic registrations, value routing, saved compatibility and loop safety |
+| 2026-12-06 | [Events authoring review](2026-12-06-events-authoring.md) | All Events pack registrations, execution and saved compatibility |
 | 2026-12-06 | [Shared node API and Basics](2026-12-06-node-base.md) | Slot/property contracts, constants, arrays, comparison and concrete remaining async/display work |
 | 2026-11-29 | [0.18.1 node families](2026-11-29-node-families.md) | Built-in and optional source inventory, host boundaries, input and diagnostic review findings |
 | 2026-11-23 | [Editor examples](2026-11-23-editor-examples.md) | The 34 editor examples in the browser: model, `checkExecution`, sizes, observability, purpose; 3 library findings |

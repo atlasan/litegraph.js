@@ -279,6 +279,89 @@ class Player {
 
 Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
 
+### Built-in Events nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Trigger | With `only_on_change` enabled, the first sample establishes a baseline. With it disabled, each execution emits the current truth branch. A change emits that branch before `change`. |
+| Sequence and Stepper | Sequence delivers its event outputs in slot order. Stepper selects one output and advances on `step`. Layout, optional ports and saved slot indices carry through a reopen. |
+| WaitAll | Each action input needs one arrival per round. Dedicated execution ports are outside the barrier. The last arrival provides the outgoing payload. |
+| Counter and Timer | Counter publishes `num` before `change`. Timer publishes the optional boolean `tick` before `on_tick`, regardless of where the optional port was added. |
+| Delay | Positive durations use graph time. Events queued during a delivery begin counting down on the following step. A duration of zero or less keeps immediate delivery. Non-finite durations are ignored. |
+| Data Store | Capture a value with `assign` or Store. With `serialize` off, runtime data stays available to the graph and the saved value is null. |
+
+WaitAll and Stepper record the + button as one undoable port edit. As with other categories, preserve existing type IDs, port names and execution declarations when improving node help.
+
+### Built-in Logic nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Selector | Round and wrap `sel` across the available data choices. Dedicated execution ports are outside that list. The output follows the selected value, including linked `undefined`. |
+| Sequence | Select an item from a comma-separated string or an array using a rounded, wrapping index. A valid wired list takes precedence over a property edit. The last valid list stays available when subsequent input is missing or invalid. |
+| AND, OR, NOT and CompareBool | AND and OR test truthiness across data ports. NOT inverts truthiness. CompareBool uses loose equality across its data inputs. Dedicated execution ports are outside the comparisons. |
+| IF | A trigger routes to the branch selected by `condition`. In Always mode, the regular step emits only when the condition changes. |
+| FOR and ForEach | Publish the iteration data before the body event. FOR finishes without running the body when the range is non-finite or cannot advance. ForEach takes a snapshot of the array and cancels an invocation with invalid input. |
+| WHILE | Re-evaluate the condition each iteration and stop at `cycleLimit`. Zero and non-finite limits use the established default of 999. WHILE requires a model that supports repeated pulls within the step. |
+
+### Built-in Math nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Converter | Add a named numeric or vector output. Text is parsed as one scalar. Collections supply components, and a scalar vector conversion fills the remaining components with zero. |
+| Range | Use `out` for extrapolation and `clamped` to stay between the destination bounds. The destination can descend. |
+| Compare and Condition | Compare provides separate numeric comparisons. Condition selects one operator and publishes complementary booleans, including for logical operators. |
+| Average | The window contains the most recent samples and starts with zeros. Resizing keeps recent samples and pads a larger window with zeros. The saved workflow stores the window length. |
+| Accumulate | The total is a saved property. A connected `undefined` skips the increment. Disconnecting restores the saved increment. |
+| Noise and Rand | Noise samples a session table and uses one octave for a non-finite octave count. Rand draws a fresh value within the selected execution scope. |
+
+Formula uses trusted JavaScript expressions behind the existing script permission. Stateful nodes such as Average and TendTo advance when executed. The execution declarations determine which nodes can be pulled on demand.
+
+### Built-in Math3D nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Vector split and join | Split nodes publish x, y, z and w in port order. They forward missing input to the component outputs. Join nodes use the saved component values for unwired inputs and reuse a Float32Array. Copy it to keep a snapshot. These helpers need no gl-matrix. |
+| Vec3 Normalize and Rotate Vec3 | Normalize leaves a zero vector at zero. Rotate Vec3 passes its vector through when the quaternion is missing. |
+| Mat4 and Euler to Quaternion | Mat4 composes translation, rotation and scale. The saved `R_in_degrees` setting selects degrees or radians. Euler to Quaternion accepts degrees and honours its saved yaw, pitch and roll option. Both use the Euler convention of the installed host. |
+| Quaternion to Euler | Outputs degrees using the host's `quat.toEuler` helper. LiteGL provides this helper. |
+| Remap Range | The two outputs report the remapped value and the source clamped to its source bounds. Descending source intervals work per axis. The node reuses the last valid source sample when the input disappears. |
+
+The editor's bundled gl-matrix accepts three Euler degree scalars. LiteGL supplies a radians-vector helper with its own rotation order. Math3D uses the appropriate signature, so host-specific rotation order remains part of the workflow's runtime requirements.
+
+### Built-in Geometry nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Points 3D | Regular grids may generate fewer points than requested. Normals, when enabled, have one XYZ triple per point. Analytic point modes work without LiteGL. Mesh-sampling modes require a mesh host. |
+| Points to Instances | Produces a reusable array of matrices. With autoupdate enabled, source identity, revisions and orientation changes can rebuild it. |
+| Transform | Transforms packed vertices or instance matrices. It retains topology and other supported buffers, and updates normals with an inverse transpose when available. Without mat4, the input passes through. |
+| Polygon and Extrude | Polygon generates an XZ line loop. Extrude follows source revisions and generates side triangles. It retains the saved cap settings for compatible round trips. |
+| Geometry Eval | Runs trusted vertex code when `LiteGraph.allow_scripts` is enabled. Otherwise the input passes through. Successful recomputations publish a new output revision. |
+| Connect Points | Builds line-pair indices within the distance and probability settings. `max_connections` caps the number of outgoing pairs per source vertex. Zero is unlimited. |
+| LiteGL adapters and render nodes | Mesh conversion and rendering use LiteGL. Mesh to Geometry exposes shared CPU buffers. Render Mesh and Render Points also depend on the host's camera setup. |
+
+Geometry producers that reuse one object should advance `_version` when its data changes. Consumers may keep cached buffers until that revision changes. When an output shares buffers with its source, copy before editing if the source needs to remain intact.
+
+### Built-in Strings nodes
+
+Compare uses loose equality. Concatenate joins values in order and passes the other operand through if either input carries `undefined`. Contains performs a case-sensitive substring search or checks array membership.
+
+Split uses its saved separator when the separator input is null or undefined. A blank separator splits on a space. To Table splits trimmed lines into fields and outputs `null` with zero rows when the input is empty, disconnected or invalid. Its delimiter handling leaves quotes as ordinary characters.
+
+To Fixed formats numbers with 0–100 decimal places. Out-of-range precision is clamped at execution time, so a saved value outside the valid range can still be opened and edited.
+
+### Built-in Objects nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Properties and Object Keys | List own enumerable keys. An absent input yields an empty list. |
+| Get Property and Property Widget | Read a named property. Get Property publishes undefined for a missing key. Property Widget keeps its picker and value current as the input changes. |
+| Method Widget | Refresh lists callable data properties without invoking getters during discovery. Select a method, wire its arguments and trigger execute or new. The node clears method and result when it loses the receiver. |
+| Evaluate Object | Evaluates a trusted JavaScript expression only when `LiteGraph.allow_scripts` is enabled. Disabled or invalid expressions output null. |
+| Event Function | Produces a callback that fires the existing executed port. Call arguments are omitted. |
+| Set Property and Merge Objects | Set Property mutates the incoming object. Merge retains its output, lets B overwrite A on each execution, and keeps older keys until Clear. Copy output data before storing independent snapshots. |
+| JSON Editor+ | Navigate own JSON fields and use set to apply the selected value. A blank selection addresses the root. Paths use the existing dotted format. |
+
 ### Watch tree display
 
 Choose **Tree** on `basic/watch` to expand objects and arrays. Click **Load More** to reveal additional sampled children, and resize the node to show more rows. Expansion state stays in the current editor session. The tree refreshes when the graph samples a value or its input connection changes, and it inspects own data without invoking getters.

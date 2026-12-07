@@ -80,6 +80,20 @@ The five fixes selected from the catalog investigation are implemented on `LG/de
 
 The [investigation](../memories/research/2026-12-06-node-authoring-investigation.md), [coverage matrix](../memories/research/node-authoring-2026-12-06/coverage.md) and [contributor examples](2026-12-06-node-authoring.md) explain the scope. The [initial node base work](../executions/2026-12-06-node-base.md) covers slot readers, constants and collection operations. Dropped-file persistence and pending I/O reporting are implemented. New drops save a name and a blank URL for older readers. File owns its status using the existing protocol. Unmarked URLs keep their original interpretation. Property-event timing and changes to existing defaults remain separate compatibility decisions. [File persistence and status record](../executions/2026-12-06-file-persistence-and-status.md) [Lifecycle proposal](2026-12-06-node-base-lifecycle.md)
 
+**Built-in category pass.** Events is the first category reviewed on `LG/dev_node_base`. Reviewed all 14 registrations in `src/nodes/events.js`, including `basic/data_store`. The pass adds usage guidance and corrects demonstrated routing, output freshness, timing, serialization and undo defects. [Events audit](../audits/2026-12-06-events-authoring.md) [Implementation record](../executions/2026-12-06-events-authoring.md)
+
+Logic follows Events on `LG/dev_node_base`. Reviewed all 10 Logic registrations and corrected boolean port reads, Selector and Sequence value handling, and invalid loop invocations while keeping saved ports, modes and loop call scopes. [Logic audit](../audits/2026-12-06-logic-authoring.md) [Implementation record](../executions/2026-12-06-logic-authoring.md)
+
+Math follows Logic on `LG/dev_node_base`. Reviewed all 24 `math/*` registrations in `src/nodes/math.js`. Corrected scalar conversion, descending range clamping, rolling-window state, boolean outputs, undefined increments and invalid octave counts. The six Math3D registrations in the same file belong with the separate Math3D category review. [Math audit](../audits/2026-12-06-math-authoring.md) [Implementation record](../executions/2026-12-06-math-authoring.md)
+
+Math3D follows Math on `LG/dev_node_base`. Reviewed 21 registrations across `math3d.js` and the six vector helpers in `math.js`. Corrected both Euler host signatures, zero normalization, missing quaternion pass-through, input loss in component splitters and remap source retention. [Math3D audit](../audits/2026-12-06-math3d-authoring.md) [Implementation record](../executions/2026-12-06-math3d-authoring.md)
+
+Geometry follows Math3D on `LG/dev_node_base`. Reviewed 12 active registrations, including five deferred LiteGL types. Corrected CPU geometry updates, mesh buffer replacement and script permission enforcement. The host camera and GPU draw paths still need real rendering verification. [Geometry audit](../audits/2026-12-06-geometry-authoring.md) [Implementation record](../executions/2026-12-06-geometry-authoring.md)
+
+Strings follows Geometry on `LG/dev_node_base`. Reviewed eight registrations, replaced generated wrappers with named classes, and fixed precision bounds and stale table outputs. [Strings audit](../audits/2026-12-07-strings-authoring.md) [Implementation record](../executions/2026-12-07-strings-authoring.md)
+
+Objects follows Strings on `LG/dev_node_base`. Reviewed ten registrations and corrected script permission, stale method receivers, property result freshness and JSON Editor paths. [Objects audit](../audits/2026-12-07-objects-authoring.md) [Implementation record](../executions/2026-12-07-objects-authoring.md)
+
 Watch follows Interface on `LG/dev_node_base`. Reviewed the dedicated Tree display and legacy `watch/value` replacement. Corrected branch hit testing, scheduled redraws, and input refresh on stopped graphs. [Watch audit](../audits/2026-12-07-watch-authoring.md) [Implementation record](../executions/2026-12-07-watch-authoring.md)
 
 ## Status at a glance

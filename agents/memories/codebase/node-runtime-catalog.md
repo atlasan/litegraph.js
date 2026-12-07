@@ -35,6 +35,18 @@ The [Basics lifecycle checks](../../../test/basics-lifecycle.test.js) exercise S
 
 File stores drop identity as `properties.dropped_file` with an empty `url`. Its bytes and request state live on the instance. Its constructor opts out of automatic per-turn status and publishes its own messages through the existing execution-state protocol. [File persistence and status record](../../executions/2026-12-06-file-persistence-and-status.md)
 
+The Events pass includes the 13 `events/*` registrations and `basic/data_store` in `src/nodes/events.js`. [Events audit](../../audits/2026-12-06-events-authoring.md) [Events regression tests](../../../test/events-authoring.test.js)
+
+The Logic pass covers all 10 `logic/*` registrations in `src/nodes/logic.js`. It distinguishes data and execution ports for selectors and boolean operations, and guards malformed loop ranges and invocations. [Logic audit](../../audits/2026-12-06-logic-authoring.md) [Logic regressions](../../../test/logic-authoring.test.js)
+
+The Math pass covers 24 `math/*` registrations in `src/nodes/math.js`. That file also registers six `math3d/*` vector helpers. The Math3D pass covers those six helpers plus 15 types in `src/nodes/math3d.js`. The two Euler input nodes support both the bundled gl-matrix and LiteGL signatures while preserving their host rotation order. Quaternion-to-Euler still needs a host `quat.toEuler` helper. [Math3D audit](../../audits/2026-12-06-math3d-authoring.md) [Math3D regressions](../../../test/math3d-authoring.test.js) [Math audit](../../audits/2026-12-06-math-authoring.md) [Math regressions](../../../test/math-authoring.test.js)
+
+The Geometry pass covers seven eagerly registered types and five deferred LiteGL types in `src/nodes/geometry.js`. Plain gl-matrix is sufficient for the tested instance and transform math. Mesh conversion has a CPU-buffer fixture and late registration is covered separately. [Geometry audit](../../audits/2026-12-06-geometry-authoring.md) [Geometry tests](../../../test/geometry-authoring.test.js)
+
+The Strings pass covers all eight `string/*` registrations in `src/nodes/strings.js`. They use named classes with the original ports and saved defaults. [Strings audit](../../audits/2026-12-07-strings-authoring.md) [Strings tests](../../../test/strings-authoring.test.js)
+
+The Objects pass covers all ten `objects/*` registrations in `src/nodes/objects.js`. Evaluate honours the script gate, Method Widget discards disconnected receivers, and JSON Editor+ uses own-data paths. Set Property still mutates its source and Merge retains a shared result. [Objects audit](../../audits/2026-12-07-objects-authoring.md) [Objects tests](../../../test/objects-authoring.test.js)
+
 The Watch pack contributes the Tree display for `basic/watch` and the automatic `watch/value` replacement. Tree samples bounded snapshots, tracks expansion for the editor session and requests redraw after interaction. [Watch audit](../../audits/2026-12-07-watch-authoring.md) [Watch tests](../../../test/watch-tree.test.js)
 
 ## Node-only additions
