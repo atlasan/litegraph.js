@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-08 | [Node base integration into LG/dev](2026-12-08-node-base-integration.md) | Final; clean-clone local CI passed on `b6e7a37` |
 | 2026-12-07 | [Node base unification handoff](2026-12-07-node-base-handoff.md) | Commit series, validation and remaining work |
 | 2026-12-07 | [WebGL FX authoring pass](2026-12-07-webgl-fx-authoring.md) | Shared reuse, FX feedback and Bokeh target ownership |
 | 2026-12-07 | [WebGL Textures authoring pass](2026-12-07-webgl-textures-authoring.md) | Texture drops, Color fallback and Downsample feedback |

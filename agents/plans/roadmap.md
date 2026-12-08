@@ -116,7 +116,7 @@ WebGL Textures follows Watch on `LG/dev_node_base`. The `gltextures.js` pass cor
 
 WebGL FX follows WebGL Textures on `LG/dev_node_base`. The four FX types and shared texture target callers render through scratch space when a sampler and destination alias. Both input identity in Texture reuse mode and separate outputs in the existing FX reuse mode are preserved. [WebGL FX audit](../audits/2026-12-07-webgl-fx-authoring.md) [Implementation record](../executions/2026-12-07-webgl-fx-authoring.md)
 
-**Checkpoint.** The next category is WebGL shader graphs in `glshaders.js`. Libraries, LiteGraph introspection, Node process/system and graph-specific contracts also have dedicated review pending. The [handoff](../executions/2026-12-07-node-base-handoff.md) records the local commit series, remaining compatibility decisions and acceptance work.
+**Checkpoint.** The first node base series is [integrated into `LG/dev`](../executions/2026-12-08-node-base-integration.md). The next category is WebGL shader graphs in `glshaders.js`. Libraries, LiteGraph introspection, Node process/system and graph-specific contracts also have dedicated review pending. The [handoff](../executions/2026-12-07-node-base-handoff.md) records the local commit series, remaining compatibility decisions and acceptance work.
 
 ## Status at a glance
 
