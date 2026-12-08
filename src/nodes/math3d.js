@@ -15,8 +15,24 @@ function isNumberArray(value, minLength) {
     return true;
 }
 
+// The bundled gl-matrix takes three degree scalars. LiteGL replaces it with a radians-vector helper.
+function quaternionFromRadians(out, angles) {
+    const convert = quat.fromEuler;
+    if (typeof convert !== "function") return false;
+    if (convert.length >= 4) {
+        const x = angles[0] * MATH3D_RAD2DEG;
+        const y = angles[1] * MATH3D_RAD2DEG;
+        const z = angles[2] * MATH3D_RAD2DEG;
+        convert.call(quat, out, x, y, z);
+    } else {
+        convert.call(quat, out, angles);
+    }
+    return true;
+}
+
 class Math3DMat4 {
     static desc = "Builds a 4×4 matrix from translation, rotation (Euler, in degrees by default) and scale.";
+    static usage = "Connect T, R and S or edit the saved vectors. R is in degrees by default. Requires gl-matrix and uses the host Euler convention.";
 
     static title = "mat4";
 
@@ -55,13 +71,11 @@ class Math3DMat4 {
             T = isNumberArray(T, 3) ? T : this.properties.T;
             R = isNumberArray(R, 3) ? R : this.properties.R;
             S = isNumberArray(S, 3) ? S : this.properties.S;
+            const angleScale = this.properties.R_in_degrees ? this.DEG2RAD : 1;
+            vec3.scale(temp_vec3, R, angleScale);
+            if (!quaternionFromRadians(Q, temp_vec3)) return;
             mat4.identity(M);
             mat4.translate(M, M, T);
-            if (this.properties.R_in_degrees) {
-                temp_vec3.set(R);
-                vec3.scale(temp_vec3, temp_vec3, this.DEG2RAD);
-                quat.fromEuler(Q, temp_vec3);
-            } else quat.fromEuler(Q, R);
             mat4.fromQuat(temp_mat4, Q);
             mat4.multiply(M, M, temp_mat4);
             mat4.scale(M, M, S);
@@ -81,7 +95,8 @@ LiteGraph.registerNodeType("math3d/mat4", Math3DMat4);
 class Math3DOperation {
 
     static title = "Operation";
-    static desc = "Easy math 3D operators";
+    static desc = "Apply arithmetic to vectors or scalar operands.";
+    static usage = "Choose OP. Scalars are repeated across all three components. Dot returns a number and other operators return a vector. Requires gl-matrix.";
 
     constructor() {
         this.addInput("A", "number,vec3");
@@ -204,7 +219,8 @@ class Math3DVec3Scale {
     static inputProperties = { f: "f" };
 
     static title = "vec3_scale";
-    static desc = "scales the components of a vec3";
+    static desc = "Scale each component of a vector.";
+    static usage = "Connect in and set or wire f. The result uses a reusable vector buffer.";
 
     constructor() {
         this.addInput("in", "vec3");
@@ -235,7 +251,8 @@ LiteGraph.registerNodeType("math3d/vec3-scale", Math3DVec3Scale);
 class Math3DVec3Length {
 
     static title = "vec3_length";
-    static desc = "returns the module of a vector";
+    static desc = "Measure the Euclidean length of a vector.";
+    static usage = "Connect a vec3 to in. The number output is the distance from the origin.";
 
     constructor() {
         this.addInput("in", "vec3");
@@ -257,7 +274,8 @@ LiteGraph.registerNodeType("math3d/vec3-length", Math3DVec3Length);
 class Math3DVec3Normalize {
 
     static title = "vec3_normalize";
-    static desc = "returns the vector normalized";
+    static desc = "Scale a vector to unit length.";
+    static usage = "Connect a vec3 to in. A zero vector stays zero. The result uses a reusable vector buffer.";
 
     constructor() {
         this.addInput("in", "vec3");
@@ -272,9 +290,12 @@ class Math3DVec3Normalize {
         }
         var dist = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
         var data = this._data;
-        data[0] = v[0] / dist;
-        data[1] = v[1] / dist;
-        data[2] = v[2] / dist;
+        if (dist === 0) data.fill(0);
+        else {
+            data[0] = v[0] / dist;
+            data[1] = v[1] / dist;
+            data[2] = v[2] / dist;
+        }
 
         this.setOutputData(0, data);
     }
@@ -286,7 +307,8 @@ class Math3DVec3Lerp {
     static inputProperties = { f: "f" };
 
     static title = "vec3_lerp";
-    static desc = "returns the interpolated vector";
+    static desc = "Interpolate two vectors component by component.";
+    static usage = "Connect A and B. Set or wire f with 0 for A and 1 for B. Values outside that range extrapolate.";
 
     constructor() {
         this.addInput("A", "vec3");
@@ -323,7 +345,8 @@ LiteGraph.registerNodeType("math3d/vec3-lerp", Math3DVec3Lerp);
 class Math3DVec3Dot {
 
     static title = "vec3_dot";
-    static desc = "returns the dot product";
+    static desc = "Compute the dot product of two vectors.";
+    static usage = "Connect two vec3 values to A and B. The output is the sum of their corresponding component products.";
 
     constructor() {
         this.addInput("A", "vec3");
@@ -353,7 +376,8 @@ if (typeof(glMatrix)!=="undefined") {
     class Math3DQuaternion {
 
         static title = "Quaternion";
-        static desc = "quaternion";
+        static desc = "Build a quaternion from four components.";
+        static usage = "Set x, y, z and w or add their optional inputs. Enable normalize for a unit quaternion. Requires gl-matrix.";
 
         constructor() {
             this.addOutput("quat", "quat");
@@ -385,10 +409,11 @@ if (typeof(glMatrix)!=="undefined") {
 
 
     class Math3DRotation {
-    static inputProperties = { angle: "degrees", axis: "axis" };
+        static inputProperties = { angle: "degrees", axis: "axis" };
 
         static title = "Rotation";
-        static desc = "quaternion rotation";
+        static desc = "Build a quaternion from an angle and axis.";
+        static usage = "Set angle in degrees or connect degrees. Supply a unit vec3 axis. Requires gl-matrix.";
 
         constructor() {
             this.addInputs([
@@ -417,7 +442,8 @@ if (typeof(glMatrix)!=="undefined") {
     class MathEulerToQuat {
 
         static title = "Euler->Quat";
-        static desc = "Converts euler angles (in degrees) to quaternion";
+        static desc = "Convert Euler angles in degrees to a quaternion.";
+        static usage = "Connect euler or use the saved angles. The yaw, pitch and roll option keeps its existing component order. Requires a host Euler conversion.";
 
         constructor() {
             this.addInput("euler", "vec3");
@@ -432,12 +458,15 @@ if (typeof(glMatrix)!=="undefined") {
             if (!isNumberArray(euler, 3)) {
                 euler = this.properties.euler;
             }
-            if (typeof quat.fromEuler !== "function") return;
-            vec3.scale(this._degs, euler, MATH3D_DEG2RAD);
-            if (this.properties.use_yaw_pitch_roll)
-                this._degs = [this._degs[2], this._degs[0], this._degs[1]];
-            var R = quat.fromEuler(this._value, this._degs);
-            this.setOutputData(0, R);
+            const angles = this._degs;
+            vec3.scale(angles, euler, MATH3D_DEG2RAD);
+            if (this.properties.use_yaw_pitch_roll) {
+                const z = angles[2];
+                angles[2] = angles[1];
+                angles[1] = angles[0];
+                angles[0] = z;
+            }
+            if (quaternionFromRadians(this._value, angles)) this.setOutputData(0, this._value);
         }
     }
     LiteGraph.registerNodeType("math3d/euler_to_quat", MathEulerToQuat);
@@ -446,7 +475,8 @@ if (typeof(glMatrix)!=="undefined") {
     class MathQuatToEuler {
 
         static title = "Quat->Euler";
-        static desc = "Converts a quat to euler angles (rotX,rotY,rotZ) in degrees";
+        static desc = "Convert a quaternion to Euler angles in degrees.";
+        static usage = "Connect quat. This node uses the host quat.toEuler helper, such as the one supplied by LiteGL.";
 
         constructor() {
             this.addInput("quat", "quat");
@@ -470,7 +500,8 @@ if (typeof(glMatrix)!=="undefined") {
     class Math3DRotateVec3 {
 
         static title = "Rot. Vec3";
-        static desc = "rotate a point";
+        static desc = "Rotate a vector using a quaternion.";
+        static usage = "Connect vec3 and quat. Without a quaternion, the vector passes through unchanged. Requires gl-matrix.";
 
         constructor() {
             this.addInputs([
@@ -488,7 +519,7 @@ if (typeof(glMatrix)!=="undefined") {
             }
             var quat = this.getInputData(1);
             if (quat == null) {
-                this.setOutputData(vec);
+                this.setOutputData(0, vec);
             } else {
                 this.setOutputData(0, vec3.transformQuat(vec3.create(), vec, quat));
             }
@@ -500,7 +531,8 @@ if (typeof(glMatrix)!=="undefined") {
     class Math3DMultQuat {
 
         static title = "Mult. Quat";
-        static desc = "rotate quaternion";
+        static desc = "Multiply two quaternions in A × B order.";
+        static usage = "Connect A and B. The result is a quaternion and the order of the inputs matters. Requires gl-matrix.";
 
         constructor() {
             this.addInputs([
@@ -530,10 +562,11 @@ if (typeof(glMatrix)!=="undefined") {
 
 
     class Math3DQuatSlerp {
-    static inputProperties = { factor: "factor" };
+        static inputProperties = { factor: "factor" };
 
         static title = "Quat Slerp";
-        static desc = "quaternion spherical interpolation";
+        static desc = "Interpolate two quaternions along a spherical path.";
+        static usage = "Connect A and B. Wire factor or use its saved value. A factor of 0 selects A and 1 selects B. Requires gl-matrix.";
 
         constructor() {
             this.addInputs([
@@ -569,7 +602,8 @@ if (typeof(glMatrix)!=="undefined") {
     class Math3DRemapRange {
 
         static title = "Remap Range";
-        static desc = "remap a 3D range";
+        static desc = "Map each vector component between two intervals.";
+        static usage = "Set the source and target bounds per axis. remap maps the last valid source sample and clamped reports that source limited to its bounds. Requires gl-matrix.";
 
         constructor() {
             this.addInput("vec3", "vec3");
@@ -582,49 +616,30 @@ if (typeof(glMatrix)!=="undefined") {
                 target_min: [-1, -1, 0],
                 target_max: [1, 1, 0],
             };
+            this._source = vec3.create();
             this._value = vec3.create();
             this._clamped = vec3.create();
         }
 
         onExecute() {
-            var vec = this.getInputData(0);
-            if (isNumberArray(vec, 3)) this._value.set(vec);
-            var range_min = this.properties.range_min;
-            var range_max = this.properties.range_max;
-            var target_min = this.properties.target_min;
-            var target_max = this.properties.target_max;
+            const vector = this.getInputData(0);
+            const source = this._source;
+            if (isNumberArray(vector, 3)) vec3.copy(source, vector);
+            const { range_min, range_max, target_min, target_max } = this.properties;
 
-            // swap to avoid errors
-            /*
-            if(range_min > range_max)
-            {
-                range_min = range_max;
-                range_max = this.properties.range_min;
-            }
-
-            if(target_min > target_max)
-            {
-                target_min = target_max;
-                target_max = this.properties.target_min;
-            }
-            */
-
-            for (var i = 0; i < 3; ++i) {
-                var r = range_max[i] - range_min[i];
-                this._clamped[i] = LiteGraph.clamp(
-                    this._value[i],
-                    range_min[i],
-                    range_max[i],
-                );
-                if (r == 0) {
+            for (let i = 0; i < 3; i++) {
+                const low = range_min[i];
+                const high = range_max[i];
+                const span = high - low;
+                this._clamped[i] = LiteGraph.clamp(source[i], Math.min(low, high), Math.max(low, high));
+                if (span === 0) {
                     this._value[i] = (target_min[i] + target_max[i]) * 0.5;
                     continue;
                 }
 
-                var n = (this._value[i] - range_min[i]) / r;
-                if (this.properties.clamp) n = LiteGraph.clamp(n, 0, 1);
-                var t = target_max[i] - target_min[i];
-                this._value[i] = target_min[i] + n * t;
+                let fraction = (source[i] - low) / span;
+                if (this.properties.clamp) fraction = LiteGraph.clamp(fraction, 0, 1);
+                this._value[i] = target_min[i] + fraction * (target_max[i] - target_min[i]);
             }
 
             this.setOutputData(0, this._value);

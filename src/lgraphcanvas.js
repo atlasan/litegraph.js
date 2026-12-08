@@ -6836,7 +6836,7 @@ export class LGraphCanvas {
         }
         widget.value = value;
         const firstLocalValue = input && !Object.hasOwn(input, "localValue");
-        const changed = firstLocalValue || !LGraphCanvas.sameValue(old_value, value);
+        let changed = firstLocalValue || !LGraphCanvas.sameValue(old_value, value);
         if (input) input.localValue = value;
         // value changed: notify with the new value (text widgets used to report the old one)
         if (changed) {
@@ -6846,7 +6846,19 @@ export class LGraphCanvas {
         }
         // a bound property is written before the change is recorded, so the history entry includes it
         if (widget.options && widget.options.property && Object.hasOwn(node.properties ?? {}, widget.options.property)) {
-            node.setProperty(widget.options.property, value);
+            const property = widget.options.property;
+            const previous = node.properties[property];
+            node.setProperty(property, value);
+            const accepted = node.properties[property];
+            if (!Object.is(accepted, value) && Object.is(accepted, previous)) {
+                widget.value = accepted;
+                if (firstLocalValue) delete input.localValue;
+                else if (input) input.localValue = old_value;
+                return false;
+            }
+            widget.value = value = accepted;
+            if (input) input.localValue = accepted;
+            changed = firstLocalValue || !LGraphCanvas.sameValue(old_value, accepted);
         }
         if (changed && !widget.options?.property) ExecutionEngine.touch(node);
         if (changed && node.getOutputFromWidget?.(widget)) node.doUpdateBindedOutputProperties();
@@ -8715,19 +8727,11 @@ export class LGraphCanvas {
                 }
             }
             const prevValue = node.properties[property];
-            node.properties[property] = value;
-
-            // as setProperty: onPropertyChanged returning false vetoes (reverted, no event, no history entry)
-            const r = CallbackHandler.fireHookThenEvent(node, "onPropertyChanged", [property, value, prevValue], node.graph, "node-property-changed",
-                () => node.properties[property] !== prevValue ? { node, name: property, value: node.properties[property], previous: prevValue } : null,
-                { veto: false });
-            if(CallbackHandler.is(r, false)){
-                node.properties[property] = prevValue;
-                LiteGraph.log_debug("lgraphcanvas","showEditPropertyValue","setValue","prevent property set by cbHandler",property,value,prevValue,r);
-            } else {
+            node.setProperty(property, value);
+            if (!Object.is(node.properties[property], prevValue)) {
                 node.graph?.onGraphChanged({action: "propertyChanged", doSave: true});
             }
-            
+
             if(options.onclose)
                 options.onclose();
             dialog.close();

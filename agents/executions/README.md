@@ -6,6 +6,29 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-07 | [Node base unification handoff](2026-12-07-node-base-handoff.md) | Commit series, validation and remaining work |
+| 2026-12-07 | [WebGL FX authoring pass](2026-12-07-webgl-fx-authoring.md) | Shared reuse, FX feedback and Bokeh target ownership |
+| 2026-12-07 | [WebGL Textures authoring pass](2026-12-07-webgl-textures-authoring.md) | Texture drops, Color fallback and Downsample feedback |
+| 2026-12-07 | [Watch authoring pass](2026-12-07-watch-authoring.md) | Tree interaction, input refresh and saved compatibility |
+| 2026-12-07 | [Interface authoring pass](2026-12-07-interface-authoring.md) | Widget authoring, lifecycle and workflow verification |
+| 2026-12-07 | [HTML authoring pass](2026-12-07-html-authoring.md) | Preview, listener and DOM mutation regressions |
+| 2026-12-07 | [Network authoring pass](2026-12-07-network-authoring.md) | Request, socket, signaling and server regressions |
+| 2026-12-07 | [Audio authoring pass](2026-12-07-audio-authoring.md) | Web Audio lifecycle and compatibility regressions |
+| 2026-12-07 | [MIDI authoring pass](2026-12-07-midi-authoring.md) | MIDI lifecycle, message encoding and compatibility regressions |
+| 2026-12-07 | [Input authoring pass](2026-12-07-input-authoring.md) | Gamepad host sampling and compatibility regressions |
+| 2026-12-07 | [Color authoring pass](2026-12-07-color-authoring.md) | Palette validation and compatibility regressions |
+| 2026-12-07 | [Graphics authoring pass](2026-12-07-graphics-authoring.md) | Node help, canvas state and media lifecycle regressions |
+| 2026-12-07 | [Objects authoring pass](2026-12-07-objects-authoring.md) | Node help, script permission, cache and editor regressions |
+| 2026-12-07 | [Strings authoring pass](2026-12-07-strings-authoring.md) | Named classes, node help and targeted regressions |
+| 2026-12-06 | [Geometry authoring pass](2026-12-06-geometry-authoring.md) | Node help, CPU geometry fixes and compatibility regressions |
+| 2026-12-06 | [Math3D authoring pass](2026-12-06-math3d-authoring.md) | Node help, host rotation compatibility and vector regressions |
+| 2026-12-06 | [Math authoring pass](2026-12-06-math-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [Logic authoring pass](2026-12-06-logic-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [Events authoring pass](2026-12-06-events-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [File persistence and execution status](2026-12-06-file-persistence-and-status.md) | Backward-compatible drop metadata and explicit I/O status ownership |
+| 2026-12-06 | [Basics lifecycle fixes](2026-12-06-basics-lifecycle.md) | Five implementation priorities and regression checks |
+| 2026-12-06 | [Node behavior and authoring investigation](2026-12-06-node-authoring-investigation.md) | final; source inventory, deterministic probes, worked examples and validation |
+| 2026-12-06 | [Shared node API and Basics contract pass](2026-12-06-node-base.md) | final; 1,238 Jest, 34 browser, 5 parity; integration worker timeout passed in isolated retry |
 | 2026-12-06 | [Node search polish](2026-12-06-node-search-polish.md): safe slot probing (`LiteGraph.Search.ProbeSlots`), tighter subsequences, highlight mapping, search box key, focus and insertion fixes, palette sync | final; 54/54 golden cases; clean-clone local CI passed on `89d61036` |
 | 2026-12-06 | [LG/dev local and remote integration](2026-12-06-dev-remote-merge.md) | final; clean-clone local CI passed on `921b9047` |
 | 2026-12-04 | [Node search track](2026-12-04-node-search.md): step 1 baseline (54 golden ranking cases, keystroke benchmark); step 2 tags and keywords; step 3 index and forgiving matcher; step 4 query language; step 5 type compatibility; step 6 ranking and usage; step 7 providers; step 8 search box; step 9 shared palette search | 54/54 cases pass; p95 4.24 ms at 1,000 synthetic types |

@@ -682,7 +682,7 @@ export class LGraph {
                         this._step_node = node; // its own turn: runStep reports it below
                         try { node.doExecute(); } finally { this._step_node = null; }
                         // one message per change, not one per step
-                        if (node.execution_state?.status !== "done") this.reportExecutionState(node, "status", { status: "done" });
+                        if (!node.constructor.reportsExecutionStatus && node.execution_state?.status !== "done") this.reportExecutionState(node, "status", { status: "done" });
                     }
                 }
                 this.fixedtime += this.fixedtime_lapse;

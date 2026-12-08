@@ -4,6 +4,25 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 
 | Date | Audit | Scope |
 |---|---|---|
+| 2026-12-07 | [WebGL FX authoring review](2026-12-07-webgl-fx-authoring.md) | Shared render targets, feedback and reuse identity |
+| 2026-12-07 | [WebGL Textures authoring review](2026-12-07-webgl-textures-authoring.md) | Texture source, preview, fallback and pool ownership |
+| 2026-12-07 | [Watch authoring review](2026-12-07-watch-authoring.md) | Tree snapshots, branch handling, redraw, and legacy migration |
+| 2026-12-07 | [Interface authoring review](2026-12-07-interface-authoring.md) | Widget bindings, pointer gestures, saved controls and rendering |
+| 2026-12-07 | [HTML authoring review](2026-12-07-html-authoring.md) | DOM ownership, preview identity, control bindings and saved compatibility |
+| 2026-12-07 | [Network authoring review](2026-12-07-network-authoring.md) | Browser and Node lifecycle, message delivery and saved compatibility |
+| 2026-12-07 | [Audio authoring review](2026-12-07-audio-authoring.md) | Native audio routes, resource ownership, script permission and saved compatibility |
+| 2026-12-07 | [MIDI authoring review](2026-12-07-midi-authoring.md) | Message encoding, device subscriptions and saved compatibility |
+| 2026-12-07 | [Input authoring review](2026-12-07-input-authoring.md) | Gamepad polling, neutral data, press events and saved compatibility |
+| 2026-12-07 | [Color authoring review](2026-12-07-color-authoring.md) | Palette stops, output ownership and saved compatibility |
+| 2026-12-07 | [Graphics authoring review](2026-12-07-graphics-authoring.md) | All Graphics registrations, canvas state and media lifecycle |
+| 2026-12-07 | [Objects authoring review](2026-12-07-objects-authoring.md) | All Objects registrations, ownership, permissions and saved compatibility |
+| 2026-12-07 | [Strings authoring review](2026-12-07-strings-authoring.md) | All Strings registrations, text coercion and saved compatibility |
+| 2026-12-06 | [Geometry authoring review](2026-12-06-geometry-authoring.md) | Active Geometry registrations, geometry revisions and LiteGL boundaries |
+| 2026-12-06 | [Math3D authoring review](2026-12-06-math3d-authoring.md) | All Math3D registrations, host signatures and saved vector wiring |
+| 2026-12-06 | [Math authoring review](2026-12-06-math-authoring.md) | All Math registrations, saved bindings, numeric contracts and state |
+| 2026-12-06 | [Logic authoring review](2026-12-06-logic-authoring.md) | All Logic registrations, value routing, saved compatibility and loop safety |
+| 2026-12-06 | [Events authoring review](2026-12-06-events-authoring.md) | All Events pack registrations, execution and saved compatibility |
+| 2026-12-06 | [Shared node API and Basics](2026-12-06-node-base.md) | Slot/property contracts, constants, arrays, comparison and concrete remaining async/display work |
 | 2026-11-29 | [0.18.1 node families](2026-11-29-node-families.md) | Built-in and optional source inventory, host boundaries, input and diagnostic review findings |
 | 2026-11-23 | [Editor examples](2026-11-23-editor-examples.md) | The 34 editor examples in the browser: model, `checkExecution`, sizes, observability, purpose; 3 library findings |
 | 2026-11-23 | [State audit](2026-11-23-state-audit.md) | Whole project after Waves 6–7, flows and panels: delivered work, open items classified (MUST, FIX, NICE, IDEA, DECISION), record inconsistencies, release readiness |

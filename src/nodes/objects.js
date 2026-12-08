@@ -4,254 +4,86 @@ import { LiteGraph } from "../litegraph.js";
 LiteGraph.setupPlatform();
 LiteGraph.packs.open({ id: "litegraph/objects", version: LiteGraph.VERSION, title: "Objects", description: "Plain JavaScript objects: read and set properties, keys, merge, evaluate and inspect.", tags: ["object", "json"], builtin: true });
 
-// EG METHOD
-
-// function mMETHOD(){
-//     this.properties = { };
-//     // this.addInput("onTrigger", LiteGraph.ACTION);
-//     // this.addInput("condition", "boolean");
-//     // this.addOutput("true", LiteGraph.EVENT);
-//     // this.addOutput("false", LiteGraph.EVENT);
-//     this.mode = LiteGraph.ON_TRIGGER;
-// }
-// mMETHOD.title = "Branch";
-// mMETHOD.desc = "Branch execution on condition";
-// mMETHOD.prototype.onExecute = function(param, options) {
-//     // this.triggerSlot(0);
-// };
-// mMETHOD.prototype.onAction = function(action, param, options){
-// };
-// mMETHOD.prototype.onGetInputs = function() {
-//     //return [["optional slot in", 0]];
-// };
-// mMETHOD.prototype.onGetOutputs = function() {
-//     //return [["optional slot out", 0]];
-// };
-// LiteGraph.registerNodeType("objects/egnode", mMETHOD);
-
-// --------------------------
-
 class objProperties {
-
     static title = "OBJ props";
-    static desc = "Properties for objects";
+    static desc = "List an object's own enumerable keys.";
+    static usage = "Connect obj. Reads the current keys on execution and outputs an empty list when no object is available.";
 
     constructor() {
-
         this.addInput("obj", "object");
-        // this.addInput("condition", "boolean");
-
         this.addOutput("properties", "array");
-        // this.addOutput("false", LiteGraph.EVENT);
-
-        // this.mode = LiteGraph.ON_TRIGGER;
-        // this.widget = this.addWidget("text","prop.","",this.setValue.bind(this) );
-        // this.widgets_up = true;
-        // this.size = [140, 30];
-        this._value = null;
-        this._objProperties = [];
     }
 
     onExecute() {
-        var data = this.getInputData(0);
-        if (data != null) {
-            this._value = data;
-            try{
-                this._objProperties = Object.keys(this._value);
-            }catch(e) {
-                LiteGraph.logDiagnostic("error", "objects/properties", e);
+        const object = this.getInputData(0);
+        let keys = [];
+        if (object != null) {
+            try {
+                keys = Object.keys(object);
+            } catch (error) {
+                LiteGraph.logDiagnostic("error", "objects/properties", error);
             }
-            this.setOutputData(0, this._objProperties);
         }
-    }
-    onAction() {
-        // should probably execute on action
-    }
-    onGetInputs() {
-        // return [["in", 0]];
-    }
-    onGetOutputs() {
-        // return [["out", 0]];
-    }
-    getTitle() {
-    //    if (this.flags.collapsed) {
-    //    }
-        return this.title;
-    }
-    onPropertyChanged() {
-        // this.widget.value = value;
+        this.setOutputData(0, keys);
     }
 }
 LiteGraph.registerNodeType("objects/properties", objProperties);
 
-// --------------------------
-
-// node events
-/*
-onWidgetChanged
-*/
-
-
-// widgets
-/*
-
-this.widg_prop = this.addWidget("property","prop.","",this.setValue.bind(this) );
-this.widg_prop = this.addWidget("combo","prop.",this.properties.prop,{ property: "prop", values: [] }); //,this.setValue.bind(this) );
-
-// to put it before inputs
-this.widgets_up = true;
-
-// remove or update does not exists :: should save index to do it :: this.removeWidget();
-// to clear
-this.widgets = [];
-// readd if needed
-this.widg_prop = this.addWidget();
-
-// can specify draw function
-obWidget.draw = function(ctx, node, widget_width, y, H){
-
-}
-// can override sizing
-obWidget.computeSize = function(width, height){
-    return [newW,newH];
-}
-
-obWidget.mouse = function(){
-    return b_isDirtyCanvas; // can specify if canvas should get dirty
-}
-
-obWidget.callback = function(value, canvas, node, pos, event){
-
-}
-
-*/
-
-// --------------------------
-
-
 class objPropertyWidget {
-
     static title = "Obj Prop widget";
-    static desc = "Choose a property for an object";
+    static desc = "Select and read a property from a wired object.";
+    static usage = "Connect obj and choose a key in the widget. The output follows that property and clears when the source is removed.";
 
     constructor() {
-
         this.addInput("obj", "object");
-        // this.addInput("condition", "boolean");
-
         this.addOutput("value", "*");
-        // this.addOutput("false", LiteGraph.EVENT);
-
         this.addProperty("prop", 0);
-
-        // this.mode = LiteGraph.ON_REQUEST; // to be optimized, could run always
-        // this.widg_prop = this.addWidget("property","prop.","",this.setValue.bind(this) );
-        this.widg_prop = this.addWidget("combo","prop.",this.properties.prop,{ property: "prop", values: [] }); // ,this.setValue.bind(this) );
-        // this.widgets_up = true;
-        // this.size = [140, 30];
-
-        this._obin = null;
-        this._value = null;
-        this._objProperties = [];
+        this.widg_prop = this.addWidget("combo", "prop.", this.properties.prop, { property: "prop", values: [] });
     }
 
-    setValue(v) {
-        this.properties.prop = v;
-        this.widg_prop.value = v;
+    setValue(value) {
+        this.setProperty("prop", value);
     }
 
-    updateFromInput() {
-        let refresh_ancestors = true;
-        var data = this.getInputData(0, refresh_ancestors);
-        if (data != null) {
-            this._obin = data;
-            if(this._obin) { // } && typeof this._obin == "Object"){
-                // TODO should detect change or rebuild use a widget/action to refresh properties list
-                try{
-                    this._objProperties = Object.keys(this._obin);
-                    if(this._objProperties && this._objProperties.sort){
-                        this._objProperties = this._objProperties.sort();
-                    }
-                }catch(e) {
-                    LiteGraph.logDiagnostic("error", "objects/property_widget", this.name, "updateFromInput error", e);
-                }
-                // recreate property widget
-                if(this._objProperties) {
-                    // this.removeWidget();
-                    this.widgets = [];
-                    LiteGraph.logDiagnostic("trace", "objects/property_widget", "**propertywidget**","refreshing widget","will set previous value if found", this.properties.prop);
-                    this.widg_prop = this.addWidget("combo", "prop", this.properties.prop, { property: "prop", values: this._objProperties });
-                }
-                if(typeof this._obin[this.properties.prop] !== "undefined") {
-                    this._value = this._obin[this.properties.prop];
-                }else{
-                    this._value = null;
-                }
-            }else{
-                this._value = null;
-                this._objProperties = [];
+    updateFromInput(force = true) {
+        const object = this.getInputData(0, force);
+        let keys = [];
+        let value = null;
+        if (object != null) {
+            try {
+                keys = Object.keys(object).sort();
+                value = object[this.properties.prop] ?? null;
+            } catch (error) {
+                LiteGraph.logDiagnostic("error", "objects/property_widget", error);
             }
         }
-        if(!this.widg_prop.options) this.widg_prop.options = {};
-        this.widg_prop.options.values = this._objProperties;
-        this.setOutputData(0, this._value);
+        const previous = this.widg_prop.options.values;
+        if (previous.length !== keys.length || keys.some((key, index) => key !== previous[index])) {
+            this.widg_prop.options.values = keys;
+            this.setDirtyCanvas(true);
+        }
+        this.setOutputData(0, value);
     }
 
-    onConnectionsChange(connection, slot, connected, link_info) {
-        // only process the inputs
-        if (connection != LiteGraph.INPUT) {
-            return;
-        }
-        this.updateFromInput();
+    onConnectionsChange(connection) {
+        if (connection === LiteGraph.INPUT) this.updateFromInput();
     }
 
     onExecute() {
-        //this.updateFromInput();
-    }
-
-    onAction() {
-        // should probably execute on action
-        //this.updateFromInput();
-    }
-
-    onGetInputs() {
-        // return [["in", 0]];
-    }
-
-    onGetOutputs() {
-        // return [["out", 0]];
+        this.updateFromInput(false);
     }
 
     getTitle() {
-        if (this.flags.collapsed) {
-            return this.properties.prop;
-        }
-        return this.title;
-    }
-
-    onPropertyChanged(name, value) {
-        if(name == "value") {
-            this.widg_prop.value = value;
-        }
-    }
-
-    getExtraMenuOptions() {
-        return [{
-            content: "Console DBG", // has_submenu: false,
-            callback: function(menuitO,obX,ev,htmO,nodeX) {
-                LiteGraph.logDiagnostic("trace", "objects/property_widget", nodeX.widg_prop);
-                LiteGraph.logDiagnostic("trace", "objects/property_widget", nodeX);
-            },
-        }];
+        return this.flags.collapsed ? this.properties.prop : this.title;
     }
 }
 LiteGraph.registerNodeType("objects/property_widget", objPropertyWidget);
 
-
 class objMethodWidget {
 
     static title = "Obj Method widget";
-    static desc = "Choose and execute a method from an object";
+    static desc = "Select and call a method on a wired object.";
+    static usage = "Refresh lists method names. Select a method, wire its arguments and trigger execute. A class changes that port to new. The return value is published before executed fires.";
 
     constructor() {
         // this.addInput("onTrigger", LiteGraph.ACTION);
@@ -270,150 +102,66 @@ class objMethodWidget {
     }
 
     setValue(v) {
-        this.properties.method = v;
-        this.widg_prop.value = v;
+        this.setProperty("method", v);
     }
 
-    updateFromInput(v) {
-        var that = this;
-        let refresh_ancestors = true;
-        var data = this.getInputData(0, refresh_ancestors);
-        if (data != null) {
-            this._obin = data;
-            if(this._obin) { // } && typeof this._obin == "Object"){
-                // TODO should detect change or rebuild use a widget/action to refresh properties list
-                try{
-                    this._methods = [];
-                    // method 1, simple
-                    /* var allProps = Object.keys(this._obin);
-                    console.debug("Props",allProps);
-                    for(var iM in allProps){
-                        // console.debug("dbg prop",allProps[iM],typeof(this._obin[allProps[iM]]));
-                        if(typeof(this._obin[allProps[iM]]) == "function"){
-                            this._methods.push(allProps[iM]);
-                        }
-                    } */
-                    // method 2, better
-                    /* for(var iM in this._obin){
-                        // console.debug("dbg prop",allProps[iM],typeof(this._obin[allProps[iM]]));
-                        if(typeof(this._obin[iM]) == "function"){
-                            this._methods.push(iM);
-                        }
-                    } */
-                    // method 3
-                    this._objProperties = [];
-                    let currentObj = this._obin;
-                    do {
-                        Object.getOwnPropertyNames(currentObj).map(function(item){ if(!that._objProperties.includes(item)) that._objProperties.push(item) });
-                    } while ((currentObj = Object.getPrototypeOf(currentObj)));
-                    for(var iM in this._objProperties){
-                        if(typeof(this._obin[this._objProperties[iM]]) == "function"){
-                            this._methods.push(this._objProperties[iM]);
-                        }
+    updateFromInput() {
+        this._obin = this.getInputData(0, true) ?? null;
+        const methods = [];
+        if (this._obin != null) {
+            try {
+                const seen = new Set();
+                const names = new Set();
+                for (let object = Object(this._obin); object && !seen.has(object); object = Object.getPrototypeOf(object)) {
+                    seen.add(object);
+                    for (const name of Object.getOwnPropertyNames(object)) {
+                        if (names.has(name)) continue;
+                        names.add(name);
+                        const member = Object.getOwnPropertyDescriptor(object, name);
+                        if (typeof member?.value === "function") methods.push(name);
                     }
-                    if(this._methods && this._methods.sort) this._methods = this._methods.sort();
-                    LiteGraph.logDiagnostic("trace", "objects/method_widget", this.name, "got methods", this._methods);
-                    this.boxcolor = "#0F0";
-                }catch(e) {
-                    LiteGraph.logDiagnostic("warn", "objects/method_widget", "Err on methods get",e);
-                    this.boxcolor = "#F00";
                 }
-                if(this._methods) {
-                    // this.removeWidget();
-                    this.widgets = [];
-                    this.widg_prop = this.addWidget("combo","method",this.properties.method,{ property: "method", values: this._methods });
-                }
-
-            }else{
-                LiteGraph.logDiagnostic("trace", "objects/method_widget", "Invalid obj",data);
-                this._function = null;
-                this._methods = [];
-                this.boxcolor = "#F00";
+                methods.sort();
+            } catch (error) {
+                LiteGraph.logDiagnostic("warn", "objects/method_widget", "Could not list methods", error);
             }
-        }else{
-            LiteGraph.logDiagnostic("trace", "objects/method_widget", this.name, "empty data");
-            this.boxcolor = "#000";
         }
-        if(!this.widg_prop.options) this.widg_prop.options = {}; // reset widget options
-        this.widg_prop.options.values = this._methods; // set widget options
-
+        this._methods = methods;
+        this.widg_prop.options.values = methods;
         this.refreshMethodAndInputs();
+        this.setDirtyCanvas(true);
     }
 
     onConfigure() {
         this.updateFromInput();
-        this.refreshMethodAndInputs();
     }
 
-    onConnectionsChange(connection, slot, connected, link_info) {
-        LiteGraph.logDiagnostic("trace", "objects/method_widget", "onConnectionsChange", this.name, connection, slot, connected);
-        // only process the inputs
-        if (connection != LiteGraph.INPUT) {
-            return;
+    onConnectionsChange(connection, slot) {
+        if (connection === LiteGraph.INPUT && slot === 0) this.updateFromInput();
+    }
+
+    refreshMethodAndInputs(name = this.properties.method) {
+        let method = null;
+        try {
+            const member = name && this._obin != null ? this._obin[name] : null;
+            if (typeof member === "function") method = member;
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "objects/method_widget", "Could not read the selected method", error);
         }
-        this.updateFromInput();
-        this.refreshMethodAndInputs();
-    }
 
-    refreshMethodAndInputs(actVal) {
-        // TODO fixthis :: property is not yet updated?
-        actVal = actVal || this.properties.method; //this.widg_prop.value; // this.properties.method
-        if(actVal && this._obin && typeof this._obin[actVal] !== "undefined") {
-
-            // if changed, reset inputs
-            // if(this._function !== this._obin[actVal]){
-            //     for (var i = 3; i < this.inputs; ++i) {
-            //         this.removeSlot(i);
-            //     }
-            // }
-
-            this._function = this._obin[actVal];
-            
-            // inheritance ?
-            // using call or apply ?
-            // prototype ¿
-            // Uncaught (in promise) TypeError: can't access private field or method: object is not the right class
-            /*
-            BAD
-            var actVal = this.widg_prop.value; // this.properties.method
-            var r = this._obin.prototype[actVal].call(this._obin); */
-
-            // cycle inputs
-            var params = Array(this._function.length);
-            var names = LiteGraph.getParameterNames(this._function);
-            for (var i = 0; i < names.length; ++i) {
-                var exs = this.findInputSlot(names[i]);
-                if(exs == -1) {
-                    this.addInput(names[i],"",{auto: true, removable: false, nameLocked: true});
-                }
+        this._function = method;
+        this._isClass = !!method && /^class(?:\s|\{)/.test(Function.prototype.toString.call(method));
+        // Preserve the saved action label until an actual receiver can identify the method.
+        if (method) {
+            this.inputs[2].name = this._isClass ? "new" : "execute";
+            for (const name of LiteGraph.getParameterNames(method)) {
+                if (this.findInputSlot(name) === -1) this.addInput(name, "", { auto: true, removable: false, nameLocked: true });
             }
-            this._params = names;
-
-            // check if method is a class constructor
-            if((this._function?.prototype?.constructor+"").startsWith("class")){
-                this._isClass = true;
-                this.inputs[2].name = "new";
-            }else{
-                this._isClass = false;
-                this.inputs[2].name = "execute";
-            }
-
-        }else{
-            LiteGraph.logDiagnostic("trace", "objects/method_widget", "Invalid method",actVal);
-            this._function = null;
+        } else {
+            this.setOutputData(2, null);
         }
-        this.setOutputData(1, this._function); // update function output
+        this.setOutputData(1, method);
     }
-
-    onExecute() {
-        // this.updateFromInput();
-        // ?
-    }
-
-    // objMethodWidget.prototype.onPropertyChanged = function(name, value, prev_value){
-    //     console.debug?.("Property changed", name, value, prev_value)
-    //     this.refreshMethodAndInputs();
-    // }
 
     onWidgetChanged(name, value, prev_value) {
         LiteGraph.logDiagnostic("trace", "objects/method_widget", "Widget changed", name, value, prev_value);
@@ -427,59 +175,25 @@ class objMethodWidget {
         this.refreshMethodAndInputs(this.widg_prop.value);
     }
 
+    // Legacy delivery uses the presence of onExecute to queue actions for the next turn.
+    onExecute() {}
+
     onAction(action) {
-        // should probably execute on action
-        // this.updateFromInput();
-        if(action == "refresh") {
-            this.updateFromInput();
-        }else if(action == "execute" || action == "new") {
-            if (!this._function || typeof(this._function) == "function") {
-                LiteGraph.logDiagnostic("trace", "objects/method_widget", "NodeObjMethod Execute", "force recheck input and method");
-                // force check
-                this.updateFromInput();
-                this.refreshMethodAndInputs();
-            }
-            if(this._function && typeof(this._function) == "function") {
+        if (action !== "refresh" && action !== "execute" && action !== "new") return;
+        this.updateFromInput();
+        if (action === "refresh" || !this._function) return;
 
-                var parValues = [];
-                for (var i = 3; i < this.inputs.length; i++) {
-                    parValues.push(this.getInputData(i));
-                }
-
-                // call execute
-                LiteGraph.logDiagnostic("trace", "objects/method_widget", "NodeObjMethod Execute", this._function, this._obin, parValues);
-                try{
-                    let r;
-                    if(this._isClass){
-                        r = new this._function(...parValues); // this._function.apply(this, parValues);
-                    }else{
-                        // TODO: spread arguments
-                        r = this._function.call(this._obin, ...parValues); // this._function.apply(this, parValues);
-                        LiteGraph.logDiagnostic("trace", "objects/method_widget", "NodeObjMethod Execute", "result", r);
-                    }
-                    this.setOutputData(2, r); // update method result
-                    this.triggerSlot(0);
-                    this.boxcolor = "#0F0";
-                }catch(e){
-                    LiteGraph.logDiagnostic("warn", "objects/method_widget", "[NodeObjMethod]","execute error",e);
-                    this.boxcolor = "#F00";
-                }
-            }else{
-                LiteGraph.logDiagnostic("warn", "objects/method_widget", "NodeObjMethod Execute has not method", parValues);
-                this.setOutputData(1, null);
-                this.setOutputData(2, null);
-            }
-        }else{
-            LiteGraph.logDiagnostic("trace", "objects/method_widget", this.name, "unknown action", action);
+        const args = this.inputs.slice(3).map((_, index) => this.getInputData(index + 3));
+        try {
+            const result = this._isClass ? new this._function(...args) : this._function.apply(this._obin, args);
+            this.setOutputData(2, result);
+            this.triggerSlot(0);
+            this.boxcolor = "#0F0";
+        } catch (error) {
+            this.setOutputData(2, null);
+            this.boxcolor = "#F00";
+            LiteGraph.logDiagnostic("warn", "objects/method_widget", "Method execution failed", error);
         }
-    }
-
-    onGetInputs() {
-        // return [["in", 0]];
-    }
-
-    onGetOutputs() {
-        // return [["out", 0]];
     }
 
     getTitle() {
@@ -510,9 +224,10 @@ LiteGraph.registerNodeType("objects/method_widget", objMethodWidget);
 
 // eval a Global object
 class objEvalGlo {
-
     static title = "Eval Obj";
-    static desc = "Evaluate an object";
+    static desc = "Evaluate a trusted expression to obtain an object.";
+    static usage = "Set obj_eval to a JavaScript expression using DATA or node if needed. The result is null unless LiteGraph.allow_scripts is enabled.";
+    static widgets_info = { obj_eval: { type: "code" } };
 
     constructor() {
         this.size = [60, 30];
@@ -522,78 +237,48 @@ class objEvalGlo {
         this.data = {};
     }
 
-    // SINGLE object EVAL
-    onConfigure = function(o) {
-        if (o.properties.obj_eval)
-            this.compileCode(o.properties.obj_eval);
-    };
-
-    static widgets_info = {obj_eval: { type: "code" }};
-
-    onPropertyChanged = function(name, value) {
-        if (name == "obj_eval")
-            this.compileCode(value);
-    };
-
-    compileCode(code) {
+    onConfigure() {
+        this._source = undefined;
         this._func = null;
-        if (LiteGraph.allow_scripts){
-            // ok
-        }else{
-            LiteGraph.logDiagnostic("warn", "objects/evaluate", "Obj string not evaluated, LiteGraph.allow_scripts is false");
-        }
-        if (code.length > 256) {
-            LiteGraph.logDiagnostic("warn", "objects/evaluate", "Script too long, max 256 chars");
-        } else {
-            var code_eval = "return "+code;
-            // var forbidden_words = [
-            //     "script",
-            //     "body",
-            //     "document",
-            //     "eval",
-            //     "objEvalGlo",
-            //     "function"
-            // ]; //bad security solution
-            // for (var i = 0; i < forbidden_words.length; ++i) {
-            //     if (code_low.indexOf(forbidden_words[i]) != -1) {
-            //         console.warn?.("invalid script");
-            //         return;
-            //     }
-            // }
-            try {
-                this._func = new Function("DATA", "node", code_eval);
-                // console.debug("Evaluated",code,this._func);
-                this.title = (code+"").substring(0,33);
-                this.autoSize();
-            } catch (err) {
-                LiteGraph.logDiagnostic("error", "objects/evaluate", "Error parsing obj evaluation");
-                LiteGraph.logDiagnostic("error", "objects/evaluate", err);
-                this.title = "Eval ERR";
-                this.autoSize();
-            }
-        }
-        return false;
     }
 
-    onExecute() {
-        if (this.properties.obj_eval)
-            this.compileCode(this.properties.obj_eval);
-        if (!this._func) {
-            this.setOutputData(0, null);
+    onPropertyChanged(name) {
+        if (name === "obj_eval") this.onConfigure();
+    }
+
+    compileCode(code) {
+        this.onConfigure();
+        if (!LiteGraph.allow_scripts) return;
+        this._source = code;
+        if (typeof code !== "string" || !code) return;
+        if (code.length > 256) {
+            LiteGraph.logDiagnostic("warn", "objects/evaluate", "Script too long, max 256 chars");
             return;
         }
         try {
-            this.setOutputData(0, this._func(this.data, this));
-        } catch (err) {
-            this.setOutputData(0, null);
-            LiteGraph.logDiagnostic("error", "objects/evaluate", "Error in code eval");
-            LiteGraph.logDiagnostic("error", "objects/evaluate", err);
+            this._func = new Function("DATA", "node", "return " + code);
+            this.title = code.substring(0, 33);
+        } catch (error) {
+            this.title = "Eval ERR";
+            LiteGraph.logDiagnostic("error", "objects/evaluate", "Error parsing object expression", error);
         }
+        this.autoSize();
     }
 
-    // objEvalGlo.prototype.onGetOutputs = function() {
-    //     return [["C", ""]];
-    // };
+    onExecute() {
+        if (!LiteGraph.allow_scripts) this.onConfigure();
+        else if (this._source !== this.properties.obj_eval) this.compileCode(this.properties.obj_eval);
+
+        let value = null;
+        if (this._func) {
+            try {
+                value = this._func(this.data, this);
+            } catch (error) {
+                LiteGraph.logDiagnostic("error", "objects/evaluate", "Error in object expression", error);
+            }
+        }
+        this.setOutputData(0, value);
+    }
 }
 LiteGraph.registerNodeType("objects/evaluate", objEvalGlo);
 
@@ -602,7 +287,8 @@ LiteGraph.registerNodeType("objects/evaluate", objEvalGlo);
 class EventAsFunction {
 
     static title = "Event Function";
-    static desc = "Get a function binded to an event";
+    static desc = "Expose a function that emits an event when called.";
+    static usage = "Read fun to obtain the callback. Calling it fires executed. Call arguments are not forwarded.";
 
     constructor() {
         this.size = [60, 30];
@@ -635,7 +321,8 @@ LiteGraph.registerNodeType("objects/event_function", EventAsFunction);
 class ObjectProperty {
 
     static title = "Object property";
-    static desc = "Outputs the property of an object";
+    static desc = "Read a named property from an object.";
+    static usage = "Connect obj and set the property name. Missing properties produce undefined. An absent object clears the output.";
 
     constructor() {
         this.addInput("obj", "object");
@@ -648,8 +335,7 @@ class ObjectProperty {
     }
 
     setValue(v) {
-        this.properties.value = v;
-        this.widget.value = v;
+        this.setProperty("value", v);
     }
 
     getTitle() {
@@ -660,14 +346,12 @@ class ObjectProperty {
     }
 
     onPropertyChanged(name, value) {
-        this.widget.value = value;
+        if (name === "value") this.widget.value = value;
     }
 
     onExecute() {
-        var data = this.getInputData(0);
-        if (data != null) {
-            this.setOutputData(0, data[this.properties.value]);
-        }
+        const object = this.getInputData(0);
+        this.setOutputData(0, object == null ? object : object[this.properties.value]);
     }
 }
 LiteGraph.registerNodeType("objects/get_property", ObjectProperty);
@@ -675,7 +359,8 @@ LiteGraph.registerNodeType("objects/get_property", ObjectProperty);
 
 class ObjectKeys {
     static title = "Object keys";
-    static desc = "Outputs an array with the keys of an object";
+    static desc = "List the own enumerable keys of an object.";
+    static usage = "Connect obj to read its keys in enumeration order. An absent object yields an empty array.";
     constructor() {
         this.addInput("obj", "object");
         this.addOutput("keys", "array");
@@ -683,10 +368,8 @@ class ObjectKeys {
     }
 
     onExecute() {
-        var data = this.getInputData(0);
-        if (data != null) {
-            this.setOutputData(0, Object.keys(data));
-        }
+        const object = this.getInputData(0);
+        this.setOutputData(0, object == null ? [] : Object.keys(object));
     }
 }
 LiteGraph.registerNodeType("objects/object_keys", ObjectKeys);
@@ -695,7 +378,8 @@ LiteGraph.registerNodeType("objects/object_keys", ObjectKeys);
 class SetObject {
 
     static title = "Set property";
-    static desc = "Set property of object";
+    static desc = "Set a property on an object in place.";
+    static usage = "Connect obj and value, then enter the property name. The output shares the original object. Undefined values skip the write.";
 
     constructor() {
         this.addInput("obj", "object");
@@ -724,7 +408,8 @@ LiteGraph.registerNodeType("objects/set_property", SetObject);
 class MergeObjects {
 
     static title = "Merge Objects";
-    static desc = "Creates an object copying properties from others";
+    static desc = "Merge enumerable properties into a retained object.";
+    static usage = "Connect A and B. B overwrites matching keys from A. Keys stay until overwritten or cleared. Use Clear to start a new result.";
 
     constructor() {
         this.addInput("A", "object");
@@ -755,7 +440,8 @@ LiteGraph.registerNodeType("objects/merge_objects", MergeObjects);
 
 class ObjectEditorNode {
     static title = "JSON Editor+";
-    static desc = "Edit JSON and navigate/edit nested properties dynamically.";
+    static desc = "Edit JSON and inspect nested properties.";
+    static usage = "Enter JSON, choose a property and edit its value. Trigger set to apply the edit. The blank property selection edits the document root.";
 
     constructor() {
         this.addInput("set", LiteGraph.ACTION);
@@ -776,6 +462,7 @@ class ObjectEditorNode {
         // this.widgets_up = true;
         this.size = [300, 210];
         this._parsedValue = {};
+        this._validJSON = true;
         this._currentPath = ""; // Tracks property path
     }
 
@@ -795,11 +482,13 @@ class ObjectEditorNode {
     parseJSON(jsonString) {
         try {
             this._parsedValue = JSON.parse(jsonString);
+            this._validJSON = true;
             this.boxcolor = "#4CAF50"; // Green for valid JSON
             this._currentPath = ""; // Reset path when JSON is updated
             this.updatePropertyList();
         } catch (err) {
             this.boxcolor = "red"; // Red for invalid JSON
+            this._validJSON = false;
             this._parsedValue = null;
         }
         this.updateSelectedProperty();
@@ -816,7 +505,7 @@ class ObjectEditorNode {
     }
 
     updateSelectedProperty() {
-        if (!this._parsedValue) {
+        if (!this._validJSON) {
             this._currentPath = "";
             this.properties.selectedProp = "";
             this.updatePropertyList();
@@ -870,7 +559,7 @@ class ObjectEditorNode {
             LiteGraph.logDiagnostic("trace", "objects/json_editor", "UpdateOBWidget preCat",precCat,precValue);
             if (typeof precValue === "object" && precValue !== null) {
                 const subKeys = Object.keys(precValue).sort();
-                this.propSelector.options.values = ["", ".."].concat(subKeys.map(subKey => `${precCat}.${subKey}`));
+                this.propSelector.options.values = ["", ".."].concat(subKeys.map(subKey => `${precCat ? precCat + "." : ""}${subKey}`));
             }else{
                 this.propSelector.options.values = ["", ".."];
             }
@@ -895,20 +584,29 @@ class ObjectEditorNode {
     }
 
     getValueByPath(obj, path) {
-        return path.split('.').reduce((o, key) => (o ? o[key] : undefined), obj);
+        if (!path) return obj;
+        return path.split(".").reduce((value, key) => (
+            value != null && Object.hasOwn(value, key) ? value[key] : undefined
+        ), obj);
     }
 
     setValueByPath(obj, path, newValue) {
         const keys = path.split('.');
         let ref = obj;
         for (let i = 0; i < keys.length - 1; i++) {
-            if (typeof ref[keys[i]] !== "object" || ref[keys[i]] === null) {
-                ref[keys[i]] = {}; // Create sub-object if missing
+            const key = keys[i];
+            if (!Object.hasOwn(ref, key) || typeof ref[key] !== "object" || ref[key] === null) {
+                this.setOwnProperty(ref, key, {});
             }
-            ref = ref[keys[i]];
+            ref = ref[key];
         }
 
-        ref[keys[keys.length - 1]] = this.tryParseValue(newValue);
+        this.setOwnProperty(ref, keys.at(-1), this.tryParseValue(newValue));
+    }
+
+    setOwnProperty(object, key, value) {
+        if (Object.hasOwn(object, key)) object[key] = value;
+        else Object.defineProperty(object, key, { value, writable: true, configurable: true, enumerable: true });
     }
 
     onAction(action, value) {
@@ -918,10 +616,15 @@ class ObjectEditorNode {
     }
 
     updatePropertyValue(value) {
-        if (!this._parsedValue) return;
-
-        // this.setValueByPath(this._parsedValue, this._currentPath, value);
-        this.setValueByPath(this._parsedValue, this._currentPath, value);
+        if (!this._currentPath) {
+            this._parsedValue = this.tryParseValue(value);
+            this._validJSON = true;
+            this.boxcolor = "#4CAF50";
+        } else if (this._parsedValue && typeof this._parsedValue === "object") {
+            this.setValueByPath(this._parsedValue, this._currentPath, value);
+        } else {
+            return;
+        }
         this.properties.value = JSON.stringify(this._parsedValue, null, 2);
         this.widget.value = this.properties.value;
         this.setOutputData(0, this._parsedValue);

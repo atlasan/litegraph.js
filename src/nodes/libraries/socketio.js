@@ -17,7 +17,8 @@ LiteGraph.LibraryManager.registerLibrary({
 
 class LGSocketIO {
     static title = "Socket.IO Client";
-    static desc = "Connect to a Socket.IO server to send and receive data";
+    static desc = "Send and receive named Socket.IO events.";
+    static def = { usage: "Set url, eventOut and dataOut, then trigger SEND. Incoming events publish their name and payload separately." };
 
     constructor() {
         this.libraries = ["io"];
@@ -41,134 +42,71 @@ class LGSocketIO {
 
         this._io_client = null;
         this._socket = null;
-        this._last_sent_data = [];
-        this._last_received_data = [];
-        // TODO check library io is available
     }
 
-    onPropertyChanged(name, _value) {
-        if (name === "url") {
-            this.connectSocket();
-        }
+    onPropertyChanged(name, _value, previous) {
+        if (name === "url" && previous !== undefined && this._socket) this.connectSocket();
     }
 
     onExecute() {
-        if (!this._socket && this.properties.url){ // TODO && !this.state == "connecting") {
-            this.connectSocket();
-        }
+        if (!this._socket && this.properties.url) this.connectSocket();
     }
 
     connectSocket() {
-        // if(typeof(io)=="undefined"){
-        //     return;
-        // }
-        if(!this._io_client){
-            if(typeof(io)=="function"){
-                this._io_client = io;
-                LiteGraph.logDiagnostic("trace", "network/socketio", "Got socketio lib from io",this._io_client);
-            // }else if(typeof(ioclient)=="function"){
-            }else{
-                this._io_client = LiteGraph.getGlobalVariable("io");
-                LiteGraph.logDiagnostic("trace", "network/socketio", "Got socketio lib from global",this._io_client);
-            }
-            // else if(typeof(io)=="object" && typeof(io.Socket)=="function"){
-            //     this._io_client = io.Socket; // should verify this, seems not working
-            // }
-            // else{
-            //     return;
-            // }
-        }
-        if(typeof(this._io_client)=="undefined"){
-            LiteGraph.logDiagnostic("trace", "network/socketio", "SocketIo lib not ready");
-            return;
-        }
-        if(!LiteGraph.isBrowser()){
-            // STOP
-            return;
-        }
-        try{
-            if (this._socket) {
-                this._socket.disconnect();
-            }
+        if (!LiteGraph.isBrowser()) return;
+        const client = this._io_client ?? LiteGraph.getGlobalVariable("io");
+        if (typeof client !== "function") return;
+        this._io_client = client;
+        this.disconnectSocket();
+        if (!this.properties.url) return;
 
+        try {
+            const socket = this._socket = client(this.properties.url);
             this.boxcolor = "#00F";
-
-            this._socket = this._io_client(this.properties.url);
-            
-            this._socket.on("connect", () => {
-                LiteGraph.logDiagnostic("trace", "network/socketio", "Connected to Socket.IO server");
-                if (this.properties.room) {
-                    this._socket.emit("join", this.properties.room);
-                }
+            socket.on("connect", () => {
+                if (this._socket !== socket) return;
+                if (this.properties.room) socket.emit("join", this.properties.room);
                 this.boxcolor = "#0F0";
-
-                const engine = this._socket.io.engine;
-                LiteGraph.logDiagnostic("trace", "network/socketio", engine.transport.name); // in most cases, prints "polling"
-
-                engine.once("upgrade", () => {
-                    // called when the transport is upgraded (i.e. from HTTP long-polling to WebSocket)
-                    LiteGraph.logDiagnostic("trace", "network/socketio", "SocketIO","upgrade",engine.transport.name); // in most cases, prints "websocket"
-                });
-
-                engine.on("packet", ({ type, data }) => {
-                    // console.debug("SockeIO", "packet", "called for each packet received", arguments);
-                });
-
-                engine.on("packetCreate", ({ type, data }) => {
-                    // console.debug("SockeIO", "packetCreate", "called for each packet sent", arguments);
-                });
-
-                engine.on("drain", () => {
-                    // console.debug("SockeIO", "drain", "called when the write buffer is drained", arguments);
-                });
-
-                engine.on("close", (reason) => {
-                    // console.debug("SockeIO", "close", "called when the underlying connection is closed", arguments);
-                });
             });
-
-            this._socket.onAny((event, ...args) => {
-                let data = args?.length == 1 ? args[0] : args;
-                if(typeof(data)=="object"&&Object.keys(data).length==1&&typeof(data["0"])!=="undefined"){
-                    data = data["0"];
-                }
+            socket.onAny((event, ...args) => {
+                if (this._socket !== socket) return;
+                let data = args.length === 1 ? args[0] : args;
+                if (data && typeof data === "object" && Object.keys(data).length === 1 &&
+                    Object.hasOwn(data, "0") && data[0] !== undefined) data = data[0];
                 this.setOutputData("eventIn", event);
                 this.setOutputData("dataIn", data);
-                this.triggerSlot("onReceived", {"event": event, "data": data});
+                this.triggerSlot("onReceived", { event, data });
             });
-
-            this._socket.on("reconnect_attempt", () => {
-                LiteGraph.logDiagnostic("trace", "network/socketio", "reconnect_attempt to Socket.IO server");
-                this.boxcolor = "#07F";
+            socket.on("disconnect", () => {
+                if (this._socket === socket) this.boxcolor = "#FF0";
             });
-
-            this._socket.on("reconnect", () => {
-                LiteGraph.logDiagnostic("trace", "network/socketio", "reconnect to Socket.IO server");
-                this.boxcolor = "#0F3";
+            socket.on("connect_error", error => {
+                if (this._socket !== socket) return;
+                this.boxcolor = socket.active ? "#FF0" : "#F00";
+                if (!socket.active) LiteGraph.logDiagnostic("warn", "network/socketio", "Socket.IO connection failed", error);
             });
-            
-            this._socket.on("disconnect", () => {
-                LiteGraph.logDiagnostic("trace", "network/socketio", "Disconnected from Socket.IO server");
-                this.boxcolor = "#FF0";
-            });
-
-            this._socket.on("connect_error", (error) => {
-                if (this._socket.active) {
-                  // temporary failure, the socket will automatically try to reconnect
-                  LiteGraph.logDiagnostic("trace", "network/socketio", "Temporary failure Socket.IO connect, retry");
-                  this.boxcolor = "#FF0";
-                } else {
-                  // the connection was denied by the server
-                  // in that case, `socket.connect()` must be manually called in order to reconnect
-                  LiteGraph.logDiagnostic("trace", "network/socketio", "Error on Socket.IO connect", error.message);
-                  this.boxcolor = "#F00";
-                }
-            });
-
-        }catch(e){
-            LiteGraph.logDiagnostic("warn", "network/socketio", "network/socketio", "error", e);
+        } catch (error) {
+            this.disconnectSocket();
             this.boxcolor = "#F00";
+            LiteGraph.logDiagnostic("warn", "network/socketio", "Could not open Socket.IO connection", error);
         }
+    }
+
+    disconnectSocket() {
+        const socket = this._socket;
+        this._socket = null;
+        if (!socket) return;
+        socket.offAny?.();
+        socket.removeAllListeners?.();
+        socket.disconnect();
+    }
+
+    onStop() {
+        this.disconnectSocket();
+    }
+
+    onRemoved() {
+        this.disconnectSocket();
     }
 
     onAction(action, param) {
@@ -182,7 +120,13 @@ class LGSocketIO {
             this._socket.emit("data", param);
         }
         if (action === "SEND") {
-            this._socket.emit(this.getInputOrProperty("eventOut"), this.getInputOrProperty("dataOut"));
+            const event = this.getInputOrProperty("eventOut");
+            if (typeof event !== "string" || !event) return;
+            try {
+                this._socket.emit(event, this.getInputOrProperty("dataOut"));
+            } catch (error) {
+                LiteGraph.logDiagnostic("warn", "network/socketio", "Could not send Socket.IO event", error);
+            }
         }
     }
 }

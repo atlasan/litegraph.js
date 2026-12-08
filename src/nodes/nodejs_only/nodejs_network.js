@@ -93,22 +93,23 @@ class BaseServer {
         }
     }
 
-    onPropertyChanged(name, value) {
-        this.log(`Property changed: ${name} = ${value}`);
-        // Restart if a critical property like "port" changes.
-        if (name === "port" && this.server && this.status === "running") {
-            if (this.properties.port !== value) {
-                this.stopServer(() => {
-                    this.properties.port = value;
-                    if (this.properties.should_autoconnect) {
-                        this.log(`Auto-restarting server on new port ${value}`);
-                        this.startServer();
-                    }
-                });
-            }
-        } else {
-            this.properties[name] = value;
+    onPropertyChanged(name, value, previous) {
+        if (previous !== undefined && value !== previous && this.server &&
+            (name === "port" || this.constructor.bindProperties?.includes(name))) {
+            this.restartServer(this.properties.should_autoconnect);
         }
+    }
+
+    shouldStartServer() {
+        return this.status === "stopped" && this.properties.should_autoconnect && !this._stopRequested;
+    }
+
+    isActiveServer(server) {
+        return this.server === server && !this._stopRequested && this.status !== "stopping" && this.status !== "failed";
+    }
+
+    onStart() {
+        this._stopRequested = false;
     }
 
     startServer() {
@@ -140,6 +141,7 @@ class BaseServer {
     }
 
     stopServer(callback) {
+        this._restartPending = false;
         this._stopRequested = true;
         clearTimeout(this._retryTimer);
         this._retryTimer = null;
@@ -165,6 +167,7 @@ class BaseServer {
             callback?.();
             return;
         }
+        const wasRunning = this.status === "running";
         this.status = "stopping";
         this._closeCallbacks = callback ? [callback] : [];
         let closed = false;
@@ -175,6 +178,9 @@ class BaseServer {
             this.status = "stopped";
             const callbacks = this._closeCallbacks;
             this._closeCallbacks = null;
+            if (!error && wasRunning) {
+                try { this.onStopped(); } catch (eventError) { error = eventError; }
+            }
             if (error) this.error("Error closing server:", error);
             for (const cb of callbacks) cb(error);
         };
@@ -187,17 +193,22 @@ class BaseServer {
                 server.on("close", () => done());
                 server.close();
             } else {
-                server.close(done);
+                const closing = server.close(done);
+                closing?.catch?.(done);
             }
         } catch (error) { done(error); }
     }
 
-    restartServer() {
-        if (this.server) {
-            this.stopServer(() => {
-                this.startServer();
-            });
-        }
+    restartServer(start = true) {
+        if (!this.server || this._restartPending || this._stopRequested) return;
+        this._restartPending = true;
+        clearTimeout(this._retryTimer);
+        this._retryTimer = null;
+        this._closeServer(error => {
+            const restart = this._restartPending;
+            this._restartPending = false;
+            if (!error && restart && start && !this._stopRequested) this.startServer();
+        });
     }
 
     _attemptRetry(delay = this.properties.retryTimeout) {
@@ -232,9 +243,11 @@ class BaseServer {
 
     onStarted() {
         this.log(this.name, "Server started.");
+        this.trigger("onStarted");
     }
     onStopped() {
         this.log(this.name, "Server stopped.");
+        this.trigger("onStopped");
     }
 
     onStop() { return this.stopServer(); }
@@ -247,6 +260,7 @@ class BaseServer {
 class WebSocketServer extends BaseServer {
     static title = "WebSocket Server";
     static desc = "WebSocket server: receive, send, and broadcast messages.";
+    static def = { usage: "Set port and run the graph to listen. Incoming messages publish dataOut and fire onMessage. Enable broadcast to echo received messages to connected clients." };
 
     constructor() {
         super();
@@ -288,17 +302,26 @@ class WebSocketServer extends BaseServer {
 
     // Attach event listeners specific to WebSocket.
     _setupServerListeners() {
-        if (!this.server) return;
-        this.server.on("listening", () => {
+        const server = this.server;
+        if (!server) return;
+        this._last_sent_data = null;
+        server.on("listening", () => {
+            if (!this.isActiveServer(server)) return;
             this.status = "running";
             this.retryCount = 0;
             this.log(`Server is listening on port ${this.properties.port}`);
             this.onStarted();
         });
-        this.server.on("connection", (ws) => {
+        server.on("connection", (ws) => {
+            if (!this.isActiveServer(server)) {
+                ws.terminate();
+                return;
+            }
             this._clients.add(ws);
             this.log("New client connected.");
-            ws.on("message", (message) => this.handleMessage(ws, message));
+            ws.on("message", message => {
+                if (this.isActiveServer(server)) this.handleMessage(ws, message);
+            });
             ws.on("close", () => {
                 this._clients.delete(ws);
                 this.log("Client disconnected.");
@@ -312,7 +335,8 @@ class WebSocketServer extends BaseServer {
                 this.error("Error sending welcome message:", err);
             }
         });
-        this.server.on("error", (error) => {
+        server.on("error", error => {
+            if (!this.isActiveServer(server)) return;
             this.error("Server error:", error);
             this.status = "failed";
             this._attemptRetry();
@@ -337,8 +361,9 @@ class WebSocketServer extends BaseServer {
             this.log("Message is not JSON formatted; processing as raw text.");
         }
         this._last_received_data = data;
+        this.setOutputData("dataOut", data);
         this.triggerSlot("onMessage", data);
-        // Broadcast to all clients except the sender if enabled.
+        // Broadcast to all connected clients, including the sender.
         if (this.properties.broadcast) {
             this.sendToAllClients(data);
         }
@@ -353,16 +378,19 @@ class WebSocketServer extends BaseServer {
             this.error("Error stringifying message for broadcast:", e);
             return;
         }
+        let sent = false;
         for (const client of this._clients) {
             if (client.readyState === client.OPEN) {
                 try {
                     client.send(msg);
+                    sent = true;
                 } catch (err) {
                     this.error("Error sending message to client:", err);
                 }
             }
         }
         this.log("Sent message to all clients:", msg);
+        return sent;
     }
 
     // onExecute: update properties from inputs, auto-start if needed, and process incoming data.
@@ -370,7 +398,7 @@ class WebSocketServer extends BaseServer {
         if (typeof process == "undefined" || process.browser) {
             return;
         }
-        if (this.status === "stopped" && this.properties.should_autoconnect) {
+        if (this.shouldStartServer()) {
             this.log(`Autoconnect triggered on execute, port ${this.properties.port}`);
             this.startServer();
         }
@@ -386,8 +414,7 @@ class WebSocketServer extends BaseServer {
                 if (this.properties.only_send_changes && jsonMessage === this._last_sent_data) {
                     this.log("Message unchanged, not sending (only_send_changes enabled).");
                 } else {
-                    this._last_sent_data = jsonMessage;
-                    this.sendToAllClients(jsonMessage);
+                    if (this.sendToAllClients(jsonMessage)) this._last_sent_data = jsonMessage;
                 }
             }
         }
@@ -396,17 +423,8 @@ class WebSocketServer extends BaseServer {
         this.setOutputData("dataOut", this._last_received_data);
     }
 
-    restartServer() {
-        if (this.server) {
-            this.log("Restarting WSServer");
-            this.stopServer(() => {
-                this.startServer();
-            });
-        }
-    }
-
     onAction(action, param) {
-        if (!this.server || this.server.readyState !== this.server.OPEN) return;
+        if (this.status !== "running" || !this.server) return;
         if (action === "doSend") {
             const data = this.getInputData("dataIn");
             if (data != null) {
@@ -465,6 +483,7 @@ LiteGraph.registerNodeReplacement({ old_type: "server/network/websocketserver", 
 class SocketIOServerNode extends BaseServer {
     static title = "Socket.io Server";
     static desc = "Creates a Socket.io server for real-time communication.";
+    static def = { usage: "Set port and run the graph. Incoming Socket.IO events publish their data and are echoed to connected clients." };
 
     constructor() {
         super();
@@ -499,34 +518,37 @@ class SocketIOServerNode extends BaseServer {
 
     // Attach Socket.io specific listeners.
     _setupServerListeners() {
-        // Socket.io is ready immediately after creation.
-        this.status = "running";
-        this.retryCount = 0;
-        this.log(`Socket.io server is running on port ${this.properties.port}`);
-        this.onStarted();
-        this.server.on("connection", (socket) => {
+        const server = this.server;
+        const http = server.httpServer;
+        const listening = () => {
+            if (!this.isActiveServer(server)) return;
+            this.status = "running";
+            this.retryCount = 0;
+            this.onStarted();
+        };
+        if (http.listening) listening();
+        else http.once("listening", listening);
+        server.on("connection", socket => {
+            if (!this.isActiveServer(server)) return;
             this.clients.add(socket);
-            this.log("New client connected:", socket.id);
-            socket.on("message", (data) => {
-                this.log("SocketIO Received message:", data);
+            socket.on("message", data => {
+                if (!this.isActiveServer(server)) return;
                 this.setOutputData("dataOut", data);
                 this.triggerSlot("onMessage", data);
                 this.broadcast("message", data);
             });
             socket.onAny((event, ...args) => {
-                this.log(`SocketIO Received event: ${event} with data:`, args);
-                this.setOutputData("dataOut", arguments);
+                if (event === "message" || !this.isActiveServer(server)) return;
+                this.setOutputData("dataOut", args);
                 this.triggerSlot("onMessage", event);
                 this.broadcast(event, args);
             });
-            socket.on("disconnect", () => {
-                this.clients.delete(socket);
-                this.log("Client disconnected:", socket.id);
-            });
+            socket.on("disconnect", () => this.clients.delete(socket));
             socket.emit("welcome", "Welcome to the Socket.io server!");
         });
-        this.server.on("error", (err) => {
-            this.error("Socket.io server error:", err);
+        http.on("error", error => {
+            if (!this.isActiveServer(server)) return;
+            this.error("Socket.IO server error:", error);
             this.status = "failed";
             this._attemptRetry();
         });
@@ -544,7 +566,7 @@ class SocketIOServerNode extends BaseServer {
         if (typeof process == "undefined" || process.browser) {
             return;
         }
-        if (this.status === "stopped" && this.properties.should_autoconnect) {
+        if (this.shouldStartServer()) {
             this.log(`Auto-restarting on port ${this.properties.port}`);
             this.startServer();
         }
@@ -580,6 +602,8 @@ LiteGraph.registerNodeReplacement({ old_type: "nodejs/network/SocketIO_server", 
 class OSCBridge extends BaseServer {
     static title = "OSC Bridge";
     static desc = "Creates an OSC bridge with configurable UDP and WebSocket properties";
+    static def = { usage: "Set the UDP and WebSocket endpoint settings, then run the graph to start forwarding between the transports." };
+    static bindProperties = ["udpServer_host", "udpServer_port", "udpServer_exclusive", "udpClient_host", "udpClient_port", "wsServer_host", "wsServer_port", "receiver"];
 
     constructor() {
         super();
@@ -629,29 +653,31 @@ class OSCBridge extends BaseServer {
     }
 
     _setupServerListeners() {
-        this.server.on("ready", () => {
+        const server = this.server;
+        server.on("open", () => {
+            if (!this.isActiveServer(server)) return;
             this.status = "running";
             this.retryCount = 0;
-            this.log("OSC Bridge is running.");
             this.onStarted();
         });
-        this.server.on("message", (oscMsg) => {
-            this.log("Received OSC message:", oscMsg);
-            this.setOutputData("dataOut", oscMsg);
-            this.triggerSlot("onMessage", oscMsg);
+        server.on("*", message => {
+            if (!this.isActiveServer(server)) return;
+            this.setOutputData("dataOut", message);
+            this.triggerSlot("onMessage", message);
         });
-        this.server.on("error", (err) => {
-            this.error("OSC Bridge error:", err);
+        server.on("error", error => {
+            if (!this.isActiveServer(server)) return;
+            this.error("OSC Bridge error:", error);
             this.status = "failed";
         });
-        this.server.open();
+        server.open();
     }
 
     onExecute() {
         if (typeof process == "undefined" || process.browser) {
             return;
         }
-        if (this.status === "stopped" && this.properties.should_autoconnect) {
+        if (this.shouldStartServer()) {
             this.startServer();
         }
         this.setOutputData("status", this.status);
@@ -693,6 +719,8 @@ if (typeof LiteGraph !== "undefined") {
 class OSCServerNode extends BaseServer {
     static title = "OSC Server";
     static desc = "Creates an OSC server";
+    static def = { usage: "Set open_host and open_port to receive OSC datagrams. Use start and stop to control the listener explicitly." };
+    static bindProperties = ["open_host", "open_port", "send_host", "send_port"];
 
     constructor() {
         super();
@@ -734,26 +762,24 @@ class OSCServerNode extends BaseServer {
     }
 
     _setupServerListeners() {
-        this.server.on("open", () => {
-            this.log(`OSC server is running on ${this.properties.open_host}:${this.properties.open_port}`);
+        const server = this.server;
+        server.on("open", () => {
+            if (!this.isActiveServer(server)) return;
             this.status = "running";
+            this.retryCount = 0;
             this.onStarted();
         });
-        this.server.on("message", (msg) => {
-            this.log("Received OSC message:", msg);
-            this.setOutputData("message", msg);
-            this.triggerSlot("onMessage", msg);
+        server.on("*", message => {
+            if (!this.isActiveServer(server)) return;
+            this.setOutputData("dataOut", message);
+            this.triggerSlot("onMessage", message);
         });
-        this.server.on("*", (msg) => {
-            this.log("Received OSC message (catch-all):", msg);
-            this.setOutputData("message", msg);
-            this.triggerSlot("onMessage", msg);
-        });
-        this.server.on("error", (err) => {
-            this.error("OSC Server error:", err);
+        server.on("error", error => {
+            if (!this.isActiveServer(server)) return;
+            this.error("OSC Server error:", error);
             this.status = "failed";
         });
-        this.server.open({ port: this.properties.open_port, host: this.properties.open_host });
+        server.open({ port: this.properties.open_port, host: this.properties.open_host });
     }
 
     onAction(action, param) {
@@ -762,9 +788,7 @@ class OSCServerNode extends BaseServer {
                 this.startServer();
             }
         } else if (action === "stop") {
-            if (this.status === "running") {
-                this.stopServer();
-            }
+            this.stopServer();
         }
     }
 
@@ -772,7 +796,7 @@ class OSCServerNode extends BaseServer {
         if (typeof process == "undefined" || process.browser) {
             return;
         }
-        if (this.status === "stopped" && this.properties.should_autoconnect) {
+        if (this.shouldStartServer()) {
             this.startServer();
         }
         this.setOutputData("status", this.status);
@@ -799,6 +823,8 @@ if (typeof LiteGraph !== "undefined") {
 class UDPServerNode extends BaseServer {
     static title = "UDP Server";
     static desc = "Receives data through UDP";
+    static def = { usage: "Set host and port, then run the graph to receive UDP datagrams. The node parses JSON when possible and otherwise publishes text." };
+    static bindProperties = ["host"];
 
     constructor() {
         super();
@@ -835,17 +861,15 @@ class UDPServerNode extends BaseServer {
         } else {
             this.log("Got dgram package", dgramPkg);
         }
-        try {
-            return dgramPkg.createSocket("udp4");
-        } catch (e) {
-            this.error(e.message ?? e);
-        }
+        return dgramPkg.createSocket("udp4");
     }
 
     // Set up UDP event listeners.
     _setupServerListeners() {
-        if (!this.server) return;
-        this.server.on("message", (msg, rinfo) => {
+        const server = this.server;
+        if (!server) return;
+        server.on("message", (msg, rinfo) => {
+            if (!this.isActiveServer(server)) return;
             let msgStr = msg.toString();
             let parsed;
             try {
@@ -859,21 +883,22 @@ class UDPServerNode extends BaseServer {
             this.triggerSlot("onMessage", this._last_received_data);
             this.log("UDP message received:", msgStr, "from", rinfo);
         });
-        this.server.on("error", (err) => {
+        server.on("error", err => {
+            if (!this.isActiveServer(server)) return;
             this.error("UDP error:", err);
             this.status = "failed";
             if (this.properties.auto_reconnect) this._attemptRetry(this.properties.reconnectTimeout);
             else this.stopServer();
         });
-        this.server.on("listening", () => {
-            if (this._stopRequested || !this.server) return;
+        server.on("listening", () => {
+            if (!this.isActiveServer(server)) return;
             this.status = "running";
             this.retryCount = 0;
-            const address = this.server.address();
+            const address = server.address();
             this.log(`UDP server listening on ${address.address}:${address.port}`);
         });
         // Bind the socket to the specified port.
-        this.server.bind(this.properties.port, this.properties.host);
+        server.bind(this.properties.port, this.properties.host);
     }
 
     // onExecute simply updates the output with the latest received data.
@@ -881,9 +906,7 @@ class UDPServerNode extends BaseServer {
         if (typeof process == "undefined" || process.browser) {
             return;
         }
-        if (!this.server) {
-            this.startServer();
-        }
+        if (this.shouldStartServer()) this.startServer();
         this.setOutputData("dataOut", this._last_received_data);
         this.setOutputData("status", this.status);
     }

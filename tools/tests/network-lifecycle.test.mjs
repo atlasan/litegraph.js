@@ -51,6 +51,24 @@ test('graph stop closes WebSocket server and connected clients; graph can restar
     } finally { client?.terminate(); graph.clear(); }
 });
 
+test('editing a running WebSocket server port rebinds the current server', { timeout: 5000 }, async () => {
+    const { graph, node } = await fixture('network/server/websocket');
+    try {
+        node.startServer();
+        const original = node.server;
+        await once(original, 'listening');
+        const port = original.address().port;
+        const closed = once(original, 'close');
+        node.setProperty('port', port);
+        await closed;
+        const replacement = node.server;
+        assert.notEqual(replacement, original);
+        if (!replacement.address()) await once(replacement, 'listening');
+        assert.equal(replacement.address().port, port);
+        assert.equal(node.status, 'running');
+    } finally { await graph.clearAsync(); }
+});
+
 test('UDP node receives loopback data and graph stop releases the socket', { timeout: 5000 }, async () => {
     const { graph, node } = await fixture('network/server/udp');
     const sender = dgram.createSocket('udp4');
@@ -70,6 +88,29 @@ test('UDP node receives loopback data and graph stop releases the socket', { tim
         assert.equal(node.server, null);
         assert.equal(node._retryTimer, null);
     } finally { sender.close(); graph.clear(); }
+});
+
+test('OSC Server publishes the datagram through its saved dataOut port', { timeout: 5000 }, async () => {
+    const { graph, node } = await fixture('network/server/osc');
+    const sender = dgram.createSocket('udp4');
+    try {
+        node.setProperty('open_host', '127.0.0.1');
+        node.setProperty('open_port', 0);
+        const OSC = LiteGraph.LibraryManager.getLib('osc-js');
+        const received = new Promise(resolve => {
+            node.triggerSlot = (slot, message) => {
+                if (slot === 'onMessage') resolve(message);
+            };
+        });
+        node.startServer();
+        const socket = node.server.options.plugin.socket;
+        if (node.status !== 'running') await once(socket, 'listening');
+        sender.send(new OSC.Message('/example', 42).pack(), socket.address().port, '127.0.0.1');
+        const message = await received;
+        assert.equal(message.address, '/example');
+        assert.deepEqual(message.args, [42]);
+        assert.equal(node.getOutputData(node.findOutputSlot('dataOut')), message);
+    } finally { sender.close(); await graph.clearAsync(); }
 });
 
 test('stop and removal cancel a failed server retry', { timeout: 5000 }, async () => {
@@ -143,6 +184,15 @@ for (const transport of ['polling', 'websocket']) {
             const echoed = once(client, 'dependency-probe');
             client.emit('dependency-probe', payload);
             assert.deepEqual(await echoed, [[payload]]);
+            const echoedMessages = [];
+            client.on('message', data => echoedMessages.push(data));
+            const message = once(client, 'message');
+            client.emit('message', payload);
+            assert.deepEqual(await message, [payload]);
+            const barrier = once(client, 'dependency-probe');
+            client.emit('dependency-probe', payload);
+            await barrier;
+            assert.deepEqual(echoedMessages, [payload]);
             const disconnected = once(client, 'disconnect');
             await graph.clearAsync();
             await disconnected;

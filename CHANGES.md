@@ -40,6 +40,9 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Changed
 
+* The Basics pack includes actionable per-node usage text and explicit class implementations for Length and Not. Saved type IDs, property names and port ordering are preserved.
+* Shared node slot readers handle invalid indices and detached connections safely; connection predicates consistently return booleans. Input type declarations include named lookups and nullable/legacy numeric results.
+
 * Socket and widget labels are visible by default at editing zoom, including on narrow nodes. Canvas options offer hover-only labels and separate overrides for near, midrange and overview zoom.
 
 * Connected socket values appear on hover by default, with tooltip-only, always-visible, and hidden modes. Open Details from the node menu or toolbar. Binding actions share compact, color-coded icons and tooltips across the inspector and menus. Socket, widget, and node tooltips share the existing canvas tooltip style and visibility, with adjustable font size, maximum width, and three style presets.
@@ -56,6 +59,49 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 * The node search dialog stays within the viewport at canvas zoom. Choosing a sort from its footer also updates the effective order when a host configured a sort override.
 * Query-dependent node search providers insert the item shown in the search box. Palette recents apply the row limit after filtering to registered node types.
+
+* WebGL texture and FX passes render through scratch space when a sampled texture also serves as the destination. Texture nodes that reuse an input still publish that texture, and Lens, FX and Vigneting keep their separate output textures. Bokeh keeps its previous texture alive until a replacement has rendered.
+
+* WebGL Texture accepts native image and DDS drops, reads its optional input regardless of the name output, and clears stale dimensions and previews when the source is missing. Color preserves its saved fallback when driven by channel inputs. Downsample keeps its previous result available through feedback and returns scratch textures to the pool after a failure.
+
+* Watch Tree clicks expand only the targeted branch and request a canvas redraw. Changing or disconnecting the input refreshes the tree without running the upstream node. Tree inspection uses the stored array length without invoking a proxy getter.
+
+* Interface controls keep saved values separate from wired inputs. Number, Knob and H.Slider record each drag as one edit. Button clears its pressed output on release or cancellation. Progress, Text and Panel handle degenerate ranges, multiline alignment and style edits.
+
+* HTML previews retain their child elements while markup is unchanged. Json View renders values as text and skips getters. DOM listeners belong to the node that registered them. HTML controls use checked state, CSS supports custom properties, and removing an attached element reports success.
+
+* Network requests publish before their completion events and discard obsolete responses. WebSocket honors reconnect timing and intentional disconnects. WebRTC exchanges offers and answers through its saved ports. Socket.IO and OSC clean up replaced clients, and Node listeners rebind after endpoint edits.
+
+* Audio routes disconnect independently and oscillators restart without losing their graph links. Source and Convolver ignore stale decode results. MediaSource stops all capture tracks on graph stop or removal. Audio Script honors script permission and passes audio through while disabled. Audio Signal clamps edge bins and clears missing data.
+
+* MIDI Input accepts browser-generated port IDs, publishes received data before dispatch and releases subscriptions on stop or removal. MIDI Output uses the correct packet length for short messages. Note processing preserves channels, MIDI File ignores obsolete loads, and MIDI Keys releases the pitch originally pressed.
+
+* Input Gamepad clears stale state when a controller disconnects and handles missing, blocked or partial Gamepad API data. Native button presses now fire the optional named events, and generic directional-pad and home events carry the correct names.
+
+* Color Palette handles single-stop palettes and clears both outputs when no usable stops remain. It skips malformed settings and interprets shorthand hex colors correctly. The legacy Hex output keeps its CSS rgba format.
+
+* Graphics Image and Video release replaced media, and Webcam releases capture even when permission resolves after stop or removal. Video accepts a seek to zero. Fade preserves the saved blend setting while wired, Crop clears old frames, and drawing nodes apply their saved style without changing the shared canvas settings.
+
+* Objects Evaluate enforces script permission. Method Widget clears its cached receiver results on disconnection. Property readers clear missing results, and JSON Editor+ supports root and sibling editing with own-property paths.
+
+* Strings To Fixed clamps out-of-range precision before formatting. To Table clears the table and row count when input is absent. String nodes have explicit usage and preserve their saved ports and execution modes.
+
+* Geometry keeps point normals aligned, preserves topology through transforms, refreshes extrusion on upstream revisions, enforces connection limits and clears stale mesh attributes. Geometry Eval honours the script permission and updates its revision when code is changed.
+
+* Math3D matrix and Euler conversion support the bundled gl-matrix signature and preserve LiteGL's rotation convention. Normalize handles zero vectors, Rotate Vec3 passes through when its quaternion is missing, Remap Range retains the last raw sample, and vector splitters clear component outputs on input loss.
+
+* Math Average advances its rolling window correctly and keeps recent samples when resized. Converter parses numeric text as a scalar, Range clamps descending intervals, and Condition always publishes booleans. Accumulate skips undefined increments, and Noise falls back to one octave for non-finite counts.
+
+* Logic boolean nodes read wired optional inputs by index and exclude execution ports. Selector publishes the selected value when it is undefined. Sequence retains precedence for a valid wired list during property edits. FOR and WHILE reject non-finite loop ranges or limits safely, and ForEach discards invalid invocations.
+
+* Events Trigger sends the current branch on every execution when change-only mode is off. WaitAll excludes dedicated exec ports from its barrier. Counter and Timer publish data before their events. Delay advances work queued during delivery on the next step. Data Store honours its serialize setting, even with transient cyclic data. WaitAll and Stepper port additions support undo.
+
+* Dropped File nodes reopen with a prompt to drop the file again. New saves keep the filename as metadata and leave the URL empty for older readers. File status tracks the active request through decoding, completion, failure and cancellation.
+
+* Basics Script checks permission before compiling or running. File discards superseded loads and returns dropped Blobs as Blobs. Watch handles cyclic values and accessors in its value, text and tree displays.
+* The property dialog uses the shared setter and bound widgets publish accepted values. Console supports opt-in action payload logging. Alert and Download cancel pending browser callbacks on removal.
+
+* Fixed numeric constant precision edits and maximum editor bounds, persistent array initialization/reset, stale array length/setter outputs, shallow comparison key checks and cross-type inequality. Global variables use `globalThis`, JSON constants ignore unrelated edits, empty Alert configuration is safe, and Script offers C as an optional input.
 
 * Search from the canvas context menu now opens node search on both right-click and `A`, and places the chosen node at the original pointer position.
 

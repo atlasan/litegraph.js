@@ -4,6 +4,10 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 **Start here:** the [roadmap](roadmap.md) has the current waves, the branch model and the open decisions.
 
+- 2026-12-06: [Node base unification](2026-12-06-node-base.md) — accepted; shared API and Basics first, then remaining built-in categories.
+
+- 2026-12-06: [Shared node edits and Basics lifecycle proposal](2026-12-06-node-base-lifecycle.md) — proposed; coherent property commits, hydration, file/Watch/console/script lifecycle and compatibility choices.
+
 ## Lifecycle
 
 **Idea → proposal → plan → done**, or deferred, rejected, superseded.
@@ -24,6 +28,7 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
+| 2026-12-06 | [Practical node authoring](2026-12-06-node-authoring.md) | proposed; evidence-backed contracts and five worked examples, Basics first |
 | 2026-12-04 | [Node search](2026-12-04-node-search.md): search index, forgiving matching, connection-aware ranking, usage memory, structured search box, tunables | implemented; steps 1–9 done |
 | 2026-11-29 | [Peer review and automatic widgets for typed inputs](2026-11-29-automatic-input-widget-review.md) | accepted for 0.18.1 |
 | 2026-11-29 | [Typed inputs as widgets](2026-11-29-input-widgets.md) | implemented |

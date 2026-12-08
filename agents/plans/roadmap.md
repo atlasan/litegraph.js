@@ -74,6 +74,50 @@ Implemented in the working tree from `LG/dev` @ `00df4e7a`, at the user's reques
 
 The December 3 screenshot follow-up adds hover-first socket value display, shared tooltip appearance controls, explicit Details access, and compact binding actions shared by the inspector and menus. See the [socket and binding record](../executions/2026-12-03-socket-and-binding-polish.md) and [shared tooltip record](../executions/2026-12-03-shared-tooltip-appearance.md).
 
+## Node base unification track
+
+The five fixes selected from the catalog investigation are implemented on `LG/dev_node_base`. Script enforces permission at both entry points, bound widgets publish accepted values, File discards superseded completions, Watch inspects cycles and accessors, and Console supports opt-in action payloads. Alert and Download own their pending callbacks. [Implementation and checks](../executions/2026-12-06-basics-lifecycle.md)
+
+The [investigation](../memories/research/2026-12-06-node-authoring-investigation.md), [coverage matrix](../memories/research/node-authoring-2026-12-06/coverage.md) and [contributor examples](2026-12-06-node-authoring.md) explain the scope. The [initial node base work](../executions/2026-12-06-node-base.md) covers slot readers, constants and collection operations. Dropped-file persistence and pending I/O reporting are implemented. New drops save a name and a blank URL for older readers. File owns its status using the existing protocol. Unmarked URLs keep their original interpretation. Property-event timing and changes to existing defaults remain separate compatibility decisions. [File persistence and status record](../executions/2026-12-06-file-persistence-and-status.md) [Lifecycle proposal](2026-12-06-node-base-lifecycle.md)
+
+**Built-in category pass.** Events is the first category reviewed on `LG/dev_node_base`. Reviewed all 14 registrations in `src/nodes/events.js`, including `basic/data_store`. The pass adds usage guidance and corrects demonstrated routing, output freshness, timing, serialization and undo defects. [Events audit](../audits/2026-12-06-events-authoring.md) [Implementation record](../executions/2026-12-06-events-authoring.md)
+
+Logic follows Events on `LG/dev_node_base`. Reviewed all 10 Logic registrations and corrected boolean port reads, Selector and Sequence value handling, and invalid loop invocations while keeping saved ports, modes and loop call scopes. [Logic audit](../audits/2026-12-06-logic-authoring.md) [Implementation record](../executions/2026-12-06-logic-authoring.md)
+
+Math follows Logic on `LG/dev_node_base`. Reviewed all 24 `math/*` registrations in `src/nodes/math.js`. Corrected scalar conversion, descending range clamping, rolling-window state, boolean outputs, undefined increments and invalid octave counts. The six Math3D registrations in the same file belong with the separate Math3D category review. [Math audit](../audits/2026-12-06-math-authoring.md) [Implementation record](../executions/2026-12-06-math-authoring.md)
+
+Math3D follows Math on `LG/dev_node_base`. Reviewed 21 registrations across `math3d.js` and the six vector helpers in `math.js`. Corrected both Euler host signatures, zero normalization, missing quaternion pass-through, input loss in component splitters and remap source retention. [Math3D audit](../audits/2026-12-06-math3d-authoring.md) [Implementation record](../executions/2026-12-06-math3d-authoring.md)
+
+Geometry follows Math3D on `LG/dev_node_base`. Reviewed 12 active registrations, including five deferred LiteGL types. Corrected CPU geometry updates, mesh buffer replacement and script permission enforcement. The host camera and GPU draw paths still need real rendering verification. [Geometry audit](../audits/2026-12-06-geometry-authoring.md) [Implementation record](../executions/2026-12-06-geometry-authoring.md)
+
+Strings follows Geometry on `LG/dev_node_base`. Reviewed eight registrations, replaced generated wrappers with named classes, and fixed precision bounds and stale table outputs. [Strings audit](../audits/2026-12-07-strings-authoring.md) [Implementation record](../executions/2026-12-07-strings-authoring.md)
+
+Objects follows Strings on `LG/dev_node_base`. Reviewed ten registrations and corrected script permission, stale method receivers, property result freshness and JSON Editor paths. [Objects audit](../audits/2026-12-07-objects-authoring.md) [Implementation record](../executions/2026-12-07-objects-authoring.md)
+
+Graphics follows Objects on `LG/dev_node_base`. Reviewed ten registrations and corrected media replacement and capture cleanup, plot history, fade settings and shared canvas drawing state. [Graphics audit](../audits/2026-12-07-graphics-authoring.md) [Implementation record](../executions/2026-12-07-graphics-authoring.md)
+
+Color follows Graphics on `LG/dev_node_base`. Palette handles one usable stop, skips malformed stops and clears missing results. Its saved ports and CSS output format are preserved. [Color audit](../audits/2026-12-07-color-authoring.md) [Implementation record](../executions/2026-12-07-color-authoring.md)
+
+Input follows Color on `LG/dev_node_base`. Gamepad returns neutral data on loss, handles partial controller reports and delivers native button press events. [Input audit](../audits/2026-12-07-input-authoring.md) [Implementation record](../executions/2026-12-07-input-authoring.md)
+
+MIDI follows Input on `LG/dev_node_base`. Reviewed 12 registrations and corrected port ownership, short packets, channel-aware notes, stale file loads and keyboard note releases. [MIDI audit](../audits/2026-12-07-midi-authoring.md) [Implementation record](../executions/2026-12-07-midi-authoring.md)
+
+Audio follows MIDI on `LG/dev_node_base`. Reviewed 15 active registrations and corrected route ownership, oscillator restart, capture and decode cleanup, script permission, and spectrum bounds. [Audio audit](../audits/2026-12-07-audio-authoring.md) [Implementation record](../executions/2026-12-07-audio-authoring.md)
+
+Network follows Audio on `LG/dev_node_base`. Reviewed nine `network/*` registrations and the optional browser OSC client. Corrected request outcomes, retry timing, endpoint changes, and WebRTC and OSC message delivery. [Network audit](../audits/2026-12-07-network-authoring.md) [Implementation record](../executions/2026-12-07-network-authoring.md)
+
+HTML follows Network on `LG/dev_node_base`. Reviewed 12 registrations and corrected overlay content updates, JSON inspection, listener ownership, and DOM mutation outcomes. [HTML audit](../audits/2026-12-07-html-authoring.md) [Implementation record](../executions/2026-12-07-html-authoring.md)
+
+Interface follows HTML on `LG/dev_node_base`. Reviewed the ten `widget/*` registrations in `interface.js` and corrected control edits, linked fallbacks, pointer release, and preview rendering. [Interface audit](../audits/2026-12-07-interface-authoring.md) [Implementation record](../executions/2026-12-07-interface-authoring.md)
+
+Watch follows Interface on `LG/dev_node_base`. Reviewed the dedicated Tree display and legacy `watch/value` replacement. Corrected branch hit testing, scheduled redraws, and input refresh on stopped graphs. [Watch audit](../audits/2026-12-07-watch-authoring.md) [Implementation record](../executions/2026-12-07-watch-authoring.md)
+
+WebGL Textures follows Watch on `LG/dev_node_base`. The `gltextures.js` pass corrects native texture drops, source and preview freshness, Color's saved fallback, and Downsample's GPU pool ownership. [WebGL Textures audit](../audits/2026-12-07-webgl-textures-authoring.md) [Implementation record](../executions/2026-12-07-webgl-textures-authoring.md)
+
+WebGL FX follows WebGL Textures on `LG/dev_node_base`. The four FX types and shared texture target callers render through scratch space when a sampler and destination alias. Both input identity in Texture reuse mode and separate outputs in the existing FX reuse mode are preserved. [WebGL FX audit](../audits/2026-12-07-webgl-fx-authoring.md) [Implementation record](../executions/2026-12-07-webgl-fx-authoring.md)
+
+**Checkpoint.** The next category is WebGL shader graphs in `glshaders.js`. Libraries, LiteGraph introspection, Node process/system and graph-specific contracts also have dedicated review pending. The [handoff](../executions/2026-12-07-node-base-handoff.md) records the local commit series, remaining compatibility decisions and acceptance work.
+
 ## Status at a glance
 
 | Wave | Theme | Status |

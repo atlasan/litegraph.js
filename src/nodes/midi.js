@@ -4,8 +4,6 @@ import { LiteGraph } from "../litegraph.js";
 LiteGraph.setupPlatform();
 LiteGraph.packs.open({ id: "litegraph/midi", version: LiteGraph.VERSION, title: "MIDI", description: "Web MIDI: device input and output, events, filters, generators and playback.", tags: ["midi", "music"], builtin: true });
 
-// TODO :: MIDI WORKS WITH ACTIONS SLOTS REVISE: (CANT ASSIGN MULTIPLE, WHEN IT SHOULD WITH THIS DATA TYPE, AND DATA SEEMS NOT PASSED BY (eg. MIDI Show using his input does not seems to work))
-
 var MIDI_COLOR = "#243";
 
 class MIDIEvent {
@@ -24,33 +22,16 @@ class MIDIEvent {
     }
 
     setup(data) {
-        var raw_data = data;
-        if (data.constructor === Object) {
-            raw_data = data.data;
-        }
+        const rawData = data?.data ?? data;
+        const status = this.data[0] = rawData?.[0] ?? 0;
+        this.data[1] = rawData?.[1] ?? 0;
+        this.data[2] = rawData?.[2] ?? 0;
 
-        this.data.set(raw_data);
-
-        var midiStatus = raw_data[0];
-        this.status = midiStatus;
-
-        var midiCommand = midiStatus & 0xf0;
-
-        if (midiStatus >= 0xf0) {
-            this.cmd = midiStatus;
-        } else {
-            this.cmd = midiCommand;
-        }
-
-        if (this.cmd == MIDIEvent.NOTEON && this.velocity == 0) {
-            this.cmd = MIDIEvent.NOTEOFF;
-        }
-
+        this.status = status;
+        this.channel = status < 0xf0 ? status & 0x0f : 0;
+        this.cmd = status >= 0xf0 ? status : status & 0xf0;
+        if (this.cmd === MIDIEvent.NOTEON && this.data[2] === 0) this.cmd = MIDIEvent.NOTEOFF;
         this.cmd_str = MIDIEvent.commands[this.cmd] || "";
-
-        if (midiCommand >= MIDIEvent.NOTEON || midiCommand <= MIDIEvent.NOTEOFF) {
-            this.channel = midiStatus & 0x0f;
-        }
     }
 
     get velocity() {
@@ -122,18 +103,19 @@ class MIDIEvent {
             return 0;
         }
 
-        if (str && str.constructor === Number) {
+        if (typeof str === "number" || str instanceof Number) {
             return str;
         }
 
-        str = str.toUpperCase();
+        if (typeof str !== "string" && !(str instanceof String)) return NaN;
+        str = str.trim().toUpperCase();
         switch (str) {
             case "NOTE ON":
             case "NOTEON":
                 return MIDIEvent.NOTEON;
             case "NOTE OFF":
             case "NOTEOFF":
-                return MIDIEvent.NOTEON;
+                return MIDIEvent.NOTEOFF;
             case "KEY PRESSURE":
             case "KEYPRESSURE":
                 return MIDIEvent.KEYPRESSURE;
@@ -172,24 +154,13 @@ class MIDIEvent {
     }
 
     static NoteStringToPitch(str) {
-        str = str.toUpperCase();
-        var note = str[0];
-        var octave = 4;
-
-        if (str[1] == "#") {
-            note += "#";
-            if (str.length > 2) {
-                octave = Number(str[2]);
-            }
-        } else {
-            if (str.length > 1) {
-                octave = Number(str[1]);
-            }
-        }
-        var pitch = MIDIEvent.note_to_index[note];
+        const parts = typeof str === "string" && /^([A-G]#?)(-?\d+)?$/i.exec(str.trim());
+        if (!parts) return null;
+        const pitch = MIDIEvent.note_to_index[parts[1].toUpperCase()];
         if (pitch == null) {
             return null;
         }
+        const octave = parts[2] == null ? 4 : Number(parts[2]);
         return (octave - 1) * 12 + pitch + 21;
     }
 
@@ -220,7 +191,7 @@ class MIDIEvent {
     }
 
     toHexString() {
-        return this.data.map((byte) => byte.toString(16)).join(' ');
+        return Array.from(this.data, byte => byte.toString(16)).join(" ");
     }
 
     toJSON() {
@@ -282,7 +253,7 @@ class MIDIEvent {
 
     static commands_short = {
         0x80: "NOTEOFF",
-        0x90: "NOTEOFF",
+        0x90: "NOTEON",
         0xa0: "KEYP",
         0xb0: "CC",
         0xc0: "PC",
@@ -319,134 +290,127 @@ for (var i in MIDIEvent.commands) {
 
 // MIDI wrapper, instantiate by MIDIIn and MIDIOut
 class MIDIInterface {
-    constructor(on_ready, on_error) {
-        if (!navigator.requestMIDIAccess) {
-            this.error = "not suppoorted";
-            if (on_error) {
-                on_error("Not supported");
-            } else {
-                LiteGraph.logDiagnostic("error", "litegraph/midi", "MIDI NOT SUPPORTED, enable by chrome://flags");
-            }
+    constructor(onReady, onError) {
+        this.state = { note: [], cc: [] };
+        this.input_ports_info = [];
+        this.output_ports_info = [];
+
+        const host = globalThis.navigator;
+        if (typeof host?.requestMIDIAccess !== "function") {
+            this.error = "Not supported";
+            onError?.(this.error);
             return;
         }
 
-        this.on_ready = on_ready;
-
-        this.state = {
-            note: [],
-            cc: [],
-        };
-
-        this.input_ports = null;
-        this.input_ports_info = [];
-        this.output_ports = null;
-        this.output_ports_info = [];
-
-        navigator
-            .requestMIDIAccess()
-            .then(this.onMIDISuccess.bind(this), this.onMIDIFailure.bind(this));
-    }
-
-    onMIDISuccess(midiAccess) {
-        LiteGraph.logDiagnostic("trace", "litegraph/midi", "MIDI ready!");
-        if(LiteGraph.debug)
-            LiteGraph.logDiagnostic("trace", "litegraph/midi", midiAccess);
-        this.midi = midiAccess; // store in the global (in real usage, would probably keep in an object instance)
-        this.updatePorts();
-
-        if (this.on_ready) {
-            this.on_ready(this);
-        }
+        Promise.resolve().then(() => {
+            if (!this.disposed) return host.requestMIDIAccess();
+        }).then(access => {
+            if (this.disposed) return;
+            this.midi = access;
+            this.updatePorts();
+            this._onStateChange = () => {
+                if (this.disposed) return;
+                this.updatePorts();
+                this.onPortsChanged?.();
+            };
+            access.addEventListener?.("statechange", this._onStateChange);
+            onReady?.(this);
+        }).catch(error => {
+            if (this.disposed) return;
+            this.error = error;
+            if (onError) onError(error);
+            else LiteGraph.logDiagnostic("error", "litegraph/midi", "Failed to get MIDI access", error);
+        });
     }
 
     updatePorts() {
-        var midi = this.midi;
-        this.input_ports = midi.inputs;
-        this.input_ports_info = [];
-        this.output_ports = midi.outputs;
-        this.output_ports_info = [];
-
-        var num = 0;
-
-        var it = this.input_ports.values();
-        var it_value = it.next();
-        while (it_value && it_value.done === false) {
-            let port_info = it_value.value;
-            this.input_ports_info.push(port_info);
-            if(LiteGraph.debug)
-                LiteGraph.logDiagnostic("trace", "litegraph/midi", "Input port [type:'" +
-                    port_info.type +
-                    "'] id:'" +
-                    port_info.id +
-                    "' manufacturer:'" +
-                    port_info.manufacturer +
-                    "' name:'" +
-                    port_info.name +
-                    "' version:'" +
-                    port_info.version +
-                    "'");
-            num++;
-            it_value = it.next();
-        }
-        this.num_input_ports = num;
-
-        num = 0;
-        it = this.output_ports.values();
-        it_value = it.next();
-        while (it_value && it_value.done === false) {
-            let port_info = it_value.value;
-            this.output_ports_info.push(port_info);
-            if(LiteGraph.debug)
-                LiteGraph.logDiagnostic("trace", "litegraph/midi", "Output port [type:'" +
-                    port_info.type +
-                    "'] id:'" +
-                    port_info.id +
-                    "' manufacturer:'" +
-                    port_info.manufacturer +
-                    "' name:'" +
-                    port_info.name +
-                    "' version:'" +
-                    port_info.version +
-                    "'");
-            num++;
-            it_value = it.next();
-        }
-        this.num_output_ports = num;
-    }
-
-    onMIDIFailure(msg) {
-        LiteGraph.logDiagnostic("error", "litegraph/midi", "Failed to get MIDI access - " + msg);
+        this.input_ports = this.midi.inputs;
+        this.output_ports = this.midi.outputs;
+        this.input_ports_info = Array.from(this.input_ports.values());
+        this.output_ports_info = Array.from(this.output_ports.values());
+        this.num_input_ports = this.input_ports_info.length;
+        this.num_output_ports = this.output_ports_info.length;
     }
 
     openInputPort(port, callback) {
-        var input_port = this.input_ports.get("input-" + port);
-        if (!input_port) {
-            return false;
-        }
-        MIDIInterface.input = this;
-        var that = this;
+        const input = this.input_ports?.get("input-" + port) ?? this.input_ports_info[port] ?? this.input_ports?.get(port);
+        if (input && input === this._input && input.state !== "disconnected") return true;
+        this.closeInputPort();
+        if (!input || input.state === "disconnected") return false;
 
-        input_port.onmidimessage = function (a) {
-            var midi_event = new MIDIEvent(a.data);
-            that.updateState(midi_event);
-            if (callback) {
-                callback(a.data, midi_event);
+        MIDIInterface.input = this;
+        MIDIInterface.activeInputs.add(this);
+        this._input = input;
+        let portState = MIDIInterface.portUsers.get(input);
+        if (!portState) {
+            const callbacks = new Map();
+            const listener = event => {
+                let latest;
+                for (const [owner, receive] of Array.from(callbacks)) {
+                    if (callbacks.get(owner) !== receive) continue;
+                    const message = new MIDIEvent(event.data);
+                    owner.updateState(message);
+                    receive?.(event.data, message);
+                    latest = message;
+                }
+                if (latest) MIDIInterface.on_message?.(event.data, latest);
+            };
+            const native = typeof input.addEventListener === "function";
+            portState = { callbacks, listener, native, previousHandler: input.onmidimessage, owned: input.connection === "closed" };
+            MIDIInterface.portUsers.set(input, portState);
+            if (native) {
+                input.addEventListener("midimessage", listener);
+                Promise.resolve().then(() => {
+                    if (MIDIInterface.portUsers.get(input) === portState) return input.open?.();
+                }).catch(error => {
+                    if (MIDIInterface.portUsers.get(input) !== portState) return;
+                    for (const owner of callbacks.keys()) owner.closeInputPort();
+                    LiteGraph.logDiagnostic("warn", "litegraph/midi", "Failed to open MIDI input", error);
+                });
+            } else {
+                input.onmidimessage = listener;
             }
-            if (MIDIInterface.on_message) {
-                MIDIInterface.on_message(a.data, midi_event);
-            }
-        };
-        LiteGraph.logDiagnostic("trace", "litegraph/midi", "port open: ", input_port);
+        }
+        portState.callbacks.set(this, callback);
         return true;
+    }
+
+    closeInputPort() {
+        const input = this._input;
+        if (!input) return;
+        this._input = null;
+        MIDIInterface.activeInputs.delete(this);
+        if (MIDIInterface.input === this) MIDIInterface.input = Array.from(MIDIInterface.activeInputs).at(-1) ?? null;
+
+        const portState = MIDIInterface.portUsers.get(input);
+        if (!portState) return;
+        portState.callbacks.delete(this);
+        if (portState.callbacks.size) return;
+        MIDIInterface.portUsers.delete(input);
+        if (portState.native) input.removeEventListener("midimessage", portState.listener);
+        else if (input.onmidimessage === portState.listener) input.onmidimessage = portState.previousHandler ?? null;
+        if (portState.owned && typeof input.close === "function") {
+            return Promise.resolve(input.close()).catch(error => {
+                LiteGraph.logDiagnostic("warn", "litegraph/midi", "Failed to close MIDI input", error);
+            });
+        }
+    }
+
+    dispose() {
+        this.disposed = true;
+        const cleanup = this.closeInputPort();
+        this.midi?.removeEventListener?.("statechange", this._onStateChange);
+        if (MIDIInterface.output === this) MIDIInterface.output = null;
+        return cleanup;
     }
 
     updateState(midi_event) {
         switch (midi_event.cmd) {
             case MIDIEvent.NOTEON:
-                this.state.note[midi_event.value1 | 0] = midi_event.value2;
+                this.state.note[midi_event.data[1]] = midi_event.data[2];
                 break;
             case MIDIEvent.NOTEOFF:
-                this.state.note[midi_event.value1 | 0] = 0;
+                this.state.note[midi_event.data[1]] = 0;
                 break;
             case MIDIEvent.CONTROLLERCHANGE:
                 this.state.cc[midi_event.getCC()] = midi_event.getCCValue();
@@ -454,26 +418,34 @@ class MIDIInterface {
         }
     }
 
-    sendMIDI(port, midi_data) {
-        if (!midi_data) {
-            return;
+    sendMIDI(port, message) {
+        const output = this.output_ports_info[port] ?? this.output_ports?.get(port);
+        if (!output || !message) return false;
+
+        let bytes = message;
+        if (message instanceof MIDIEvent) {
+            const status = message.data[0];
+            const command = status & 0xf0;
+            let length = 3;
+            if (command === MIDIEvent.PROGRAMCHANGE || command === MIDIEvent.CHANNELPRESSURE ||
+                status === 0xf1 || status === 0xf3) length = 2;
+            if (status === 0xf6 || status >= 0xf8) length = 1;
+            bytes = message.data.subarray(0, length);
         }
 
-        var output_port = this.output_ports_info[port]; // this.output_ports.get("output-" + port);
-        if (!output_port) {
-            return;
-        }
-
-        MIDIInterface.output = this;
-
-        if (midi_data.constructor === MIDIEvent) {
-            output_port.send(midi_data.data);
-        } else {
-            output_port.send(midi_data);
+        try {
+            output.send(bytes);
+            MIDIInterface.output = this;
+            return true;
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "litegraph/midi", "Could not send MIDI data", error);
+            return false;
         }
     }
 
     static input = null;
+    static activeInputs = new Set();
+    static portUsers = new WeakMap();
 }
 MIDIInterface.MIDIEvent = MIDIEvent;
 
@@ -481,7 +453,8 @@ MIDIInterface.MIDIEvent = MIDIEvent;
 class LGMIDIIn {
 
     static title = "MIDI Input";
-    static desc = "Reads MIDI from a input port";
+    static desc = "Read messages from a Web MIDI input port.";
+    static def = { usage: "Select a port and start the graph. The out port holds the last message and on_midi emits each arrival." };
 
     constructor() {
         this.addOutput("on_midi", LiteGraph.EVENT);
@@ -492,19 +465,27 @@ class LGMIDIIn {
         this.boxcolor = "#AAA";
         this._last_time = 0;
 
-        var that = this;
-        new MIDIInterface(function (midi) {
-            // open
-            that._midi = midi;
-            if (that._waiting) {
-                that.onStart();
-            }
-            that._waiting = false;
+    }
+
+    onAdded(graph) {
+        this._listening = graph?.status === graph?.constructor.STATUS_RUNNING;
+        this._midi = new MIDIInterface(() => {
+            if (this._listening) this.openPort();
         });
+        this._midi.onPortsChanged = () => {
+            if (this._listening && (!this._midi._input || this._midi._input.state === "disconnected")) this.openPort();
+        };
+    }
+
+    onRemoved() {
+        this._listening = false;
+        const cleanup = this._midi?.dispose();
+        this._midi = null;
+        return cleanup;
     }
 
     getPropertyInfo(name) {
-        if (!this._midi) {
+        if (!this._midi?.midi) {
             return;
         }
 
@@ -519,20 +500,32 @@ class LGMIDIIn {
     }
 
     onStart() {
-        if (this._midi) {
-            this._midi.openInputPort(
-                this.properties.port,
-                this.onMIDIEvent.bind(this),
-            );
-        } else {
-            this._waiting = true;
-        }
+        this._listening = true;
+        this.openPort();
+    }
+
+    onStop() {
+        this._listening = false;
+        return this._midi?.closeInputPort();
+    }
+
+    openPort() {
+        this._midi?.openInputPort(this.properties.port, (data, message) => this.onMIDIEvent(data, message));
+    }
+
+    onPropertyChanged(name, _value, previous) {
+        if (name === "port" && previous !== undefined && this._listening) this.openPort();
     }
 
     onMIDIEvent(data, midi_event) {
         this._last_midi_event = midi_event;
         this.boxcolor = "#AFA";
         this._last_time = LiteGraph.getTime();
+        for (const name of ["out", "last_midi"]) {
+            const slot = this.findOutputSlot(name);
+            if (slot !== -1) this.setOutputData(slot, midi_event);
+        }
+        this.setDirtyCanvas(true);
         this.trigger("on_midi", midi_event);
         if (midi_event.cmd == MIDIEvent.NOTEON) {
             this.trigger("on_noteon", midi_event);
@@ -576,7 +569,7 @@ class LGMIDIIn {
                 var v = null;
                 switch (output.name) {
                     case "midi":
-                        v = this._midi;
+                        v = this._midi?.midi ? this._midi : undefined;
                         break;
                     case "last_midi":
                         v = last;
@@ -610,22 +603,27 @@ LiteGraph.registerNodeType("midi/input", LGMIDIIn);
 class LGMIDIOut {
 
     static title = "MIDI Output";
-    static desc = "Sends MIDI to output channel";
+    static desc = "Send a message to a Web MIDI output port.";
+    static def = { usage: "Select a Device and send a MIDI message to the send action. Optional on_midi fires after a successful send." };
 
     constructor() {
         this.addInput("send", LiteGraph.EVENT);
         this.properties = { port: 0 };
 
-        var that = this;
-        new MIDIInterface(function (midi) {
-            that._midi = midi;
-            that.widget.options.values = that.getMIDIOutputs();
-        });
         this.widget = this.addWidget("combo", "Device", this.properties.port, {
             property: "port",
             values: this.getMIDIOutputs.bind(this),
         });
         this.size = [340, 60];
+    }
+
+    onAdded() {
+        this._midi = new MIDIInterface();
+    }
+
+    onRemoved() {
+        this._midi?.dispose();
+        this._midi = null;
     }
 
     onGetPropertyInfo(name) {
@@ -641,7 +639,7 @@ class LGMIDIOut {
 
     getMIDIOutputs() {
         var values = {};
-        if (!this._midi) return LGMIDIOut.default_ports;
+        if (!this._midi?.midi) return LGMIDIOut.default_ports;
         if (this._midi.output_ports_info)
             for (var i = 0; i < this._midi.output_ports_info.length; ++i) {
                 var output = this._midi.output_ports_info[i];
@@ -652,15 +650,12 @@ class LGMIDIOut {
         return values;
     }
 
-    onAction(event, midi_event) {
-        // console.log?.(midi_event);
-        if (!this._midi) {
-            return;
+    onAction(event, message, options) {
+        if (!this._midi?.midi) return;
+        if (event === "send" && this._midi.sendMIDI(this.properties.port, message)) {
+            this.trigger("on_midi", message, options);
         }
-        if (event == "send") {
-            this._midi.sendMIDI(this.properties.port, midi_event);
-        }
-        this.trigger("midi", midi_event);
+        this.trigger("midi", message, options);
     }
 
     onGetInputs() {
@@ -681,7 +676,8 @@ LiteGraph.registerNodeType("midi/output", LGMIDIOut);
 class LGMIDIShow {
 
     static title = "MIDI Show";
-    static desc = "Shows MIDI in the graph";
+    static desc = "Display the last MIDI message.";
+    static def = { usage: "Connect a MIDI event to on_midi. The node shows a short description of the received message." };
 
     constructor() {
         this.addInput("on_midi", LiteGraph.EVENT);
@@ -705,6 +701,7 @@ class LGMIDIShow {
         } else {
             this._str = "???";
         }
+        this.setDirtyCanvas(true);
     }
 
     onDrawForeground(ctx) {
@@ -732,7 +729,8 @@ LiteGraph.registerNodeType("midi/show", LGMIDIShow);
 class LGMIDIFilter {
 
     static title = "MIDI Filter";
-    static desc = "Filters MIDI messages";
+    static desc = "Forward MIDI messages that match the channel, command and first data byte.";
+    static def = { usage: "Use -1 for an unrestricted field. Learn copies the next message into the saved filter." };
 
     constructor() {
         this.properties = {
@@ -791,10 +789,15 @@ class LGMIDIFilter {
         if (this._learning) {
             this._learning = false;
             this.boxcolor = "#AAA";
-            this.properties.channel = midi_event.channel;
-            this.properties.cmd = midi_event.cmd;
-            this.properties.min_value = this.properties.max_value =
-                midi_event.data[1];
+            const learn = () => {
+                this.setProperty("channel", midi_event.channel);
+                this.setProperty("cmd", midi_event.cmd);
+                this.setProperty("min_value", midi_event.data[1]);
+                this.setProperty("max_value", midi_event.data[1]);
+                this.graph?.onGraphChanged({ action: "Learn MIDI filter", doSave: true });
+            };
+            if (this.graph) this.graph.transact("Learn MIDI filter", learn);
+            else learn();
         } else {
             if (
                 this.properties.channel != -1 &&
@@ -837,7 +840,8 @@ LiteGraph.registerNodeType("midi/filter", LGMIDIFilter);
 class LGMIDIEvent {
 
     static title = "MIDIEvent";
-    static desc = "Create a MIDI Event";
+    static desc = "Build a MIDI message from the selected command, channel and data bytes.";
+    static def = { usage: "Trigger send to emit the message. Assign copies an incoming message. Add optional ports to read its fields." };
 
     constructor() {
         this.properties = {
@@ -851,142 +855,67 @@ class LGMIDIEvent {
         this.addInput("assign", LiteGraph.EVENT);
         this.addOutput("on_midi", LiteGraph.EVENT);
 
-        this.midi_event = new MIDIEvent();
         this.gate = false;
     }
 
-    onAction(event, midi_event) {
-        if (event == "assign") {
-            this.properties.channel = midi_event.channel;
-            this.properties.cmd = midi_event.cmd;
-            this.properties.value1 = midi_event.data[1];
-            this.properties.value2 = midi_event.data[2];
-            if (midi_event.cmd == MIDIEvent.NOTEON) {
-                this.gate = true;
-            } else if (midi_event.cmd == MIDIEvent.NOTEOFF) {
-                this.gate = false;
-            }
+    onAction(event, message) {
+        if (event === "assign") {
+            if (!(message instanceof MIDIEvent)) return;
+            this.setProperty("channel", message.channel);
+            this.setProperty("cmd", message.cmd);
+            this.setProperty("value1", message.data[1]);
+            this.setProperty("value2", message.data[2]);
+            if (message.cmd === MIDIEvent.NOTEON) this.gate = true;
+            else if (message.cmd === MIDIEvent.NOTEOFF) this.gate = false;
             return;
         }
+        this.trigger("on_midi", this.createMessage());
+    }
 
-        // send
-        midi_event = this.midi_event;
-        midi_event.channel = this.properties.channel;
-        if (this.properties.cmd && this.properties.cmd.constructor === String) {
-            midi_event.setCommandFromString(this.properties.cmd);
-        } else {
-            midi_event.cmd = this.properties.cmd;
-        }
-        midi_event.data[0] = midi_event.cmd | midi_event.channel;
-        midi_event.data[1] = Number(this.properties.value1);
-        midi_event.data[2] = Number(this.properties.value2);
-
-        this.trigger("on_midi", midi_event);
+    createMessage() {
+        const { channel, cmd, value1, value2 } = this.properties;
+        const command = MIDIEvent.computeCommandFromString(cmd);
+        const status = command >= 0xf0 ? command : (command & 0xf0) | (channel & 0x0f);
+        const bytes = [value1, value2].map(value => LiteGraph.clamp(Math.trunc(Number(value) || 0), 0, 127));
+        return new MIDIEvent([status, ...bytes]);
     }
 
     onExecute() {
-        var props = this.properties;
-
-        if (this.inputs) {
-            for (let i = 0; i < this.inputs.length; ++i) {
-                var input = this.inputs[i];
-                if (input.link == -1) {
-                    continue;
-                }
-                let v;
-                switch (input.name) {
-                    case "note":
-                        v = this.getInputData(i);
-                        if (v != null) {
-                            if (v.constructor === String) {
-                                v = MIDIEvent.NoteStringToPitch(v);
-                            }
-                            this.properties.value1 = (v | 0) % 255;
-                        }
-                        break;
-                    case "cmd":
-                        v = this.getInputData(i);
-                        if (v != null) {
-                            this.properties.cmd = v;
-                        }
-                        break;
-                    case "value1":
-                        v = this.getInputData(i);
-                        if (v != null) {
-                            this.properties.value1 = LiteGraph.clamp(v | 0, 0, 127);
-                        }
-                        break;
-                    case "value2":
-                        v = this.getInputData(i);
-                        if (v != null) {
-                            this.properties.value2 = LiteGraph.clamp(v | 0, 0, 127);
-                        }
-                        break;
-                }
+        for (let slot = 0; slot < (this.inputs?.length ?? 0); slot++) {
+            const name = this.inputs[slot].name;
+            if (name !== "cmd" && name !== "note" && name !== "value1" && name !== "value2") continue;
+            const input = this.getInputData(slot);
+            if (input == null) continue;
+            if (name === "cmd") {
+                this.properties.cmd = input;
+            } else {
+                const value = name === "note" && typeof input === "string" ? MIDIEvent.NoteStringToPitch(input) : input;
+                if (value != null) this.properties[name === "note" ? "value1" : name] = LiteGraph.clamp(value | 0, 0, 127);
             }
         }
 
-        if (this.outputs) {
-            for (let i = 0; i < this.outputs.length; ++i) {
-                var output = this.outputs[i];
-                let v = null;
-                switch (output.name) {
-                    case "midi":
-                        v = new MIDIEvent();
-                        v.setup([props.cmd, props.value1, props.value2]);
-                        v.channel = props.channel;
-                        break;
-                    case "command":
-                        v = props.cmd;
-                        break;
-                    case "cc":
-                        v = props.value1;
-                        break;
-                    case "cc_value":
-                        v = props.value2;
-                        break;
-                    case "note":
-                        v =
-                            props.cmd == MIDIEvent.NOTEON ||
-                            props.cmd == MIDIEvent.NOTEOFF
-                                ? props.value1
-                                : null;
-                        break;
-                    case "velocity":
-                        v = props.cmd == MIDIEvent.NOTEON ? props.value2 : null;
-                        break;
-                    case "pitch":
-                        v =
-                            props.cmd == MIDIEvent.NOTEON
-                                ? MIDIEvent.computePitch(props.value1)
-                                : null;
-                        break;
-                    case "pitchbend":
-                        v =
-                            props.cmd == MIDIEvent.PITCHBEND
-                                ? MIDIEvent.computePitchBend(
-                                    props.value1,
-                                    props.value2,
-                                )
-                                : null;
-                        break;
-                    case "gate":
-                        v = this.gate;
-                        break;
-                    default:
-                        continue;
-                }
-                if (v !== null) {
-                    this.setOutputData(i, v);
-                }
+        const message = this.createMessage();
+        const { cmd, data } = message;
+        for (let slot = 0; slot < this.outputs.length; slot++) {
+            let value;
+            switch (this.outputs[slot].name) {
+                case "midi": value = message; break;
+                case "command": value = MIDIEvent.computeCommandFromString(this.properties.cmd); break;
+                case "cc": value = data[1]; break;
+                case "cc_value": value = data[2]; break;
+                case "note": value = cmd === MIDIEvent.NOTEON || cmd === MIDIEvent.NOTEOFF ? data[1] : null; break;
+                case "velocity": value = cmd === MIDIEvent.NOTEON ? data[2] : null; break;
+                case "pitch": value = cmd === MIDIEvent.NOTEON ? message.getPitch() : null; break;
+                case "pitchbend": value = cmd === MIDIEvent.PITCHBEND ? message.getPitchBend() : null; break;
+                case "gate": value = this.gate; break;
+                default: continue;
             }
+            this.setOutputData(slot, value);
         }
     }
 
     onPropertyChanged(name, value) {
-        if (name == "cmd") {
-            this.properties.cmd = MIDIEvent.computeCommandFromString(value);
-        }
+        if (name === "cmd") this.properties.cmd = MIDIEvent.computeCommandFromString(value);
     }
 
     onGetInputs() {
@@ -1020,7 +949,8 @@ LiteGraph.registerNodeType("midi/event", LGMIDIEvent);
 class LGMIDICC {
 
     static title = "MIDICC";
-    static desc = "gets a Controller Change";
+    static desc = "Read a controller value from the active MIDI input.";
+    static def = { usage: "Set cc to a controller number. The output retains the last known value." };
 
     constructor() {
         this.properties = {
@@ -1034,8 +964,8 @@ class LGMIDICC {
 
     onExecute() {
         if (MIDIInterface.input) {
-            this.properties.value =
-                MIDIInterface.input.state.cc[this.properties.cc];
+            const value = MIDIInterface.input.state.cc[this.properties.cc];
+            if (value !== undefined) this.properties.value = value;
         }
         this.setOutputData(0, this.properties.value);
     }
@@ -1047,7 +977,8 @@ LiteGraph.registerNodeType("midi/cc", LGMIDICC);
 class LGMIDIGenerator {
 
     static title = "MIDI Generator";
-    static desc = "Generates a random MIDI note";
+    static desc = "Generate a MIDI note from a scale.";
+    static def = { usage: "Send generate to pick the next or a random note. Set duration in seconds for the matching note-off." };
 
     constructor() {
         this.addInput("generate", LiteGraph.ACTION);
@@ -1065,16 +996,19 @@ class LGMIDIGenerator {
 
         this.notes_pitches = LGMIDIGenerator.processScale(this.properties.notes);
         this.sequence_index = 0;
+        this._noteTimers = new Set();
     }
 
     static processScale(scale) {
-        var notes = scale.split(",");
-        for (var i = 0; i < notes.length; ++i) {
-            var n = notes[i];
-            if ((n.length == 2 && n[1] != "#") || n.length > 2) {
-                notes[i] = -LiteGraph.MIDIEvent.NoteStringToPitch(n);
-            } else {
-                notes[i] = MIDIEvent.note_to_index[n] || 0;
+        if (typeof scale !== "string") return [];
+        const notes = [];
+        for (const token of scale.split(",")) {
+            const note = token.trim().toUpperCase();
+            if (/^[A-G]#?$/.test(note)) {
+                if (Object.hasOwn(MIDIEvent.note_to_index, note)) notes.push(MIDIEvent.note_to_index[note]);
+            } else if (/^[A-G]#?\d$/.test(note)) {
+                const pitch = MIDIEvent.NoteStringToPitch(note);
+                if (pitch != null) notes.push(-pitch);
             }
         }
         return notes;
@@ -1103,6 +1037,7 @@ class LGMIDIGenerator {
         // var pitch = this.properties.min + ((Math.random() * range)|0);
         var pitch = 0;
         var range = this.notes_pitches.length;
+        if (!range) return;
         var index = 0;
 
         if (this.properties.mode == "sequence") {
@@ -1118,21 +1053,23 @@ class LGMIDIGenerator {
             pitch = -note;
         }
 
-        midi_event = new MIDIEvent();
-        midi_event.setup([MIDIEvent.NOTEON, pitch, 10]);
-        var duration = this.properties.duration || 1;
-        this.trigger("note", midi_event);
-
-        // noteoff
-        setTimeout(
-            function () {
-                var midi_event = new MIDIEvent();
-                midi_event.setup([MIDIEvent.NOTEOFF, pitch, 0]);
-                this.trigger("note", midi_event);
-            }.bind(this),
-            duration * 1000,
-        );
+        if (!Number.isFinite(pitch)) return;
+        pitch = LiteGraph.clamp(pitch, 0, 127);
+        const noteOff = new MIDIEvent([MIDIEvent.NOTEOFF, pitch, 0]);
+        const duration = this.properties.duration || 1;
+        const timer = setTimeout(() => {
+            this._noteTimers.delete(timer);
+            this.trigger("note", noteOff);
+        }, duration * 1000);
+        this._noteTimers.add(timer);
+        this.trigger("note", new MIDIEvent([MIDIEvent.NOTEON, pitch, 10]));
     }
+
+    onRemoved() {
+        for (const timer of this._noteTimers) clearTimeout(timer);
+        this._noteTimers.clear();
+    }
+
     static color = MIDI_COLOR;
 }
 LiteGraph.registerNodeType("midi/generator", LGMIDIGenerator);
@@ -1141,7 +1078,8 @@ LiteGraph.registerNodeType("midi/generator", LGMIDIGenerator);
 class LGMIDITranspose {
 
     static title = "MIDI Transpose";
-    static desc = "Transpose a MIDI note";
+    static desc = "Shift note-on and note-off pitches by semitones.";
+    static def = { usage: "Set or wire amount. Other MIDI messages pass through unchanged." };
 
     constructor() {
         this.properties = {amount: 0};
@@ -1149,25 +1087,16 @@ class LGMIDITranspose {
         this.addInput("amount", "number");
         this.addOutput("out", LiteGraph.EVENT);
 
-        this.midi_event = new MIDIEvent();
     }
 
-    onAction(event, midi_event) {
-        if (!midi_event || midi_event.constructor !== MIDIEvent) {
-            return;
+    onAction(_event, message) {
+        if (!(message instanceof MIDIEvent)) return;
+        if (message.cmd === MIDIEvent.NOTEON || message.cmd === MIDIEvent.NOTEOFF) {
+            const amount = Number(this.properties.amount);
+            const pitch = Math.round(message.data[1] + (Number.isFinite(amount) ? amount : 0));
+            message = new MIDIEvent([message.data[0], LiteGraph.clamp(pitch, 0, 127), message.data[2]]);
         }
-
-        if (
-            midi_event.data[0] == MIDIEvent.NOTEON ||
-            midi_event.data[0] == MIDIEvent.NOTEOFF
-        ) {
-            this.midi_event = new MIDIEvent();
-            this.midi_event.setup(midi_event.data);
-            this.midi_event.data[1] = Math.round(this.midi_event.data[1] + this.properties.amount);
-            this.trigger("out", this.midi_event);
-        } else {
-            this.trigger("out", midi_event);
-        }
+        this.trigger("out", message);
     }
 
     onExecute() {
@@ -1184,7 +1113,8 @@ LiteGraph.registerNodeType("midi/transpose", LGMIDITranspose);
 class LGMIDIQuantize {
 
     static title = "MIDI Quantize Pitch";
-    static desc = "Transpose a MIDI note tp fit an scale";
+    static desc = "Move note-on and note-off pitches to notes in the scale.";
+    static def = { usage: "Use comma-separated note names. Ties choose the lower note. Non-note messages pass through unchanged." };
 
     constructor() {
         this.properties = {scale: "A,A#,B,C,C#,D,D#,E,F,F#,G,G#"};
@@ -1214,8 +1144,9 @@ class LGMIDIQuantize {
                 this.offset_notes[i] = 0;
                 continue;
             }
+            this.offset_notes[i] = 0;
             for (var j = 1; j < 12; ++j) {
-                if (this.valid_notes[(i - j) % 12]) {
+                if (this.valid_notes[(i - j + 12) % 12]) {
                     this.offset_notes[i] = -j;
                     break;
                 }
@@ -1227,25 +1158,14 @@ class LGMIDIQuantize {
         }
     }
 
-    onAction(event, midi_event) {
-        if (!midi_event || midi_event.constructor !== MIDIEvent) {
-            return;
+    onAction(_event, message) {
+        if (!(message instanceof MIDIEvent)) return;
+        if (message.cmd === MIDIEvent.NOTEON || message.cmd === MIDIEvent.NOTEOFF) {
+            const index = MIDIEvent.note_to_index[MIDIEvent.toNoteString(message.data[1], true)];
+            const pitch = message.data[1] + (this.offset_notes[index] ?? 0);
+            message = new MIDIEvent([message.data[0], LiteGraph.clamp(pitch, 0, 127), message.data[2]]);
         }
-
-        if (
-            midi_event.data[0] == MIDIEvent.NOTEON ||
-            midi_event.data[0] == MIDIEvent.NOTEOFF
-        ) {
-            this.midi_event = new MIDIEvent();
-            this.midi_event.setup(midi_event.data);
-            var note = midi_event.note;
-            var index = MIDIEvent.note_to_index[note];
-            var offset = this.offset_notes[index];
-            this.midi_event.data[1] += offset;
-            this.trigger("out", this.midi_event);
-        } else {
-            this.trigger("out", midi_event);
-        }
+        this.trigger("out", message);
     }
 
     onExecute() {
@@ -1262,7 +1182,8 @@ LiteGraph.registerNodeType("midi/quantize", LGMIDIQuantize);
 class LGMIDIFromFile {
 
     static title = "MIDI fromFile";
-    static desc = "Plays a MIDI file";
+    static desc = "Emit channel messages from a MIDI file.";
+    static def = { usage: "Set a URL or drop a file. The host must provide MidiParser. Play restarts the file and Pause toggles playback." };
 
     constructor() {
         this.properties = {
@@ -1277,10 +1198,6 @@ class LGMIDIFromFile {
         this._current_time = 0;
         this._playing = false;
 
-        if (typeof MidiParser == "undefined") {
-            LiteGraph.logDiagnostic("error", "midi/fromFile", "midi-parser.js not included, LGMidiPlay requires that library: https://raw.githubusercontent.com/colxi/midi-parser-js/master/src/main.js");
-            this.boxcolor = "red";
-        }
     }
 
     onAction(name) {
@@ -1312,11 +1229,10 @@ class LGMIDIFromFile {
                 track._last_pos++;
                 track._time += elem.deltaTime;
 
-                if (elem.data) {
-                    var midi_cmd = elem.type << (4 + elem.channel);
-                    var midi_event = new MIDIEvent();
-                    midi_event.setup([midi_cmd, elem.data[0], elem.data[1]]);
-                    this.trigger("note", midi_event);
+                if (elem.type >= 8 && elem.type <= 14 && elem.channel >= 0 && elem.channel <= 15) {
+                    const status = (elem.type << 4) | elem.channel;
+                    const values = Array.isArray(elem.data) ? elem.data : [elem.data];
+                    this.trigger("note", new MIDIEvent([status, ...values]));
                 }
             }
         }
@@ -1334,27 +1250,58 @@ class LGMIDIFromFile {
         }
     }
 
-    loadMIDIFile(url) {
-        LiteGraph.fetchFile(
-            url,
-            "arraybuffer",
-            (data) => {
-                this.boxcolor = "#AFA";
-                this._midi = MidiParser.parse(new Uint8Array(data));
-                if (this.properties.autoplay)
-                    this.play();
-            },
-            () => {
-                this.boxcolor = "#FAA";
-                this._midi = null;
-            },
-        );
+    loadMIDIFile(source) {
+        this._midi = null;
+        this._playing = false;
+        const request = this._fileRequest = {};
+        if (!source) return;
+
+        const fail = error => {
+            if (this._fileRequest !== request) return;
+            this._fileRequest = null;
+            this.boxcolor = "#FAA";
+            this.setDirtyCanvas(true);
+            LiteGraph.logDiagnostic("warn", "midi/fromFile", "Could not load MIDI file", error);
+        };
+        const complete = data => {
+            if (this._fileRequest !== request) return;
+            let parsed;
+            try {
+                parsed = globalThis.MidiParser.parse(new Uint8Array(data));
+                if (!Array.isArray(parsed?.track)) throw new Error("Invalid MIDI file");
+            } catch (error) {
+                fail(error);
+                return;
+            }
+            this._fileRequest = null;
+            this._midi = parsed;
+            this.boxcolor = "#AFA";
+            if (this.properties.autoplay) this.play();
+            this.setDirtyCanvas(true);
+        };
+        if (typeof globalThis.MidiParser?.parse !== "function") {
+            fail(new Error("MidiParser is unavailable"));
+        } else if (typeof source.arrayBuffer === "function") {
+            source.arrayBuffer().then(complete, fail);
+        } else {
+            LiteGraph.fetchFile(source, "arraybuffer", complete, fail);
+        }
     }
 
     onDropFile(file) {
-        this.properties.url = "";
+        const previous = this.properties.url;
+        this.setProperty("url", "");
+        if (this.properties.url !== "") return false;
         this.loadMIDIFile(file);
+        if (previous) this.graph?.onGraphChanged({ action: "Drop MIDI file", doSave: true });
+        return true;
     }
+
+    onRemoved() {
+        this._fileRequest = this._midi = null;
+        this._playing = false;
+    }
+
     static color = MIDI_COLOR;
 }
 LiteGraph.registerNodeType("midi/fromFile", LGMIDIFromFile);
@@ -1363,7 +1310,8 @@ LiteGraph.registerNodeType("midi/fromFile", LGMIDIFromFile);
 class LGMIDIPlay {
 
     static title = "MIDI Play";
-    static desc = "Plays a MIDI note";
+    static desc = "Play note-on messages through the host synthesizer.";
+    static def = { usage: "Set or wire volume and duration. Audio requires AudioSynth. MIDI messages continue through the note output." };
 
     constructor() {
         this.properties = {
@@ -1389,7 +1337,7 @@ class LGMIDIPlay {
             return;
         }
 
-        if (this.instrument && midi_event.data[0] == MIDIEvent.NOTEON) {
+        if (this.instrument && midi_event.cmd === MIDIEvent.NOTEON) {
             var note = midi_event.note; // C#
             if (!note || note == "undefined" || note.constructor !== String) {
                 return;
@@ -1423,7 +1371,8 @@ LiteGraph.registerNodeType("midi/play", LGMIDIPlay);
 class LGMIDIKeys {
 
     static title = "MIDI Keys";
-    static desc = "Keyboard to play notes";
+    static desc = "Play or display MIDI notes on an on-canvas keyboard.";
+    static def = { usage: "Click or drag on the keys to send notes. Wire note to display incoming MIDI and pass it through." };
 
     constructor() {
         this.properties = {
@@ -1443,8 +1392,7 @@ class LGMIDIKeys {
             return;
         }
 
-        var num_keys = this.properties.num_octaves * 12;
-        this.keys.length = num_keys;
+        const num_keys = this.getKeyCount();
         var key_width = this.size[0] / (this.properties.num_octaves * 7);
         var key_height = this.size[1];
 
@@ -1477,7 +1425,14 @@ class LGMIDIKeys {
         }
     }
 
+    getKeyCount() {
+        const octaves = Number(this.properties.num_octaves);
+        return Number.isFinite(octaves) ? LiteGraph.clamp(Math.trunc(octaves * 12), 0, 132) : 0;
+    }
+
     getKeyIndex(pos) {
+        if (pos[1] < 0 || pos[1] > this.size[1]) return -1;
+        const count = this.getKeyCount();
         var key_width = this.size[0] / (this.properties.num_octaves * 7);
         var key_height = this.size[1];
 
@@ -1486,7 +1441,7 @@ class LGMIDIKeys {
             k >= 0;
             k-- // test blacks first (1) then whites (0)
         ) {
-            for (var i = 0; i < this.keys.length; ++i) {
+            for (var i = 0; i < count; ++i) {
                 var key_info = LGMIDIKeys.keys[i % 12];
                 if (key_info.t != k) {
                     continue;
@@ -1504,82 +1459,65 @@ class LGMIDIKeys {
         return -1;
     }
 
-    onAction(event, params) {
-        if (event == "reset") {
-            for (var i = 0; i < this.keys.length; ++i) {
-                this.keys[i] = false;
-            }
+    onAction(event, message) {
+        if (event === "reset") {
+            this.releaseKey();
+            this.keys.length = 0;
+            this.setDirtyCanvas(true);
             return;
         }
 
-        if (!params || params.constructor !== MIDIEvent) {
-            return;
+        if (!(message instanceof MIDIEvent)) return;
+        const start = (this.properties.start_octave - 1) * 12 + 29;
+        const index = message.data[1] - start;
+        if (Number.isInteger(index) && index >= 0 && index < this.getKeyCount()) {
+            if (message.cmd === MIDIEvent.NOTEON) this.keys[index] = true;
+            else if (message.cmd === MIDIEvent.NOTEOFF) this.keys[index] = false;
+            this.setDirtyCanvas(true);
         }
-        var midi_event = params;
-        var start_note = (this.properties.start_octave - 1) * 12 + 29;
-        var index = midi_event.data[1] - start_note;
-        if (index >= 0 && index < this.keys.length) {
-            if (midi_event.data[0] == MIDIEvent.NOTEON) {
-                this.keys[index] = true;
-            } else if (midi_event.data[0] == MIDIEvent.NOTEOFF) {
-                this.keys[index] = false;
-            }
-        }
-
-        this.trigger("note", midi_event);
+        this.trigger("note", message);
     }
 
-    onMouseDown(e, pos) {
-        if (pos[1] < 0) {
-            return;
-        }
-        var index = this.getKeyIndex(pos);
+    pressKey(index) {
+        if (index < 0) return false;
+        const pitch = (this.properties.start_octave - 1) * 12 + 29 + index;
+        if (!Number.isInteger(pitch) || pitch < 0 || pitch > 127) return false;
         this.keys[index] = true;
         this._last_key = index;
-        var pitch = (this.properties.start_octave - 1) * 12 + 29 + index;
-        var midi_event = new MIDIEvent();
-        midi_event.setup([MIDIEvent.NOTEON, pitch, 100]);
-        this.trigger("note", midi_event);
-        return true;
-    }
-
-    onMouseMove(e, pos) {
-        if (pos[1] < 0 || this._last_key == -1) {
-            return;
-        }
+        this._lastPitch = pitch;
         this.setDirtyCanvas(true);
-        var index = this.getKeyIndex(pos);
-        if (this._last_key == index) {
-            return true;
-        }
-        this.keys[this._last_key] = false;
-        var pitch = (this.properties.start_octave - 1) * 12 + 29 + this._last_key;
-        var midi_event = new MIDIEvent();
-        midi_event.setup([MIDIEvent.NOTEOFF, pitch, 100]);
-        this.trigger("note", midi_event);
-
-        this.keys[index] = true;
-        pitch = (this.properties.start_octave - 1) * 12 + 29 + index;
-        midi_event = new MIDIEvent();
-        midi_event.setup([MIDIEvent.NOTEON, pitch, 100]);
-        this.trigger("note", midi_event);
-
-        this._last_key = index;
+        this.trigger("note", new MIDIEvent([MIDIEvent.NOTEON, pitch, 100]));
         return true;
     }
 
-    onMouseUp(e, pos) {
-        if (pos[1] < 0) {
-            return;
-        }
-        var index = this.getKeyIndex(pos);
-        this.keys[index] = false;
+    releaseKey() {
+        if (this._last_key === -1) return false;
+        const pitch = this._lastPitch;
+        this.keys[this._last_key] = false;
         this._last_key = -1;
-        var pitch = (this.properties.start_octave - 1) * 12 + 29 + index;
-        var midi_event = new MIDIEvent();
-        midi_event.setup([MIDIEvent.NOTEOFF, pitch, 100]);
-        this.trigger("note", midi_event);
+        this.setDirtyCanvas(true);
+        this.trigger("note", new MIDIEvent([MIDIEvent.NOTEOFF, pitch, 100]));
         return true;
+    }
+
+    onMouseDown(_event, pos) {
+        this._draggingKey = this.pressKey(this.getKeyIndex(pos));
+        return this._draggingKey;
+    }
+
+    onMouseMove(_event, pos) {
+        if (!this._draggingKey) return;
+        const index = this.getKeyIndex(pos);
+        if (index !== this._last_key) {
+            this.releaseKey();
+            this.pressKey(index);
+        }
+        return true;
+    }
+
+    onMouseUp() {
+        this._draggingKey = false;
+        return this.releaseKey();
     }
     static color = MIDI_COLOR;
 

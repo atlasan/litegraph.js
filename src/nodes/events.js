@@ -5,13 +5,22 @@ import { LGraphNode } from "../lgraphnode.js";
 LiteGraph.setupPlatform();
 LiteGraph.packs.open({ id: "litegraph/events", version: LiteGraph.VERSION, title: "Events", description: "Execution flow: triggers, sequences, timers, delays, counters, gates and filters that pass events between nodes.", tags: ["event", "flow"], builtin: true });
 
+function editEventPorts(node, label, edit) {
+    if (!node.graph) return edit();
+    node.graph.transact(label, () => {
+        edit();
+        node.graph.onGraphChanged({ action: label, doSave: true });
+    });
+}
+
 // Show value inside the debug console
 class LogEvent {
 
     static title = "Log Event";
     static tags = ["debug"];
     static keywords = ["print"];
-    static desc = "Log event in console";
+    static desc = "Write an event payload to the host console.";
+    static usage = "Connect an event to event. The info log shows the payload and the debug log includes the action and delivery context.";
 
     constructor() {
         this.size = [60, 30];
@@ -29,7 +38,8 @@ LiteGraph.registerNodeType("events/log", LogEvent);
 class TriggerEvent {
 
     static title = "TriggerEvent";
-    static desc = "Triggers event if input evaluates to true";
+    static desc = "Emit true or false events from a condition and signal changes.";
+    static usage = "Connect if. With only_on_change enabled, the first sample establishes the baseline. Turn it off to emit the current branch on every execution.";
     // an event emitter cannot be ON_REQUEST: triggers are dropped while data is pulled (A4)
     static def = { execution: { modes: [LiteGraph.ALWAYS, LiteGraph.ON_EVENT, LiteGraph.ON_TRIGGER, LiteGraph.NEVER] } };
 
@@ -47,16 +57,14 @@ class TriggerEvent {
     }
 
     onExecute(param, options) {
-        var v = this.getInputData(0);
-        var changed = v != this.prev;
-        if (this.prev === 0) changed = false;
-        var must_resend =
-            (changed && this.properties.only_on_change) ||
-            (!changed && !this.properties.only_on_change);
-        if (v && must_resend) this.triggerSlot(0, param, null, options);
-        if (!v && must_resend) this.triggerSlot(2, param, null, options);
+        const value = this.getInputData(0);
+        const changed = this._hasSample && value != this.prev;
+        if (changed || !this.properties.only_on_change) {
+            this.triggerSlot(value ? 0 : 2, param, null, options);
+        }
         if (changed) this.triggerSlot(1, param, null, options);
-        this.prev = v;
+        this.prev = value;
+        this._hasSample = true;
     }
 }
 
@@ -67,7 +75,7 @@ LiteGraph.registerNodeType("events/trigger", TriggerEvent);
 class EvSequence {
 
     static title = "Sequence";
-    static desc = "Triggers a sequence of events when an event arrives";
+    static desc = "Dispatch an incoming event through the sequence outputs in order.";
     // its outputs fire now, in slot order, in every model (B4); each output is a branch with its own
     // call scope outside legacy, so pulled values are fresh per output (flows step 4)
     static def = {
@@ -229,19 +237,19 @@ LiteGraph.registerNodeType("events/sequence", EvSequence);
 class WaitAll {
 
     static title = "WaitAll";
-    static desc = "Wait until all input events arrive then triggers output";
+    static desc = "Wait for an event on every action input.";
+    static usage = "Connect an event to each barrier input. The output forwards the payload of the final arrival and starts a fresh round. Use + to add another input.";
 
     constructor() {
-        var that = this;
         this.addInput("", LiteGraph.ACTION);
         this.addInput("", LiteGraph.ACTION);
         this.addOutput("", LiteGraph.EVENT);
-        this.addWidget("button", "+", null, function () {
-            that.addInput("", LiteGraph.ACTION);
-            that.size[0] = 90;
-        });
+        this.addWidget("button", "+", null, () => editEventPorts(this, "Add WaitAll input", () => {
+            this.addInput("", LiteGraph.ACTION);
+            this.size[0] = 90;
+        }));
         this.size = [90, 70];
-        this._arrived = [];
+        this._arrived = new WeakSet();
     }
 
     getTitle() {
@@ -254,25 +262,36 @@ class WaitAll {
         }
         for (var i = 0; i < this.inputs.length; ++i) {
             var y = i * LiteGraph.NODE_SLOT_HEIGHT + 10;
-            ctx.fillStyle = this._arrived[i] ? "#AFB" : "#000";
+            ctx.fillStyle = this._arrived.has(this.inputs[i]) ? "#AFB" : "#000";
             ctx.fillRect(20, y, 10, 10);
         }
     }
 
     onAction(action, param, options, slot_index) {
-        if (slot_index == null) return;
+        const input = this.inputs[slot_index];
+        if (!this.isBarrierInput(input)) return;
 
-        this._arrived[slot_index] = true;
-        for (let i = 0; i < this.inputs.length; i++) {
-            if (!this._arrived[i]) return;
-        }
+        this._arrived.add(input);
+        if (this.inputs.some((slot) => this.isBarrierInput(slot) && !this._arrived.has(slot))) return;
         // Pass the payload of the completing event (B15).
         this.reset();
         this.triggerSlot(0, param, null, options);
     }
 
+    isBarrierInput(slot) {
+        return slot?.type === LiteGraph.ACTION && !LGraphNode.isExecSlot(slot);
+    }
+
+    onConnectionsChange(side, index, connected, link, slot) {
+        if (side === LiteGraph.INPUT && !connected && slot) this._arrived.delete(slot);
+    }
+
+    onConfigure() {
+        this.reset();
+    }
+
     reset() {
-        this._arrived.length = 0;
+        this._arrived = new WeakSet();
     }
 }
 LiteGraph.registerNodeType("events/waitAll", WaitAll);
@@ -283,10 +302,10 @@ class Stepper {
     static inputProperties = { index: "index" };
 
     static title = "Stepper";
-    static desc = "Trigger events sequentially when an tick arrives";
+    static desc = "Advance through numbered event outputs.";
+    static usage = "Send step to fire the selected event and advance, or reset to return to zero. A wired index selects the active output without overwriting the saved fallback.";
 
     constructor() {
-        var that = this;
         this.properties = { index: 0 };
         this.addInput("index", "number");
         this.addInput("step", LiteGraph.ACTION);
@@ -295,9 +314,9 @@ class Stepper {
         this.addOutput("", LiteGraph.EVENT);
         this.addOutput("", LiteGraph.EVENT);
         this.addOutput("", LiteGraph.EVENT, { removable: true });
-        this.addWidget("button", "+", null, function () {
-            that.addOutput("", LiteGraph.EVENT, { removable: true });
-        });
+        this.addWidget("button", "+", null, () => editEventPorts(this, "Add Stepper output", () => {
+            this.addOutput("", LiteGraph.EVENT, { removable: true });
+        }));
         this.size = [120, 120];
         this.flags = { render_box: false };
     }
@@ -359,7 +378,8 @@ LiteGraph.registerNodeType("events/stepper", Stepper);
 class FilterEvent {
 
     static title = "Filter Event";
-    static desc = "Blocks events that do not match the filter";
+    static desc = "Forward event payloads that pass the configured filters.";
+    static usage = "Set equal_to, has_property or property_equal_to to filter incoming payloads. Blank fields disable their check. Null and undefined payloads are ignored.";
 
     constructor() {
         this.size = [60, 30];
@@ -403,7 +423,8 @@ LiteGraph.registerNodeType("events/filter", FilterEvent);
 class EventBranch {
 
     static title = "Branch";
-    static desc = "If condition is true, outputs triggers true, otherwise false";
+    static desc = "Route an event using a boolean condition.";
+    static usage = "Send an event to in. The node reads cond at delivery time and forwards the original payload through true or false.";
 
     constructor() {
         this.addInput("in", LiteGraph.ACTION);
@@ -431,7 +452,8 @@ class EventCounter {
 
     static title = "Counter";
     static keywords = ["count"];
-    static desc = "Counts events";
+    static desc = "Count increment and decrement events and publish the current count.";
+    static usage = "Send inc, dec or reset to update num. change carries the new count. Enable Count Exec. to increment on execution as well.";
 
     constructor() {
         this.addInput("inc", LiteGraph.ACTION);
@@ -491,11 +513,10 @@ class EventCounter {
     }
 
     onExecute() {
-        if (this.properties.doCountExecution) {
-            this.num += 1;
-            this.changed();
-        }
+        const countExecution = this.properties.doCountExecution;
+        if (countExecution) this.num += 1;
         this.setOutputData(1, this.num);
+        if (countExecution) this.changed();
     }
 }
 LiteGraph.registerNodeType("events/counter", EventCounter);
@@ -507,7 +528,7 @@ class DelayEvent {
 
     static title = "Delay";
     static keywords = ["wait"];
-    static desc = "Delays one event";
+    static desc = "Deliver an event after a delay measured in graph time.";
     // counts time in the step loop: ALWAYS only (B7)
     static def = {
         execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
@@ -523,8 +544,10 @@ class DelayEvent {
     }
 
     onAction(action, param, options) {
-        var time = this.getInputOrProperty("time_in_ms");
-        if (time == null) return;
+        const duration = this.getInputOrProperty("time_in_ms");
+        if (duration == null) return;
+        const time = Number(duration);
+        if (!Number.isFinite(time)) return;
         if (time <= 0) {
             this.trigger(null, param, options);
         } else {
@@ -535,8 +558,10 @@ class DelayEvent {
     onExecute(param, options) {
         var dt = this.graph.elapsed_time * 1000; // in ms
 
-        for (var i = 0; i < this._pending.length; ++i) {
-            var actionPass = this._pending[i];
+        // Events enqueued during delivery start aging on the next step.
+        let remaining = this._pending.length;
+        for (let i = 0; i < remaining; ++i) {
+            const actionPass = this._pending[i];
             actionPass[0] -= dt;
             if (actionPass[0] > 0) {
                 continue;
@@ -545,6 +570,7 @@ class DelayEvent {
             // remove
             this._pending.splice(i, 1);
             --i;
+            --remaining;
 
             // trigger
             this.trigger(null, actionPass[1], options);
@@ -567,7 +593,7 @@ class TimerEvent {
 
     static title = "Timer";
     static keywords = ["interval", "clock", "tick"];
-    static desc = "Sends an event every N milliseconds";
+    static desc = "Emit a tick at a configurable graph-time interval.";
     static def = {
         execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
         usage: "Start the graph; on_tick fires every interval milliseconds. A start point for event flows.",
@@ -596,33 +622,21 @@ class TimerEvent {
     }
 
     onExecute() {
-        var dt = this.graph.elapsed_time * 1000; // in ms
-
-        var trigger = this.time == 0;
-
-        this.time += dt;
+        const firstTick = this.time === 0;
+        this.time += this.graph.elapsed_time * 1000;
+        const slot = this.findOutputSlot("tick");
         const interval = this.getInputOrProperty("interval");
         if (interval == null) {
-            if (this.outputs[1]) this.setOutputData(1, false);
+            if (slot !== -1) this.setOutputData(slot, false);
             return;
         }
         this.last_interval = Math.max(1, interval | 0);
-
-        if (
-            !trigger &&
-            (this.time < this.last_interval || isNaN(this.last_interval))
-        ) {
-            if (this.outputs[1]) {
-                this.setOutputData(1, false);
-            }
-            return;
-        }
-
-        this.triggered = true;
-        this.time = this.time % this.last_interval;
-        this.trigger("on_tick", this.properties.event);
-        if (this.outputs[1]) {
-            this.setOutputData(1, true);
+        const tick = firstTick || this.time >= this.last_interval;
+        if (slot !== -1) this.setOutputData(slot, tick);
+        if (tick) {
+            this.triggered = true;
+            this.time %= this.last_interval;
+            this.trigger("on_tick", this.properties.event);
         }
     }
 
@@ -642,7 +656,8 @@ LiteGraph.registerNodeType("events/timer", TimerEvent);
 class SemaphoreEvent {
 
     static title = "Semaphore Event";
-    static desc = "Until both events are not triggered, it doesnt continue.";
+    static desc = "Route events through an open or closed gate.";
+    static usage = "Send green to open and red to close. go forwards its payload through continue or blocked. is_green reports the current gate state.";
 
     constructor() {
         this.addInput("go", LiteGraph.ACTION);
@@ -676,7 +691,8 @@ LiteGraph.registerNodeType("events/semaphore", SemaphoreEvent);
 class OnceEvent {
 
     static title = "Once";
-    static desc = "Only passes an event once, then gets locked";
+    static desc = "Forward one event per reset.";
+    static usage = "Send an event to in. Further events are ignored until reset or the Reset button unlocks the node.";
 
     constructor() {
         this.addInput("in", LiteGraph.ACTION);
@@ -703,7 +719,8 @@ LiteGraph.registerNodeType("events/once", OnceEvent);
 class DataStore {
 
     static title = "Data Store";
-    static desc = "Stores data and only changes when event is received";
+    static desc = "Capture a data value when an assign event arrives.";
+    static usage = "Connect data and trigger assign or use Store. The data output holds the captured value. Turn off serialize to keep the value out of saved workflows.";
 
     constructor() {
         this.addInput("data", 0);
@@ -727,17 +744,12 @@ class DataStore {
         this.properties.data = this.isInputConnected(0) ? this.getInputData(0) : this._last_value;
     }
 
-    onSerialize(o) {
-        if (o.data == null) return;
-        if (
-            !this.properties.serialize ||
-            (o.data.constructor !== String &&
-                o.data.constructor !== Number &&
-                o.data.constructor !== Boolean &&
-                o.data.constructor !== Array &&
-                o.data.constructor !== Object)
-        )
-            o.data = null;
+    _propertiesForSerialization() {
+        return this.properties.serialize ? this.properties : { ...this.properties, data: null };
+    }
+
+    onSerialize(document) {
+        if (!this.properties.serialize) document.properties.data = null;
     }
 }
 LiteGraph.registerNodeType("basic/data_store", DataStore);
@@ -745,7 +757,8 @@ LiteGraph.registerNodeType("basic/data_store", DataStore);
 class EventSwitch {
 
     static title = "Switch";
-    static desc = "Switch trigger on data";
+    static desc = "Emit an event when the selection changes.";
+    static usage = "Connect in or set the fallback property. Add and name outputs for cases. A selection without a matching output fires default.";
 
     constructor() {
         this.addInput("in", "string,number,boolean", {param_bind: true});

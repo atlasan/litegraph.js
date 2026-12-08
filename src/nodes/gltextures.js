@@ -20,7 +20,8 @@ function clamp(v, a, b) {
 export class LGraphTexture {
 
     static title = "Texture";
-    static desc = "Texture";
+    static desc = "Load a named or dropped texture and expose its name and dimensions.";
+    static usage = "Select a texture by name, drop an image or DDS file, or connect the optional in port.";
 
     constructor() {
         this.addOutput("tex", "Texture");
@@ -201,6 +202,39 @@ export class LGraphTexture {
         return type;
     }
 
+    // Both an explicit REUSE target and a cached output fed back into a pass can alias a sampler.
+    static _drawToTexture(target, inputs, draw) {
+        const aliases = inputs.some(input => input === target ||
+            (target.handler && input?.handler === target.handler));
+        if (!aliases) {
+            target.drawTo(draw);
+            return;
+        }
+
+        const context = target.gl || gl;
+        const scratch = GL.Texture.getTemporary(target.width, target.height, target, context);
+        try {
+            let failed = false;
+            let error;
+            scratch.drawTo(() => {
+                try {
+                    draw();
+                } catch (cause) {
+                    // Let LiteGL restore its framebuffer before propagating the failure.
+                    failed = true;
+                    error = cause;
+                }
+            });
+            if (failed) throw error;
+            // A previous pool user may have left a mipmap filter on this texture.
+            scratch.setParameter(context.TEXTURE_MIN_FILTER, context.NEAREST);
+            scratch.setParameter(context.TEXTURE_MAG_FILTER, context.NEAREST);
+            scratch.copyTo(target);
+        } finally {
+            GL.Texture.releaseTemporary(scratch, context);
+        }
+    }
+
     static getWhiteTexture() {
         if (this._white_texture) {
             return this._white_texture;
@@ -234,24 +268,78 @@ export class LGraphTexture {
     }
 
     onDropFile(data, filename, file) {
+        if (typeof Blob !== "undefined" && data instanceof Blob) {
+            const Reader = globalThis.FileReader;
+            if (!LGraphTexture.hasWebGL() || typeof Reader !== "function") return false;
+            const name = filename ?? data.name ?? "";
+            const reader = new Reader();
+            this.cancelDropRead();
+            this._dropReader = reader;
+            reader.onloadend = () => {
+                if (this._dropReader !== reader) return;
+                this._dropReader = null;
+                try {
+                    if (reader.error) throw reader.error;
+                    if (reader.result != null && LGraphTexture.hasWebGL()) {
+                        const apply = () => this.onDropFile(reader.result, name);
+                        if (this.graph) this.graph.transact("Drop texture", apply);
+                        else apply();
+                    }
+                } catch (error) {
+                    LiteGraph.logDiagnostic("warn", "texture/texture", "Could not read the dropped texture", error);
+                }
+            };
+            if (/\.dds$/i.test(name)) reader.readAsArrayBuffer(data);
+            else reader.readAsDataURL(data);
+            return true;
+        }
+
+        if (data && !LGraphTexture.hasWebGL()) return false;
+        this.cancelDropRead();
         if (!data) {
             this._drop_texture = null;
-            this.properties.name = "";
+            this.setProperty("name", "");
         } else {
-            var texture = null;
+            let texture;
             if (typeof data == "string") {
-                texture = GL.Texture.fromURL(data);
-            } else if (filename.toLowerCase().indexOf(".dds") != -1) {
+                texture = GL.Texture.fromURL(data, {}, loaded => {
+                    if (this._drop_texture !== texture) return;
+                    if (!loaded) LiteGraph.logDiagnostic("warn", "texture/texture", "Could not decode the dropped texture");
+                    this.setDirtyCanvas(true);
+                });
+            } else if (/\.dds$/i.test(filename)) {
                 texture = GL.Texture.fromDDSInMemory(data);
             } else {
-                var blob = new Blob([file]);
-                var url = URL.createObjectURL(blob);
-                texture = GL.Texture.fromURL(url);
+                const blob = file ?? new Blob([data]);
+                return this.onDropFile(blob, filename);
             }
 
+            this.setProperty("name", filename ?? "");
+            this._dropName = this.properties.name;
             this._drop_texture = texture;
-            this.properties.name = filename;
         }
+        this.setDirtyCanvas(true);
+        return true;
+    }
+
+    cancelDropRead() {
+        const reader = this._dropReader;
+        this._dropReader = null;
+        reader?.abort();
+    }
+
+    onPropertyChanged(name) {
+        if (name !== "name") return;
+        this.cancelDropRead();
+        if (this.properties.name !== this._dropName) this._drop_texture = null;
+        this._last_tex = this._last_preview_tex = this._canvas = null;
+        this.setDirtyCanvas(true);
+    }
+
+    onRemoved() {
+        this.cancelDropRead();
+        this._drop_texture = this._last_tex = this._last_preview_tex = this._canvas = null;
+        this._dropName = null;
     }
 
     getExtraMenuOptions() {
@@ -263,18 +351,16 @@ export class LGraphTexture {
             {
                 content: "Clear",
                 callback: function () {
-                    that._drop_texture = null;
-                    that.properties.name = "";
+                    const clear = () => that.onDropFile(null);
+                    if (that.graph) that.graph.transact("Clear texture", clear);
+                    else clear();
                 },
             },
         ];
     }
 
     onExecute() {
-        var tex = null;
-        if (this.isOutputConnected(1)) {
-            tex = this.getInputData(0);
-        }
+        let tex = this.getInputData(0);
 
         if (!tex && this._drop_texture) {
             tex = this._drop_texture;
@@ -285,8 +371,10 @@ export class LGraphTexture {
         }
 
         if (!tex) {
+            this._last_tex = this._last_preview_tex = this._canvas = null;
             this.setOutputData(0, null);
             this.setOutputData(1, "");
+            for (let i = 2; i < this.outputs.length; i++) this.setOutputData(i, null);
             return;
         }
 
@@ -299,7 +387,7 @@ export class LGraphTexture {
         }
 
         this.setOutputData(0, tex);
-        this.setOutputData(1, tex.fullpath || tex.filename);
+        this.setOutputData(1, tex.fullpath || tex.filename || (tex === this._drop_texture ? this._dropName : undefined));
 
         for (var i = 2; i < this.outputs.length; i++) {
             var output = this.outputs[i];
@@ -329,25 +417,24 @@ export class LGraphTexture {
             return;
         }
 
-        if (this._drop_texture && ctx.webgl) {
-            ctx.drawImage(this._drop_texture, 0, 0, this.size[0], this.size[1]);
-            // this._drop_texture.renderQuad(this.pos[0],this.pos[1],this.size[0],this.size[1]);
-            return;
-        }
+        const texture = this._last_tex ?? this._drop_texture;
+        if (!texture || texture.ready === false) return;
 
         // Different texture? then get it from the GPU
-        if (this._last_preview_tex != this._last_tex) {
-            if (ctx.webgl) {
-                this._canvas = this._last_tex;
+        const direct = !!ctx.webgl && (!texture.gl || texture.gl === ctx);
+        if (this._last_preview_tex !== texture || this._previewWebGL !== direct) {
+            if (direct) {
+                this._canvas = texture;
             } else {
-                var tex_canvas = LGraphTexture.generateLowResTexturePreview(this._last_tex);
+                var tex_canvas = LGraphTexture.generateLowResTexturePreview(texture);
                 if (!tex_canvas) {
                     return;
                 }
 
-                this._last_preview_tex = this._last_tex;
                 this._canvas = GL.cloneCanvas(tex_canvas);
             }
+            this._last_preview_tex = texture;
+            this._previewWebGL = direct;
         }
 
         if (!this._canvas) {
@@ -367,14 +454,14 @@ export class LGraphTexture {
 
     // very slow, used at your own risk
     static generateLowResTexturePreview(tex) {
-        if (!tex) {
+        if (!tex || tex.ready === false || !LGraphTexture.hasWebGL()) {
             return null;
         }
 
         var size = LGraphTexture.image_preview_size;
         var temp_tex = tex;
 
-        if (tex.format == gl.DEPTH_COMPONENT) {
+        if (tex.format == gl.DEPTH_COMPONENT || tex.format == gl.DEPTH_STENCIL) {
             return null;
         } // cannot generate from depth
 
@@ -462,11 +549,12 @@ class LGraphTexturePreview {
 
         var tex_canvas = null;
 
-        if (!tex.handle && ctx.webgl) {
+        if (ctx.webgl && (!tex.gl || tex.gl === ctx)) {
             tex_canvas = tex;
         } else {
             tex_canvas = LGraphTexture.generateLowResTexturePreview(tex);
         }
+        if (!tex_canvas) return;
 
         // render to graph canvas
         ctx.save();
@@ -588,18 +676,17 @@ class LGraphTextureOperation {
             return;
         }
 
-        if (!this._tex) {
-            return;
-        }
+        const texture = this._previewTexture;
+        if (!texture) return;
 
         // only works if using a webgl renderer
-        if (this._tex.gl != ctx) {
+        if (texture.gl != ctx) {
             return;
         }
 
         // render to graph canvas
         ctx.save();
-        ctx.drawImage(this._tex, 0, 0, this.size[0], this.size[1]);
+        ctx.drawImage(texture, 0, 0, this.size[0], this.size[1]);
         ctx.restore();
     }
 
@@ -635,19 +722,22 @@ class LGraphTextureOperation {
 
         var type = LGraphTexture.getTextureType(this.properties.precision, tex);
 
+        const precision = this.properties.precision;
+        let target;
         if (!tex && !this._tex) {
-            this._tex = new GL.Texture(width, height, {
+            target = new GL.Texture(width, height, {
                 type: type,
                 format: gl.RGBA,
                 filter: gl.LINEAR,
             });
         } else {
-            this._tex = LGraphTexture.getTargetTexture(
+            target = LGraphTexture.getTargetTexture(
                 tex || this._tex,
                 this._tex,
-                this.properties.precision,
+                precision,
             );
         }
+        if (!tex || precision !== LGraphTexture.REUSE) this._tex = target;
 
         var uvcode = "";
         if (this.properties.uvcode) {
@@ -706,7 +796,7 @@ class LGraphTextureOperation {
 
         var time = this.graph.getTime();
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex, texB], function () {
             gl.disable(gl.DEPTH_TEST);
             gl.disable(gl.CULL_FACE);
             gl.disable(gl.BLEND);
@@ -728,7 +818,8 @@ class LGraphTextureOperation {
                 .draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this._previewTexture = target;
+        this.setOutputData(0, target);
     }
 
     static pixel_shader = `
@@ -1255,8 +1346,10 @@ class LGraphTextureWarp {
         //  type = texB.type;
         }
 
+        const precision = this.properties.precision;
+        let target;
         if (!tex && !this._tex) {
-            this._tex = new GL.Texture(width, height, {
+            target = new GL.Texture(width, height, {
                 type:
                     this.precision === LGraphTexture.LOW
                         ? gl.UNSIGNED_BYTE
@@ -1265,12 +1358,13 @@ class LGraphTextureWarp {
                 filter: gl.LINEAR,
             });
         } else {
-            this._tex = LGraphTexture.getTargetTexture(
+            target = LGraphTexture.getTargetTexture(
                 tex || this._tex,
                 this._tex,
-                this.properties.precision,
+                precision,
             );
         }
+        if (!tex || precision !== LGraphTexture.REUSE) this._tex = target;
 
         var shader = LGraphTextureWarp._shader;
         if (!shader) {
@@ -1287,7 +1381,7 @@ class LGraphTextureWarp {
         uniforms.u_scale.set(this.properties.scale);
         uniforms.u_offset.set(this.properties.offset);
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex, texB], function () {
             gl.disable(gl.DEPTH_TEST);
             gl.disable(gl.CULL_FACE);
             gl.disable(gl.BLEND);
@@ -1301,7 +1395,7 @@ class LGraphTextureWarp {
             shader.uniforms(uniforms).draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader = `
@@ -1589,7 +1683,7 @@ class LGraphTextureDownsample {
     }
 
     static title = "Downsample";
-    static desc = "Downsample Texture";
+    static desc = "Halve a 2D texture's dimensions per iteration using a four-sample average.";
 
     static widgets_info = {
         iterations: { type: "number", step: 1, precision: 0, min: 0 },
@@ -1598,9 +1692,6 @@ class LGraphTextureDownsample {
 
     onExecute() {
         var tex = this.getInputData(0);
-        if (!tex && !this._temp_texture) {
-            return;
-        }
 
         if (!this.isOutputConnected(0)) {
             return;
@@ -1635,8 +1726,6 @@ class LGraphTextureDownsample {
         var iterations = this.properties.iterations || 1;
 
         var origin = tex;
-        var target = null;
-
         var temp = [];
         var options = {
             type: type,
@@ -1646,48 +1735,56 @@ class LGraphTextureDownsample {
         var offset = vec2.create();
         var uniforms = {u_offset: offset};
 
-        if (this._texture) {
-            GL.Texture.releaseTemporary(this._texture);
-        }
-
-        for (let i = 0; i < iterations; ++i) {
-            offset[0] = 1 / width;
-            offset[1] = 1 / height;
-            width = Math.max(1, width >> 1);
-            height = Math.max(1, height >> 1);
-            target = GL.Texture.getTemporary(width, height, options);
-            temp.push(target);
-            var magFilter = origin.magFilter;
-            origin.setParameter(GL.TEXTURE_MAG_FILTER, GL.NEAREST);
-            try {
-                origin.copyTo(target, shader, uniforms);
-            } finally {
-                origin.setParameter(GL.TEXTURE_MAG_FILTER, magFilter);
+        const context = gl;
+        try {
+            for (let i = 0; i < iterations; ++i) {
+                offset[0] = 1 / width;
+                offset[1] = 1 / height;
+                width = Math.max(1, width >> 1);
+                height = Math.max(1, height >> 1);
+                const target = GL.Texture.getTemporary(width, height, options);
+                temp.push(target);
+                const magFilter = origin.magFilter;
+                origin.setParameter(GL.TEXTURE_MAG_FILTER, GL.NEAREST);
+                try {
+                    origin.copyTo(target, shader, uniforms);
+                } finally {
+                    origin.setParameter(GL.TEXTURE_MAG_FILTER, magFilter);
+                }
+                origin = target;
+                if (width === 1 && height === 1) break;
             }
-            if (width == 1 && height == 1) {
-                break;
-            } // nothing else to do
-            origin = target;
+
+            const generateMipmaps = this.properties.generate_mipmaps &&
+                (gl.webgl_version > 1 || (GL.isPowerOfTwo(width) && GL.isPowerOfTwo(height)));
+            origin.setParameter(GL.TEXTURE_MIN_FILTER, generateMipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+            if (generateMipmaps) {
+                origin.bind(0);
+                try {
+                    gl.generateMipmap(origin.texture_type);
+                } finally {
+                    origin.unbind(0);
+                }
+            }
+
+            // The input can be our previous output through a feedback path.
+            this.setOutputData(0, origin);
+            this.releaseOutputTexture();
+            this._texture = temp.pop();
+        } finally {
+            for (const texture of temp) GL.Texture.releaseTemporary(texture, texture.gl || context);
         }
+    }
 
-        // keep the last texture used
-        this._texture = temp.pop();
-
-        // free the rest
-        for (let i = 0; i < temp.length; ++i) {
-            GL.Texture.releaseTemporary(temp[i]);
+    releaseOutputTexture() {
+        if (this._texture) {
+            GL.Texture.releaseTemporary(this._texture, this._texture.gl);
+            this._texture = null;
         }
+    }
 
-        var generateMipmaps = this.properties.generate_mipmaps &&
-            (gl.webgl_version > 1 || (GL.isPowerOfTwo(width) && GL.isPowerOfTwo(height)));
-        this._texture.setParameter(GL.TEXTURE_MIN_FILTER, generateMipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-        if (generateMipmaps) {
-            this._texture.bind(0);
-            gl.generateMipmap(this._texture.texture_type);
-            this._texture.unbind(0);
-        }
-
-        this.setOutputData(0, this._texture);
+    onRemoved() {
+        this.releaseOutputTexture();
     }
 
     static pixel_shader = `
@@ -2397,15 +2494,17 @@ class LGraphTextureLUT {
         const intensity = this.getInputOrProperty("Intensity", "intensity");
         if (intensity == null) return this.setOutputData(0, undefined);
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         // var mesh = GL.Mesh.getScreenQuad();
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex, lut_tex], function () {
             lut_tex.bind(1);
             tex.toViewport(LGraphTextureLUT._shader, {
                 u_texture: 0,
@@ -2414,7 +2513,7 @@ class LGraphTextureLUT {
             });
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader =
@@ -2536,7 +2635,7 @@ class LGraphTextureEncode {
             });
             gl.disable(gl.DEPTH_TEST);
             gl.disable(gl.BLEND);
-            this._tex.drawTo(function() {
+            LGraphTexture._drawToTexture(this._tex, [tex, atlas], function() {
                 atlas.bind(1);
                 tex.toViewport(LGraphTextureEncode._shader, uniforms);
             });
@@ -2614,7 +2713,7 @@ class LGraphTextureChannels {
     }
 
     static title = "Texture to Channels";
-    static desc = "Split texture channels";
+    static desc = "Split a texture into separate red, green, blue and alpha textures.";
 
     onExecute() {
         var texA = this.getInputData(0);
@@ -2725,7 +2824,7 @@ class LGraphChannelsTexture {
     }
 
     static title = "Channels to Texture";
-    static desc = "Split texture channels";
+    static desc = "Combine separate red, green, blue and alpha inputs into one texture.";
     static widgets_info = {
         precision: {
             widget: "combo",
@@ -2815,6 +2914,7 @@ class LGraphTextureColor {
     constructor() {
         this.addOutput("Texture", "Texture");
 
+        this._sampledColor = vec4.create();
         this._tex_color = vec4.create();
         this.properties = {
             color: vec4.create(),
@@ -2824,6 +2924,7 @@ class LGraphTextureColor {
 
     static title = "Color";
     static desc = "Generates a 1x1 texture with a constant color";
+    static usage = "Optional channel inputs override the saved color for the current sample. Disconnect them to restore the saved color.";
 
     static widgets_info = {
         precision: {
@@ -2833,7 +2934,7 @@ class LGraphTextureColor {
     };
 
     onDrawBackground(ctx) {
-        var c = this.properties.color;
+        const c = this.inputs?.some(input => input.link != null) ? this._sampledColor : this.properties.color;
         ctx.fillStyle =
             "rgb(" +
             Math.floor(clamp(c[0], 0, 1) * 255) +
@@ -2855,26 +2956,33 @@ class LGraphTextureColor {
                 ? gl.HIGH_PRECISION_FORMAT
                 : gl.UNSIGNED_BYTE;
 
-        if (!this._tex || this._tex.type != type) {
+        const needsTexture = !this._tex || this._tex.type !== type;
+        if (needsTexture) {
             this._tex = new GL.Texture(1, 1, {
                 format: gl.RGBA,
                 type: type,
                 minFilter: gl.NEAREST,
             });
         }
-        var color = this.properties.color;
+        const color = this._sampledColor;
+        color.set(this.properties.color);
 
         if (this.inputs) {
             for (var i = 0; i < this.inputs.length; i++) {
                 var input = this.inputs[i];
                 var v = this.getInputData(i);
-                if (v === undefined) {
+                if (v == null) {
                     continue;
                 }
                 switch (input.name) {
                     case "RGB":
                     case "RGBA":
-                        color.set(v);
+                        if (v.length >= 3) {
+                            color[0] = v[0];
+                            color[1] = v[1];
+                            color[2] = v[2];
+                            if (input.name === "RGBA" && v.length >= 4) color[3] = v[3];
+                        }
                         break;
                     case "R":
                         color[0] = v;
@@ -2892,7 +3000,7 @@ class LGraphTextureColor {
             }
         }
 
-        if (vec4.sqrDist(this._tex_color, color) > 0.001) {
+        if (needsTexture || vec4.sqrDist(this._tex_color, color) > 0.001) {
             this._tex_color.set(color);
             this._tex.fill(color);
         }
@@ -3076,13 +3184,15 @@ class LGraphTextureMix {
 
         const factor = this.getInputOrProperty("factor");
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             this.properties.size_from_biggest && texB.width > texA.width
                 ? texB
                 : texA,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -3113,7 +3223,7 @@ class LGraphTextureMix {
 
         var invert = this.properties.invert;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [texA, texB, texMix], function () {
             texA.bind(invert ? 1 : 0);
             texB.bind(invert ? 0 : 1);
             if (texMix) {
@@ -3122,7 +3232,7 @@ class LGraphTextureMix {
             shader.uniforms(uniforms).draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     onGetInputs() {
@@ -3203,11 +3313,13 @@ class LGraphTextureEdges {
             return;
         }
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -3218,7 +3330,7 @@ class LGraphTextureEdges {
         var factor = this.properties.factor;
         var threshold = this.properties.threshold ? 1 : 0;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex], function () {
             tex.bind(0);
             shader
                 .uniforms({
@@ -3231,7 +3343,7 @@ class LGraphTextureEdges {
                 .draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader =
@@ -4649,7 +4761,7 @@ LiteGraph.registerNodeType("texture/lensfx", LGraphLensFX);
 class LGraphTextureFromData {
 
     static title = "Data->Tex";
-    static desc = "Generates or applies a curve to a texture";
+    static desc = "Upload numeric data as a texture with one, three or four source channels.";
 
     constructor() {
         this.addInput("in", "");
@@ -5646,11 +5758,13 @@ class LGraphTextureMatte {
             return;
         }
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -5678,12 +5792,12 @@ class LGraphTextureMatte {
         uniforms.u_threshold = this.properties.threshold;
         uniforms.u_slope = this.properties.slope;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex], function () {
             tex.bind(0);
             shader.uniforms(uniforms).draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader =

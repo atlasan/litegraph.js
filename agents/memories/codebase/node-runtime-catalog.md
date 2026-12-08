@@ -1,6 +1,6 @@
 # Built-in node runtime and dependency map
 
-> **Updated** 2026-11-01 · **Kind** reference · **Status** living
+> **Updated** 2026-12-07 · **Kind** reference · **Status** living · **Base** `LG/dev_node_base` since `921b9047`
 
 This is a family-level maintenance map, not a claim that every node has been executed. Registration, construction, readiness, execution, and resource cleanup are separate checks.
 
@@ -8,7 +8,7 @@ This is a family-level maintenance map, not a claim that every node has been exe
 
 [`build.py`](../../../build.py) defines the bundle lists. Core contains graph classes and subgraph support; main adds the standard catalog. The Node entry adds `nodejs_network.js`, `process.js`, and `nodejs_sys.js`. Importing the Node entry does not make the browser-dependent members of the standard catalog usable in Node.
 
-In this Node 22 environment, main registers 248 types and the Node entry 266. The browser tester registers 256 standard types because it loads gl-matrix before the bundle. Eight Math3D registrations are conditional on `glMatrix`; some other Math3D constructors also require matrix/vector globals. Counts depend on initialization context and are not coverage totals or a stable API contract. **2026-11-22:** with gl-matrix loaded first, `build/litegraph_nodejs.full.js` registers 273 types; with jsdom, a fake AudioContext and the WebGL guard, all 273 construct (`tools/tests/node-catalog.test.mjs`). `npm run docs:nodes` lists them per pack.
+Current investigation: Node 22.23.4 observes 247 main types and 265 Node-full types without gl-matrix, and 273 Node-full types with it preloaded. All 273 construct with the reference harness's browser/audio/context stand-ins. Five additional geometry types register only when global LiteGL `GL` is available (also retried on `litegl:ready`). Counts vary by load environment and are not behavioral coverage. The [complete registration matrix](../research/node-authoring-2026-12-06/coverage.md) accounts for 317 distinct literal IDs at 321 sites, including 30 source-only types and nine editor demo IDs, plus dynamic recipes, replacements and the unregistered UDP class. See the [investigation](../research/2026-12-06-node-authoring-investigation.md) for source inspection, deterministic probes and host limits; `npm run docs:nodes` generates the local per-pack reference.
 
 `src/nodes/threejs.js` declares library requirements but is not in the standard build lists (`jquery.js` was removed in Wave 4e; `jquery/select` maps to `html/dom_selector`). Source-file existence does not establish packaged availability.
 
@@ -27,13 +27,55 @@ In this Node 22 environment, main registers 248 types and the Node entry 266. Th
 | `html/*` ([html](../../../src/nodes/html.js)) | DOM; overlay nodes also need an attached graph canvas. | HTML/JSON overlay disposal, reinsertion, visibility and scaling have fixtures/browser evidence. Other DOM actions need node-specific checks. |
 | `objects/*`, `libraries/*`, `litegraph/*`, and the `tree` display of `basic/watch` ([objects](../../../src/nodes/objects.js), [libraries](../../../src/nodes/libraries.js), [watch](../../../src/nodes/watch.js), [introspection](../../../src/nodes/litegraph_nodes.js)) | Supplied objects, namespaces, host graph/editor state and dynamic libraries; some paths invoke arbitrary callbacks or manipulate DOM. | Library readiness has tests. Arbitrary supplied objects/modules are not covered. |
 
+## Node base contracts
+
+`src/lgraphnode.js` owns guarded slot readers, property normalization/veto and linked/local/property precedence; `test/node-base-contracts.test.js` covers invalid indices, detached nodes, strict boolean connection predicates, wired undefined and saved fallback restoration. The Basics pack in `src/nodes/base.js` supplies actionable descriptions/usage and explicit Length/Not classes. The same suite covers number options, persistent/nonpersistent array edits and save/load, stale outputs and shallow comparison complements. See the [authoring contracts](../../../docs/guide.md#node-authoring-contracts) and [remaining stages](../../plans/2026-12-06-node-base.md); async/browser behaviors have not been comprehensively verified by these checks.
+
+The [Basics lifecycle checks](../../../test/basics-lifecycle.test.js) exercise Script permission, widget edit acceptance, File supersession and dropped Blob decoding, Watch display inspection, Console payloads and browser-action disposal. Watch text display behavior lives in `base.js` and the tree extension in `watch.js` owns its viewer per instance. See the [implementation record](../../executions/2026-12-06-basics-lifecycle.md).
+
+File stores drop identity as `properties.dropped_file` with an empty `url`. Its bytes and request state live on the instance. Its constructor opts out of automatic per-turn status and publishes its own messages through the existing execution-state protocol. [File persistence and status record](../../executions/2026-12-06-file-persistence-and-status.md)
+
+The Events pass includes the 13 `events/*` registrations and `basic/data_store` in `src/nodes/events.js`. [Events audit](../../audits/2026-12-06-events-authoring.md) [Events regression tests](../../../test/events-authoring.test.js)
+
+The Logic pass covers all 10 `logic/*` registrations in `src/nodes/logic.js`. It distinguishes data and execution ports for selectors and boolean operations, and guards malformed loop ranges and invocations. [Logic audit](../../audits/2026-12-06-logic-authoring.md) [Logic regressions](../../../test/logic-authoring.test.js)
+
+The Math pass covers 24 `math/*` registrations in `src/nodes/math.js`. That file also registers six `math3d/*` vector helpers. The Math3D pass covers those six helpers plus 15 types in `src/nodes/math3d.js`. The two Euler input nodes support both the bundled gl-matrix and LiteGL signatures while preserving their host rotation order. Quaternion-to-Euler still needs a host `quat.toEuler` helper. [Math3D audit](../../audits/2026-12-06-math3d-authoring.md) [Math3D regressions](../../../test/math3d-authoring.test.js) [Math audit](../../audits/2026-12-06-math-authoring.md) [Math regressions](../../../test/math-authoring.test.js)
+
+The Geometry pass covers seven eagerly registered types and five deferred LiteGL types in `src/nodes/geometry.js`. Plain gl-matrix is sufficient for the tested instance and transform math. Mesh conversion has a CPU-buffer fixture and late registration is covered separately. [Geometry audit](../../audits/2026-12-06-geometry-authoring.md) [Geometry tests](../../../test/geometry-authoring.test.js)
+
+The Strings pass covers all eight `string/*` registrations in `src/nodes/strings.js`. They use named classes with the original ports and saved defaults. [Strings audit](../../audits/2026-12-07-strings-authoring.md) [Strings tests](../../../test/strings-authoring.test.js)
+
+The Objects pass covers all ten `objects/*` registrations in `src/nodes/objects.js`. Evaluate honours the script gate, Method Widget discards disconnected receivers, and JSON Editor+ uses own-data paths. Set Property still mutates its source and Merge retains a shared result. [Objects audit](../../audits/2026-12-07-objects-authoring.md) [Objects tests](../../../test/objects-authoring.test.js)
+
+The Graphics pass covers the ten `graphics/*` registrations in `src/nodes/graphics.js`. Image and Video release replaced media, Webcam owns its pending permission request and capture tracks, and Draw Image and Draw Rectangle preserve shared context settings. Fade, Crop and Canvas reuse their output canvases. [Graphics audit](../../audits/2026-12-07-graphics-authoring.md) [Graphics tests](../../../test/graphics-authoring.test.js)
+
+Palette is the only `color/*` registration and belongs to the Graphics pack in `src/nodes/graphics.js`. It evaluates RGB stops without browser APIs. `Color` is a fresh array and the legacy `Hex` slot publishes CSS rgba text. [Color audit](../../audits/2026-12-07-color-authoring.md) [Color tests](../../../test/color-authoring.test.js)
+
+Gamepad is the only `input/*` registration. It polls the host Gamepad API per scheduled step, publishes neutral data when the API or device is unavailable and derives button edges from successive samples. It preserves the numeric hat masks and per-node stick buffers. [Input audit](../../audits/2026-12-07-input-authoring.md) [Input tests](../../../test/input-authoring.test.js)
+
+The MIDI pass covers all 12 `midi/*` registrations in `src/nodes/midi.js`. Device input shares and releases host port subscriptions. Message generation and transformation preserve channel information, and MIDI File discards superseded loads. File parsing and synthesis require host libraries. [MIDI audit](../../audits/2026-12-07-midi-authoring.md) [MIDI tests](../../../test/midi-authoring.test.js)
+
+The Audio pass covers 15 active `audio/*` registrations in `src/nodes/audio.js`. Native routes are tracked by graph link and shared native endpoint pair. Sources own their load and capture lifecycle. Audio Script is gated by `LiteGraph.allow_scripts` and uses passthrough while disabled. WaveShaper remains unregistered. [Audio audit](../../audits/2026-12-07-audio-authoring.md) [Audio tests](../../../test/audio-authoring.test.js)
+
+The Network pass covers the nine `network/*` registrations and the separately loaded `browser/network/osc_client`. Browser clients own their current connection or request. The Node listeners use `BaseServer` for retries, endpoint rebinding and asynchronous teardown. [Network audit](../../audits/2026-12-07-network-authoring.md) [Network tests](../../../test/network-authoring.test.js)
+
+The HTML pass covers all 12 `html/*` registrations in `src/nodes/html.js`. Overlays preserve unchanged DOM content. Json View escapes display data, while explicit markup nodes render trusted HTML. Event handles keep their existing shape and the listener node owns cleanup. [HTML audit](../../audits/2026-12-07-html-authoring.md) [HTML tests](../../../test/html-lifecycle.test.js)
+
+The Interface pass covers all ten `widget/*` registrations in `src/nodes/interface.js`. Number, Knob and H.Slider use saved properties and canvas pointer gestures. Bound controls read incoming widget values separately from local settings. [Interface audit](../../audits/2026-12-07-interface-authoring.md) [Interface tests](../../../test/interface-nodes.test.js)
+
+The Watch pack contributes the Tree display for `basic/watch` and the automatic `watch/value` replacement. Tree samples bounded snapshots, tracks expansion for the editor session and requests redraw after interaction. [Watch audit](../../audits/2026-12-07-watch-authoring.md) [Watch tests](../../../test/watch-tree.test.js)
+
+The WebGL Textures pass covers 40 registrations in `gltextures.js`. Texture opens browser file drops with a per-node reader; the GPU texture stays transient and the saved workflow retains the existing name field. Downsample retains its published pool allocation through the next render and releases scratch allocations even if rendering fails. [WebGL Textures audit](../../audits/2026-12-07-webgl-textures-authoring.md) [WebGL guard and regression tests](../../../tools/tests/webgl-guard.test.mjs)
+
+The WebGL FX pass covers the four active registrations in `glfx.js` and the shared target callers in `gltextures.js`. A render destination that aliases a sampler uses a temporary texture and copies back after the shader finishes. Texture nodes keep borrowed reuse targets out of their owned copy cache. [WebGL FX audit](../../audits/2026-12-07-webgl-fx-authoring.md)
+
 ## Node-only additions
 
 Source: [network nodes](../../../src/nodes/nodejs_only/nodejs_network.js), [process info](../../../src/nodes/nodejs_only/process.js), [system nodes](../../../src/nodes/nodejs_only/nodejs_sys.js).
 
 | Types | Required modules / platform | Evidence and outstanding work |
 | --- | --- | --- |
-| `server/process/NodeProcessInfo` | Node `os` | Now awaits `os` before reading it, exposes an object output and refreshes it during execution. Real Node fixture validates output shape. |
+| `sys/processInfo` (was `server/process/NodeProcessInfo`) | Node `os` | Now awaits `os` before reading it, exposes an object output and refreshes it during execution. Real Node fixture validates output shape. |
 | `sys/info` | `os`, native `diskusage`, `node-os-utils` | Native bindings are not built by `npm ci --ignore-scripts`; full system-info operation remains unverified. |
 | `sys/processList` | `ps-list` | Declaration inspected; platform-specific enumeration remains unverified. |
 | `sys/runCommand`, `sys/processControl` | `child_process` | Invoke commands/processes; no live command-control actions were used for this tranche. |

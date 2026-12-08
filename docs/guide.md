@@ -40,7 +40,6 @@ class Sum {
     this.addInput("A", "number");
     this.addInput("B", "number");
     this.addOutput("A+B", "number");
-    this.addProperty("precision", 1);
   }
   onExecute() {
     this.setOutputData(0, (this.getInputData(0) ?? 0) + (this.getInputData(1) ?? 0));
@@ -69,6 +68,50 @@ LiteGraph.registerNodeType("math/my_sum", Sum);
 **Slots:**
 - `node.inputs[i]` and `node.outputs[i]` hold `{name, type, link | links, label?, dir?, color_on?, color_off?}`.
 - An input has at most one link. An output can have many.
+
+### Node authoring contracts
+
+Give a node a stable type ID and stable port names and indices. Use `static def.description` to explain its operation and `static def.usage` to explain how to drive it. Existing nodes can also supply `static desc` and `static usage`. Mention defaults, mutation and host requirements where they affect the person wiring the graph.
+
+Declare saved settings with `addProperty(name, value, type)`. For an interactive edit, `setProperty` assigns the proposal and runs `onPropertyChanged(name, value, previous)`. The callback can normalize the property or veto the edit by returning false. Read the accepted property after the setter returns. A property-event listener can currently see the new property before its bound widget has synchronized. Use `graph.transact(label, fn)` around a user command that should undo in one step.
+
+Loading follows a different sequence. `configure` calls property callbacks as it restores individual fields, without enforcing the interactive veto. Reconcile dependent values in `onConfigure` after slots and widgets have been restored. Keep validation synchronous and schedule effects only after the effective configuration is known. A stopped editor may still load a node, disconnect it or remove it.
+
+For an input with a saved fallback, use `getInputOrProperty(inputName, propertyName = inputName)`. A wire carrying `null` or `undefined` takes precedence over that property; do not replace it using `||` or `??` unless the node explicitly defines that behavior.
+
+| Shared reader | Missing slot or link behavior |
+|---|---|
+| `getInputData(indexOrName)` | Missing slot: `undefined`. Existing disconnected input: its local editor value, otherwise `null`. Wired values are returned unchanged. |
+| `getInputDataType(indexOrName)` | Missing slot, action input or unavailable link: `null`. A connected type can be a string or a numeric legacy type. |
+| `getInputInfo(index)`, `getOutputInfo(index)`, `getInputLink(index)`, `getInputNode(index)`, `getOutputNodes(index)` | Missing index or unavailable connection: `null`. Info readers still return an existing disconnected slot. |
+| `getOutputData(index)` | Missing slot: `null`. Existing slot: the last published value, possibly `undefined`. |
+| `isInputConnected(index)`, `isOutputConnected(index)` | Always a boolean; invalid indices produce `false`. |
+
+Choose output and lifecycle behavior according to what the node does. Document what a downstream node observes on disconnect, failure and the next execution.
+
+| Node behavior | Authoring rule | Check with a connected graph |
+|---|---|---|
+| Pure transform | Compute from effective inputs and saved parameters. Declare purity only when a repeated pull has no side effects or hidden mutable inputs. | Wire zero, false or an empty string, disconnect, and check the fallback and output. |
+| Stateful node | Specify who owns mutable data, what advances it and whether stop/start retains it. | Mutate an existing object in place, fan out to two readers, then save and reopen. |
+| Event router | Receive control on an ACTION input and forward the payload and execution options through an EVENT output. Publish dependent data before triggering consumers. | Trigger twice and verify delivery order, payload and downstream data. |
+| File or resource owner | Capture the source and decoder for each request. Abort obsolete work where supported and check ownership before publishing. Release resources in `onRemoved`, including when the graph is already stopped. | Resolve two requests in reverse order, then remove the node while a third is pending. |
+| Display | Sample on execution, prepare a bounded representation and draw from it. Use own data descriptors to preview objects with accessors. | Observe a cycle and a same-reference mutation, then redraw twice and verify that upstream execution counts stay fixed. |
+
+The investigation includes runnable examples of all five patterns. [Worked examples](../agents/memories/research/node-authoring-2026-12-06/examples.mjs)
+
+**Basics behavior:** Number constants synchronize precision, step and both bounds with the editor; precision is an integer from 0 to 12, and step must be positive. Persistent arrays initialize from their saved text, retain mutations, and reset when `value` changes. Nonpersistent arrays reparse each execution; blank text means an empty array, and invalid JSON retains the last valid array. `Array Length` publishes `null` on missing/unsupported data. `Set Array` replaces an existing nonnegative index in place and republishes its input even when no replacement occurs. `Compare *` compares values only within the same type, uses shallow own-property equality for objects, and makes `!=` the complement of `==`.
+
+### Editing and running Basics nodes
+
+The property dialog and bound widgets both call `setProperty`. A widget change event carries the accepted value after normalization. A veto or an edit normalized back to the old value leaves the widget at its previous value and adds no widget history entry. Existing property-event timing still applies.
+
+| Node | Behavior |
+|---|---|
+| Script | Checks `LiteGraph.allow_scripts` at compilation and execution. After a source edit, the next permitted execution compiles the saved source. A disabled or failed run retains the last published output. |
+| File | A URL or format change supersedes the pending request. The last successful result remains available while its replacement loads. A newly dropped file saves its name with an empty URL. Reopening asks for another drop and outputs `null`. Connected URLs override the local source, and entering a URL replaces it. Older workflows with only a URL field, including relative URLs, load as before. |
+| Watch | Value, text and tree displays inspect bounded data. Cycles and accessors have visible markers. Text offers undoable size controls and a copy command when the browser exposes clipboard writing. |
+| Console | Log, warn and error actions use the message input or saved fallback. Enable `include_payload` to print the action payload as the second argument. By default the second argument is the historical action name. |
+| Alert and Download | Each action captures its input before the delayed browser callback. Removing the node or clearing the graph cancels queued callbacks and releases download URLs. |
 
 ## Execution
 
@@ -236,6 +279,188 @@ class Player {
 - **Errors** in an event chain outside a step are reported like errors in a step (`node-error` with the path, an `error` state); outside `legacy` they are rethrown only when `LiteGraph.throw_errors`.
 
 Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
+
+### Built-in Events nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Trigger | With `only_on_change` enabled, the first sample establishes a baseline. With it disabled, each execution emits the current truth branch. A change emits that branch before `change`. |
+| Sequence and Stepper | Sequence delivers its event outputs in slot order. Stepper selects one output and advances on `step`. Layout, optional ports and saved slot indices carry through a reopen. |
+| WaitAll | Each action input needs one arrival per round. Dedicated execution ports are outside the barrier. The last arrival provides the outgoing payload. |
+| Counter and Timer | Counter publishes `num` before `change`. Timer publishes the optional boolean `tick` before `on_tick`, regardless of where the optional port was added. |
+| Delay | Positive durations use graph time. Events queued during a delivery begin counting down on the following step. A duration of zero or less keeps immediate delivery. Non-finite durations are ignored. |
+| Data Store | Capture a value with `assign` or Store. With `serialize` off, runtime data stays available to the graph and the saved value is null. |
+
+WaitAll and Stepper record the + button as one undoable port edit. As with other categories, preserve existing type IDs, port names and execution declarations when improving node help.
+
+### Built-in Logic nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Selector | Round and wrap `sel` across the available data choices. Dedicated execution ports are outside that list. The output follows the selected value, including linked `undefined`. |
+| Sequence | Select an item from a comma-separated string or an array using a rounded, wrapping index. A valid wired list takes precedence over a property edit. The last valid list stays available when subsequent input is missing or invalid. |
+| AND, OR, NOT and CompareBool | AND and OR test truthiness across data ports. NOT inverts truthiness. CompareBool uses loose equality across its data inputs. Dedicated execution ports are outside the comparisons. |
+| IF | A trigger routes to the branch selected by `condition`. In Always mode, the regular step emits only when the condition changes. |
+| FOR and ForEach | Publish the iteration data before the body event. FOR finishes without running the body when the range is non-finite or cannot advance. ForEach takes a snapshot of the array and cancels an invocation with invalid input. |
+| WHILE | Re-evaluate the condition each iteration and stop at `cycleLimit`. Zero and non-finite limits use the established default of 999. WHILE requires a model that supports repeated pulls within the step. |
+
+### Built-in Math nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Converter | Add a named numeric or vector output. Text is parsed as one scalar. Collections supply components, and a scalar vector conversion fills the remaining components with zero. |
+| Range | Use `out` for extrapolation and `clamped` to stay between the destination bounds. The destination can descend. |
+| Compare and Condition | Compare provides separate numeric comparisons. Condition selects one operator and publishes complementary booleans, including for logical operators. |
+| Average | The window contains the most recent samples and starts with zeros. Resizing keeps recent samples and pads a larger window with zeros. The saved workflow stores the window length. |
+| Accumulate | The total is a saved property. A connected `undefined` skips the increment. Disconnecting restores the saved increment. |
+| Noise and Rand | Noise samples a session table and uses one octave for a non-finite octave count. Rand draws a fresh value within the selected execution scope. |
+
+Formula uses trusted JavaScript expressions behind the existing script permission. Stateful nodes such as Average and TendTo advance when executed. The execution declarations determine which nodes can be pulled on demand.
+
+### Built-in Math3D nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Vector split and join | Split nodes publish x, y, z and w in port order. They forward missing input to the component outputs. Join nodes use the saved component values for unwired inputs and reuse a Float32Array. Copy it to keep a snapshot. These helpers need no gl-matrix. |
+| Vec3 Normalize and Rotate Vec3 | Normalize leaves a zero vector at zero. Rotate Vec3 passes its vector through when the quaternion is missing. |
+| Mat4 and Euler to Quaternion | Mat4 composes translation, rotation and scale. The saved `R_in_degrees` setting selects degrees or radians. Euler to Quaternion accepts degrees and honours its saved yaw, pitch and roll option. Both use the Euler convention of the installed host. |
+| Quaternion to Euler | Outputs degrees using the host's `quat.toEuler` helper. LiteGL provides this helper. |
+| Remap Range | The two outputs report the remapped value and the source clamped to its source bounds. Descending source intervals work per axis. The node reuses the last valid source sample when the input disappears. |
+
+The editor's bundled gl-matrix accepts three Euler degree scalars. LiteGL supplies a radians-vector helper with its own rotation order. Math3D uses the appropriate signature, so host-specific rotation order remains part of the workflow's runtime requirements.
+
+### Built-in Geometry nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Points 3D | Regular grids may generate fewer points than requested. Normals, when enabled, have one XYZ triple per point. Analytic point modes work without LiteGL. Mesh-sampling modes require a mesh host. |
+| Points to Instances | Produces a reusable array of matrices. With autoupdate enabled, source identity, revisions and orientation changes can rebuild it. |
+| Transform | Transforms packed vertices or instance matrices. It retains topology and other supported buffers, and updates normals with an inverse transpose when available. Without mat4, the input passes through. |
+| Polygon and Extrude | Polygon generates an XZ line loop. Extrude follows source revisions and generates side triangles. It retains the saved cap settings for compatible round trips. |
+| Geometry Eval | Runs trusted vertex code when `LiteGraph.allow_scripts` is enabled. Otherwise the input passes through. Successful recomputations publish a new output revision. |
+| Connect Points | Builds line-pair indices within the distance and probability settings. `max_connections` caps the number of outgoing pairs per source vertex. Zero is unlimited. |
+| LiteGL adapters and render nodes | Mesh conversion and rendering use LiteGL. Mesh to Geometry exposes shared CPU buffers. Render Mesh and Render Points also depend on the host's camera setup. |
+
+Geometry producers that reuse one object should advance `_version` when its data changes. Consumers may keep cached buffers until that revision changes. When an output shares buffers with its source, copy before editing if the source needs to remain intact.
+
+### Built-in Strings nodes
+
+Compare uses loose equality. Concatenate joins values in order and passes the other operand through if either input carries `undefined`. Contains performs a case-sensitive substring search or checks array membership.
+
+Split uses its saved separator when the separator input is null or undefined. A blank separator splits on a space. To Table splits trimmed lines into fields and outputs `null` with zero rows when the input is empty, disconnected or invalid. Its delimiter handling leaves quotes as ordinary characters.
+
+To Fixed formats numbers with 0–100 decimal places. Out-of-range precision is clamped at execution time, so a saved value outside the valid range can still be opened and edited.
+
+### Built-in Objects nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Properties and Object Keys | List own enumerable keys. An absent input yields an empty list. |
+| Get Property and Property Widget | Read a named property. Get Property publishes undefined for a missing key. Property Widget keeps its picker and value current as the input changes. |
+| Method Widget | Refresh lists callable data properties without invoking getters during discovery. Select a method, wire its arguments and trigger execute or new. The node clears method and result when it loses the receiver. |
+| Evaluate Object | Evaluates a trusted JavaScript expression only when `LiteGraph.allow_scripts` is enabled. Disabled or invalid expressions output null. |
+| Event Function | Produces a callback that fires the existing executed port. Call arguments are omitted. |
+| Set Property and Merge Objects | Set Property mutates the incoming object. Merge retains its output, lets B overwrite A on each execution, and keeps older keys until Clear. Copy output data before storing independent snapshots. |
+| JSON Editor+ | Navigate own JSON fields and use set to apply the selected value. A blank selection addresses the root. Paths use the existing dotted format. |
+
+### Built-in Graphics nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Plot and Frame | Plot keeps recent samples across the visible width. Frame previews the image or canvas it receives. |
+| Image | Set a URL for a reusable source. A dropped file lasts for the current session and must be selected again after reopening. The frame is null while a replacement loads. |
+| Image Fade and Crop Image | Both reuse their output canvases. Fade uses its saved fade value when no usable number arrives. Crop clears its canvas each step and outputs null when the source image is missing. |
+| Canvas, Draw Image and Draw Rectangle | Canvas provides a shared drawing surface. Both draw nodes modify that surface and restore its drawing settings. Draw Rectangle uses its saved color. Opacity scales the canvas's current alpha for that draw. |
+| Video | A normalized time input from 0 to 1 seeks and pauses the video. The time and duration outputs report seconds. Replacing the URL clears the old frame and timing data. |
+| Webcam | Run the graph to request browser camera permission. Stopping the graph or removing the node releases capture. Optional outputs report the frame dimensions and stream events. |
+
+### Built-in Color nodes
+
+Palette interpolates between the usable stops in `colorA` through `colorD`, in that order. Enter three- or six-digit hex RGB values, with an optional `#`. Four- and eight-digit values use their RGB channels. Empty and invalid stops are skipped. A single stop gives the same color at every factor. With no usable stops, both outputs are null.
+
+Wire `f` to choose a position from 0 to 1. Values outside that range are clamped, and missing or non-numeric inputs use the midpoint. `Color` publishes a fresh three-channel array scaled to 0–1. The legacy `Hex` output publishes an opaque CSS `rgba(...)` string.
+
+### Built-in Input nodes
+
+Gamepad polls the host's Gamepad API on each graph step. Press a button to make the controller available to the browser. The node scans for a connected controller starting at the zero-based `gamepad_index`. Values within the `threshold` dead zone are reported as zero.
+
+The default outputs expose the left stick components and `button_pressed`. Add optional outputs for stick vectors, the right stick, triggers, buttons and the directional pad. Stick vectors are reused between steps. Unavailable controllers and missing controls produce neutral data. Directional outputs retain their numeric masks of left 1, right 2, up 4 and down 8. The `hat` output combines them.
+
+`button_pressed` sends the button name when a press begins, including `up`, `down`, `left`, `right` and `home`. Optional named events such as `a_button_event` fire without a payload. Both read the same sampled controller state as the data outputs.
+
+### Built-in MIDI nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| MIDI Input, Output, and CC | Device nodes use Web MIDI. Select a port and start the graph to listen. Input updates its data output before emitting events. Output accepts a MIDI event or bytes on Send. CC reads the last known controller value. |
+| MIDI Event, Filter, and Show | Event builds a message from the selected command, zero-based channel, and data bytes. Assign copies an incoming message. Filter uses `-1` for unrestricted fields and Learn saves the next message as its filter. Show displays the latest message. |
+| MIDI Generator, Transpose, and Quantize Pitch | Generator accepts comma-separated notes and emits a matching note-off. Transpose shifts notes by semitones. Quantize uses the nearest scale note with lower-note precedence on ties. Both preserve the channel and pass through non-note messages. |
+| MIDI fromFile and Play | File loading needs the host's MidiParser. Enter a reusable URL or reselect a dropped file after reopening. Play sends MIDI through and uses AudioSynth for local audio when available. |
+| MIDI Keys | Incoming notes light the keys and pass through. The on-canvas keyboard releases the original pitch when the pointer leaves the held key or is released. |
+
+Existing wired controls on MIDI Event, Generator, Transpose, and Play retain their sampled values according to the node's legacy behavior. MIDI File retains its existing playback clock and track cadence.
+
+### Built-in Audio nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| Source and Convolver | Enter a reusable URL or drop an audio file. Replacing a source releases the prior load. Source also ends the voices from the old file. Dropped files must be selected again after reopening. |
+| MediaSource | Running the graph requests microphone permission. The optional Play and Stop actions unmute and mute input. Stopping the graph or removing the node releases capture. |
+| Oscillator and Destination | Start the graph to play the oscillator. Stopping and restarting creates a new native oscillator and keeps the graph's audio connections. Destination uses the browser's audio output. |
+| Gain, Mixer, Delay, Biquad Filter, Dynamics Compressor, and ADSR | These nodes use native Web Audio processing. Wire audio between their audio ports. Numeric inputs control parameters while preserving saved settings. |
+| Analyser, Visualization, and Signal | Analyser reuses byte arrays for spectrum and waveform data. Connect the spectrum to Signal to read a frequency in hertz. Visualization draws the sampled bytes. |
+| Audio Script | Custom processing requires trusted code and `LiteGraph.allow_scripts`. With scripts disabled, audio passes through. |
+
+### Built-in Network nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| WebSocket client | Set the endpoint, then run the graph. Use actions to send messages, or enable automatic data input sends. Reconnect waits for the configured interval. Incoming data is published before its event. |
+| HTTP Request | Set or wire `url`, then use Fetch or the request action. Successful responses publish text before `ready`. Failures clear the output and trigger the optional `error` event. A new request replaces an earlier one. |
+| WebRTC | Wire the initiating peer's offer into the answering peer, then wire the answer back. STUN and TURN settings are available for remote connections. The graph exchanges signaling through these ports. |
+| Socket.IO and browser OSC clients | Both require their optional libraries and connect from the browser. Trigger SEND to send a message. The OSC client uses a WebSocket bridge. |
+| Node.js WebSocket, Socket.IO, OSC, and UDP servers | Use the Node bundle. Set the listener endpoint and run the graph, or use explicit actions where available. UDP publishes decoded JSON or raw text. OSC publishes the received message object. |
+
+Stopping a graph or removing a node closes its owned connections or aborts its pending request. Server nodes can finish closing asynchronously. Hosts can use `stopAsync` or `whenIdle` to wait for the port to be released.
+
+### Built-in HTML nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| DOM Selector and DOM Selector All | Query the host document using CSS. Selector returns the first match, null when there is no match, or false for invalid CSS. Selector All returns a static NodeList for a valid query and null for an invalid or missing selector. |
+| Html Node and Json View | Html Node renders trusted markup and preserves its child elements until the markup changes. Json View displays keys and values as text, limits nesting, and inspects own data without invoking getters. |
+| HTML Listener and HTML Remove Listener | Add a listener with an action and pass its handle to the remove node. Repeating an add for the same node, element, and event type reuses the handle. Each listener node owns its registrations until explicit removal or node removal. |
+| HTML GET Value and HTML SET Value | Read or set a control value or text content. Checkboxes and radio buttons use checked state. Null or undefined writes leave the element unchanged. |
+| HTML Create El, Append Child, and Remove element | Create produces a detached element from the selected tag and trusted content. Append and Remove mutate the DOM and report their outcome. |
+| HTML Css | Apply an inline style using a CSS property name or its JavaScript form. Custom properties such as `--accent` use the native style API. |
+
+### Built-in Interface nodes
+
+| Nodes | Behavior to account for when authoring a graph |
+|---|---|
+| Button | Click the node or Activate when collapsed. The event carries the saved message. The boolean output goes low when the press ends or is cancelled. |
+| Toggle and Combo | Changes publish the effective value before the event. Toggle uses its wire while connected and the saved value after disconnecting. Set Combo choices with a semicolon-separated list. |
+| Number, Knob, H.Slider, and Inner Slider | Number supports clicks, vertical drag and typed edits. Knob drags vertically, H.Slider drags horizontally, and Inner Slider uses the built-in slider. The direct drags save one edit per gesture. |
+| Progress and Text | Connect a value or use the saved setting. Progress limits its bar to the configured range. Text displays multiline strings or formatted numbers. |
+| Panel | Draws a decorative gradient with a configurable border radius and shadow. |
+
+### Watch tree display
+
+Choose **Tree** on `basic/watch` to expand objects and arrays. Click **Load More** to reveal additional sampled children, and resize the node to show more rows. Expansion state stays in the current editor session. The tree refreshes when the graph samples a value or its input connection changes, and it inspects own data without invoking getters.
+
+Workflows saved as `watch/value` reopen as `basic/watch` with Tree selected, keeping their input link, size, execution mode, and clipping setting.
+
+### WebGL textures
+
+- **Texture** reads an available texture from its optional `in` port, the current drop, or the named texture in the host's repository, in that order. With no source it clears the texture and optional dimensions. Its Filter setting changes magnification on the shared texture. A dropped image or DDS file is loaded into the current session. A saved graph keeps the name, so reopening requires that name to resolve in the host's repository.
+- **Color** outputs a 1×1 texture. Optional RGB, RGBA and channel inputs override the saved color for the current sample. Disconnecting restores the saved components.
+- **Downsample** halves the dimensions of a 2D texture per iteration, with a minimum of 1×1. The output is backed by the GPU texture pool and is held by the node until a successful replacement or removal. Use a copy when retaining it independently of later executions.
+
+### WebGL effects and texture reuse
+
+- **Lens**, **FX**, and **Vigneting** use a separate output texture for the saved **reuse** setting, as they do for **copy**. **Pass through** returns the incoming texture directly.
+- **Bokeh** uses an image and a mask. Connect **Blurred** to supply a separate blurred image, and set a shape asset or connect **Shape** for the highlights. A wired Shape takes precedence over the saved asset.
+- **Operation**, **Warp**, **LUT**, **Mix**, **Edges**, and **Matte** update their selected texture in **reuse** mode. The same texture object goes downstream, so other consumers of that texture can see its new pixels. **Mix** can select the wider input when **size_from_biggest** is enabled. Choose **copy** to keep the source pixels available to other branches.
 
 ## Widgets
 
@@ -606,6 +831,8 @@ canvas.events.on("viewport-changed", (e) => e.detail.scale);
 
 **Execution state** (`LiteGraph.ExecutionState`, protocol `v: 1`): one message shape for the page and the runner.
 
+A node whose work spans execution turns can set `static reportsExecutionStatus = true` and call `setExecutionStatus(status, message)` itself. This opts out of automatic turn status for that node type without changing when it executes. File reports `running` through fetch and decoding, then `done` or `error` for the current request. Cancellation clears pending status and superseded requests cannot settle the replacement. A reopened drop reports `skipped` with the filename until a source becomes available.
+
 ```js
 { v: 1, kind: "status" | "progress" | "error" | "reset", path: "3:7", status: "running", value: 2, max: 4, message, time }
 graph.events.on("execution-state", (e) => e.detail.message);  // root graph
@@ -613,7 +840,7 @@ node.reportProgress(2, 4);  node.setExecutionStatus("running");  node.setExecuti
 graph.applyExecutionState(messageFromRunner);
 ```
 
-`runStep` sends one `done` per node (not per step) and an `error` with the failing node's path; `start()` sends a `reset`. A node run by an action, a trigger or a pull (not its own turn in the step) sends `running` then `done`, once per change. An error in an event chain outside a step (an action from a widget, the canvas or `trigger`) is reported the same way: `node-error {error, node, path}` on the root graph and an `error` state on the failing node; it is then rethrown to the caller. The runner broadcasts the same messages as `execution_state`. The canvas draws them: a coloured title box, an outline while running or failed, a progress bar, and the error text (setting `LiteGraph.Canvas.ExecutionOverlays`). A node or definition `icon` (a glyph or an image) is drawn before the title.
+For nodes using automatic status, `runStep` sends one `done` per node and reports errors with the failing node's path; `start()` sends a `reset`. A node run by an action, a trigger or a pull (not its own turn in the step) sends `running` then `done`, once per change. An error in an event chain outside a step (an action from a widget, the canvas or `trigger`) is reported the same way: `node-error {error, node, path}` on the root graph and an `error` state on the failing node; it is then rethrown to the caller. The runner broadcasts the same messages as `execution_state`. The canvas draws them: a coloured title box, an outline while running or failed, a progress bar, and the error text (setting `LiteGraph.Canvas.ExecutionOverlays`). A node or definition `icon` (a glyph or an image) is drawn before the title.
 
 ## Links and the view
 
