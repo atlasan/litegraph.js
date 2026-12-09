@@ -4,6 +4,7 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 
 | Date | Audit | Scope |
 |---|---|---|
+| 2026-12-07 | [nunuStudio as a LiteGraph host](2026-12-07-nunustudio-host-integration.md) | How nunuStudio hosts LiteGraph at `81752030`: 16 findings on clock, phases, error policy, host context, metadata, references, definitions, history, debugging and shader codegen; overlap with flows and debugger ideas |
 | 2026-12-07 | [WebGL FX authoring review](2026-12-07-webgl-fx-authoring.md) | Shared render targets, feedback and reuse identity |
 | 2026-12-07 | [WebGL Textures authoring review](2026-12-07-webgl-textures-authoring.md) | Texture source, preview, fallback and pool ownership |
 | 2026-12-07 | [Watch authoring review](2026-12-07-watch-authoring.md) | Tree snapshots, branch handling, redraw, and legacy migration |

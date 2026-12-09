@@ -28,6 +28,7 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
+| 2026-12-07 | [Host runtime contract](2026-12-07-host-runtime-contract.md): host clock, phases, host context, error policy, per-root execution state, open metadata and capability probes, reference kinds, definition library, diagnostics store, history adapter, debugger primitives, an optional behavior pack upstreamed from nunuStudio, typed codegen; after `LG/dev_node_base`; updated 2026-12-08 for the node base merge and nunuStudio N1–N11 (C5 replacement reports, C6 seedable ids, D4 palette filter, H4 re-vendor check, shader fixes in the `glshaders.js` pass) | proposed |
 | 2026-12-06 | [Practical node authoring](2026-12-06-node-authoring.md) | proposed; evidence-backed contracts and five worked examples, Basics first |
 | 2026-12-04 | [Node search](2026-12-04-node-search.md): search index, forgiving matching, connection-aware ranking, usage memory, structured search box, tunables | implemented; steps 1–9 done |
 | 2026-11-29 | [Peer review and automatic widgets for typed inputs](2026-11-29-automatic-input-widget-review.md) | accepted for 0.18.1 |

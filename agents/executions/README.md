@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-08 | [nunuStudio check of the node base merge](2026-12-08-nunustudio-node-base-check.md): `LG/dev` `46e86409` vendored into nunuStudio, its LiteGraph and shader suites (host runtime contract H4) | Final; 141 of 142, the one timing failure passed alone |
 | 2026-12-08 | [Node base integration into LG/dev](2026-12-08-node-base-integration.md) | Final; clean-clone local CI passed on `b6e7a37` |
 | 2026-12-07 | [Node base unification handoff](2026-12-07-node-base-handoff.md) | Commit series, validation and remaining work |
 | 2026-12-07 | [WebGL FX authoring pass](2026-12-07-webgl-fx-authoring.md) | Shared reuse, FX feedback and Bokeh target ownership |
