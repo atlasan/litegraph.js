@@ -1656,11 +1656,30 @@ export class LiteGraphClass {
     }
 
 
-    /*
-    * https://gist.github.com/jed/982883?permalink_comment_id=852670#gistcomment-852670
-    */
+    /**
+     * A new id for graphs, subgraph definitions, boundary slots and remapped fragments: a random
+     * RFC 4122 v4 UUID, or the next value of the source set with setIdSource.
+     * https://gist.github.com/jed/982883?permalink_comment_id=852670#gistcomment-852670
+     * @returns {string}
+     */
     uuidv4() {
+        const id = this._id_source?.();
+        if (typeof id === "string" && id) return id;
         return ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,(a) => (a^Math.random()*16>>a/4).toString(16));
+    }
+
+    /**
+     * Sets where uuidv4() takes new ids from, for reproducible documents (generators, tests).
+     * The source returns a unique string per call; anything else falls back to a random UUID.
+     * Ids already in a document never change.
+     * @param {(() => string)|null} source the id source, or null for random UUIDs
+     * @returns {(() => string)|null} the previous source
+     */
+    setIdSource(source) {
+        if (source !== null && typeof source !== "function") throw new TypeError("setIdSource: source must be a function or null");
+        const previous = this._id_source ?? null;
+        this._id_source = source;
+        return previous;
     }
 
     /**

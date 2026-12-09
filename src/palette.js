@@ -39,21 +39,35 @@ export class NodePalette {
 
     /**
      * Definitions matching a query (through LiteGraph.nodeSearch) or every one, with a
-     * `favorite` flag, optionally limited to a pack, a category or the favourites.
-     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string}} [options]
+     * `favorite` flag, optionally limited to a pack, a category or the favourites. With `graph`,
+     * only the types that belong in that graph (see acceptsInGraph); without it, every type.
+     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object}} [options]
      * @returns {Array<object>} definitions (frozen) wrapped as `{...def, favorite}`
      */
-    list({ query = "", pack, category, favoritesOnly = false, sort } = {}) {
+    list({ query = "", pack, category, favoritesOnly = false, sort, graph } = {}) {
         const favorites = new Set(this.favorites());
         const search = query ? this.host.nodeSearch : null;
         const eligible = this.definitions({ includeDeprecated: !!search })
-            .filter((def) => (pack === undefined || (def.pack?.id ?? "") === pack)
+            .filter((def) => (graph === undefined || this.acceptsInGraph(def.type, graph))
+                && (pack === undefined || (def.pack?.id ?? "") === pack)
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
                 && (!favoritesOnly || favorites.has(def.type)));
         const defs = search
             ? search.search(query, { types: eligible.map((def) => def.type), sort, probe: search.constructor.probeSetting?.() ?? false }).map(({ def }) => def)
             : eligible.sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
         return defs.map((def) => ({ ...def, favorite: favorites.has(def.type) }));
+    }
+
+    /**
+     * Whether a node type belongs in a graph's palette: its `filter` equals the graph's (both
+     * absent for ordinary graphs), the rule the canvas menu uses. Shader types stay in shader graphs.
+     * @param {string} type
+     * @param {{filter?: string}|null} graph
+     * @returns {boolean}
+     */
+    acceptsInGraph(type, graph) {
+        const ctor = this.host.registered_node_types?.[type];
+        return !!ctor && (ctor.filter ?? null) === (graph?.filter ?? null);
     }
 
     /** Search sections use the shared sort and grouping. Browse sections use groups(). */

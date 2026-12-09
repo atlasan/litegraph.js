@@ -891,7 +891,7 @@ With a query, the palette and the canvas search box use the same matcher, filter
 
 Both search views use **Node search order** (`LiteGraph.Search.Sort`: relevance, A–Z, category, recent or frequent) and **Node search: group results** (`LiteGraph.Search.GroupBy`: none, category or pack). Search results are flat by default. Groups appear in the order of their first match and keep the selected sort order within each group.
 
-Hosts can use `LiteGraph.palette.searchGroups({query, favoritesOnly, sort, groupBy})` for ranked sections, `groups()` for the pack and category browse tree, or `list()` for definitions. The palette also exposes `toggleFavorite(type)`, `recent()`, `preview(type)`, and `insert(canvas, type, pos)` (one undo step). To insert by drag and drop, set `LGraphCanvas.NODE_DRAG_MIME` to the node type in the drag data.
+Hosts can use `LiteGraph.palette.searchGroups({query, favoritesOnly, sort, groupBy})` for ranked sections, `groups()` for the pack and category browse tree, or `list()` for definitions. Pass `graph` to any of them to keep only the types that belong in that graph: those whose `filter` equals the graph's, the rule the canvas menu uses, so a shader graph gets its shader nodes and an ordinary graph gets none of them (`acceptsInGraph(type, graph)` checks one type). Without `graph`, every type is listed. The palette also exposes `toggleFavorite(type)`, `recent()`, `preview(type)`, and `insert(canvas, type, pos)` (one undo step). To insert by drag and drop, set `LGraphCanvas.NODE_DRAG_MIME` to the node type in the drag data.
 
 ## Node titles, controls and tooltips
 
@@ -950,7 +950,7 @@ graph.replaceNode(node);   // one undo step; keeps id, title, links and mapped v
 graph.replaceNodes();      // every placeholder that can be replaced or rebuilt
 ```
 
-A linked slot the mapping cannot place is removed and listed in `dropped`. Commands: `litegraph.nodes.showMissing`, `litegraph.nodes.replaceMissing`, `litegraph.nodes.replace` (also in the node menu).
+A linked slot the mapping cannot place is removed and listed in `dropped`. Slots are matched by name, so a replacement that renames a slot lists it in `inputs` or `outputs`. Automatic replacements are reported in `configured {replaced}`, and dropped links are also logged as a `graph/load` warning that names the node and slot. Commands: `litegraph.nodes.showMissing`, `litegraph.nodes.replaceMissing`, `litegraph.nodes.replace` (also in the node menu).
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -970,6 +970,19 @@ graph.configure(data);             // emits "configuring" (cancelable), then "co
 ```
 
 Typed events (`graph.events.on("changed", …)`) and [callback handlers](callbacks.md) report changes.
+
+### Reproducible ids
+
+New graph ids, subgraph definition ids, boundary slot ids and remapped fragment ids come from `LiteGraph.uuidv4()`, which returns random UUIDs. A generator or a test that must save the same document twice sets a source first:
+
+```js
+let next = 0;
+const previous = LiteGraph.setIdSource(() => `gen-${++next}`); // null restores random UUIDs
+build(graph);
+LiteGraph.setIdSource(previous);
+```
+
+The source returns a unique string per call; an empty result falls back to a random UUID. Ids already in a document never change.
 
 ### Untrusted documents
 

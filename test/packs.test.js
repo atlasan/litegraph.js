@@ -260,6 +260,21 @@ describe('replacement mappings (step 5)', () => {
         expect(kept.getMissingNodes().map((e) => e.type)).toEqual(['acme/old']);
     });
 
+    test('an auto mapping that cannot place a linked slot warns on load (C5)', () => {
+        disposers.push(LiteGraph.packs.register(acme(), () => LiteGraph.registerNodeType('acme/scale', NewScale)));
+        disposers.push(LiteGraph.registerNodeReplacement({ old_type: 'acme/old', new_type: 'acme/scale', auto: true }));
+        const diagnostic = jest.spyOn(LiteGraph, 'logDiagnostic');
+        const loadWarnings = () => diagnostic.mock.calls.filter(([severity, source]) => severity === 'warn' && source === 'graph/load');
+        new LGraph().configure(documentWith('acme/old'));
+        expect(loadWarnings()).toHaveLength(1);
+        expect(loadWarnings()[0][2]).toMatch(/acme\/old → acme\/scale \(node \d+: input x, output y\)/);
+
+        diagnostic.mockClear();
+        disposers.push(LiteGraph.registerNodeReplacement({ ...mapping, auto: true }));
+        new LGraph().configure(documentWith('acme/old'));
+        expect(loadWarnings()).toHaveLength(0);
+    });
+
     test('replaceNodes rebuilds placeholders whose type is registered later, and skips the rest', () => {
         const data = documentWith('acme/old');
         data.nodes.push({ id: 60, type: 'never/there', pos: [0, 300], size: [100, 40], flags: {}, mode: 0, properties: {} });
