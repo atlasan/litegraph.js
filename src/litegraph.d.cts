@@ -2988,6 +2988,27 @@ export interface MissingNodeReport {
     pack: { id: string; version: string | null; source: 'stamp' | 'index' | 'comfy'; installed?: boolean } | null;
     replacement: { type: string; auto: boolean; available: boolean; reason?: string } | null;
 }
+export interface PackFlavor {
+    id: string;
+    title?: string;
+    description?: string;
+    /** pack ids, prefixes ending in "/", or "*" for every pack */
+    packs: string[];
+}
+
+export interface PackOffer {
+    id: string;
+    title: string;
+    description: string;
+    builtin: boolean;
+    /** how many node types the pack registers */
+    types: number;
+    inFlavor: boolean;
+    /** the user's choice over the flavour, or null */
+    tuned: boolean | null;
+    offered: boolean;
+}
+
 export declare class PackRegistry {
     constructor(host: object);
     static compareVersions(a: string, b: string): number;
@@ -3016,6 +3037,22 @@ export declare class PackRegistry {
     registerReplacement(mapping: NodeReplacementMapping): () => void;
     getReplacement(type: string): Readonly<NodeReplacementMapping> | null;
     listReplacements(): Readonly<NodeReplacementMapping>[];
+    /** Registers a flavour: the packs the palette, the search box and the Add Node menu offer. Built in: all, scripting, media, web. */
+    registerFlavor(flavor: PackFlavor): () => void;
+    getFlavor(id: string): Readonly<Required<PackFlavor>> | null;
+    listFlavors(): Readonly<Required<PackFlavor>>[];
+    /** The flavour used while the setting LiteGraph.Packs.Flavor is unset; returns the previous default. */
+    setDefaultFlavor(id: string | null): string;
+    activeFlavor(): Readonly<Required<PackFlavor>> | null;
+    flavorIncludes(flavor: string | PackFlavor, packId: string): boolean;
+    /** The user's tuning (LiteGraph.Packs.Tunings) first, then the active flavour. */
+    isOffered(packId: string): boolean;
+    /** A type is offered when its pack is, or when it belongs to no pack. */
+    offersType(type: string): boolean;
+    /** true/false turns a pack on or off over the flavour; null goes back to the flavour. */
+    setOffered(packId: string, offered: boolean | null): void;
+    describeOffers(): PackOffer[];
+    subscribeOffers(listener: () => void): () => void;
 }
 
 export type GraphChangeKind = 'node-added' | 'node-removed' | 'link' | 'property' | 'widget' | 'layout' | 'group' | 'reroute' | 'subgraph' | 'node-replaced' | 'configure' | 'other';
@@ -3219,6 +3256,8 @@ export declare class NodePalette {
     groups(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; graph?: LGraph }): { pack: { id: string; title: string; builtin: boolean }; categories: { category: string; items: (NodeDefinition & { favorite: boolean })[] }[] }[];
     /** whether a type's `filter` equals the graph's (both absent for ordinary graphs) */
     acceptsInGraph(type: string, graph: LGraph | { filter?: string } | null): boolean;
+    /** Whether the active flavour offers a type (LiteGraph.packs.offersType). */
+    offers(type: string): boolean;
     favorites(): string[];
     isFavorite(type: string): boolean;
     toggleFavorite(type: string, on?: boolean): boolean;

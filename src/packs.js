@@ -15,7 +15,8 @@ import { LiteGraph } from "./litegraph.js";
  * ```
  *
  * Settings: `LiteGraph.Packs.Stamp`, `LiteGraph.Packs.AutoReplace`,
- * `LiteGraph.Packs.AllowIncompatible`, `LiteGraph.Packs.Disabled`.
+ * `LiteGraph.Packs.AllowIncompatible`, `LiteGraph.Packs.Disabled`, `LiteGraph.Packs.Flavor`,
+ * `LiteGraph.Packs.Tunings`.
  *
  * Design references (no code copied): ComfyUI-Manager's pack metadata and node-provenance
  * fields, and the ComfyUI frontend's node replacement mappings.
@@ -154,6 +155,13 @@ export class PackRegistry {
         this._open = [];
         /** @type {Map<string, object>} old type → replacement mapping */
         this._replacements = new Map();
+        /** @type {Map<string, object>} flavour id → flavour (see registerFlavor) */
+        this._flavors = new Map();
+        /** @type {string} the flavour used while the setting LiteGraph.Packs.Flavor is unset */
+        this._defaultFlavor = "all";
+        /** @type {Set<Function>} listeners told when what the packs offer may have changed */
+        this._offerListeners = new Set();
+        for (const flavor of BUILTIN_FLAVORS) this.registerFlavor(flavor);
     }
 
     _setting(id, fallback) {
@@ -443,7 +451,165 @@ export class PackRegistry {
     listReplacements() {
         return [...this._replacements.values()];
     }
+
+    // ---- flavours: which packs the palette, the search box and the Add Node menu offer ----
+
+    /**
+     * Registers a flavour: a named selection of packs to offer when adding nodes. Packs outside
+     * the active flavour stay registered: their nodes load, run and save as before, and `is:all`
+     * in a search lists them. Types that belong to no pack are always offered.
+     * Built-in flavours: `all` (the default), `scripting`, `media` and `web`.
+     * @param {{id: string, title?: string, description?: string, packs: string[]}} flavor
+     *   packs: pack ids, prefixes ending in "/" (`"acme/"`), or `"*"` for every pack
+     * @returns {() => void} disposer
+     */
+    registerFlavor(flavor) {
+        if (!flavor || typeof flavor !== "object") throw new TypeError("flavor must be an object");
+        if (typeof flavor.id !== "string" || !PACK_ID_PATTERN.test(flavor.id)) throw new TypeError(`flavor: invalid id ${JSON.stringify(flavor.id)}`);
+        const packs = packStringList(flavor.packs);
+        if (!packs.length) throw new TypeError(`flavor ${flavor.id}: packs must list a pack id, a prefix ending in "/", or "*"`);
+        const entry = Object.freeze({
+            id: flavor.id,
+            title: typeof flavor.title === "string" && flavor.title ? flavor.title : flavor.id,
+            description: typeof flavor.description === "string" ? flavor.description : "",
+            packs: Object.freeze(packs),
+        });
+        this._flavors.set(entry.id, entry);
+        this._offersChanged();
+        return () => {
+            if (this._flavors.get(entry.id) !== entry) return;
+            this._flavors.delete(entry.id);
+            this._offersChanged();
+        };
+    }
+
+    /** @returns {object|null} a registered flavour */
+    getFlavor(id) {
+        return this._flavors.get(id) ?? null;
+    }
+
+    /** @returns {object[]} the registered flavours, in registration order */
+    listFlavors() {
+        return [...this._flavors.values()];
+    }
+
+    /**
+     * Chooses the flavour used while the user has not picked one (setting `LiteGraph.Packs.Flavor`).
+     * A host sets its own here, so the user's choice still wins.
+     * @param {string|null} id - a registered flavour, or null for `all`
+     * @returns {string} the previous default
+     */
+    setDefaultFlavor(id) {
+        if (id !== null && !this._flavors.has(id)) throw new Error(`setDefaultFlavor: no flavor ${JSON.stringify(id)}`);
+        const previous = this._defaultFlavor;
+        this._defaultFlavor = id ?? "all";
+        this._offersChanged();
+        return previous;
+    }
+
+    /** @returns {object|null} the flavour in use: the user's choice, else the default; an unknown id falls back to the default */
+    activeFlavor() {
+        const chosen = this._setting("LiteGraph.Packs.Flavor", "");
+        return this._flavors.get(chosen) ?? this._flavors.get(this._defaultFlavor) ?? this._flavors.get("all") ?? null;
+    }
+
+    /** true when a flavour's selection names the pack (before the user's tunings) */
+    flavorIncludes(flavor, packId) {
+        const entry = typeof flavor === "string" ? this._flavors.get(flavor) : flavor;
+        if (!entry) return true;
+        return entry.packs.some((selector) => selector === "*" || selector === packId || (selector.endsWith("/") && packId.startsWith(selector)));
+    }
+
+    _tunings() {
+        const value = this._setting("LiteGraph.Packs.Tunings", null);
+        return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    }
+
+    /** Whether a pack is offered now: the user's tuning (setting `LiteGraph.Packs.Tunings`) first, then the active flavour. */
+    isOffered(packId) {
+        const tuned = this._tunings()[packId];
+        return typeof tuned === "boolean" ? tuned : this.flavorIncludes(this.activeFlavor(), packId);
+    }
+
+    /** Whether a node type is offered: its pack is, or it belongs to no pack. */
+    offersType(type) {
+        const id = this._typeToPack.get(type);
+        return !id || this.isOffered(id);
+    }
+
+    /**
+     * Turns a pack on (true) or off (false) for the user, over the flavour, or back to what the
+     * flavour says (null). Writes the setting `LiteGraph.Packs.Tunings`.
+     */
+    setOffered(packId, offered) {
+        if (typeof packId !== "string" || !packId) throw new TypeError("setOffered: pack id must be a non-empty string");
+        const tunings = { ...this._tunings() };
+        const flavorSays = this.flavorIncludes(this.activeFlavor(), packId);
+        if (offered === null || offered === undefined || !!offered === flavorSays) delete tunings[packId];
+        else tunings[packId] = !!offered;
+        if (this.host?.settings?.has?.("LiteGraph.Packs.Tunings")) this.host.settings.set("LiteGraph.Packs.Tunings", tunings);
+        else this._offersChanged();
+    }
+
+    /**
+     * Every installed pack with what it offers, for a packs panel: `{id, title, description,
+     * builtin, types, inFlavor, tuned, offered}`; `tuned` is the user's choice or null.
+     * Packs that register no node types are left out.
+     */
+    describeOffers() {
+        const flavor = this.activeFlavor();
+        const tunings = this._tunings();
+        return [...this._packs.values()].filter((entry) => entry.types.size).map(({ manifest, types }) => ({
+            id: manifest.id,
+            title: manifest.title,
+            description: manifest.description,
+            builtin: manifest.builtin,
+            types: types.size,
+            inFlavor: this.flavorIncludes(flavor, manifest.id),
+            tuned: typeof tunings[manifest.id] === "boolean" ? tunings[manifest.id] : null,
+            offered: this.isOffered(manifest.id),
+        }));
+    }
+
+    /**
+     * Calls `listener()` when what the packs offer may have changed: a flavour or the default
+     * changed, the user picked another flavour, or tuned a pack.
+     * @returns {() => void} disposer
+     */
+    subscribeOffers(listener) {
+        if (typeof listener !== "function") throw new TypeError("subscribeOffers: listener must be a function");
+        this._offerListeners.add(listener);
+        return () => this._offerListeners.delete(listener);
+    }
+
+    _offersChanged() {
+        for (const listener of [...this._offerListeners]) {
+            try { listener(); } catch (error) { console.error?.("packs: offer listener failed", error); }
+        }
+    }
 }
+
+/** The flavours every LiteGraph has. Hosts add their own with registerFlavor. */
+const BUILTIN_FLAVORS = [
+    { id: "all", title: "All packs", description: "Every installed pack.", packs: ["*"] },
+    {
+        id: "scripting", title: "Scripting",
+        description: "Events, logic, math, strings and objects, without devices, DOM, media or network.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/objects", "litegraph/watch"],
+    },
+    {
+        id: "media", title: "Media",
+        description: "Scripting plus audio, MIDI, images, WebGL textures, shaders and effects, and geometry.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/watch",
+            "litegraph/audio", "litegraph/midi", "litegraph/graphics", "litegraph/gltextures", "litegraph/glshaders", "litegraph/glfx", "litegraph/geometry", "litegraph/input"],
+    },
+    {
+        id: "web", title: "Web",
+        description: "Scripting plus interface widgets, HTML, network, Socket.IO and libraries.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/strings", "litegraph/objects", "litegraph/watch",
+            "litegraph/interface", "litegraph/html", "litegraph/network", "litegraph/socketio", "litegraph/libraries"],
+    },
+];
 
 // ---- node replacement on a graph -----------------------------------------------------------
 

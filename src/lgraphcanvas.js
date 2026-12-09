@@ -7472,10 +7472,21 @@ export class LGraphCanvas {
         if (!graph)
             return;
 
+        // the active flavour decides which packs the menu offers (LiteGraph.packs); others still load
+        var filter = canvas.filter || graph.filter;
+        var offered = function(ctor) {
+            return !ctor.skip_list && (LiteGraph.packs?.offersType?.(ctor.type) ?? true);
+        };
+        var offeredCategories = new Set();
+        for (const ctor of Object.values(LiteGraph.registered_node_types)) {
+            if (ctor.filter === filter && ctor.category && offered(ctor)) offeredCategories.add(ctor.category);
+        }
+
         function inner_onMenuAdded(base_category, prev_menu) {
 
-            var categories = LiteGraph.getNodeTypesCategories(canvas.filter || graph.filter).filter(function(category) {
+            var categories = LiteGraph.getNodeTypesCategories(filter).filter(function(category) {
                 return category.startsWith(base_category)
+                    && [...offeredCategories].some((name) => name === category || name.startsWith(category + "/"));
             });
             var entries = [];
 
@@ -7509,10 +7520,10 @@ export class LGraphCanvas {
 
             });
 
-            var nodes = LiteGraph.getNodeTypesInCategory(base_category.slice(0, -1), canvas.filter || graph.filter);
+            var nodes = LiteGraph.getNodeTypesInCategory(base_category.slice(0, -1), filter);
             nodes.map(function(node) {
 
-                if (node.skip_list)
+                if (!offered(node))
                     return;
 
                 var entry = {

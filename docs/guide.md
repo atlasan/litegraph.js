@@ -958,7 +958,21 @@ A linked slot the mapping cannot place is removed and listed in `dropped`. Slots
 | `LiteGraph.Packs.AutoReplace` | true | Apply `auto: true` replacements while loading |
 | `LiteGraph.Packs.AllowIncompatible` | false | Register a pack whose `requires.litegraph` does not match (refused otherwise, naming this setting) |
 | `LiteGraph.Packs.Disabled` | `[]` | Pack ids whose `setup` does not run |
+| `LiteGraph.Packs.Flavor` | the host's default, else `all` | The flavour: which packs are offered when adding nodes |
+| `LiteGraph.Packs.Tunings` | `{}` | Packs the user turned on (`true`) or off (`false`) over the flavour |
 | `LiteGraph.Nodes.ShowMissingOnLoad` | true | The Editor opens the missing-nodes panel after a load |
+
+**Flavours:** a flavour is a named selection of packs that the palette, the search box and the Add Node menu offer. Packs outside it stay registered: their nodes load, run and save as before, and `is:all` in a search lists them (it lifts every definition filter). Types that belong to no pack are always offered. Built-in flavours: `all` (the default), `scripting` (events, logic, math, strings, objects), `media` (adds audio, MIDI, graphics, WebGL textures, shaders and effects, geometry, gamepads) and `web` (adds interface widgets, HTML, network, Socket.IO, libraries).
+
+```js
+LiteGraph.packs.registerFlavor({ id: "acme/game", title: "Game", packs: ["litegraph/events", "litegraph/math", "acme/"] }); // ids, "prefix/", or "*"
+LiteGraph.packs.setDefaultFlavor("acme/game");  // the user's LiteGraph.Packs.Flavor still wins
+LiteGraph.packs.setOffered("litegraph/audio", true);  // a tuning; null goes back to the flavour
+LiteGraph.packs.describeOffers();               // [{id, title, types, inFlavor, tuned, offered}, …] for a packs panel
+LiteGraph.packs.subscribeOffers(() => redraw());
+```
+
+`isOffered(packId)` and `offersType(type)` answer for one pack or type; `LiteGraph.palette.offers(type)` is the palette's view of the same.
 
 **Templates:** a pack can ship example graphs in its manifest's `templates[]`. Each entry is `{id, title, description, category, profile, flow, tags, packs, level}` plus a `url` (relative, http or https) or an inline `data` graph. `LiteGraph.packs.listTemplates()` returns the valid templates of the active packs. The editor's Demo menu lists them in their category, next to the examples of `apps/editor/examples/index.json`, which uses the same fields.
 

@@ -41,14 +41,17 @@ export class NodePalette {
      * Definitions matching a query (through LiteGraph.nodeSearch) or every one, with a
      * `favorite` flag, optionally limited to a pack, a category or the favourites. With `graph`,
      * only the types that belong in that graph (see acceptsInGraph); without it, every type.
+     * Only types the active flavour offers (LiteGraph.packs); a query also lists the others with `is:all`.
      * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object}} [options]
      * @returns {Array<object>} definitions (frozen) wrapped as `{...def, favorite}`
      */
     list({ query = "", pack, category, favoritesOnly = false, sort, graph } = {}) {
         const favorites = new Set(this.favorites());
         const search = query ? this.host.nodeSearch : null;
+        // a search applies the definition filters itself (so is:all lifts them); a browse offers the flavour's packs
         const eligible = this.definitions({ includeDeprecated: !!search })
-            .filter((def) => (graph === undefined || this.acceptsInGraph(def.type, graph))
+            .filter((def) => (search || this.offers(def.type))
+                && (graph === undefined || this.acceptsInGraph(def.type, graph))
                 && (pack === undefined || (def.pack?.id ?? "") === pack)
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
                 && (!favoritesOnly || favorites.has(def.type)));
@@ -68,6 +71,11 @@ export class NodePalette {
     acceptsInGraph(type, graph) {
         const ctor = this.host.registered_node_types?.[type];
         return !!ctor && (ctor.filter ?? null) === (graph?.filter ?? null);
+    }
+
+    /** Whether the active flavour offers a type (LiteGraph.packs.offersType); true without a pack registry. */
+    offers(type) {
+        return this.host.packs?.offersType?.(type) ?? true;
     }
 
     /** Search sections use the shared sort and grouping. Browse sections use groups(). */

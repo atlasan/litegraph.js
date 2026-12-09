@@ -303,7 +303,7 @@ describe('query language (node search plan, step 4)', () => {
             expect(search('src:pack-x')).toEqual(['qs/adder_deluxe']);
             expect(search('add -src:core')).not.toContain('qs/add');
             expect(ns.listQueryPrefixes().map((p) => p.prefix)).toEqual(['i', 'o', 'c', 's', 'p', 't', 'is', 'src']);
-            expect(ns.listQueryPrefixes().find((p) => p.prefix === 'is').values).toEqual(['favorite', 'recent', 'deprecated', 'experimental']);
+            expect(ns.listQueryPrefixes().find((p) => p.prefix === 'is').values).toEqual(['favorite', 'recent', 'deprecated', 'experimental', 'all']);
         } finally {
             dispose();
         }
