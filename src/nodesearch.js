@@ -9,7 +9,7 @@ import { SubgraphDefs } from "./subgraphdefs.js";
  * Query syntax (see parseQuery): plain words must all match; `"two words"` is a phrase; prefixes
  * narrow the result: `i:number` / `o:string` (has an input / output of that type; `i:` alone: has
  * inputs), `c:math` (category, or a sub-category), `s:core` (source), `p:strings` (pack), `#pure` or
- * `t:pure` (tag), `is:favorite|recent|deprecated|experimental` (flags; the last two also show what
+ * `t:pure` (tag), `is:favorite|recent|deprecated|experimental|all` (flags; the last three also show what
  * the definition filters hide). A leading `-` excludes: `-vec3`, `-"to string"`, `-c:math`.
  * Everything combines freely: `add i:number -c:math3d`. registerQueryPrefix adds prefixes.
  *
@@ -268,7 +268,7 @@ export class NodeSearch {
             return NodeSearch.normalize(LiteGraph.packs?.get?.(id)?.title ?? "").includes(NodeSearch.normalize(value));
         }, values: () => NodeSearch._definitionValues((def) => [def.pack?.id]) },
         t: { describe: "tag (also #tag)", match: (def, value) => (def.tags ?? []).some((tag) => tag === value || tag.startsWith(value)), values: () => NodeSearch._definitionValues((def) => def.tags ?? []) },
-        is: { describe: "flag: favorite, recent, deprecated, experimental", values: () => Object.keys(NodeSearch.QUERY_FLAGS), match: (def, value, context) => {
+        is: { describe: "flag: favorite, recent, deprecated, experimental, all", values: () => Object.keys(NodeSearch.QUERY_FLAGS), match: (def, value, context) => {
             const flag = NodeSearch.resolveFlag(value);
             return flag ? NodeSearch.QUERY_FLAGS[flag](def, context) : false;
         } },
@@ -281,6 +281,8 @@ export class NodeSearch {
         recent: (def, context) => context.recent().has(def._searchKey ?? def.type),
         deprecated: (def) => !!def.deprecated,
         experimental: (def) => !!def.experimental,
+        // lifts every definition filter: deprecated, experimental, packs outside the flavour
+        all: () => true,
     });
 
     static QUERY_FLAG_ALIASES = Object.freeze({ favourite: "favorite", favorites: "favorite", favourites: "favorite", fav: "favorite", recents: "recent" });
@@ -638,7 +640,7 @@ export class NodeSearch {
     passesFilters(def, query) {
         const asked = query ? this._queryPlan(query).asked : null;
         for (const filter of this._filters.values()) {
-            if (filter.lift && asked?.has(filter.lift)) continue;
+            if (asked?.has("all") || (filter.lift && asked?.has(filter.lift))) continue;
             let active = true;
             try { active = filter.enabled(); } catch { active = true; }
             if (active && !filter.predicate(def)) return false;
@@ -1139,7 +1141,7 @@ export class NodeSearch {
      *
      *   "two words"  phrase (`phrases`)        -word, -"a b", -c:math  exclusion (`exclude`)
      *   p:pack       pack id or title          #tag, t:tag             tag (prefix of a tag)
-     *   is:favorite|recent|deprecated|experimental                     flags
+     *   is:favorite|recent|deprecated|experimental|all                 flags
      *   i: / o:      with no type: has inputs / outputs
      *
      * Unknown prefixes stay plain words (`http:x` is a word). `tokens` keeps each piece with its

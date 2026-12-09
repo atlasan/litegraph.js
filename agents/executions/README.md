@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-09 | [Pack flavours](2026-12-09-pack-flavors.md) (host runtime contract B5, for nunuStudio N12) | Final; `npm run check` passed on `LG/dev_pack_flavors` |
 | 2026-12-09 | [Host seams: palette graph filter, seedable ids, replacement warnings](2026-12-09-host-seams.md) (host runtime contract D4, C6, C5) | Final; clean-clone CI passed; merged into `LG/dev` in `2263dcc3` |
 | 2026-12-08 | [nunuStudio check of the node base merge](2026-12-08-nunustudio-node-base-check.md): `LG/dev` `46e86409` vendored into nunuStudio, its LiteGraph and shader suites (host runtime contract H4) | Final; 141 of 142, the one timing failure passed alone |
 | 2026-12-08 | [Node base integration into LG/dev](2026-12-08-node-base-integration.md) | Final; clean-clone local CI passed on `b6e7a37` |
