@@ -3021,6 +3021,12 @@ export class LGraph {
 
         // replacement mappings marked auto (renamed types): applied while loading, without an undo step
         const replaced = this._applyAutoReplacements();
+        // a slot the mapping cannot place loses its link: say so even when no listener reads `configured`
+        const dropped = replaced.filter((entry) => entry.dropped.length);
+        if (dropped.length) {
+            const where = dropped.map((entry) => `${entry.from} → ${entry.to} (node ${this._subgraph_node ? this._subgraph_node.getPath() + ":" : ""}${entry.id}: ${entry.dropped.map((link) => `${link.kind} ${link.name || link.slot}`).join(", ")})`);
+            LiteGraph.logDiagnostic("warn", "graph/load", `Automatic node replacement dropped links: ${where.join("; ")}. Map the renamed slots in the replacement's inputs or outputs.`, dropped);
+        }
         // a replaced placeholder is no longer an error
         if (replaced.length) error = this._nodes.some((node) => PackRegistry.isMissingNodePlaceholder(node));
 

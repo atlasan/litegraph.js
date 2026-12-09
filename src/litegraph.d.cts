@@ -569,6 +569,8 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     logging_set_level(level: number): void;
     logDiagnostic(severity: "trace" | "warn" | "error", source: string, message: unknown, ...details: unknown[]): void;
     uuidv4(): string;
+    /** where uuidv4() takes new ids from (null: random UUIDs); returns the previous source */
+    setIdSource(source: (() => string) | null): (() => string) | null;
     isBrowser: typeof isBrowser;
     getGlobalVariable: typeof getGlobalVariable;
     setGlobalVariable: typeof setGlobalVariable;
@@ -3210,10 +3212,13 @@ export declare class NodePalette {
     starterPreview(options?: { pack?: string; category?: string }): StarterEntry[];
     insertStarter(canvas: LGraphCanvas, options?: { pack?: string; category?: string }): { nodes: LGraphNode[]; skipped: { type: string; reason: string }[]; entries: StarterEntry[] };
     definitions(options?: { includeDeprecated?: boolean }): Readonly<NodeDefinition>[];
-    list(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; sort?: NodeSearchSortMode }): (NodeDefinition & { favorite: boolean })[];
+    /** with `graph`, only the types whose `filter` equals the graph's */
+    list(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; sort?: NodeSearchSortMode; graph?: LGraph }): (NodeDefinition & { favorite: boolean })[];
     /** Ranked search sections using the shared sort and grouping by default. */
-    searchGroups(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; sort?: NodeSearchSortMode; groupBy?: NodeSearchGroupMode }): { key: string; label: string; items: (NodeDefinition & { favorite: boolean })[] }[];
-    groups(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean }): { pack: { id: string; title: string; builtin: boolean }; categories: { category: string; items: (NodeDefinition & { favorite: boolean })[] }[] }[];
+    searchGroups(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; sort?: NodeSearchSortMode; groupBy?: NodeSearchGroupMode; graph?: LGraph }): { key: string; label: string; items: (NodeDefinition & { favorite: boolean })[] }[];
+    groups(options?: { query?: string; pack?: string; category?: string; favoritesOnly?: boolean; graph?: LGraph }): { pack: { id: string; title: string; builtin: boolean }; categories: { category: string; items: (NodeDefinition & { favorite: boolean })[] }[] }[];
+    /** whether a type's `filter` equals the graph's (both absent for ordinary graphs) */
+    acceptsInGraph(type: string, graph: LGraph | { filter?: string } | null): boolean;
     favorites(): string[];
     isFavorite(type: string): boolean;
     toggleFavorite(type: string, on?: boolean): boolean;
