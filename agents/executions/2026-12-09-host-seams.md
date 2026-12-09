@@ -18,7 +18,8 @@ Docs: `docs/guide.md` (palette, replacements, reproducible ids), `CHANGES.md`, `
 |---|---|
 | `npm run check` in the topic worktree | pass: 1,530 Jest tests in 88 suites, 46 snapshots, 194 integration tests, browser smoke 38/38 (Firefox 162), execution parity 5/5 |
 | New tests | `test/host-seams.test.js` (palette filter, id source); `test/packs.test.js` (replacement warning) |
-| nunuStudio with this build | see [nunuStudio's integration audit](https://github.com/atlasan/nunuStudio_LiteGraph/blob/nunu_litegraph/source/lib/litegraph/INTEGRATION-AUDIT.md), N19 |
+| nunuStudio with this build (`1aad49078`) | it drops its own palette filter and the generator's id rewrite, and lists dropped links as warnings ([integration audit](https://github.com/atlasan/nunuStudio_LiteGraph/blob/nunu_litegraph/source/lib/litegraph/INTEGRATION-AUDIT.md), N19). LiteGraph and shader browser suites: 142 of 142. The Proving Ground rebuilds byte-identical with a seeded source |
+| By hand in the nunuStudio editor | a script graph's palette offers 311 types and no `shader::` type, and searching "fragcolor" finds nothing. A shader graph gets its 35 shader types only. A test replacement that dropped a link showed one diagnostics warning and one `graph/load` console warning |
 
 ## Left open
 
