@@ -18,11 +18,11 @@ Docs: `docs/guide.md` (Packs and missing nodes), `CHANGES.md`, `src/litegraph.d.
 | Check | Result |
 |---|---|
 | `npm run check` in the topic worktree | pass: 1,536 Jest tests in 89 suites, 46 snapshots, 194 integration tests, browser smoke 38/38 (Firefox 162), execution parity 5/5. One existing test listed the `is:` flags and now includes `all` |
+| Clean clone of `1ea89f60` (`npm run ci:local`, `LG_FIREFOX` set to the snap's Firefox binary) | `Local-CI: pass 1ea89f6 node22.23.4 jest 1536/1536 int 194/194 browser 38/38 execution parity 5/5 snapshot ok`; merged into `LG/dev` as `ec7212ad` |
 | New tests | `test/pack-flavors.test.js`: default offers everything; a host flavour hides a pack from the palette, the search box and the Add Node menu while its nodes load; `is:all`; the user's choice and tunings win; validation |
 | nunuStudio with this build | `LiteGraphNodePacks.js` registers one built-in pack per domain and the *nunuStudio game* flavour as default; a script graph's palette offers 243 types instead of 311, shader graphs keep their 35. The Packs view switches packs; tunings persist; the Add Node menu drops audio, MIDI, HTML, network, graphics, geometry and gamepad categories; `midi is:all` finds 12. LiteGraph and shader browser suites: 142 of 142 ([integration audit](https://github.com/atlasan/nunuStudio_LiteGraph/blob/nunu_litegraph/source/lib/litegraph/INTEGRATION-AUDIT.md), N12) |
 
 ## Left open
 
-- Merge `LG/dev_pack_flavors` into `LG/dev` after `npm run ci:local` on the commit.
 - The LiteGraph editor's own palette panel has no flavour picker yet; the setting is in Options → Settings.
 - FLW-08 profiles can later name a flavour per document.
