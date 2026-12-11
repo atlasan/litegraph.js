@@ -273,3 +273,5 @@ For `glshaders.js`, native LiteGL resource changes or a host shader migration, r
 ### Session and retention compatibility acceptance
 
 Run `npm test -- --runInBand test/compatibility-policy.test.js test/session-policy.test.js test/output-retention-policy.test.js` and `node --test tools/tests/compatibility-migration.test.mjs`, then the required gate. Historical fixtures and their source fingerprints are documented in `test/fixtures/node-base-compatibility/README.md`. Host imports must forward a deliberate profile/resolver; never make a test pass by globally guessing semantics for unmarked user graphs.
+
+RC0 optional Socket.IO server validation includes Engine.IO 6.6.13, the unchanged ws 8.23.0 override, real network lifecycle tests and a clean production audit; see the [security verification record](../agents/executions/2026-12-11-rc0-engineio-security.md).

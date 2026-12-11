@@ -411,3 +411,5 @@ Small node presentation: title reveal, content thresholds and widget bounds are 
 NBC-4/5 policy decisions are accepted: [0011 session lifetime](../memories/decisions/0011-session-lifetime-compatibility.md) and [0012 output retention](../memories/decisions/0012-output-retention-compatibility.md). Implementation proceeds as saved compatibility profiles, historical lifecycle/retention tests and a linked host import boundary. Earlier proposed ledgers remain historical evidence.
 
 **0.18.3-rc.0 NBC-4/5 implementation:** namespaced version-1 document/node profiles, explicit ambiguous-import choice, historical session/retention adapters, metadata-only migration/fixtures and public owner disposal implement accepted decisions 0011/0012. New graphs use current semantics; no port/wiring rewrite or security rollback. The linked nunuStudio import/owner boundary forwards choices per project. Verification and component commits are recorded in the new execution records.
+
+RC0 release audit follow-up: [Engine.IO 6.6.13 security patch](../executions/2026-12-11-rc0-engineio-security.md) clears the optional server advisory without changing core or the existing ws pin.
