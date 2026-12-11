@@ -1,9 +1,13 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
-# Unreleased
+# 0.18.3-rc.0
 
 ## Added
+
+* **Versioned compatibility profiles (NBC-4/5):** document/node `litegraph_compatibility` markers preserve explicit current/legacy semantics through clone, nested/linked graphs and reopen. Ambiguous affected imports require a deliberate profile, with typed host/resolver APIs and an editor choice. The dry-run-first `tools/migrate-compatibility.mjs` adopts metadata without rewiring and keeps non-overwriting backups.
+* **Explicit graph owner disposal:** `LGraph.releaseResources()` releases owned resources without clearing saved nodes/interfaces; pending cleanup remains observable through `whenIdle`. Ordinary legacy network Stop retains its session; owner disposal/reconfiguration/removal always releases it and retires host callbacks.
+* **Historical output policies:** legacy Selector/Property Reader holds and Image's completed edit-to-step frame are explicit, while current defaults and stale-resource/security fixes remain. File/JSON/Script contracts are unchanged. Historical source fixtures, native image ownership and metadata-only bundled-example migration have compatibility coverage.
 
 * **Host-approved WebSocket objects:** `network/websocket.registerObjectDecoder(name, decode)` installs a synchronous, per-node converter with an idempotent disposer. Unknown markers still stay plain data; MIDIEvent remains built in. Converter failures/async results fall back safely, and registrations are not saved or cloned. Catalog entries add type-only `RemoteObjectDecoder`, `WebSocketClientNode` and `WebRTCNode` interfaces.
 

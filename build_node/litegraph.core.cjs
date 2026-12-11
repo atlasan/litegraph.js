@@ -656,7 +656,7 @@ function createNodeBadgeRegistry() {
 
 class LiteGraphClass {
 
-    VERSION = "0.18.1";
+    VERSION = "0.18.3-rc.0";
     /** numeric graph-document schema version written by LGraph.serialize (LiteGraph 0.4 layout, array links) */
     SERIALIZATION_VERSION = 0.4;
     /** size canvases for window.devicePixelRatio in LGraphCanvas.resize */
@@ -813,6 +813,7 @@ class LiteGraphClass {
 
     // set these values if not using auto_load_slot_types
     registered_slot_in_types = {}; // slot types for nodeclass
+    slot_types_version = 0; // bumped when a type joins a slot-type list (node search caches slot types until it changes)
     registered_slot_out_types = {}; // slot types for nodeclass
     slot_types_in = []; // slot types IN
     slot_types_out = []; // slot types OUT
@@ -956,6 +957,7 @@ class LiteGraphClass {
             version: this.VERSION,
             title: "Subgraphs",
             description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call.",
+            tags: ["subgraph"],
             builtin: true
         });
         try {
@@ -1018,6 +1020,10 @@ class LiteGraphClass {
         const slots = (value) => Array.isArray(value) ? value.map((slot) => Object.freeze({
             ...slot
         })) : null;
+        const words = (value) => [...new Set(list(value).filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase()).filter(Boolean))];
+        const execution = ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution);
+        const packOf = this.packs?.packOf(type) ?? null;
+        const packTags = packOf ? (this.packs.get(packOf.id)?.tags ?? []) : [];
         return Object.freeze({
             type,
             title: own.display_name ?? own.title ?? base_class.title ?? type,
@@ -1026,18 +1032,43 @@ class LiteGraphClass {
             usage: own.usage ?? base_class.usage ?? "",
             category: own.category ?? base_class.category ?? "",
             search_aliases: Object.freeze([...list(own.search_aliases), ...list(base_class.search_aliases)]),
+            // searchable labels, shown in search results: the type's own, its pack's, and derived ones (see deriveNodeTags)
+            tags: Object.freeze(words([...list(own.tags), ...list(base_class.tags), ...packTags, ...this.deriveNodeTags(own, execution)])),
+            // more searchable words (synonyms), never shown
+            keywords: Object.freeze(words([...list(own.keywords), ...list(base_class.keywords)])),
             capabilities: Object.freeze([...capabilities]),
             deprecated: !!(own.deprecated ?? base_class.deprecated),
             experimental: !!(own.experimental ?? base_class.experimental),
             hidden: !!(own.hidden ?? base_class.skip_list),
             source: own.source ?? base_class.source ?? null,
             icon: own.icon ?? base_class.icon ?? null,
-            pack: this.packs?.packOf(type) ? Object.freeze(this.packs.packOf(type)) : null,
+            pack: packOf ? Object.freeze(packOf) : null,
             inputs: slots(own.inputs),
             outputs: slots(own.outputs),
             // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
-            execution: ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution),
+            execution,
         });
+    }
+
+    /**
+     * Tags a definition earns from what it declares: `pure` / `volatile` / `ticks` / `loop` /
+     * `branches` from its execution declaration, and `event` when a declared slot carries events.
+     * @param {object} def - the class's `static def` (or {})
+     * @param {object|null} execution - the normalized execution declaration
+     * @returns {string[]}
+     */
+    deriveNodeTags(def, execution) {
+        const tags = [];
+        if (execution) {
+            if (execution.volatile) tags.push("volatile");
+            else if (execution.pure) tags.push("pure");
+            for (const flag of ["ticks", "loop", "branches"])
+                if (execution[flag]) tags.push(flag);
+        }
+        const eventTypes = [this.EVENT, this.ACTION, String(this.EVENT), "_event_", "event", "action"];
+        const slots = [...(Array.isArray(def.inputs) ? def.inputs : []), ...(Array.isArray(def.outputs) ? def.outputs : [])];
+        if (slots.some((slot) => eventTypes.includes(typeof slot?.type === "string" ? slot.type.toLowerCase() : slot?.type))) tags.push("event");
+        return tags;
     }
 
     /**
@@ -1054,6 +1085,26 @@ class LiteGraphClass {
                 ...(base_class.execution ?? {}),
                 ...execution
             };
+            this.refreshNodeDefinition(type);
+        }
+    }
+
+    /**
+     * Adds search tags and keywords to registered node types without editing their classes
+     * (`static tags` / `static keywords`, or the same fields of `static def`, are the in-class form).
+     * They are appended to what the class declares, then the definitions are recomputed.
+     * @param {string|string[]} types
+     * @param {{tags?: string[], keywords?: string[]}} search
+     */
+    declareNodeSearch(types, {
+        tags = [],
+        keywords = []
+    } = {}) {
+        for (const type of Array.isArray(types) ? types : [types]) {
+            const base_class = this.registered_node_types[type];
+            if (!base_class) continue;
+            base_class.tags = [...[].concat(base_class.tags ?? []), ...tags];
+            base_class.keywords = [...[].concat(base_class.keywords ?? []), ...keywords];
             this.refreshNodeDefinition(type);
         }
     }
@@ -1336,13 +1387,13 @@ class LiteGraphClass {
     }
 
     /**
-     * Lower-case text the search box matches against: type, title, aliases and description.
+     * Lower-case text the search box matches against: type, title, aliases, tags, keywords and description.
      * @returns {string}
      */
     getNodeSearchText(type) {
         const def = this.node_definitions[type];
         if (!def) return String(type).toLowerCase();
-        return [type, def.title, ...def.search_aliases, def.description].filter(Boolean).join(" \n").toLowerCase();
+        return [type, def.title, ...def.search_aliases, ...def.tags, ...def.keywords, def.description].filter(Boolean).join(" \n").toLowerCase();
     }
 
     /**
@@ -1466,7 +1517,10 @@ class LiteGraphClass {
      */
     setupPlatform() {
         this.commands ??= new CommandRegistry();
-        this.keybindings ??= new KeybindingRegistry(this.commands);
+        if (!this.keybindings) {
+            this.keybindings = new KeybindingRegistry(this.commands);
+            this.commands.installCanvasCommands(this.keybindings, this);
+        }
         this.settings ??= new SettingsRegistry();
         this.menus ??= new MenuRegistry(this.commands);
         this.widget_types ??= defaultWidgetTypes();
@@ -1581,18 +1635,115 @@ class LiteGraphClass {
                 name: "Show experimental nodes in search",
                 default: true
             });
+            this.settings.define({
+                id: "LiteGraph.Search.Fuzzy",
+                name: "Forgiving node search",
+                type: "combo",
+                options: ["typo", "subsequence", "off"],
+                default: "typo",
+                tooltip: "typo: also match one or two wrong letters and letters in order; subsequence: letters in order only; off: prefixes, words, initials and substrings only."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.Weights",
+                name: "Node search ranking",
+                type: "combo",
+                options: Object.keys(NodeSearch.PRESETS),
+                default: "balanced",
+                tooltip: "balanced: text first, then favourites, recents and frequency; strict: text only, no typo or subsequence matching; habit: favourites, recents and frequency weigh more."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.Sort",
+                name: "Node search order",
+                type: "combo",
+                options: [...NodeSearch.SORT_MODES],
+                default: "relevance",
+                tooltip: "relevance: best match first; az: by title; category: by category, then relevance; recent: recently inserted first; frequent: most inserted first."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.RememberUsage",
+                name: "Remember inserted nodes for search ranking",
+                default: true,
+                tooltip: "Off: inserted types are not recorded, and recents and frequency no longer rank. Favourites still do."
+            });
+            // the search box (src/searchbox.js)
+            this.settings.define({
+                id: "LiteGraph.Search.Limit",
+                name: "Node search: results shown",
+                type: "number",
+                default: 100,
+                min: 0,
+                max: 2000,
+                step: 10,
+                tooltip: "0 shows every result. LGraphCanvas.search_limit, when set (not -1), takes precedence."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.Debounce",
+                name: "Node search: delay after typing",
+                type: "number",
+                default: 60,
+                min: 0,
+                max: 1000,
+                step: 10,
+                unit: "ms"
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.ShowDetails",
+                name: "Node search: show the details pane",
+                default: true
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.ShowSlots",
+                name: "Node search: show slot types in results",
+                default: true
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.GroupBy",
+                name: "Node search: group results",
+                type: "combo",
+                options: ["none", "category", "pack"],
+                default: "none"
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.ProbeSlots",
+                name: "Node search: learn undeclared slots",
+                type: "combo",
+                options: ["safe", "all", "off"],
+                default: "safe",
+                tooltip: "To rank nodes for a dragged link, the search may create a node once to learn the slots its type does not declare. safe: only nodes without audio, MIDI, network or custom capabilities; all: every node (one may open a device or an audio context); off: never, so such nodes are not ranked."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.TypeSelects",
+                name: "Node search: type lists instead of chips",
+                default: false,
+                tooltip: "With type filtering on (search_filter_enabled), show the two slot-type lists of earlier versions instead of the connection chips."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.Usage",
+                type: "json",
+                name: "Node search usage counts",
+                default: () => ({
+                    version: 1,
+                    types: {}
+                }),
+                hidden: true
+            });
             this.nodeSearch.registerFilter({
                 id: "core.deprecated",
                 name: "Deprecated",
                 predicate: (def) => !def.deprecated,
+                lift: "deprecated",
                 enabled: () => !this.settings.get("LiteGraph.Search.ShowDeprecated")
             });
             this.nodeSearch.registerFilter({
                 id: "core.experimental",
                 name: "Experimental",
                 predicate: (def) => !def.experimental,
+                lift: "experimental",
                 enabled: () => !this.settings.get("LiteGraph.Search.ShowExperimental")
             });
+            // more kinds of results: search box extras (presets) and the document's subgraph definitions
+            this.nodeSearch.registerSearchProvider(NodeSearch.presetsProvider());
+            this.nodeSearch.registerSearchProvider(NodeSearch.subgraphsProvider());
         }
         if (!this.nodeBadges) {
             this.nodeBadges = createNodeBadgeRegistry();
@@ -1857,8 +2008,29 @@ class LiteGraphClass {
                 default: false
             });
             this.settings.define({
+                id: "LiteGraph.Canvas.SocketValueDisplay",
+                name: "Socket value display",
+                type: "combo",
+                default: "hover",
+                options: [{
+                        text: "On socket hover",
+                        value: "hover"
+                    }, {
+                        text: "Tooltip only",
+                        value: "tooltip"
+                    },
+                    {
+                        text: "Always beside socket",
+                        value: "always"
+                    }, {
+                        text: "Hide values",
+                        value: "off"
+                    },
+                ]
+            });
+            this.settings.define({
                 id: "LiteGraph.Canvas.ConnectedValues",
-                name: "Show connected widget and socket values",
+                name: "Show connected standalone widget values",
                 default: true
             });
             this.settings.define({
@@ -1882,7 +2054,7 @@ class LiteGraphClass {
         if (!this.settings.has("LiteGraph.Node.TooltipMode")) {
             this.settings.define({
                 id: "LiteGraph.Node.TooltipMode",
-                name: "Node tooltips",
+                name: "Node, widget and socket tooltips",
                 type: "combo",
                 options: ["hover", "selected", "off"],
                 default: "hover"
@@ -1894,13 +2066,47 @@ class LiteGraphClass {
             });
             this.settings.define({
                 id: "LiteGraph.Node.TooltipFontSize",
-                name: "Node tooltip font size",
+                name: "Tooltip font size",
                 type: "number",
                 default: 12,
                 min: 9,
                 max: 18,
                 step: 1,
                 unit: "px"
+            });
+            this.settings.define({
+                id: "LiteGraph.Node.TooltipStyle",
+                name: "Tooltip style",
+                type: "combo",
+                default: "classic",
+                options: [{
+                    text: "Classic",
+                    value: "classic"
+                }, {
+                    text: "Neutral",
+                    value: "neutral"
+                }, {
+                    text: "High contrast",
+                    value: "high-contrast"
+                }, ]
+            });
+            this.settings.define({
+                id: "LiteGraph.Node.TooltipMaxWidth",
+                name: "Tooltip maximum width",
+                type: "number",
+                default: 310,
+                min: 140,
+                max: 480,
+                step: 10,
+                unit: "px"
+            });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.ClickToConnect",
+                name: "Click to connect",
+                default: true,
+                tooltip: "Click a socket to pick up a wire, then click to connect or press Escape to cancel. Dragging still works."
             });
         }
         if (!this.settings.has("LiteGraph.Canvas.LinkPan.Enabled")) {
@@ -1989,6 +2195,28 @@ class LiteGraphClass {
                 type: "json",
                 name: "Packs whose setup does not run",
                 default: () => []
+            });
+            // flavours: which packs the palette, the search box and the Add Node menu offer (src/packs.js)
+            this.settings.define({
+                id: "LiteGraph.Packs.Flavor",
+                type: "text",
+                name: "Node flavour: the packs offered when adding nodes",
+                default: () => this.packs._defaultFlavor,
+                tooltip: "A registered flavour (all, scripting, media, web, or one the host adds). Packs outside it still load and run; is:all in a search lists them.",
+                onChange: () => this.packs._offersChanged()
+            });
+            this.settings.define({
+                id: "LiteGraph.Packs.Tunings",
+                type: "json",
+                name: "Packs turned on or off over the flavour",
+                default: () => ({}),
+                onChange: () => this.packs._offersChanged()
+            });
+            this.nodeSearch?.registerFilter({
+                id: "core.packs",
+                name: "Packs outside the flavour",
+                predicate: (def) => this.packs.offersType(def.type),
+                lift: "all"
             });
         }
     }
@@ -2269,6 +2497,8 @@ class LiteGraphClass {
             }
             if (!this[registerTo][slotType].nodes.includes(class_type)) {
                 this[registerTo][slotType].nodes.push(class_type);
+                // node search caches slot types per type until this changes
+                this.slot_types_version = (this.slot_types_version ?? 0) + 1;
             }
 
             // check if is a new type
@@ -2645,11 +2875,30 @@ class LiteGraphClass {
     }
 
 
-    /*
+    /**
+     * A new id for graphs, subgraph definitions, boundary slots and remapped fragments: a random
+     * RFC 4122 v4 UUID, or the next value of the source set with setIdSource.
      * https://gist.github.com/jed/982883?permalink_comment_id=852670#gistcomment-852670
+     * @returns {string}
      */
     uuidv4() {
+        const id = this._id_source?.();
+        if (typeof id === "string" && id) return id;
         return ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (a) => (a ^ Math.random() * 16 >> a / 4).toString(16));
+    }
+
+    /**
+     * Sets where uuidv4() takes new ids from, for reproducible documents (generators, tests).
+     * The source returns a unique string per call; anything else falls back to a random UUID.
+     * Ids already in a document never change.
+     * @param {(() => string)|null} source the id source, or null for random UUIDs
+     * @returns {(() => string)|null} the previous source
+     */
+    setIdSource(source) {
+        if (source !== null && typeof source !== "function") throw new TypeError("setIdSource: source must be a function or null");
+        const previous = this._id_source ?? null;
+        this._id_source = source;
+        return previous;
     }
 
     /**
@@ -2683,13 +2932,15 @@ class LiteGraphClass {
      * @param {String} node_type the node recommended
      * @param {String} description text to show next to it
      * @param {Object} data it could contain info of how the node should be configured
-     * @return {Boolean} true if they can be connected
+     *   (`properties`, `inputs` / `outputs` as [name, type] pairs, `title`, `json`; see NodeSearch.applyPresetData)
+     *
+     * The search ranks extras with node types through the `presets` search provider
+     * (NodeSearch.presetsProvider): the description is the title, and the node type gives the slots.
      */
     registerSearchboxExtra(node_type, description, data) {
         this.searchbox_extras[description.toLowerCase()] = {
             type: node_type,
             desc: description,
-            // title: node_type.title, TODO implement searching by title, desc, and extra pars
             data: data,
         };
     }
@@ -4004,6 +4255,84 @@ class CommandRegistry {
         };
     }
 
+    /** Core canvas commands and their default keys. View/navigation defaults live in keyboard_helper. */
+    installCanvasCommands(keys, litegraph) {
+        const canvas = (ctx) => !!ctx.canvas?.graph;
+        const editable = (ctx) => canvas(ctx) && !ctx.canvas.read_only;
+        const selected = (ctx) => !!ctx.selectedItems?.length;
+        const canEditHistory = (ctx) => editable(ctx) && litegraph.actionHistory_enabled;
+        const add = (id, label, category, when, run, combos = []) => {
+            id = `litegraph.${id}`;
+            this.register({
+                id,
+                label,
+                category,
+                when,
+                run
+            });
+            for (const combo of combos) keys.add({
+                combo,
+                commandId: id
+            });
+        };
+        add("edit.selectAll", "Select all nodes", "selection", canvas, ({
+            canvas
+        }) => canvas.selectNodes(), ["ctrl+a", "meta+a"]);
+        add("edit.copy", "Copy selection", "edit", canvas, ({
+            canvas
+        }) => canvas.copyToClipboard(), ["ctrl+c", "meta+c"]);
+        add("edit.paste", "Paste", "edit", editable, ({
+            canvas
+        }) => canvas.pasteFromClipboard(false), ["ctrl+v", "meta+v"]);
+        add("edit.pasteLinked", "Paste with incoming links", "edit", editable, ({
+            canvas
+        }) => canvas.pasteFromClipboard(true), ["ctrl+shift+v", "meta+shift+v"]);
+        add("edit.delete", "Delete selection", "edit", editable, ({
+            canvas
+        }) => canvas.deleteSelected(), ["delete"]);
+        add("edit.backspace", "Delete selection (when Backspace deletion is enabled)", "edit", (ctx) => editable(ctx) && litegraph.backspace_delete, ({
+            canvas
+        }) => canvas.deleteSelected(), ["backspace"]);
+        add("edit.undo", "Undo", "edit", canEditHistory, ({
+            graph
+        }) => graph.actionHistoryBack(), ["ctrl+z", "meta+z"]);
+        add("edit.redo", "Redo", "edit", canEditHistory, ({
+            graph
+        }) => graph.actionHistoryForward(), ["ctrl+y", "ctrl+shift+z", "meta+shift+z"]);
+        add("canvas.menu", "Open context menu (no selection)", "canvas", (ctx) => editable(ctx) && !selected(ctx) && ctx.canvas.allow_interaction,
+            ({
+                canvas
+            }) => canvas.openContextMenuAtPointer());
+        add("canvas.details", "Toggle node details (selected or hovered node)", "canvas", (ctx) => canvas(ctx) && !!(ctx.canvas.node_panel || ctx.selectedNodes?.[0] || ctx.canvas.nodeAtKeyboardPointer()),
+            ({
+                canvas,
+                selectedNodes
+            }) => canvas.node_panel ? canvas.node_panel.close() : canvas.openNodePanel(selectedNodes[0] ?? canvas.nodeAtKeyboardPointer()));
+        add("canvas.shortcuts", "Open keyboard shortcuts", "canvas", canvas, ({
+            canvas
+        }) => canvas.showKeyboardShortcuts());
+        add("view.fitAll", "Fit the whole graph", "view", canvas, ({
+            canvas
+        }) => canvas.fitGraph());
+        add("view.zoomIn", "Zoom in", "view", canvas, ({
+            canvas
+        }) => canvas.zoomBy(1.2));
+        add("view.zoomOut", "Zoom out", "view", canvas, ({
+            canvas
+        }) => canvas.zoomBy(1 / 1.2));
+        for (const [direction, dx, dy] of [
+                ["Left", 1, 0],
+                ["Right", -1, 0],
+                ["Up", 0, 1],
+                ["Down", 0, -1]
+            ]) {
+            add(`view.pan${direction}`, `Pan ${direction.toLowerCase()} (no selection)`, "view", (ctx) => canvas(ctx) && !selected(ctx),
+                ({
+                    canvas
+                }) => canvas.panViewport(dx * 48, dy * 48));
+        }
+    }
+
     /** @returns {boolean} true when the command exists and its `when` accepts the context */
     isEnabled(id, ctx = {}) {
         const command = this.get(id);
@@ -4034,6 +4363,11 @@ class CommandRegistry {
         const result = command.mutatesGraph && typeof graph?.transact === "function" ?
             graph.transact(command.id, () => command.run(ctx)) :
             command.run(ctx);
+        ctx.canvas?._emit?.("command-executed", {
+            canvas: ctx.canvas,
+            commandId: id,
+            source: ctx.source ?? "api"
+        });
         return {
             executed: true,
             result
@@ -4088,11 +4422,13 @@ class KeybindingRegistry {
      * @returns {string}
      */
     static normalize(combo) {
+        if (combo === "+") return "+";
         if (combo === " ") combo = "space"; // the key of a space KeyboardEvent
         if (typeof combo !== "string" || !combo.trim()) throw new TypeError("combo must be a non-empty string");
         const parts = combo.toLowerCase().split("+").map((part) => part.trim());
         // "ctrl++" means ctrl and the plus key
         if (combo.endsWith("++")) parts.splice(parts.length - 2, 2, "+");
+        if (combo.endsWith("+ ")) parts[parts.length - 1] = "space";
         const modifiers = new Set();
         let key = null;
         for (const part of parts) {
@@ -4107,7 +4443,7 @@ class KeybindingRegistry {
             else throw new Error(`combo "${combo}" has more than one key`);
         }
         if (key === null) throw new Error(`combo "${combo}" has no key`);
-        return [...KeybindingRegistry.MODIFIERS.filter((m) => modifiers.has(m)), key].join("+");
+        return [...KeybindingRegistry.MODIFIERS.filter((m) => modifiers.has(m) && !(m === "shift" && key === "?")), key].join("+");
     }
 
     /** @param {KeyboardEvent} event @returns {string|null} normalized combo, null for a bare modifier */
@@ -4118,7 +4454,7 @@ class KeybindingRegistry {
         const mods = [];
         if (event.ctrlKey) mods.push("ctrl");
         if (event.altKey) mods.push("alt");
-        if (event.shiftKey) mods.push("shift");
+        if (event.shiftKey && key !== "?") mods.push("shift");
         if (event.metaKey) mods.push("meta");
         return [...mods, key].join("+");
     }
@@ -4170,6 +4506,20 @@ class KeybindingRegistry {
         this._userLayerChanged();
     }
 
+    /** Removes user overrides and restores hidden defaults. */
+    resetUserLayer() {
+        this._user.clear();
+        this._unset.clear();
+        this._userLayerChanged();
+    }
+
+    /** Removes a binding for the given command without revealing it as a default again. */
+    unbind(combo, commandId) {
+        const normalized = KeybindingRegistry.normalize(combo);
+        if (this._user.get(normalized) === commandId) this._user.delete(normalized);
+        this.unsetDefault(normalized, commandId);
+    }
+
     /** User layer as plain data, for persistence. */
     exportUserLayer() {
         return {
@@ -4192,11 +4542,13 @@ class KeybindingRegistry {
         const normalized = KeybindingRegistry.normalize(combo);
         if (this._user.has(normalized)) {
             const commandId = this._user.get(normalized);
-            return commandId ? [{
+            if (!commandId) return [];
+            const defaults = this._defaults.filter((entry) => entry.commandId === commandId);
+            return [{
                 combo: normalized,
                 commandId,
-                allowRepeat: true
-            }] : [];
+                allowRepeat: !defaults.length || defaults.some((entry) => entry.allowRepeat)
+            }];
         }
         return this._defaults
             .filter((entry) => entry.combo === normalized && !this._unset.has(`${normalized}|${entry.commandId}`))
@@ -4222,18 +4574,17 @@ class KeybindingRegistry {
      * @returns {boolean} true when a command ran (the caller should stop default handling)
      */
     handleKeyDown(event, ctx = {}) {
-        if (!this.commands || KeybindingRegistry.isTextEntry(event)) return false;
+        if (!this.commands || event.isComposing || KeybindingRegistry.isTextEntry(event)) return false;
         const combo = KeybindingRegistry.fromEvent(event);
         if (!combo) return false;
         for (const binding of this.resolve(combo)) {
             if (event.repeat && !binding.allowRepeat) continue;
             const commandCtx = {
                 ...ctx,
-                event
+                event,
+                source: "keyboard"
             };
-            if (!this.commands.isEnabled(binding.commandId, commandCtx)) continue;
-            this.commands.execute(binding.commandId, commandCtx);
-            return true;
+            if (this.commands.execute(binding.commandId, commandCtx).executed) return true;
         }
         return false;
     }
@@ -4467,7 +4818,10 @@ class MenuRegistry {
             content: label,
             disabled: item.disabled ?? !this.commands.isEnabled(item.command, ctx),
             callback: () => {
-                this.commands.execute(item.command, ctx);
+                this.commands.execute(item.command, {
+                    ...ctx,
+                    source: "menu"
+                });
             },
         };
     }
@@ -4871,8 +5225,11 @@ class ContextMenu {
             const items = selectable();
             const index = items.indexOf(selected);
             if (filter?.hidden && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
-                filter.value = event.key;
-                updateFilter();
+                if (this.options.onType) this.options.onType(event.key);
+                else {
+                    filter.value = event.key;
+                    updateFilter();
+                }
             } else if (event.key === "Escape" && filter?.value) {
                 filter.value = "";
                 updateFilter();
@@ -5005,6 +5362,7 @@ class ContextMenu {
         } else {
             element.innerHTML = value?.title ?? name;
             element.value = value;
+            if (value?.tooltip) element.title = value.tooltip;
 
             if (value) {
                 if (value.disabled) {
@@ -5872,6 +6230,7 @@ class LinkConnector {
         this.reroute = null;
         this._routeId = undefined;
         this._graph = null;
+        this.pendingMove = null;
     }
 
     get isConnecting() {
@@ -5880,7 +6239,7 @@ class LinkConnector {
 
     /** true while existing links are being moved */
     get isMoving() {
-        return !!this.detached;
+        return !!(this.detached || this.pendingMove);
     }
 
     /** type of the dragged link end */
@@ -5972,15 +6331,14 @@ class LinkConnector {
      * Detach the link entering an input and drag it from its origin output.
      * @returns {boolean} false when the input has no link
      */
-    moveInputLink(node, slot) {
+    moveInputLink(node, slot, defer = false) {
         const graph = node.graph;
         const link = graph?.links[node.inputs?.[slot]?.link];
         const origin = link && graph.getNodeById(link.origin_id);
         if (!origin) return false;
         this._restart();
         this._attachOutput(origin, link.origin_slot);
-        this._beginMove(graph, [link]);
-        node.disconnectInput(slot);
+        this._prepareMove(graph, node, slot, [link], true, defer);
         this._started();
         return true;
     }
@@ -5989,7 +6347,7 @@ class LinkConnector {
      * Detach every link leaving an output and drag them together from their target inputs.
      * @returns {boolean} false when the output has no links
      */
-    moveOutputLinks(node, slot) {
+    moveOutputLinks(node, slot, defer = false) {
         const graph = node.graph;
         const links = (node.outputs?.[slot]?.links ?? [])
             .map((id) => graph?.links[id])
@@ -6002,9 +6360,40 @@ class LinkConnector {
             node: graph.getNodeById(link.target_id),
             slot: link.target_slot
         }));
-        this._beginMove(graph, links);
-        node.disconnectOutput(slot);
+        this._prepareMove(graph, node, slot, links, false, defer);
         this._started();
+        return true;
+    }
+
+    _prepareMove(graph, node, slot, links, input, defer) {
+        this.pendingMove = {
+            graph,
+            node,
+            slot,
+            links,
+            input
+        };
+        if (!defer) this.activateMove();
+    }
+
+    /** Detach only when the drag starts or the click-to-connect wire is dropped. */
+    activateMove() {
+        const move = this.pendingMove;
+        if (!move) return true;
+        const {
+            graph,
+            node,
+            slot,
+            links,
+            input
+        } = move;
+        if (node.graph !== graph || links.some(link => graph.links[link.id] !== link)) return false;
+        if (input ? node.inputs?.[slot]?.link !== links[0].id :
+            node.outputs?.[slot]?.links?.length !== links.length || links.some(link => !node.outputs[slot].links.includes(link.id))) return false;
+        this.pendingMove = null;
+        this._beginMove(graph, links);
+        if (input) node.disconnectInput(slot);
+        else node.disconnectOutput(slot);
         return true;
     }
 
@@ -6016,7 +6405,7 @@ class LinkConnector {
      * @returns {*} the connection result (falsy when nothing connected)
      */
     dropOnNode(target, targetSlot = -1) {
-        if (!this.isConnecting || !target) return this.cancel();
+        if (!this.isConnecting || !target || !this.activateMove()) return this.cancel();
         const graph = this._graph ?? target.graph ?? this.node.graph;
         if (targetSlot === -1) targetSlot = this.findTargetSlot(target);
         const connect = () => {
@@ -6069,7 +6458,7 @@ class LinkConnector {
      * @returns {{node, slot: number, output: object|null, input: object|null, type: *}|null}
      */
     dropOnEmpty() {
-        if (!this.isConnecting) return null;
+        if (!this.isConnecting || !this.activateMove()) return this.cancel();
         const dropped = {
             node: this.node,
             slot: this.slot,
@@ -6277,6 +6666,143 @@ class LGraph {
 
     /** top-level document fields modelled by this runtime; any other loaded field is preserved verbatim on serialize */
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
+
+    /** Node types whose unmarked documents need an explicit NBC-4/5 import choice. */
+    static compatibilityNodeTypes = Object.freeze(["network/websocket", "network/webrtc", "logic/selector", "objects/get_property", "graphics/image"]);
+
+    /** Validate a saved semantic marker. Execution/schema versions do not select this policy. */
+    static compatibilityMarker(marker) {
+        if (!marker || typeof marker !== "object" || Array.isArray(marker) ||
+            Object.keys(marker).some(key => key !== "version" && key !== "profile") ||
+            marker.version !== 1 || !["legacy", "current"].includes(marker.profile)) {
+            const error = new Error("Unsupported compatibility marker; expected version 1 and legacy/current profile");
+            error.code = "compatibility-invalid";
+            throw error;
+        }
+        return {
+            version: 1,
+            profile: marker.profile
+        };
+    }
+
+    /** Pure metadata migration; never rewires or changes IDs, ports, positions or the input. */
+    static prepareCompatibility(data, options = {}) {
+        if (!data || typeof data !== "object") return data;
+        let choice = options.compatibilityProfile;
+        if (choice !== undefined) choice = LGraph.compatibilityMarker({
+            version: 1,
+            profile: choice
+        }).profile;
+        const ambiguous = [];
+        const active = new Set();
+        const visit = (doc, inherited, path, write) => {
+            if (!doc || typeof doc !== "object") return doc;
+            if (active.has(doc)) throw new Error("Cyclic graph compatibility document");
+            active.add(doc);
+            try {
+                const marker = doc.config?.litegraph_compatibility;
+                const profile = marker === undefined ? inherited : LGraph.compatibilityMarker(marker).profile;
+                const out = write ? {
+                    ...doc,
+                    config: {
+                        ...doc.config,
+                        litegraph_compatibility: {
+                            version: 1,
+                            profile: profile ?? "current"
+                        }
+                    }
+                } : doc;
+                if (Array.isArray(doc.nodes)) {
+                    const nodes = doc.nodes.map((node, index) => {
+                        if (!node || typeof node !== "object") return node;
+                        const affected = LGraph.compatibilityNodeTypes.includes(node.type);
+                        const own = node.litegraph_compatibility === undefined ? undefined : LGraph.compatibilityMarker(node.litegraph_compatibility);
+                        if (affected && !own && !profile) ambiguous.push(`${path}.nodes[${index}]`);
+                        if (!write) {
+                            if (node.subgraph) visit(node.subgraph, profile, `${path}.nodes[${index}].subgraph`, false);
+                            return node;
+                        }
+                        const copy = {
+                            ...node
+                        };
+                        if (own) copy.litegraph_compatibility = own;
+                        else if (affected) copy.litegraph_compatibility = {
+                            version: 1,
+                            profile: profile ?? "current"
+                        };
+                        if (node.subgraph) copy.subgraph = visit(node.subgraph, profile, `${path}.nodes[${index}].subgraph`, true);
+                        return copy;
+                    });
+                    if (write) out.nodes = nodes;
+                }
+                if (Array.isArray(doc.definitions?.subgraphs)) {
+                    const definitions = doc.definitions.subgraphs.map((definition, index) => visit(definition, profile, `${path}.definitions.subgraphs[${index}]`, write));
+                    if (write) out.definitions = {
+                        ...doc.definitions,
+                        subgraphs: definitions
+                    };
+                }
+                return out;
+            } finally {
+                active.delete(doc);
+            }
+        };
+        visit(data, choice, "$", false);
+        if (ambiguous.length) {
+            const request = {
+                code: "compatibility-required",
+                profiles: ["legacy", "current"],
+                paths: [...ambiguous]
+            };
+            choice = options.resolve?.(request);
+            if (choice == null) {
+                const error = new Error("Choose legacy (pre-node-base) or current (checkpoint) compatibility for this unmarked import");
+                Object.assign(error, request);
+                throw error;
+            }
+            choice = LGraph.compatibilityMarker({
+                version: 1,
+                profile: choice
+            }).profile;
+        }
+        return visit(data, choice, "$", true);
+    }
+
+    /** Effective default for this document; explicit node markers take precedence. */
+    getCompatibilityProfile() {
+        return this.config?.litegraph_compatibility === undefined ? "current" : LGraph.compatibilityMarker(this.config.litegraph_compatibility).profile;
+    }
+
+    /** Release node-owned resources, including disabled descendants, without clearing saved nodes.
+     * Stop is a separate operation. Asynchronous owners are tracked by whenIdle even if another throws.
+     */
+    releaseResources() {
+        const visited = new Set();
+        const release = graph => {
+            if (visited.has(graph)) return;
+            visited.add(graph);
+            const errors = [];
+            for (const node of graph._nodes ?? []) {
+                try {
+                    graph._trackCleanup(node._releaseResources?.());
+                } catch (error) {
+                    errors.push(error);
+                }
+                if (node.subgraph) {
+                    try {
+                        release(node.subgraph);
+                    } catch (error) {
+                        errors.push(error);
+                    }
+                    graph._trackCleanup(node.subgraph.whenIdle());
+                }
+            }
+            if (errors.length === 1) throw errors[0];
+            if (errors.length) throw new AggregateError(errors, "Graph resource cleanup failed");
+        };
+        release(this);
+        return this.whenIdle();
+    }
 
     /** fresh id counters; last_node_id/last_link_id are accessors over these */
     static createState() {
@@ -7046,7 +7572,7 @@ class LGraph {
                             this._step_node = null;
                         }
                         // one message per change, not one per step
-                        if (node.execution_state?.status !== "done") this.reportExecutionState(node, "status", {
+                        if (!node.constructor.reportsExecutionStatus && node.execution_state?.status !== "done") this.reportExecutionState(node, "status", {
                             status: "done"
                         });
                     }
@@ -9212,6 +9738,9 @@ class LGraph {
             }));
         }
         if (!this._subgraph_node) data = this._serializeDefinitions(data, options.format ?? LiteGraph.subgraph_format);
+        data = LGraph.prepareCompatibility(data, {
+            compatibilityProfile: this.getCompatibilityProfile()
+        });
         this.processCallbackHandlers("onSerialize", {
             def_cb: this.onSerialize
         }, data);
@@ -9224,11 +9753,16 @@ class LGraph {
     /** config as saved: a new root document records the model it runs under */
     _serializeConfig() {
         // a copy: history snapshots must not share the live config object
-        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return {
-            ...this.config
-        };
-        return {
+        const config = {
             ...this.config,
+            litegraph_compatibility: {
+                version: 1,
+                profile: this.getCompatibilityProfile()
+            }
+        };
+        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return config;
+        return {
+            ...config,
             execution: ExecutionEngine.resolveDefaultModel()
         };
     }
@@ -9581,7 +10115,11 @@ class LGraph {
      * @param {String} str configure a graph from a JSON string
      * @param {Boolean} returns if there was any error parsing
      */
-    configure(data, keep_old) {
+    configure(data, keep_old, options = {}) {
+        data = LGraph.prepareCompatibility(data, {
+            compatibilityProfile: options.compatibilityProfile ?? this.unmarkedCompatibilityProfile,
+            resolve: this.compatibilityResolver?.bind(this),
+        });
         this._configuring = (this._configuring ?? 0) + 1;
         try {
             return this._configure(data, keep_old);
@@ -9723,7 +10261,7 @@ class LGraph {
         // copy all stored fields
         this._foreign_fields = {};
         for (let i in data) {
-            if (["nodes", "groups", "id", "revision", "state", "reroutes", "floatingLinks", "subgraphs", "rootGraph"].includes(i)) continue; // handled explicitly
+            if (["nodes", "groups", "id", "revision", "state", "reroutes", "floatingLinks", "subgraphs", "rootGraph", "compatibilityResolver", "unmarkedCompatibilityProfile"].includes(i)) continue; // handled explicitly
             if (!LGraph.serialized_fields.includes(i) && !i.startsWith("_") && !(i in this)) {
                 // not part of this runtime's model (e.g. another editor's document state): keep it for serialize
                 this._foreign_fields[i] = LiteGraph.cloneObject(data[i]);
@@ -9771,6 +10309,12 @@ class LGraph {
 
         // replacement mappings marked auto (renamed types): applied while loading, without an undo step
         const replaced = this._applyAutoReplacements();
+        // a slot the mapping cannot place loses its link: say so even when no listener reads `configured`
+        const dropped = replaced.filter((entry) => entry.dropped.length);
+        if (dropped.length) {
+            const where = dropped.map((entry) => `${entry.from} → ${entry.to} (node ${this._subgraph_node ? this._subgraph_node.getPath() + ":" : ""}${entry.id}: ${entry.dropped.map((link) => `${link.kind} ${link.name || link.slot}`).join(", ")})`);
+            LiteGraph.logDiagnostic("warn", "graph/load", `Automatic node replacement dropped links: ${where.join("; ")}. Map the renamed slots in the replacement's inputs or outputs.`, dropped);
+        }
         // a replaced placeholder is no longer an error
         if (replaced.length) error = this._nodes.some((node) => PackRegistry.isMissingNodePlaceholder(node));
 
@@ -9867,7 +10411,7 @@ class LGraph {
      */
     configureValidated(data, options = {}) {
         const {
-            source = "data", repair = true, keep_old = false, ...validation
+            source = "data", repair = true, keep_old = false, compatibilityProfile, ...validation
         } = options;
         const result = LiteGraph.validateGraphData(data, {
             ...validation,
@@ -9891,12 +10435,29 @@ class LGraph {
             error: true,
             report
         };
-        const error = this.configure(result.data, keep_old);
-        return {
-            ok: true,
-            error: !!error,
-            report
-        };
+        try {
+            const error = this.configure(result.data, keep_old, {
+                compatibilityProfile
+            });
+            return {
+                ok: true,
+                error: !!error,
+                report
+            };
+        } catch (error) {
+            if (!error.code?.startsWith("compatibility-")) throw error;
+            const refused = GraphLoader.failure(error.code, error.message);
+            this._emit("load-report", {
+                report: refused,
+                ok: false,
+                source
+            });
+            return {
+                ok: false,
+                error: true,
+                report: refused
+            };
+        }
     }
 
     /** data opened from a file, URL or drop: checked as the setting LiteGraph.Loader.OnOpen says */
@@ -9924,11 +10485,22 @@ class LGraph {
         } catch {
             mode = "repair";
         }
-        if (mode === "off") return {
-            ok: true,
-            error: !!this.configure(data),
-            report: null
-        };
+        if (mode === "off") {
+            try {
+                return {
+                    ok: true,
+                    error: !!this.configure(data),
+                    report: null
+                };
+            } catch (error) {
+                if (!error.code?.startsWith("compatibility-")) throw error;
+                return {
+                    ok: false,
+                    error: true,
+                    report: GraphLoader.failure(error.code, error.message)
+                };
+            }
+        }
         return this.configureValidated(data, {
             repair: mode !== "strict",
             source
@@ -10338,7 +10910,6 @@ class LGraphCanvas {
             groups_add_around_selected: true,
             groups_add_default_spacing: 15,
 
-            hide_widget_label_when_small: 150, //false,
 
         };
         this.options = options;
@@ -10423,7 +10994,17 @@ class LGraphCanvas {
         this.autoresize = options.autoresize;
         this.skip_render = options.skip_render;
         this.clip_all_nodes = options.clip_all_nodes;
-        this.free_resize = options.free_resize;
+        this.free_resize = options.free_resize ?? true;
+        this.node_min_size = options.node_min_size ?? Array.from(LiteGraph.NODE_MIN_SIZE);
+        this.node_title_overflow = "selected";
+        this.node_content_min_width = 0;
+        this.node_label_visibility = "zoom";
+        this.node_label_visibility_near = "inherit";
+        this.node_label_visibility_mid = "inherit";
+        this.node_label_visibility_overview = "inherit";
+        this.node_content_reveal = "hover";
+        this.node_bound_widgets = true;
+        this.node_widget_min_width = 60;
 
         this.mouse = [0, 0]; // mouse in canvas coordinates, where 0,0 is the top-left corner of the blue rectangle
         this.graph_mouse = [0, 0]; // mouse in graph coordinates, where 0,0 is the top-left corner of the blue rectangle
@@ -10451,6 +11032,7 @@ class LGraphCanvas {
         this.current_node = null;
         this.node_widget = null; // used for widgets: active (clicked) widget
         this.over_widget = null;
+        this.over_slot = null;
         this.over_node = null;
         this.over_link_center = null;
         this.last_mouse_position = [0, 0];
@@ -10490,6 +11072,7 @@ class LGraphCanvas {
      * @method clear
      */
     clear() {
+        this._clearClickConnection();
         this.frame = 0;
         this.last_draw_time = 0;
         this.render_time = 0;
@@ -10551,6 +11134,7 @@ class LGraphCanvas {
             return;
         }
 
+        if (this._clickConnection) this.cancelClickConnection();
         if (!skip_clear) {
             this.clear();
         }
@@ -10634,6 +11218,7 @@ class LGraphCanvas {
         if (!this._graph_stack || this._graph_stack.length == 0) {
             return;
         }
+        if (this._clickConnection) this.cancelClickConnection();
         var subgraph_node = this.graph._subgraph_node;
         var prev_graph = this.graph;
         var graph = this._graph_stack.pop();
@@ -10771,6 +11356,8 @@ class LGraphCanvas {
         }
 
         if (this.canvas) {
+            if (this._clickConnection) this.cancelClickConnection();
+            this._forgetKeyboardPointer();
             // listeners belong to the old element: detach them before switching (or detaching)
             if (this._events_binded) {
                 this.unbindEvents();
@@ -10855,6 +11442,7 @@ class LGraphCanvas {
         this._mouseup_callback = this.processMouseUp.bind(this);
         canvas.addEventListener("pointerdown", this._mousedown_callback); //, true);
         canvas.addEventListener("pointermove", this._mousemove_callback);
+        canvas.addEventListener("pointerleave", this._forgetKeyboardPointer);
         canvas.addEventListener("pointerup", this._mouseup_callback); //, true);
         this._pointercancel_callback = this.processPointerCancel.bind(this);
         canvas.addEventListener("pointercancel", this._pointercancel_callback);
@@ -10895,6 +11483,7 @@ class LGraphCanvas {
         // Pointer
         canvas.removeEventListener("pointerdown", this._mousedown_callback); //, true);
         canvas.removeEventListener("pointermove", this._mousemove_callback);
+        canvas.removeEventListener("pointerleave", this._forgetKeyboardPointer);
         canvas.removeEventListener("pointerup", this._mouseup_callback); //, true);
         canvas.removeEventListener("pointercancel", this._pointercancel_callback);
         this._restoreDocumentPointerListeners();
@@ -11274,6 +11863,7 @@ class LGraphCanvas {
         }
 
         this.adjustMouseEvent(e);
+        this._lastPointerClient = [e.clientX, e.clientY];
 
         var ref_window = this.getCanvasWindow();
         LGraphCanvas.active_canvas = this;
@@ -11330,6 +11920,18 @@ class LGraphCanvas {
         this.canvas.focus();
 
         LiteGraph.ContextMenuClass.closeAll(ref_window);
+
+        if (this._clickConnection && is_primary && e.button === 0 && !this._space_pan) {
+            if (this._canCompleteClickConnection()) {
+                this._pauseClickPreview?.();
+                this._linkDragGesture();
+                this.pointer.onClick = this.pointer.onDoubleClick = (event) => this._dropLink(event);
+                e.preventDefault();
+                e.stopPropagation();
+                return false;
+            }
+            this.cancelClickConnection();
+        }
 
         // if (this.onMouse?.(e))
         //     return;
@@ -11475,14 +12077,14 @@ class LGraphCanvas {
                                         this.linkConnector.startFromOutput(node, i);
                                         LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on output slot", node, output);
 
-                                        if (LiteGraph.shift_click_do_break_link_from) {
+                                        if (LiteGraph.shift_click_do_break_link_from && !this._canClickConnect(e)) {
                                             // break with shift
                                             if (e.shiftKey) {
                                                 node.disconnectOutput(i);
                                             }
                                         } else {
                                             // move with shift: detach every link of this output and drag them together
-                                            if (e.shiftKey && this.linkConnector.moveOutputLinks(node, i)) {
+                                            if (e.shiftKey && this.linkConnector.moveOutputLinks(node, i, this._canClickConnect(e))) {
                                                 LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "moving links source slot", this.linkConnector.movingInputs);
                                                 this.dirty_bgcanvas = true;
                                                 skip_action = true;
@@ -11539,12 +12141,11 @@ class LGraphCanvas {
                                             var link_info = this.graph.links[
                                                 input.link
                                             ]; // before disconnecting
-                                            if (LiteGraph.click_do_break_link_to) {
+                                            const breakOnClick = LiteGraph.click_do_break_link_to && !(e.shiftKey && this._canClickConnect(e));
+                                            if (breakOnClick) {
                                                 node.disconnectInput(i);
                                                 this.dirty_bgcanvas = true;
                                                 skip_action = true;
-                                            } else {
-                                                // do same action as has not node ?
                                             }
 
                                             if (
@@ -11552,9 +12153,9 @@ class LGraphCanvas {
                                                 // this.move_destination_link_without_shift ||
                                                 e.shiftKey
                                             ) {
-                                                if (!LiteGraph.click_do_break_link_to) {
+                                                if (!breakOnClick) {
                                                     // detach and drag it from its origin; cancelling restores it
-                                                    this.linkConnector.moveInputLink(node, i);
+                                                    this.linkConnector.moveInputLink(node, i, this._canClickConnect(e));
                                                 } else if (this.graph._nodes_by_id[link_info.origin_id]) {
                                                     this.linkConnector.startFromOutput(this.graph._nodes_by_id[link_info.origin_id], link_info.origin_slot);
                                                 }
@@ -11580,7 +12181,9 @@ class LGraphCanvas {
                             }
 
                             // a link drag started on a slot is a pointer gesture
-                            if (this.linkConnector.isConnecting) this._linkDragGesture();
+                            if (this.linkConnector.isConnecting) this._linkDragGesture({
+                                latchOnClick: this._canClickConnect(e)
+                            });
                         } // not resizing
                     }
 
@@ -11870,21 +12473,7 @@ class LGraphCanvas {
             // right button
             if (this.allow_interaction && !skip_action && !this.read_only) {
 
-                // is it hover a node ?
-                if (node) {
-                    if (Object.keys(this.selected_nodes).length &&
-                        (this.selected_nodes[node.id] || e.shiftKey || e.ctrlKey || e.metaKey)
-                    ) {
-                        // is multiselected or using shift to include the now node
-                        if (!this.selected_nodes[node.id]) this.selectNodes([node], true); // add this if not present
-                    } else {
-                        // update selection
-                        this.selectNodes([node]);
-                    }
-                }
-
-                // show menu on this node
-                this.processContextMenu(node, e);
+                this._openPointerContextMenu(node, e);
             }
 
         }
@@ -11942,6 +12531,8 @@ class LGraphCanvas {
 
         LGraphCanvas.active_canvas = this;
         this.adjustMouseEvent(e);
+        this._lastPointerClient = [e.clientX, e.clientY];
+        if (this._clickConnection && !this._canCompleteClickConnection()) this.cancelClickConnection();
         if (e.isPrimary !== false) this.pointer.move(e);
         var mouse = [e.clientX, e.clientY];
         this.mouse[0] = mouse[0];
@@ -11958,6 +12549,12 @@ class LGraphCanvas {
         if (this.pointer.isDown && this.pointer.hasHandlers) {
             return;
         }
+        if (this._clickConnection && e.isPrimary !== false) {
+            if (this._space_pan && this.allow_dragcanvas) this.panViewport(delta[0], delta[1]);
+            this._trackClickPreview(e);
+            e.preventDefault();
+            return;
+        }
 
         // DBG EXCESS LiteGraph.log_verbose("pointerevents: processMouseMove "+e.pointerId+" "+e.isPrimary);
 
@@ -11968,7 +12565,8 @@ class LGraphCanvas {
             return false;
         }
 
-        if (this.over_widget) this.dirty_canvas = true;
+        if (this.over_widget || this.over_slot) this.dirty_canvas = true;
+        this.over_slot = null;
         this.over_widget = false; // will set again later on here
 
         e.dragging = this.last_mouse_dragging;
@@ -12076,6 +12674,17 @@ class LGraphCanvas {
                     this.over_widget = widgetOver;
                 }
 
+                if (!node.flags?.collapsed && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode) {
+                    const hit = node.getSlotInPosition(e.canvasX, e.canvasY);
+                    if (hit) {
+                        this.over_slot = {
+                            node,
+                            ...hit
+                        };
+                        this.dirty_canvas = true;
+                    }
+                }
+
                 // if dragging a link: highlight the slot it would connect to
                 if (this.connecting_node) {
                     this._updateLinkDragHighlight(node, e.canvasX, e.canvasY);
@@ -12159,7 +12768,7 @@ class LGraphCanvas {
             if (this.resizing_node && !this.live_mode) {
                 // convert mouse to node space
                 var desired_size = [e.canvasX - this.resizing_node.pos[0], e.canvasY - this.resizing_node.pos[1]];
-                var min_size = this.free_resize ? LiteGraph.NODE_MIN_SIZE : this.resizing_node.computeSize(); //this.resizing_node.size_basic; // .computeSize();
+                var min_size = this.free_resize ? (this.node_min_size ?? LiteGraph.NODE_MIN_SIZE) : this.resizing_node.computeSize(); //this.resizing_node.size_basic; // .computeSize();
                 desired_size[0] = Math.max(min_size[0], desired_size[0]);
                 desired_size[1] = Math.max(min_size[1], desired_size[1]);
                 this.resizing_node.setSize(desired_size);
@@ -12350,7 +12959,7 @@ class LGraphCanvas {
 
                 }
                 this.dragging_rectangle = null;
-            } else if (this.connecting_node) {
+            } else if (this.connecting_node && !this._clickConnection) {
                 // dropping a dragged link that was not started as a pointer gesture
                 this._dropLink(e);
             } else if (this.resizing_node) { // not dragging connection
@@ -12476,6 +13085,7 @@ class LGraphCanvas {
         if (e && e.isPrimary === false) return;
         this.pointer.cancel();
         this._restoreDocumentPointerListeners();
+        this._clearClickConnection();
         this.linkConnector?.cancel(); // moved links go back where they were
         if (this.node_dragged) {
             this.graph?.afterChange(this.node_dragged);
@@ -12847,7 +13457,7 @@ class LGraphCanvas {
         let r = null;
         LiteGraph.log_verbose("lgraphcanvas", "processKey", e);
 
-        if (e.target.localName == "input") {
+        if (e.isComposing || KeybindingRegistry.isTextEntry(e)) {
             return;
         }
 
@@ -12856,8 +13466,15 @@ class LGraphCanvas {
             LGraphCanvas.active_canvas = this;
         }
 
+        if (e.type === "keydown" && e.key === "Escape" && this.linkConnector?.isConnecting) {
+            this.cancelClickConnection();
+            e.preventDefault();
+            e.stopImmediatePropagation?.();
+            return;
+        }
+
         // bound key combos run their command instead of the built-in handling below
-        if (e.type == "keydown" && LiteGraph.keybindings?.handleKeyDown(e, LiteGraph.commands.contextFor(this))) {
+        if (e.type === "keydown" && !this.linkConnector?.isConnecting && LiteGraph.keybindings?.handleKeyDown(e, LiteGraph.commands.contextFor(this))) {
             e.preventDefault();
             e.stopImmediatePropagation?.();
             return;
@@ -12865,7 +13482,7 @@ class LGraphCanvas {
 
         if (e.type == "keydown") {
 
-            if (e.keyCode == 32) {
+            if (e.keyCode == 32 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
                 // space: moving the pointer pans (legacy flag), a press pans as a gesture (processMouseDown)
                 this._space_pan = true;
                 this.dragging_canvas = !this.linkConnector?.isConnecting;
@@ -12873,59 +13490,9 @@ class LGraphCanvas {
             }
 
             if (e.keyCode == 27) {
-                // esc
-                if (this.node_panel) this.node_panel.close();
-                if (this.linkConnector?.isConnecting) { // abandon a link drag; moved links are restored
-                    this.linkConnector.cancel();
-                    this.clearSlotHighlights();
-                    this.dirty_canvas = true;
-                    this.dirty_bgcanvas = true;
-                }
+                if (this.shortcuts_panel) this.shortcuts_panel.close();
+                else this.node_panel?.close();
                 block_default = true;
-            }
-
-            // select all Control A
-            if (e.keyCode == 65 && e.ctrlKey) {
-                this.selectNodes();
-                block_default = true;
-            }
-
-            if ((e.keyCode === 67) && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-                // copy
-                if (this.selected_nodes) {
-                    this.copyToClipboard();
-                    block_default = true;
-                }
-            }
-
-            if ((e.keyCode === 86) && (e.metaKey || e.ctrlKey)) {
-                // paste
-                this.pasteFromClipboard(e.shiftKey);
-            }
-
-            // delete or backspace
-            if (e.keyCode == 46 || (LiteGraph.backspace_delete && e.keyCode == 8)) {
-                if (
-                    e.target.localName != "input" &&
-                    e.target.localName != "textarea"
-                ) {
-                    this.deleteSelected();
-                    block_default = true;
-                }
-            }
-
-            // collapse
-            // ...
-
-            // ctlr+Z, ctlr+Y (or ctlr+shift+Z)
-            if (LiteGraph.actionHistory_enabled) {
-                if ((e.keyCode == 89 && e.ctrlKey) || (e.keyCode == 90 && e.ctrlKey && e.shiftKey)) {
-                    // Y
-                    this.graph.actionHistoryForward();
-                } else if (e.keyCode == 90 && e.ctrlKey) {
-                    // Z
-                    this.graph.actionHistoryBack();
-                }
             }
 
             if (Object.keys(this.selected_nodes).length) {
@@ -13312,7 +13879,7 @@ class LGraphCanvas {
 
     processNodeDblClicked(n) {
 
-        this.openNodePanel(n);
+        if (this.open_node_details_on_double_click !== false) this.openNodePanel(n);
 
         this.processCallbackHandlers("onNodeDblClicked", {
             def_cb: this.onNodeDblClicked
@@ -13593,12 +14160,14 @@ class LGraphCanvas {
             if (dropped.output) this.showConnectionMenu({
                 nodeFrom: dropped.node,
                 slotFrom: dropped.output,
-                e
+                e,
+                searchOnType: true
             });
             else this.showConnectionMenu({
                 nodeTo: dropped.node,
                 slotTo: dropped.input,
-                e
+                e,
+                searchOnType: true
             });
             return true;
         }
@@ -13625,7 +14194,73 @@ class LGraphCanvas {
      * would connect to, releasing drops it (see _dropLink). A press released without a drag cancels
      * it, so moved links go back.
      */
-    _linkDragGesture() {
+    get read_only() {
+        return this._readOnly ?? false;
+    }
+    set read_only(value) {
+        this._readOnly = value;
+        if (value && this._clickConnection) this.cancelClickConnection();
+    }
+
+    _canClickConnect(event) {
+        return event.isPrimary !== false && event.button === 0 && LiteGraph.settings?.get("LiteGraph.Canvas.ClickToConnect") !== false;
+    }
+
+    _canCompleteClickConnection() {
+        const connector = this.linkConnector;
+        const node = connector?.node;
+        return !this.read_only && this.allow_interaction && !this.live_mode &&
+            LiteGraph.settings?.get("LiteGraph.Canvas.ClickToConnect") !== false && !!node && node.graph === this.graph && (connector.output ?
+                node.outputs?.[connector.slot] === connector.output : node.inputs?.[connector.slot] === connector.input);
+    }
+
+    _clearClickConnection() {
+        if (!this._clickConnection) return;
+        const cleanup = this._clickConnection;
+        this._clickConnection = null;
+        cleanup();
+    }
+
+    cancelClickConnection() {
+        this._clearClickConnection();
+        this.linkConnector?.cancel();
+        this.clearSlotHighlights();
+        this.setDirty(true, true);
+    }
+
+    _holdClickConnection(track, stop) {
+        if (!this._canCompleteClickConnection()) return;
+        const view = this.getCanvasWindow();
+        const document = this.canvas.ownerDocument;
+        const cancel = () => this.cancelClickConnection();
+        const outside = event => {
+            if (event.button !== 0 || !event.composedPath().includes(this.canvas)) cancel();
+        };
+        const removal = this.graph.events.on("node-removed", ({
+            detail
+        }) => {
+            const connector = this.linkConnector;
+            if (detail.node === connector.node || detail.node === connector.pendingMove?.node ||
+                connector.movingInputs?.some(end => end.node === detail.node)) cancel();
+        });
+        const configure = this.graph.events.on("configuring", cancel);
+        this._trackClickPreview = track;
+        this._pauseClickPreview = stop;
+        document.addEventListener("pointerdown", outside, true);
+        view.addEventListener("blur", cancel);
+        this._clickConnection = () => {
+            stop();
+            this._trackClickPreview = this._pauseClickPreview = null;
+            document.removeEventListener("pointerdown", outside, true);
+            view.removeEventListener("blur", cancel);
+            removal();
+            configure();
+        };
+    }
+
+    _linkDragGesture({
+        latchOnClick = false
+    } = {}) {
         const pointer = this.pointer;
         const view = this.getCanvasWindow();
         let frame = null;
@@ -13689,9 +14324,22 @@ class LGraphCanvas {
             frame = view.requestAnimationFrame(tick);
         };
 
+        const track = (event) => {
+            client = [event.clientX, event.clientY];
+            updatePreview();
+            if (frame == null && view?.requestAnimationFrame && edgeTarget()) frame = view.requestAnimationFrame(tick);
+        };
+        const stop = () => {
+            if (frame != null) view.cancelAnimationFrame?.(frame);
+            frame = time = null;
+            velocity = [0, 0];
+        };
+        if (latchOnClick) pointer.onClick = () => this._holdClickConnection(track, stop);
+        pointer.onDragStart = () => {
+            if (!this.linkConnector.activateMove()) this.cancelClickConnection();
+        };
         pointer.onDrag = (e) => {
             if (!this.linkConnector?.isConnecting) return;
-            client = [e.clientX, e.clientY];
             if (this._space_pan && this.allow_dragcanvas) {
                 this.ds.offset[0] += (e.clientX - this.last_mouse[0]) / this.ds.scale;
                 this.ds.offset[1] += (e.clientY - this.last_mouse[1]) / this.ds.scale;
@@ -13699,13 +14347,12 @@ class LGraphCanvas {
                 e.canvasY = e.canvasY - (e.clientY - this.last_mouse[1]) / this.ds.scale;
                 this.dirty_bgcanvas = true;
             }
-            updatePreview();
-            if (frame == null && view?.requestAnimationFrame && edgeTarget()) frame = view.requestAnimationFrame(tick);
+            track(e);
         };
         pointer.onDragEnd = (e) => this._dropLink(e);
-        pointer.finally = () => {
-            if (frame != null) view.cancelAnimationFrame?.(frame);
-            if (this.linkConnector?.isConnecting) this.linkConnector.cancel();
+        pointer.finally = (event) => {
+            stop();
+            if (!event || !this._clickConnection) this.cancelClickConnection();
             this.clearSlotHighlights();
             this.dirty_canvas = true;
             this.dirty_bgcanvas = true;
@@ -13717,9 +14364,12 @@ class LGraphCanvas {
      * body picks), or on empty space (link-dropped-on-empty, then the release action).
      */
     _dropLink(e) {
+        if (this._clickConnection && !this._canCompleteClickConnection()) return this.cancelClickConnection();
+        this._clearClickConnection();
         this.dirty_canvas = true;
         this.dirty_bgcanvas = true;
         if (!this.linkConnector?.isConnecting) return;
+        if (this.read_only || this.live_mode) return this.cancelClickConnection();
         const node = this.graph.getNodeOnPos(e.canvasX, e.canvasY);
         if (node) {
             // slot below the pointer, or -1 to pick the first compatible one
@@ -14035,6 +14685,112 @@ class LGraphCanvas {
         this.highlighted_links = {};
         this.setDirty(true);
         this.graph.afterChange();
+    }
+
+    _forgetKeyboardPointer = (event) => {
+        this._lastPointerClient = null;
+        this._pauseClickPreview?.();
+        if (event && this.nodeLabelMode() === "hover" && this.node_over?.mouseOver) {
+            const node = this.node_over;
+            this.node_over = null;
+            node.mouseOver = false;
+            node.processCallbackHandlers("onMouseLeave", {
+                def_cb: node.onMouseLeave
+            }, event);
+            this.setDirty(true, true);
+        }
+    };
+
+    _keyboardViewport() {
+        const rect = this.canvas?.getBoundingClientRect();
+        return this.viewport ?? [0, 0, rect?.width ?? 0, rect?.height ?? 0];
+    }
+
+    _keyboardPointer() {
+        const rect = this.canvas.getBoundingClientRect();
+        const [left, top, width, height] = this._keyboardViewport();
+        const [x, y] = this._lastPointerClient ?? [];
+        if (x >= rect.left + left && x < rect.left + left + width && y >= rect.top + top && y < rect.top + top + height) {
+            return [x, y];
+        }
+        return [rect.left + left + width / 2, rect.top + top + height / 2];
+    }
+
+    _keyboardMenuEvent() {
+        const [clientX, clientY] = this._keyboardPointer();
+        const rect = this.canvas.getBoundingClientRect();
+        const event = new(this.getCanvasWindow().MouseEvent)("contextmenu", {
+            clientX,
+            clientY,
+            button: 2
+        });
+        [event.canvasX, event.canvasY] = this.ds.convertCanvasToOffset([clientX - rect.left, clientY - rect.top]);
+        return event;
+    }
+
+    nodeAtKeyboardPointer() {
+        if (!this._lastPointerClient || !this.canvas || !this.graph) return null;
+        const [x, y] = this._keyboardPointer();
+        if (x !== this._lastPointerClient[0] || y !== this._lastPointerClient[1]) return null;
+        const event = this._keyboardMenuEvent();
+        return this.graph.getNodeOnPos(event.canvasX, event.canvasY, this.visible_nodes, 5);
+    }
+
+    _openPointerContextMenu(node, event) {
+        if (node) {
+            if (Object.keys(this.selected_nodes).length && (this.selected_nodes[node.id] || event.shiftKey || event.ctrlKey || event.metaKey)) {
+                if (!this.selected_nodes[node.id]) this.selectNodes([node], true);
+            } else this.selectNodes([node]);
+        }
+        return this.processContextMenu(node, event);
+    }
+
+    openContextMenuAtPointer() {
+        LGraphCanvas.active_canvas = this;
+        const event = this._keyboardMenuEvent();
+        const node = this.graph.getNodeOnPos(event.canvasX, event.canvasY, this.visible_nodes, 5);
+        return this._openPointerContextMenu(node, event);
+    }
+
+    panViewport(dx, dy) {
+        this.ds.offset[0] += dx / this.ds.scale;
+        this.ds.offset[1] += dy / this.ds.scale;
+        this.setDirty(true, true);
+    }
+
+    zoomBy(factor) {
+        const [x, y, width, height] = this._keyboardViewport();
+        this.ds.changeDeltaScale(factor, [x + width / 2, y + height / 2]);
+    }
+
+    fitGraph() {
+        if (!this.graph) return;
+        const [x, y, width, height] = this._keyboardViewport();
+        if (width <= 0 || height <= 0) return;
+        let left = Infinity,
+            top = Infinity,
+            right = -Infinity,
+            bottom = -Infinity;
+        const bounds = new Float32Array(4);
+        const include = (x, y, w, h) => {
+            if (![x, y, w, h].every(Number.isFinite)) return;
+            left = Math.min(left, x);
+            top = Math.min(top, y);
+            right = Math.max(right, x + w);
+            bottom = Math.max(bottom, y + h);
+        };
+        for (const node of this.graph._nodes) include(...node.getBounding(bounds, true));
+        for (const group of this.graph._groups) include(...group.getBounding(bounds));
+        for (const reroute of this.graph.reroutes.values()) include(reroute.pos[0] - 6, reroute.pos[1] - 6, 12, 12);
+        const scale = this.ds.scale = LiteGraph.clamp(Number.isFinite(left) ? Math.min(
+            Math.max(width - 96, width * 0.5) / Math.max(1, right - left),
+            Math.max(height - 96, height * 0.5) / Math.max(1, bottom - top), 1,
+        ) : 1, this.ds.min_scale, this.ds.max_scale);
+        if (Number.isFinite(left)) {
+            this.ds.offset[0] = (x + width / 2) / scale - (left + right) / 2;
+            this.ds.offset[1] = (y + height / 2) / scale - (top + bottom) / 2;
+        } else this.ds.offset.fill(0);
+        this.setDirty(true, true);
     }
 
     /**
@@ -15141,8 +15897,9 @@ class LGraphCanvas {
         ctx.shadowColor = "transparent";
 
         const detail = this.widgetDetail();
+        const showLabels = this.nodeLabelsVisible(node, detail);
         if (detail === "overview" && !node.flags.collapsed) {
-            if (LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") && node.type) {
+            if (!showLabels && LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") && node.type) {
                 ctx.save();
                 ctx.font = `${Math.min(17, Math.max(11, size[1] * 0.32))}px sans-serif`;
                 ctx.globalAlpha *= 0.75;
@@ -15160,7 +15917,7 @@ class LGraphCanvas {
         ctx.textAlign = horizontal ? "center" : "left";
         ctx.font = this.inner_text_font;
 
-        var render_text = detail === "values" || (detail === "controls" && !this.lowQualityRenderingRequired(0.6));
+        const render_text = this.nodeContentVisible(node) && (detail !== "overview" || showLabels);
 
         var out_slot = this.connecting_output;
         var in_slot = this.connecting_input;
@@ -15267,10 +16024,12 @@ class LGraphCanvas {
                     }
 
                     // Automatic input editors use the existing socket row and keep its anchor fixed.
-                    const autoWidget = render_text && !horizontal && slot.dir !== LiteGraph.UP && node.getAutoInputWidget?.(slot);
-                    if (autoWidget && (slot.link == null || this.showsConnectedValues())) this.drawAutoInputWidget(ctx, node, slot, autoWidget, pos, i);
-                    else if (render_text && !is_widget_input && !is_exec) {
-                        let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
+                    const autoWidget = render_text && pos[1] >= 0 && pos[1] <= size[1] && !horizontal && slot.dir !== LiteGraph.UP && node.getAutoInputWidget?.(slot);
+                    if (autoWidget && (slot.link == null || this.showsInlineSocketValue(node, slot))) this.drawAutoInputWidget(ctx, node, slot, autoWidget, pos, i);
+                    else if (render_text && pos[1] >= 0 && pos[1] <= size[1] && !is_widget_input && !is_exec) {
+                        const sharedRow = !horizontal && !!node.outputs?.[i];
+                        const labelWidth = Math.max(0, (horizontal || sharedRow ? size[0] * 0.5 : size[0]) - 20);
+                        const text = showLabels ? LGraphCanvas.fitText(ctx, LiteGraph.getSlotLabel(node, slot, this.slot_label_mode) || "", labelWidth) : "";
                         const preview = !horizontal && slot.dir !== LiteGraph.UP && this.drawConnectedSlotValue(ctx, node, slot, true, i, pos, text);
                         if (text && !preview) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
@@ -15381,8 +16140,10 @@ class LGraphCanvas {
                         ctx.stroke();
 
                     // render output name
-                    if (render_text && !widgetOutput && !is_exec) {
-                        let text = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
+                    if (render_text && pos[1] >= 0 && pos[1] <= size[1] && !widgetOutput && !is_exec) {
+                        const sharedRow = !horizontal && !!node.inputs?.[i];
+                        const labelWidth = Math.max(0, (horizontal || sharedRow ? size[0] * 0.5 : size[0]) - 20);
+                        const text = showLabels ? LGraphCanvas.fitText(ctx, LiteGraph.getSlotLabel(node, slot, this.slot_label_mode) || "", labelWidth) : "";
                         const preview = !horizontal && slot.dir !== LiteGraph.DOWN && this.drawConnectedSlotValue(ctx, node, slot, false, i, pos, text);
                         if (text && !preview) {
                             ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
@@ -15555,16 +16316,20 @@ class LGraphCanvas {
     }
 
     drawNodeTooltip(ctx, node) {
+        const socket = this.over_slot?.node === node ? this.over_slot : null;
         const widget = this.over_widget;
-        const text = widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") : [this.widgetDetail() === "overview" ? node.type : "", this.getNodeTooltipText(node)].filter(Boolean).join("\n");
+        const slotText = socket ? this.getSlotTooltipText(socket) : null;
+        const text = slotText ?? (widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") : [this.widgetDetail() === "overview" ? node.type : "", this.getNodeTooltipText(node)].filter(Boolean).join("\n"));
         if (!text) return;
         const scale = this.ds.scale;
         const [left, top, width, viewportHeight] = Array.from(this.visible_area, v => v * scale);
         const nodeWidth = (node.flags?.collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0]) * scale;
-        const cardWidth = Math.min(310, width - 16);
+        const settings = LiteGraph.settings;
+        const maxWidth = settings?.get("LiteGraph.Node.TooltipMaxWidth") ?? 310;
+        const cardWidth = Math.min(maxWidth, width - 16);
         if (!(cardWidth > 64)) return;
         const padding = 10;
-        const fontSize = LiteGraph.settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
+        const fontSize = settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
         const lineHeight = fontSize + 3;
         ctx.save();
         ctx.scale(1 / scale, 1 / scale);
@@ -15583,7 +16348,7 @@ class LGraphCanvas {
         }
         if (lines.length > 9) lines.splice(8, lines.length - 8, "…");
         const height = lines.length * lineHeight + padding * 2;
-        const atPointer = widget || this.widgetDetail() === "overview";
+        const atPointer = socket || widget || this.widgetDetail() === "overview";
         const nodeCenter = atPointer ? this.graph_mouse[0] * scale : node.pos[0] * scale + nodeWidth / 2;
         const x = Math.max(left + 8, Math.min(nodeCenter - cardWidth / 2, left + width - cardWidth - 8));
         const anchorY = this.graph_mouse[1] * scale;
@@ -15591,12 +16356,15 @@ class LGraphCanvas {
         const below = (atPointer ? anchorY : (node.pos[1] + (node.flags?.collapsed ? 0 : node.size[1])) * scale) + 15;
         const fitsAbove = above >= top + 8;
         const y = fitsAbove ? above : Math.max(top + 8, Math.min(below, top + viewportHeight - height - 8));
-        ctx.globalAlpha = 0.7 * this.editor_alpha;
+        const style = settings?.get("LiteGraph.Node.TooltipStyle");
+        const styles = LGraphCanvas.tooltipStyles;
+        const [background, foreground, opacity] = styles[Object.hasOwn(styles, style) ? style : "classic"];
+        ctx.globalAlpha = opacity * this.editor_alpha;
         ctx.shadowColor = "black";
         ctx.shadowOffsetX = 2;
         ctx.shadowOffsetY = 2;
         ctx.shadowBlur = 3;
-        ctx.fillStyle = "#454";
+        ctx.fillStyle = background;
         ctx.beginPath();
         if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, cardWidth, height, 3);
         else ctx.rect(x, y, cardWidth, height);
@@ -15612,7 +16380,7 @@ class LGraphCanvas {
         ctx.fill();
         ctx.shadowColor = "transparent";
         ctx.globalAlpha = this.editor_alpha;
-        ctx.fillStyle = "#cec";
+        ctx.fillStyle = foreground;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         lines.forEach((line, index) => ctx.fillText(line, x + cardWidth / 2, y + padding + index * lineHeight, cardWidth - padding * 2));
@@ -15747,7 +16515,7 @@ class LGraphCanvas {
         }
         ctx.shadowColor = "transparent";
 
-        if (this.widgetDetail() !== "overview") {
+        if (this.widgetDetail() !== "overview" || (node.draw_background_in_overview && !node.flags.collapsed)) {
             node.processCallbackHandlers("onDrawBackground", {
                 def_cb: node.onDrawBackground
             }, ctx, this, this.canvas, this.graph_mouse);
@@ -16637,7 +17405,11 @@ class LGraphCanvas {
         if (!title) return;
         ctx.fillStyle = textColor;
         if (node.flags?.collapsed) ctx.fillText(title, x, y, Math.max(0, node._collapsed_width - x - 8));
-        else ctx.fillText(title, x, y);
+        else {
+            const mode = this.node_title_overflow ?? "selected";
+            const reveal = mode === "always" || this.nodeDetailRevealed(node, mode);
+            ctx.fillText(reveal ? title : LGraphCanvas.fitText(ctx, title, Math.max(0, node.size[0] - x - 8)), x, y);
+        }
     }
 
     /**
@@ -16853,7 +17625,8 @@ class LGraphCanvas {
      **/
     drawNodeWidgets(node, posY, ctx, active_widget, compact) {
         const detail = this.widgetDetail();
-        if (!node.widgets?.length || detail === "overview") return 0;
+        const showLabels = this.nodeLabelsVisible(node, detail);
+        if (!node.widgets?.length || (detail === "overview" && (compact || !showLabels))) return 0;
         var width = compact?.width ?? node.size[0];
         var widgets = compact ? [compact.widget] : node.widgets;
         posY += 2;
@@ -16866,7 +17639,7 @@ class LGraphCanvas {
         var text_color = LiteGraph.WIDGET_TEXT_COLOR;
         var secondary_text_color = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
         var margin = 15;
-        var is_over_widget = false;
+        const legacyThreshold = this.options?.hide_widget_label_when_small;
 
         for (let i = 0; i < widgets.length; ++i) {
             var w = widgets[i];
@@ -16878,6 +17651,12 @@ class LGraphCanvas {
             if (w.y && !compact) {
                 y = w.y;
             }
+            const rowHeight = w.computeSize ? w.computeSize(w.width || width)[1] : (w.height || H);
+            if (!compact && (!this.nodeContentVisible(node) || !this.nodeWidgetFits(node, w.width || width, y, rowHeight))) {
+                delete w.last_y;
+                posY += rowHeight + 4;
+                continue;
+            }
             w.last_y = y;
             ctx.strokeStyle = outline_color;
             ctx.fillStyle = "#222";
@@ -16888,8 +17667,7 @@ class LGraphCanvas {
             if (w.disabled || linked) ctx.globalAlpha *= 0.65;
             var widget_width = compact ? width : w.width || width;
 
-            // is over this widget?
-            is_over_widget = this.over_widget == w;
+            const showLabel = showLabels && (this.over_widget === w || typeof legacyThreshold !== "number" || legacyThreshold < widget_width);
             // is this widget active(clicked)?
             if (active_widget == w) {
                 //
@@ -16904,13 +17682,13 @@ class LGraphCanvas {
                 const valueColor = this.valueTextColor(slot, slot?.type ?? w._valueType ?? w.type, w.value, text_color);
                 const structured = linked && typeof w.value === "object" && w.value !== null &&
                     /[,|]/.test(node._effectiveWidgetInput(w)?.type);
-                if (detail === "values" && (!linked || this.showsConnectedValues())) {
+                if (detail === "overview" || (detail === "values" && (!linked || this.showsConnectedValues()))) {
                     const text = w.type === "button" ? w.label || w.name : this.valuePreview(w.value);
-                    this.drawCompactWidget(ctx, w.label || w.name, text, margin, y + 1, widget_width - 2 * margin, H - 2, valueColor, !linked && !w.disabled);
+                    this.drawCompactWidget(ctx, showLabel ? w.label || w.name : "", text, margin, y + 1, widget_width - 2 * margin, H - 2, valueColor, !linked && !w.disabled);
                 } else if (linked && !this.showsConnectedValues()) {
                     ctx.fillStyle = secondary_text_color;
                     ctx.textAlign = "center";
-                    if (show_text) ctx.fillText(w.label || w.name, widget_width / 2, y + H * 0.7, Math.max(1, widget_width - 16));
+                    if (show_text && showLabel) ctx.fillText(w.label || w.name, widget_width / 2, y + H * 0.7, Math.max(1, widget_width - 16));
                 } else if (linked && (w.value == null || structured)) {
                     ctx.fillStyle = valueColor;
                     ctx.textAlign = "center";
@@ -16920,7 +17698,7 @@ class LGraphCanvas {
                     impl.draw.call(w, ctx, node, widget_width, y, H, {
                         canvas: this,
                         show_text,
-                        show_label: compact ? w.type === "button" : (is_over_widget || this.options.hide_widget_label_when_small === true || this.options.hide_widget_label_when_small < width),
+                        show_label: w.type === "button" || (!compact && showLabel),
                         active: active_widget == w,
                         linked,
                         margin,
@@ -16949,6 +17727,33 @@ class LGraphCanvas {
      * process an event on widgets, or check overed widget if no event 
      * @method processNodeWidgets
      **/
+    nodeDetailRevealed(node, mode) {
+        return !!((mode === "selected" || mode === "both") && node.is_selected ||
+            (mode === "hover" || mode === "both") && node.mouseOver);
+    }
+
+    nodeContentVisible(node) {
+        return node.size[0] >= (this.node_content_min_width ?? 0) ||
+            this.nodeDetailRevealed(node, this.node_content_reveal ?? "hover");
+    }
+
+    nodeLabelMode(detail = this.widgetDetail()) {
+        const override = detail === "controls" ? this.node_label_visibility_near :
+            detail === "values" ? this.node_label_visibility_mid : this.node_label_visibility_overview;
+        if (override && override !== "inherit") return override;
+        return detail === "overview" ? "hide" : this.node_label_visibility === "hover" ? "hover" : "show";
+    }
+
+    nodeLabelsVisible(node, detail) {
+        const mode = this.nodeLabelMode(detail);
+        return mode === "show" || (mode === "hover" && !!node.mouseOver);
+    }
+
+    nodeWidgetFits(node, width, y, height) {
+        return this.node_bound_widgets === false ||
+            (width >= (this.node_widget_min_width ?? 60) && width <= node.size[0] && y >= 0 && y + height <= node.size[1]);
+    }
+
     widgetDetail() {
         const scale = this.ds?.scale ?? 1;
         if (scale >= (LiteGraph.settings?.get("LiteGraph.Canvas.ValueDetailZoom") ?? 1)) return "controls";
@@ -16979,8 +17784,36 @@ class LGraphCanvas {
         return tone ? `color-mix(in srgb, ${color}, ${tone > 0 ? "white" : "black"} ${Math.min(1, Math.abs(tone)) * 100}%)` : color;
     }
 
+    socketValueDisplay() {
+        return LiteGraph.settings?.get("LiteGraph.Canvas.SocketValueDisplay") ?? "hover";
+    }
+
+    showsInlineSocketValue(node, slot) {
+        if (this.widgetDetail() === "overview" || this.connecting_node || this.node_dragged || this.node_widget) return false;
+        const mode = this.socketValueDisplay();
+        const hit = this.over_slot;
+        return mode === "always" || (mode === "hover" && hit?.node === node && (hit.input ?? hit.output) === slot);
+    }
+
+    getSlotTooltipText({
+        node,
+        input,
+        output,
+        slot: index
+    }) {
+        const slot = input ?? output;
+        const label = slot.label || slot.localized_name || slot.name || (input ? "Input" : "Output");
+        if (slot.type === LiteGraph.EVENT) return `${label} · ${input ? "action" : "event"}`;
+        const heading = `${label} · ${slot.type || "*"}`;
+        if (this.socketValueDisplay() === "off") return heading;
+        const widget = input && node.getWidgetFromSlot(slot);
+        if (input && slot.link == null && !widget) return heading;
+        const value = input ? (slot.link != null ? node.getInputData(index) : node.getSlotWidgetValue(widget)) : node.getOutputData(index);
+        return `${heading}\n${this.valuePreview(value)}`;
+    }
+
     drawConnectedSlotValue(ctx, node, slot, input, index, pos, label) {
-        if (slot.type === LiteGraph.EVENT || !this.showsConnectedValues()) return false;
+        if (slot.type === LiteGraph.EVENT || !this.showsInlineSocketValue(node, slot)) return false;
         const link = node.graph?.links[input ? slot.link : slot.links?.[0]];
         if (!link) return false;
         const value = link.data;
@@ -17024,12 +17857,16 @@ class LGraphCanvas {
         const width = Math.max(24, (node.size[0] - left - 6) * (node.outputs?.[index] ? 0.60 : 1));
         const height = Math.min(LiteGraph.NODE_WIDGET_HEIGHT, LiteGraph.NODE_SLOT_HEIGHT - 2);
         const top = pos[1] - height * 0.5;
+        if (!this.nodeWidgetFits(node, left + width, top, height)) {
+            delete widget._rowBounds;
+            return;
+        }
         const linked = slot.link != null;
         const hasValue = linked || widget.options.property || Object.hasOwn(slot, "localValue");
         const value = linked ? node.getInputData(index) : widget.value;
         const valueType = linked && typeof value === "object" && /[,|]/.test(slot.type) ? null : widget._valueType;
         const shown = !hasValue ? "—" : value == null ? String(value) : LiteGraph.valueTypes.format(valueType, value, widget.options);
-        const label = LiteGraph.getSlotLabel(node, slot, this.slot_label_mode);
+        const label = this.nodeLabelsVisible(node) ? LiteGraph.getSlotLabel(node, slot, this.slot_label_mode) : "";
         widget._rowBounds = [left, top, width, height];
         ctx.save();
         if (linked) ctx.globalAlpha *= 0.65;
@@ -17044,7 +17881,7 @@ class LGraphCanvas {
                 canvas: this,
                 margin: 2,
                 show_text: true,
-                show_label: width >= 130,
+                show_label: !!label,
                 active: this.node_widget?.[1] === widget,
                 colors: {
                     background: LiteGraph.WIDGET_BGCOLOR,
@@ -17064,8 +17901,7 @@ class LGraphCanvas {
         // if node has no widgets or not allowed interaction, return null
         const compact = node.flags?.collapsed ? this.getCollapsedWidget(node) : null;
         if (node.flags?.collapsed && !compact) return null;
-        const autoWidgets = !node.flags?.collapsed && !node.horizontal && node.getAutoInputWidgetsVisible?.() &&
-            (this.widgetDetail?.() === "values" || !this.lowQualityRenderingRequired?.(0.6)) ?
+        const autoWidgets = !node.flags?.collapsed && !node.horizontal && node.getAutoInputWidgetsVisible?.() ?
             (node.inputs ?? []).map((slot) => slot.dir !== LiteGraph.UP && node.getAutoInputWidget(slot)).filter((w) => w?._rowBounds) : [];
         const widgets = autoWidgets.length ? [...(node.widgets ?? []), ...autoWidgets] : node.widgets;
         if (!widgets?.length || (!this.allow_interaction && !node.flags.allow_interaction)) {
@@ -17107,6 +17943,8 @@ class LGraphCanvas {
                 widget_width = w.width || width;
                 widget_height = w.height || height;
             }
+            if (!compact && w !== active_widget && (!this.nodeContentVisible(node) ||
+                    !this.nodeWidgetFits(node, w._autoInputSlot ? w._rowBounds[0] + widget_width : widget_width, w.last_y, widget_height))) continue;
             // outside
             if (!w._autoInputSlot && w != active_widget &&
                 (x < 6 || x > widget_width - 12 || y < w.last_y || y > w.last_y + widget_height || w.last_y === undefined)) {
@@ -17184,7 +18022,7 @@ class LGraphCanvas {
         }
         widget.value = value;
         const firstLocalValue = input && !Object.hasOwn(input, "localValue");
-        const changed = firstLocalValue || !LGraphCanvas.sameValue(old_value, value);
+        let changed = firstLocalValue || !LGraphCanvas.sameValue(old_value, value);
         if (input) input.localValue = value;
         // value changed: notify with the new value (text widgets used to report the old one)
         if (changed) {
@@ -17194,7 +18032,19 @@ class LGraphCanvas {
         }
         // a bound property is written before the change is recorded, so the history entry includes it
         if (widget.options && widget.options.property && Object.hasOwn(node.properties ?? {}, widget.options.property)) {
-            node.setProperty(widget.options.property, value);
+            const property = widget.options.property;
+            const previous = node.properties[property];
+            node.setProperty(property, value);
+            const accepted = node.properties[property];
+            if (!Object.is(accepted, value) && Object.is(accepted, previous)) {
+                widget.value = accepted;
+                if (firstLocalValue) delete input.localValue;
+                else if (input) input.localValue = old_value;
+                return false;
+            }
+            widget.value = value = accepted;
+            if (input) input.localValue = accepted;
+            changed = firstLocalValue || !LGraphCanvas.sameValue(old_value, accepted);
         }
         if (changed && !widget.options?.property) ExecutionEngine.touch(node);
         if (changed && node.getOutputFromWidget?.(widget)) node.doUpdateBindedOutputProperties();
@@ -17473,6 +18323,7 @@ class LGraphCanvas {
      * @method switchLiveMode
      **/
     switchLiveMode(transition) {
+        if (this._clickConnection) this.cancelClickConnection();
         if (!transition) {
             this.live_mode = !this.live_mode;
             this.dirty_canvas = true;
@@ -17836,10 +18687,21 @@ class LGraphCanvas {
         if (!graph)
             return;
 
+        // the active flavour decides which packs the menu offers (LiteGraph.packs); others still load
+        var filter = canvas.filter || graph.filter;
+        var offered = function(ctor) {
+            return !ctor.skip_list && (LiteGraph.packs?.offersType?.(ctor.type) ?? true);
+        };
+        var offeredCategories = new Set();
+        for (const ctor of Object.values(LiteGraph.registered_node_types)) {
+            if (ctor.filter === filter && ctor.category && offered(ctor)) offeredCategories.add(ctor.category);
+        }
+
         function inner_onMenuAdded(base_category, prev_menu) {
 
-            var categories = LiteGraph.getNodeTypesCategories(canvas.filter || graph.filter).filter(function(category) {
-                return category.startsWith(base_category)
+            var categories = LiteGraph.getNodeTypesCategories(filter).filter(function(category) {
+                return category.startsWith(base_category) &&
+                    [...offeredCategories].some((name) => name === category || name.startsWith(category + "/"));
             });
             var entries = [];
 
@@ -17873,10 +18735,10 @@ class LGraphCanvas {
 
             });
 
-            var nodes = LiteGraph.getNodeTypesInCategory(base_category.slice(0, -1), canvas.filter || graph.filter);
+            var nodes = LiteGraph.getNodeTypesInCategory(base_category.slice(0, -1), filter);
             nodes.map(function(node) {
 
-                if (node.skip_list)
+                if (!offered(node))
                     return;
 
                 var entry = {
@@ -18695,10 +19557,32 @@ class LGraphCanvas {
             }
         }
 
+        const graph = this.graph;
+        const search = (event, initialQuery = "") => {
+            if (that.graph !== graph || nodeX.graph !== graph || that.read_only) return;
+            const currentSlots = isFrom ? nodeX.outputs : nodeX.inputs;
+            if (!currentSlots?.includes(slotX)) return;
+            that.showSearchBox(event, {
+                ...(isFrom ? {
+                    node_from: nodeX,
+                    type_filter_in: fromSlotType
+                } : {
+                    node_to: nodeX,
+                    type_filter_out: fromSlotType
+                }),
+                slot_from: slotX,
+                initialQuery,
+            });
+        };
+
         // build menu
         var menu = LiteGraph.ContextMenu(options, {
             event: opts.e,
             isCustomEvent: opts.isCustomEvent,
+            onType: opts.searchOnType && that.allow_searchbox ? (key) => {
+                menu.close();
+                search(opts.e, key);
+            } : undefined,
             title: (slotX && slotX.name != "" ? (slotX.name + (fromSlotType ? " | " : "")) : "") + (slotX && fromSlotType ? fromSlotType : ""),
             callback: (v, options, e) => {
                 const cases = {
@@ -18714,15 +19598,7 @@ class LGraphCanvas {
                         that.setDirty(true, true);
                     },
                     "Search": () => {
-                        isFrom ? that.showSearchBox(e, {
-                            node_from: opts.nodeFrom,
-                            slot_from: slotX,
-                            type_filter_in: fromSlotType
-                        }) : that.showSearchBox(e, {
-                            node_to: opts.nodeTo,
-                            slot_from: slotX,
-                            type_filter_out: fromSlotType
-                        });
+                        search(opts.searchOnType ? opts.e : e);
                     },
                     "default": () => {
                         LiteGraph.log_debug("lgraphcanvas", "showConnectionMenu", "callback", "createDefaultNodeForSlot", v, options, e);
@@ -18989,629 +19865,23 @@ class LGraphCanvas {
         return dialog;
     }
 
+    /**
+     * Opens the node search box (NodeSearchBox, src/searchbox.js) and returns its dialog element
+     * (`canvas.search_box`, with `close(restoreFocus)`).
+     * @param {Event} [event] - where it opens and where the node goes
+     * @param {object} [options] - `node_from` / `node_to` and `slot_from` (connect the new node to
+     *   that slot), `type_filter_in` / `type_filter_out` (the dragged link's type), `splice_link`
+     *   (insert into that link), `do_type_filter` (only nodes that connect; default
+     *   LiteGraph.search_filter_enabled), `show_general_if_none_on_typefilter`,
+     *   `show_general_after_typefiltered`, `show_all_if_empty`, `show_all_on_open`
+     * @returns {HTMLElement} the dialog
+     */
     showSearchBox(event, options) {
-        // proposed defaults
-        var def_options = {
-            slot_from: null,
-            node_from: null,
-            node_to: null,
-            do_type_filter: LiteGraph.search_filter_enabled, // TODO check for registered_slot_[in/out]_types not empty // this will be checked for functionality enabled : filter on slot type, in and out
-            type_filter_in: false, // these are default: pass to set initially set values
-            type_filter_out: false,
-            show_general_if_none_on_typefilter: true,
-            show_general_after_typefiltered: true,
-            show_all_if_empty: true,
-            show_all_on_open: LiteGraph.search_show_all_on_open,
-        };
-        options = Object.assign(def_options, options || {});
-
-        if (typeof(event) !== "object" || typeof(event.target) == "undefined") {
-            if (typeof(options.event) !== "undefined") {
-                LiteGraph.log_debug("lgraphcanvas", "showSearchBox", "event not passed directly, using event from options", options.event, "first par was:", event);
-                event = options.event;
-            }
-        }
+        // a context menu calls it with the menu as `this`
+        const canvas = this instanceof LGraphCanvas ? this : LGraphCanvas.active_canvas;
+        if (!canvas) return null;
         LiteGraph.log_debug("lgraphcanvas", "showSearchBox", event, options);
-
-        const that = this;
-        const graphcanvas = this;
-        const canvas = graphcanvas.canvas;
-        const root_document = canvas.ownerDocument;
-        this.search_box?.close(false);
-
-        var dialog = root_document.createElement("div");
-        dialog.className = "litegraph litesearchbox graphdialog rounded";
-        dialog.innerHTML = "<span class='name'>Search</span> <input autofocus type='text' class='value rounded'/>";
-        if (options.do_type_filter) {
-            dialog.innerHTML += "<select class='slot_in_type_filter'><option value=''></option></select>";
-            dialog.innerHTML += "<select class='slot_out_type_filter'><option value=''></option></select>";
-        }
-        dialog.innerHTML += "<button type='button' class='close_searchbox close' aria-label='Close node search'>✕</button><div class='helper'></div>";
-
-        const parent = root_document.fullscreenElement || root_document.body;
-        const bodyOverflow = root_document.body.style.overflow;
-        parent.appendChild(dialog);
-        if (parent === root_document.body) root_document.body.style.overflow = "hidden";
-
-        var selIn = dialog.querySelector(".slot_in_type_filter");
-        var selOut = dialog.querySelector(".slot_out_type_filter");
-        const dismissOutside = (pointer) => {
-            if (!pointer.composedPath().includes(dialog)) dialog.close(false);
-        };
-        root_document.addEventListener("pointerdown", dismissOutside, true);
-        dialog.close = function(restoreFocus = true) {
-            if (that.search_box !== dialog) return;
-            that.search_box = null;
-            root_document.removeEventListener("pointerdown", dismissOutside, true);
-            clearTimeout(timeout);
-            dialog.remove();
-            if (parent === root_document.body) root_document.body.style.overflow = bodyOverflow;
-            if (restoreFocus) canvas.focus();
-        };
-        dialog.querySelector(".close").addEventListener("click", () => dialog.close());
-        dialog.addEventListener("keydown", (key) => {
-            if (key.key !== "Escape") return;
-            key.preventDefault();
-            key.stopPropagation();
-            dialog.close();
-        });
-        if (that.ds.scale > 1) dialog.style.transform = `scale(${that.ds.scale})`;
-        that.search_box = dialog;
-
-        var helper = dialog.querySelector(".helper");
-
-        var first = null;
-        var timeout = null;
-        var selected = null;
-
-        var input = dialog.querySelector("input");
-        if (input) {
-            input.addEventListener("keydown", function(e) {
-                if (e.keyCode == 38) { // @TODO: deprecated
-                    // UP
-                    changeSelection(false);
-                } else if (e.keyCode == 40) {
-                    // DOWN
-                    changeSelection(true);
-                } else if (e.key === "Escape") {
-                    // The dialog handles Escape for the input and its other controls.
-                    return;
-                } else if (e.keyCode == 13) {
-                    refreshHelper();
-                    if (selected) {
-                        select(unescape(selected.dataset["type"])); // the label may differ from the type (Comfy 49a3e31)
-                    } else if (first) {
-                        select(first);
-                    } else {
-                        dialog.close();
-                    }
-                } else {
-                    if (timeout) {
-                        clearTimeout(timeout);
-                    }
-                    timeout = setTimeout(refreshHelper, 250);
-                    return;
-                }
-                e.preventDefault();
-                e.stopPropagation();
-                e.stopImmediatePropagation();
-                return true;
-            });
-        }
-
-        // if should filter on type, load and fill selected and choose elements if passed
-        if (options.do_type_filter) {
-            if (selIn) {
-                let aSlots = LiteGraph.slot_types_in;
-                let nSlots = aSlots.length; // this for object :: Object.keys(aSlots).length;
-
-                if (options.type_filter_in == LiteGraph.EVENT || options.type_filter_in == LiteGraph.ACTION)
-                    options.type_filter_in = "_event_";
-                /* this will filter on * .. but better do it manually in case
-                else if(options.type_filter_in === "" || options.type_filter_in === 0)
-                    options.type_filter_in = "*";*/
-
-                for (let iK = 0; iK < nSlots; iK++) {
-                    let opt = root_document.createElement('option');
-                    opt.value = aSlots[iK];
-                    opt.innerHTML = aSlots[iK];
-                    selIn.appendChild(opt);
-                    if (options.type_filter_in !== false && (options.type_filter_in + "").toLowerCase() == (aSlots[iK] + "").toLowerCase()) {
-                        // selIn.selectedIndex ..
-                        opt.selected = true; // ? check this: multiselect!! (NO!,NO?)
-                        // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas","showSearchBox","comparing IN INCLUDED"+options.type_filter_in+" :: "+aSlots[iK]);
-                    } else {
-                        // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas","showSearchBox","excluded comparing IN "+options.type_filter_in+" :: "+aSlots[iK]);
-                    }
-                }
-                selIn.addEventListener("change", function() {
-                    refreshHelper();
-                });
-            }
-            if (selOut) {
-                let aSlots = LiteGraph.slot_types_out;
-                let nSlots = aSlots.length; // this for object :: Object.keys(aSlots).length;
-
-                if (options.type_filter_out == LiteGraph.EVENT || options.type_filter_out == LiteGraph.ACTION)
-                    options.type_filter_out = "_event_";
-                /* this will filter on * .. but better do it manually in case
-                else if(options.type_filter_out === "" || options.type_filter_out === 0)
-                    options.type_filter_out = "*";*/
-
-                for (let iK = 0; iK < nSlots; iK++) {
-                    let opt = root_document.createElement('option');
-                    opt.value = aSlots[iK];
-                    opt.innerHTML = aSlots[iK];
-                    selOut.appendChild(opt);
-                    if (options.type_filter_out !== false && (options.type_filter_out + "").toLowerCase() == (aSlots[iK] + "").toLowerCase()) {
-                        // selOut.selectedIndex ..
-                        opt.selected = true; // ? check this: multiselect!! (NO!,NO?)
-                        // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas","showSearchBox","comparing IN INCLUDED"+options.type_filter_in+" :: "+aSlots[iK]);
-                    } else {
-                        // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas","showSearchBox","excluded comparing IN "+options.type_filter_in+" :: "+aSlots[iK]);
-                    }
-                }
-                selOut.addEventListener("change", function() {
-                    refreshHelper();
-                });
-            }
-        }
-
-        // compute best position
-        var rect = canvas.getBoundingClientRect();
-
-        var left = (event ? event.clientX : (rect.left + rect.width * 0.5)) - 80;
-        var top = (event ? event.clientY : (rect.top + rect.height * 0.5)) - 20;
-
-        if (rect.width - left < 470) left = rect.width - 470;
-        if (rect.height - top < 220) top = rect.height - 220;
-        if (left < rect.left + 20) left = rect.left + 20;
-        if (top < rect.top + 20) top = rect.top + 20;
-
-        dialog.style.left = left + "px";
-        dialog.style.top = top + "px";
-
-        /*
-        var offsetx = -20;
-        var offsety = -20;
-        if (rect) {
-            offsetx -= rect.left;
-            offsety -= rect.top;
-        }
-
-        if (event) {
-            dialog.style.left = event.clientX + offsetx + "px";
-            dialog.style.top = event.clientY + offsety + "px";
-        } else {
-            dialog.style.left = (canvas.clientWidth || canvas.width) * 0.5 + offsetx + "px";
-            dialog.style.top = (canvas.clientHeight || canvas.height) * 0.5 + offsety + "px";
-        }
-        canvas.parentNode.appendChild(dialog);
-        */
-
-        input.focus();
-        // Firefox can drop focus requested in the same frame the dialog is attached (Comfy 6f121fc)
-        (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => {
-            if (that.search_box === dialog) input.focus();
-        });
-        if (options.show_all_on_open) refreshHelper();
-
-        function select(name) {
-            if (name) {
-                if (!that || typeof(that) !== "object" || typeof(that.processCallbackHandlers) == "undefined") {
-                    LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "that reference is wrong", that, dialog, this, options);
-                    return;
-                }
-                let r = that.processCallbackHandlers("onSearchBoxSelection", {
-                    def_cb: that.onSearchBoxSelection
-                }, name, event, graphcanvas);
-                if (CallbackHandler.is(r, true)) {
-                    // managed
-                } else {
-                    var extra = LiteGraph.searchbox_extras[name.toLowerCase()];
-                    if (extra) {
-                        name = extra.type;
-                    }
-
-                    const insertGraph = graphcanvas.graph;
-                    if (!options.splice_link) {
-                        insertGraph.beforeChange();
-                        insertGraph.beginTransaction("insertNode");
-                    }
-                    // every exit below (failure, early return, exception) must close the change
-                    try {
-                        var node = LiteGraph.createNode(name);
-
-                        if (!node) {
-                            LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "failed creating the node", node);
-                            dialog.close();
-                            return false;
-                        }
-
-                        if (!options.splice_link) {
-                            node.pos = graphcanvas.convertEventToCanvasOffset(event);
-                            insertGraph.add(node, false, {
-                                doProcessChange: false
-                            });
-                        }
-
-                        if (extra && extra.data) {
-                            if (extra.data.properties) {
-                                for (let i in extra.data.properties) {
-                                    node.addProperty(i, extra.data.properties[i]);
-                                }
-                            }
-                            if (extra.data.inputs) {
-                                node.inputs = [];
-                                for (let i in extra.data.inputs) {
-                                    node.addInput(
-                                        extra.data.inputs[i][0],
-                                        extra.data.inputs[i][1],
-                                    );
-                                }
-                            }
-                            if (extra.data.outputs) {
-                                node.outputs = [];
-                                for (let i in extra.data.outputs) {
-                                    node.addOutput(
-                                        extra.data.outputs[i][0],
-                                        extra.data.outputs[i][1],
-                                    );
-                                }
-                            }
-                            if (extra.data.title) {
-                                node.title = extra.data.title;
-                            }
-                            if (extra.data.json) {
-                                node.configure(extra.data.json);
-                            }
-
-                        }
-
-                        if (options.splice_link) {
-                            if (!graphcanvas._insertNodeOnLink(options.splice_link, node)) {
-                                graphcanvas.showExecutionNotice("Choose a node that can connect to both sides of this link.");
-                                return false;
-                            }
-                            dialog.close();
-                            return true;
-                        }
-
-                        let iS;
-
-                        // join node after inserting
-                        if (options.node_from) {
-                            iS = false;
-                            switch (typeof options.slot_from) {
-                                case "string":
-                                    iS = options.node_from.findOutputSlot(options.slot_from);
-                                    break;
-                                case "object":
-                                    if (options.slot_from.name || options.slot_from.name === "") {
-                                        iS = options.node_from.findOutputSlot(options.slot_from.name);
-                                    } else {
-                                        iS = -1;
-                                    }
-                                    if (iS == -1 && typeof options.slot_from.slot_index !== "undefined") iS = options.slot_from.slot_index;
-                                    LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "slotindexfromobject search", "iS", iS, "ofFromOut", options.node_from.outputs, options.slot_from);
-                                    break;
-                                case "number":
-                                    iS = options.slot_from;
-                                    break;
-                                default:
-                                    iS = 0; // try with first if no name set
-                            }
-                            if (typeof options.node_from.outputs[iS] !== "undefined") {
-                                if (iS !== false && iS > -1) {
-                                    options.node_from.connectByType(iS, node, options.node_from.outputs[iS].type);
-                                }
-                            } else {
-                                LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "cant find slot node_from to join using from slot type", "iS", iS, "ofFromOut", options.node_from.outputs, options.slot_from);
-                            }
-                        }
-                        if (options.node_to) {
-                            iS = false;
-                            switch (typeof options.slot_from) {
-                                case "string":
-                                    iS = options.node_to.findInputSlot(options.slot_from);
-                                    break;
-                                case "object":
-                                    if (options.slot_from.name) {
-                                        iS = options.node_to.findInputSlot(options.slot_from.name);
-                                    } else {
-                                        iS = -1;
-                                    }
-                                    if (iS == -1 && typeof options.slot_from.slot_index !== "undefined") iS = options.slot_from.slot_index;
-                                    break;
-                                case "number":
-                                    iS = options.slot_from;
-                                    break;
-                                default:
-                                    iS = 0; // try with first if no name set
-                            }
-                            if (typeof options.node_to.inputs[iS] !== "undefined") {
-                                if (iS !== false && iS > -1) {
-                                    // try connection
-                                    options.node_to.connectByTypeOutput(iS, node, options.node_to.inputs[iS].type);
-                                }
-                            } else {
-                                LiteGraph.log_warn("lgraphcanvas", "showSearchBox", "select", "cant find slot node_to to join using from slot type", options.slot_from, options.node_to.inputs);
-                            }
-                        }
-
-                        insertGraph.onGraphChanged({
-                            action: "insertNode"
-                        }); // the add itself skips history
-                    } finally {
-                        if (!options.splice_link) {
-                            insertGraph.commitTransaction();
-                            insertGraph.afterChange();
-                        }
-                    }
-                }
-            }
-
-            dialog.close();
-        }
-
-        function changeSelection(forward) {
-            var prev = selected;
-            if (selected) {
-                selected.classList.remove("selected");
-            }
-            if (!selected) {
-                selected = forward ?
-                    helper.childNodes[0] :
-                    helper.childNodes[helper.childNodes.length];
-            } else {
-                selected = forward ?
-                    selected.nextSibling :
-                    selected.previousSibling;
-                if (!selected) {
-                    selected = prev;
-                }
-            }
-            if (!selected) {
-                return;
-            }
-            selected.classList.add("selected");
-            selected.scrollIntoView({
-                block: "end",
-                behavior: "smooth"
-            });
-        }
-
-        function refreshHelper() {
-            timeout = null;
-            var str = input.value;
-            first = null;
-            helper.innerHTML = "";
-            if (!str && !options.show_all_if_empty) {
-                return;
-            }
-
-            if (that.onSearchBox) {
-                var list = that.onSearchBox(helper, str, graphcanvas);
-                if (list) {
-                    for (let i = 0; i < list.length; ++i) {
-                        addResult(list[i]);
-                    }
-                }
-            } else {
-                var c = 0;
-                str = str.toLowerCase();
-                var filter = graphcanvas.filter || graphcanvas.graph.filter;
-                const query = NodeSearch.parseQuery(str);
-                const scores = new Map(); // type -> ranking score, filled by inner_test_filter
-
-                let sIn, sOut;
-
-                // filter by type preprocess
-                if (options.do_type_filter && that.search_box) {
-                    sIn = that.search_box.querySelector(".slot_in_type_filter");
-                    sOut = that.search_box.querySelector(".slot_out_type_filter");
-                } else {
-                    sIn = false;
-                    sOut = false;
-                }
-
-                const inner_test_filter = function(type, optsIn = {}) {
-                    var optsDef = {
-                        skipFilter: false,
-                        inTypeOverride: false,
-                        outTypeOverride: false,
-                    };
-                    var opts = Object.assign(optsDef, optsIn);
-                    var ctor = LiteGraph.registered_node_types[type];
-                    if (filter && ctor.filter != filter)
-                        return false;
-
-                    // words, i:/o:/c:/s: filters and definition filters (see src/nodesearch.js)
-                    const def = LiteGraph.getNodeDefinition(type);
-                    if (def) {
-                        if (LiteGraph.nodeSearch && !LiteGraph.nodeSearch.passesFilters(def)) return false;
-                        if (!NodeSearch.matchesFilters(def, query.filters)) return false;
-                    }
-                    const textScore = def && query.terms.length ? NodeSearch.score(def, query) : 0;
-                    if ((!options.show_all_if_empty || str) && textScore < 0)
-                        return false;
-                    scores.set(type, textScore);
-
-                    // filter by slot IN, OUT types
-                    if (options.do_type_filter && !opts.skipFilter) {
-                        var sType = type;
-                        let doesInc;
-
-                        var sV = sIn.value;
-                        if (opts.inTypeOverride !== false) sV = opts.inTypeOverride;
-                        // if (sV.toLowerCase() == "_event_") sV = LiteGraph.EVENT; // -1
-
-                        if (sIn && sV) {
-                            // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN will check filter against "+sV);
-                            if (LiteGraph.registered_slot_in_types[sV] && LiteGraph.registered_slot_in_types[sV].nodes) { // type is stored
-                                // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN check "+sType+" in "+LiteGraph.registered_slot_in_types[sV].nodes);
-                                doesInc = LiteGraph.registered_slot_in_types[sV].nodes.includes(sType);
-                                if (doesInc !== false) {
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+sType+" HAS "+sV);
-                                } else {
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+LiteGraph.registered_slot_in_types[sV]," DONT includes "+type);
-                                    return false;
-                                }
-                            }
-                        }
-
-                        sV = sOut.value;
-                        if (opts.outTypeOverride !== false) {
-                            sV = opts.outTypeOverride;
-                        }
-                        // if (sV.toLowerCase() == "_event_") sV = LiteGraph.EVENT; // -1
-
-                        if (sOut && sV) {
-                            // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN will check filter against "+sV);
-                            if (LiteGraph.registered_slot_out_types[sV] && LiteGraph.registered_slot_out_types[sV].nodes) { // type is stored
-                                // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN check "+sType+" in "+LiteGraph.registered_slot_in_types[sV].nodes);
-                                doesInc = LiteGraph.registered_slot_out_types[sV].nodes.includes(sType);
-                                if (doesInc !== false) {
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+sType+" HAS "+sV);
-                                } else {
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "showSearchBox", "inner_test_filter", "IN "+LiteGraph.registered_slot_in_types[sV]," DONT includes "+type);
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                    return true;
-                };
-
-                // extras
-                for (let i in LiteGraph.searchbox_extras) {
-                    var extra = LiteGraph.searchbox_extras[i];
-                    // var passTextSearch = extra.desc.toLowerCase().indexOf(str) !== -1;
-                    let str_node = extra.desc.toLowerCase();
-                    let str_title = extra.title ? extra.title.toLowerCase() : "";
-                    let a_srch_parts = str.toLowerCase().split(" ");
-                    let passTextSearch = true;
-                    for (let i_srch of a_srch_parts) {
-                        // DBG EXCESS LiteGraph.log_verbose("search","check",i_srch,str_node); // verbose debug, make new higher level
-                        if (i_srch.trim() === "") continue;
-                        if (str_node.indexOf(i_srch) == -1 && str_title.indexOf(i_srch) == -1) {
-                            passTextSearch = false;
-                            // DBG EXCESS LiteGraph.log_verbose("search","do not pass",i_srch,str_node); // verbose debug, make new higher level
-                            break;
-                        }
-                    }
-                    if ((!options.show_all_if_empty || str) && !passTextSearch) {
-                        continue;
-                    }
-                    var ctor = LiteGraph.registered_node_types[extra.type];
-                    if (ctor && ctor.filter != filter)
-                        continue;
-                    if (!inner_test_filter(extra.type))
-                        continue;
-                    addResult(extra.desc, "searchbox_extra");
-                    if (LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit) {
-                        break;
-                    }
-                }
-
-                var filtered = null;
-                // filter by nodetype
-                if (Array.prototype.filter) { // filter supported
-                    let keys = Object.keys(LiteGraph.registered_node_types); // types
-                    filtered = keys.filter(inner_test_filter);
-                    // best matches first (see NodeSearch.score), then alphabetical by title
-                    filtered.sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0) ||
-                        String(LiteGraph.getNodeDefinition(a)?.title ?? a).localeCompare(String(LiteGraph.getNodeDefinition(b)?.title ?? b)));
-                } else {
-                    filtered = [];
-                    for (let i in LiteGraph.registered_node_types) {
-                        if (inner_test_filter(i)) {
-                            filtered.push(i);
-                        }
-                    }
-                }
-                // add filter by title and desc
-                // TODO
-                /* if (Array.prototype.filter) { // filter supported
-                    let keys = Object.keys( LiteGraph.registered_node_types ); // types
-                    filtered = keys.filter( inner_test_filter );
-                } else {
-                    filtered = [];
-                    for (let i in LiteGraph.registered_node_types) {
-                        if( inner_test_filter(i) ){
-                            filtered.push(i);
-                        }
-                    }
-                } */
-
-                for (let i = 0; i < filtered.length; i++) {
-                    addResult(filtered[i]);
-                    if (LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit) {
-                        break;
-                    }
-                }
-
-                // add general type if filtering
-                if (options.show_general_after_typefiltered &&
-                    (sIn.value || sOut.value)
-                ) {
-                    let filtered_extra = [];
-                    for (let i in LiteGraph.registered_node_types) {
-                        if (inner_test_filter(i, {
-                                inTypeOverride: sIn && sIn.value ? "*" : false,
-                                outTypeOverride: sOut && sOut.value ? "*" : false
-                            }))
-                            filtered_extra.push(i);
-                    }
-                    for (let i = 0; i < filtered_extra.length; i++) {
-                        addResult(filtered_extra[i], "generic_type");
-                        if (LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit) {
-                            break;
-                        }
-                    }
-                }
-
-                // check il filtering gave no results
-                if ((sIn.value || sOut.value) &&
-                    ((helper.childNodes.length == 0 && options.show_general_if_none_on_typefilter))
-                ) {
-                    let filtered_extra = [];
-                    for (let i in LiteGraph.registered_node_types) {
-                        if (inner_test_filter(i, {
-                                skipFilter: true
-                            }))
-                            filtered_extra.push(i);
-                    }
-                    for (let i = 0; i < filtered_extra.length; i++) {
-                        addResult(filtered_extra[i], "not_in_filter");
-                        if (LGraphCanvas.search_limit !== -1 && c++ > LGraphCanvas.search_limit) {
-                            break;
-                        }
-                    }
-                }
-
-
-            }
-
-            function addResult(type, className) {
-                var help = document.createElement("div");
-                if (!first) {
-                    first = type;
-                }
-                help.innerText = type;
-                help.dataset["type"] = escape(type); // @TODO: deprecated
-                help.className = "litegraph lite-search-item";
-                if (className) {
-                    help.className += " " + className;
-                }
-                help.addEventListener("click", function(_event) {
-                    select(unescape(this.dataset["type"]));
-                });
-                helper.appendChild(help);
-            }
-        }
-
-        return dialog;
+        return (LGraphCanvas.SearchBox ?? NodeSearchBox).open(canvas, event, options).dialog;
     }
 
     showEditPropertyValue(node, property, options) {
@@ -19750,22 +20020,8 @@ class LGraphCanvas {
                 }
             }
             const prevValue = node.properties[property];
-            node.properties[property] = value;
-
-            // as setProperty: onPropertyChanged returning false vetoes (reverted, no event, no history entry)
-            const r = CallbackHandler.fireHookThenEvent(node, "onPropertyChanged", [property, value, prevValue], node.graph, "node-property-changed",
-                () => node.properties[property] !== prevValue ? {
-                    node,
-                    name: property,
-                    value: node.properties[property],
-                    previous: prevValue
-                } : null, {
-                    veto: false
-                });
-            if (CallbackHandler.is(r, false)) {
-                node.properties[property] = prevValue;
-                LiteGraph.log_debug("lgraphcanvas", "showEditPropertyValue", "setValue", "prevent property set by cbHandler", property, value, prevValue, r);
-            } else {
+            node.setProperty(property, value);
+            if (!Object.is(node.properties[property], prevValue)) {
                 node.graph?.onGraphChanged({
                     action: "propertyChanged",
                     doSave: true
@@ -19926,6 +20182,10 @@ class LGraphCanvas {
         }
     }
 
+    showKeyboardShortcuts() {
+        return PanelBuilder.showKeyboardShortcuts(this);
+    }
+
     /**
      * Opens the graph options panel: Graph (execution model, document facts), Canvas (this view's
      * options, LGraphCanvas.optionInfo) and Settings (LiteGraph.settings) tabs, with search.
@@ -19995,7 +20255,7 @@ class LGraphCanvas {
     }
 
     /**
-     * Opens the node panel the way a double click does: the onShowNodePanel callback may handle it.
+     * Opens the node panel unless the onShowNodePanel callback handles the request.
      * @returns {boolean} true when the built-in panel was opened
      */
     openNodePanel(node) {
@@ -20144,6 +20404,7 @@ class LGraphCanvas {
     closePanels() {
         this.node_panel?.close?.();
         this.options_panel?.close?.();
+        this.shortcuts_panel?.close?.();
         const doc = this.canvas?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
         doc?.querySelector("#node-panel")?.close?.();
         doc?.querySelector("#option-panel")?.close?.();
@@ -20449,7 +20710,7 @@ class LGraphCanvas {
                 {
                     content: "Search",
                     has_submenu: false,
-                    callback: that.showSearchBox,
+                    callback: (_value, options, event) => that.showSearchBox(options.event ?? event),
                 },
                 {
                     content: "Add Group",
@@ -20470,6 +20731,14 @@ class LGraphCanvas {
                     callback: () => this.showShowGraphOptionsPanel()
                 });
             }
+
+            options.push({
+                content: "Keyboard Shortcuts",
+                callback: () =>
+                    LiteGraph.commands.execute("litegraph.canvas.shortcuts", LiteGraph.commands.contextFor(this, {
+                        source: "menu"
+                    }))
+            });
 
             if (this.selectedItems.length) {
                 options.push({
@@ -20533,7 +20802,9 @@ class LGraphCanvas {
                 },
                 {
                     content: "Details",
-                    callback: () => this.openNodePanel(node)
+                    callback: () => {
+                        this.openNodePanel(node);
+                    }
                 },
                 {
                     content: node.flags?.collapsed ? "Expand" : "Collapse",
@@ -20560,6 +20831,14 @@ class LGraphCanvas {
                 has_submenu: true,
                 callback: LGraphCanvas.showMenuNodeOptionalOutputs
             }, );
+        }
+        if (!standard && !options.some((entry) => entry?.content === "Details")) {
+            options = [...options, {
+                content: "Details",
+                callback: () => {
+                    this.openNodePanel(node);
+                }
+            }];
         }
         const slotMenu = standard ? slotActions : options;
         slotMenu.push({
@@ -20754,8 +21033,9 @@ class LGraphCanvas {
         return ["Inputs", "Outputs", "Widgets"].map((label, side) => {
             const eligible = names.filter((name) => !this.getValueExposureOptions(node, name)[side].disabled);
             return {
-                content: ["→ Inputs", "← Outputs", "▣ Widgets"][side],
-                title: "Expose all eligible properties as " + label.toLowerCase(),
+                content: label,
+                className: ["lg-bind-input", "lg-bind-output", "lg-bind-widget"][side],
+                tooltip: "Expose all eligible properties as " + label.toLowerCase(),
                 disabled: !eligible.length,
                 callback: () => this.editSlotBinding(node, () => {
                     let changed = false;
@@ -20780,24 +21060,27 @@ class LGraphCanvas {
             const attached = (input ? node.getSlotFromWidget(boundWidget) : node.getOutputFromWidget(boundWidget)) ??
                 slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property)));
             return {
-                content: (attached ? "✓ " : input ? "→ " : "← ") + (input ? "In" : "Out"),
-                title: attached ? "Already exposed as " + side : "Expose as " + side,
+                content: input ? "Input" : "Output",
+                className: `lg-bind-${side}${attached ? " lg-bind-active" : ""}`,
+                tooltip: attached ? "Already exposed as " + side : "Expose as " + side,
                 disabled: !!attached || (input ? !!(info?.readonly || info?.prevent_input_bind) : !!info?.prevent_output_bind),
                 callback: () => this.editSlotBinding(node, () => node.exposeSlotValue(input, name, widget)),
             };
         });
         if (!widget) {
+            const attached = !!node.widgets?.some((item) => item.options?.property === name);
             actions.push({
-                content: "▣ Widget",
-                title: "Show a widget for this property",
-                disabled: !!info?.readonly || !node.getSlotWidgetType(info?.widget ?? info?.type) ||
-                    !!node.widgets?.some((item) => item.options?.property === name),
+                content: "Widget",
+                className: `lg-bind-widget${attached ? " lg-bind-active" : ""}`,
+                tooltip: attached ? "Already shown as a widget" : "Show a widget for this property",
+                disabled: attached || !!info?.readonly || !node.getSlotWidgetType(info?.widget ?? info?.type),
                 callback: () => this.editSlotBinding(node, () => node.bindPropertyWidget(name)),
             });
         } else if (!property) {
             actions.push({
-                content: "↔ Property…",
-                title: "Bind this widget to a property",
+                content: "Property…",
+                className: "lg-bind-property",
+                tooltip: "Bind this widget to a property",
                 callback: (...args) => this.prompt("Property name", name, (text) => {
                     this.editSlotBinding(node, () => node.bindPropertyWidget(text.trim(), widget));
                 }, args[2] ?? args[0]),
@@ -20813,6 +21096,8 @@ class LGraphCanvas {
         if (!widget) {
             return node.getSlotWidgetType(slot.type) ? [{
                 content: "Add typed widget",
+                className: "lg-bind-widget",
+                tooltip: "Show an editor for this socket's value",
                 callback: () => this.editSlotBinding(node, () => node.attachSlotWidget(input, index)),
             }] : [];
         }
@@ -20822,6 +21107,7 @@ class LGraphCanvas {
             ["hide-unconnected", "Hide widget when unconnected"],
         ].map(([value, content]) => ({
             content,
+            className: `lg-bind-widget${(slot.widget.visibility ?? "value") === value ? " lg-bind-active" : ""}`,
             disabled: (slot.widget.visibility ?? "value") === value,
             callback: () => this.editSlotBinding(node, () => {
                 slot.widget.visibility = value;
@@ -21253,6 +21539,12 @@ class LGraphCanvas {
 
     static DEFAULT_BACKGROUND_IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAIAAAD/gAIDAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAQBJREFUeNrs1rEKwjAUhlETUkj3vP9rdmr1Ysammk2w5wdxuLgcMHyptfawuZX4pJSWZTnfnu/lnIe/jNNxHHGNn//HNbbv+4dr6V+11uF527arU7+u63qfa/bnmh8sWLBgwYJlqRf8MEptXPBXJXa37BSl3ixYsGDBMliwFLyCV/DeLIMFCxYsWLBMwSt4Be/NggXLYMGCBUvBK3iNruC9WbBgwYJlsGApeAWv4L1ZBgsWLFiwYJmCV/AK3psFC5bBggULloJX8BpdwXuzYMGCBctgwVLwCl7Be7MMFixYsGDBsu8FH1FaSmExVfAxBa/gvVmwYMGCZbBg/W4vAQYA5tRF9QYlv/QAAAAASUVORK5CYII=";
 
+    static tooltipStyles = {
+        classic: ["#454", "#cec", 0.7],
+        neutral: ["#2b2d31", "#eee", 0.95],
+        "high-contrast": ["#101010", "#fff", 1],
+    };
+
     static link_type_colors = {
         "-1": "#A86",
         "number": "#AAA",
@@ -21269,7 +21561,10 @@ class LGraphCanvas {
 
     static gradients = {}; // cache of gradients
 
-    static search_limit = -1;
+    static search_limit = -1; // -1: the setting LiteGraph.Search.Limit decides
+
+    /** the search box class showSearchBox opens; null: NodeSearchBox (a host may set a subclass) */
+    static SearchBox = null;
 
     /**
      * What the Canvas tab of the options panel shows for each canvas option: label, tooltip,
@@ -21440,6 +21735,81 @@ class LGraphCanvas {
             label: "Read only",
             default: false,
             tooltip: "Nodes can be selected and inspected, but the graph cannot be changed from this canvas."
+        },
+        node_title_overflow: {
+            category: "Nodes",
+            label: "Reveal full title",
+            type: "enum",
+            values: ["never", "selected", "hover", "both", "always"],
+            default: "selected",
+            always: true,
+            tooltip: "Truncate titles to fit; reveal the full title on selection or hover."
+        },
+        node_label_visibility: {
+            category: "Nodes",
+            label: "Socket and widget labels",
+            type: "enum",
+            values: {
+                "Show at editing zoom": "zoom",
+                "Show on hover": "hover"
+            },
+            default: "zoom",
+            always: true,
+            tooltip: "Show names on the node without hovering, or reveal them when the pointer is over it. Overview zoom hides labels unless its separate setting overrides this."
+        },
+        ...Object.fromEntries([
+            ["near", "near"],
+            ["mid", "midrange"],
+            ["overview", "overview"]
+        ].map(([key, label]) => [
+            "node_label_visibility_" + key, {
+                category: "Nodes",
+                label: "Labels at " + label + " zoom",
+                type: "enum",
+                values: {
+                    "Use general setting": "inherit",
+                    "Show": "show",
+                    "Show on hover": "hover",
+                    "Hide": "hide"
+                },
+                default: "inherit",
+                always: true,
+                tooltip: "Override the general socket and widget label setting at this zoom level."
+            },
+        ])),
+        node_content_min_width: {
+            category: "Nodes",
+            label: "Content minimum width",
+            type: "number",
+            min: 0,
+            default: 0,
+            always: true,
+            tooltip: "Hide labels and widgets below this width. Zero disables the width threshold."
+        },
+        node_content_reveal: {
+            category: "Nodes",
+            label: "Reveal small node content",
+            type: "enum",
+            values: ["never", "selected", "hover", "both"],
+            default: "hover",
+            always: true,
+            tooltip: "Reveal hidden content on hover or selection. Widgets still need room to fit."
+        },
+        node_widget_min_width: {
+            category: "Nodes",
+            label: "Widget minimum width",
+            type: "number",
+            min: 0,
+            default: 60,
+            always: true,
+            tooltip: "Minimum width for a bounded widget row, in graph units."
+        },
+        node_bound_widgets: {
+            category: "Nodes",
+            label: "Keep widgets inside nodes",
+            default: true,
+            always: true,
+            tooltip: "Hide widget rows that do not fit inside the node."
         },
         free_resize: {
             category: "Interaction",
@@ -21851,7 +22221,7 @@ supported callbacks:
     + onMouseEnter
     + onMouseLeave
     + onExecute: execute the node
-    + onPropertyChanged: when a property is changed in the panel (return true to skip default behaviour)
+    + onPropertyChanged: after assigning a property (return false to veto and restore its previous value)
     + onGetInputs: returns an array of possible extra inputs
     + onGetOutputs: returns an array of possible extra outputs
     + onBounding: in case this node has a bigger bounding than the node itself (the callback receives the bounding as [x,y,w,h])
@@ -22020,6 +22390,8 @@ class LGraphNode {
      * @method configure
      */
     configure(info) {
+        // Resolve before property callbacks can acquire resources (notably Image).
+        if (info.litegraph_compatibility !== undefined) this.litegraph_compatibility = LiteGraph.LGraph.compatibilityMarker(info.litegraph_compatibility);
 
         LiteGraph.log_debug("lgraphnode", "configure", this, info);
 
@@ -22150,10 +22522,20 @@ class LGraphNode {
         LiteGraph.log_debug("lgraphnode", "configure complete", this);
     }
 
+    /** Selects saved properties before their JSON clone. */
+    _propertiesForSerialization() {
+        return this.properties;
+    }
+
     /**
      * serialize the content
      * @method serialize
      */
+
+    getCompatibilityProfile() {
+        if (this.litegraph_compatibility !== undefined) return LiteGraph.LGraph.compatibilityMarker(this.litegraph_compatibility).profile;
+        return this.graph?.getCompatibilityProfile() ?? "current";
+    }
 
     serialize() {
         // create serialization object
@@ -22167,6 +22549,13 @@ class LGraphNode {
             order: this.order,
             mode: this.mode,
         };
+
+        if (LiteGraph.LGraph?.compatibilityNodeTypes.includes(this.type) || this.litegraph_compatibility !== undefined) {
+            o.litegraph_compatibility = {
+                version: 1,
+                profile: this.getCompatibilityProfile()
+            };
+        }
 
         // placeholder for a missing node type: serialize current state (position, title, links, ...)
         // and keep every stored field this runtime does not model, so edits persist and nothing is lost
@@ -22202,7 +22591,7 @@ class LGraphNode {
         }
 
         if (this.properties) {
-            o.properties = LiteGraph.cloneObject(this.properties);
+            o.properties = LiteGraph.cloneObject(this._propertiesForSerialization());
             for (const slot of this.inputs ?? []) {
                 const property = this._inputWidgetProperty(slot);
                 if (localInputProperties.has(slot)) {
@@ -22478,7 +22867,7 @@ class LGraphNode {
      * @method getInputData
      * @param {number|string} slot
      * @param {boolean} force_update if set to true it will force the connected node of this slot to output data into this link
-     * @return {*} data or if it is not connected returns undefined
+     * @return {*} linked data (including undefined); local input value or null when unconnected; undefined for a missing slot
      */
     getInputData(slot, force_update, refresh_tree) {
         if (!this.inputs) {
@@ -22489,7 +22878,7 @@ class LGraphNode {
             // not a niche case: consider that removable and optional slots will move indexes! just pass int value if preferred
             slot = this.findInputSlot(slot);
         }
-        if (slot == -1 || slot >= this.inputs.length) {
+        if (!Number.isInteger(slot) || !this.inputs[slot]) {
             return;
         }
 
@@ -22569,17 +22958,17 @@ class LGraphNode {
             // not a niche case: consider that removable and optional slots will move indexes! just pass int value if preferred
             slot = this.findInputSlot(slot);
         }
-        if (slot >= this.inputs.length || this.inputs[slot].link == null) {
+        if (!Number.isInteger(slot) || !this.inputs[slot] || this.inputs[slot].link == null) {
             return null;
         }
 
         if (this.inputs[slot].type == LiteGraph.ACTION) {
             // DBG EXCESS LiteGraph.log_verbose("lgraphnode", "getInputDataType", "skip getting data for event type", this.inputs[slot]);
-            return;
+            return null;
         }
 
         var link_id = this.inputs[slot].link;
-        var link = this.graph.links[link_id];
+        var link = this.graph?.links[link_id];
         if (!link) {
             // bug: weird case but it happens sometimes
             LiteGraph.log_warn("lgraphnode", "getInputDataType", "No link", link_id, slot, this);
@@ -22622,7 +23011,7 @@ class LGraphNode {
         if (!this.inputs) {
             return false;
         }
-        return slot < this.inputs.length && this.inputs[slot].link != null;
+        return Number.isInteger(slot) && this.inputs[slot]?.link != null;
     }
 
     /**
@@ -22635,7 +23024,7 @@ class LGraphNode {
         if (!this.inputs) {
             return null;
         }
-        if (slot < this.inputs.length) {
+        if (Number.isInteger(slot) && this.inputs[slot]) {
             return this.inputs[slot];
         }
         return null;
@@ -22648,14 +23037,8 @@ class LGraphNode {
      * @return {LiteGraph.LLink} object or null
      */
     getInputLink(slot) {
-        if (!this.inputs) {
-            return null;
-        }
-        if (slot < this.inputs.length) {
-            var slot_info = this.inputs[slot];
-            return this.graph.links[slot_info.link];
-        }
-        return null;
+        const input = this.getInputInfo(slot);
+        return this.graph?.links[input?.link] ?? null;
     }
 
     /**
@@ -22675,7 +23058,7 @@ class LGraphNode {
         if (!input || input.link === null) {
             return null;
         }
-        var link_info = this.graph.links[input.link];
+        var link_info = this.graph?.links[input.link];
         if (!link_info) {
             return null;
         }
@@ -22685,8 +23068,9 @@ class LGraphNode {
     /**
      * returns the value of an input with this name, otherwise checks if there is a property with that name
      * @method getInputOrProperty
-     * @param {string} name
-     * @return {*} value
+     * @param {string} name input name
+     * @param {string} [property=name] fallback property name
+     * @return {*} linked or local input value (including null and undefined), otherwise the saved property
      */
     getInputOrProperty(name, property = name) {
         if (this.inputs) {
@@ -22709,7 +23093,7 @@ class LGraphNode {
         if (!this.outputs) {
             return null;
         }
-        if (slot >= this.outputs.length) {
+        if (!Number.isInteger(slot) || !this.outputs[slot]) {
             return null;
         }
 
@@ -22727,7 +23111,7 @@ class LGraphNode {
         if (!this.outputs) {
             return null;
         }
-        if (slot < this.outputs.length) {
+        if (Number.isInteger(slot) && this.outputs[slot]) {
             return this.outputs[slot];
         }
         return null;
@@ -22740,14 +23124,7 @@ class LGraphNode {
      * @return {boolean}
      */
     isOutputConnected(slot) {
-        if (!this.outputs) {
-            return false;
-        }
-        return (
-            slot < this.outputs.length &&
-            this.outputs[slot].links &&
-            this.outputs[slot].links.length
-        );
+        return Boolean(this.getOutputInfo(slot)?.links?.length);
     }
 
     /**
@@ -22766,7 +23143,7 @@ class LGraphNode {
      * @return {array}
      */
     getOutputNodes(slot) {
-        if (!this.outputs || slot >= this.outputs.length) {
+        if (!Number.isInteger(slot) || !this.outputs?.[slot] || !this.graph) {
             return null;
         }
 
@@ -23095,7 +23472,7 @@ class LGraphNode {
     /** reports "running" for a run outside the node's own step turn, unless it already reported done */
     _reportRunStart() {
         const status = this.execution_state?.status;
-        if (status === "done" || status === "running" || !this.graph) return false;
+        if (this.constructor.reportsExecutionStatus || status === "done" || status === "running" || !this.graph) return false;
         this.graph.reportExecutionState(this, "status", {
             status: "running"
         });
@@ -23103,7 +23480,7 @@ class LGraphNode {
     }
 
     _reportRunDone() {
-        if (this.graph && this.execution_state?.status === "running") this.graph.reportExecutionState(this, "status", {
+        if (!this.constructor.reportsExecutionStatus && this.graph && this.execution_state?.status === "running") this.graph.reportExecutionState(this, "status", {
             status: "done"
         });
     }
@@ -26634,11 +27011,11 @@ const GRAPH_RUNTIME = new Set(["list_of_graphcanvas", "status", "subgraphs", "ro
     "globaltime", "runningtime", "fixedtime", "fixedtime_lapse", "elapsed_time", "last_update_time", "starttime", "catch_errors",
     "history", "nodes_executing", "nodes_actioning", "node_ancestorsCalculated", "nodes_executedAction", "inputs", "outputs",
     "ancestorsCall", "initialization_error", "events", "savedVersion", "execution_timer_id", "errors_in_execution",
-    "execution_time", "supported_types", "filter", "config_defaults"
+    "execution_time", "supported_types", "filter", "config_defaults", "unmarkedCompatibilityProfile", "compatibilityResolver"
 ]);
 /** node keys the loader reads as document structure (never dropped) */
 const NODE_KEYS = new Set(["id", "type", "pos", "size", "flags", "order", "mode", "inputs", "outputs", "title", "properties",
-    "widgets_values", "color", "bgcolor", "boxcolor", "shape", "subgraph"
+    "widgets_values", "color", "bgcolor", "boxcolor", "shape", "subgraph", "litegraph_compatibility"
 ]);
 /** runtime fields of a node instance that a document must not set */
 const NODE_RUNTIME = new Set(["graph", "widgets", "widget", "widgets_up", "connections", "ready", "initialization_state",
@@ -27583,10 +27960,23 @@ class Subgraph {
     }
 
     onRemoved() {
-        // Removing a subgraph must release nested resources while retaining its
-        // configuration for undo or reinsertion.
-        if (this.subgraph.status === LiteGraph.LGraph.STATUS_RUNNING) this.subgraph.stop();
-        else this.subgraph.sendEventToAllNodes("onStop", undefined, null);
+        const errors = [];
+        try {
+            if (this.subgraph.status === LiteGraph.LGraph.STATUS_RUNNING) this.subgraph.stop();
+            else this.subgraph.sendEventToAllNodes("onStop", undefined, null);
+        } catch (error) {
+            errors.push(error);
+        }
+        try {
+            this.subgraph.releaseResources();
+        } catch (error) {
+            errors.push(error);
+        }
+        const cleanup = this.subgraph.whenIdle();
+        this.graph?._trackCleanup(cleanup);
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new AggregateError(errors, "Subgraph detach cleanup failed");
+        return cleanup;
     }
 
     onDrawBackground(ctx, graphcanvas, canvas, pos) {
@@ -29501,8 +29891,15 @@ class LibraryManager {
             };
         }
 
+        // Public dictionaries retain their Object prototype for host compatibility.
+        // Refuse the prototype setter key; other inherited-looking names can be
+        // registered safely as own entries rather than treated as existing libs.
+        if (typeof newLib.key !== "string" || !newLib.key.trim() || newLib.key === "__proto__") {
+            throw new TypeError("Library key must be a non-empty string other than __proto__");
+        }
+
         // If already registered, merge configurations.
-        if (this.libraries_known[newLib.key]) {
+        if (Object.hasOwn(this.libraries_known, newLib.key)) {
             const existing = this.libraries_known[newLib.key];
             // Merge arrays using a Set to ensure uniqueness.
             existing.localPaths = Array.from(new Set([...existing.localPaths, ...newLib.localPaths]));
@@ -29554,7 +29951,7 @@ class LibraryManager {
             callback?.(this.libraries_loaded[key]);
             return this.libraries_loaded[key];
         }
-        if (!this.loading_promises[key]) {
+        if (!Object.hasOwn(this.loading_promises, key)) {
             this.libraries_to_load.push(key);
             this.libraries_state[key] = "loading";
             this.loading_promises[key] = Promise.resolve().then(async () => {
@@ -29768,7 +30165,7 @@ class LibraryManager {
 
     // **Unload a library**
     unloadLibrary(key) {
-        if (!this.libraries_known[key]) {
+        if (!Object.hasOwn(this.libraries_known, key)) {
             console.error(`Library ${key} not registered.`);
             return;
         }
@@ -29794,7 +30191,7 @@ class LibraryManager {
 
     // **Get the state of a library**
     getLibraryState(key) {
-        return this.libraries_state[key] || false;
+        return Object.hasOwn(this.libraries_state, key) ? this.libraries_state[key] : false;
     }
 
     /**
@@ -29847,7 +30244,7 @@ class LibraryManager {
             console.warn('npmInstall is only supported in Node.js or Bun environments.');
             return;
         }
-        if (!this.libraries_known[libKey]) {
+        if (!Object.hasOwn(this.libraries_known, libKey)) {
             console.error(`Library ${libKey} not registered.`);
             return;
         }
@@ -30139,11 +30536,14 @@ class ToggleWidget extends BaseWidget {
         ctx.fill();
         if (env.show_text) {
             ctx.fillStyle = env.colors.secondary;
-            const label = this.label || this.name;
-            if (label != null && env.show_label) ctx.fillText(label, margin * 2, y + H * 0.7);
+            const left = margin * 2;
+            const right = widget_width - margin * 2 - H * 0.36 - 5;
+            const state = LGraphCanvas.fitText(ctx, String(this.value ? this.options.on || "on" : this.options.off || "off"), right - left);
+            const label = env.show_label ? LGraphCanvas.fitText(ctx, String(this.label || this.name || ""), right - left - ctx.measureText(state).width - 5) : "";
+            if (label) ctx.fillText(label, left, y + H * 0.7);
             ctx.fillStyle = this.value ? env.colors.text : env.colors.secondary;
             ctx.textAlign = "right";
-            ctx.fillText(this.value ? this.options.on || "on" : this.options.off || "off", widget_width - 40, y + H * 0.7);
+            ctx.fillText(state, right, y + H * 0.7);
         }
     }
 
@@ -30202,28 +30602,40 @@ class SliderWidget extends BaseWidget {
 
 /** Shared drawing of number and combo widgets: arrows, label and right-aligned value. */
 function drawArrowsAndLabel(widget, ctx, widget_width, y, H, env, valueText) {
-    const margin = env.margin;
-    if (!env.linked) BaseWidget.drawPill(ctx, widget_width, y, H, env);
+    const margin = Math.min(env.margin, widget_width * 0.1);
+    if (!env.linked) BaseWidget.drawPill(ctx, widget_width, y, H, {
+        ...env,
+        margin
+    });
     if (!env.show_text) return;
     if (!widget.disabled && !env.linked) ctx.stroke();
     ctx.fillStyle = env.colors.text;
+    const inset = Math.min(16, widget_width * 0.14);
     if (!widget.disabled && !env.linked) {
         ctx.beginPath();
-        ctx.moveTo(margin + 16, y + 5);
-        ctx.lineTo(margin + 6, y + H * 0.5);
-        ctx.lineTo(margin + 16, y + H - 5);
+        ctx.moveTo(margin + inset, y + 5);
+        ctx.lineTo(margin + 4, y + H * 0.5);
+        ctx.lineTo(margin + inset, y + H - 5);
         ctx.fill();
         ctx.beginPath();
-        ctx.moveTo(widget_width - margin - 16, y + 5);
-        ctx.lineTo(widget_width - margin - 6, y + H * 0.5);
-        ctx.lineTo(widget_width - margin - 16, y + H - 5);
+        ctx.moveTo(widget_width - margin - inset, y + 5);
+        ctx.lineTo(widget_width - margin - 4, y + H * 0.5);
+        ctx.lineTo(widget_width - margin - inset, y + H - 5);
         ctx.fill();
     }
-    ctx.fillStyle = env.colors.secondary;
-    if (env.show_label) ctx.fillText(widget.label || widget.name, env.linked ? margin : margin * 2 + 5, y + H * 0.7);
+    const start = env.linked ? margin : margin + inset + 3;
+    const end = widget_width - start;
+    const space = Math.max(0, end - start);
+    const value = String(valueText);
+    const label = env.show_label ? LGraphCanvas.fitText(ctx, String(widget.label || widget.name || ""),
+        space - Math.min(ctx.measureText(value).width, space * 0.5) - 4) : "";
+    if (label) {
+        ctx.fillStyle = env.colors.secondary;
+        ctx.fillText(label, start, y + H * 0.7);
+    }
     ctx.fillStyle = env.colors.text;
     ctx.textAlign = "right";
-    ctx.fillText(valueText, widget_width - (env.linked ? margin : margin * 2 + 20), y + H * 0.7);
+    ctx.fillText(LGraphCanvas.fitText(ctx, value, space - (label ? ctx.measureText(label).width + 4 : 0)), end, y + H * 0.7);
 }
 
 class NumberWidget extends BaseWidget {
@@ -32775,12 +33187,22 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                 refresh();
             }).title = "Sets the mode each node type declares under this execution model (one undo step)";
         }
+        panel.addButton("Keyboard Shortcuts", () => LiteGraph.commands.execute("litegraph.canvas.shortcuts",
+            LiteGraph.commands.contextFor(graphcanvas, {
+                source: "panel"
+            })));
         panel.addButton("Save canvas as defaults", () => {
             const values = {};
             for (const key of panelCanvasOptionKeys()) values[key] = graphcanvas[key];
             panelSaveSetting("LiteGraph.Canvas.Defaults", values);
             graphcanvas.showExecutionNotice?.("Canvas options saved as defaults for new canvases", 2500);
         }).title = "New canvases start with these Canvas options (setting LiteGraph.Canvas.Defaults)";
+        if (LiteGraph.nodeSearch?.usage) {
+            panel.addButton("Forget node search history", () => {
+                LiteGraph.nodeSearch.usage.clear();
+                graphcanvas.showExecutionNotice?.("Recent nodes and search frequency cleared (favourites kept)", 2500);
+            }).title = "Clears recently inserted nodes and how often each was inserted; favourites stay (NodeSearchUsage.clear)";
+        }
 
         panel.filter_state.query = query;
         panel.filter_state.modified = modified;
@@ -32805,6 +33227,199 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
     refresh();
     panel.refresh = refresh;
     PanelHost.place(panel, graphcanvas.canvas.parentNode);
+    return panel;
+};
+
+// ---- keyboard shortcuts panel ----
+
+PanelBuilder.showKeyboardShortcuts = function(canvas) {
+    if (canvas.shortcuts_panel) {
+        canvas.shortcuts_panel.querySelector("input")?.focus();
+        return canvas.shortcuts_panel;
+    }
+    canvas.closePanels();
+    const window = canvas.getCanvasWindow();
+    const doc = canvas.canvas.ownerDocument;
+    const {
+        commands,
+        keybindings: keys
+    } = LiteGraph;
+    const panel = canvas.createPanel("Keyboard Shortcuts", {
+        id: "shortcuts",
+        window,
+        closable: true,
+        onClose() {
+            canvas.shortcuts_panel = null;
+            if (panel.contains(doc.activeElement)) canvas.canvas.focus();
+        },
+    });
+    canvas.shortcuts_panel = panel;
+    panel.id = "shortcuts-panel";
+    panel.classList.add("settings", "lg-shortcuts");
+    const header = panelEl(doc, "div", "lg-shortcut-tools");
+    const search = panelEl(doc, "input", "lg-shortcut-search");
+    search.type = "search";
+    search.placeholder = "Find a command or key";
+    search.setAttribute("aria-label", "Find a command or key");
+    const status = panelEl(doc, "div", "lg-shortcut-status");
+    status.setAttribute("role", "status");
+    const actions = panelEl(doc, "div", "lg-shortcut-actions");
+    header.append(search, status, actions);
+    panel.content.before(header);
+    const labels = {
+        canvas: "Editor",
+        edit: "Editing",
+        selection: "Selection",
+        view: "View"
+    };
+    const label = (command) => String(typeof command.label === "function" ? command.label(commands.contextFor(canvas)) : command.label);
+    const format = (combo) => combo.replace(/ $/, "space").replace(/arrow(left|right|up|down)/g, (_, key) => ({
+            left: "←",
+            right: "→",
+            up: "↑",
+            down: "↓"
+        })[key])
+        .replace(/(^|\+)([a-z])/g, (_, prefix, letter) => prefix + letter.toUpperCase());
+    const button = (parent, text, tooltip, callback) => {
+        const el = panelEl(doc, "button", "btn", text);
+        el.type = "button";
+        el.title = tooltip;
+        el.setAttribute("aria-label", tooltip);
+        el.addEventListener("click", callback);
+        parent.append(el);
+        return el;
+    };
+    let capture = null;
+    const reset = (message = "Select a key to change it, or use + to add one.") => {
+        capture = null;
+        actions.replaceChildren();
+        status.textContent = message;
+    };
+    const begin = (command, combo, target) => {
+        reset(`Press a new shortcut for ${label(command)}. Escape cancels.`);
+        capture = {
+            command,
+            combo,
+            target
+        };
+        target.focus();
+        if (combo) button(actions, "Remove shortcut", `Remove ${format(combo)} from ${label(command)}`, () => {
+            keys.unbind(combo, command.id);
+            reset(`Removed ${format(combo)} from ${label(command)}.`);
+            render();
+            search.focus();
+        });
+    };
+
+    function render() {
+        const query = search.value.trim().toLowerCase();
+        const groups = new Map();
+        for (const command of commands.list()) {
+            const category = labels[command.category] ?? (command.category || "Other");
+            const combos = keys.combosFor(command.id);
+            if (![label(command), category, ...combos, ...combos.map(format)].join(" ").toLowerCase().includes(query)) continue;
+            if (!groups.has(category)) groups.set(category, []);
+            groups.get(category).push({
+                command,
+                combos
+            });
+        }
+        panel.content.replaceChildren();
+        for (const [category, rows] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+            panel.content.append(panelEl(doc, "h3", "lg-shortcut-category", category));
+            for (const {
+                    command,
+                    combos
+                }
+                of rows.sort((a, b) => label(a.command).localeCompare(label(b.command)))) {
+                const row = panelEl(doc, "div", "lg-shortcut-row");
+                row.dataset.command = command.id;
+                row.append(panelEl(doc, "span", "lg-shortcut-label", label(command)));
+                const binding = panelEl(doc, "div", "lg-shortcut-keys");
+                for (const combo of combos) button(binding, format(combo), `Change ${format(combo)} for ${label(command)}`,
+                    (event) => begin(command, combo, event.currentTarget));
+                if (!combos.length) binding.append(panelEl(doc, "span", "lg-shortcut-unbound", "Unbound"));
+                button(binding, "+", `Add a shortcut for ${label(command)}`, (event) => begin(command, null, event.currentTarget));
+                row.append(binding);
+                panel.content.append(row);
+            }
+        }
+        if (!groups.size) panel.content.append(panelEl(doc, "p", "lg-shortcut-unbound", "No matching shortcuts."));
+    }
+    search.addEventListener("input", () => {
+        reset();
+        render();
+    });
+    panel.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (capture || actions.childElementCount) {
+                reset();
+                search.focus();
+            } else panel.close();
+            return;
+        }
+        if (!capture || event.target !== capture.target) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.repeat || ["Unidentified", "Dead", "Process"].includes(event.key)) return;
+        const combo = KeybindingRegistry.fromEvent(event);
+        if (!combo) return;
+        if (combo === "space") {
+            status.textContent = "Space is reserved for hold-to-pan. Try a different key or add a modifier.";
+            return;
+        }
+        const previous = capture;
+        apply(previous.command, previous.combo, combo);
+    }, {
+        capture: true
+    });
+
+    function apply(command, previous, combo) {
+        combo = KeybindingRegistry.normalize(combo);
+        if (keys.combosFor(command.id).includes(combo)) {
+            reset(`${format(combo)} is already assigned to ${label(command)}.`);
+            search.focus();
+            return;
+        }
+        const conflicts = [...new Set(keys.resolve(combo).map((entry) => entry.commandId))].filter(id => id !== command.id);
+        const save = () => {
+            if (previous) keys.unbind(previous, command.id);
+            keys.setUserBinding(combo, command.id);
+            reset(`Assigned ${format(combo)} to ${label(command)}.`);
+            render();
+            search.focus();
+        };
+        if (!conflicts.length) {
+            save();
+            return;
+        }
+        reset(`${format(combo)} is assigned to ${conflicts.map(id => commands.get(id) ? label(commands.get(id)) : id).join(", ")}. Replace these bindings?`);
+        button(actions, "Replace", `Replace bindings for ${format(combo)}`, save).focus();
+        button(actions, "Cancel", "Keep existing shortcuts", () => {
+            reset();
+            search.focus();
+        });
+    }
+    panel.addButton("Restore defaults", () => {
+        reset("Restore all default shortcuts and clear custom bindings?");
+        button(actions, "Restore", "Restore all default shortcuts", () => {
+            keys.resetUserLayer();
+            reset("Default shortcuts restored.");
+            render();
+            search.focus();
+        }).focus();
+        button(actions, "Cancel", "Keep custom shortcuts", () => {
+            reset();
+            search.focus();
+        });
+    });
+    reset();
+    render();
+    PanelHost.place(panel, canvas.canvas.parentNode);
+    search.focus();
     return panel;
 };
 
@@ -32871,6 +33486,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const graph = node.graph;
     let signature = "";
 
+    // Keep the setter's public return unchanged; the editor records accepted edits only.
+    const setProperty = (name, value) => {
+        const previous = node.properties[name];
+        node.setProperty(name, value);
+        return !Object.is(previous, node.properties[name]);
+    };
+
     // one undo step per edit; beforeChange/afterChange still fire for hosts that listen to them
     const edit = (label, fn) => {
         const g = node.graph;
@@ -32880,10 +33502,11 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         }
         const run = () => {
             g.beforeChange(node);
+            let changed;
             try {
-                fn();
+                changed = fn();
             } finally {
-                g.onGraphChanged({
+                if (changed !== false) g.onGraphChanged({
                     action: label,
                     doSave: true
                 });
@@ -32910,8 +33533,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 graph: g
             };
         }
-        fn();
-        g.onGraphChanged({
+        if (fn() !== false) g.onGraphChanged({
             action: label,
             doSave: true
         });
@@ -32924,10 +33546,11 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         }
         const g = session.graph;
         session = null;
+        let changed;
         try {
-            fn();
+            changed = fn();
         } finally {
-            g.onGraphChanged({
+            if (changed !== false) g.onGraphChanged({
                 action: label,
                 doSave: true
             });
@@ -32972,8 +33595,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     }
                     break;
                 default:
-                    node.setProperty(name, value);
-                    break;
+                    return setProperty(name, value);
             }
         });
     };
@@ -33120,14 +33742,15 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             if (!actions.length) return;
             const controls = panelEl(doc, "span", "lg-slot-actions");
             for (const entry of actions) {
-                const button = panelEl(doc, "button", "lg-btn", entry.content);
+                const button = panelEl(doc, "button", `lg-btn lg-binding-button ${entry.className ?? ""}`);
                 button.type = "button";
                 button.disabled = !!entry.disabled;
-                button.title = entry.title ?? entry.content;
+                button.title = entry.tooltip ?? entry.content;
+                button.setAttribute("aria-label", button.title);
                 button.addEventListener("click", entry.callback);
                 controls.appendChild(button);
             }
-            row.appendChild(controls);
+            (row.querySelector(".lg-row-tail") ?? row).prepend(controls);
         };
 
         // Properties
@@ -33191,8 +33814,8 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                             type: info.type ?? (typeof value === "number" ? "number" : undefined)
                         },
                         target: node,
-                        commit: (v) => commitEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
-                        preview: (v) => previewEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
+                        commit: (v) => commitEdit(`Edit ${pName}`, () => setProperty(pName, v)),
+                        preview: (v) => previewEdit(`Edit ${pName}`, () => setProperty(pName, v)),
                     });
                     bindingButtons(row, graphcanvas.getValueExposureOptions(node, pName));
                 }
@@ -33324,15 +33947,18 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 row.append(name, value);
                 const widgetOptions = graphcanvas.getSlotWidgetMenu(node, isInput, index);
                 if (widgetOptions.length) {
-                    const control = panelEl(doc, "button", "lg-btn", node.getWidgetFromSlot(slot) ? "Widget…" : "Add typed widget");
+                    const hasWidget = !!node.getWidgetFromSlot(slot);
+                    const control = panelEl(doc, "button", `lg-btn lg-binding-button lg-bind-widget${hasWidget ? " lg-bind-active" : ""}`);
                     control.type = "button";
+                    control.title = hasWidget ? "Slot widget settings" : (widgetOptions[0].tooltip ?? widgetOptions[0].content);
+                    control.setAttribute("aria-label", control.title);
                     control.addEventListener("click", (event) => {
                         if (!node.getWidgetFromSlot(slot)) widgetOptions[0].callback();
                         else LiteGraph.ContextMenu(widgetOptions, {
                             event
                         }, graphcanvas.getCanvasWindow());
                     });
-                    value.appendChild(control);
+                    row.appendChild(control);
                 }
                 row.dataset.search = [slot.name, slot.label, slot.type].filter(Boolean).join(" ").toLowerCase();
                 row.setValue = () => {};
@@ -33753,35 +34379,819 @@ PanelBuilder.extraEditors = function() {
 /**
  * Node search without a DOM: query parsing, matching and ranking over node definitions
  * (LiteGraph.getNodeDefinition), plus a registry of definition filters.
+ * Plan: agents/plans/2026-12-04-node-search.md.
  *
- * Query syntax: plain words must all match (type, title, aliases or description); filters narrow
- * the result: `i:number` (has an input of that type), `o:string` (has an output of that type),
- * `c:math` (category, or a sub-category), `s:core` (source). Words and filters combine freely:
- * `add i:number c:math`.
+ * Query syntax (see parseQuery): plain words must all match; `"two words"` is a phrase; prefixes
+ * narrow the result: `i:number` / `o:string` (has an input / output of that type; `i:` alone: has
+ * inputs), `c:math` (category, or a sub-category), `s:core` (source), `p:strings` (pack), `#pure` or
+ * `t:pure` (tag), `is:favorite|recent|deprecated|experimental|all` (flags; the last three also show what
+ * the definition filters hide). A leading `-` excludes: `-vec3`, `-"to string"`, `-c:math`.
+ * Everything combines freely: `add i:number -c:math3d`. registerQueryPrefix adds prefixes.
  *
- * Ranking per word, best match wins: exact type or title, title prefix, whole word, word prefix,
- * alias, substring of type/title, description. Slot filters use the declared `def` slots, else the
- * slot-type registry (filled as nodes are created). Results are sorted by score, then title.
+ * Matching. Each definition gets a cached search entry (rebuilt when its definition object is
+ * replaced): one or more values per field (title; type and its last segment; aliases; tags;
+ * keywords; category; pack; description), each normalized (lower case, accents removed), split
+ * into tokens (spaces, punctuation, camelCase) and reduced to initials. A query word scores its best
+ * tier against every value, times the field weight:
+ *
+ *   exact value 100 · first word 80 · whole word 65 · value prefix 60 · word prefix 50 ·
+ *   initials 48 (prefix of the initials 40; titles, types and aliases) · substring 25 · typo 22 (one edit; 18 for two) ·
+ *   subsequence up to 15
+ *
+ * Typos (Damerau-Levenshtein ≤ 1 from 4 letters, ≤ 2 from 8) and subsequences (from 3 letters) are
+ * tried on titles, types, aliases and keywords only, and only when no stronger tier matched. Every
+ * word must match somewhere. A result earns a bonus when its words appear in query order inside
+ * one value. Results are sorted by score, then title, then type.
  */
+
+/** default weights; presets and `configure({weights})` override them (also NodeSearch.WEIGHTS) */
+const NODE_SEARCH_WEIGHTS = Object.freeze({
+    // text: multipliers per field
+    title: 1,
+    type: 0.9,
+    aliases: 0.85,
+    tags: 0.8,
+    keywords: 0.7,
+    category: 0.5,
+    pack: 0.4,
+    description: 0.25,
+    // points per slot grade in a connection context (exact 3 × 8 = 24, wildcard 8)
+    context: 8,
+    // points from the source node of a connection: same category, same pack
+    sameCategory: 4,
+    samePack: 3,
+    // usage: a favourite; a recent type (newest gets it all, the oldest of the ring almost none);
+    // frequency (frecency f with a half-life, scaled by 1 − e^(−f/3): 28% after one use, 63% after three)
+    favorite: 15,
+    recent: 8,
+    frequent: 12,
+    // subtracted: deprecated and experimental types (when the filters show them at all)
+    deprecated: 30,
+    experimental: 4,
+});
+
+/** named weight sets (setting LiteGraph.Search.Weights, configure({preset})); also NodeSearch.PRESETS */
+const NODE_SEARCH_PRESETS = Object.freeze({
+    /** the defaults */
+    balanced: Object.freeze({
+        weights: Object.freeze({})
+    }),
+    /** close to the 0.18 ranking: no typos or subsequences, no habits, no source node bonus */
+    strict: Object.freeze({
+        fuzzy: "off",
+        weights: Object.freeze({
+            favorite: 0,
+            recent: 0,
+            frequent: 0,
+            sameCategory: 0,
+            samePack: 0
+        })
+    }),
+    /** your own habits weigh more than small text differences */
+    habit: Object.freeze({
+        weights: Object.freeze({
+            favorite: 35,
+            recent: 25,
+            frequent: 35
+        })
+    }),
+});
+
+/** sort orders of search results (setting LiteGraph.Search.Sort); also NodeSearch.SORT_MODES */
+const NODE_SEARCH_SORT_MODES = Object.freeze(["relevance", "az", "category", "recent", "frequent"]);
+
+/**
+ * What the user picks: favourites, recently inserted types and how often each type is inserted
+ * (`LiteGraph.nodeSearch.usage`). Favourites and recents are the palette's settings
+ * (`LiteGraph.Palette.Favorites`, `LiteGraph.Palette.Recent`), so the palette and the search agree;
+ * counts live in the hidden setting `LiteGraph.Search.Usage`. With `LiteGraph.Search.RememberUsage`
+ * off nothing is recorded and recents and counts do not rank (favourites still do).
+ *
+ * Frequency is a frecency: each insertion adds 1 to a score that halves every `halfLife` ms
+ * (default 14 days), so a type used daily last month ranks below one used daily this week.
+ */
+class NodeSearchUsage {
+
+    static RECENT_LIMIT = 30;
+    /** types whose counts are kept (the lowest frecency is dropped first) */
+    static COUNT_LIMIT = 500;
+    static HALF_LIFE = 14 * 24 * 3600 * 1000;
+    static SETTINGS = Object.freeze({
+        favorites: "LiteGraph.Palette.Favorites",
+        recent: "LiteGraph.Palette.Recent",
+        counts: "LiteGraph.Search.Usage",
+        remember: "LiteGraph.Search.RememberUsage",
+    });
+
+    /** @param {() => object|null} [settings] - the settings store (default: LiteGraph.settings) */
+    constructor(settings = () => LiteGraph.settings) {
+        this._settings = settings;
+        this.halfLife = NodeSearchUsage.HALF_LIFE;
+        /** without a settings store (or before its settings are defined), values live here */
+        this._memory = {};
+        this._listeners = new Set();
+    }
+
+    /**
+     * Calls `listener()` after favourites, recents or counts change through this store, so a view
+     * (the Nodes palette) can follow what the search box records.
+     * @returns {() => void} disposer
+     */
+    subscribe(listener) {
+        if (typeof listener !== "function") throw new TypeError("listener must be a function");
+        this._listeners.add(listener);
+        return () => this._listeners.delete(listener);
+    }
+
+    _changed() {
+        for (const listener of [...this._listeners]) {
+            try {
+                listener();
+            } catch (error) {
+                LiteGraph.log_warn?.("nodesearch", "usage listener", error);
+            }
+        }
+    }
+
+    _get(key) {
+        const id = NodeSearchUsage.SETTINGS[key];
+        const settings = this._settings?.();
+        if (settings?.has?.(id)) return settings.get(id);
+        return this._memory[id];
+    }
+
+    _set(key, value) {
+        const id = NodeSearchUsage.SETTINGS[key];
+        const settings = this._settings?.();
+        if (settings?.has?.(id)) settings.set(id, value);
+        else this._memory[id] = value;
+    }
+
+    static _types(value) {
+        return Array.isArray(value) ? value.filter((type) => typeof type === "string" && type) : [];
+    }
+
+    /** false when LiteGraph.Search.RememberUsage is off */
+    get remember() {
+        return this._get("remember") !== false;
+    }
+
+    /** @returns {string[]} */
+    favorites() {
+        return NodeSearchUsage._types(this._get("favorites"));
+    }
+
+    isFavorite(type) {
+        return this.favorites().includes(type);
+    }
+
+    /** Adds or removes a favourite (`on` defaults to the opposite); returns whether it is one now. */
+    toggleFavorite(type, on = !this.isFavorite(type)) {
+        if (typeof type !== "string" || !type) return false;
+        const list = this.favorites().filter((entry) => entry !== type);
+        if (on) list.push(type);
+        this._set("favorites", list);
+        this._changed();
+        return on;
+    }
+
+    /** @returns {string[]} recently inserted types, newest first */
+    recent() {
+        return NodeSearchUsage._types(this._get("recent"));
+    }
+
+    _counts() {
+        const value = this._get("counts");
+        return value && typeof value === "object" && value.types && typeof value.types === "object" ? value.types : {};
+    }
+
+    _decayed(entry, now) {
+        if (!entry || !(entry.score > 0)) return 0;
+        const age = Math.max(0, now - (entry.last ?? now));
+        return entry.score * 2 ** (-age / this.halfLife);
+    }
+
+    /** how many times a type was inserted */
+    count(type) {
+        return this._counts()[type]?.count ?? 0;
+    }
+
+    /** the type's frecency at `now`: insertions, each halved every halfLife */
+    frecency(type, now = Date.now()) {
+        return this._decayed(this._counts()[type], now);
+    }
+
+    /**
+     * Records an insertion: the type moves to the front of the recents and its frecency grows by one.
+     * @returns {boolean} false when nothing was recorded (RememberUsage off, or no type)
+     */
+    record(type, {
+        now = Date.now()
+    } = {}) {
+        if (typeof type !== "string" || !type || !this.remember) return false;
+        this._set("recent", [type, ...this.recent().filter((entry) => entry !== type)].slice(0, NodeSearchUsage.RECENT_LIMIT));
+        const types = {
+            ...this._counts()
+        };
+        const previous = types[type];
+        types[type] = {
+            count: (previous?.count ?? 0) + 1,
+            score: this._decayed(previous, now) + 1,
+            last: now
+        };
+        const names = Object.keys(types);
+        if (names.length > NodeSearchUsage.COUNT_LIMIT) {
+            names.sort((a, b) => this._decayed(types[a], now) - this._decayed(types[b], now));
+            for (const name of names.slice(0, names.length - NodeSearchUsage.COUNT_LIMIT))
+                if (name !== type) delete types[name];
+        }
+        this._set("counts", {
+            version: 1,
+            types
+        });
+        this._changed();
+        return true;
+    }
+
+    /** Forgets recents and counts; `favorites: true` forgets the favourites too. */
+    clear({
+        favorites = false
+    } = {}) {
+        this._set("recent", []);
+        this._set("counts", {
+            version: 1,
+            types: {}
+        });
+        if (favorites) this._set("favorites", []);
+        this._changed();
+    }
+
+    /**
+     * Everything ranking needs, read once per search.
+     * @returns {{now: number, remember: boolean, favorites: Set<string>, recent: Map<string, number>,
+     *   recentLimit: number, frecency(type: string): number}}
+     */
+    snapshot(now = Date.now()) {
+        const counts = this._counts();
+        const remember = this.remember;
+        return {
+            now,
+            remember,
+            favorites: new Set(this.favorites()),
+            recent: new Map((remember ? this.recent() : []).map((type, index) => [type, index])),
+            recentLimit: NodeSearchUsage.RECENT_LIMIT,
+            frecency: (type) => (remember ? this._decayed(counts[type], now) : 0),
+        };
+    }
+}
+
+/** tier scores of one word against one value (also NodeSearch.TIERS) */
+const NODE_SEARCH_TIERS = Object.freeze({
+    exact: 100,
+    firstWord: 80,
+    word: 65,
+    prefix: 60,
+    wordPrefix: 50,
+    initials: 48,
+    initialsPrefix: 40,
+    substring: 25,
+    typo: 22,
+    typo2: 18,
+    subsequence: 15,
+    orderBonus: 10,
+    sameValue: 12,
+});
+
+/** contextMatch without probing, for a type whose slots nothing declares */
+const UNKNOWN_SLOTS = Object.freeze({
+    grade: 0,
+    slot: null,
+    unknown: true
+});
+
+/** names of the event slot type (LiteGraph.EVENT / ACTION are -1) */
+const EVENT_TYPE_NAMES = new Set(["_event_", "event", "action", "-1"]);
+
+/** fields where typo and subsequence matching applies (the rest are too long or too noisy) */
+const FUZZY_FIELDS = new Set(["title", "type", "aliases", "keywords"]);
+/** fields whose initials are matched ("tuc" → toUpperCase, "mtn" → math/to_number) */
+const INITIALS_FIELDS = new Set(["title", "type", "aliases"]);
+
 class NodeSearch {
 
+    /** the 0.18 prefixes (kept for compatibility; see QUERY_PREFIXES for all built-ins) */
     static FILTER_PREFIXES = ["i", "o", "c", "s"];
+    static WEIGHTS = NODE_SEARCH_WEIGHTS;
+    static TIERS = NODE_SEARCH_TIERS;
+    /** capabilities whose nodes a "safe" probe may construct (see mayProbe) */
+    static PROBE_SAFE_CAPABILITIES = new Set(["browser", "dom", "webgl"]);
+
+    /**
+     * Built-in query prefixes: `match(def, value, context)` with a lower-case value. `empty: true`
+     * gives an empty value a meaning (`i:` = has inputs); other prefixes ignore it while typed.
+     */
+    static QUERY_PREFIXES = Object.freeze({
+        i: {
+            describe: "has an input that accepts this type (i: alone: has inputs)",
+            empty: true,
+            match: (def, value, context) => NodeSearch._hasSlotType(context.inputs(), value, "input")
+        },
+        o: {
+            describe: "has an output that gives this type (o: alone: has outputs)",
+            empty: true,
+            match: (def, value, context) => NodeSearch._hasSlotType(context.outputs(), value, "output")
+        },
+        c: {
+            describe: "category, or a sub-category",
+            match: (def, value) => {
+                const category = String(def.category ?? "").toLowerCase();
+                return category === value || category.startsWith(value + "/");
+            },
+            // every category and its parents ("math/trig" also gives "math")
+            values: () => NodeSearch._definitionValues((def) => {
+                const parts = String(def.category ?? "").replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+                return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+            }),
+        },
+        s: {
+            describe: "source",
+            match: (def, value) => String(def.source ?? "").toLowerCase().includes(value),
+            values: () => NodeSearch._definitionValues((def) => [def.source])
+        },
+        p: {
+            describe: "pack id or title",
+            match: (def, value) => {
+                const id = def.pack?.id;
+                if (!id) return false;
+                if (String(id).toLowerCase().includes(value)) return true;
+                return NodeSearch.normalize(LiteGraph.packs?.get?.(id)?.title ?? "").includes(NodeSearch.normalize(value));
+            },
+            values: () => NodeSearch._definitionValues((def) => [def.pack?.id])
+        },
+        t: {
+            describe: "tag (also #tag)",
+            match: (def, value) => (def.tags ?? []).some((tag) => tag === value || tag.startsWith(value)),
+            values: () => NodeSearch._definitionValues((def) => def.tags ?? [])
+        },
+        is: {
+            describe: "flag: favorite, recent, deprecated, experimental, all",
+            values: () => Object.keys(NodeSearch.QUERY_FLAGS),
+            match: (def, value, context) => {
+                const flag = NodeSearch.resolveFlag(value);
+                return flag ? NodeSearch.QUERY_FLAGS[flag](def, context) : false;
+            }
+        },
+    });
+
+    /** `is:` flags; `is:deprecated` and `is:experimental` also lift the filters that hide those types */
+    static QUERY_FLAGS = Object.freeze({
+        // provider items are recorded under their key (presets:x), node types under the type
+        favorite: (def, context) => context.favorites().has(def._searchKey ?? def.type),
+        recent: (def, context) => context.recent().has(def._searchKey ?? def.type),
+        deprecated: (def) => !!def.deprecated,
+        experimental: (def) => !!def.experimental,
+        // lifts every definition filter: deprecated, experimental, packs outside the flavour
+        all: () => true,
+    });
+
+    static QUERY_FLAG_ALIASES = Object.freeze({
+        favourite: "favorite",
+        favorites: "favorite",
+        favourites: "favorite",
+        fav: "favorite",
+        recents: "recent"
+    });
+
+    /** sorted distinct values `pick(def)` gives over the registered, visible definitions (prefix completion) */
+    static _definitionValues(pick) {
+        const values = new Set();
+        for (const type of Object.keys(LiteGraph.registered_node_types ?? {})) {
+            const def = LiteGraph.getNodeDefinition(type);
+            if (!def || def.hidden) continue;
+            for (const value of pick(def) ?? [])
+                if (value !== null && value !== undefined && value !== "") values.add(String(value));
+        }
+        return [...values].sort((a, b) => a.localeCompare(b));
+    }
+
+    /** true when one of the slot `types` connects with `wanted` (see slotMatch); an empty `wanted` means any slot */
+    static _hasSlotType(types, wanted, direction) {
+        if (wanted === "") return types.length > 0;
+        const search = NodeSearch._instance();
+        return types.some((type) => search.slotGrade(wanted, type, direction) > 0);
+    }
+
+    // ---- slot types ------------------------------------------------------------------------------
+
+    /** what a slot type is: a wildcard ("*", "", 0), an event (EVENT/ACTION, "_event_"), or a list of names */
+    static _slotKind(type) {
+        if (type === 0 || type === null || type === undefined) return {
+            wild: true
+        };
+        if (type === LiteGraph.EVENT || type === LiteGraph.ACTION) return {
+            event: true
+        };
+        const text = String(type).trim().toLowerCase();
+        if (text === "" || text === "*" || text === "0") return {
+            wild: true
+        };
+        if (EVENT_TYPE_NAMES.has(text) || text === String(LiteGraph.EVENT)) return {
+            event: true
+        };
+        const members = [...new Set(text.split(/[|,]/).map((member) => member.trim()).filter(Boolean))];
+        return members.includes("*") ? {
+            wild: true
+        } : {
+            members
+        };
+    }
+
+    /** a slot type as LiteGraph.isValidConnection expects it */
+    static _canonicalSlotType(type, kind = NodeSearch._slotKind(type)) {
+        if (kind.wild) return "*";
+        if (kind.event) return LiteGraph.EVENT;
+        return String(type);
+    }
+
+    /**
+     * How well a slot of type `slotType` connects with `wanted`, the type at the other end:
+     *
+     *   3   exact: the same type (also an event to an event)
+     *   2   member: they share one member of a multi-type ("number,string")
+     *   1.5 related: other names that LiteGraph.isValidConnection still accepts (a host's own rule,
+     *       for example value-type aliases)
+     *   1   wildcard: either side is "*", "" or 0
+     *   0   none
+     *
+     * `direction` is the side `slotType` is on: "input" (it receives `wanted`) or "output" (it gives
+     * `wanted`). LiteGraph.isValidConnection has the final word: a link it refuses grades 0.
+     * @param {string|number} wanted
+     * @param {string|number} slotType
+     * @param {"input"|"output"} [direction]
+     * @returns {number}
+     */
+    static slotMatch(wanted, slotType, direction = "input") {
+        return NodeSearch._instance().slotGrade(wanted, slotType, direction);
+    }
+
+    /** {@link NodeSearch.slotMatch}, cached per pair while LiteGraph.isValidConnection stays the same */
+    slotGrade(wanted, slotType, direction = "input") {
+        const check = LiteGraph.isValidConnection;
+        if (this._grades?.check !== check) this._grades = {
+            check,
+            map: new Map()
+        };
+        const key = `${direction}\u0000${typeof wanted}:${wanted}\u0000${typeof slotType}:${slotType}`;
+        let grade = this._grades.map.get(key);
+        if (grade !== undefined) return grade;
+        const a = NodeSearch._slotKind(wanted);
+        const b = NodeSearch._slotKind(slotType);
+        if (a.event || b.event) grade = a.event && b.event ? 3 : 0; // events meet events only
+        else if (a.wild || b.wild) grade = 1;
+        else if (a.members.join("|") === b.members.join("|")) grade = 3;
+        else if (a.members.some((member) => b.members.includes(member))) grade = 2;
+        else grade = 1.5; // only if the canvas accepts it (below)
+        if (grade > 0) {
+            const from = direction === "input" ? wanted : slotType;
+            const to = direction === "input" ? slotType : wanted;
+            const fromKind = direction === "input" ? a : b;
+            const toKind = direction === "input" ? b : a;
+            let valid = false;
+            try {
+                valid = !!check.call(LiteGraph, NodeSearch._canonicalSlotType(from, fromKind), NodeSearch._canonicalSlotType(to, toKind));
+            } catch {
+                valid = false;
+            }
+            if (!valid) grade = 0;
+        }
+        if (this._grades.map.size > 4096) this._grades.map.clear();
+        this._grades.map.set(key, grade);
+        return grade;
+    }
 
     constructor() {
         /** @type {Map<string, {id: string, name: string, predicate: (def: object) => boolean, enabled: () => boolean}>} */
         this._filters = new Map();
+        /** @type {Map<string, object>} type → search entry (see entryFor) */
+        this._entries = new Map();
+        /** configure() choices; `weights` holds overrides only (see the `weights` getter) */
+        this._options = {
+            fuzzy: null,
+            weights: {},
+            preset: null,
+            sort: null
+        };
+        this._weights = null;
+        /** @type {Map<string, {prefix: string, describe: string, match: Function, values?: Function}>} see registerQueryPrefix */
+        this._prefixes = new Map();
+        /** @type {Map<string, {id: string, rank: Function, weight: number}>} see registerRanker */
+        this._rankers = new Map();
+        /** favourites, recents and frequencies (see NodeSearchUsage) */
+        this.usage = new NodeSearchUsage();
+        /** @type {Map<string, object>} see registerSearchProvider */
+        this._providers = new Map();
+        /** provider item → its search definition (see providerDefinition) */
+        this._itemDefs = new WeakMap();
+    }
+
+    static PRESETS = NODE_SEARCH_PRESETS;
+    static SORT_MODES = NODE_SEARCH_SORT_MODES;
+
+    static _setting(id) {
+        const settings = LiteGraph.settings;
+        return settings?.has?.(id) ? settings.get(id) : null;
+    }
+
+    /**
+     * Tunes matching and ranking. Every option left out keeps its value; `null` goes back to the setting.
+     * - `fuzzy`: "off" (prefixes, words, initials, substrings), "subsequence" (adds letters in order),
+     *   "typo" (adds both). Order: configure, then the preset, then `LiteGraph.Search.Fuzzy`, else "typo".
+     * - `preset`: a name from NodeSearch.PRESETS ("balanced", "strict", "habit"); else
+     *   `LiteGraph.Search.Weights`.
+     * - `weights`: overrides on top of the preset (see NodeSearch.WEIGHTS); a key set to null drops
+     *   its override, `weights: null` drops them all.
+     * - `sort`: a mode from NodeSearch.SORT_MODES; else `LiteGraph.Search.Sort`, else "relevance".
+     * - `halfLife`: of the usage frecency, in ms.
+     * @param {{fuzzy?: "off"|"subsequence"|"typo"|null, preset?: string|null, weights?: object|null, sort?: string|null, halfLife?: number}} options
+     * @returns {{fuzzy: string, preset: string, sort: string, weights: object, halfLife: number}} the options in force
+     */
+    configure({
+        fuzzy,
+        preset,
+        weights,
+        sort,
+        halfLife
+    } = {}) {
+        if (fuzzy !== undefined) this._options.fuzzy = fuzzy;
+        if (preset !== undefined) {
+            if (preset !== null && !Object.hasOwn(NODE_SEARCH_PRESETS, preset)) throw new RangeError(`unknown node search preset: ${preset}`);
+            this._options.preset = preset;
+        }
+        if (sort !== undefined) {
+            if (sort !== null && !NODE_SEARCH_SORT_MODES.includes(sort)) throw new RangeError(`unknown node search sort: ${sort}`);
+            this._options.sort = sort;
+        }
+        if (weights === null) this._options.weights = {};
+        else if (weights) {
+            const next = {
+                ...this._options.weights,
+                ...weights
+            };
+            for (const key of Object.keys(next))
+                if (next[key] === null || next[key] === undefined) delete next[key];
+            this._options.weights = next;
+        }
+        if (halfLife !== undefined) this.usage.halfLife = halfLife > 0 ? halfLife : NodeSearchUsage.HALF_LIFE;
+        this._weights = null;
+        this._scoringCache = null;
+        return {
+            fuzzy: this.fuzzy,
+            preset: this.preset,
+            sort: this.sortMode,
+            weights: {
+                ...this.weights
+            },
+            halfLife: this.usage.halfLife
+        };
+    }
+
+    /** the preset in force: configure(), then LiteGraph.Search.Weights, else "balanced" */
+    get preset() {
+        if (this._options.preset) return this._options.preset;
+        const value = NodeSearch._setting("LiteGraph.Search.Weights");
+        return Object.hasOwn(NODE_SEARCH_PRESETS, value) ? value : "balanced";
+    }
+
+    /** the weights in force: defaults, then the preset, then configure() overrides (frozen) */
+    get weights() {
+        const preset = this.preset;
+        if (this._weights?.preset !== preset) {
+            this._weights = {
+                preset,
+                value: Object.freeze({
+                    ...NODE_SEARCH_WEIGHTS,
+                    ...NODE_SEARCH_PRESETS[preset].weights,
+                    ...this._options.weights
+                })
+            };
+        }
+        return this._weights.value;
+    }
+
+    /** the sort mode in force: configure(), then LiteGraph.Search.Sort, else "relevance" */
+    get sortMode() {
+        if (this._options.sort) return this._options.sort;
+        const value = NodeSearch._setting("LiteGraph.Search.Sort");
+        return NODE_SEARCH_SORT_MODES.includes(value) ? value : "relevance";
+    }
+
+    /** Grouping used by the search box and palette. */
+    get groupBy() {
+        const value = NodeSearch._setting("LiteGraph.Search.GroupBy");
+        return value === "category" || value === "pack" ? value : "none";
+    }
+
+    /** weights, fuzzy level and the best fuzzy score in force (search() keeps one per call in `_frame`) */
+    _scoring() {
+        const weights = this.weights;
+        const fuzzy = this.fuzzy;
+        let cached = this._scoringCache;
+        if (cached?.weights !== weights || cached.fuzzy !== fuzzy) {
+            // the best a fuzzy match can score: tried only when no strict match reaches it
+            const fuzzyCeiling = fuzzy === "off" ? 0 : NODE_SEARCH_TIERS.typo * Math.max(...[...FUZZY_FIELDS].map((field) => weights[field] ?? 0));
+            cached = this._scoringCache = {
+                weights,
+                fuzzy,
+                fuzzyCeiling
+            };
+        }
+        return cached;
+    }
+
+    /** the fuzzy level in force: configure(), then the preset, then the setting, else "typo" */
+    get fuzzy() {
+        if (this._options.fuzzy) return this._options.fuzzy;
+        const fromPreset = NODE_SEARCH_PRESETS[this.preset].fuzzy;
+        if (fromPreset) return fromPreset;
+        const value = NodeSearch._setting("LiteGraph.Search.Fuzzy");
+        return ["off", "subsequence", "typo"].includes(value) ? value : "typo";
+    }
+
+    /**
+     * Adds a ranking term. `rank(def, state)` returns points (or a fraction to scale by `weight`);
+     * `state` is what rankState() returns (usage snapshot, source definition, query, context, now).
+     * A ranker that throws or returns a non-number adds nothing.
+     * @param {string} id
+     * @param {(def: object, state: object) => number} rank
+     * @param {{weight?: number}} [options]
+     * @returns {() => void} disposer
+     */
+    registerRanker(id, rank, {
+        weight = 1
+    } = {}) {
+        if (typeof id !== "string" || !id) throw new TypeError("ranker id must be a non-empty string");
+        if (typeof rank !== "function") throw new TypeError(`ranker ${id}: rank must be a function`);
+        const entry = {
+            id,
+            rank,
+            weight
+        };
+        this._rankers.set(id, entry);
+        return () => {
+            if (this._rankers.get(id) === entry) this._rankers.delete(id);
+        };
+    }
+
+    /** @returns {Array<{id: string, weight: number}>} */
+    listRankers() {
+        return [...this._rankers.values()].map(({
+            id,
+            weight
+        }) => ({
+            id,
+            weight
+        }));
+    }
+
+    /**
+     * What the non-text ranking terms need, computed once per search.
+     * @param {{context?: object|null, node?: object|null, query?: object|null, now?: number}} [options]
+     *   `node`: the node a link is dragged from (its category and pack earn a bonus)
+     */
+    rankState({
+        context = null,
+        node = null,
+        query = null,
+        now = Date.now()
+    } = {}) {
+        const sourceType = node?.type ?? context?.node?.type ?? null;
+        return {
+            weights: this.weights,
+            now,
+            query,
+            context,
+            source: sourceType ? LiteGraph.getNodeDefinition(sourceType) : null,
+            usage: this.usage.snapshot(now),
+            rankers: [...this._rankers.values()],
+        };
+    }
+
+    /**
+     * Points beyond the text and the slot grade: favourite, recent, frequency, the source node's
+     * category and pack, registered rankers, minus the deprecated / experimental penalties.
+     * @param {object} def
+     * @param {object} [state] - from rankState()
+     */
+    rankBonus(def, state = this.rankState()) {
+        const weights = state.weights;
+        const usage = state.usage;
+        const type = def._searchKey ?? def.type;
+        let points = 0;
+        if (usage.favorites.has(type)) points += weights.favorite ?? 0;
+        if (usage.remember) {
+            const index = usage.recent.get(type);
+            if (index !== undefined) points += (weights.recent ?? 0) * (1 - index / usage.recentLimit);
+            const frecency = usage.frecency(type);
+            if (frecency > 0) points += (weights.frequent ?? 0) * (1 - Math.exp(-frecency / 3));
+        }
+        if (def.deprecated) points -= weights.deprecated ?? 0;
+        if (def.experimental) points -= weights.experimental ?? 0;
+        const source = state.source;
+        if (source) {
+            if (source.category && def.category === source.category) points += weights.sameCategory ?? 0;
+            if (source.pack?.id && def.pack?.id === source.pack.id) points += weights.samePack ?? 0;
+        }
+        for (const ranker of state.rankers) {
+            let value = 0;
+            try {
+                value = Number(ranker.rank(def, state));
+            } catch {
+                value = 0;
+            }
+            if (Number.isFinite(value)) points += value * ranker.weight;
+        }
+        return points;
+    }
+
+    /**
+     * Sorts results in place: `relevance` (score, then title, then type), `az` (title), `category`
+     * (category path, then relevance), `recent` (newest recent first, the rest by relevance),
+     * `frequent` (frecency, then relevance). Results need `type`, `score` and `def`; `id` (the
+     * usage key, a provider item's key) defaults to `type`.
+     * @param {Array<{type: string, id?: string, score: number, def?: object}>} results
+     * @param {string} [mode]
+     * @param {object} [state] - from rankState(), for the usage modes
+     */
+    sortResults(results, mode = this.sortMode, state = null) {
+        const title = (result) => String(result.def?.title ?? result.type);
+        const id = (result) => String(result.id ?? result.type);
+        const relevance = (a, b) => b.score - a.score || title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
+        let compare = relevance;
+        if (mode === "az") {
+            compare = (a, b) => title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
+        } else if (mode === "category") {
+            compare = (a, b) => String(a.def?.category ?? "").localeCompare(String(b.def?.category ?? "")) || relevance(a, b);
+        } else if (mode === "recent" || mode === "frequent") {
+            const usage = (state ?? this.rankState()).usage;
+            const key = new Map(results.map((result) => [result, mode === "recent" ?
+                usage.recent.get(id(result)) ?? Infinity :
+                -usage.frecency(id(result))
+            ]));
+            compare = (a, b) => (key.get(a) - key.get(b)) || relevance(a, b);
+        }
+        return results.sort(compare);
+    }
+
+    /**
+     * Groups already sorted results, keeping the order of the first match for each group and the
+     * order of matches within it. A flat list has a single group with a blank label.
+     * @template {{def: object, kind?: string}} T
+     * @param {T[]} results
+     * @param {"none"|"category"|"pack"} [by]
+     * @returns {Array<{key: string, label: string, items: T[]}>}
+     */
+    groupResults(results, by = this.groupBy) {
+        if (by !== "category" && by !== "pack") {
+            return results.length ? [{
+                key: "",
+                label: "",
+                items: results
+            }] : [];
+        }
+        const groups = new Map();
+        for (const result of results) {
+            const {
+                pack,
+                category
+            } = result.def;
+            const root = String(category ?? "").split("/")[0];
+            const providerKind = result.kind === "node" ? null : result.kind;
+            const key = by === "pack" ?
+                (pack?.id ? `pack:${pack.id}` : providerKind ? `provider:${providerKind}` : "pack:") :
+                `category:${root}`;
+            const label = by === "pack" ? (NodeSearch.packTitle(pack) ?? providerKind ?? "Other") : (root || "Other");
+            if (!groups.has(key)) groups.set(key, {
+                key,
+                label,
+                items: []
+            });
+            groups.get(key).items.push(result);
+        }
+        return [...groups.values()];
     }
 
     /**
      * Registers a definition filter. `predicate(def)` returns true to keep a definition;
-     * `enabled()` (default: always) decides whether the filter applies right now.
+     * `enabled()` (default: always) decides whether the filter applies right now. `lift` names an
+     * `is:` flag that switches the filter off for that query (`is:deprecated` shows deprecated types).
      * @returns {() => void} disposer
      */
     registerFilter({
         id,
         name = id,
         predicate,
-        enabled = () => true
+        enabled = () => true,
+        lift = null
     }) {
         if (typeof id !== "string" || !id) throw new TypeError("filter id must be a non-empty string");
         if (typeof predicate !== "function") throw new TypeError(`filter ${id}: predicate must be a function`);
@@ -33789,7 +35199,8 @@ class NodeSearch {
             id,
             name,
             predicate,
-            enabled
+            enabled,
+            lift
         };
         this._filters.set(id, entry);
         return () => {
@@ -33808,9 +35219,15 @@ class NodeSearch {
         }));
     }
 
-    /** true when no enabled definition filter rejects the definition */
-    passesFilters(def) {
+    /**
+     * true when no enabled definition filter rejects the definition
+     * @param {object} def
+     * @param {object} [query] - a parsed query: its `is:` flags lift filters registered with `lift`
+     */
+    passesFilters(def, query) {
+        const asked = query ? this._queryPlan(query).asked : null;
         for (const filter of this._filters.values()) {
+            if (asked?.has("all") || (filter.lift && asked?.has(filter.lift))) continue;
             let active = true;
             try {
                 active = filter.enabled();
@@ -33822,27 +35239,788 @@ class NodeSearch {
         return true;
     }
 
+    // ---- text ------------------------------------------------------------------------------------
+
+    /** lower case without accents ("Café" → "cafe"); keeps one character per character for ASCII */
+    static normalize(text) {
+        return String(text ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    }
+
     /**
-     * @param {string} text
-     * @returns {{terms: string[], filters: {i: string[], o: string[], c: string[], s: string[]}}}
+     * Words of a text, normalized: split on anything that is not a letter or a digit, and on
+     * camelCase ("toUpperCase" → to, upper, case; "JSONParse" → json, parse). Digits stay with
+     * their word ("vec3").
+     * @returns {string[]}
      */
-    static parseQuery(text) {
+    static tokenize(text) {
+        const spaced = String(text ?? "")
+            .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+            .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2");
+        return NodeSearch.normalize(spaced).split(/[^a-z0-9]+/).filter(Boolean);
+    }
+
+    /** Damerau-Levenshtein distance (optimal string alignment), stopping early above `max` */
+    static editDistance(a, b, max = Infinity) {
+        if (Math.abs(a.length - b.length) > max) return max + 1;
+        const rows = [Array.from({
+            length: b.length + 1
+        }, (_, j) => j)];
+        for (let i = 1; i <= a.length; i++) {
+            const row = [i];
+            let best = i;
+            for (let j = 1; j <= b.length; j++) {
+                const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                let d = Math.min(rows[i - 1][j] + 1, row[j - 1] + 1, rows[i - 1][j - 1] + cost);
+                if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, rows[i - 2][j - 2] + 1);
+                row.push(d);
+                if (d < best) best = d;
+            }
+            if (best > max) return max + 1;
+            rows.push(row);
+        }
+        return rows[a.length][b.length];
+    }
+
+    /** bit set of the letters (a–z) and digits (folded onto 6 bits) of a normalized text */
+    static letterMask(text) {
+        let mask = 0;
+        for (let i = 0; i < text.length; i++) {
+            const c = text.charCodeAt(i);
+            if (c >= 97 && c <= 122) mask |= 1 << (c - 97);
+            else if (c >= 48 && c <= 57) mask |= 1 << (26 + ((c - 48) % 6));
+        }
+        return mask;
+    }
+
+    /** number of set bits */
+    static _bits(mask) {
+        let n = 0;
+        for (let m = mask >>> 0; m; m &= m - 1) n++;
+        return n;
+    }
+
+    /** a value of an entry field: its text, tokens, initials and where each token starts in `text` */
+    static _value(raw) {
+        const original = String(raw ?? "");
+        const text = NodeSearch.normalize(original);
+        const tokens = NodeSearch.tokenize(original);
+        const starts = [];
+        let from = 0;
+        for (const token of tokens) {
+            const at = text.indexOf(token, from);
+            starts.push(at);
+            if (at >= 0) from = at + token.length;
+        }
+        return {
+            text,
+            tokens,
+            starts,
+            joined: tokens.join(" "),
+            initials: tokens.map((token) => token[0]).join(""),
+            mask: NodeSearch.letterMask(text),
+            tokenMasks: tokens.map((token) => NodeSearch.letterMask(token)),
+        };
+    }
+
+    // ---- entries ---------------------------------------------------------------------------------
+
+    /**
+     * The cached search entry of a definition, rebuilt when the definition object changes
+     * (registration, refreshNodeDefinition, pack changes all replace it).
+     */
+    entryFor(def) {
+        // provider items share their node type with the plain node: they have their own key
+        const key = def._searchKey ?? def.type;
+        const cached = this._entries.get(key);
+        if (cached && cached.def === def) return cached;
+        const value = NodeSearch._value;
+        const lastSegment = def.type.includes("/") ? def.type.slice(def.type.lastIndexOf("/") + 1) : null;
+        const entry = {
+            def,
+            fields: {
+                title: [value(def.title ?? def.type)],
+                type: [value(def.type), ...(lastSegment ? [value(lastSegment)] : [])],
+                aliases: (def.search_aliases ?? []).map(value),
+                tags: (def.tags ?? []).map(value),
+                keywords: (def.keywords ?? []).map(value),
+                category: def.category ? [value(def.category)] : [],
+                pack: def.pack?.id ? [value(def.pack.id)] : [],
+                description: def.description ? [value(def.description)] : [],
+            },
+            slots: null, // {version, registries, inputs, outputs}: see _entrySlots
+            // tokens of the full type that belong to its path ("string" in string/toFixed): they score as the category
+            typePathTokens: lastSegment ? NodeSearch.tokenize(def.type.slice(0, def.type.lastIndexOf("/"))).length : 0,
+        };
+        this._entries.set(key, entry);
+        return entry;
+    }
+
+    /** forgets cached entries (all, or one type) */
+    invalidate(type) {
+        if (type === undefined) this._entries.clear();
+        else this._entries.delete(type);
+    }
+
+    /** slot types of an entry, resolved once per slot-type registry version (see _slotTypes) */
+    _entrySlots(entry) {
+        const version = LiteGraph.slot_types_version ?? 0;
+        const cached = entry.slots;
+        if (cached && cached.version === version && cached.in === LiteGraph.registered_slot_in_types && cached.out === LiteGraph.registered_slot_out_types) return cached;
+        const def = entry.def;
+        let inputs, outputs, knownInputs, knownOutputs, inputList, outputList;
+        entry.slots = {
+            version,
+            in: LiteGraph.registered_slot_in_types,
+            out: LiteGraph.registered_slot_out_types,
+            // lower-case slot types for i:/o: (may probe), resolved on first use
+            get inputs() {
+                return (inputs ??= NodeSearch._slotTypes(def, true));
+            },
+            get outputs() {
+                return (outputs ??= NodeSearch._slotTypes(def, false));
+            },
+            get knownInputs() {
+                return (knownInputs ??= NodeSearch._slotTypes(def, true, false));
+            },
+            get knownOutputs() {
+                return (knownOutputs ??= NodeSearch._slotTypes(def, false, false));
+            },
+            // slots with index and name, resolved on first use (connection contexts)
+            get inputList() {
+                return (inputList ??= NodeSearch._slotList(def, true));
+            },
+            get outputList() {
+                return (outputList ??= NodeSearch._slotList(def, false));
+            },
+            // the same without probing: null when neither the definition nor the registry knows the slots
+            get knownInputList() {
+                return inputList ?? NodeSearch._slotList(def, true, false);
+            },
+            get knownOutputList() {
+                return outputList ?? NodeSearch._slotList(def, false, false);
+            },
+        };
+        return entry.slots;
+    }
+
+    // ---- matching --------------------------------------------------------------------------------
+
+    /**
+     * Best tier of one query word against one value.
+     * @returns {{score: number, token: number, range: [number, number]|null, ranges?: Array<[number, number]>}|null}
+     */
+    static _matchValue(term, value, fuzzy, initialsToo = true) {
+        return NodeSearch._matchStrict(term, value, initialsToo) ?? NodeSearch._matchFuzzy(term, value, fuzzy, NodeSearch.letterMask(term));
+    }
+
+    /** the tiers down to substring (no typos, no subsequences) */
+    static _matchStrict(term, value, initialsToo = true) {
+        const T = NODE_SEARCH_TIERS;
+        const {
+            text,
+            tokens,
+            starts,
+            initials
+        } = value;
+        if (!text) return null;
+        if (text === term) return {
+            score: T.exact,
+            token: 0,
+            range: [0, text.length]
+        };
+        let index = tokens.indexOf(term);
+        if (index === 0) return {
+            score: T.firstWord,
+            token: 0,
+            range: [starts[0], starts[0] + term.length]
+        };
+        if (index > 0) return {
+            score: T.word,
+            token: index,
+            range: [starts[index], starts[index] + term.length]
+        };
+        if (text.startsWith(term)) return {
+            score: T.prefix,
+            token: 0,
+            range: [0, term.length]
+        };
+        index = tokens.findIndex((token) => token.startsWith(term));
+        if (index >= 0) return {
+            score: T.wordPrefix,
+            token: index,
+            range: [starts[index], starts[index] + term.length]
+        };
+        if (initialsToo && term.length >= 2 && tokens.length >= 2 && /^[a-z0-9]+$/.test(term)) {
+            const initialsRanges = () => term.split("").map((_, i) => [starts[i], starts[i] + 1]);
+            if (initials === term) return {
+                score: T.initials,
+                token: 0,
+                range: null,
+                ranges: initialsRanges()
+            };
+            if (initials.startsWith(term)) return {
+                score: T.initialsPrefix,
+                token: 0,
+                range: null,
+                ranges: initialsRanges()
+            };
+        }
+        const at = text.indexOf(term);
+        if (at >= 0) {
+            const token = starts.findLastIndex((start) => start >= 0 && start <= at);
+            return {
+                score: T.substring,
+                token: Math.max(token, 0),
+                range: [at, at + term.length]
+            };
+        }
+        return null;
+    }
+
+    /**
+     * The typo and subsequence tiers. `termMask` (letterMask of the term) rejects values early: each
+     * edit brings at most one letter the value lacks, and a subsequence needs every letter.
+     */
+    static _matchFuzzy(term, value, fuzzy, termMask) {
+        if (!fuzzy || fuzzy === "off" || term.length < 3) return null;
+        const T = NODE_SEARCH_TIERS;
+        const {
+            text,
+            tokens,
+            starts
+        } = value;
+        const missing = NodeSearch._bits(termMask & ~value.mask);
+        if (fuzzy === "typo" && term.length >= 4 && missing <= (term.length >= 8 ? 2 : 1)) {
+            const max = term.length >= 8 ? 2 : 1;
+            let best = null;
+            tokens.forEach((token, i) => {
+                if (NodeSearch._bits(termMask & ~value.tokenMasks[i]) > max) return;
+                const d = NodeSearch.editDistance(term, token, max);
+                if (d <= max && (!best || d < best.d)) best = {
+                    d,
+                    i
+                };
+            });
+            if (best) {
+                const start = starts[best.i];
+                return {
+                    score: best.d <= 1 ? T.typo : T.typo2,
+                    token: best.i,
+                    range: [start, start + tokens[best.i].length]
+                };
+            }
+        }
+        if (missing === 0) {
+            // letters in order: the tighter they sit, the higher the score
+            const positions = NodeSearch._tightestSubsequence(term, text);
+            if (!positions) return null;
+            const span = positions[positions.length - 1] - positions[0] + 1;
+            // letters too scattered to mean anything; short terms must sit closer ("add" is not a·u·d·io d·elay)
+            if (term.length / span < (term.length <= 4 ? 0.6 : 0.4)) return null;
+            return {
+                score: T.subsequence * (term.length / span),
+                token: 0,
+                range: null,
+                ranges: positions.map((p) => [p, p + 1])
+            };
+        }
+        return null;
+    }
+
+    /**
+     * Positions of the letters of `term` in order in `text` with the smallest span (a greedy scan
+     * from each occurrence of the first letter, then pulled tight from the end); null when absent.
+     */
+    static _tightestSubsequence(term, text) {
+        let best = null;
+        for (let start = text.indexOf(term[0]); start >= 0; start = text.indexOf(term[0], start + 1)) {
+            let end = start;
+            for (let i = 1; i < term.length && end >= 0; i++) end = text.indexOf(term[i], end + 1);
+            if (end < 0) break; // no later start can complete either
+            // walk back from the end so each letter sits as late as it can
+            const positions = new Array(term.length);
+            positions[term.length - 1] = end;
+            for (let i = term.length - 2; i >= 0; i--) positions[i] = text.lastIndexOf(term[i], positions[i + 1] - 1);
+            const span = end - positions[0];
+            if (!best || span < best[best.length - 1] - best[0]) best = positions;
+            if (span === term.length - 1) break; // contiguous: cannot be tighter
+        }
+        return best;
+    }
+
+    /** a quoted phrase ready to match: its normalized text and its tokens joined by spaces; null when empty */
+    static _preparePhrase(phrase) {
+        const text = NodeSearch.normalize(phrase).trim().replace(/\s+/g, " ");
+        if (!text) return null;
+        return {
+            text,
+            joined: NodeSearch.tokenize(phrase).join(" "),
+            compact: text.replace(/ /g, "")
+        };
+    }
+
+    /**
+     * Best tier of a phrase against one value: whole value, whole words (first or later), words
+     * starting the phrase, else anywhere. No typos: a phrase is meant literally.
+     */
+    static _matchPhrase(phrase, value) {
+        const T = NODE_SEARCH_TIERS;
+        const {
+            text,
+            joined,
+            starts
+        } = value;
+        if (!text) return null;
+        if (text === phrase.text || (phrase.joined && joined === phrase.joined)) return {
+            score: T.exact,
+            token: 0,
+            range: [0, text.length]
+        };
+        let best = null;
+        if (phrase.joined) {
+            const words = phrase.joined.split(" ");
+            for (let at = joined.indexOf(phrase.joined); at >= 0; at = joined.indexOf(phrase.joined, at + 1)) {
+                const startsWord = at === 0 || joined[at - 1] === " ";
+                const end = at + phrase.joined.length;
+                const endsWord = end === joined.length || joined[end] === " ";
+                const token = joined.slice(0, at).split(" ").length - 1;
+                const score = startsWord && endsWord ? (token === 0 ? T.firstWord : T.word) :
+                    startsWord ? (token === 0 ? T.prefix : T.wordPrefix) : T.substring;
+                if (best && score <= best.score) continue;
+                const first = starts[token],
+                    last = starts[token + words.length - 1];
+                best = {
+                    score,
+                    token,
+                    range: startsWord && first >= 0 && last >= 0 ? [first, last + words[words.length - 1].length] : null
+                };
+            }
+        }
+        if (!best) {
+            const at = text.indexOf(phrase.text);
+            if (at >= 0) best = {
+                score: T.substring,
+                token: Math.max(starts.findLastIndex((start) => start >= 0 && start <= at), 0),
+                range: [at, at + phrase.text.length]
+            };
+        }
+        return best;
+    }
+
+    /** where a phrase sits in a title, for highlighting ("to upper" in "toUpperCase" too) */
+    static _phraseRange(phrase, title) {
+        const match = NodeSearch._matchPhrase(phrase, title);
+        if (match?.range) return match.range;
+        const at = title.text.indexOf(phrase.compact);
+        return at >= 0 ? [at, at + phrase.compact.length] : null;
+    }
+
+    /**
+     * Scores a definition for the query's words.
+     * @param {object} def - from LiteGraph.getNodeDefinition
+     * @param {{terms: string[]}} query
+     * @returns {{score: number, ranges: Array<[number, number]>}|null} null when a word matches nothing;
+     *   `ranges` are the matched character ranges of the title
+     */
+    scoreDefinition(def, query) {
+        const terms = NodeSearch._prepareTerms(query);
+        if (!terms.length) return {
+            score: 0,
+            ranges: []
+        };
+        const entry = this.entryFor(def);
+        const {
+            weights,
+            fuzzy,
+            fuzzyCeiling
+        } = this._frame ?? this._scoring();
+        let total = 0;
+        const ranges = [];
+        // per value (field + index): the token each word matched, for the word-order bonus
+        const hits = terms.length > 1 ? new Map() : null;
+        for (const item of terms) {
+            const {
+                term,
+                mask,
+                phrase
+            } = item;
+            let best = null;
+            const consider = (field, valueIndex, match, weight) => {
+                // a word on the type's path ("string" in string/toFixed) counts as the category
+                const onPath = field === "type" && valueIndex === 0 && match.token < entry.typePathTokens;
+                if (onPath) weight = Math.min(weight, weights.category ?? 0);
+                if (hits) {
+                    const key = onPath ? "typePath:0" : `${field}:${valueIndex}`;
+                    if (!hits.has(key)) hits.set(key, []);
+                    hits.get(key).push({
+                        item,
+                        token: match.token
+                    });
+                }
+                const score = match.score * weight;
+                if (!best || score > best.score) best = {
+                    score,
+                    field,
+                    valueIndex,
+                    match
+                };
+            };
+            for (const field in entry.fields) {
+                const weight = weights[field] ?? 0;
+                if (!weight) continue;
+                const values = entry.fields[field];
+                const initialsToo = INITIALS_FIELDS.has(field);
+                for (let i = 0; i < values.length; i++) {
+                    const match = phrase ? NodeSearch._matchPhrase(phrase, values[i]) : NodeSearch._matchStrict(term, values[i], initialsToo);
+                    if (match) consider(field, i, match, weight);
+                }
+            }
+            if (!phrase && (!best || best.score < fuzzyCeiling) && term.length >= 3) {
+                for (const field of FUZZY_FIELDS) {
+                    const weight = weights[field] ?? 0;
+                    const values = entry.fields[field];
+                    if (!weight || !values) continue;
+                    for (let i = 0; i < values.length; i++) {
+                        const match = NodeSearch._matchFuzzy(term, values[i], fuzzy, mask);
+                        if (match) consider(field, i, match, weight);
+                    }
+                }
+            }
+            if (!best) return null;
+            total += best.score;
+            if (best.field === "title" && (best.match.range || best.match.ranges)) {
+                if (best.match.range) ranges.push(best.match.range);
+                if (best.match.ranges) ranges.push(...best.match.ranges);
+            } else {
+                // still highlight the word in the title when it appears there
+                const title = entry.fields.title[0];
+                const range = phrase ? NodeSearch._phraseRange(phrase, title) : NodeSearch._matchValue(term, title, "off")?.range;
+                if (range) ranges.push(range);
+            }
+        }
+        // every word inside one title, type or alias: "to string" prefers toString to toFixed (tagged "string")
+        if (hits) {
+            for (const [key, list] of hits) {
+                if (!INITIALS_FIELDS.has(key.slice(0, key.indexOf(":")))) continue;
+                if (terms.every((item) => list.some((hit) => hit.item === item))) {
+                    total += NODE_SEARCH_TIERS.sameValue;
+                    break;
+                }
+            }
+        }
+        // words in query order inside one value (title or type): "xyz to vec3" prefers XYZ->Vec3
+        if (hits) {
+            for (const list of hits.values()) {
+                const tokens = terms.map((item) => list.find((hit) => hit.item === item)?.token);
+                if (tokens.every((token, i) => token !== undefined && (i === 0 || token > tokens[i - 1]))) {
+                    total += NODE_SEARCH_TIERS.orderBonus;
+                    break;
+                }
+            }
+        }
+        return {
+            score: total,
+            ranges: NodeSearch._toOriginalRanges(NodeSearch._mergeRanges(ranges), entry)
+        };
+    }
+
+    /**
+     * Ranges in the normalized title mapped to the title as written. Normalizing can change the
+     * length (Hangul syllables and kana with a voicing mark decompose, "ﬁ" becomes "fi"), so the
+     * offsets the matcher found would mark the wrong letters.
+     */
+    static _toOriginalRanges(ranges, entry) {
+        if (!ranges.length) return ranges;
+        const map = (entry.titleOffsets ??= NodeSearch._offsetMap(String(entry.def.title ?? "")) ?? false);
+        if (!map) return ranges;
+        // an end inside a decomposed letter takes the whole letter
+        const after = (end) => {
+            let k = end;
+            while (k < map.length - 1 && map[k] === map[end - 1]) k++;
+            return map[k];
+        };
+        return ranges.map(([start, end]) => [map[start], end > start ? after(end) : map[start]]);
+    }
+
+    /**
+     * For each offset of normalize(text) (and its end), the offset in `text`; null when they are the
+     * same or when normalizing letter by letter does not give the same text.
+     */
+    static _offsetMap(text) {
+        const normalized = NodeSearch.normalize(text);
+        let built = "";
+        const map = [];
+        let at = 0;
+        for (const ch of text) {
+            const part = NodeSearch.normalize(ch);
+            for (let i = 0; i < part.length; i++) map.push(at);
+            built += part;
+            at += ch.length;
+        }
+        map.push(at);
+        if (built !== normalized) return null;
+        if (normalized.length === text.length && map.every((offset, index) => offset === index)) return null;
+        return map;
+    }
+
+    /**
+     * The words and phrases a query must match, in the order typed (`tokens` when parsed, else
+     * `terms` then `phrases`), normalized, with letter masks; cached per query object.
+     */
+    static _prepareTerms(query) {
+        NodeSearch._prepared ??= new WeakMap();
+        const source = query.tokens ?? query.terms;
+        let prepared = NodeSearch._prepared.get(query);
+        if (!prepared || prepared.source !== source || prepared.terms0 !== query.terms) {
+            const pieces = query.tokens ?
+                query.tokens.filter((token) => !token.negate && (token.kind === "term" || token.kind === "phrase")) :
+                [...(query.terms ?? []).map((value) => ({
+                    kind: "term",
+                    value
+                })), ...(query.phrases ?? []).map((value) => ({
+                    kind: "phrase",
+                    value
+                }))];
+            const terms = [];
+            for (const piece of pieces) {
+                if (piece.kind === "phrase") {
+                    const phrase = NodeSearch._preparePhrase(piece.value);
+                    if (phrase) terms.push({
+                        term: phrase.text,
+                        mask: 0,
+                        phrase
+                    });
+                } else {
+                    const term = NodeSearch.normalize(piece.value);
+                    if (term) terms.push({
+                        term,
+                        mask: NodeSearch.letterMask(term),
+                        phrase: null
+                    });
+                }
+            }
+            prepared = {
+                source,
+                terms0: query.terms,
+                terms
+            };
+            NodeSearch._prepared.set(query, prepared);
+        }
+        return prepared.terms;
+    }
+
+    static _mergeRanges(ranges) {
+        const sorted = ranges.filter((r) => r && r[0] >= 0).sort((a, b) => a[0] - b[0]);
+        const merged = [];
+        for (const [start, end] of sorted) {
+            const last = merged[merged.length - 1];
+            if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+            else merged.push([start, end]);
+        }
+        return merged;
+    }
+
+    // ---- query -----------------------------------------------------------------------------------
+
+    /**
+     * Adds a query prefix: `prefix:value` (and `-prefix:value`) then keeps or drops definitions by
+     * `match(def, value, context)`, where `value` is lower case and `context` gives `inputs()`,
+     * `outputs()` (slot types) and `search` (this instance). An empty value is ignored while it is
+     * being typed. Built-in prefixes cannot be replaced.
+     * @param {string} prefix - letters, digits, `_` or `-`, starting with a letter
+     * @param {{describe?: string, match: (def: object, value: string, context: object) => boolean, values?: () => string[]}} spec
+     * @returns {() => void} disposer
+     */
+    registerQueryPrefix(prefix, {
+        describe = "",
+        match,
+        values
+    } = {}) {
+        const key = String(prefix ?? "").toLowerCase();
+        if (!/^[a-z][a-z0-9_-]*$/.test(key)) throw new TypeError(`query prefix "${prefix}": use letters, digits, _ or -, starting with a letter`);
+        if (NodeSearch.QUERY_PREFIXES[key]) throw new Error(`query prefix "${key}" is built in`);
+        if (typeof match !== "function") throw new TypeError(`query prefix ${key}: match must be a function`);
+        const entry = {
+            prefix: key,
+            describe: String(describe),
+            match,
+            values
+        };
+        this._prefixes.set(key, entry);
+        return () => {
+            if (this._prefixes.get(key) === entry) this._prefixes.delete(key);
+        };
+    }
+
+    /**
+     * Every prefix the parser knows, built-ins first, for help text, chips and completion.
+     * @returns {Array<{prefix: string, describe: string, builtin: boolean, values: string[]|null}>}
+     */
+    listQueryPrefixes() {
+        const out = Object.entries(NodeSearch.QUERY_PREFIXES).map(([prefix, spec]) => ({
+            prefix,
+            describe: spec.describe,
+            builtin: true,
+            values: spec.values ? spec.values() : null,
+        }));
+        for (const entry of this._prefixes.values()) {
+            let values = null;
+            try {
+                values = entry.values ? [...entry.values()] : null;
+            } catch {
+                values = null;
+            }
+            out.push({
+                prefix: entry.prefix,
+                describe: entry.describe,
+                builtin: false,
+                values
+            });
+        }
+        return out;
+    }
+
+    /** the spec of a prefix (built-in or registered), or null */
+    _prefixSpec(prefix) {
+        return NodeSearch.QUERY_PREFIXES[prefix] ?? this._prefixes.get(prefix) ?? null;
+    }
+
+    /** the search whose registered prefixes and caches the static helpers use */
+    static _instance() {
+        return typeof LiteGraph.nodeSearch?.scoreDefinition === "function" ? LiteGraph.nodeSearch : (NodeSearch._default ??= new NodeSearch());
+    }
+
+    /**
+     * Parses query text. Plain words go to `terms` and known prefixes to `filters`, exactly as
+     * before; the rest is new:
+     *
+     *   "two words"  phrase (`phrases`)        -word, -"a b", -c:math  exclusion (`exclude`)
+     *   p:pack       pack id or title          #tag, t:tag             tag (prefix of a tag)
+     *   is:favorite|recent|deprecated|experimental|all                 flags
+     *   i: / o:      with no type: has inputs / outputs
+     *
+     * Unknown prefixes stay plain words (`http:x` is a word). `tokens` keeps each piece with its
+     * position in the text (`start`, `end`), for chips and completion.
+     * @param {string} text
+     * @param {NodeSearch} [search] - whose registered prefixes count (default LiteGraph.nodeSearch)
+     * @returns {{terms: string[], phrases: string[], filters: Object<string, string[]>,
+     *   exclude: {terms: string[], phrases: string[], filters: Object<string, string[]>},
+     *   tokens: Array<{kind: "term"|"phrase"|"filter", raw: string, value: string, prefix?: string, negate: boolean, start: number, end: number}>}}
+     */
+    static parseQuery(text, search = NodeSearch._instance()) {
+        const source = String(text ?? "");
+        const emptyFilters = () => Object.fromEntries(Object.keys(NodeSearch.QUERY_PREFIXES).map((key) => [key, []]));
         const query = {
             terms: [],
-            filters: {
-                i: [],
-                o: [],
-                c: [],
-                s: []
-            }
+            phrases: [],
+            filters: emptyFilters(),
+            exclude: {
+                terms: [],
+                phrases: [],
+                filters: emptyFilters()
+            },
+            tokens: []
         };
-        for (const token of String(text ?? "").trim().split(/\s+/)) {
-            if (!token) continue;
-            const match = /^([ioIOcCsS]):(.+)$/.exec(token);
-            if (match) query.filters[match[1].toLowerCase()].push(match[2].toLowerCase());
-            else query.terms.push(token.toLowerCase());
+        const known = (prefix) => !!(search?._prefixSpec ? search._prefixSpec(prefix) : NodeSearch.QUERY_PREFIXES[prefix]);
+        const isSpace = (ch) => /\s/.test(ch);
+        // a quoted run from `at` (on the opening quote): its text and where it ends (after the closing quote, or the end)
+        const quoted = (at) => {
+            const close = source.indexOf('"', at + 1);
+            return close < 0 ? {
+                value: source.slice(at + 1),
+                end: source.length
+            } : {
+                value: source.slice(at + 1, close),
+                end: close + 1
+            };
+        };
+        const word = (at) => {
+            let end = at;
+            while (end < source.length && !isSpace(source[end])) end++;
+            return end;
+        };
+        let pos = 0;
+        while (pos < source.length) {
+            if (isSpace(source[pos])) {
+                pos++;
+                continue;
+            }
+            const start = pos;
+            const negate = source[pos] === "-" && pos + 1 < source.length && /[\p{L}#"_]/u.test(source[pos + 1]);
+            const body = negate ? pos + 1 : pos;
+            const target = negate ? query.exclude : query;
+            let token;
+            const prefixed = /^([A-Za-z][A-Za-z0-9_-]*):/.exec(source.slice(body, word(body)));
+            if (source[body] === '"') {
+                const {
+                    value,
+                    end
+                } = quoted(body);
+                token = {
+                    kind: "phrase",
+                    value: value.toLowerCase().trim(),
+                    end
+                };
+            } else if (source[body] === "#" && body + 1 < source.length && !isSpace(source[body + 1])) {
+                const end = word(body);
+                token = {
+                    kind: "filter",
+                    prefix: "t",
+                    value: source.slice(body + 1, end).toLowerCase(),
+                    end
+                };
+            } else if (prefixed && known(prefixed[1].toLowerCase())) {
+                const at = body + prefixed[0].length;
+                const {
+                    value,
+                    end
+                } = source[at] === '"' ? quoted(at) : {
+                    value: source.slice(at, word(at)),
+                    end: word(at)
+                };
+                token = {
+                    kind: "filter",
+                    prefix: prefixed[1].toLowerCase(),
+                    value: value.toLowerCase().trim(),
+                    end
+                };
+            } else {
+                const end = word(body);
+                token = {
+                    kind: "term",
+                    value: source.slice(body, end).toLowerCase(),
+                    end
+                };
+            }
+            pos = token.end;
+            if (token.kind === "phrase" && !token.value) continue; // "" while typing
+            if (token.kind === "term") target.terms.push(token.value);
+            else if (token.kind === "phrase") target.phrases.push(token.value);
+            else(target.filters[token.prefix] ??= []).push(token.value);
+            query.tokens.push({
+                kind: token.kind,
+                ...(token.prefix ? {
+                    prefix: token.prefix
+                } : {}),
+                value: token.value,
+                negate,
+                raw: source.slice(start, token.end),
+                start,
+                end: token.end
+            });
         }
         return query;
+    }
+
+    /** a parsed query, or a bare filters object (the 0.18 shape) wrapped as one */
+    static _asQuery(queryOrFilters) {
+        if (queryOrFilters?.filters) return queryOrFilters;
+        return {
+            terms: [],
+            phrases: [],
+            filters: queryOrFilters ?? {},
+            exclude: null
+        };
     }
 
     /**
@@ -33851,7 +36029,7 @@ class NodeSearch {
      * created (outputs reach the registry only with `auto_load_slot_types`). A constructor that throws
      * leaves the type without slot types.
      */
-    static _slotTypes(def, input) {
+    static _slotTypes(def, input, probe = true) {
         const declared = input ? def.inputs : def.outputs;
         if (declared) return declared.map((slot) => String(slot.type ?? "").toLowerCase());
         const registry = input ? LiteGraph.registered_slot_in_types : LiteGraph.registered_slot_out_types;
@@ -33859,9 +36037,80 @@ class NodeSearch {
         for (const [slotType, entry] of Object.entries(registry ?? {})) {
             if (entry?.nodes?.includes?.(def.type)) types.push(String(slotType).toLowerCase());
         }
-        if (types.length) return types;
+        if (types.length || !probe) return types;
         const probed = NodeSearch._probeSlots(def.type);
         return probed ? (input ? probed.inputs : probed.outputs) : types;
+    }
+
+    /**
+     * The slots of a registered type with index, name and type (as declared, not lower-cased), in the
+     * order _slotTypes uses: its definition, else the slot-type registry (index -1: only the type is
+     * known), else a probe instance. A probe constructs a node, which may have side effects (a MIDI
+     * node asks for device access), so it stays the last resort.
+     * @returns {Array<{index: number, name: string|null, type: *}>}
+     */
+    static _slotList(def, input, probe = true) {
+        const declared = input ? def.inputs : def.outputs;
+        if (declared) return declared.map((slot, index) => ({
+            index,
+            name: slot.name ?? null,
+            type: slot.type ?? 0
+        }));
+        const registry = input ? LiteGraph.registered_slot_in_types : LiteGraph.registered_slot_out_types;
+        const known = [];
+        for (const [slotType, entry] of Object.entries(registry ?? {})) {
+            if (entry?.nodes?.includes?.(def.type)) known.push({
+                index: -1,
+                name: null,
+                type: slotType
+            });
+        }
+        if (known.length) return known;
+        if (!probe) return null;
+        const probed = NodeSearch._probeSlots(def.type);
+        return probed ? (input ? probed.inputSlots : probed.outputSlots) : [];
+    }
+
+    /**
+     * The best slot of a node instance for a connection context (the search box uses it when the
+     * search only knew the slot's type): highest grade, first on ties.
+     * @param {object} node
+     * @param {{from: "output"|"input", type: *}} context
+     * @returns {{index: number, name: string|null, type: *, grade: number}|null}
+     */
+    bestNodeSlot(node, context) {
+        const input = context?.from !== "input";
+        let best = null;
+        (input ? node?.inputs : node?.outputs)?.forEach((slot, index) => {
+            const grade = this.slotGrade(context.type, slot?.type ?? 0, input ? "input" : "output");
+            if (grade > (best?.grade ?? 0)) best = {
+                index,
+                name: slot?.name ?? null,
+                type: slot?.type ?? 0,
+                grade
+            };
+        });
+        return best;
+    }
+
+    /**
+     * Whether a probe may construct a node of this definition to learn its slots. `probe` is true
+     * (always), false (never) or "safe": only when every capability the definition declares is in
+     * PROBE_SAFE_CAPABILITIES. Audio, MIDI, network and unknown capabilities are never probed in
+     * "safe" mode, since their constructors may open an audio context, a device or a connection.
+     * @param {object} def
+     * @param {boolean|"safe"} probe
+     * @returns {boolean}
+     */
+    static mayProbe(def, probe) {
+        if (probe !== "safe") return !!probe;
+        return (def?.capabilities ?? []).every((capability) => NodeSearch.PROBE_SAFE_CAPABILITIES.has(capability));
+    }
+
+    /** the probe mode of the setting LiteGraph.Search.ProbeSlots: "safe" (default), true ("all") or false ("off") */
+    static probeSetting() {
+        const value = NodeSearch._setting("LiteGraph.Search.ProbeSlots");
+        return value === "all" ? true : value === "off" ? false : "safe";
     }
 
     /** the slot types of one instance of a type, cached per class; null when it cannot be built */
@@ -33874,9 +36123,16 @@ class NodeSearch {
         try {
             const node = new Class();
             const list = (slots) => (slots ?? []).flatMap((slot) => String(slot?.type ?? "").toLowerCase().split(","));
+            const detail = (slots) => (slots ?? []).map((slot, index) => ({
+                index,
+                name: slot?.name ?? null,
+                type: slot?.type ?? 0
+            }));
             probed = {
                 inputs: list(node.inputs),
-                outputs: list(node.outputs)
+                outputs: list(node.outputs),
+                inputSlots: detail(node.inputs),
+                outputSlots: detail(node.outputs)
             };
         } catch {
             probed = null;
@@ -33885,78 +36141,2009 @@ class NodeSearch {
         return probed;
     }
 
-    /** true when a definition passes the query's i:/o:/c:/s: filters */
-    static matchesFilters(def, filters) {
-        const typeMatch = (types, wanted) => types.some((type) => type === wanted || type.split(",").includes(wanted));
-        for (const wanted of filters.i)
-            if (!typeMatch(NodeSearch._slotTypes(def, true), wanted)) return false;
-        for (const wanted of filters.o)
-            if (!typeMatch(NodeSearch._slotTypes(def, false), wanted)) return false;
-        const category = String(def.category ?? "").toLowerCase();
-        for (const wanted of filters.c)
-            if (category !== wanted && !category.startsWith(wanted + "/")) return false;
-        const source = String(def.source ?? "").toLowerCase();
-        for (const wanted of filters.s)
-            if (!source.includes(wanted)) return false;
-        return true;
+    /** the flag an `is:` value names (exact, alias, or the only flag it starts), else null */
+    static resolveFlag(value) {
+        const flags = NodeSearch.QUERY_FLAGS;
+        const v = String(value ?? "").toLowerCase();
+        if (flags[v]) return v;
+        if (NodeSearch.QUERY_FLAG_ALIASES[v]) return NodeSearch.QUERY_FLAG_ALIASES[v];
+        const candidates = Object.keys(flags).filter((flag) => flag.startsWith(v));
+        return candidates.length === 1 ? candidates[0] : null;
+    }
+
+    /** the flags a query asks for with `is:` (not `-is:`): they lift the matching definition filters */
+    static _askedFlags(query) {
+        const asked = new Set();
+        for (const value of query?.filters?.is ?? []) {
+            const flag = NodeSearch.resolveFlag(value);
+            if (flag) asked.add(flag);
+        }
+        return asked;
+    }
+
+    /**
+     * What a query checks besides its words, resolved once per query object: the prefix filters to
+     * pass and the filters, words and phrases that exclude (empty values dropped, except i: and o:).
+     */
+    _queryPlan(query) {
+        const q = NodeSearch._asQuery(query);
+        this._plans ??= new WeakMap();
+        const cached = this._plans.get(q);
+        if (cached && cached.filters === q.filters && cached.exclude === q.exclude && cached.prefixCount === this._prefixes.size) return cached.plan;
+        const pairs = (filters) => {
+            const out = [];
+            for (const prefix in filters ?? {}) {
+                const spec = this._prefixSpec(prefix);
+                if (!spec) continue;
+                for (const value of filters[prefix] ?? [])
+                    if (value !== "" || spec.empty) out.push({
+                        spec,
+                        value
+                    });
+            }
+            return out;
+        };
+        const exclude = q.exclude ?? {};
+        const plan = {
+            require: pairs(q.filters),
+            excludeFilters: pairs(exclude.filters),
+            excludeWords: (exclude.terms ?? []).map((term) => NodeSearch.normalize(term)).filter(Boolean),
+            excludePhrases: (exclude.phrases ?? []).map((phrase) => NodeSearch._preparePhrase(phrase)).filter(Boolean),
+            asked: NodeSearch._askedFlags(q),
+        };
+        plan.empty = !plan.require.length && !plan.excludeFilters.length && !plan.excludeWords.length && !plan.excludePhrases.length;
+        this._plans.set(q, {
+            filters: q.filters,
+            exclude: q.exclude,
+            prefixCount: this._prefixes.size,
+            plan
+        });
+        return plan;
+    }
+
+    /** a context for prefix matchers: lazy slot types, favourites and recents */
+    static _matchContext(search, inputs, outputs) {
+        let favorites, recent;
+        const usage = search?.usage ?? new NodeSearchUsage();
+        return {
+            search,
+            inputs,
+            outputs,
+            favorites: () => (favorites ??= new Set(usage.favorites())),
+            recent: () => (recent ??= new Set(usage.recent())),
+        };
+    }
+
+    /** true when an excluded word or phrase matches a field other than the description */
+    _excludedByText(def, plan) {
+        const {
+            excludeWords: words,
+            excludePhrases: phrases
+        } = plan;
+        if (!words.length && !phrases.length) return false;
+        const entry = this.entryFor(def);
+        const weights = this.weights;
+        for (const field in entry.fields) {
+            // descriptions are prose: "-sum" should not drop Add for "sum of two numbers"
+            if (field === "description" || !(weights[field] ?? 0)) continue;
+            for (const value of entry.fields[field]) {
+                for (const term of words) {
+                    const match = NodeSearch._matchStrict(term, value, false);
+                    if (match && match.score >= NODE_SEARCH_TIERS.wordPrefix) return true;
+                }
+                for (const phrase of phrases)
+                    if (NodeSearch._matchPhrase(phrase, value)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * true when a definition passes the query's prefix filters and exclusions.
+     * @param {object} def
+     * @param {object} query - a parsed query (or, as in 0.18, its `filters` alone)
+     * @param {() => string[]} inputs - lazy slot types
+     * @param {() => string[]} outputs
+     */
+    _passesQuery(def, query, inputs, outputs) {
+        const plan = this._queryPlan(query);
+        if (plan.empty) return true;
+        const context = NodeSearch._matchContext(this, inputs, outputs);
+        for (const {
+                spec,
+                value
+            }
+            of plan.require)
+            if (!spec.match(def, value, context)) return false;
+        for (const {
+                spec,
+                value
+            }
+            of plan.excludeFilters)
+            if (spec.match(def, value, context)) return false;
+        return !this._excludedByText(def, plan);
+    }
+
+    /** true when a definition passes the query's filters and exclusions (uncached; see matchesQueryFilters) */
+    static matchesFilters(def, query) {
+        return NodeSearch._instance()._passesQuery(def, query, () => NodeSearch._slotTypes(def, true), () => NodeSearch._slotTypes(def, false));
+    }
+
+    /** {@link matchesFilters} with the slot types cached in the definition's search entry */
+    matchesQueryFilters(def, query, {
+        probe = true
+    } = {}) {
+        probe = NodeSearch.mayProbe(def, probe);
+        let slots = null;
+        const resolve = () => (slots ??= this._entrySlots(this.entryFor(def)));
+        return this._passesQuery(def, query,
+            () => probe ? resolve().inputs : resolve().knownInputs,
+            () => probe ? resolve().outputs : resolve().knownOutputs);
+    }
+
+    /**
+     * The best slot of a definition for a connection context.
+     * @param {object} def
+     * @param {{from: "output"|"input", type: *}} context - `from: "output"`: a link dragged from an
+     *   output of `type`, so the node needs an input that accepts it; `from: "input"`: the other way
+     * @param {{probe?: boolean|"safe"}} [options] - `probe: false` never constructs a node to learn its
+     *   slots: a type whose definition and registry say nothing gets `unknown: true`; `"safe"` constructs
+     *   only types that {@link NodeSearch.mayProbe} allows (the search box and the palette)
+     * @returns {{grade: number, slot: {index: number, name: string|null, type: *, grade: number}|null}}
+     *   (frozen, cached per definition and context) grade 0 and slot null when no slot connects;
+     *   `slot.index` is -1 when only the type is known
+     */
+    contextMatch(def, context, {
+        probe = true
+    } = {}) {
+        probe = NodeSearch.mayProbe(def, probe);
+        const input = context?.from !== "input";
+        const slots = this._entrySlots(this.entryFor(def));
+        if (!probe) {
+            const known = input ? slots.knownInputList : slots.knownOutputList;
+            if (!known) return UNKNOWN_SLOTS;
+        }
+        // the same context repeats on every keystroke: cache per entry (slots are rebuilt with the registry)
+        const check = LiteGraph.isValidConnection;
+        if (slots.contexts?.check !== check) slots.contexts = {
+            check,
+            map: new Map()
+        };
+        const key = `${input ? "i" : "o"}${typeof context.type}:${context.type}`;
+        const cached = slots.contexts.map.get(key);
+        if (cached) return cached;
+        const list = input ? slots.inputList : slots.outputList;
+        let best = null;
+        for (const slot of list) {
+            const grade = this.slotGrade(context.type, slot.type, input ? "input" : "output");
+            if (grade > (best?.grade ?? 0)) best = {
+                ...slot,
+                grade
+            };
+        }
+        const result = Object.freeze({
+            grade: best?.grade ?? 0,
+            slot: best && Object.freeze(best)
+        });
+        slots.contexts.map.set(key, result);
+        return result;
+    }
+
+    /** a pack's display title: its manifest title (LiteGraph.packs), else its id; null without a pack */
+    static packTitle(pack) {
+        if (!pack?.id) return null;
+        return pack.title ?? LiteGraph.packs?.get?.(pack.id)?.title ?? pack.id;
+    }
+
+    /** the group of a result in a connection context: "match" (typed), "generic" (wildcard), "other" (fallback) */
+    static groupOf(grade) {
+        return grade > 1 ? "match" : grade > 0 ? "generic" : "other";
     }
 
     /**
      * Score of a definition for the query's words: -1 when a word does not match at all.
+     * Uses LiteGraph.nodeSearch (its cache and options) when there is one.
      * @param {object} def - from LiteGraph.getNodeDefinition
      * @param {{terms: string[]}} query
      */
     static score(def, query) {
-        const type = def.type.toLowerCase();
-        const title = String(def.title ?? "").toLowerCase();
-        const aliases = (def.search_aliases ?? []).map((alias) => String(alias).toLowerCase());
-        const description = String(def.description ?? "").toLowerCase();
-        const words = `${title} ${type.replace(/[/:_-]/g, " ")}`.split(/\s+/).filter(Boolean);
-        let total = 0;
-        for (const term of query.terms) {
-            let best = -1;
-            if (type === term || title === term || type.endsWith("/" + term)) best = 100;
-            else if (title.startsWith(term)) best = 60;
-            else if (words.includes(term)) best = 50;
-            else if (words.some((word) => word.startsWith(term))) best = 40;
-            else if (aliases.some((alias) => alias === term || alias.startsWith(term))) best = 35;
-            else if (title.includes(term) || type.includes(term)) best = 20;
-            else if (aliases.some((alias) => alias.includes(term))) best = 15;
-            else if (description.includes(term)) best = 8;
-            if (best < 0) return -1;
-            total += best;
-        }
-        return total;
+        const search = typeof LiteGraph.nodeSearch?.scoreDefinition === "function" ? LiteGraph.nodeSearch : (NodeSearch._default ??= new NodeSearch());
+        return search.scoreDefinition(def, query)?.score ?? -1;
     }
 
     /**
-     * Searches registered node types.
+     * Searches registered node types, and with `providers` the items of search providers.
+     *
+     * score = text + slot grade × `weights.context` + rankBonus (favourite, recent, frequency,
+     * source node, rankers, penalties); see NodeSearch.WEIGHTS and the presets.
+     *
+     * With a connection `context` ({from, type, node?}, see contextMatch), only nodes with a
+     * compatible slot are kept, each result carries that `slot` and its `group`, and exact types
+     * rank above multi-types above wildcards. `fallback: true` returns the other matches (group
+     * "other", no slot) when nothing connects. `i:` / `o:` filters rank the same way when there is no
+     * context. An empty query lists everything the filters keep, favourites and recents first.
+     *
+     * Every result has `kind` ("node", or the provider's kind such as "preset" or "subgraph") and
+     * `id` (the node type, or the item key `provider:item`, also its usage key). A provider result's
+     * `type` is the node type it makes (a subgraph's is "graph/subgraph"), plus `provider` and
+     * `item`; insert it with insertItem.
+     * Options for hosts with their own UI (the search box): `context` may be an array (splicing a
+     * node into a link needs both an input and an output; every context must connect, the grades
+     * add up, `slot` is the first context's and `slots` has one per context); `contextMode: "rank"`
+     * keeps the nodes that do not connect (group "other", after the rest) instead of dropping them;
+     * `generic: false` drops wildcard-only matches; `probe: false` never constructs a node to learn
+     * its slots while evaluating connection contexts or slot filters (a type whose slots nothing
+     * declares is kept unranked, group "other", in rank mode), and `probe: "safe"` constructs only the
+     * types {@link NodeSearch.mayProbe} allows;
+     * `accept(def)` rejects definitions (node types and provider items alike).
      * @param {string|object} text - query text, or a parsed query
-     * @param {{types?: string[], limit?: number, applyFilters?: boolean}} [options]
-     * @returns {Array<{type: string, score: number, def: object}>}
+     * @param {{types?: string[], limit?: number, applyFilters?: boolean, context?: object|object[]|null,
+     *   fallback?: boolean, sort?: string, node?: object|null, now?: number, providers?: boolean|string[], graph?: object|null,
+     *   contextMode?: "filter"|"rank", generic?: boolean, probe?: boolean|"safe", accept?: (def: object) => boolean}} [options]
+     *   `providers`: true for every provider, or their ids (default: none); `graph`: what providers list from (subgraphs)
+     * @returns {Array<{kind: string, id: string, type: string, score: number, def: object, ranges: Array<[number, number]>, favorite: boolean, slot?: object|null, slots?: Array<object|null>, group?: string, provider?: string, item?: object}>}
      */
     search(text, {
         types = Object.keys(LiteGraph.registered_node_types),
         limit = -1,
-        applyFilters = true
+        applyFilters = true,
+        context = null,
+        fallback = false,
+        sort = this.sortMode,
+        node = null,
+        now,
+        providers = false,
+        graph = null,
+        contextMode = "filter",
+        generic = true,
+        probe = true,
+        accept = null
     } = {}) {
         const query = typeof text === "string" ? NodeSearch.parseQuery(text) : text;
+        const contexts = (Array.isArray(context) ? context : context ? [context] : []).filter(Boolean);
+        const state = this.rankState({
+            context: contexts[0] ?? null,
+            node,
+            query,
+            now
+        });
+        const contextWeight = state.weights.context ?? 0;
+        const rankAll = contextMode === "rank";
+        // i:/o: filter values rank like a context when there is none
+        const implied = contexts.length ? [] : [
+            ...(query.filters?.i ?? []).filter(Boolean).map((type) => ({
+                from: "output",
+                type
+            })),
+            ...(query.filters?.o ?? []).filter(Boolean).map((type) => ({
+                from: "input",
+                type
+            })),
+        ];
         const results = [];
-        for (const type of types) {
+        const others = [];
+        const consider = (def, extra) => {
+            if (accept && !accept(def)) return;
+            if (applyFilters && !this.passesFilters(def, query)) return;
+            if (!this.matchesQueryFilters(def, query, {
+                    probe
+                })) return;
+            const scored = this.scoreDefinition(def, query);
+            if (!scored) return;
+            const id = extra.id;
+            const result = {
+                kind: extra.kind,
+                id,
+                type: def.type,
+                score: scored.score + this.rankBonus(def, state),
+                def,
+                ranges: scored.ranges,
+                favorite: state.usage.favorites.has(id)
+            };
+            if (extra.provider) {
+                result.provider = extra.provider;
+                result.item = extra.item;
+            }
+            if (contexts.length) {
+                let lowest = Infinity;
+                let total = 0;
+                const slots = [];
+                for (const wanted of contexts) {
+                    const match = this.contextMatch(def, wanted, {
+                        probe
+                    });
+                    lowest = Math.min(lowest, match.grade);
+                    total += match.grade;
+                    slots.push(match.slot);
+                }
+                const connects = lowest > 0 && (generic || lowest > 1);
+                if (!connects) {
+                    const other = {
+                        ...result,
+                        slot: null,
+                        slots: slots.map(() => null),
+                        group: "other"
+                    };
+                    if (rankAll) results.push(other);
+                    else if (fallback) others.push(other);
+                    return;
+                }
+                result.score += total * contextWeight;
+                result.slot = slots[0];
+                result.slots = slots;
+                result.group = NodeSearch.groupOf(lowest);
+            } else {
+                for (const wanted of implied) result.score += this.contextMatch(def, wanted, {
+                    probe
+                }).grade * contextWeight;
+            }
+            results.push(result);
+        };
+        const outer = this._frame;
+        this._frame = this._scoring(); // settings read once per search, not per definition
+        try {
+            for (const type of types) {
+                const def = LiteGraph.getNodeDefinition(type);
+                if (def) consider(def, {
+                    kind: "node",
+                    id: type
+                });
+            }
+            if (providers) {
+                for (const entry of this.providerItems({
+                        graph,
+                        query,
+                        context: contexts[0] ?? null
+                    }, providers)) {
+                    consider(entry.def, {
+                        kind: entry.provider.kind,
+                        id: entry.key,
+                        provider: entry.provider.id,
+                        item: entry.item
+                    });
+                }
+            }
+        } finally {
+            this._frame = outer;
+        }
+        const list = results.length || !contexts.length ? results : others;
+        this.sortResults(list, sort, state);
+        // rank mode: the nodes that do not connect come after the rest (the others keep score order:
+        // a generic match with a better text, such as toString for "to string", may lead)
+        if (rankAll && contexts.length) {
+            const position = new Map(list.map((result, index) => [result, index]));
+            list.sort((a, b) => (a.group === "other") - (b.group === "other") || position.get(a) - position.get(b));
+        }
+        return limit >= 0 ? list.slice(0, limit) : list;
+    }
+
+    /**
+     * The slots of a definition as far as they are known without constructing a node: its
+     * declared slots, else the slot-type registry (index -1), else null. With `probe` (true or
+     * "safe", see mayProbe) a node may be constructed once to learn the slots nothing declares.
+     * @param {object} def
+     * @param {{probe?: boolean|"safe"}} [options]
+     * @returns {{inputs: Array<{index: number, name: string|null, type: *}>|null, outputs: Array<{index: number, name: string|null, type: *}>|null}}
+     */
+    knownSlots(def, {
+        probe = false
+    } = {}) {
+        const slots = this._entrySlots(this.entryFor(def));
+        if (NodeSearch.mayProbe(def, probe)) return {
+            inputs: slots.inputList,
+            outputs: slots.outputList
+        };
+        return {
+            inputs: slots.knownInputList,
+            outputs: slots.knownOutputList
+        };
+    }
+
+    // ---- providers -------------------------------------------------------------------------------
+
+    /**
+     * Adds a source of searchable items besides node types: presets, subgraph definitions, a
+     * host's templates. Items are ranked with node types (text, slots, usage, sort).
+     * - `items(ctx)` returns `{id, title, type?, description?, aliases?, tags?, keywords?, category?,
+     *   inputs?, outputs?}` objects; `ctx` is `{graph, query, context}`. `type` is the node type the
+     *   item makes: the item inherits its definition (slots, flags, pack) and is left out while that
+     *   type is not registered. `inputs` / `outputs` (`{name, type}`) describe its slots when they differ.
+     * - `create(item, ctx)` returns a node not yet in a graph, or `insert(item, ctx)` adds it itself
+     *   (`ctx.graph`, `ctx.pos`) and returns it. One of them is required.
+     * - `kind` (default: the id) labels the results and is added to the item's tags.
+     * - `enabled(ctx)` (default: always) can switch the provider off.
+     * Item keys are `provider:item` (NodeSearch.itemKey); usage is recorded under them.
+     * @returns {() => void} disposer
+     */
+    registerSearchProvider({
+        id,
+        kind = id,
+        title = kind,
+        items,
+        create = null,
+        insert = null,
+        enabled = () => true
+    } = {}) {
+        if (typeof id !== "string" || !id || id.includes(":")) throw new TypeError("search provider id must be a non-empty string without ':'");
+        if (typeof items !== "function") throw new TypeError(`search provider ${id}: items must be a function`);
+        if (typeof create !== "function" && typeof insert !== "function") throw new TypeError(`search provider ${id}: needs create or insert`);
+        const entry = {
+            id,
+            kind,
+            title,
+            items,
+            create,
+            insert,
+            enabled
+        };
+        this._providers.set(id, entry);
+        return () => {
+            if (this._providers.get(id) === entry) this._providers.delete(id);
+        };
+    }
+
+    /**
+     * The registered providers. `detachable`: it can create a node outside a graph (`create`), which
+     * splicing into a link needs; a provider with only `insert` cannot.
+     * @returns {Array<{id: string, kind: string, title: string, detachable: boolean}>}
+     */
+    listSearchProviders() {
+        return [...this._providers.values()].map(({
+            id,
+            kind,
+            title,
+            create
+        }) => ({
+            id,
+            kind,
+            title,
+            detachable: typeof create === "function"
+        }));
+    }
+
+    /** the key of a provider item: `provider:item` */
+    static itemKey(providerId, itemId) {
+        return `${providerId}:${itemId}`;
+    }
+
+    /**
+     * The items of the enabled providers with their search definitions. A provider that throws is skipped.
+     * @param {{graph?: object|null, query?: object|null, context?: object|null}} [ctx]
+     * @param {boolean|string[]} [which] - true for all, or provider ids
+     * @returns {Array<{provider: object, item: object, key: string, def: object}>}
+     */
+    providerItems(ctx = {}, which = true) {
+        const out = [];
+        for (const provider of this._providers.values()) {
+            if (which !== true && !(Array.isArray(which) && which.includes(provider.id))) continue;
+            let list;
+            try {
+                if (provider.enabled(ctx) === false) continue;
+                list = provider.items(ctx) ?? [];
+                if (typeof list[Symbol.iterator] !== "function") throw new TypeError("items() must return an array or an iterable");
+            } catch (error) {
+                LiteGraph.log_warn?.("nodesearch", "providerItems", provider.id, error);
+                continue;
+            }
+            for (const item of list) {
+                if (!item || item.id === undefined || item.id === null || item.id === "") continue;
+                const def = this.providerDefinition(provider, item);
+                if (def) out.push({
+                    provider,
+                    item,
+                    key: def._searchKey,
+                    def
+                });
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The search definition of a provider item (frozen, cached per item object): its node type's
+     * definition (if any) with the item's title, description, aliases, tags, keywords, category and
+     * slots, plus `kind`, `provider` and `_searchKey`. null when its node type is not registered.
+     */
+    providerDefinition(provider, item) {
+        const base = item.type ? LiteGraph.getNodeDefinition(item.type) : null;
+        if (item.type && !base) return null;
+        const cached = this._itemDefs.get(item);
+        if (cached && cached.base === base && cached.provider === provider) return cached.def;
+        const key = NodeSearch.itemKey(provider.id, item.id);
+        const strings = (value) => (Array.isArray(value) ? value.filter((v) => v !== null && v !== undefined).map(String) : []);
+        const slots = (value) => (Array.isArray(value) ? Object.freeze(value.map((slot) => Object.freeze({
+            name: slot?.name ?? "",
+            type: slot?.type ?? 0
+        }))) : undefined);
+        const def = Object.freeze({
+            ...(base ?? {}),
+            type: item.type ?? key,
+            title: String(item.title ?? base?.title ?? item.id),
+            description: item.description ?? base?.description ?? "",
+            search_aliases: Object.freeze(strings(item.aliases)),
+            tags: Object.freeze([...new Set([...strings(item.tags).map((tag) => tag.toLowerCase()), String(provider.kind).toLowerCase()])]),
+            keywords: Object.freeze(strings(item.keywords)),
+            category: item.category ?? base?.category ?? "",
+            inputs: slots(item.inputs) ?? base?.inputs,
+            outputs: slots(item.outputs) ?? base?.outputs,
+            kind: provider.kind,
+            provider: provider.id,
+            _searchKey: key,
+        });
+        this._itemDefs.set(item, {
+            base,
+            provider,
+            def
+        });
+        return def;
+    }
+
+    /**
+     * Finds a provider item by key (`provider:item`).
+     * @returns {{provider: object, item: object, key: string, def: object}|null}
+     */
+    resolveItem(key, ctx = {}) {
+        const at = typeof key === "string" ? key.indexOf(":") : -1;
+        if (at < 1) return null;
+        const provider = this._providers.get(key.slice(0, at));
+        if (!provider) return null;
+        return this.providerItems(ctx, [provider.id]).find((entry) => entry.key === key) ?? null;
+    }
+
+    /**
+     * Inserts a provider item: through its provider's `insert`, else `create` plus `graph.add` at
+     * `pos`; one undo step unless `transact: false` (the caller has its own). Records the usage
+     * unless `record: false`. With `detached: true`, calls only `create` and leaves insertion and
+     * usage to the caller, for example when splicing into a link.
+     * @param {string|{provider: object, item: object, key: string}} keyOrEntry - an item key, a
+     *   providerItems entry, or a search result with `provider` and `item`
+     * @param {{graph: object, pos?: number[], canvas?: object, transact?: boolean, record?: boolean, detached?: boolean}} ctx
+     * @returns {object|null} the node
+     */
+    insertItem(keyOrEntry, ctx = {}) {
+        let entry = keyOrEntry;
+        if (typeof keyOrEntry === "string") entry = this.resolveItem(keyOrEntry, ctx);
+        else if (typeof keyOrEntry?.provider === "string") entry = {
+            provider: this._providers.get(keyOrEntry.provider),
+            item: keyOrEntry.item,
+            key: keyOrEntry.id
+        };
+        const provider = entry?.provider;
+        if (!provider || !entry.item) return null;
+        const {
+            graph,
+            pos = [0, 0],
+            transact = true,
+            record = true,
+            detached = false
+        } = ctx;
+        if (detached) return provider.create?.(entry.item, {
+            ...ctx,
+            pos
+        }) ?? null;
+        let node = null;
+        const run = () => {
+            if (provider.insert) {
+                node = provider.insert(entry.item, {
+                    ...ctx,
+                    pos
+                }) ?? null;
+            } else {
+                node = provider.create(entry.item, {
+                    ...ctx,
+                    pos
+                }) ?? null;
+                if (node && graph) {
+                    node.pos = [pos[0], pos[1]];
+                    graph.add(node);
+                }
+            }
+        };
+        if (transact && graph?.transact) graph.transact("insertSearchItem", run);
+        else run();
+        if (node && record) this.usage.record(entry.key ?? NodeSearch.itemKey(provider.id, entry.item.id));
+        return node;
+    }
+
+    /**
+     * Applies a search box extra's `data` to a new node (as `registerSearchboxExtra` documents):
+     * `properties` (added), `inputs` / `outputs` ([name, type] pairs, replacing the slots), `title`, `json` (configure).
+     */
+    static applyPresetData(node, data) {
+        if (!node || !data) return node;
+        if (data.properties)
+            for (const name in data.properties) node.addProperty(name, data.properties[name]);
+        if (data.inputs) {
+            node.inputs = [];
+            for (const i in data.inputs) node.addInput(data.inputs[i][0], data.inputs[i][1]);
+        }
+        if (data.outputs) {
+            node.outputs = [];
+            for (const i in data.outputs) node.addOutput(data.outputs[i][0], data.outputs[i][1]);
+        }
+        if (data.title) node.title = data.title;
+        if (data.json) node.configure(data.json);
+        return node;
+    }
+
+    /**
+     * The built-in `presets` provider: LiteGraph.searchbox_extras (registerSearchboxExtra), read live.
+     * An extra's description is its title; the node type it configures gives its slots and flags.
+     */
+    static presetsProvider() {
+        const items = new WeakMap();
+        const pairs = (list) => (Array.isArray(list) ? list.map((pair) => ({
+            name: pair?.[0] ?? "",
+            type: pair?.[1] ?? 0
+        })) : undefined);
+        return {
+            id: "presets",
+            kind: "preset",
+            title: "Presets",
+            items: () => Object.entries(LiteGraph.searchbox_extras ?? {}).map(([key, extra]) => {
+                if (!extra || typeof extra !== "object" || !extra.type) return null;
+                const cached = items.get(extra);
+                if (cached?.key === key) return cached.item;
+                const title = extra.title ?? extra.desc ?? key;
+                const item = {
+                    id: key,
+                    title,
+                    type: extra.type,
+                    data: extra.data,
+                    extra,
+                    aliases: extra.desc && extra.desc !== title ? [extra.desc] : [],
+                    inputs: pairs(extra.data?.inputs),
+                    outputs: pairs(extra.data?.outputs),
+                };
+                items.set(extra, {
+                    key,
+                    item
+                });
+                return item;
+            }),
+            create: (item) => NodeSearch.applyPresetData(LiteGraph.createNode(item.type), item.data),
+        };
+    }
+
+    /**
+     * The built-in `subgraphs` provider: the subgraph definitions of the graph's document, inserted
+     * as linked instances (graph.insertDefinition). Component definitions (registerSubgraphType) are
+     * node types already and are left out, and so are definitions that would contain the graph being
+     * edited (inserting one would nest it in itself).
+     */
+    static subgraphsProvider() {
+        const slots = (list) => (Array.isArray(list) ? list.map((slot) => ({
+            name: slot?.label ?? slot?.name ?? "",
+            type: slot?.type ?? 0
+        })) : []);
+        return {
+            id: "subgraphs",
+            kind: "subgraph",
+            title: "Subgraphs",
+            items: ({
+                graph
+            } = {}) => {
+                const root = graph?.rootGraph;
+                if (!root?.subgraphs?.size) return [];
+                const components = new Set([...(LiteGraph.subgraph_components?.values?.() ?? [])].map((entry) => entry.id));
+                const blocked = NodeSearch._enclosingDefinitions(graph, root);
+                const out = [];
+                for (const definition of root.subgraphs.values()) {
+                    if (!definition?.id || components.has(definition.id) || blocked.has(definition.id)) continue;
+                    out.push({
+                        id: definition.id,
+                        title: definition.name || "Subgraph",
+                        type: "graph/subgraph",
+                        description: definition.description ?? "",
+                        category: definition.category ?? "subgraphs",
+                        keywords: ["blueprint"],
+                        inputs: slots(definition.inputs),
+                        outputs: slots(definition.outputs),
+                    });
+                }
+                return out;
+            },
+            insert: (item, {
+                graph,
+                pos
+            }) => graph.insertDefinition(item.id, {
+                pos,
+                linked: true
+            }),
+        };
+    }
+
+    /** ids of definitions that contain `graph` (it is open inside them), directly or through nesting */
+    static _enclosingDefinitions(graph, root) {
+        const open = new Set();
+        for (let current = graph; current && current !== root; current = current._subgraph_node?.graph) {
+            const id = current._subgraph_node?.properties?.subgraph_id ?? current.id;
+            if (id) open.add(id);
+        }
+        const blocked = new Set();
+        if (!open.size) return blocked;
+        const contains = new Map();
+        const reaches = (id, seen = new Set()) => {
+            if (contains.has(id)) return contains.get(id);
+            if (seen.has(id)) return false;
+            seen.add(id);
+            let found = open.has(id);
+            for (const next of SubgraphDefs.directDefinitionIds(root.subgraphs.get(id)))
+                if (!found && reaches(next, seen)) found = true;
+            contains.set(id, found);
+            return found;
+        };
+        for (const id of root.subgraphs.keys())
+            if (reaches(id)) blocked.add(id);
+        return blocked;
+    }
+}
+
+/**
+ * The node search box (LGraphCanvas.showSearchBox): a DOM dialog over LiteGraph.nodeSearch.
+ * Plan: agents/plans/2026-12-04-node-search.md, step 8.
+ *
+ * Layout: an input with the connection chips (the dragged link's type), the result list
+ * (`role=listbox`, rows `role=option`), an optional detail pane, and a footer with the count, the
+ * sort mode and key hints. Rows show the icon, the title with the matched letters marked, the
+ * category, the slots (the one that will connect is marked), badges and a favourite star.
+ *
+ * Keys: ↑ / ↓, PageUp / PageDown, Ctrl+Home / Ctrl+End move; Enter adds the node and closes;
+ * Shift+Enter adds it and keeps the box open (the next one goes below); Alt+1…9 adds a row
+ * directly; Tab completes a prefix value (`c:ma` → `c:math`) or a prefix name; Ctrl+D toggles the
+ * favourite; → / ← enter and leave a category when browsing (empty query); Esc closes.
+ *
+ * Compatibility: the options of showSearchBox (`node_from`, `node_to`, `slot_from`,
+ * `type_filter_in/out`, `splice_link`, `do_type_filter`, `show_*`), the hooks `onSearchBox` and
+ * `onSearchBoxSelection`, `LGraphCanvas.search_limit`, the classes `litesearchbox`,
+ * `lite-search-item`, `selected`, `generic_type`, `not_in_filter`, `searchbox_extra`, and
+ * `canvas.search_box` (the dialog element, with `close(restoreFocus)`) are kept. A row's
+ * `data-type` is the name passed to onSearchBoxSelection: the node type, a preset's description,
+ * or a provider item's key.
+ *
+ * Settings: `LiteGraph.Search.Limit`, `.Debounce`, `.ShowDetails`, `.ShowSlots`, `.GroupBy`,
+ * `.TypeSelects` (the legacy type `<select>`s instead of the chips when type filtering is on).
+ */
+class NodeSearchBox {
+
+    static DEFAULTS = Object.freeze({
+        slot_from: null,
+        node_from: null,
+        node_to: null,
+        type_filter_in: false,
+        type_filter_out: false,
+        show_general_if_none_on_typefilter: true,
+        show_general_after_typefiltered: true,
+        show_all_if_empty: true,
+    });
+
+    /** rows of each group shown when browsing with an empty query */
+    static BROWSE_RECENT = 8;
+    /** slots shown per side in a row */
+    static ROW_SLOTS = 3;
+
+    static _uid = 0;
+
+    /**
+     * Opens a search box on a canvas (closing the one it has).
+     * @param {object} canvas - LGraphCanvas
+     * @param {Event} [event] - where it opens and where the node goes
+     * @param {object} [options] - see LGraphCanvas.showSearchBox
+     * @returns {NodeSearchBox}
+     */
+    static open(canvas, event, options) {
+        return new NodeSearchBox(canvas, event, options);
+    }
+
+    static _setting(id, fallback) {
+        const settings = LiteGraph.settings;
+        if (!settings?.has?.(id)) return fallback;
+        const value = settings.get(id);
+        return value === undefined || value === null ? fallback : value;
+    }
+
+    constructor(canvas, event, options = {}) {
+        this.canvas = canvas;
+        this.options = {
+            ...NodeSearchBox.DEFAULTS,
+            do_type_filter: LiteGraph.search_filter_enabled,
+            show_all_on_open: LiteGraph.search_show_all_on_open,
+            ...(options ?? {}),
+        };
+        if (typeof event !== "object" || event === null || typeof event.target === "undefined") {
+            if (this.options.event !== undefined) event = this.options.event;
+        }
+        this.event = event && typeof event === "object" && "clientX" in event ? event : null;
+        // not instanceof: a page may load the bundle and src/ modules, each with its own NodeSearch class
+        this.search = typeof LiteGraph.nodeSearch?.search === "function" ? LiteGraph.nodeSearch : null;
+        this.id = `lg-search-${++NodeSearchBox._uid}`;
+        /** @type {Array<object>} rendered rows: {kind: "result"|"category"|"custom", name, result?, def?, element} */
+        this.rows = [];
+        this.selectedIndex = -1;
+        this.timer = null;
+        this.lastQuery = null;
+        this.inserted = []; // nodes added while the box stays open (Shift+Enter)
+        this.closed = false;
+        this.chips = this._initialChips();
+        canvas.search_box?.close?.(false);
+        this._build();
+        this._position();
+        this.input.value = this.options.initialQuery ?? "";
+        this._focus();
+        if (this.input.value) this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+        if (this.input.value || this.options.show_all_on_open) this.refresh();
+    }
+
+    // ---- settings ----------------------------------------------------------------------------------
+
+    get limit() {
+        const legacy = this.canvas.constructor?.search_limit;
+        if (typeof legacy === "number" && legacy !== -1) return legacy;
+        const value = Number(NodeSearchBox._setting("LiteGraph.Search.Limit", 100));
+        return value > 0 ? value : -1;
+    }
+
+    get debounce() {
+        const value = Number(NodeSearchBox._setting("LiteGraph.Search.Debounce", 60));
+        return Number.isFinite(value) && value >= 0 ? value : 60;
+    }
+
+    get showDetails() {
+        return NodeSearchBox._setting("LiteGraph.Search.ShowDetails", true) !== false;
+    }
+    get showSlots() {
+        return NodeSearchBox._setting("LiteGraph.Search.ShowSlots", true) !== false;
+    }
+    /** the legacy `<select>` type filters instead of chips (only with type filtering on) */
+    get typeSelects() {
+        return !!this.options.do_type_filter && NodeSearchBox._setting("LiteGraph.Search.TypeSelects", false) === true;
+    }
+
+    // ---- DOM -----------------------------------------------------------------------------------------
+
+    _el(tag, className, text) {
+        const element = this.doc.createElement(tag);
+        if (className) element.className = className;
+        if (text !== undefined && text !== null) element.textContent = String(text);
+        return element;
+    }
+
+    _build() {
+        const canvasElement = this.canvas.canvas;
+        const doc = this.doc = canvasElement.ownerDocument;
+        const dialog = this.dialog = this._el("div", "litegraph litesearchbox graphdialog rounded lg-searchbox");
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-label", "Node search");
+        dialog.searchBox = this;
+
+        const head = this._el("div", "lg-sb-head");
+        head.append(this._el("span", "name", "Search"));
+        const field = this._el("div", "lg-sb-field");
+        this.chipBox = this._el("span", "lg-sb-chips");
+        const input = this.input = this._el("input", "value rounded");
+        input.type = "text";
+        input.autofocus = true;
+        input.setAttribute("role", "combobox");
+        input.setAttribute("aria-autocomplete", "list");
+        input.setAttribute("aria-expanded", "false");
+        input.setAttribute("aria-controls", `${this.id}-list`);
+        input.setAttribute("aria-label", "Search nodes");
+        input.setAttribute("spellcheck", "false");
+        input.setAttribute("autocomplete", "off");
+        field.append(this.chipBox, input);
+        head.append(field);
+        if (this.typeSelects) head.append(...this._buildTypeSelects());
+        const close = this._el("button", "close_searchbox close", "✕");
+        close.type = "button";
+        close.setAttribute("aria-label", "Close node search");
+        close.addEventListener("click", () => this.close());
+        head.append(close);
+
+        const body = this._el("div", "lg-sb-body");
+        const list = this.list = this._el("div", "helper lg-sb-list");
+        list.id = `${this.id}-list`;
+        list.setAttribute("role", "listbox");
+        list.setAttribute("aria-label", "Node search results");
+        list.addEventListener("mouseleave", () => this._renderDetails(this._detailsRow()));
+        body.append(list);
+        if (this.showDetails) {
+            this.details = this._el("aside", "lg-sb-details");
+            this.details.setAttribute("aria-live", "polite");
+            body.append(this.details);
+        }
+
+        const footer = this._el("div", "lg-sb-footer");
+        this.count = this._el("span", "lg-sb-count");
+        this.count.setAttribute("aria-live", "polite");
+        footer.append(this.count);
+        if (this.search) {
+            const sort = this.sortSelect = this._el("select", "lg-sb-sort");
+            sort.setAttribute("aria-label", "Sort results");
+            for (const mode of NodeSearch.SORT_MODES) {
+                const option = this._el("option", null, mode);
+                option.value = mode;
+                sort.append(option);
+            }
+            sort.value = this.search.sortMode;
+            sort.addEventListener("change", () => {
+                const settings = LiteGraph.settings;
+                if (settings?.has?.("LiteGraph.Search.Sort")) {
+                    settings.set("LiteGraph.Search.Sort", sort.value);
+                    // An explicit choice in the editor replaces a conflicting host override.
+                    if (this.search.sortMode !== sort.value) this.search.configure({
+                        sort: null
+                    });
+                } else {
+                    this.search.configure({
+                        sort: sort.value
+                    });
+                }
+                this.refresh();
+                this.input.focus();
+            });
+            footer.append(sort);
+        }
+        const hints = this._el("span", "lg-sb-hints");
+        hints.title = "↑↓ choose · Enter add · Shift+Enter add more · Alt+1…9 add that row · Tab complete · Ctrl+D favourite · Esc close";
+        [
+            ["↑↓", "choose"],
+            ["Enter", "add"],
+            ["Shift+Enter", "add more"],
+            ["Tab", "complete"],
+            ["Ctrl+D", "favourite"],
+            ["Esc", "close"]
+        ].forEach(([keys, action], index) => {
+            if (index) hints.append(" · ");
+            hints.append(this._el("kbd", null, keys), ` ${action}`);
+        });
+        footer.append(hints);
+
+        dialog.append(head, body, footer);
+        this._renderChips();
+
+        this.parent = doc.fullscreenElement || doc.body;
+        this.bodyOverflow = doc.body.style.overflow;
+        this.parent.appendChild(dialog);
+        if (this.parent === doc.body) doc.body.style.overflow = "hidden";
+
+        this._dismissOutside = (pointer) => {
+            const path = pointer.composedPath?.() ?? [];
+            if (!path.includes(dialog)) this.close(false);
+        };
+        doc.addEventListener("pointerdown", this._dismissOutside, true);
+        dialog.addEventListener("keydown", (key) => {
+            if (key.key !== "Escape" || key.isComposing || key.keyCode === 229) return;
+            key.preventDefault();
+            key.stopPropagation();
+            this.close();
+        });
+        // a click on the details, the footer or a label keeps the keys (and Esc) in the input
+        dialog.addEventListener("mousedown", (pointer) => {
+            if (!pointer.target?.closest?.("input, select, button, textarea, option")) pointer.preventDefault();
+        });
+        input.addEventListener("keydown", (key) => this._onKey(key));
+        input.addEventListener("input", () => this._schedule());
+        // the canvas closes or replaces the box through these
+        dialog.close = (restoreFocus = true) => this.close(restoreFocus);
+        this.canvas.search_box = dialog;
+    }
+
+    _buildTypeSelects() {
+        const make = (className, types, from, value) => {
+            const select = this._el("select", className);
+            select.setAttribute("aria-label", from === "output" ? "Input type" : "Output type");
+            select.append(this._el("option"));
+            const wanted = value === LiteGraph.EVENT || value === LiteGraph.ACTION ? "_event_" : value;
+            for (const type of types ?? []) {
+                const option = this._el("option", null, type);
+                option.value = type;
+                if (wanted !== false && wanted !== null && wanted !== undefined && String(wanted).toLowerCase() === String(type).toLowerCase()) option.selected = true;
+                select.append(option);
+            }
+            select.addEventListener("change", () => this.refresh());
+            return select;
+        };
+        this.selectIn = make("slot_in_type_filter", LiteGraph.slot_types_in, "output", this.options.type_filter_in);
+        this.selectOut = make("slot_out_type_filter", LiteGraph.slot_types_out, "input", this.options.type_filter_out);
+        return [this.selectIn, this.selectOut];
+    }
+
+    _position() {
+        const rect = this.canvas.canvas.getBoundingClientRect();
+        const x = this.event?.clientX ?? rect.left + rect.width * 0.5;
+        const y = this.event?.clientY ?? rect.top + rect.height * 0.5;
+        // where the box wants to be; each clamp starts from here, so a box pushed up by a long
+        // list comes back under the pointer when the list gets shorter
+        this.anchor = {
+            left: x - 80,
+            top: y - 20
+        };
+        this.dialog.style.left = `${this.anchor.left}px`;
+        this.dialog.style.top = `${this.anchor.top}px`;
+        this._clamp();
+    }
+
+    /** Keeps the viewport-positioned dialog visible as its content changes size. */
+    _clamp() {
+        const view = this.doc.defaultView;
+        const box = this.dialog.getBoundingClientRect();
+        if (!view || !box.width || !box.height) return;
+        const withinViewport = (start, size, extent) => Math.max(8, Math.min(start, extent - size - 8));
+        this.dialog.style.left = `${withinViewport(this.anchor?.left ?? box.left, box.width, view.innerWidth)}px`;
+        this.dialog.style.top = `${withinViewport(this.anchor?.top ?? box.top, box.height, view.innerHeight)}px`;
+    }
+
+    _focus() {
+        this.input.focus();
+        // Firefox can drop focus requested in the same frame the dialog is attached (Comfy 6f121fc)
+        const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout;
+        later(() => {
+            if (!this.closed && this.canvas.search_box === this.dialog) this.input.focus();
+        });
+    }
+
+    /** Closes the box; `restoreFocus` gives the canvas the key focus back. */
+    close(restoreFocus = true) {
+        if (this.closed || this.canvas.search_box !== this.dialog) return;
+        this.closed = true;
+        this.canvas.search_box = null;
+        this.doc.removeEventListener("pointerdown", this._dismissOutside, true);
+        clearTimeout(this.timer);
+        this.timer = null;
+        this.dialog.remove();
+        if (this.parent === this.doc.body) this.doc.body.style.overflow = this.bodyOverflow;
+        if (restoreFocus) this.canvas.canvas.focus?.();
+    }
+
+    // ---- connection chips ------------------------------------------------------------------------------
+
+    static _hasType(value) {
+        return value !== false && value !== null && value !== undefined && value !== "";
+    }
+
+    _initialChips() {
+        const chips = [];
+        const {
+            type_filter_in: typeIn,
+            type_filter_out: typeOut
+        } = this.options;
+        if (NodeSearchBox._hasType(typeIn)) chips.push({
+            from: "output",
+            type: typeIn === "_event_" ? LiteGraph.EVENT : typeIn
+        });
+        if (NodeSearchBox._hasType(typeOut)) chips.push({
+            from: "input",
+            type: typeOut === "_event_" ? LiteGraph.EVENT : typeOut
+        });
+        return chips;
+    }
+
+    static _typeName(type) {
+        if (type === LiteGraph.EVENT || type === LiteGraph.ACTION || type === "_event_") return "event";
+        if (type === 0 || type === "" || type === "*") return "any";
+        return String(type);
+    }
+
+    _renderChips() {
+        this.chipBox.textContent = "";
+        if (this.typeSelects) return;
+        this.chips.forEach((chip, index) => {
+            const element = this._el("span", "lg-sb-chip");
+            const label = chip.from === "output" ? `takes ${NodeSearchBox._typeName(chip.type)}` : `gives ${NodeSearchBox._typeName(chip.type)}`;
+            element.append(this._el("span", "lg-sb-chip-label", label));
+            element.title = chip.from === "output" ?
+                "Nodes with an input for the dragged link (remove to search everything)" :
+                "Nodes with an output for the dragged link (remove to search everything)";
+            const color = this._typeColor(chip.type);
+            if (color) element.style.borderColor = color;
+            const remove = this._el("button", "lg-sb-chip-remove", "×");
+            remove.type = "button";
+            remove.setAttribute("aria-label", `Remove the filter "${label}"`);
+            remove.addEventListener("click", () => {
+                this.chips.splice(index, 1);
+                this._renderChips();
+                this.refresh();
+                this.input.focus();
+            });
+            element.append(remove);
+            this.chipBox.append(element);
+        });
+    }
+
+    /** the connection contexts in force: from the type selects when they show, else the chips */
+    contexts() {
+        if (this.typeSelects) {
+            const contexts = [];
+            const read = (select) => (select && select.value ? (select.value === "_event_" ? LiteGraph.EVENT : select.value) : null);
+            const typeIn = read(this.selectIn);
+            const typeOut = read(this.selectOut);
+            if (typeIn !== null) contexts.push({
+                from: "output",
+                type: typeIn
+            });
+            if (typeOut !== null) contexts.push({
+                from: "input",
+                type: typeOut
+            });
+            return contexts;
+        }
+        return this.chips.map(({
+            from,
+            type
+        }) => ({
+            from,
+            type
+        }));
+    }
+
+    _typeColor(type) {
+        const key = type === LiteGraph.EVENT ? LiteGraph.EVENT : type;
+        return this.canvas.default_connection_color_byType?.[key] ?? null;
+    }
+
+    // ---- keys -------------------------------------------------------------------------------------------
+
+    _onKey(e) {
+        const key = e.key;
+        const code = e.keyCode;
+        // an IME is composing: Enter commits the text and the arrows pick a candidate
+        if (e.isComposing || code === 229) return;
+        const done = () => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation?.();
+        };
+        if (key === "Escape") return; // the dialog handles it
+        // movement keys: [key, keyCode, action]
+        const ctrl = e.ctrlKey || e.metaKey;
+        const moves = [
+            ["ArrowUp", 38, () => this.move(-1)],
+            ["ArrowDown", 40, () => this.move(1)],
+            ["PageUp", 33, () => this.move(-10)],
+            ["PageDown", 34, () => this.move(10)],
+            ["Home", 36, ctrl ? () => this.selectRow(this._firstSelectable(1)) : null],
+            ["End", 35, ctrl ? () => this.selectRow(this._firstSelectable(-1)) : null],
+        ];
+        const movement = moves.find(([name, keyCode, action]) => action && (key === name || code === keyCode));
+        if (movement) {
+            movement[2]();
+            return done();
+        }
+        if (key === "Enter" || code === 13) {
+            this._flush();
+            const index = this.selectedIndex >= 0 ? this.selectedIndex : this._firstSelectable(1);
+            if (index >= 0) this.choose(index, {
+                keepOpen: e.shiftKey
+            });
+            else this.close();
+            return done();
+        }
+        // by code: Option+1 types "¡" on macOS
+        const digit = /^Digit([1-9])$/.exec(e.code ?? "")?.[1] ?? (/^[1-9]$/.test(key ?? "") ? key : null);
+        if (e.altKey && !ctrl && digit) {
+            this._flush();
+            const index = this._selectableIndices()[Number(digit) - 1];
+            if (index !== undefined) this.choose(index);
+            return done();
+        }
+        if (ctrl && (key === "d" || key === "D")) {
+            // like Enter: the first row until a key moves the selection
+            this.toggleFavorite(this.selectedIndex >= 0 ? this.selectedIndex : this._firstSelectable(1));
+            return done();
+        }
+        if (key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey) {
+            if (this.complete()) return done();
+            return;
+        }
+        const atEnd = (this.input.selectionStart ?? this.input.value.length) === this.input.value.length;
+        if (key === "ArrowRight" && atEnd && this.rows[this.selectedIndex]?.kind === "category") {
+            this.enterCategory(this.rows[this.selectedIndex].path);
+            return done();
+        }
+        // only a query that entering a category wrote: ← still moves the caret in a typed c:mat
+        if (key === "ArrowLeft" && atEnd && this._enteredCategory() !== null) {
+            this.leaveCategory();
+            return done();
+        }
+        if (["Shift", "Control", "Alt", "Meta", "ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+        this._schedule();
+    }
+
+    /** runs a pending search now (Enter, Alt+digit act on the rows of the current text) */
+    _flush() {
+        clearTimeout(this.timer);
+        this.timer = null;
+        if (this.lastQuery !== this.input.value) this.refresh();
+    }
+
+    /** a search after the debounce; it keeps the list (and the selection) when the text did not change (Ctrl+C) */
+    _schedule() {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => {
+            this.timer = null;
+            if (this.input.value !== this.lastQuery) this.refresh();
+        }, this.debounce);
+    }
+
+    _selectableIndices() {
+        const out = [];
+        this.rows.forEach((row, index) => {
+            if (row.element && row.kind !== "header") out.push(index);
+        });
+        return out;
+    }
+
+    _firstSelectable(direction) {
+        const list = this._selectableIndices();
+        return (direction > 0 ? list[0] : list[list.length - 1]) ?? -1;
+    }
+
+    /** Moves the selection by `step` rows (the first press selects the first or last row). */
+    move(step) {
+        const list = this._selectableIndices();
+        if (!list.length) return;
+        const at = list.indexOf(this.selectedIndex);
+        const next = at < 0 ? (step > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + step));
+        this.selectRow(list[next]);
+    }
+
+    selectRow(index) {
+        const previous = this.rows[this.selectedIndex];
+        if (previous?.element) {
+            previous.element.classList.remove("selected");
+            previous.element.setAttribute("aria-selected", "false");
+        }
+        this.selectedIndex = index;
+        const row = this.rows[index];
+        if (!row?.element) {
+            this.selectedIndex = -1;
+            this.input.removeAttribute("aria-activedescendant");
+            this._markDefault();
+            this._renderDetails(null);
+            return;
+        }
+        this.rows[this._firstSelectable(1)]?.element?.classList.remove("lg-sb-default");
+        row.element.classList.add("selected");
+        row.element.setAttribute("aria-selected", "true");
+        this.input.setAttribute("aria-activedescendant", row.element.id);
+        row.element.scrollIntoView?.({
+            block: "nearest"
+        });
+        this._renderDetails(row);
+    }
+
+    /** Tab: completes a prefix value (`c:ma` → `c:math`), a prefix name (`is` → `is:`) or enters the selected category. */
+    complete() {
+        const input = this.input;
+        const value = input.value;
+        const caret = input.selectionStart ?? value.length;
+        const before = value.slice(0, caret);
+        const replace = (start, text) => {
+            input.value = value.slice(0, start) + text + value.slice(caret);
+            const at = start + text.length;
+            input.setSelectionRange?.(at, at);
+            this.refresh();
+            return true;
+        };
+        const prefixes = this.search?.listQueryPrefixes?.() ?? [];
+        const withValue = before.match(/(^|\s)(-?)([a-z]+):"?([^\s"]*)$/i);
+        if (withValue) {
+            const prefix = withValue[3].toLowerCase();
+            const spec = prefixes.find((entry) => entry.prefix === prefix);
+            const partial = withValue[4].toLowerCase();
+            const candidate = (spec?.values ?? []).map(String).find((option) => option.toLowerCase().startsWith(partial) && option.toLowerCase() !== partial);
+            if (!candidate) return false;
+            const quoted = /\s/.test(candidate) ? `"${candidate}"` : candidate;
+            return replace(before.length - withValue[0].length + withValue[1].length, `${withValue[2]}${prefix}:${quoted} `);
+        }
+        const word = before.match(/(^|\s)(-?)([a-z]+)$/i);
+        if (word) {
+            const matches = prefixes.filter((entry) => entry.prefix.startsWith(word[3].toLowerCase()) && entry.prefix.length > 1);
+            if (matches.length === 1) return replace(before.length - word[0].length + word[1].length, `${word[2]}${matches[0].prefix}:`);
+        }
+        const row = this.rows[this.selectedIndex];
+        if (row?.kind === "category") {
+            this.enterCategory(row.path);
+            return true;
+        }
+        return false;
+    }
+
+    // ---- categories (browsing) --------------------------------------------------------------------------
+
+    static _categoryQuery(path) {
+        return /[\s"]/.test(path) ? `c:"${path.replace(/"/g, "")}" ` : `c:${path} `;
+    }
+
+    /** the category the query browses (`c:math/trig` alone), else null */
+    _browsedCategory() {
+        const query = NodeSearch.parseQuery(this.input.value);
+        const tokens = query.tokens ?? [];
+        if (tokens.length !== 1 || tokens[0].kind !== "filter" || tokens[0].prefix !== "c" || tokens[0].negate) return null;
+        return tokens[0].value;
+    }
+
+    /** the browsed category when the text is exactly what enterCategory wrote, else null */
+    _enteredCategory() {
+        const path = this._browsedCategory();
+        if (path === null) return null;
+        return this.input.value.toLowerCase() === NodeSearchBox._categoryQuery(path).toLowerCase() ? path : null;
+    }
+
+    enterCategory(path) {
+        this.input.value = NodeSearchBox._categoryQuery(path);
+        this.input.setSelectionRange?.(this.input.value.length, this.input.value.length);
+        this.refresh();
+    }
+
+    leaveCategory() {
+        const path = this._enteredCategory();
+        if (path === null) return;
+        const at = path.lastIndexOf("/");
+        this.input.value = at > 0 ? NodeSearchBox._categoryQuery(path.slice(0, at)) : "";
+        this.refresh();
+    }
+
+    /** the definitions a browse lists: registered, not hidden, passing the definition filters and the canvas filter */
+    _browsable() {
+        const filter = this.canvas.filter || this.canvas.graph?.filter;
+        const out = [];
+        for (const type of Object.keys(LiteGraph.registered_node_types)) {
             const def = LiteGraph.getNodeDefinition(type);
-            if (!def) continue;
-            if (applyFilters && !this.passesFilters(def)) continue;
-            if (!NodeSearch.matchesFilters(def, query.filters)) continue;
-            const score = query.terms.length ? NodeSearch.score(def, query) : 0;
-            if (score < 0) continue;
-            results.push({
-                type,
-                score,
-                def
+            if (!def || def.hidden) continue;
+            if (filter && LiteGraph.registered_node_types[type]?.filter != filter) continue;
+            if (this.search && !this.search.passesFilters(def)) continue;
+            out.push(def);
+        }
+        return out;
+    }
+
+    /** sub-categories one level below `parent` ("" for the top), with their node counts */
+    _subcategories(parent) {
+        const counts = new Map();
+        const prefix = parent ? parent.toLowerCase() + "/" : "";
+        for (const def of this._browsable()) {
+            const category = String(def.category ?? "").replace(/^\/+|\/+$/g, "");
+            if (!category) continue;
+            const lower = category.toLowerCase();
+            if (prefix && !lower.startsWith(prefix)) continue;
+            const rest = category.slice(prefix.length);
+            if (!rest) continue;
+            const path = category.slice(0, prefix.length + (rest.includes("/") ? rest.indexOf("/") : rest.length));
+            counts.set(path, (counts.get(path) ?? 0) + 1);
+        }
+        return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([path, count]) => ({
+            path,
+            count
+        }));
+    }
+
+    // ---- results ----------------------------------------------------------------------------------------
+
+    /** Runs the search for the current text and redraws the list. */
+    refresh() {
+        clearTimeout(this.timer);
+        this.timer = null;
+        if (this.closed) return;
+        if (this.sortSelect) this.sortSelect.value = this.search.sortMode;
+        const text = this.input.value;
+        this.lastQuery = text;
+        this.list.textContent = "";
+        const rows = [];
+        if (!text && !this.options.show_all_if_empty) return this._render(rows, 0);
+
+        if (this.canvas.onSearchBox) {
+            // a host's own list: names (node types) it returns, after whatever it put in the list
+            const list = this.canvas.onSearchBox(this.list, text, this.canvas);
+            for (const name of list ?? []) rows.push({
+                kind: "custom",
+                name: String(name),
+                def: LiteGraph.getNodeDefinition(String(name))
+            });
+            return this._render(rows, rows.length, {
+                keep: true
             });
         }
-        results.sort((a, b) => b.score - a.score || String(a.def.title).localeCompare(String(b.def.title)) || a.type.localeCompare(b.type));
-        return limit >= 0 ? results.slice(0, limit) : results;
+        if (!this.search) return this._render(rows, 0);
+
+        const contexts = this.contexts();
+        if (this._browsing(contexts)) return this._renderBrowse();
+
+        const results = this._results(text, contexts);
+        const browsed = this._browsedCategory();
+        if (browsed !== null) {
+            const subs = this._subcategories(browsed);
+            if (subs.length) {
+                rows.push({
+                    kind: "header",
+                    label: "Categories"
+                });
+                for (const sub of subs) rows.push({
+                    kind: "category",
+                    path: sub.path,
+                    count: sub.count
+                });
+                rows.push({
+                    kind: "header",
+                    label: "Nodes"
+                });
+            }
+        }
+        const limit = this.limit;
+        const shown = limit > 0 ? results.slice(0, limit) : results;
+        rows.push(...this._grouped(shown));
+        this._render(rows, results.length);
+    }
+
+    /** an empty query and no link: the Favourites, Recent and Categories lists */
+    _browsing(contexts = this.contexts()) {
+        return !!this.search && !this.input.value.trim() && !contexts.length && !this.canvas.onSearchBox;
+    }
+
+    _results(text, contexts) {
+        const options = this.options;
+        const filter = this.canvas.filter || this.canvas.graph?.filter;
+        return this.search.search(text.toLowerCase(), {
+            context: contexts,
+            contextMode: options.do_type_filter ? "filter" : "rank",
+            fallback: !!(options.do_type_filter && options.show_general_if_none_on_typefilter),
+            generic: !options.do_type_filter || options.show_general_after_typefiltered !== false,
+            // learn undeclared slots only from nodes that open no device, audio context or connection
+            probe: NodeSearch.probeSetting(),
+            // splicing needs a node outside the graph: leave out providers that only insert (subgraphs)
+            providers: options.splice_link ? this._detachableProviders() : true,
+            graph: this.canvas.graph,
+            node: options.node_from ?? options.node_to ?? null,
+            accept: filter ? (def) => LiteGraph.registered_node_types[def.type]?.filter == filter : null,
+        });
+    }
+
+    /** ids of the providers that can create a node without adding it (create, not only insert) */
+    _detachableProviders() {
+        const providers = this.search.listSearchProviders?.();
+        if (!providers) return true;
+        return providers.filter((provider) => provider.detachable).map((provider) => provider.id);
+    }
+
+    /** result rows, under group headers when LiteGraph.Search.GroupBy asks */
+    _grouped(results) {
+        const rows = [];
+        for (const {
+                label,
+                items
+            }
+            of this.search.groupResults(results)) {
+            if (label) rows.push({
+                kind: "header",
+                label
+            });
+            for (const result of items) rows.push({
+                kind: "result",
+                name: this._nameOf(result),
+                result,
+                def: result.def
+            });
+        }
+        return rows;
+    }
+
+    /** the name a row passes to select and onSearchBoxSelection (as in 0.18) */
+    _nameOf(result) {
+        if (result.provider === "presets" && result.item?.extra?.desc) return result.item.extra.desc;
+        return result.kind === "node" ? result.type : result.id;
+    }
+
+    _renderBrowse() {
+        const rows = [];
+        const usage = this.search.usage;
+        const accepted = new Set(this._browsable().map((def) => def.type));
+        const resolve = (key) => {
+            if (accepted.has(key)) return {
+                kind: "result",
+                name: key,
+                def: LiteGraph.getNodeDefinition(key),
+                result: {
+                    kind: "node",
+                    id: key,
+                    type: key,
+                    def: LiteGraph.getNodeDefinition(key),
+                    ranges: [],
+                    favorite: usage.isFavorite(key)
+                }
+            };
+            const entry = this.search.resolveItem(key, {
+                graph: this.canvas.graph
+            });
+            if (!entry) return null;
+            const result = {
+                kind: entry.provider.kind,
+                id: entry.key,
+                type: entry.def.type,
+                def: entry.def,
+                ranges: [],
+                provider: entry.provider.id,
+                item: entry.item,
+                favorite: usage.isFavorite(key)
+            };
+            return {
+                kind: "result",
+                name: this._nameOf(result),
+                def: entry.def,
+                result
+            };
+        };
+        const favorites = usage.favorites().map(resolve).filter(Boolean);
+        if (favorites.length) rows.push({
+            kind: "header",
+            label: "Favourites"
+        }, ...favorites);
+        const seen = new Set(favorites.map((row) => row.result.id));
+        const recent = usage.recent().filter((key) => !seen.has(key)).map(resolve).filter(Boolean).slice(0, NodeSearchBox.BROWSE_RECENT);
+        if (recent.length) rows.push({
+            kind: "header",
+            label: "Recent"
+        }, ...recent);
+        const categories = this._subcategories("");
+        if (categories.length) {
+            rows.push({
+                kind: "header",
+                label: "Categories"
+            });
+            for (const category of categories) rows.push({
+                kind: "category",
+                path: category.path,
+                count: category.count
+            });
+        }
+        this._render(rows, favorites.length + recent.length + categories.length);
+    }
+
+    _render(rows, total, {
+        keep = false
+    } = {}) {
+        if (!keep) this.list.textContent = "";
+        this.rows = rows;
+        this.selectedIndex = -1;
+        rows.forEach((row, index) => {
+            row.element = row.kind === "header" ? this._headerElement(row) : this._rowElement(row, index);
+            this.list.append(row.element);
+        });
+        const shown = rows.filter((row) => row.kind === "result" || row.kind === "custom").length;
+        const categories = rows.filter((row) => row.kind === "category").length;
+        const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+        if (shown) this.count.textContent = total > shown ? `${shown} of ${plural(total, "result")}` : plural(shown, "result");
+        else if (categories) this.count.textContent = categories === 1 ? "1 category" : `${categories} categories`;
+        else this.count.textContent = this.lastQuery ? "No matches" : "";
+        this.input.setAttribute("aria-expanded", rows.length ? "true" : "false");
+        // the first row is the default for Enter; it is shown selected only after a key moves to it
+        this.input.removeAttribute("aria-activedescendant");
+        this._markDefault();
+        this._renderDetails(this._detailsRow());
+        this._clamp();
+    }
+
+    /** outlines the row Enter adds while no row is selected (the first one) */
+    _markDefault() {
+        for (const row of this.rows) row.element?.classList.remove("lg-sb-default");
+        if (this.selectedIndex >= 0) return;
+        this.rows[this._firstSelectable(1)]?.element?.classList.add("lg-sb-default");
+    }
+
+    /** the row the details pane shows when the mouse is not on one: the selection, else the first result */
+    _detailsRow() {
+        return this.rows[this.selectedIndex] ?? this.rows.find((row) => row.kind === "result" || row.kind === "custom") ?? null;
+    }
+
+    _headerElement(row) {
+        const element = this._el("div", "lg-sb-group", row.label);
+        element.setAttribute("role", "presentation");
+        return element;
+    }
+
+    _rowElement(row, index) {
+        const element = this._el("div", "litegraph lite-search-item");
+        element.id = `${this.id}-opt-${index}`;
+        element.setAttribute("role", "option");
+        element.setAttribute("aria-selected", "false");
+        element.addEventListener("click", () => this.choose(index));
+        if (row.kind !== "category") element.addEventListener("mouseenter", () => this._renderDetails(row));
+        element.addEventListener("mousedown", (event) => event.preventDefault()); // keep the input focused
+
+        if (row.kind === "category") {
+            element.classList.add("lg-sb-category");
+            element.dataset.category = row.path;
+            element.append(this._el("span", "lg-sb-icon", "▸"));
+            const main = this._el("span", "lg-sb-main");
+            main.append(this._el("span", "lg-sb-title", row.path.split("/").pop()));
+            if (row.path.includes("/")) main.append(this._el("span", "lg-sb-path", row.path.split("/").slice(0, -1).join(" / ")));
+            element.append(main, this._el("span", "lg-sb-badge lg-sb-count-badge", row.count));
+            return element;
+        }
+
+        element.dataset.type = escape(row.name);
+        const result = row.result;
+        const def = row.def;
+        element.dataset.kind = result?.kind ?? "node";
+        if (result?.group === "generic") element.classList.add("generic_type");
+        if (result?.group === "other") element.classList.add(this.options.do_type_filter ? "not_in_filter" : "lg-sb-other");
+        if (result?.provider === "presets") element.classList.add("searchbox_extra");
+        else if (result && result.kind !== "node") element.classList.add(`search_provider_${result.kind}`);
+
+        const icon = typeof def?.icon === "string" && def.icon.length <= 4 ? def.icon : "";
+        element.append(this._el("span", "lg-sb-icon", icon));
+        const main = this._el("span", "lg-sb-main");
+        main.append(this._titleElement(def?.title ?? row.name, result?.ranges ?? []));
+        const category = String(def?.category ?? "").replace(/^\/+|\/+$/g, "");
+        if (category) main.append(this._el("span", "lg-sb-path", category.split("/").join(" / ")));
+        element.append(main);
+        if (this.showSlots && def && this.search) {
+            const known = this.search.knownSlots(def, {
+                probe: NodeSearch.probeSetting()
+            });
+            // nothing declared and nothing in the slot-type registry: no slot column
+            if (known.inputs?.length || known.outputs?.length) element.append(this._slotsElement(def, result, known));
+        }
+        element.append(this._badgesElement(def, result));
+        if (def && this.search) element.append(this._starElement(index));
+        return element;
+    }
+
+    _titleElement(title, ranges) {
+        const element = this._el("span", "lg-sb-title");
+        const text = String(title);
+        let at = 0;
+        for (const [start, end] of ranges) {
+            if (start < at || start >= text.length) continue;
+            if (start > at) element.append(text.slice(at, start));
+            element.append(this._el("mark", null, text.slice(start, Math.min(end, text.length))));
+            at = Math.min(end, text.length);
+        }
+        if (at < text.length) element.append(text.slice(at));
+        return element;
+    }
+
+    /** the slot of the result that connects to the context `from` ("output": one of its inputs) */
+    _offeredSlot(result, from) {
+        if (!result?.slots) return null;
+        const contexts = this.contexts();
+        const index = contexts.findIndex((context) => context.from === from);
+        return index >= 0 ? result.slots[index] ?? null : null;
+    }
+
+    _slotsElement(def, result, known = this.search.knownSlots(def, {
+        probe: NodeSearch.probeSetting()
+    })) {
+        const element = this._el("span", "lg-sb-slots");
+        const side = (list, from) => {
+            const box = this._el("span", "lg-sb-side");
+            const all = list ?? [];
+            const offered = this._offeredSlot(result, from);
+            const isOffered = (slot, position) => !!offered && (offered.index >= 0 ?
+                (slot.index >= 0 ? slot.index : position) === offered.index :
+                String(slot.type) === String(offered.type));
+            // the first slots, and always the one that connects
+            let shown = all.slice(0, NodeSearchBox.ROW_SLOTS).map((slot, position) => ({
+                slot,
+                position
+            }));
+            const linkAt = all.findIndex((slot, position) => isOffered(slot, position));
+            if (linkAt >= NodeSearchBox.ROW_SLOTS) shown = [...shown.slice(0, -1), {
+                slot: all[linkAt],
+                position: linkAt
+            }];
+            // index -1: only the types are known (the slot-type registry), in no order: the one that connects goes first
+            if (all.length && all.every((slot) => slot.index < 0)) {
+                box.title = "Slot types from the slot-type registry";
+                shown.sort((a, b) => isOffered(b.slot, b.position) - isOffered(a.slot, a.position));
+            }
+            let marked = false;
+            for (const {
+                    slot,
+                    position
+                }
+                of shown) {
+                const name = NodeSearchBox._typeName(slot.type);
+                // several accepted types ("number,array,object"): the first and how many more
+                const parts = name.split(",").filter(Boolean);
+                const chip = this._el("span", "lg-sb-slot", parts.length > 1 ? `${parts[0]}+${parts.length - 1}` : name);
+                chip.title = slot.name ? `${slot.name}: ${name}` : name;
+                const color = this._typeColor(slot.type);
+                if (color) chip.style.borderColor = color;
+                if (!marked && isOffered(slot, position)) {
+                    chip.classList.add("lg-sb-slot-link");
+                    chip.title += " (connects)";
+                    marked = true;
+                }
+                box.append(chip);
+            }
+            if (all.length > shown.length) box.append(this._el("span", "lg-sb-slot lg-sb-more", `+${all.length - shown.length}`));
+            return box;
+        };
+        element.append(side(known.inputs, "output"), this._el("span", "lg-sb-arrow", "→"), side(known.outputs, "input"));
+        return element;
+    }
+
+    _badgesElement(def, result) {
+        const element = this._el("span", "lg-sb-badges");
+        const badge = (text, className) => element.append(this._el("span", `lg-sb-badge ${className ?? ""}`.trim(), text));
+        if (result && result.kind !== "node") badge(result.kind, `lg-sb-kind-${result.kind}`);
+        if (result?.group === "generic") badge("any", "lg-sb-generic");
+        if (def?.deprecated) badge("deprecated", "lg-sb-deprecated");
+        if (def?.experimental) badge("experimental", "lg-sb-experimental");
+        if (def?.pack && !def.pack.builtin && def.pack.id) badge(NodeSearch.packTitle(def.pack), "lg-sb-pack");
+        return element;
+    }
+
+    _usageKey(row) {
+        return row?.result?.id ?? row?.name ?? null;
+    }
+
+    _starElement(index) {
+        const row = this.rows[index];
+        const on = this.search.usage.isFavorite(this._usageKey(row));
+        const star = this._el("button", "lg-sb-star", on ? "★" : "☆");
+        star.type = "button";
+        star.tabIndex = -1;
+        star.setAttribute("aria-pressed", String(on));
+        star.setAttribute("aria-label", on ? "Remove from favourites" : "Add to favourites");
+        star.addEventListener("mousedown", (event) => event.preventDefault());
+        star.addEventListener("click", (event) => {
+            event.stopPropagation();
+            this.toggleFavorite(index);
+        });
+        return star;
+    }
+
+    /** Ctrl+D or the star: adds or removes the row's type (or item) from the favourites. */
+    toggleFavorite(index) {
+        const row = this.rows[index];
+        const key = this._usageKey(row);
+        if (!key || !this.search || row.kind === "category") return false;
+        const wasSelected = index === this.selectedIndex;
+        const on = this.search.usage.toggleFavorite(key);
+        if (this._browsing()) {
+            this.refresh();
+            const at = this.rows.findIndex((other) => other.kind === "result" && this._usageKey(other) === key);
+            if (at >= 0 && wasSelected) this.selectRow(at);
+            return on;
+        }
+        const star = row.element?.querySelector(".lg-sb-star");
+        if (star) {
+            star.textContent = on ? "★" : "☆";
+            star.setAttribute("aria-pressed", String(on));
+            star.setAttribute("aria-label", on ? "Remove from favourites" : "Add to favourites");
+        }
+        return on;
+    }
+
+    _renderDetails(row) {
+        const pane = this.details;
+        if (!pane) return;
+        pane.textContent = "";
+        const def = row?.def;
+        if (!def) {
+            pane.hidden = true;
+            return;
+        }
+        pane.hidden = false;
+        pane.append(this._el("div", "lg-sb-d-title", def.title ?? row.name));
+        const kind = row.result?.kind && row.result.kind !== "node" ? `${row.result.kind} · ` : "";
+        pane.append(this._el("code", "lg-sb-d-type", kind + def.type));
+        if (def.description) pane.append(this._el("p", "lg-sb-d-desc", def.description));
+        if (def.usage) pane.append(this._el("p", "lg-sb-d-usage", def.usage));
+        if (this.search) {
+            const known = this.search.knownSlots(def, {
+                probe: NodeSearch.probeSetting()
+            });
+            const list = (label, slots) => {
+                if (!slots?.length) return;
+                const box = this._el("div", "lg-sb-d-slots");
+                box.append(this._el("span", "lg-sb-d-label", label));
+                for (const slot of slots) box.append(this._el("div", "lg-sb-d-slot", slot.name ? `${slot.name}: ${NodeSearchBox._typeName(slot.type)}` : NodeSearchBox._typeName(slot.type)));
+                pane.append(box);
+            };
+            list("Inputs", known.inputs);
+            list("Outputs", known.outputs);
+        }
+        const meta = [NodeSearch.packTitle(def.pack), def.source && def.source !== "core" ? def.source : null, ...(def.tags ?? []).map((tag) => `#${tag}`)].filter(Boolean);
+        if (meta.length) pane.append(this._el("div", "lg-sb-d-meta", meta.join(" · ")));
+    }
+
+    // ---- insertion --------------------------------------------------------------------------------------
+
+    /**
+     * Acts on a row: a category is entered; a result is added (Enter). `keepOpen` (Shift+Enter)
+     * keeps the box open for another one.
+     */
+    choose(index, {
+        keepOpen = false
+    } = {}) {
+        const row = this.rows[index];
+        if (!row || row.kind === "header") return null;
+        if (row.kind === "category") {
+            this.enterCategory(row.path);
+            return null;
+        }
+        return this.select(row.name, row.result ?? null, {
+            keepOpen
+        });
+    }
+
+    /** where the next node goes: the click, then below the nodes added while the box stayed open */
+    _insertPos() {
+        const last = this.inserted[this.inserted.length - 1];
+        if (last) return [last.pos[0], last.pos[1] + (last.size?.[1] ?? 60) + 40];
+        if (this.event) return this.canvas.convertEventToCanvasOffset(this.event);
+        // CSS pixels: element.width/height are backing-store pixels (twice as many at devicePixelRatio 2)
+        const element = this.canvas.canvas;
+        const rect = element.getBoundingClientRect();
+        return this.canvas.convertCanvasToOffset([(rect.width || element.width || 0) * 0.5, (rect.height || element.height || 0) * 0.5]);
+    }
+
+    /**
+     * Adds the node for a name (as 0.18's search box: the hook onSearchBoxSelection may handle it),
+     * connects it to the dragged link through the slot the search offered, and records the usage.
+     * The node, its position and its links are one undo step.
+     * @returns {object|null} the node
+     */
+    select(name, result = null, {
+        keepOpen = false
+    } = {}) {
+        if (!name) {
+            this.close();
+            return null;
+        }
+        const canvas = this.canvas;
+        const options = this.options;
+        const handled = canvas.processCallbackHandlers?.("onSearchBoxSelection", {
+            def_cb: canvas.onSearchBoxSelection
+        }, name, this.event, canvas);
+        if (CallbackHandler.is(handled, true)) {
+            this.close();
+            return null;
+        }
+        const extra = result ?
+            (result.provider === "presets" ? result.item?.extra : null) :
+            LiteGraph.searchbox_extras?.[name.toLowerCase()];
+        const usageKey = result?.id ?? (extra ? "presets:" + name.toLowerCase() : name);
+        const type = extra ? extra.type : name;
+        const providerItem = result?.provider && !extra ?
+            result :
+            (!result && !extra ? this.search?.resolveItem?.(name, {
+                graph: canvas.graph
+            }) : null);
+        const splice = options.splice_link;
+        const graph = canvas.graph;
+        const pos = this._insertPos();
+        let node = null;
+        if (!splice) {
+            graph.beforeChange();
+            graph.beginTransaction("insertNode");
+        }
+        // every exit below (failure, early return, exception) closes the change
+        try {
+            if (providerItem && splice) {
+                // splicing needs a node outside the graph: only providers that create one
+                node = this.search.insertItem(providerItem, {
+                    graph,
+                    canvas,
+                    pos,
+                    detached: true
+                });
+            } else if (providerItem) {
+                node = this.search.insertItem(providerItem, {
+                    graph,
+                    canvas,
+                    pos,
+                    transact: false,
+                    record: false
+                });
+            } else {
+                node = LiteGraph.createNode(type);
+            }
+            if (!node) {
+                LiteGraph.log_warn("searchbox", "select", "failed creating the node", name);
+                this.close();
+                return null;
+            }
+            if (!splice && !(providerItem && node.graph)) {
+                node.pos = pos;
+                graph.add(node, false, {
+                    doProcessChange: false
+                });
+            }
+            if (extra?.data) NodeSearch.applyPresetData(node, extra.data);
+            if (splice) {
+                if (!canvas._insertNodeOnLink(splice, node)) {
+                    canvas.showExecutionNotice?.("Choose a node that can connect to both sides of this link.");
+                    return null;
+                }
+                this.search?.usage?.record(usageKey);
+                this.close();
+                return node;
+            }
+            this._connect(node, result);
+            graph.onGraphChanged({
+                action: "insertNode"
+            }); // the add itself skips history
+            this.search?.usage?.record(usageKey);
+        } finally {
+            if (!splice) {
+                graph.commitTransaction();
+                graph.afterChange();
+            }
+        }
+        if (keepOpen) {
+            this.inserted.push(node);
+            canvas.setDirty?.(true, true);
+            this.input.focus();
+        } else {
+            this.close();
+        }
+        return node;
+    }
+
+    /** the output index of `node_from` (or input of `node_to`) that the link is dragged from */
+    _anchorSlot(node, input) {
+        const from = this.options.slot_from;
+        const find = (name) => (input ? node.findInputSlot(name) : node.findOutputSlot(name));
+        switch (typeof from) {
+            case "string":
+                return find(from);
+            case "number":
+                return from;
+            case "object": {
+                if (from === null) return 0;
+                let index = from.name || (!input && from.name === "") ? find(from.name) : -1;
+                if (index === -1 && from.slot_index !== undefined) index = from.slot_index;
+                return index;
+            }
+            default:
+                return 0;
+        }
+    }
+
+    /** connects the new node to node_from / node_to: the offered slot when the canvas accepts it, else by type */
+    _connect(node, result) {
+        const {
+            node_from: nodeFrom,
+            node_to: nodeTo
+        } = this.options;
+        if (nodeFrom) {
+            const index = this._anchorSlot(nodeFrom, false);
+            const output = nodeFrom.outputs?.[index];
+            if (output && index > -1) {
+                const offered = this._resolveOffered(result, node, "output", output.type);
+                const linked = offered && node.inputs?.[offered.index] && LiteGraph.isValidConnection(output.type, node.inputs[offered.index].type) ?
+                    nodeFrom.connect(index, node, offered.index) : null;
+                if (!linked) nodeFrom.connectByType(index, node, output.type);
+            } else {
+                LiteGraph.log_warn("searchbox", "connect", "no slot on node_from", this.options.slot_from);
+            }
+        }
+        // an input takes one link: with Shift+Enter only the first node connects to it
+        if (nodeTo && !this.inserted.length) {
+            const index = this._anchorSlot(nodeTo, true);
+            const input = nodeTo.inputs?.[index];
+            if (input && index > -1) {
+                const offered = this._resolveOffered(result, node, "input", input.type);
+                const linked = offered && node.outputs?.[offered.index] && LiteGraph.isValidConnection(node.outputs[offered.index].type, input.type) ?
+                    node.connect(offered.index, nodeTo, index) : null;
+                if (!linked) nodeTo.connectByTypeOutput(index, node, input.type);
+            } else {
+                LiteGraph.log_warn("searchbox", "connect", "no slot on node_to", this.options.slot_from);
+            }
+        }
+    }
+
+    /** the slot the search offered on the new node; when it only knew the type, the node's best slot */
+    _resolveOffered(result, node, from, type) {
+        const offered = this._offeredSlot(result, from);
+        if (offered && offered.index >= 0) return offered;
+        return this.search?.bestNodeSlot?.(node, {
+            from,
+            type: offered?.type ?? type
+        }) ?? null;
     }
 }
 
@@ -33975,7 +38162,8 @@ class NodeSearch {
  * ```
  *
  * Settings: `LiteGraph.Packs.Stamp`, `LiteGraph.Packs.AutoReplace`,
- * `LiteGraph.Packs.AllowIncompatible`, `LiteGraph.Packs.Disabled`.
+ * `LiteGraph.Packs.AllowIncompatible`, `LiteGraph.Packs.Disabled`, `LiteGraph.Packs.Flavor`,
+ * `LiteGraph.Packs.Tunings`.
  *
  * Design references (no code copied): ComfyUI-Manager's pack metadata and node-provenance
  * fields, and the ComfyUI frontend's node replacement mappings.
@@ -34105,6 +38293,8 @@ function normalizePackManifest(manifest) {
         version: manifest.version,
         title: typeof manifest.title === "string" ? manifest.title : manifest.id,
         description: typeof manifest.description === "string" ? manifest.description : "",
+        // inherited by the pack's node types (NodeDefinition.tags), lower-cased
+        tags: Object.freeze([...new Set(packStringList(manifest.tags).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]),
         builtin: manifest.builtin === true,
         requires: Object.freeze(requires),
         nodes: Object.freeze(packStringList(manifest.nodes)),
@@ -34133,6 +38323,13 @@ class PackRegistry {
         this._open = [];
         /** @type {Map<string, object>} old type → replacement mapping */
         this._replacements = new Map();
+        /** @type {Map<string, object>} flavour id → flavour (see registerFlavor) */
+        this._flavors = new Map();
+        /** @type {string} the flavour used while the setting LiteGraph.Packs.Flavor is unset */
+        this._defaultFlavor = "all";
+        /** @type {Set<Function>} listeners told when what the packs offer may have changed */
+        this._offerListeners = new Set();
+        for (const flavor of BUILTIN_FLAVORS) this.registerFlavor(flavor);
     }
 
     _setting(id, fallback) {
@@ -34460,7 +38657,183 @@ class PackRegistry {
     listReplacements() {
         return [...this._replacements.values()];
     }
+
+    // ---- flavours: which packs the palette, the search box and the Add Node menu offer ----
+
+    /**
+     * Registers a flavour: a named selection of packs to offer when adding nodes. Packs outside
+     * the active flavour stay registered: their nodes load, run and save as before, and `is:all`
+     * in a search lists them. Types that belong to no pack are always offered.
+     * Built-in flavours: `all` (the default), `scripting`, `media` and `web`.
+     * @param {{id: string, title?: string, description?: string, packs: string[]}} flavor
+     *   packs: pack ids, prefixes ending in "/" (`"acme/"`), or `"*"` for every pack
+     * @returns {() => void} disposer
+     */
+    registerFlavor(flavor) {
+        if (!flavor || typeof flavor !== "object") throw new TypeError("flavor must be an object");
+        if (typeof flavor.id !== "string" || !PACK_ID_PATTERN.test(flavor.id)) throw new TypeError(`flavor: invalid id ${JSON.stringify(flavor.id)}`);
+        const packs = packStringList(flavor.packs);
+        if (!packs.length) throw new TypeError(`flavor ${flavor.id}: packs must list a pack id, a prefix ending in "/", or "*"`);
+        const entry = Object.freeze({
+            id: flavor.id,
+            title: typeof flavor.title === "string" && flavor.title ? flavor.title : flavor.id,
+            description: typeof flavor.description === "string" ? flavor.description : "",
+            packs: Object.freeze(packs),
+        });
+        this._flavors.set(entry.id, entry);
+        this._offersChanged();
+        return () => {
+            if (this._flavors.get(entry.id) !== entry) return;
+            this._flavors.delete(entry.id);
+            this._offersChanged();
+        };
+    }
+
+    /** @returns {object|null} a registered flavour */
+    getFlavor(id) {
+        return this._flavors.get(id) ?? null;
+    }
+
+    /** @returns {object[]} the registered flavours, in registration order */
+    listFlavors() {
+        return [...this._flavors.values()];
+    }
+
+    /**
+     * Chooses the flavour used while the user has not picked one (setting `LiteGraph.Packs.Flavor`).
+     * A host sets its own here, so the user's choice still wins.
+     * @param {string|null} id - a registered flavour, or null for `all`
+     * @returns {string} the previous default
+     */
+    setDefaultFlavor(id) {
+        if (id !== null && !this._flavors.has(id)) throw new Error(`setDefaultFlavor: no flavor ${JSON.stringify(id)}`);
+        const previous = this._defaultFlavor;
+        this._defaultFlavor = id ?? "all";
+        this._offersChanged();
+        return previous;
+    }
+
+    /** @returns {object|null} the flavour in use: the user's choice, else the default; an unknown id falls back to the default */
+    activeFlavor() {
+        const chosen = this._setting("LiteGraph.Packs.Flavor", "");
+        return this._flavors.get(chosen) ?? this._flavors.get(this._defaultFlavor) ?? this._flavors.get("all") ?? null;
+    }
+
+    /** true when a flavour's selection names the pack (before the user's tunings) */
+    flavorIncludes(flavor, packId) {
+        const entry = typeof flavor === "string" ? this._flavors.get(flavor) : flavor;
+        if (!entry) return true;
+        return entry.packs.some((selector) => selector === "*" || selector === packId || (selector.endsWith("/") && packId.startsWith(selector)));
+    }
+
+    _tunings() {
+        const value = this._setting("LiteGraph.Packs.Tunings", null);
+        return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    }
+
+    /** Whether a pack is offered now: the user's tuning (setting `LiteGraph.Packs.Tunings`) first, then the active flavour. */
+    isOffered(packId) {
+        const tuned = this._tunings()[packId];
+        return typeof tuned === "boolean" ? tuned : this.flavorIncludes(this.activeFlavor(), packId);
+    }
+
+    /** Whether a node type is offered: its pack is, or it belongs to no pack. */
+    offersType(type) {
+        const id = this._typeToPack.get(type);
+        return !id || this.isOffered(id);
+    }
+
+    /**
+     * Turns a pack on (true) or off (false) for the user, over the flavour, or back to what the
+     * flavour says (null). Writes the setting `LiteGraph.Packs.Tunings`.
+     */
+    setOffered(packId, offered) {
+        if (typeof packId !== "string" || !packId) throw new TypeError("setOffered: pack id must be a non-empty string");
+        const tunings = {
+            ...this._tunings()
+        };
+        const flavorSays = this.flavorIncludes(this.activeFlavor(), packId);
+        if (offered === null || offered === undefined || !!offered === flavorSays) delete tunings[packId];
+        else tunings[packId] = !!offered;
+        if (this.host?.settings?.has?.("LiteGraph.Packs.Tunings")) this.host.settings.set("LiteGraph.Packs.Tunings", tunings);
+        else this._offersChanged();
+    }
+
+    /**
+     * Every installed pack with what it offers, for a packs panel: `{id, title, description,
+     * builtin, types, inFlavor, tuned, offered}`; `tuned` is the user's choice or null.
+     * Packs that register no node types are left out.
+     */
+    describeOffers() {
+        const flavor = this.activeFlavor();
+        const tunings = this._tunings();
+        return [...this._packs.values()].filter((entry) => entry.types.size).map(({
+            manifest,
+            types
+        }) => ({
+            id: manifest.id,
+            title: manifest.title,
+            description: manifest.description,
+            builtin: manifest.builtin,
+            types: types.size,
+            inFlavor: this.flavorIncludes(flavor, manifest.id),
+            tuned: typeof tunings[manifest.id] === "boolean" ? tunings[manifest.id] : null,
+            offered: this.isOffered(manifest.id),
+        }));
+    }
+
+    /**
+     * Calls `listener()` when what the packs offer may have changed: a flavour or the default
+     * changed, the user picked another flavour, or tuned a pack.
+     * @returns {() => void} disposer
+     */
+    subscribeOffers(listener) {
+        if (typeof listener !== "function") throw new TypeError("subscribeOffers: listener must be a function");
+        this._offerListeners.add(listener);
+        return () => this._offerListeners.delete(listener);
+    }
+
+    _offersChanged() {
+        for (const listener of [...this._offerListeners]) {
+            try {
+                listener();
+            } catch (error) {
+                console.error?.("packs: offer listener failed", error);
+            }
+        }
+    }
 }
+
+/** The flavours every LiteGraph has. Hosts add their own with registerFlavor. */
+const BUILTIN_FLAVORS = [{
+        id: "all",
+        title: "All packs",
+        description: "Every installed pack.",
+        packs: ["*"]
+    },
+    {
+        id: "scripting",
+        title: "Scripting",
+        description: "Events, logic, math, strings and objects, without devices, DOM, media or network.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/objects", "litegraph/watch"],
+    },
+    {
+        id: "media",
+        title: "Media",
+        description: "Scripting plus audio, MIDI, images, WebGL textures, shaders and effects, and geometry.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/watch",
+            "litegraph/audio", "litegraph/midi", "litegraph/graphics", "litegraph/gltextures", "litegraph/glshaders", "litegraph/glfx", "litegraph/geometry", "litegraph/input"
+        ],
+    },
+    {
+        id: "web",
+        title: "Web",
+        description: "Scripting plus interface widgets, HTML, network, Socket.IO and libraries.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/strings", "litegraph/objects", "litegraph/watch",
+            "litegraph/interface", "litegraph/html", "litegraph/network", "litegraph/socketio", "litegraph/libraries"
+        ],
+    },
+];
 
 // ---- node replacement on a graph -----------------------------------------------------------
 
@@ -35589,7 +39962,8 @@ LayoutRegistry.layeredEngine = {
  * can draw their own from the same data.
  *
  * Favourites live in the setting `LiteGraph.Palette.Favorites`, recently used types in
- * `LiteGraph.Palette.Recent`, so they persist with the other settings.
+ * `LiteGraph.Palette.Recent`, so they persist with the other settings. Both go through the node
+ * search's usage store (LiteGraph.nodeSearch.usage), so search ranking sees them too.
  */
 class NodePalette {
 
@@ -35626,31 +40000,83 @@ class NodePalette {
 
     /**
      * Definitions matching a query (through LiteGraph.nodeSearch) or every one, with a
-     * `favorite` flag, optionally limited to a pack, a category or the favourites.
-     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean}} [options]
+     * `favorite` flag, optionally limited to a pack, a category or the favourites. With `graph`,
+     * only the types that belong in that graph (see acceptsInGraph); without it, every type.
+     * Only types the active flavour offers (LiteGraph.packs); a query also lists the others with `is:all`.
+     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object}} [options]
      * @returns {Array<object>} definitions (frozen) wrapped as `{...def, favorite}`
      */
     list({
         query = "",
         pack,
         category,
-        favoritesOnly = false
+        favoritesOnly = false,
+        sort,
+        graph
     } = {}) {
         const favorites = new Set(this.favorites());
-        let defs;
-        if (query && this.host.nodeSearch) {
-            const allowed = new Set(this.definitions().map((def) => def.type));
-            defs = this.host.nodeSearch.search(query).map((result) => this.host.getNodeDefinition(result.type)).filter((def) => def && allowed.has(def.type));
-        } else {
-            defs = this.definitions().sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
-        }
-        return defs
-            .filter((def) => (pack === undefined || (def.pack?.id ?? "") === pack) &&
+        const search = query ? this.host.nodeSearch : null;
+        // a search applies the definition filters itself (so is:all lifts them); a browse offers the flavour's packs
+        const eligible = this.definitions({
+                includeDeprecated: !!search
+            })
+            .filter((def) => (search || this.offers(def.type)) &&
+                (graph === undefined || this.acceptsInGraph(def.type, graph)) &&
+                (pack === undefined || (def.pack?.id ?? "") === pack) &&
                 (category === undefined || def.category === category || def.category.startsWith(category + "/")) &&
-                (!favoritesOnly || favorites.has(def.type)))
-            .map((def) => ({
-                ...def,
-                favorite: favorites.has(def.type)
+                (!favoritesOnly || favorites.has(def.type)));
+        const defs = search ?
+            search.search(query, {
+                types: eligible.map((def) => def.type),
+                sort,
+                probe: search.constructor.probeSetting?.() ?? false
+            }).map(({
+                def
+            }) => def) :
+            eligible.sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
+        return defs.map((def) => ({
+            ...def,
+            favorite: favorites.has(def.type)
+        }));
+    }
+
+    /**
+     * Whether a node type belongs in a graph's palette: its `filter` equals the graph's (both
+     * absent for ordinary graphs), the rule the canvas menu uses. Shader types stay in shader graphs.
+     * @param {string} type
+     * @param {{filter?: string}|null} graph
+     * @returns {boolean}
+     */
+    acceptsInGraph(type, graph) {
+        const ctor = this.host.registered_node_types?.[type];
+        return !!ctor && (ctor.filter ?? null) === (graph?.filter ?? null);
+    }
+
+    /** Whether the active flavour offers a type (LiteGraph.packs.offersType); true without a pack registry. */
+    offers(type) {
+        return this.host.packs?.offersType?.(type) ?? true;
+    }
+
+    /** Search sections use the shared sort and grouping. Browse sections use groups(). */
+    searchGroups({
+        groupBy,
+        ...options
+    } = {}) {
+        const items = this.list(options);
+        const search = this.host.nodeSearch;
+        if (!search) return items.length ? [{
+            key: "",
+            label: "",
+            items
+        }] : [];
+        return search.groupResults(items.map((def) => ({
+                def
+            })), groupBy)
+            .map((group) => ({
+                ...group,
+                items: group.items.map(({
+                    def
+                }) => def)
             }));
     }
 
@@ -35785,9 +40211,14 @@ class NodePalette {
         };
     }
 
+    /** the search's usage store (LiteGraph.nodeSearch.usage), which owns favourites and recents */
+    get _usage() {
+        return this.host?.nodeSearch?.usage ?? null;
+    }
+
     /** @returns {string[]} favourite node types */
     favorites() {
-        return this._list("LiteGraph.Palette.Favorites");
+        return this._usage?.favorites() ?? this._list("LiteGraph.Palette.Favorites");
     }
 
     isFavorite(type) {
@@ -35796,20 +40227,26 @@ class NodePalette {
 
     /** Adds or removes a favourite; returns whether it is now a favourite. */
     toggleFavorite(type, on = !this.isFavorite(type)) {
+        if (this._usage) return this._usage.toggleFavorite(type, on);
         const list = this.favorites().filter((entry) => entry !== type);
         if (on) list.push(type);
         this._settings?.set("LiteGraph.Palette.Favorites", list);
         return on;
     }
 
-    /** @returns {string[]} recently used node types, newest first */
+    /** @returns {string[]} recently used node types, newest first (at most RECENT_LIMIT) */
     recent() {
-        return this._list("LiteGraph.Palette.Recent");
+        const recent = this._usage?.recent() ?? this._list("LiteGraph.Palette.Recent");
+        return recent.filter((type) => this.host.getNodeDefinition(type)).slice(0, NodePalette.RECENT_LIMIT);
     }
 
-    /** Records that a type was inserted (newest first, at most RECENT_LIMIT). */
+    /** Records that a type was inserted (NodeSearchUsage.record: recents and search frequency). */
     recordUse(type) {
         if (typeof type !== "string" || !type) return;
+        if (this._usage) {
+            this._usage.record(type);
+            return;
+        }
         const list = [type, ...this.recent().filter((entry) => entry !== type)].slice(0, NodePalette.RECENT_LIMIT);
         this._settings?.set("LiteGraph.Palette.Recent", list);
     }
@@ -35922,7 +40359,9 @@ exports.VectorWidget = VectorWidget;
 exports.ValueTypeRegistry = ValueTypeRegistry;
 exports.PanelBuilder = PanelBuilder;
 exports.PanelHost = PanelHost;
+exports.NodeSearchUsage = NodeSearchUsage;
 exports.NodeSearch = NodeSearch;
+exports.NodeSearchBox = NodeSearchBox;
 exports.PackRegistry = PackRegistry;
 exports.ExecutionState = ExecutionState;
 exports.RenderLink = RenderLink;
