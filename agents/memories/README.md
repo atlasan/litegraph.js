@@ -25,6 +25,8 @@ Template: [decision](../_templates/decision.md).
 | [0008 Legacy compatibility scope](decisions/0008-legacy-compatibility-scope.md) | **accepted** 2026-11-25 (`legacy` kept with no removal date; classic-script bundle with the old global names; a compatibility charter; DEC-4) |
 | [0009 Call scopes](decisions/0009-call-scopes.md) | **accepted** 2026-11-27 (hierarchical call scopes outside `legacy`; volatile and undeclared ON_REQUEST nodes memoized per scope, deterministic pure nodes by data, property and graph version; `refresh` input; flows step 4, DEC-5) |
 | [0010 Dependency-free core](decisions/0010-dependency-free-core.md) | **accepted** 2026-12-02 |
+| [0011 Session lifetime compatibility](decisions/0011-session-lifetime-compatibility.md) | **accepted** 2026-12-11 (NBC-4: graph-owned new default, explicit historical persistence, versioned import choice) |
+| [0012 Output retention compatibility](decisions/0012-output-retention-compatibility.md) | **accepted** 2026-12-11 (NBC-5: per-node current defaults, historical hold/timing profiles, no automatic rewiring) |
 
 ## Research
 
