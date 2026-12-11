@@ -64,6 +64,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Fixed
 
+* **Node logger on Bun:** reject ancestor cycles before native JSON serialization so cyclic logs keep the existing invalid-JSON result promptly. Shared sibling references and `toJSON` formatting retain standard JSON behavior.
+
 * **Optional Socket.IO server security:** pin Engine.IO 6.6.13 for GHSA-c8pq-854x-25q2 (bounded polling request buffering). Core remains dependency-free; the existing ws 8.23.0 pin and host protocols are unchanged.
 
 * **Remaining node-base compatibility:** Libraries accept callback-only and Promise managers, suppress obsolete responses, report empty searches correctly, and retain the saved `load` port alongside the historical `register` action. Introspection keeps live graph references and guards recursive stepping. Containing-subgraph removal releases opted-in resources without deleting saved interfaces. Node Sys preserves linked false/zero, owns concurrent direct children through actual close, cancels detached observers, and repairs service status/discovery/fallback helpers. Existing port positions, property defaults, modes and ordinary Stop policies remain.

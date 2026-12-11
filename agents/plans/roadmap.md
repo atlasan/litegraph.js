@@ -413,3 +413,5 @@ NBC-4/5 policy decisions are accepted: [0011 session lifetime](../memories/decis
 **0.18.3-rc.0 NBC-4/5 implementation:** namespaced version-1 document/node profiles, explicit ambiguous-import choice, historical session/retention adapters, metadata-only migration/fixtures and public owner disposal implement accepted decisions 0011/0012. New graphs use current semantics; no port/wiring rewrite or security rollback. The linked nunuStudio import/owner boundary forwards choices per project. Verification and component commits are recorded in the new execution records.
 
 RC0 release audit follow-up: [Engine.IO 6.6.13 security patch](../executions/2026-12-11-rc0-engineio-security.md) clears the optional server advisory without changing core or the existing ws pin.
+
+RC0 Bun acceptance follow-up: the Node Sys logger guards ancestor cycles before native JSON serialization. This preserves existing output contracts while avoiding Bun native cycle-detection delays; shared-reference and `toJSON` assertions cover the compatibility boundary.

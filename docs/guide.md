@@ -1216,3 +1216,5 @@ node tools/migrate-compatibility.mjs --profile legacy --write old-graph.json
 ```
 
 The tool preflights every input, never executes a node, preserves node/port/geometry data and file permissions, and refuses unsupported profiles or an existing backup before replacing files. Four curated bundled examples carry legacy markers with frozen pre-node-base provenance; unrelated imports are not classified from their filenames.
+
+Node Sys Log rejects ancestor cycles before native JSON serialization, keeping its existing `[Invalid JSON]` result prompt on Bun as well as Node. Shared references in separate branches and `toJSON` conversion remain ordinary JSON.

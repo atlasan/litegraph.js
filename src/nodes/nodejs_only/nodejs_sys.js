@@ -1046,7 +1046,16 @@ class SysUtil_LogNode {
     formatMessage(message) {
         if (typeof message === "object") {
             try {
-                return JSON.stringify(message, null, 2);
+                // Reject ancestor cycles before native serialization (Bun can spend seconds detecting them).
+                // Repeated sibling references are ordinary JSON and must remain valid.
+                const ancestors = [];
+                return JSON.stringify(message, function(key, value) {
+                    if (value === null || typeof value !== "object") return value;
+                    while (ancestors.length && ancestors[ancestors.length - 1] !== this) ancestors.pop();
+                    if (ancestors.includes(value)) throw new TypeError("Circular log value");
+                    ancestors.push(value);
+                    return value;
+                }, 2);
             } catch {
                 return "[Invalid JSON]";
             }

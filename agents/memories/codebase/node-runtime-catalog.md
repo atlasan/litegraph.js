@@ -117,3 +117,5 @@ Published component/source and host revisions are linked in the [checkpoint ledg
 ## Versioned session/output semantics
 
 `src/lgraph.js` owns `litegraph_compatibility` marker validation/adoption and resource-only owner disposal; `src/lgraphnode.js` preserves effective per-node profiles. `src/graphloader.js` keeps the namespaced marker while dropping runtime resolver/default fields. Network implements legacy Stop persistence; Logic/Objects/Image implement bounded historical holds. Image owns its retained completed frame until execution/removal. See decisions [0011](../decisions/0011-session-lifetime-compatibility.md), [0012](../decisions/0012-output-retention-compatibility.md) and the [guide](../../../docs/guide.md#versioned-session-and-retention-policies-0183-rc0). The migration tool is dry-run by default; known historical examples have metadata-only adoption with byte fingerprints.
+
+The Node Sys Log formatter in `src/nodes/nodejs_only/nodejs_sys.js` guards ancestor cycles before native serialization; `tools/tests/sys-compatibility.test.mjs` preserves shared-reference and `toJSON` formatting on Node/Bun.

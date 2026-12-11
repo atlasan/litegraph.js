@@ -131,6 +131,8 @@ test('logging publishes a full structured result and tolerates cyclic values', a
     await n.writeLog();assert.match(output(n,'formattedLog'),/"value": 42/);assert.equal(n.eventsSeen[0].values.formattedLog,output(n,'formattedLog'));
     assert.equal(written[0][0],'fixture-only');assert.equal(written[0][1],output(n,'formattedLog')+'\n');
     const cyclic={};cyclic.self=cyclic;n.properties.message=cyclic;await n.writeLog();assert.match(output(n,'formattedLog'),/Invalid JSON/);
+    const shared={value:7};assert.equal(n.formatMessage({a:shared,b:shared}),JSON.stringify({a:shared,b:shared},null,2));
+    assert.equal(n.formatMessage({toJSON(){return {safe:true};}}),JSON.stringify({safe:true},null,2));
 });
 
 const sysDefaults=JSON.parse(readFileSync(new URL('../../test/fixtures/node-base-compatibility/sys-defaults.json',import.meta.url)));
