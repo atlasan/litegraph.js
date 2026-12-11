@@ -276,14 +276,16 @@ class LGWebSocket {
     }
 
     onStop() {
-        this.disconnectSocket();
+        if (this.getCompatibilityProfile() !== "legacy") this.disconnectSocket();
     }
 
-    onRemoved() {
+    _releaseResources() {
         this.disconnectSocket();
         websocketObjectDecoders.get(this)?.clear();
         websocketObjectDecoders.delete(this);
     }
+    onConfigure() { this.disconnectSocket(); this._attemptedURL = undefined; }
+    onRemoved() { this._releaseResources(); }
 }
 
 LiteGraph.registerNodeType("network/websocket", LGWebSocket);
@@ -564,8 +566,11 @@ class WebRTCNode {
     }
 
     onStop() {
-        this.closePeer();
+        if (this.getCompatibilityProfile() !== "legacy") this.closePeer();
     }
+
+    _releaseResources() { this.closePeer(); }
+    onConfigure() { this.closePeer(); }
 
     onRemoved() {
         this.closePeer();
