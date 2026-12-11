@@ -400,3 +400,4 @@ Small node presentation: title reveal, content thresholds and widget bounds are 
 ## Node-base compatibility follow-up
 
 - Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../executions/2026-12-10-basics-shared-compatibility.md).
+- Network host adapters: [2026-12-10-network-host-compatibility.md](../executions/2026-12-10-network-host-compatibility.md).

@@ -5,6 +5,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Added
 
+* **Host-approved WebSocket objects:** `network/websocket.registerObjectDecoder(name, decode)` installs a synchronous, per-node converter with an idempotent disposer. Unknown markers still stay plain data; MIDIEvent remains built in. Converter failures/async results fall back safely, and registrations are not saved or cloned. Catalog entries add type-only `RemoteObjectDecoder`, `WebSocketClientNode` and `WebRTCNode` interfaces.
 
 * **Pack flavours:** `LiteGraph.packs.registerFlavor({id, title, description, packs})` names a selection of packs that the palette, the search box and the Add Node menu offer; the others stay registered and loadable, and `is:all` in a search lists them. Built-in flavours `all` (default), `scripting`, `media` and `web`; `setDefaultFlavor(id)` for hosts; the user's choice in `LiteGraph.Packs.Flavor`, and single packs turned on or off in `LiteGraph.Packs.Tunings` (`setOffered`). `isOffered`, `offersType`, `describeOffers`, `subscribeOffers`, `palette.offers`. [Host runtime contract](agents/plans/2026-12-07-host-runtime-contract.md) B5.
 
@@ -62,6 +63,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 
 
+* WebRTC restores the Promise-returning `handleOffer` / `handleAnswer` host helpers as deprecated adapters to the guarded signaling queue (one warning per helper, no removal date). `setupDataChannel()` again accepts a host-assigned channel without arguments, keeps the same channel open and releases previously bound channels after host reassignment. SDP completion remains separate from ICE gathering; retired peers cannot publish late results.
 
 * Details no longer creates undo entries for property edits that are vetoed or normalize back to the current value. Accepted drag previews still form one undo step. Historical Basics workflows now cover saved ports and geometry, Script C, File sources and decoding, Console arguments, Watch migration/displays and shared editor compatibility.
 

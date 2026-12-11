@@ -435,6 +435,37 @@ Readiness, configure, Start, Stop and removal have different jobs. A dependency 
 
 The compatibility review's [result/session ledger](../agents/plans/2026-12-10-node-base-result-session-ledger.md) distinguishes current behavior from pending decisions about historical held values and persistent host sessions. Existing defaults are unchanged by this follow-up.
 
+#### WebRTC host helpers
+
+`network/webrtc` keeps `handleOffer(json)` and `handleAnswer(json)` for hosts written against earlier versions. Each returns a Promise for the same queued SDP work as `applyDescription(json, "offer" | "answer")`; repeated identical descriptions share that work. The old names log a deprecation warning once per helper per loaded runtime, have no removal date, and keep the existing caught-error behavior. New hosts can call `applyDescription` or use the graph's offer/answer inputs.
+
+These Promises finish the queued SDP operations, not ICE gathering. Offer/answer outputs are published when gathering completes. A stopped, removed or replaced peer cannot publish a late answer or failure through the current node. `setupDataChannel()` still binds the channel already assigned to `dataChannel`; `setupDataChannel(channel)` accepts one explicitly. Rebinding the same channel does not close it, and replacing a channel releases the one previously owned by the node.
+
+#### Host-approved WebSocket objects
+
+A type-1 packet can carry `{object_class: "Point", x: 3, y: 4}` in its `data` field. Unknown markers remain plain data, even when a constructor with that name exists on `LiteGraph`. MIDIEvent keeps its built-in decoding by default. A host that needs another object type can install a synchronous converter on a particular live node:
+
+```js
+class Point {
+    constructor(x, y) { this.x = x; this.y = y; }
+}
+const socket = LiteGraph.createNode("network/websocket");
+const dispose = socket.registerObjectDecoder("Point", data => {
+    if (typeof data.x !== "number" || !Number.isFinite(data.x) ||
+        typeof data.y !== "number" || !Number.isFinite(data.y)) {
+        throw new TypeError("Point coordinates must be finite numbers");
+    }
+    return new Point(data.x, data.y);
+});
+// Call dispose() when this conversion is no longer wanted.
+```
+
+Only type-1 payloads with their own string `object_class` field are eligible, after room filtering. The converter returns the value published before the receive events; false, zero, empty string, null and undefined are valid results. A registered converter takes precedence for its exact marker, including an explicit host override of MIDIEvent. A converter that throws or returns a Promise/thenable falls back to the original data, warns once for that registration, and never publishes an asynchronous result. Converters must validate the fields they use; they are trusted host code, not code provided by a workflow or packet.
+
+Registrations remain on that node across ordinary Stop/reconnect, are cleared on removal, and are not serialized or copied to clones. Install them again on newly loaded nodes. The disposer is idempotent and cannot remove a newer registration for the same marker. Saved properties cannot register executable converters. This provides a migration path for supported non-MIDI packets without restoring the former unrestricted constructor lookup.
+
+TypeScript hosts can use `LiteGraph.createNode<WebSocketClientNode>("network/websocket")` or `LiteGraph.createNode<WebRTCNode>("network/webrtc")`, importing those types from the catalog entry. They are instance interfaces, not runtime constructor exports; `RemoteObjectDecoder` describes the converter callback.
+
 ### Built-in HTML nodes
 
 | Nodes | Behavior to account for when authoring a graph |

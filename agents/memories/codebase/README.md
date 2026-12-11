@@ -218,3 +218,4 @@ Node behavior/authoring evidence: [investigation](../research/2026-12-06-node-au
 ## Node-base compatibility follow-up
 
 - Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../../executions/2026-12-10-basics-shared-compatibility.md).
+- Network host adapters: [2026-12-10-network-host-compatibility.md](../../executions/2026-12-10-network-host-compatibility.md).

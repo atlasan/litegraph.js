@@ -9,3 +9,10 @@ void graph.clearAsync();
 import core = require('@litegraph/litegraph/core');
 const coreGraph: library.LGraph = new core.LGraph();
 void coreGraph.clearAsync();
+
+const socket = library.LiteGraph.createNode<library.WebSocketClientNode>('network/websocket')!;
+const dispose: () => void = socket.registerObjectDecoder('Packet', data => ({ value: data.value }));
+const peer = library.LiteGraph.createNode<library.WebRTCNode>('network/webrtc')!;
+const task: Promise<void> = peer.handleAnswer('{"type":"answer","sdp":"fixture"}');
+peer.setupDataChannel();
+void dispose; void task;

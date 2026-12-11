@@ -4,6 +4,27 @@ import { LiteGraph } from "../litegraph.js";
 LiteGraph.setupPlatform();
 LiteGraph.packs.open({ id: "litegraph/network", version: LiteGraph.VERSION, title: "Network", description: "Browser network clients: WebSocket, HTTP request and WebRTC.", tags: ["network", "web"], builtin: true });
 
+// Host-approved converters belong to a live node, never to serialized properties
+// or the process-wide LiteGraph constructor namespace.
+const websocketObjectDecoders = new WeakMap();
+const deprecatedWebRTCHelpers = new Set();
+
+function warnWebRTCHelper(name, type) {
+    if (deprecatedWebRTCHelpers.has(name)) return;
+    deprecatedWebRTCHelpers.add(name);
+    LiteGraph.logDiagnostic("warn", "deprecated", `WebRTC.${name} is deprecated; use applyDescription(value, "${type}") or the ${type} input. It keeps working; no removal date.`);
+}
+
+function closeWebRTCChannels(node, keep) {
+    const channels = new Set([node._boundDataChannel, node.dataChannel]);
+    node._boundDataChannel = node.dataChannel = null;
+    for (const channel of channels) {
+        if (!channel || channel === keep) continue;
+        channel.onopen = channel.onclose = channel.onmessage = channel.onerror = null;
+        channel.close();
+    }
+}
+
 class LGWebSocket {
     static title = "WS Client";
     static desc = "Exchange data and events over a WebSocket.";
@@ -146,6 +167,49 @@ class LGWebSocket {
         }
     }
 
+    /** Register a synchronous host decoder for one object_class marker on this node. */
+    registerObjectDecoder(name, decode) {
+        if (typeof name !== "string" || !name.trim()) throw new TypeError("Object decoder name must be a non-empty string");
+        if (typeof decode !== "function") throw new TypeError("Object decoder must be a function");
+        let decoders = websocketObjectDecoders.get(this);
+        if (!decoders) websocketObjectDecoders.set(this, decoders = new Map());
+        const entry = { decode, warned: false };
+        decoders.set(name, entry);
+        return () => {
+            if (decoders.get(name) === entry) decoders.delete(name);
+        };
+    }
+
+    decodeObject(data) {
+        if (!data || typeof data !== "object" || !Object.hasOwn(data, "object_class")) return data;
+        const name = data.object_class;
+        if (typeof name !== "string") return data;
+        const entry = websocketObjectDecoders.get(this)?.get(name);
+        if (entry) {
+            try {
+                const decoded = entry.decode(data);
+                if (decoded && typeof decoded.then === "function") {
+                    // Async conversion is not part of this synchronous delivery contract.
+                    // Observe a rejected Promise without ever publishing its later result.
+                    Promise.resolve(decoded).catch(() => {});
+                    throw new TypeError("Object decoders must be synchronous");
+                }
+                return decoded;
+            } catch {
+                if (!entry.warned) {
+                    entry.warned = true;
+                    LiteGraph.logDiagnostic("warn", "network/websocket", `Object decoder for ${name.slice(0, 80)} failed; using plain data. Decoders must be synchronous.`);
+                }
+                return data;
+            }
+        }
+        // Keep the built-in MIDI wire format when no host override is installed.
+        if (name === "MIDIEvent" && Array.isArray(data.data) && typeof LiteGraph.MIDIEvent === "function") {
+            return new LiteGraph.MIDIEvent(data.data);
+        }
+        return data;
+    }
+
     receive(message) {
         if (typeof message === "string") {
             try { message = JSON.parse(message); } catch { /* plain text is valid */ }
@@ -157,11 +221,7 @@ class LGWebSocket {
         const channel = message?.channel ?? 1;
         const action = message?.action || 0;
         let data = message?.data === undefined ? message : message.data;
-        // MIDIEvent is the built-in wire format with a documented object_class marker.
-        if (message?.type === 1 && data?.object_class === "MIDIEvent" &&
-            Array.isArray(data.data) && typeof LiteGraph.MIDIEvent === "function") {
-            data = new LiteGraph.MIDIEvent(data.data);
-        }
+        if (message?.type === 1) data = this.decodeObject(data);
         this.boxcolor = "#AFA";
         this.setOutputData("dataRec", data);
         if (!action) this.setOutputData("DATA_" + channel, data);
@@ -221,6 +281,8 @@ class LGWebSocket {
 
     onRemoved() {
         this.disconnectSocket();
+        websocketObjectDecoders.get(this)?.clear();
+        websocketObjectDecoders.delete(this);
     }
 }
 
@@ -332,6 +394,7 @@ class WebRTCNode {
         };
         this.peerConnection = null;
         this.dataChannel = null;
+        this._boundDataChannel = null;
         this._lastReceivedData = null;
     }
 
@@ -387,9 +450,12 @@ class WebRTCNode {
         }
     }
 
-    setupDataChannel(channel) {
-        this.closeDataChannel();
-        this.dataChannel = channel;
+    setupDataChannel(channel = this.dataChannel) {
+        if (!channel) return;
+        // Legacy hosts assign dataChannel before calling without arguments. Keep
+        // the previously bound channel so that assignment cannot leak it.
+        closeWebRTCChannels(this, channel);
+        this.dataChannel = this._boundDataChannel = channel;
         channel.onopen = () => {
             if (this.dataChannel === channel) this.boxcolor = "#00FF00";
         };
@@ -445,13 +511,25 @@ class WebRTCNode {
         if (answer) this.applyDescription(answer, "answer");
     }
 
+    /** Compatibility entry points retain their Promise completion contract. */
+    handleOffer(value) {
+        warnWebRTCHelper("handleOffer", "offer");
+        return this.applyDescription(value, "offer");
+    }
+
+    handleAnswer(value) {
+        warnWebRTCHelper("handleAnswer", "answer");
+        return this.applyDescription(value, "answer");
+    }
+
     applyDescription(value, type) {
         const field = type === "offer" ? "_lastOffer" : "_lastAnswer";
-        if (typeof value !== "string" || this[field] === value) return;
+        if (typeof value !== "string") return Promise.resolve();
+        if (this[field] === value) return this._signalTask ?? Promise.resolve();
         const peer = this.peerConnection ?? (type === "offer" ? this.createPeerConnection(false) : null);
-        if (!peer) return;
+        if (!peer) return Promise.resolve();
         this[field] = value;
-        this._signalTask = Promise.resolve(this._signalTask).then(async () => {
+        return this._signalTask = Promise.resolve(this._signalTask).then(async () => {
             if (this.peerConnection !== peer) return;
             const description = JSON.parse(value);
             if (description?.type !== type || typeof description.sdp !== "string") {
@@ -467,11 +545,7 @@ class WebRTCNode {
     }
 
     closeDataChannel() {
-        const channel = this.dataChannel;
-        this.dataChannel = null;
-        if (!channel) return;
-        channel.onopen = channel.onclose = channel.onmessage = channel.onerror = null;
-        channel.close();
+        closeWebRTCChannels(this);
     }
 
     closePeer() {

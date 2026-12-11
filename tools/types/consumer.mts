@@ -2,6 +2,7 @@ import DefaultLibraryManager, {
     LiteGraph, LiteGraphClass, LGraph, LGraphNode, Subgraph, LibraryManager,
     CallbackHandler, ContextMenu, CurveEditor, isBrowser, getRuntime, GraphLoader,
     type SerializedLLink,
+    type WebRTCNode, type WebSocketClientNode, type RemoteObjectDecoder,
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 
@@ -105,3 +106,24 @@ const loadedOk: boolean = loaded.ok && !loaded.error;
 const loaderSummary: string = GraphLoader.formatReport(loaded.report);
 new LGraph().events.on('load-report', (event) => { const refused: boolean = !event.detail.ok; void refused; });
 void firstIssue; void loadedOk; void loaderSummary; void GraphLoader.DEFAULT_LIMITS.maxNodes;
+
+// Node-specific host adapters are instance interfaces, not runtime constructors.
+{
+    const socket = LiteGraph.createNode<WebSocketClientNode>('network/websocket')!;
+    const decode: RemoteObjectDecoder = data => {
+        if (typeof data.value !== 'number') throw new TypeError('Expected a number');
+        return { value: data.value };
+    };
+    const dispose: () => void = socket.registerObjectDecoder('Packet', decode);
+    dispose();
+    const peer = LiteGraph.createNode<WebRTCNode>('network/webrtc')!;
+    const task: Promise<void> = peer.handleOffer('{"type":"offer","sdp":"fixture"}');
+    const answerTask: Promise<void> = peer.applyDescription('{"type":"answer","sdp":"fixture"}', 'answer');
+    peer.setupDataChannel();
+    peer.setupDataChannel(peer.dataChannel);
+    void task; void answerTask;
+    // @ts-expect-error A document/string is not an executable host decoder.
+    socket.registerObjectDecoder('Packet', 'return value');
+    // @ts-expect-error Signaling descriptions are offers or answers.
+    peer.applyDescription('{}', 'response');
+}

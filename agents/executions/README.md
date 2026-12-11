@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-10 | [WebRTC and WebSocket host compatibility adapters](2026-12-10-network-host-compatibility.md) | Verified P1 host/protocol slice; 22 new tests, 1,588 Jest / 194 integration / 38 browser / five parity; uncommitted |
 | 2026-12-10 | [Basics and shared compatibility fixtures](2026-12-10-basics-shared-compatibility.md) | Verified P0; historical corpus, 24 new compatibility tests, Details history correction; gate stages completed, uncommitted |
 | 2026-12-09 | [Pack flavours](2026-12-09-pack-flavors.md) (host runtime contract B5, for nunuStudio N12) | Final; clean-clone CI passed; merged into `LG/dev` in `ec7212ad` |
 | 2026-12-09 | [Host seams: palette graph filter, seedable ids, replacement warnings](2026-12-09-host-seams.md) (host runtime contract D4, C6, C5) | Final; clean-clone CI passed; merged into `LG/dev` in `2263dcc3` |
