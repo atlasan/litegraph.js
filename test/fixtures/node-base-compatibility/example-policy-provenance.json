@@ -1,0 +1,9 @@
+{
+  "source": "c19e52f4",
+  "files": {
+    "apps/editor/examples/basics/objects_json.json": "0519e206972f52893f81b7cf9e9bb011716bf30d75305e6e8ae0dcabe980942a",
+    "apps/editor/examples/midi_generation.json": "760e4f3d3ca5911a9521d4a809ccaa57a470821735c8366d8d59e2855762b0eb",
+    "apps/editor/examples/graphics/image_fade.JSON": "956258884182615899fd725b900f6c151d6722f54c208f89eb2eae8bc425cdf8",
+    "apps/editor/examples/websocket/client.JSON": "846d709eb72f6ba93174b11b0b5b0c7059ccb8aa0bac57ef5685417a909b7586"
+  }
+}

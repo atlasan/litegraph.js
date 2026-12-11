@@ -28,6 +28,102 @@ export class LGraph {
     /** top-level document fields modelled by this runtime; any other loaded field is preserved verbatim on serialize */
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
 
+    /** Node types whose unmarked documents need an explicit NBC-4/5 import choice. */
+    static compatibilityNodeTypes = Object.freeze(["network/websocket", "network/webrtc", "logic/selector", "objects/get_property", "graphics/image"]);
+
+    /** Validate a saved semantic marker. Execution/schema versions do not select this policy. */
+    static compatibilityMarker(marker) {
+        if (!marker || typeof marker !== "object" || Array.isArray(marker) ||
+            Object.keys(marker).some(key => key !== "version" && key !== "profile") ||
+            marker.version !== 1 || !["legacy", "current"].includes(marker.profile)) {
+            const error = new Error("Unsupported compatibility marker; expected version 1 and legacy/current profile");
+            error.code = "compatibility-invalid";
+            throw error;
+        }
+        return { version: 1, profile: marker.profile };
+    }
+
+    /** Pure metadata migration; never rewires or changes IDs, ports, positions or the input. */
+    static prepareCompatibility(data, options = {}) {
+        if (!data || typeof data !== "object") return data;
+        let choice = options.compatibilityProfile;
+        if (choice !== undefined) choice = LGraph.compatibilityMarker({ version: 1, profile: choice }).profile;
+        const ambiguous = [];
+        const active = new Set();
+        const visit = (doc, inherited, path, write) => {
+            if (!doc || typeof doc !== "object") return doc;
+            if (active.has(doc)) throw new Error("Cyclic graph compatibility document");
+            active.add(doc);
+            try {
+                const marker = doc.config?.litegraph_compatibility;
+                const profile = marker === undefined ? inherited : LGraph.compatibilityMarker(marker).profile;
+                const out = write ? { ...doc, config: { ...doc.config, litegraph_compatibility: { version: 1, profile: profile ?? "current" } } } : doc;
+                if (Array.isArray(doc.nodes)) {
+                    const nodes = doc.nodes.map((node, index) => {
+                        if (!node || typeof node !== "object") return node;
+                        const affected = LGraph.compatibilityNodeTypes.includes(node.type);
+                        const own = node.litegraph_compatibility === undefined ? undefined : LGraph.compatibilityMarker(node.litegraph_compatibility);
+                        if (affected && !own && !profile) ambiguous.push(`${path}.nodes[${index}]`);
+                        if (!write) { if (node.subgraph) visit(node.subgraph, profile, `${path}.nodes[${index}].subgraph`, false); return node; }
+                        const copy = { ...node };
+                        if (own) copy.litegraph_compatibility = own;
+                        else if (affected) copy.litegraph_compatibility = { version: 1, profile: profile ?? "current" };
+                        if (node.subgraph) copy.subgraph = visit(node.subgraph, profile, `${path}.nodes[${index}].subgraph`, true);
+                        return copy;
+                    });
+                    if (write) out.nodes = nodes;
+                }
+                if (Array.isArray(doc.definitions?.subgraphs)) {
+                    const definitions = doc.definitions.subgraphs.map((definition, index) => visit(definition, profile, `${path}.definitions.subgraphs[${index}]`, write));
+                    if (write) out.definitions = { ...doc.definitions, subgraphs: definitions };
+                }
+                return out;
+            } finally { active.delete(doc); }
+        };
+        visit(data, choice, "$", false);
+        if (ambiguous.length) {
+            const request = { code: "compatibility-required", profiles: ["legacy", "current"], paths: [...ambiguous] };
+            choice = options.resolve?.(request);
+            if (choice == null) {
+                const error = new Error("Choose legacy (pre-node-base) or current (checkpoint) compatibility for this unmarked import");
+                Object.assign(error, request);
+                throw error;
+            }
+            choice = LGraph.compatibilityMarker({ version: 1, profile: choice }).profile;
+        }
+        return visit(data, choice, "$", true);
+    }
+
+    /** Effective default for this document; explicit node markers take precedence. */
+    getCompatibilityProfile() {
+        return this.config?.litegraph_compatibility === undefined ? "current" : LGraph.compatibilityMarker(this.config.litegraph_compatibility).profile;
+    }
+
+    /** Release node-owned resources, including disabled descendants, without clearing saved nodes.
+     * Stop is a separate operation. Asynchronous owners are tracked by whenIdle even if another throws.
+     */
+    releaseResources() {
+        const visited = new Set();
+        const release = graph => {
+            if (visited.has(graph)) return;
+            visited.add(graph);
+            const errors = [];
+            for (const node of graph._nodes ?? []) {
+                try { graph._trackCleanup(node._releaseResources?.()); }
+                catch (error) { errors.push(error); }
+                if (node.subgraph) {
+                    try { release(node.subgraph); }
+                    catch (error) { errors.push(error); }
+                    graph._trackCleanup(node.subgraph.whenIdle());
+                }
+            }
+            if (errors.length === 1) throw errors[0];
+            if (errors.length) throw new AggregateError(errors, "Graph resource cleanup failed");
+        };
+        release(this);
+        return this.whenIdle();
+    }
+
     /** fresh id counters; last_node_id/last_link_id are accessors over these */
     static createState() {
         return { lastNodeId: 0, lastLinkId: 0, lastGroupId: 0, lastRerouteId: 0 };
@@ -2554,6 +2650,7 @@ export class LGraph {
             data.floatingLinks = [...this.floating_links.values()].map((floating) => ({ ...floating }));
         }
         if (!this._subgraph_node) data = this._serializeDefinitions(data, options.format ?? LiteGraph.subgraph_format);
+        data = LGraph.prepareCompatibility(data, { compatibilityProfile: this.getCompatibilityProfile() });
         this.processCallbackHandlers("onSerialize",{
             def_cb: this.onSerialize
         }, data);
@@ -2566,8 +2663,9 @@ export class LGraph {
     /** config as saved: a new root document records the model it runs under */
     _serializeConfig() {
         // a copy: history snapshots must not share the live config object
-        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return { ...this.config };
-        return { ...this.config, execution: ExecutionEngine.resolveDefaultModel() };
+        const config = { ...this.config, litegraph_compatibility: { version: 1, profile: this.getCompatibilityProfile() } };
+        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return config;
+        return { ...config, execution: ExecutionEngine.resolveDefaultModel() };
     }
 
     // ---- execution model (Wave 6) -----------------------------------------------------------
@@ -2856,7 +2954,11 @@ export class LGraph {
      * @param {String} str configure a graph from a JSON string
      * @param {Boolean} returns if there was any error parsing
      */
-    configure(data, keep_old) {
+    configure(data, keep_old, options = {}) {
+        data = LGraph.prepareCompatibility(data, {
+            compatibilityProfile: options.compatibilityProfile ?? this.unmarkedCompatibilityProfile,
+            resolve: this.compatibilityResolver?.bind(this),
+        });
         this._configuring = (this._configuring ?? 0) + 1;
         try {
             return this._configure(data, keep_old);
@@ -2975,7 +3077,7 @@ export class LGraph {
         // copy all stored fields
         this._foreign_fields = {};
         for (let i in data) {
-            if (["nodes", "groups", "id", "revision", "state", "reroutes", "floatingLinks", "subgraphs", "rootGraph"].includes(i)) continue; // handled explicitly
+            if (["nodes", "groups", "id", "revision", "state", "reroutes", "floatingLinks", "subgraphs", "rootGraph", "compatibilityResolver", "unmarkedCompatibilityProfile"].includes(i)) continue; // handled explicitly
             if (!LGraph.serialized_fields.includes(i) && !i.startsWith("_") && !(i in this)) {
                 // not part of this runtime's model (e.g. another editor's document state): keep it for serialize
                 this._foreign_fields[i] = LiteGraph.cloneObject(data[i]);
@@ -3100,7 +3202,7 @@ export class LGraph {
      * @returns {{ok: boolean, error: boolean, report: object}} error: configure() reported missing or broken nodes
      */
     configureValidated(data, options = {}) {
-        const { source = "data", repair = true, keep_old = false, ...validation } = options;
+        const { source = "data", repair = true, keep_old = false, compatibilityProfile, ...validation } = options;
         const result = LiteGraph.validateGraphData(data, { ...validation, repair });
         const { report } = result;
         if (!result.ok || report.issues.length) {
@@ -3110,8 +3212,15 @@ export class LGraph {
             this._emit("load-report", { report, ok: result.ok, source });
         }
         if (!result.ok) return { ok: false, error: true, report };
-        const error = this.configure(result.data, keep_old);
-        return { ok: true, error: !!error, report };
+        try {
+            const error = this.configure(result.data, keep_old, { compatibilityProfile });
+            return { ok: true, error: !!error, report };
+        } catch (error) {
+            if (!error.code?.startsWith("compatibility-")) throw error;
+            const refused = GraphLoader.failure(error.code, error.message);
+            this._emit("load-report", { report: refused, ok: false, source });
+            return { ok: false, error: true, report: refused };
+        }
     }
 
     /** data opened from a file, URL or drop: checked as the setting LiteGraph.Loader.OnOpen says */
@@ -3127,7 +3236,13 @@ export class LGraph {
         }
         let mode = "repair";
         try { mode = LiteGraph.settings?.get("LiteGraph.Loader.OnOpen") ?? "repair"; } catch { mode = "repair"; }
-        if (mode === "off") return { ok: true, error: !!this.configure(data), report: null };
+        if (mode === "off") {
+            try { return { ok: true, error: !!this.configure(data), report: null }; }
+            catch (error) {
+                if (!error.code?.startsWith("compatibility-")) throw error;
+                return { ok: false, error: true, report: GraphLoader.failure(error.code, error.message) };
+            }
+        }
         return this.configureValidated(data, { repair: mode !== "strict", source });
     }
 

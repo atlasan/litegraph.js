@@ -85,7 +85,8 @@ describe.each(Object.keys(PRESETS))('flag preset %s', (preset) => {
     test.each(Object.keys(documents))('%s', (name) => {
         Object.assign(LiteGraph, saved, PRESETS[preset], { throw_errors: false });
         const graph = new LGraph();
-        graph.configure(structuredClone(documents[name]));
+        // These shipped upstream fixtures predate the node-base policies.
+        graph.configure(structuredClone(documents[name]), false, {compatibilityProfile: "legacy"});
         graph.catch_errors = true;
         graph.starttime = graph.last_update_time = clock;
         const frames = {};

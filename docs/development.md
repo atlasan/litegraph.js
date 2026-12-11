@@ -269,3 +269,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 ### Shader acceptance
 
 For `glshaders.js`, native LiteGL resource changes or a host shader migration, run `npm run check:shaders` in addition to the required `npm run check`. It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.
+
+### Session and retention compatibility acceptance
+
+Run `npm test -- --runInBand test/compatibility-policy.test.js test/session-policy.test.js test/output-retention-policy.test.js` and `node --test tools/tests/compatibility-migration.test.mjs`, then the required gate. Historical fixtures and their source fingerprints are documented in `test/fixtures/node-base-compatibility/README.md`. Host imports must forward a deliberate profile/resolver; never make a test pass by globally guessing semantics for unmarked user graphs.

@@ -555,7 +555,7 @@
    "font_size": 16
   }
  ],
- "config": {
+ "config": {"litegraph_compatibility": {"version": 1, "profile": "legacy"},
   "align_to_grid": true,
   "links_ontop": false,
   "execution": "ancestors"

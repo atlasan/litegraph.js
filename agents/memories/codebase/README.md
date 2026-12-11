@@ -221,3 +221,5 @@ Node behavior/authoring evidence: [investigation](../research/2026-12-06-node-au
 Remaining node-base families and resource-only containing-subgraph detach are mapped in the [runtime catalog](node-runtime-catalog.md#remaining-family-closure), with the [closure verification](../../executions/2026-12-11-node-base-closure.md).
 
 Published component/source and host revisions are linked in the [checkpoint ledger](../../executions/2026-12-11-node-base-publication.md).
+
+NBC-4/5 saved profile resolution and explicit graph owner disposal live in `src/lgraph.js`; metadata, session and retention suites and `tools/migrate-compatibility.mjs` cover the contracts. See the [runtime map](node-runtime-catalog.md#versioned-sessionoutput-semantics).

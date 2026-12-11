@@ -58,10 +58,10 @@ const GRAPH_RUNTIME = new Set(["list_of_graphcanvas", "status", "subgraphs", "ro
     "globaltime", "runningtime", "fixedtime", "fixedtime_lapse", "elapsed_time", "last_update_time", "starttime", "catch_errors",
     "history", "nodes_executing", "nodes_actioning", "node_ancestorsCalculated", "nodes_executedAction", "inputs", "outputs",
     "ancestorsCall", "initialization_error", "events", "savedVersion", "execution_timer_id", "errors_in_execution",
-    "execution_time", "supported_types", "filter", "config_defaults"]);
+    "execution_time", "supported_types", "filter", "config_defaults", "unmarkedCompatibilityProfile", "compatibilityResolver"]);
 /** node keys the loader reads as document structure (never dropped) */
 const NODE_KEYS = new Set(["id", "type", "pos", "size", "flags", "order", "mode", "inputs", "outputs", "title", "properties",
-    "widgets_values", "color", "bgcolor", "boxcolor", "shape", "subgraph"]);
+    "widgets_values", "color", "bgcolor", "boxcolor", "shape", "subgraph", "litegraph_compatibility"]);
 /** runtime fields of a node instance that a document must not set */
 const NODE_RUNTIME = new Set(["graph", "widgets", "widget", "widgets_up", "connections", "ready", "initialization_state",
     "initialization_error", "wrong_environment", "loading_lib", "libraries", "requiredLibraries", "executionEnvironment",

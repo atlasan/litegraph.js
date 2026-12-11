@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-11 | [feat: add versioned graph compatibility profiles](2026-12-11-compatibility-profiles.md) | Implemented; combined working-tree gate passed |
 | 2026-12-11 | [Node-base component commits and linked host checkpoint](2026-12-11-node-base-publication.md) | Five component clean-clone checks passed; shared checkpoint, exact final-target proof in tag annotations, immutable host/source links |
 | 2026-12-11 | [Node-base compatibility closure and host cross-link](2026-12-11-node-base-closure.md) | Final bounded: 1,609 Jest / 221 integration / 38 Firefox / five parity; native WebGL 1/2; final host 52/52 and preceding candidate 142/142; uncommitted |
 | 2026-12-10 | [Shader integration and native resource recovery](2026-12-10-shader-integration.md) | Final bounded; frozen full gate 1,591 Jest / 205 integration / 38 Firefox / five parity; native recovery/ownership and actual N18 host 142/142; uncommitted |

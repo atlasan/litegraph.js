@@ -52,6 +52,12 @@ export class Editor {
 
         const canvas = this.canvas = root.querySelector(".graphcanvas");
         const graph = this.graph = new LGraph();
+        // One deliberate choice per unmarked document import; each saved graph records it.
+        graph.compatibilityResolver = () => {
+            const profile = globalThis.prompt?.("This graph has no session/output semantics marker. Enter legacy for pre-node-base behavior or current for the node-base checkpoint. Cancel leaves the graph unchanged.", "");
+            if (!["legacy", "current"].includes(profile)) return null;
+            return profile;
+        };
         const graphcanvas = this.graphcanvas = new LGraphCanvas(canvas, graph);
 
         graphcanvas.background_image = "imgs/grid.png";

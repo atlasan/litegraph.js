@@ -145,3 +145,13 @@ void firstIssue; void loadedOk; void loaderSummary; void GraphLoader.DEFAULT_LIM
     const released: void = context.dispose();
     void released;
 }
+
+const semanticGraph = new LGraph();
+semanticGraph.unmarkedCompatibilityProfile = 'legacy';
+semanticGraph.compatibilityResolver = request => request.profiles.includes('current') ? 'current' : null;
+semanticGraph.configure({nodes: [], links: []}, false, {compatibilityProfile: 'current'});
+const semanticProfile: 'legacy' | 'current' = semanticGraph.getCompatibilityProfile();
+const semanticCopy = LGraph.prepareCompatibility({nodes: [], links: []}, {compatibilityProfile: 'legacy'});
+void semanticProfile; void semanticCopy;
+// @ts-expect-error Unknown compatibility profiles must not compile.
+semanticGraph.configure({}, false, {compatibilityProfile: 'automatic'});

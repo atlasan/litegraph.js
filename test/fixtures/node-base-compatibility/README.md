@@ -36,3 +36,16 @@ The corpus is bounded Basics/shared acceptance. It does not approve shader chang
 ## Node Sys constructor baseline
 
 `sys-defaults.json` freezes all active `nodejs_sys.js` constructors' input/output names, order, types and saved property defaults at `LG/dev` `15a5343125dcfe8ee885da81f3e886b78ccfde6d`, before the remaining-family review. It was captured from that commit's source using a registration-only Node VM (no libraries loaded or host actions executed). `tools/tests/sys-compatibility.test.mjs` compares the built Node catalog against it and checks the unchanged ALWAYS default. Regenerate only after explicit compatibility review; tests never rewrite it.
+
+
+## NBC-4/5 policy fixtures
+
+`historical-policies.json` captures pre-node-base default nodes and measured Selector/Property Reader/Image/Stop observations from `c19e52f4`. `generate-policy.mjs` verifies the archived source fingerprints before regeneration. Runtime tests never regenerate the fixture. The generator constructs no native transport and performs no fetch; image elements and transport handles are controlled fixtures.
+
+```sh
+historical_source=$(mktemp -d)
+git archive c19e52f4 src package.json | tar -x -C "$historical_source"
+node test/fixtures/node-base-compatibility/generate-policy.mjs "$historical_source" /tmp/historical-policies.json
+```
+
+`example-policy-provenance.json` fingerprints four maintained bundled examples whose files were byte-identical to that historical source. Their only migration is the explicit legacy marker; the test reconstructs the original bytes and checks each fingerprint. The immutable historical documents themselves remain unmarked so refusal/explicit-import behavior is exercised. Current, legacy, mixed/nested and linked-definition tests cover round trips without rewriting slots/positions/links. The three policy suites separate metadata, session lifetime and output retention; CLI tests verify dry run, identity, backups, permissions and refusal.

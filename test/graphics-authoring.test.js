@@ -31,7 +31,7 @@ test('the shipped Image Fade workflow retains its Graphics settings and wiring',
     const url = new URL('../apps/editor/examples/graphics/image_fade.JSON', import.meta.url);
     const saved = JSON.parse(readFileSync(url, 'utf8'));
     const graph = new LGraph();
-    graph.configure(saved);
+    graph.configure(saved, false, {compatibilityProfile: "legacy"});
     const graphics = nodes => nodes.filter(node => node.type.startsWith('graphics/')).map(node => ({
         id: node.id,
         type: node.type,

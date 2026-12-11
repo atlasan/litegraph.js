@@ -42,3 +42,5 @@ The node-base stabilization is documented in the [closure audit](../agents/audit
 The shared `node-base-compat-2026-12-11` integration checkpoint links exact source and host revisions through the [publication ledger](../agents/executions/2026-12-11-node-base-publication.md). Dated working-tree records retain their original scope; annotated tags carry final commit IDs and clean-clone proof.
 
 NBC-4/5 are approved in [decision 0011](../agents/memories/decisions/0011-session-lifetime-compatibility.md) and [decision 0012](../agents/memories/decisions/0012-output-retention-compatibility.md): current defaults for new graphs, explicit historical compatibility, and no guessing between unmarked 0.18.1 documents. Implementation and acceptance are tracked in the roadmap.
+
+In 0.18.3-rc.0, [versioned session/output policies](guide.md#versioned-session-and-retention-policies-0183-rc0) implement decisions 0011/0012. Explicit saved markers take precedence; ambiguous affected imports require a host/editor choice. The metadata-only migration tool is `tools/migrate-compatibility.mjs` (dry run unless `--write`).

@@ -1169,3 +1169,50 @@ Node Sys command/process nodes own every direct child they create, including con
 The [nunuStudio LiteGraph integration](https://github.com/atlasan/nunuStudio_LiteGraph/blob/nunu_litegraph/source/lib/litegraph/README.md) and its [compatibility provenance](https://github.com/atlasan/nunuStudio_LiteGraph/blob/nunu_litegraph/source/lib/litegraph/COMPATIBILITY.md) describe the host adapter and vendored build. Uncommitted verification records in either checkout can be newer than those branch links; use matching source/bundle hashes before claiming acceptance.
 
 The [node-base checkpoint ledger](../agents/executions/2026-12-11-node-base-publication.md) relates the committed components and the shared annotated tag in both repositories.
+
+
+### Versioned session and retention policies (0.18.3-rc.0)
+
+New graphs save `config.litegraph_compatibility: {version: 1, profile: "current"}`. The affected nodes also save a top-level `litegraph_compatibility` marker. Explicit node markers override the document default; nested graphs and linked definitions retain their saved policies. This marker is independent of `config.execution`, mode numbering and the library version. `legacy` here means the bounded NBC-4/5 policies, not a rollback of permission, decoder, routing or resource-safety fixes.
+
+An unmarked document containing WebSocket, WebRTC, Selector, Property Reader or Image needs an explicit import choice. Both historical and checkpoint documents used 0.18.1, so that version is not a classifier. Unknown marker versions/profiles/fields refuse before constructing nodes or replacing the current graph. Other unmarked documents can load normally because these policies do not change their behavior.
+
+```js
+// Deliberate classification at a known historical import boundary:
+graph.configure(oldDocument, false, {compatibilityProfile: "legacy"});
+// Saved explicit policies win over an import default:
+graph.configure(markedDocument, false, {compatibilityProfile: "current"});
+// An unattended project loader can supply its deliberate default:
+graph.unmarkedCompatibilityProfile = "legacy";
+// Or resolve only when needed. Return null to leave the existing graph unchanged:
+graph.compatibilityResolver = request => chooseProjectProfile(request.paths);
+```
+
+`LGraph.prepareCompatibility(document, options)` provides the same metadata-only adoption without constructing nodes or changing the input. Raw `configure` throws an error with code `compatibility-required` and affected paths; `configureValidated` returns a refused report. The Editor prompts once for the unmarked document import; saved graphs no longer need a choice. Runtime resolver functions/defaults are never installed from serialized fields. A host should scope a project choice to that import rather than carry it into unrelated projects.
+
+For an intentional per-node override, set `node.litegraph_compatibility = {version: 1, profile: "current"}` (or `legacy`). The marker survives clone/save/reopen without changing properties, port order, geometry, IDs or links. Adoption never inserts Data Stores or rewrites wiring. Use explicit Data Store capture for newly authored held-state workflows.
+
+#### NBC-4: Stop and owner disposal
+
+Current WebSocket/WebRTC nodes close node-owned sessions on Stop. Legacy nodes retain their transport and established notification route across ordinary Stop. Both profiles close/invalidate on reconfigure and removal. WebRTC needs fresh signaling after disposal; no live peer/channel/socket/callback is saved.
+
+`graph.releaseResources()` is the explicit owner-disposal phase: it visits opted-in resource owners, including disabled descendants, without deleting nodes or graph interfaces. Stop it first when ending a running owner's lifetime. `whenIdle()` observes pending cleanup, including work from other owners if a synchronous owner fails. Repeated release is safe for the built-in owners. This also retires live host decoder registrations; ordinary legacy Stop retains them. Persistent shared services belong to a host owner outside the graph; releasing a graph bridge must not destroy an independently owned service.
+
+#### NBC-5: output retention
+
+Current Selector publishes its actual selected value, including undefined. Legacy holds its previous output only when the selection is undefined; false, zero, empty string and null still publish. Current Property Reader propagates an absent object; legacy holds for an absent object but still publishes undefined for a missing property on an existing object.
+
+Current Image clears immediately on replacement. Legacy retains only the completed frame between a valid URL/native-file edit and the next execution. At that next execution a pending replacement publishes null in both profiles. The old completed image remains usable until that boundary, then its owned URL/element releases; stale requests never regain ownership. Removal/owner disposal releases both completed and pending resources. Start can reacquire a saved URL after explicit owner disposal; native-file bytes are not restored from JSON.
+
+File's valid-loading last-success behavior, error/missing-source handling, canceled-request rejection, JSON Parse/Script last-success contracts and script permissions remain unchanged. No universal sentinel or hold-last switch is introduced.
+
+#### Explicit metadata migration
+
+```sh
+# Preview only; never guesses a profile:
+node tools/migrate-compatibility.mjs --profile legacy old-graph.json
+# Adopt missing metadata, keeping existing saved profiles and a non-overwriting backup:
+node tools/migrate-compatibility.mjs --profile legacy --write old-graph.json
+```
+
+The tool preflights every input, never executes a node, preserves node/port/geometry data and file permissions, and refuses unsupported profiles or an existing backup before replacing files. Four curated bundled examples carry legacy markers with frozen pre-node-base provenance; unrelated imports are not classified from their filenames.

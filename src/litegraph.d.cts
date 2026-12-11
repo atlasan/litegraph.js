@@ -579,6 +579,11 @@ export declare class LiteGraphClass {}
 export interface LiteGraphClass extends LiteGraphAPI {}
 export declare const LiteGraph: LiteGraphClass;
 
+export type CompatibilityProfile = "legacy" | "current";
+export interface CompatibilityMarker { version: 1; profile: CompatibilityProfile; }
+export interface CompatibilityRequest { code: "compatibility-required"; profiles: CompatibilityProfile[]; paths: string[]; }
+export interface CompatibilityImportOptions { compatibilityProfile?: CompatibilityProfile; }
+
 export type serializedLGraph<
     TNode = ReturnType<LGraphNode["serialize"]>,
     // https://github.com/jagenjo/litegraph.js/issues/74
@@ -610,6 +615,14 @@ export interface LGraphState {
 }
 
 export declare class LGraph {
+    static readonly compatibilityNodeTypes: readonly string[];
+    static compatibilityMarker(marker: unknown): CompatibilityMarker;
+    static prepareCompatibility<T>(data: T, options?: CompatibilityImportOptions & { resolve?: (request: CompatibilityRequest) => CompatibilityProfile | null | undefined }): T;
+    unmarkedCompatibilityProfile?: CompatibilityProfile;
+    compatibilityResolver?: (request: CompatibilityRequest) => CompatibilityProfile | null | undefined;
+    getCompatibilityProfile(): CompatibilityProfile;
+    /** Resource-only cleanup; Stop and clear remain separate. Pending work is observed by whenIdle. */
+    releaseResources(): Promise<this>;
     static supported_types: string[];
     static STATUS_STOPPED: 1;
     static STATUS_RUNNING: 2;
@@ -661,7 +674,7 @@ export declare class LGraph {
     filter: string;
     catch_errors: boolean;
     /** custom data */
-    config: { autoInputWidgets?: boolean; [key: string]: any };
+    config: { litegraph_compatibility?: CompatibilityMarker; autoInputWidgets?: boolean; [key: string]: any };
     elapsed_time: number;
     fixedtime: number;
     fixedtime_lapse: number;
@@ -929,13 +942,13 @@ export declare class LGraph {
      * @returns if there was any error parsing
      */
     /** returns null when a configuring listener cancelled loading */
-    configure(data: object, keep_old?: boolean): boolean | null | undefined;
+    configure(data: object, keep_old?: boolean, options?: CompatibilityImportOptions): boolean | null | undefined;
     /**
      * Configures from untrusted data: validates it (LiteGraph.validateGraphData, repair mode by
      * default) and loads the cleaned copy; a refused document leaves the graph unchanged. A report
      * with issues is emitted as `load-report`.
      */
-    configureValidated(data: unknown, options?: GraphValidationOptions & { source?: string; keep_old?: boolean }): ConfigureValidatedResult;
+    configureValidated(data: unknown, options?: GraphValidationOptions & CompatibilityImportOptions & { source?: string; keep_old?: boolean }): ConfigureValidatedResult;
     /** loads a file or URL, validated as the setting `LiteGraph.Loader.OnOpen` says */
     load(url: string | Blob, callback?: (result: ConfigureValidatedResult | { ok: true; error: boolean; report: null }) => void): void;
 }
@@ -981,10 +994,13 @@ export type SerializedLGraphNode<T extends LGraphNode = LGraphNode> = {
     title: T["title"];
     properties: T["properties"];
     widgets_values?: IWidget["value"][];
+    litegraph_compatibility?: CompatibilityMarker;
 };
 
 /** https://github.com/jagenjo/litegraph.js/blob/master/guides/README.md#lgraphnode */
 export declare class LGraphNode {
+    litegraph_compatibility?: CompatibilityMarker;
+    getCompatibilityProfile(): CompatibilityProfile;
     /** Allow users to create arbitrary named input slots in the editor. Defaults to false. */
     static allowCustomInputs?: boolean;
     refreshAutoInputWidgets(): void;

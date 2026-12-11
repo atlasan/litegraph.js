@@ -208,6 +208,8 @@ export class LGraphNode {
      * @method configure
      */
     configure(info) {
+        // Resolve before property callbacks can acquire resources (notably Image).
+        if (info.litegraph_compatibility !== undefined) this.litegraph_compatibility = LiteGraph.LGraph.compatibilityMarker(info.litegraph_compatibility);
         
         LiteGraph.log_debug("lgraphnode", "configure",this,info);
 
@@ -339,6 +341,11 @@ export class LGraphNode {
      * @method serialize
      */
 
+    getCompatibilityProfile() {
+        if (this.litegraph_compatibility !== undefined) return LiteGraph.LGraph.compatibilityMarker(this.litegraph_compatibility).profile;
+        return this.graph?.getCompatibilityProfile() ?? "current";
+    }
+
     serialize() {
         // create serialization object
         var o = {
@@ -351,6 +358,10 @@ export class LGraphNode {
             order: this.order,
             mode: this.mode,
         };
+
+        if (LiteGraph.LGraph?.compatibilityNodeTypes.includes(this.type) || this.litegraph_compatibility !== undefined) {
+            o.litegraph_compatibility = { version: 1, profile: this.getCompatibilityProfile() };
+        }
 
         // placeholder for a missing node type: serialize current state (position, title, links, ...)
         // and keep every stored field this runtime does not model, so edits persist and nothing is lost
