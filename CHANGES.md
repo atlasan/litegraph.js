@@ -60,6 +60,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Fixed
 
+* **Remaining node-base compatibility:** Libraries accept callback-only and Promise managers, suppress obsolete responses, report empty searches correctly, and retain the saved `load` port alongside the historical `register` action. Introspection keeps live graph references and guards recursive stepping. Containing-subgraph removal releases opted-in resources without deleting saved interfaces. Node Sys preserves linked false/zero, owns concurrent direct children through actual close, cancels detached observers, and repairs service status/discovery/fallback helpers. Existing port positions, property defaults, modes and ordinary Stop policies remain.
 
 * **Shader graph compatibility and ownership:** preserve saved dynamic ports/Uniform links and legacy Step value wiring; dedicated execution ports do not become uniforms. Correct GLSL function signatures, cubemap uniforms and stage helpers. Shader-owned programs/targets clean up on replacement/removal, while input textures stay borrowed. LiteGL rebuilds internal caches after native context restoration; repeated recovery and feedback are verified on WebGL 1/2. Successful native Shader edits retain program identity, and failed edits keep the prior program while freeing failed allocations.
 

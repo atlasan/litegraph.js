@@ -1,6 +1,6 @@
 # Codebase map
 
-> **Updated** 2026-12-07 · **Kind** reference · **Status** living · **Base** `LG/dev_node_base` since `921b9047`
+> **Updated** 2026-12-11 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `15a53431` plus uncommitted compatibility work
 
 This is a map for finding things, not a contract; contracts are in [docs/development.md](../../../docs/development.md). Paths are relative to the repository root. The [node runtime catalog](node-runtime-catalog.md) covers node families in depth.
 
@@ -164,9 +164,11 @@ Listed in build order (`build.py` `lib_js_files`):
   - `drawBackCanvas`: background, groups, links.
   - `drawFrontCanvas`: nodes, overlays, tooltips.
   - Widgets are drawn by `drawNodeWidgets`; changes emit `widget-changed`.
-- **Panels:** `createPanel`, `showShowGraphOptionsPanel`, `showShowNodePanel` and `showKeyboardShortcuts` delegate to `src/panels.js`. `openNodePanel(node)` runs the `onShowNodePanel` callback first (node menu, keyboard toggle, follow selection in `processNodeSelected`, or double click when enabled). The widget write path is `applyWidgetValue` (pointer edits and the node panel). `LGraphCanvas.optionInfo` describes the canvas options. The constructor applies the `LiteGraph.Canvas.Defaults` setting.
+- **Panels:** `createPanel`, `showShowGraphOptionsPanel`, `showShowNodePanel` and `showKeyboardShortcuts` delegate to `src/panels.js`. `openNodePanel(node)` runs the `onShowNodePanel` callback first (node menu, keyboard toggle, follow selection in `processNodeSelected`, or double click when enabled). The widget write path is `applyWidgetValue` (pointer edits and the node panel). The Details property editor uses a private accepted-value comparison around the existing setter; vetoes and normalized no-ops do not record history, while accepted previews/commit share one transaction. Historical Basics and shared-edit compatibility are covered by `test/node-base-compatibility.test.js`, `test/shared-edit-compatibility.test.js` and the provenance-backed corpus in `test/fixtures/node-base-compatibility/`. `LGraphCanvas.optionInfo` describes the canvas options. The constructor applies the `LiteGraph.Canvas.Defaults` setting.
 - **Search and menus:** `showSearchBox` and the Nodes palette share `NodeSearch` filters, sorting and `groupResults`; the palette keeps its pack/category tree in browse mode. `ContextMenu` handles keyboard search and navigation, including nested menus. The canvas and node menus collect `LiteGraph.menus` contributions.
 - **Node authoring:** `renameNodes` handles title double-click, the node menu, and F2. `LGraphNode` manages typed slot and property widget bindings, and `drawNodeWidgets` renders the primary widget in compact collapsed nodes. `drawNodeTooltip` resolves custom text or node definition help and draws the overlay.
+- **Network host adapters:** `src/nodes/network.js` owns the WebRTC legacy helpers/channel binding and live per-node WebSocket object decoders. See the [runtime catalog](node-runtime-catalog.md#network-host-compatibility), [public guide](../../../docs/guide.md#webrtc-host-helpers), and `test/network-compatibility.test.js`. The catalog declarations expose instance interfaces only; the core gains no remote constructor registry.
+- **Gamepad host metadata and lifecycle choices:** `src/nodes/input.js` restores the exact historical host tables without remapping native inputs. See [runtime owners and tests](node-runtime-catalog.md#gamepad-metadata-and-lifecycle-compatibility), [phase guide](../../../docs/guide.md#results-and-resource-phases), and the [result/session ledger](../../plans/2026-12-10-node-base-result-session-ledger.md).
 
 ## Runner
 
@@ -214,10 +216,6 @@ widget hit testing enforces the same visibility and bounds policy.
 
 Node behavior/authoring evidence: [investigation](../research/2026-12-06-node-authoring-investigation.md), [per-type coverage](../research/node-authoring-2026-12-06/coverage.md), and [proposed contributor contracts](../../plans/2026-12-06-node-authoring.md). Source indexing and stubbed construction do not establish host behavior.
 
+- **Shader resource ownership and host migration:** `src/nodes/glshaders.js` owns shader graph programs/targets and preserves dynamic ports; `vendor/litegl.js` owns native restoration generations and handle disposal. See [runtime map](node-runtime-catalog.md), [GPU guide](../../../docs/guide.md#shader-graphs-and-gpu-ownership), and [verified dev/nunuStudio integration](../../executions/2026-12-10-shader-integration.md). Remaining category reviews are tracked in the roadmap.
 
-## Node-base compatibility follow-up
-
-- Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../../executions/2026-12-10-basics-shared-compatibility.md).
-- Network host adapters: [2026-12-10-network-host-compatibility.md](../../executions/2026-12-10-network-host-compatibility.md).
-- Gamepad metadata compatibility: [2026-12-10-node-base-follow-up.md](../../executions/2026-12-10-node-base-follow-up.md).
-- Shader and nested resource ownership: [2026-12-10-shader-integration.md](../../executions/2026-12-10-shader-integration.md).
+Remaining node-base families and resource-only containing-subgraph detach are mapped in the [runtime catalog](node-runtime-catalog.md#remaining-family-closure), with the [closure verification](../../executions/2026-12-11-node-base-closure.md).

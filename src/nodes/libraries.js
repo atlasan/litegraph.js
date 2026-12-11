@@ -7,6 +7,18 @@ LiteGraph.packs.open({ id: "litegraph/libraries", version: LiteGraph.VERSION, ti
 
 // The library manager itself lives in src/librarymanager.js (LiteGraph.LibraryManager).
 
+// A node owns its notification/request, not the manager's shared library load.
+function cancelLibraryWork(node) {
+    const request = node._libraryRequest;
+    node._libraryRequest = null;
+    request?.controller?.abort();
+}
+
+function beginLibraryWork(node, controller) {
+    cancelLibraryWork(node);
+    return node._libraryRequest = { controller };
+}
+
 // Utility function to format names
 function camelize(str) {
     return str.replace(/[^a-zA-Z0-9_$]/g, '_').replace(/^[0-9]/, '_$&');
@@ -15,7 +27,8 @@ function camelize(str) {
 // LiteGraph Node: CDNLibInclude
 class CDNLibInclude {
     static title = "Lib Load";
-    static desc = "Load by LibraryManager";
+    static desc = "Load a registered library through LibraryManager.";
+    static usage = "Set name or wire it, then trigger load. Ready/error belongs to this request; Stop/removal discards its notification without cancelling other nodes' shared load.";
 
     constructor() {
         this.addInput("load", LiteGraph.ACTION);
@@ -29,25 +42,49 @@ class CDNLibInclude {
     }
 
     load() {
-        const that = this;
-        let name = this.getInputOrProperty("name");
-    
+        const name = this.getInputOrProperty("name");
+        const request = beginLibraryWork(this);
         if (!name) return;
-
-        LiteGraph.LibraryManager?.loadLibrary(name, () => {
-            that.on_loaded(name);
-        });
+        let complete = false;
+        const loaded = () => {
+            if (complete || this._libraryRequest !== request) return;
+            complete = true;
+            this._libraryRequest = null;
+            this.on_loaded(name);
+        };
+        try {
+            const manager = LiteGraph.LibraryManager;
+            if (!manager) throw new Error("LibraryManager is unavailable");
+            // Retain the callback form for hosts; the manager's Promise is also
+            // observed so failed and callback-free implementations cannot leak.
+            const task = manager.loadLibrary(name, loaded);
+            if (task && typeof task.then === "function") {
+                return Promise.resolve(task).then(loaded, error => {
+                    if (complete || this._libraryRequest !== request) return;
+                    this._libraryRequest = null;
+                    this.on_error(name, error);
+                });
+            }
+        } catch (error) {
+            if (complete || this._libraryRequest !== request) return;
+            this._libraryRequest = null;
+            this.on_error(name, error);
+        }
     }
+
+    onStop() { cancelLibraryWork(this); }
+    onRemoved() { cancelLibraryWork(this); }
+    onConfigure() { cancelLibraryWork(this); }
 
     on_loaded(name) {
         LiteGraph.logDiagnostic("trace", "libraries/load", "Loaded library", name);
-        this.trigger("ready");
         this.boxcolor = "#0F0";
+        this.trigger("ready");
     }
 
     on_error(name, e) {
-        this.trigger("error");
         this.boxcolor = "#F00";
+        this.trigger("error");
         LiteGraph.logDiagnostic("warn", "libraries/load", "Lib loading failed", name, e);
     }
 
@@ -69,7 +106,8 @@ LiteGraph.registerNodeType("libraries/load", CDNLibInclude);
 
 class CDNLibRegister {
     static title = "Lib Register";
-    static desc = "Register a JS library (by url or object)";
+    static desc = "Register a JS library descriptor without loading it.";
+    static usage = "Wire lib_spec or set URL/name, then trigger load (the historical register action also works). Ready means registered; use Lib Load to fetch. The saved module flag is retained; LibraryManager determines the actual module format.";
 
     constructor() {
         this.addInput("load", LiteGraph.ACTION);
@@ -85,57 +123,50 @@ class CDNLibRegister {
 
         this.addWidget("string", "url", "", "url", {});
         this.addWidget("string", "name", "", "name", {});
-        this.addWidget("toggle", "module", false, "module", {});
+        this.addWidget("toggle", "module", this.properties.module, "module", {});
     }
 
     register() {
-        const that = this;
-        let url = this.getInputOrProperty("url");
-        let name = this.getInputOrProperty("name");
-        let lib_spec = {};
-
-        if (!url) {
-            lib_spec = this.getInputOrProperty("lib_spec");
-            if (lib_spec && typeof lib_spec === "object" && lib_spec.latest) {
-                url = lib_spec.latest;
-                name = camelize(lib_spec.name);
+        let spec;
+        try {
+            let url = this.getInputOrProperty("url");
+            let name = this.getInputOrProperty("name");
+            if (!url) {
+                spec = this.getInputOrProperty("lib_spec");
+                url = spec?.latest;
+                if (typeof spec?.name === "string") name = camelize(spec.name);
             }
-        } else {
-            if (url && name) {
-                lib_spec = { name, latest: url };
-            } else {
-                this.boxcolor = "#F00";
-                return;
+            if (typeof url !== "string" || !url.trim() || typeof name !== "string" || !name.trim()) {
+                throw new TypeError("A library name and URL are required");
             }
-        }
-
-        if (lib_spec?.latest) {
-
-            LiteGraph.LibraryManager?.registerLibrary({ key: name, version: "latest", globalObject: name, browser: { remote: url } });
-            
-        } else {
-            this.boxcolor = "#F00";
+            spec = { name, latest: url };
+            if (!LiteGraph.LibraryManager) throw new Error("LibraryManager is unavailable");
+            const entry = LiteGraph.LibraryManager.registerLibrary({ key: name, version: "latest", globalObject: name, browser: { remote: url } });
+            this.on_loaded(spec);
+            return entry;
+        } catch (error) {
+            this.on_error(spec, error);
         }
     }
 
     on_loaded(lib_spec) {
         LiteGraph.logDiagnostic("trace", "libraries/register", "Loaded library", lib_spec);
         if (lib_spec && lib_spec.name) {
-            this.trigger("ready");
             this.boxcolor = "#0F0";
+            this.trigger("ready");
         } else {
             this.on_error(lib_spec);
         }
     }
 
     on_error(lib_spec, e) {
-        this.trigger("error");
         this.boxcolor = "#F00";
+        this.trigger("error");
         LiteGraph.logDiagnostic("warn", "libraries/register", "Lib registration failed", lib_spec, e);
     }
 
     onAction(evt) {
-        if (evt === "register") {
+        if (evt === "load" || evt === "register") {
             this.register();
         }
     }
@@ -168,66 +199,54 @@ class CDNLibSearch {
     }
 
     static title = "CDN Search";
-    static desc = "Search and fetch CDN libraries";
+    static desc = "Search CDN library descriptors and register the first result.";
+    static usage = "Trigger search with a name. Ready sees the complete results, including an empty array. Pending/failure retains last success. Replacement/Stop/removal prevents obsolete publication; search does not execute the returned script.";
 
     search() {
-        const that = this;
+        const controller = new AbortController();
+        const request = beginLibraryWork(this, controller);
         let url = this.base_url;
         const name = this.getInputOrProperty("name");
+        if (name && name !== "") url += "?search=" + encodeURIComponent(name);
 
-        if (name && name !== "") {
-            url += "?search=" + encodeURIComponent(name);
-        }
-
-        this._fetching = fetch(url)
-            .then((resp) => {
-                if (!resp.ok) {
-                    this.boxcolor = "#F00";
-                    that.trigger("error");
-                    return null;
+        this._fetching = Promise.resolve().then(() => {
+            if (this._libraryRequest !== request) return;
+            return fetch(url, { signal: controller.signal });
+        }).then(async response => {
+            if (this._libraryRequest !== request) return;
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            if (this._libraryRequest !== request) return;
+            if (!Array.isArray(data?.results)) throw new TypeError("CDN response has no results array");
+            const first = data.results[0];
+            let spec = null;
+            if (first) {
+                if (typeof first.name !== "string" || !first.name || typeof first.latest !== "string" || !first.latest) {
+                    throw new TypeError("CDN result needs a name and URL");
                 }
-                return resp.json();
-            })
-            .then((data) => {
-                if (!data || !data.results) {
-                    that.boxcolor = "#F00";
-                    that.trigger("error");
-                    return;
-                }
-
-                that._data = data;
-                that.boxcolor = "#0F0";
-
-                if (data.results.length > 0) {
-                    const firstLib = data.results[0];
-
-                    // Extract details
-                    const lib_spec = {
-                        name: firstLib.name,
-                        latest: firstLib.latest,
-                        files: [firstLib.latest] // Assuming the latest file URL is the main script
-                    };
-
-                    // Register in LibraryManager
-                    LiteGraph.LibraryManager?.registerLibrary({ key: lib_spec.name, version: "latest", globalObject: lib_spec.name, browser: { remote: lib_spec.files } });
-
-                    // Set output data
-                    that.setOutputData(1, data.results);  // Full results array
-                    that.setOutputData(2, firstLib.name); // First library name
-                    that.setOutputData(3, lib_spec);      // First library object
-                } else {
-                    that.setOutputData(2, null);
-                    that.setOutputData(3, null);
-                }
-
-                that.trigger("ready");
-            })
-            .catch((error) => {
-                LiteGraph.logDiagnostic("error", "libraries/search_CDN_lib", "CDN Search error:", error);
-                that.boxcolor = "#F00";
-                that.trigger("error");
-            });
+                spec = { name: first.name, latest: first.latest, files: [first.latest] };
+                LiteGraph.LibraryManager?.registerLibrary({ key: spec.name, version: "latest", globalObject: spec.name, browser: { remote: spec.files } });
+            }
+            this._libraryRequest = null;
+            this._data = data;
+            this.setOutputData(1, data.results);
+            this.setOutputData(2, spec?.name ?? null);
+            this.setOutputData(3, spec);
+            this.boxcolor = "#0F0";
+            this.trigger("ready");
+        }).catch(error => {
+            if (this._libraryRequest !== request) return;
+            this._libraryRequest = null;
+            this.boxcolor = "#F00";
+            LiteGraph.logDiagnostic("error", "libraries/search_CDN_lib", "CDN Search error:", error);
+            this.trigger("error");
+        });
+        return this._fetching;
     }
+
+    onStop() { cancelLibraryWork(this); }
+    onRemoved() { cancelLibraryWork(this); }
+    onConfigure() { cancelLibraryWork(this); }
 
     onAction(evt) {
         if (evt === "search") {
@@ -263,9 +282,7 @@ class CDNLibrarySelector {
 
         this.librariesList = this.getLibraries(); // Initial list
 
-        this.addWidget("combo", "Library", this.properties.selectedLibrary, (v) => {
-            this.properties.selectedLibrary = v;
-        }, { values: this.librariesList });
+        this.addWidget("combo", "Library", this.properties.selectedLibrary, "selectedLibrary", { values: this.librariesList });
 
         this.addWidget("button", "Refresh", null, () => this.refreshLibraries());
     }
@@ -295,7 +312,7 @@ class CDNLibrarySelector {
         this.refreshLibraries();
 
         const selectedLib = this.properties.selectedLibrary;
-        if (selectedLib && LiteGraph.LibraryManager?.libraries_known[selectedLib]) {
+        if (selectedLib && LiteGraph.LibraryManager && Object.hasOwn(LiteGraph.LibraryManager.libraries_known, selectedLib)) {
             this.setOutputData(0, LiteGraph.LibraryManager?.libraries_known[selectedLib]);
         }
         

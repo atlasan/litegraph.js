@@ -11,6 +11,73 @@ class NodeJsSysHelper {
     }
 }
 
+// Node-created children are owned independently of the public latest-process
+// pointer. Concurrent commands remain supported when killPrevious is false.
+function ownSystemChild(node, child, hooks = {}, task = {}) {
+    node._ownedChildren ??= new Set();
+    Object.assign(task, { child, active: true, finished: false, completed: false, cancelling: false });
+    let resolve;
+    task.closed = new Promise(done => { resolve = done; });
+    node._ownedChildren.add(task);
+    const stdout = data => { if (task.active) hooks.stdout?.(data); };
+    const stderr = data => { if (task.active) hooks.stderr?.(data); };
+    const error = cause => { if (task.active) hooks.error?.(cause); };
+    child.stdout?.on("data", stdout);
+    child.stderr?.on("data", stderr);
+    child.on("error", error);
+    child.once("close", code => {
+        task.finished = true;
+        try { if (task.active) hooks.close?.(code); }
+        finally {
+            task.active = false;
+            child.stdout?.removeListener("data", stdout);
+            child.stderr?.removeListener("data", stderr);
+            child.removeListener("error", error);
+            node._ownedChildren.delete(task);
+            if (node.process === child) node.process = null;
+            resolve();
+        }
+    });
+    return task;
+}
+
+function stopSystemChild(node, task) {
+    if (task.finished || task.cancelling) return task.closed;
+    task.active = false;
+    // exec completion can trigger another command before our close listener runs.
+    // Wait for that close without trying to kill an already completed child.
+    if (task.completed) return task.closed;
+    try {
+        if (task.child.kill() === false && !task.finished) throw new Error("Child process refused termination");
+        task.cancelling = true;
+        if (node.process === task.child) {
+            node.process = null;
+            node.setOutputData("processInstance", null);
+        }
+        return task.closed;
+    } catch (error) { return Promise.reject(error); }
+}
+
+function releaseSystemResources(node) {
+    node._query = node._commandIntent = node._processIntent = null;
+    const children = [...(node._ownedChildren ?? [])];
+    if (children.length) return Promise.allSettled(children.map(task => stopSystemChild(node, task))).then(results => {
+        const errors = results.filter(result => result.status === "rejected").map(result => result.reason);
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new AggregateError(errors, "System resource cleanup failed");
+    });
+}
+
+function execSystemQuery(node, childProcess, command) {
+    return new Promise((resolve, reject) => {
+        const child = childProcess.exec(command, (error, stdout, stderr) => {
+            if (error) reject(new Error(stderr || error.message));
+            else resolve(String(stdout));
+        });
+        ownSystemChild(node, child);
+    });
+}
+
 // ------------------ Register Node.js Libraries ------------------ //
 LiteGraph.LibraryManager.registerLibrary({
     key: "os",
@@ -116,6 +183,7 @@ class SysUtil_InfoNode {
     }
 
     async fetchSystemInfo() {
+        const query = this._query = {};
         let os = LiteGraph.LibraryManager.getLib("os");
         let diskusage = LiteGraph.LibraryManager.getLib("diskusage");
         let network = LiteGraph.LibraryManager.getLib("node-os-utils");
@@ -154,10 +222,12 @@ class SysUtil_InfoNode {
                     `In: ${net.total.inputMb} MB/s, Out: ${net.total.outputMb} MB/s` : net;
             });
 
+            if (this._query !== query) return;
             this.cachedData = data;
             this.updateOutputs(data);
             this.triggerSlot("onRefresh");
         } catch (error) {
+            if (this._query !== query) return;
             NodeJsSysHelper.logError(this.title, error);
         }
     }
@@ -208,6 +278,7 @@ class SysUtil_ProcessListNode {
     }
 
     async fetchProcessList() {
+        const query = this._query = {};
         let psList = LiteGraph.LibraryManager.getLib("ps-list");
 
         if (!psList || typeof psList !== "function") return NodeJsSysHelper.logError(this.title, "ps-list function unavailable.");
@@ -228,10 +299,12 @@ class SysUtil_ProcessListNode {
                     memory: proc.memory || 0
                 }));
 
+            if (this._query !== query) return;
             this.cachedData = filteredProcesses;
             this.updateOutputs(filteredProcesses);
             this.triggerSlot("onRefresh");
         } catch (error) {
+            if (this._query !== query) return;
             NodeJsSysHelper.logError(this.title, error);
         }
     }
@@ -293,84 +366,79 @@ class SysUtil_RunCommandNode {
     }
 
     async executeCommand() {
-        let child_process = LiteGraph.LibraryManager.getLib("child_process");
-        if (!child_process) {
-            NodeJsSysHelper.logError(this.title, "Missing child_process module.");
-            return;
-        }
-
-        let command = this.getInputOrProperty("command");
-        let timeout = this.getInputOrProperty("timeout") || this.properties.timeout;
-        let keepRunning = this.getInputOrProperty("keepRunning") || this.properties.keepRunning;
-        let killPrevious = this.getInputOrProperty("killPrevious") || this.properties.killPrevious;
-
-        if (!command) {
-            NodeJsSysHelper.logError(this.title, "No command specified.");
-            return;
-        }
-
+        const intent = this._commandIntent = {};
+        const childProcess = LiteGraph.LibraryManager.getLib("child_process");
+        if (!childProcess) return NodeJsSysHelper.logError(this.title, "Missing child_process module.");
+        const command = this.getInputOrProperty("command");
+        const timeout = this.getInputOrProperty("timeout");
+        const keepRunning = this.getInputOrProperty("keepRunning");
+        const killPrevious = this.getInputOrProperty("killPrevious");
         try {
-            if (this.process && killPrevious) {
-                this.process.kill(); // Ensure any previous process is terminated
-                this.process = null;
+            if (typeof command !== "string" || !command) throw new TypeError("No command specified");
+            if (!keepRunning && (!Number.isFinite(timeout) || timeout < 0)) throw new TypeError("Timeout must be a non-negative number");
+            if (killPrevious) {
+                await Promise.all([...(this._ownedChildren ?? [])].map(task => stopSystemChild(this, task)));
+                if (this._commandIntent !== intent) return;
             }
-
-            if (keepRunning) {
-                this.runPersistentCommand(command, child_process);
-            } else {
-                this.runSingleExecution(command, timeout, child_process);
-            }
+            return keepRunning ? this.runPersistentCommand(command, childProcess) : this.runSingleExecution(command, timeout, childProcess);
         } catch (error) {
+            if (this._commandIntent !== intent) return;
             NodeJsSysHelper.logError(this.title, error);
+            this.setOutputData("stderr", String(error.message || error));
+            this.triggerSlot("onError");
         }
     }
 
-    runSingleExecution(command, timeout, child_process) {
-        child_process.exec(command, { timeout }, (error, stdout, stderr) => {
+    runSingleExecution(command, timeout, childProcess) {
+        const task = { active: true };
+        const child = childProcess.exec(command, { timeout }, (error, stdout, stderr) => {
+            if (!task.active) return;
+            task.completed = true;
             const out = stdout?.toString().trim() || "";
             const err = stderr?.toString().trim() || "";
             this.setOutputData("stdout", out);
-            this.setOutputData("stderr", err);
+            this.setOutputData("stderr", error ? "Error " + this.title + " :: " + (error.message || error) + (err ? " :: stderr: " + err : "") : err);
             this.setOutputData("exitCode", error ? error.code : 0);
+            if (this.process === child) {
+                this.process = null;
+                this.setOutputData("processInstance", null);
+            }
             this.triggerSlot("onData");
+            if (!task.active) return;
             this.triggerSlot("onClose");
-            
+            if (!task.active) return;
             if (error) {
-                this.setOutputData("stderr", "Error "+this.title+" :: "+(error.message || error) + (err ? " :: stderr: "+err : ""));
                 this.triggerSlot("onError");
                 NodeJsSysHelper.logError(this.title, error);
             }
         });
+        ownSystemChild(this, child, {}, task);
+        this.process = child;
+        this.setOutputData("processInstance", child);
+        return child;
     }
 
-    runPersistentCommand(command, child_process) {
-        this.process = child_process.spawn(command, { shell: true });
-
-        this.setOutputData("processInstance", this.process);
-
-        this.process.stdout.on("data", (data) => {
-            this.setOutputData("stdout", data.toString().trim());
-            this.triggerSlot("onData");
+    runPersistentCommand(command, childProcess) {
+        const child = childProcess.spawn(command, { shell: true });
+        ownSystemChild(this, child, {
+            stdout: data => { this.setOutputData("stdout", data.toString().trim()); this.triggerSlot("onData"); },
+            stderr: data => { this.setOutputData("stderr", data.toString().trim()); this.triggerSlot("onError"); },
+            close: code => {
+                this.setOutputData("exitCode", code);
+                if (this.process === child) { this.process = null; this.setOutputData("processInstance", null); }
+                this.triggerSlot("onClose");
+            },
+            error: error => {
+                this.setOutputData("stderr", "Error " + this.title + " :: " + (error.message || error));
+                this.triggerSlot("onError");
+                NodeJsSysHelper.logError(this.title, error);
+            },
         });
-
-        this.process.stderr.on("data", (data) => {
-            this.setOutputData("stderr", data.toString().trim());
-            this.triggerSlot("onError");
-        });
-
-        this.process.on("close", (code) => {
-            this.setOutputData("exitCode", code);
-            this.triggerSlot("onClose");
-            this.process = null;
-        });
-
-        this.process.on("error", (error) => {
-            this.setOutputData("stderr", "Error "+this.title+" :: "+(error.message || error));
-            this.triggerSlot("onError");
-            NodeJsSysHelper.logError(this.title, error);
-            this.process = null;
-        });
+        this.process = child;
+        this.setOutputData("processInstance", child);
+        return child;
     }
+
 }
 LiteGraph.registerNodeType("sys/runCommand", SysUtil_RunCommandNode);
 
@@ -786,73 +854,72 @@ class SysUtil_ProcessControlNode {
         }
     }
 
-    async startProcess(child_process, command, args, envVars) {
+    async startProcess(childProcess, command, args, envVars, intent = this._processIntent = {}) {
+        if (this.process) return this.process;
         try {
-            this.process = await child_process.spawn(command, args, {
-                env: { ...process.env, ...envVars },
-                shell: true
+            if (typeof command !== "string" || !command) throw new TypeError("No process command specified");
+            if (args != null && !Array.isArray(args)) throw new TypeError("Process args must be an array");
+            if (envVars != null && (typeof envVars !== "object" || Array.isArray(envVars))) throw new TypeError("Process envVars must be an object");
+            if (this._processIntent !== intent) return;
+            const child = childProcess.spawn(command, args ?? [], { env: { ...process.env, ...envVars }, shell: true });
+            ownSystemChild(this, child, {
+                stdout: data => { this.setOutputData("stdout", data.toString().trim()); this.triggerSlot("onDataUpdate"); },
+                stderr: data => { this.setOutputData("stderr", data.toString().trim()); this.triggerSlot("onDataUpdate"); },
+                close: code => {
+                    if (this.process === child) { this.process = null; this.setOutputData("processInstance", null); }
+                    this.updateProcessStatus();
+                    this.setOutputData("exitCode", code);
+                    this.setOutputData("status", "stopped");
+                    this.triggerSlot("onStopped"); this.triggerSlot("onSuccess");
+                },
+                error: error => {
+                    NodeJsSysHelper.logError(this.title, error);
+                    this.setOutputData("status", "error");
+                    this.triggerSlot("onError");
+                },
             });
-            
-            this.setOutputData("processInstance", this.process);
+            this.process = child;
+            this.setOutputData("processInstance", child);
             this.updateProcessStatus();
-            this.triggerSlot("onStarted");
-            this.triggerSlot("onSuccess");
-
-            this.process.stdout.on("data", (data) => {
-                this.setOutputData("stdout", data.toString().trim());
-                this.triggerSlot("onDataUpdate");
-            });
-
-            this.process.stderr.on("data", (data) => {
-                this.setOutputData("stderr", data.toString().trim());
-                this.triggerSlot("onDataUpdate");
-            });
-
-            this.process.on("close", (code) => {
-                this.process = null;
-                this.updateProcessStatus();
-                this.setOutputData("exitCode", code);
-                this.setOutputData("status", "stopped");
-                this.triggerSlot("onStopped");
-                this.triggerSlot("onSuccess");
-            });
-
-            this.process.on("error", (error) => {
-                NodeJsSysHelper.logError(this.title, error);
-                this.process = null;
-                this.updateProcessStatus();
-                this.setOutputData("status", "error");
-                this.triggerSlot("onError");
-            });
+            this.triggerSlot("onStarted"); this.triggerSlot("onSuccess");
+            return child;
         } catch (error) {
+            if (this._processIntent !== intent) return;
             NodeJsSysHelper.logError(this.title, error);
             this.triggerSlot("onError");
         }
     }
 
-    async killProcess() {
-        try {
-            if (this.process) {
-                await this.process.kill();
-                this.process = null;
-                this.updateProcessStatus();
-                this.setOutputData("status", "killed");
-                this.triggerSlot("onStopped");
-                this.triggerSlot("onSuccess");
-            } else {
-                NodeJsSysHelper.logError(this.title, "No running process to kill.");
-                this.triggerSlot("onError");
-            }
-        } catch (error) {
-            NodeJsSysHelper.logError(this.title, `Error killing process.`);
+    async killProcess(intent = this._processIntent = {}) {
+        const child = this.process;
+        if (!child) {
+            NodeJsSysHelper.logError(this.title, "No running process to kill.");
             this.triggerSlot("onError");
+            return false;
+        }
+        try {
+            const task = [...(this._ownedChildren ?? [])].find(item => item.child === child);
+            if (!task) throw new Error("Process handle is not owned by this node");
+            await stopSystemChild(this, task);
+            if (this._processIntent !== intent) return false;
+            this.updateProcessStatus();
+            this.setOutputData("status", "killed");
+            this.triggerSlot("onStopped"); this.triggerSlot("onSuccess");
+            return true;
+        } catch (error) {
+            if (this._processIntent !== intent) return false;
+            NodeJsSysHelper.logError(this.title, error);
+            this.triggerSlot("onError");
+            return false;
         }
     }
 
-    async restartProcess(child_process, command, args, envVars) {
-        await this.killProcess();
-        await this.startProcess(child_process, command, args, envVars);
-        this.triggerSlot("onRestarted");
+    async restartProcess(childProcess, command, args, envVars) {
+        const intent = this._processIntent = {};
+        if (this.process && !await this.killProcess(intent)) return;
+        if (this._processIntent !== intent) return;
+        const child = await this.startProcess(childProcess, command, args, envVars, intent);
+        if (child && this._processIntent === intent && this.process === child) this.triggerSlot("onRestarted");
     }
 
     updateProcessStatus() {
@@ -1083,48 +1150,49 @@ class SysUtil_ServiceManagerNode {
         }
     }
 
-    controlService(serviceName, action) {
-        if (this.platform === "win32") {
-            this.controlWindowsService(serviceName, action);
-        } else {
-            this.controlLinuxService(serviceName, action);
-        }
+    updateServiceStatus(serviceName) {
+        this.setOutputData("serviceStatus", this._statusService === serviceName ? this.currentStatus : "unknown");
     }
 
-    controlWindowsService(serviceName, action) {
-        if (!this.windowsService) {
-            NodeJsSysHelper.logError(this.title, "Windows service management library not available.");
-            return;
-        }
+    triggerEvent(action) {
+        const events = { start: "onStarted", stop: "onStopped", restart: "onRestarted" };
+        if (Object.hasOwn(events, action)) this.triggerSlot(events[action]);
+    }
 
-        const Service = this.windowsService.Service;
-        const svc = new Service({ name: serviceName });
+    controlService(serviceName, action) {
+        return this.platform === "win32" ? this.controlWindowsService(serviceName, action) : this.controlLinuxService(serviceName, action);
+    }
 
-        svc[action]();
-        this.currentStatus = action === "start" ? "running" : "stopped";
+    reportServiceResult(serviceName, action, platform) {
+        this._statusService = serviceName;
+        this.currentStatus = action === "stop" ? "stopped" : "running";
         this.setOutputData("serviceStatus", this.currentStatus);
-        this.setOutputData("responseLog", `Windows service ${serviceName} ${action} executed.`);
+        this.setOutputData("responseLog", `${platform} service ${serviceName} ${action} executed.`);
         this.triggerEvent(action);
     }
 
-    controlLinuxService(serviceName, action) {
-        if (!this.linuxService) {
-            NodeJsSysHelper.logError(this.title, "Linux service management library not available.");
-            return;
-        }
-
-        this.linuxService[action](serviceName)
-            .then(() => {
-                this.currentStatus = action === "start" ? "running" : "stopped";
-                this.setOutputData("serviceStatus", this.currentStatus);
-                this.setOutputData("responseLog", `Linux service ${serviceName} ${action} executed.`);
-                this.triggerEvent(action);
-            })
-            .catch((error) => {
-                NodeJsSysHelper.logError(this.title, `Error controlling service ${serviceName}: ${error}`);
-                this.triggerSlot("onError");
-            });
+    controlWindowsService(serviceName, action) {
+        if (!this.windowsService) return NodeJsSysHelper.logError(this.title, "Windows service management library not available.");
+        const svc = new this.windowsService.Service({ name: serviceName });
+        svc[action]();
+        this.reportServiceResult(serviceName, action, "Windows");
     }
+
+    controlLinuxService(serviceName, action) {
+        const query = this._query = {};
+        return Promise.resolve().then(() => {
+            if (this._query !== query) return;
+            if (!this.linuxService) throw new Error("Linux service management library not available");
+            return this.linuxService[action](serviceName);
+        }).then(() => {
+            if (this._query === query) this.reportServiceResult(serviceName, action, "Linux");
+        }).catch(error => {
+            if (this._query !== query) return;
+            NodeJsSysHelper.logError(this.title, error);
+            this.triggerSlot("onError");
+        });
+    }
+
 }
 LiteGraph.registerNodeType("sys/serviceManager", SysUtil_ServiceManagerNode);
 
@@ -1136,11 +1204,7 @@ class SysUtil_ServiceListNode {
     constructor() {
         this.runtime = "node";
         this.platform = typeof process !== "undefined" && !process.browser ? process.platform : null;
-        if (this.platform === "win32") {
-            this.libraries = ["node-windows"];
-        } else if (this.platform === "linux") {
-            this.libraries = ["node-linux-systemd"];
-        }
+        this.libraries = ["child_process"];
         this.addInput("refresh", LiteGraph.ACTION);
         this.addInput("filter", "string", { param_bind: true });
 
@@ -1169,9 +1233,9 @@ class SysUtil_ServiceListNode {
     initializeLibrary() {
         if (typeof process === "undefined") return;
         if (this.platform === "win32") {
-            this.windowsService = LiteGraph.LibraryManager.getLib("node-windows");
+            this.windowsService = LiteGraph.LibraryManager.isLibraryLoaded("node-windows") ? LiteGraph.LibraryManager.getLib("node-windows") : null;
         } else if (this.platform === "linux") {
-            this.linuxService = LiteGraph.LibraryManager.getLib("node-linux-systemd");
+            this.linuxService = LiteGraph.LibraryManager.isLibraryLoaded("node-linux-systemd") ? LiteGraph.LibraryManager.getLib("node-linux-systemd") : null;
         }
     }
 
@@ -1188,6 +1252,8 @@ class SysUtil_ServiceListNode {
 
     async listServices() {
         if (typeof process === "undefined") return;
+        const query = this._query = {};
+        const filter = this.getInputOrProperty("filter");
 
         try {
             let services = [];
@@ -1197,7 +1263,7 @@ class SysUtil_ServiceListNode {
                 services = await this.listLinuxServices();
             }
 
-            let filter = this.getInputOrProperty("filter");
+            if (this._query !== query) return;
             if (filter) {
                 services = services.filter(svc => svc.name.toLowerCase().includes(filter.toLowerCase()));
             }
@@ -1205,6 +1271,7 @@ class SysUtil_ServiceListNode {
             this.setOutputData("services", services);
             this.triggerSlot("onListed");
         } catch (error) {
+            if (this._query !== query) return;
             NodeJsSysHelper.logError(this.title, error);
             this.triggerSlot("onError");
         }
@@ -1212,7 +1279,7 @@ class SysUtil_ServiceListNode {
 
     async listWindowsServices() {
         return new Promise((resolve, reject) => {
-            let nodeWindows = LiteGraph.LibraryManager.getLib("node-windows");
+            let nodeWindows = this.windowsService;
     
             if (nodeWindows && nodeWindows.list) {
                 try {
@@ -1250,94 +1317,58 @@ class SysUtil_ServiceListNode {
     }
     
     
-    fallbackListWindowsServices() {
-        return new Promise((resolve, reject) => {
-            let child_process = LiteGraph.LibraryManager.getLib("child_process");
-            if (!child_process) {
-                // reject("Missing child_process module.");
-                return;
-            }
-    
-            child_process.exec("sc query type= service", (error, stdout, stderr) => {
-                if (error) {
-                    reject(stderr || error.message);
-                    return;
-                }
-    
-                let services = [];
-                let serviceBlocks = stdout.split("\n\n"); // Split each service block
-    
-                serviceBlocks.forEach((block) => {
-                    let nameMatch = block.match(/SERVICE_NAME:\s+(.+)/);
-                    let displayNameMatch = block.match(/DISPLAY_NAME:\s+(.+)/);
-                    let stateMatch = block.match(/STATE\s+:\s+\d+\s+(.+)/);
-    
-                    if (nameMatch && stateMatch) {
-                        services.push({
-                            name: nameMatch[1].trim(),
-                            displayName: displayNameMatch ? displayNameMatch[1].trim() : nameMatch[1].trim(),
-                            status: stateMatch[1].trim().split(" ")[0] // Extract RUNNING, STOPPED, etc.
-                        });
-                    }
-                });
-    
-                resolve(services);
-            });
+    async fallbackListWindowsServices() {
+        const childProcess = LiteGraph.LibraryManager.getLib("child_process");
+        if (!childProcess) throw new Error("Missing child_process module");
+        const stdout = await execSystemQuery(this, childProcess, "sc query type= service");
+        return stdout.split(/\r?\n\s*\r?\n/).flatMap(block => {
+            const name = block.match(/SERVICE_NAME:\s+([^\r\n]+)/);
+            const display = block.match(/DISPLAY_NAME:\s+([^\r\n]+)/);
+            const state = block.match(/STATE\s+:\s+\d+\s+(\S+)/);
+            return name && state ? [{ name: name[1].trim(), displayName: display?.[1].trim() || name[1].trim(), status: state[1] }] : [];
         });
     }
 
-    listLinuxServices() {
-        return new Promise((resolve, reject) => {
-            let child_process = LiteGraph.LibraryManager.getLib("child_process");
-            if (!child_process) {
-                // reject("Missing child_process module.");
-                return;
+    async listLinuxServices() {
+        const childProcess = LiteGraph.LibraryManager.getLib("child_process");
+        if (!childProcess) throw new Error("Missing child_process module");
+        const systemctl = this.commandExists("systemctl");
+        const command = systemctl ? "systemctl list-units --type=service --no-pager --no-legend --plain" :
+            this.commandExists("service") ? "service --status-all" : null;
+        if (!command) throw new Error("No valid command found for listing services");
+        const stdout = await execSystemQuery(this, childProcess, command);
+        return stdout.split(/\r?\n/).flatMap(line => {
+            if (systemctl) {
+                const parts = line.trim().split(/\s+/);
+                return parts.length >= 4 && parts[0].endsWith(".service") ? [{ name: parts[0], status: parts[2] === "active" ? "running" : "stopped" }] : [];
             }
-
-            let command = this.commandExists("systemctl") ? "systemctl list-units --type=service --no-pager" :
-                this.commandExists("service") ? "service --status-all" : null;
-
-            if (!command) {
-                reject("No valid command found for listing services.");
-                return;
-            }
-
-            child_process.exec(command, (error, stdout, stderr) => {
-                if (error) {
-                    reject(stderr || error.message);
-                    return;
-                }
-
-                let services = [];
-                const lines = stdout.split("\n").filter(line => line.trim() !== "");
-
-                lines.forEach(line => {
-                    let parts = line.trim().split(/\s+/);
-                    if (command.includes("systemctl")) {
-                        let status = parts[2] === "running" ? "running" : "stopped";
-                        services.push({ name: parts[0], status });
-                    } else if (command.includes("service")) {
-                        let name = parts.slice(1).join(" ");
-                        let status = parts[0] === "+" ? "running" : "stopped";
-                        services.push({ name, status });
-                    }
-                });
-
-                resolve(services);
-            });
+            const match = line.match(/^\s*\[\s*([-+?])\s*\]\s*(.+)$/);
+            return match ? [{ name: match[2], status: match[1] === "+" ? "running" : match[1] === "-" ? "stopped" : "unknown" }] : [];
         });
     }
 
     commandExists(cmd) {
+        const childProcess = LiteGraph.LibraryManager.getLib("child_process");
         try {
-            require("child_process").execSync(`command -v ${cmd}`, { stdio: "ignore" });
+            childProcess.execFileSync("sh", ["-c", 'command -v "$1"', "litegraph", cmd], { stdio: "ignore" });
             return true;
-        } catch {
-            return false;
-        }
+        } catch { return false; }
     }
+
 }
 LiteGraph.registerNodeType("sys/serviceList", SysUtil_ServiceListNode);
+
+for (const ctor of [SysUtil_InfoNode, SysUtil_ProcessListNode, SysUtil_RunCommandNode,
+    SysUtil_FileBaseNode, SysUtil_ProcessControlNode, SysUtil_LogNode, SysUtil_ServiceManagerNode, SysUtil_ServiceListNode]) {
+    ctor.prototype._releaseResources = function () { return releaseSystemResources(this); };
+    ctor.prototype.onRemoved = function () { return releaseSystemResources(this); };
+    ctor.prototype.onConfigure = function () {
+        const cleanup = releaseSystemResources(this);
+        if (this.graph) this.graph._trackCleanup(cleanup);
+        else cleanup?.catch(error => NodeJsSysHelper.logError(this.title, error));
+        return cleanup;
+    };
+}
 
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("sys/", ["node", "sys"]);

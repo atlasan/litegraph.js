@@ -1,0 +1,439 @@
+{
+  "sys/info": {
+    "inputs": [
+      [
+        "refresh",
+        -1
+      ]
+    ],
+    "outputs": [
+      [
+        "onRefresh",
+        -1
+      ],
+      [
+        "info",
+        "object"
+      ]
+    ],
+    "properties": {}
+  },
+  "sys/processList": {
+    "inputs": [
+      [
+        "refresh",
+        -1
+      ],
+      [
+        "filterByName",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "onRefresh",
+        -1
+      ],
+      [
+        "processes",
+        "array"
+      ]
+    ],
+    "properties": {
+      "filterByName": ""
+    }
+  },
+  "sys/runCommand": {
+    "inputs": [
+      [
+        "run",
+        -1
+      ],
+      [
+        "command",
+        "string"
+      ],
+      [
+        "timeout",
+        "number"
+      ],
+      [
+        "keepRunning",
+        "boolean"
+      ],
+      [
+        "killPrevious",
+        "boolean"
+      ]
+    ],
+    "outputs": [
+      [
+        "stdout",
+        "string"
+      ],
+      [
+        "stderr",
+        "string"
+      ],
+      [
+        "exitCode",
+        "number"
+      ],
+      [
+        "processInstance",
+        "object"
+      ],
+      [
+        "onData",
+        -1
+      ],
+      [
+        "onClose",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ]
+    ],
+    "properties": {
+      "command": "",
+      "timeout": 12000,
+      "keepRunning": false,
+      "killPrevious": true
+    }
+  },
+  "sys/fileRead": {
+    "inputs": [
+      [
+        "do",
+        -1
+      ],
+      [
+        "filePath",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "onSuccess",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ],
+      [
+        "fileContent",
+        "string"
+      ]
+    ],
+    "properties": {
+      "filePath": ""
+    }
+  },
+  "sys/fileWrite": {
+    "inputs": [
+      [
+        "do",
+        -1
+      ],
+      [
+        "filePath",
+        "string"
+      ],
+      [
+        "content",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "onSuccess",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ]
+    ],
+    "properties": {
+      "filePath": "",
+      "content": ""
+    }
+  },
+  "sys/fileDelete": {
+    "inputs": [
+      [
+        "do",
+        -1
+      ],
+      [
+        "filePath",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "onSuccess",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ]
+    ],
+    "properties": {
+      "filePath": ""
+    }
+  },
+  "sys/fileExists": {
+    "inputs": [
+      [
+        "do",
+        -1
+      ],
+      [
+        "filePath",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "onSuccess",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ],
+      [
+        "exists",
+        "boolean"
+      ]
+    ],
+    "properties": {
+      "filePath": ""
+    }
+  },
+  "sys/fileList": {
+    "inputs": [
+      [
+        "do",
+        -1
+      ],
+      [
+        "filePath",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "onSuccess",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ],
+      [
+        "fileList",
+        "array"
+      ]
+    ],
+    "properties": {
+      "filePath": ""
+    }
+  },
+  "sys/processControl": {
+    "inputs": [
+      [
+        "start",
+        -1
+      ],
+      [
+        "kill",
+        -1
+      ],
+      [
+        "restart",
+        -1
+      ],
+      [
+        "processCommand",
+        "string"
+      ],
+      [
+        "args",
+        "array"
+      ],
+      [
+        "envVars",
+        "object"
+      ]
+    ],
+    "outputs": [
+      [
+        "processInstance",
+        "object"
+      ],
+      [
+        "stdout",
+        "string"
+      ],
+      [
+        "stderr",
+        "string"
+      ],
+      [
+        "status",
+        "string"
+      ],
+      [
+        "exitCode",
+        "number"
+      ],
+      [
+        "onStarted",
+        -1
+      ],
+      [
+        "onStopped",
+        -1
+      ],
+      [
+        "onRestarted",
+        -1
+      ],
+      [
+        "onSuccess",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ],
+      [
+        "onDataUpdate",
+        -1
+      ]
+    ],
+    "properties": {
+      "processCommand": "",
+      "args": [],
+      "envVars": {}
+    }
+  },
+  "sys/log": {
+    "inputs": [
+      [
+        "log",
+        -1
+      ],
+      [
+        "message",
+        "*"
+      ],
+      [
+        "filePath",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "onLogged",
+        -1
+      ],
+      [
+        "formattedLog",
+        "string"
+      ]
+    ],
+    "properties": {
+      "message": "log message",
+      "level": "info",
+      "truncateConsoleOutput": true,
+      "truncateLength": 500,
+      "logToFile": false,
+      "filePath": "logs/system.log"
+    }
+  },
+  "sys/serviceManager": {
+    "inputs": [
+      [
+        "start",
+        -1
+      ],
+      [
+        "stop",
+        -1
+      ],
+      [
+        "restart",
+        -1
+      ],
+      [
+        "serviceName",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "serviceStatus",
+        "string"
+      ],
+      [
+        "responseLog",
+        "string"
+      ],
+      [
+        "onStarted",
+        -1
+      ],
+      [
+        "onStopped",
+        -1
+      ],
+      [
+        "onRestarted",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ]
+    ],
+    "properties": {
+      "serviceName": ""
+    }
+  },
+  "sys/serviceList": {
+    "inputs": [
+      [
+        "refresh",
+        -1
+      ],
+      [
+        "filter",
+        "string"
+      ]
+    ],
+    "outputs": [
+      [
+        "services",
+        "array"
+      ],
+      [
+        "onListed",
+        -1
+      ],
+      [
+        "onError",
+        -1
+      ]
+    ],
+    "properties": {
+      "filter": ""
+    }
+  }
+}

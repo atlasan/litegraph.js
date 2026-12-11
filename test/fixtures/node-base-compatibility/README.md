@@ -32,3 +32,7 @@ npm test -- --runInBand test/node-base-compatibility.test.js test/shared-edit-co
 ```
 
 The corpus is bounded Basics/shared acceptance. It does not approve shader changes, external host APIs, arbitrary custom displays, all optional-port permutations or native file/device permission behavior.
+
+## Node Sys constructor baseline
+
+`sys-defaults.json` freezes all active `nodejs_sys.js` constructors' input/output names, order, types and saved property defaults at `LG/dev` `15a5343125dcfe8ee885da81f3e886b78ccfde6d`, before the remaining-family review. It was captured from that commit's source using a registration-only Node VM (no libraries loaded or host actions executed). `tools/tests/sys-compatibility.test.mjs` compares the built Node catalog against it and checks the unchanged ALWAYS default. Regenerate only after explicit compatibility review; tests never rewrite it.

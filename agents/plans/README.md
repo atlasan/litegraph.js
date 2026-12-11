@@ -65,3 +65,5 @@ New plans start from the [plan template](../_templates/plan.md).
 | 2026-11-01 | [Workspace structure and memory](2026-11-01-workspace-structure-and-memory.md): repository and documentation model | accepted; `agents/` and `docs/` are done, the app moves were done in Wave 5c |
 | 2026-11-01 | [Ecosystem study plan](2026-11-01-ecosystem-study-plan.md): research scope | done |
 | 2024-05-05 | [Goals for 1.0](2024-05-05-goals-for-1-0.md): the former root `TODO.md` | historical |
+
+The [December 11 closure](../executions/2026-12-11-node-base-closure.md) records implementation of the node-base consolidation, remaining-family reviews and shader/host acceptance. The result/session ledger remains a proposal for optional policy alternatives; current defaults stay in force.

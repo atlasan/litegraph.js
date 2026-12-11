@@ -1,6 +1,6 @@
 # Built-in node runtime and dependency map
 
-> **Updated** 2026-12-07 · **Kind** reference · **Status** living · **Base** `LG/dev_node_base` since `921b9047`
+> **Updated** 2026-12-11 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `15a53431` plus uncommitted compatibility work
 
 This is a family-level maintenance map, not a claim that every node has been executed. Registration, construction, readiness, execution, and resource cleanup are separate checks.
 
@@ -25,7 +25,7 @@ Current investigation: Node 22.23.4 observes 247 main types and 265 Node-full ty
 | `midi/*` ([midi](../../../src/nodes/midi.js)) | I/O requires Web MIDI/devices; file/player paths have parser/synth dependencies. Pure event transforms have narrower requirements. | Registration is not a device or playback test. |
 | `network/*` ([network](../../../src/nodes/network.js), [Socket.IO](../../../src/nodes/libraries/socketio.js)) | WebSocket, XMLHttpRequest/fetch, WebRTC, Socket.IO and endpoints; host API availability differs. | Named server-side loopback paths below are covered; external services and browser WebRTC remain unverified. |
 | `html/*` ([html](../../../src/nodes/html.js)) | DOM; overlay nodes also need an attached graph canvas. | HTML/JSON overlay disposal, reinsertion, visibility and scaling have fixtures/browser evidence. Other DOM actions need node-specific checks. |
-| `objects/*`, `libraries/*`, `litegraph/*`, and the `tree` display of `basic/watch` ([objects](../../../src/nodes/objects.js), [libraries](../../../src/nodes/libraries.js), [watch](../../../src/nodes/watch.js), [introspection](../../../src/nodes/litegraph_nodes.js)) | Supplied objects, namespaces, host graph/editor state and dynamic libraries; some paths invoke arbitrary callbacks or manipulate DOM. | Library readiness has tests. Arbitrary supplied objects/modules are not covered. |
+| `objects/*`, `libraries/*`, `litegraph/*`, and the `tree` display of `basic/watch` ([objects](../../../src/nodes/objects.js), [libraries](../../../src/nodes/libraries.js), [watch](../../../src/nodes/watch.js), [introspection](../../../src/nodes/litegraph_nodes.js)) | Supplied objects, namespaces, host graph/editor state and dynamic libraries; some paths invoke arbitrary callbacks or manipulate DOM. | Library callback/Promise ownership, search invalidation/empty success, registration aliases and accepted selector edits have fixtures. Introspection live references, callback phases and recursive-step guards are tested. Arbitrary supplied objects/modules are not covered. |
 
 ## Node base contracts
 
@@ -69,6 +69,8 @@ The WebGL Textures pass covers 40 registrations in `gltextures.js`. Texture open
 
 The WebGL FX pass covers the four active registrations in `glfx.js` and the shared target callers in `gltextures.js`. A render destination that aliases a sampler uses a temporary texture and copies back after the shader finishes. Texture nodes keep borrowed reuse targets out of their owned copy cache. [WebGL FX audit](../../audits/2026-12-07-webgl-fx-authoring.md)
 
+The ShaderGraph integration preserves dynamic Uniform/socket identities and legacy Step links while fixing signature/stage/cubemap code generation. `LGShaderContext.dispose` and the shader node's configure/remove cleanup own programs/targets; inputs remain borrowed. `vendor/litegl.js` owns context generations/reserved-cache recovery and original-context, idempotent Shader/Texture/FBO disposal. Older host-provided LiteGL is supported by a catalog cleanup/caching adapter. See [shader contracts](../../../tools/tests/shader-graph.test.mjs), [LiteGL ownership tests](../../../tools/tests/litegl.test.mjs), `npm run check:shaders`, [public GPU contract](../../../docs/guide.md#shader-graphs-and-gpu-ownership) and [actual host/N18 acceptance](../../executions/2026-12-10-shader-integration.md). Normal-context pixels, native restoration, codegen-only hosts and external devices are separate checks.
+
 ## Node-only additions
 
 Source: [network nodes](../../../src/nodes/nodejs_only/nodejs_network.js), [process info](../../../src/nodes/nodejs_only/process.js), [system nodes](../../../src/nodes/nodejs_only/nodejs_sys.js).
@@ -76,12 +78,12 @@ Source: [network nodes](../../../src/nodes/nodejs_only/nodejs_network.js), [proc
 | Types | Required modules / platform | Evidence and outstanding work |
 | --- | --- | --- |
 | `sys/processInfo` (was `server/process/NodeProcessInfo`) | Node `os` | Now awaits `os` before reading it, exposes an object output and refreshes it during execution. Real Node fixture validates output shape. |
-| `sys/info` | `os`, native `diskusage`, `node-os-utils` | Native bindings are not built by `npm ci --ignore-scripts`; full system-info operation remains unverified. |
-| `sys/processList` | `ps-list` | Declaration inspected; platform-specific enumeration remains unverified. |
-| `sys/runCommand`, `sys/processControl` | `child_process` | Invoke commands/processes; no live command-control actions were used for this tranche. |
+| `sys/info` | `os`, native `diskusage`, `node-os-utils` | Controlled stale-observation fixtures pass; native bindings are not built by `npm ci --ignore-scripts`, so full native system-info operation remains unverified. |
+| `sys/processList` | `ps-list` | Controlled overlap/empty-result/removal fixtures pass; platform-specific enumeration remains unverified. |
+| `sys/runCommand`, `sys/processControl` | `child_process` | Controlled direct-child ownership, linked false/zero, publish-before-event, actual-close replacement and detach cases pass. No live command-control actions or process-tree/forced-kill guarantee. |
 | `sys/fileRead`, `sys/fileWrite`, `sys/fileDelete`, `sys/fileExists`, `sys/fileList` | `fs` | File-read uses a disposable fixture. That does not establish coverage of all mutations. |
-| `sys/log` | `fs`, `chalk` | File/log behavior needs focused fixtures. |
-| `sys/serviceManager`, `sys/serviceList` | Windows: `node-windows`; Linux: `node-linux-systemd` | Platform selection precedes dependency loading; binding follows readiness. Controlled adapters verify ordering/failure without controlling services. `node-linux-systemd` is registered but absent from package dependencies. Unsupported platforms reject readiness; macOS is not a supported systemd adapter target. Live adapter APIs/actions remain unverified. |
+| `sys/log` | `fs`, `chalk` | Controlled structured formatting, cyclic values, full file-write payload and event publication pass. No real log file was written. |
+| `sys/serviceManager`, `sys/serviceList` | Manager: Windows `node-windows`, Linux `node-linux-systemd`; List: built-in `child_process`, optional Windows adapter | Platform selection precedes dependency loading; binding follows readiness. Controlled adapters verify ordering/failure without controlling services. `node-linux-systemd` is registered but absent from package dependencies. Unsupported platforms reject readiness; macOS is not a supported systemd adapter target. Live adapter APIs/actions remain unverified. |
 | `network/server/websocket` (was `server/network/websocketserver`) | `ws` | Loopback connections, stop/restart, cleanup and immediate port reuse after worker acknowledgment pass. |
 | `network/server/socketio` (was `nodejs/network/SocketIO_server`) | `socket.io` | Distinct client/server constructor registration covered; broader behavior remains unverified. |
 | `network/server/osc_bridge`, `network/server/osc` (were `nodejs/network/osc_bridge`, `nodejs/network/OSC_server`) | `osc-js`; bridge also declares `ws` | Constructor/BridgePlugin availability covered; OSC traffic remains unverified. |
@@ -93,10 +95,19 @@ Nodes declaring `runtime` reject incompatible environments through `ready` befor
 
 Reproduce the actual constructor/execution path before adding runtime support. Supply real APIs rather than stubs that only make readiness green. Next catalog work: per-node capability metadata, constructor-side resource review, and focused fixtures for the unverified rows above. Hardware/native/external-service checks remain distinct from deterministic core and loopback checks.
 
+## Network host compatibility
 
-## Node-base compatibility follow-up
+`src/nodes/network.js` retains Promise-returning `handleOffer`/`handleAnswer` adapters over `applyDescription`; identical queued descriptions are shared, error/owner checks stay on the common path, and ICE gathering still owns output publication. Channel binding tracks the previously bound channel independently of the public `dataChannel` field so legacy host assignment followed by `setupDataChannel()` releases the former channel.
 
-- Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../../executions/2026-12-10-basics-shared-compatibility.md).
-- Network host adapters: [2026-12-10-network-host-compatibility.md](../../executions/2026-12-10-network-host-compatibility.md).
-- Gamepad metadata compatibility: [2026-12-10-node-base-follow-up.md](../../executions/2026-12-10-node-base-follow-up.md).
-- Shader and nested resource ownership: [2026-12-10-shader-integration.md](../../executions/2026-12-10-shader-integration.md).
+`network/websocket.registerObjectDecoder` stores trusted per-node converters in a module-private WeakMap. Only type-1 own-marker payloads use them; there is no constructor-namespace lookup or saved callback configuration. Exact host registrations override built-ins; failures or async results use original data with a once-per-registration diagnostic. Stop retains registrations; removal clears them; clone/load does not restore them. `test/network-compatibility.test.js` covers old calls, queued completion, stale success/error, channel ownership, fallback, isolation, disposal and data-before-event ordering. `tools/types/consumer.mts` / `.cts` exercise the type-only catalog interfaces. Native external peers, TURN and hosted services remain outside those deterministic fixtures.
+
+## Gamepad metadata and lifecycle compatibility
+
+`src/nodes/input.js` keeps historical host metadata on the registered Gamepad constructor independently from its native sampling tables. `buttons` is the old 13-entry label list ending in home, not a 17-entry native-index lookup; `mapping_array`/`mapping` cover the first 12 names. `zero` is a host-visible neutral Float32Array, never a shared mutable runtime axis buffer. Hat constants keep their historical bits. Catalog consumers can use the type-only `GamepadInputConstructor`; no constructor runtime export is added. `test/input-authoring.test.js` checks exact table meanings, native sampling isolation and saved optional output/link identity. Physical controllers remain an external acceptance check.
+
+The [result/session ledger](../../plans/2026-12-10-node-base-result-session-ledger.md) and [phase guide](../../../docs/guide.md#results-and-resource-phases) distinguish held values, current-source results, readiness, configure, Start, Stop and removal. Current defaults are characterized, not newly approved historical policy. The [follow-up execution](../../executions/2026-12-10-node-base-follow-up.md) identifies the earlier parallel shader snapshot and host limits; the later [integration](../../executions/2026-12-10-shader-integration.md) verifies native recovery and actual N18 migration; source tests, native GPU probes and patched/unpatched host acceptance are separate evidence.
+
+
+## Remaining-family closure
+
+The [closure record](../../executions/2026-12-11-node-base-closure.md) and [audit](../../audits/2026-12-11-node-base-closure.md) complete the packaged-family review. `src/subgraph.js` uses an internal resource-only detach seam for shader/Sys owners: ordinary Stop remains distinct, disabled descendants are visited, async cleanup is tracked, and saved graph interfaces remain intact. Existing authoring, linked/function/definition, editing and promotion suites remain the primary graph-contract coverage; native WebGL verifies containing-subgraph resource disposal and reinsertion. Sys constructor ports/types/defaults are frozen separately at the pre-review dev commit.

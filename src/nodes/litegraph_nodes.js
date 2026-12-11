@@ -4,6 +4,8 @@ import { LiteGraph } from "../litegraph.js";
 LiteGraph.setupPlatform();
 LiteGraph.packs.open({ id: "litegraph/meta", version: LiteGraph.VERSION, title: "LiteGraph", description: "Nodes that expose LiteGraph itself to a graph: the library object and the current graph.", tags: ["litegraph"], builtin: true });
 
+const steppingGraphs = new WeakSet();
+
 //LiteGraph library related nodes
 
 // --------------------------
@@ -17,6 +19,7 @@ class LGLibrary{
     }
     static title = "LGLib";
     static desc = "LiteGraph object reference";
+    static usage = "The ref output is the live library object; it is not copied into saved properties.";
     onExecute(param, options) {
         this.setOutputData(0, LiteGraph);
     }
@@ -51,11 +54,17 @@ class LGGraph{
     }
     static title = "Graph";
     static desc = "Graph object reference";
+    static usage = "Expose the owning graph and start/stop/step it through actions. Stepped sees the current graph reference. A step action cannot recursively step an already active graph.";
+    onAdded(graph) { this.setOutputData(0, graph); }
+    onConfigure() { this.setOutputData(0, this.graph); }
+    onRemoved() { this.setOutputData(0, undefined); }
     onExecute(param, options) {
         this.setOutputData(0, this.graph);
         this.triggerSlot(1, param, null, options);
     }
     onAction(action, param, options){
+        const graph = this.graph;
+        if (!graph) return;
         LiteGraph.logDiagnostic("trace", "litegraph/graph", "GraphAction",action);
         switch(action){
             case "start":
@@ -67,12 +76,15 @@ class LGGraph{
                 LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.stop();",this,this.graph);
             break;
             case "step":
-                if(this.graph.onBeforeStep)
-                    this.graph.onBeforeStep();
-                this.graph.runStep(1, !this.graph.catch_errors);
-                LiteGraph.logDiagnostic("trace", "litegraph/graph", "this.graph.runStep(1, !this.graph.catch_errors);",this,this.graph);
-                if(this.graph.onAfterStep)
-                    this.graph.onAfterStep();
+                if (graph._stepping || steppingGraphs.has(graph)) return;
+                steppingGraphs.add(graph);
+                try {
+                    graph.processCallbackHandlers("onBeforeStep", { def_cb: graph.onBeforeStep });
+                    graph.runStep(1, !graph.catch_errors);
+                    graph.processCallbackHandlers("onAfterStep", { def_cb: graph.onAfterStep });
+                } finally {
+                    steppingGraphs.delete(graph);
+                }
             break;
         }
     }
