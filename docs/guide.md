@@ -425,6 +425,10 @@ Existing wired controls on MIDI Event, Generator, Transpose, and Play retain the
 
 Stopping a graph or removing a node closes its owned connections or aborts its pending request. Server nodes can finish closing asynchronously. Hosts can use `stopAsync` or `whenIdle` to wait for the port to be released.
 
+#### Gamepad host metadata
+
+`LiteGraph.getNodeType("input/gamepad")` exposes the historical `zero`, `buttons`, `mapping`, `mapping_array` and `CENTER/LEFT/RIGHT/UP/DOWN` fields. `buttons` has 13 labels ending in `home`; `mapping_array` and `mapping` cover the first 12 buttons. These host metadata tables are separate from native Gamepad indices: native button 12 is `up`, and native 16 is `home`. Their contents do not remap controller sampling. The hat bits remain left=1, right=2, up=4, down=8 and center=0. Use the catalog's type-only `GamepadInputConstructor` interface for a typed constructor lookup. No new runtime constructor export is required.
+
 #### Results and resource phases
 
 Built-in nodes have distinct result contracts. File keeps its last successful data while another valid source loads, then publishes the new result or clears on an error; a missing wired source is published as missing. Selector publishes the selected input even when it is undefined. A property reader publishes the current object's property and propagates an absent object. Image replacement clears its old frame immediately and publishes a frame after the next execution with a loaded image. These contracts do not imply one universal missing-value sentinel.

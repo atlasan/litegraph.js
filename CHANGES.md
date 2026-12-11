@@ -62,6 +62,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 
 
+* **Gamepad host metadata compatibility:** restore the exact historical `zero`, `buttons`, `mapping`, `mapping_array` and hat constants on the registered node constructor. The 13-label host table remains separate from native button indices; native sampling, output ports and saved graphs keep the current fixes. The catalog adds a type-only `GamepadInputConstructor` interface.
 
 * WebRTC restores the Promise-returning `handleOffer` / `handleAnswer` host helpers as deprecated adapters to the guarded signaling queue (one warning per helper, no removal date). `setupDataChannel()` again accepts a host-assigned channel without arguments, keeps the same channel open and releases previously bound channels after host reassignment. SDP completion remains separate from ICE gathering; retired peers cannot publish late results.
 

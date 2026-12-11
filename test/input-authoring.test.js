@@ -1,8 +1,8 @@
 import { jest } from '@jest/globals';
 import { LGraph } from '../src/lgraph.js';
-import { LGraphNode } from '../src/lgraphnode.js';
 import { LiteGraph } from '../src/litegraph.js';
 import '../src/nodes/input.js';
+import '../src/nodes/base.js';
 
 const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
 beforeAll(() => LiteGraph.initialize());
@@ -18,7 +18,8 @@ function installNavigator(navigator) {
 function createGamepadGraph() {
     const graph = new LGraph();
     const node = graph.add(LiteGraph.createNode('input/gamepad'));
-    const sink = graph.add(new LGraphNode());
+    const sink = graph.add(LiteGraph.createNode('basic/object'));
+    sink.mode = LiteGraph.ON_EVENT;
     function connect(name) {
         let slot = node.findOutputSlot(name);
         if (slot === -1) {
@@ -134,4 +135,62 @@ test('Gamepad detects a press on a different controller and accepts legacy named
     node.setProperty('gamepad_index', 1);
     graph.runStep(1);
     expect(events.slice(3)).toEqual([undefined, 'a']);
+});
+
+// Contract source: ff7b82fe^:src/nodes/input.js. The historical host table
+// deliberately differs from the native Gamepad API at index 12.
+test('historical host callers can resolve Gamepad metadata with its original meanings', () => {
+    const Gamepad = LiteGraph.getNodeType('input/gamepad');
+    const names = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'ls', 'rs'];
+    expect(Gamepad.buttons).toEqual([...names, 'home']);
+    expect(Gamepad.mapping_array).toEqual(names);
+    expect(Gamepad.mapping).toEqual(Object.fromEntries(names.map((name, index) => [name, index])));
+    expect(Gamepad.zero).toEqual(new Float32Array(2));
+    expect([Gamepad.CENTER, Gamepad.LEFT, Gamepad.RIGHT, Gamepad.UP, Gamepad.DOWN]).toEqual([0, 1, 2, 4, 8]);
+    // A minimal legacy host uses this table to label its controller UI.
+    const labels = Gamepad.mapping_array.map(name => `${Gamepad.mapping[name]}:${name}`);
+    expect(labels[11]).toBe('11:rs');
+    expect(Gamepad.buttons[12]).toBe('home');
+});
+
+test('Gamepad metadata does not remap native edges or share mutable runtime buffers', () => {
+    const Gamepad = LiteGraph.getNodeType('input/gamepad');
+    const first = createGamepadGraph();
+    const second = createGamepadGraph();
+    const left = first.connect('left_axis');
+    first.connect('button_pressed');
+    const events = [];
+    first.sink.onExecute = value => events.push(value);
+    const original = Gamepad.buttons[0];
+    try {
+        Gamepad.buttons[0] = 'host label';
+        installNavigator({ getGamepads: () => [controller(0, [0, 12, 16], [1, -1])] });
+        first.graph.runStep(1);
+        expect(events).toEqual(['a', 'up', 'home']);
+        expect(left()).not.toBe(Gamepad.zero);
+        expect(left()).not.toBe(second.node._left_axis);
+        expect(Gamepad.zero).toEqual(new Float32Array(2));
+    } finally { Gamepad.buttons[0] = original; }
+});
+
+test('saved Gamepad optional hat outputs retain indices, links and historical bit values', () => {
+    const { graph, node, connect } = createGamepadGraph();
+    connect('hat_left');
+    connect('hat_up');
+    connect('hat');
+    const saved = JSON.parse(JSON.stringify(graph.serialize()));
+    const expectedLinks = JSON.parse(JSON.stringify(saved.links));
+    const restored = new LGraph();
+    restored.configure(saved);
+    const loaded = restored.getNodeById(node.id);
+    expect(loaded.outputs.map(({ name, type, links }) => [name, type, links])).toEqual(
+        node.outputs.map(({ name, type, links }) => [name, type, links]),
+    );
+    installNavigator({ getGamepads: () => [controller(0, [12, 14])] });
+    restored.runStep(1);
+    const Gamepad = LiteGraph.getNodeType('input/gamepad');
+    expect(loaded.getOutputData(loaded.findOutputSlot('hat_left'))).toBe(Gamepad.LEFT);
+    expect(loaded.getOutputData(loaded.findOutputSlot('hat_up'))).toBe(Gamepad.UP);
+    expect(loaded.getOutputData(loaded.findOutputSlot('hat'))).toBe(Gamepad.LEFT | Gamepad.UP);
+    expect(restored.serialize().links).toEqual(expectedLinks);
 });

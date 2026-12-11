@@ -2,7 +2,7 @@ import DefaultLibraryManager, {
     LiteGraph, LiteGraphClass, LGraph, LGraphNode, Subgraph, LibraryManager,
     CallbackHandler, ContextMenu, CurveEditor, isBrowser, getRuntime, GraphLoader,
     type SerializedLLink,
-    type WebRTCNode, type WebSocketClientNode, type RemoteObjectDecoder,
+    type WebRTCNode, type WebSocketClientNode, type RemoteObjectDecoder, type GamepadInputConstructor,
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 
@@ -126,4 +126,14 @@ void firstIssue; void loadedOk; void loaderSummary; void GraphLoader.DEFAULT_LIM
     socket.registerObjectDecoder('Packet', 'return value');
     // @ts-expect-error Signaling descriptions are offers or answers.
     peer.applyDescription('{}', 'response');
+}
+
+// Historical Gamepad metadata is reached through the registered node type.
+{
+    const gamepad = LiteGraph.getNodeType('input/gamepad') as GamepadInputConstructor;
+    const home: string = gamepad.buttons[12];
+    const button: number = gamepad.mapping[gamepad.mapping_array[0]];
+    const hat: number = gamepad.UP | gamepad.LEFT;
+    const neutral: Float32Array = gamepad.zero;
+    void home; void button; void hat; void neutral;
 }

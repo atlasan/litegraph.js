@@ -1,6 +1,19 @@
 // Additional exports included in the node catalog bundles.
 export * from './litegraph.cjs';
-import { LGraphNode, LGraph } from './litegraph.cjs';
+import { LGraphNode, LGraph, LGraphNodeConstructor } from './litegraph.cjs';
+/** Metadata on LiteGraph.getNodeType('input/gamepad'); not a constructor export.
+ * These historical host tables do not remap native controller sampling. */
+export type GamepadInputConstructor = LGraphNodeConstructor & {
+    zero: Float32Array;
+    buttons: string[];
+    mapping: Record<string, number>;
+    mapping_array: string[];
+    CENTER: 0;
+    LEFT: 1;
+    RIGHT: 2;
+    UP: 4;
+    DOWN: 8;
+};
 /** Host conversion of a type-1 WebSocket payload. Validate its fields; return synchronously. */
 export type RemoteObjectDecoder = (data: Readonly<Record<string, unknown>>) => unknown;
 /** Instance interface for the registered network/websocket type, not a constructor export. */

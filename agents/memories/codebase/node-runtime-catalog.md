@@ -98,3 +98,4 @@ Reproduce the actual constructor/execution path before adding runtime support. S
 
 - Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../../executions/2026-12-10-basics-shared-compatibility.md).
 - Network host adapters: [2026-12-10-network-host-compatibility.md](../../executions/2026-12-10-network-host-compatibility.md).
+- Gamepad metadata compatibility: [2026-12-10-node-base-follow-up.md](../../executions/2026-12-10-node-base-follow-up.md).

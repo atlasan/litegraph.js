@@ -23,6 +23,19 @@ class GamepadInput {
         usage: "Press a controller button so the browser can detect it. Set gamepad_index to the first slot to check and threshold for the stick and trigger dead zone. Add optional outputs for buttons and the directional pad.",
     };
 
+    // Historical host metadata. These describe the old host tables, not native
+    // button indices (notably buttons[12] is home, while native 12 is up).
+    // Keep them independent so host metadata edits cannot remap live sampling.
+    static zero = new Float32Array(2);
+    static buttons = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start", "ls", "rs", "home"];
+    static mapping = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, ls: 10, rs: 11 };
+    static mapping_array = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start", "ls", "rs"];
+    static CENTER = 0;
+    static LEFT = hatBits.hat_left;
+    static RIGHT = hatBits.hat_right;
+    static UP = hatBits.hat_up;
+    static DOWN = hatBits.hat_down;
+
     constructor() {
         this.addOutput("left_x_axis", "number");
         this.addOutput("left_y_axis", "number");
