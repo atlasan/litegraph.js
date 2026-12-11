@@ -351,6 +351,7 @@ class ObjectProperty {
 
     onExecute() {
         const object = this.getInputData(0);
+        if (object == null && this.getCompatibilityProfile() === "legacy") return;
         this.setOutputData(0, object == null ? object : object[this.properties.value]);
     }
 }

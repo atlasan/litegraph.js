@@ -93,6 +93,8 @@ class GraphicsImage {
         this.properties = { url: "" };
     }
 
+    onStart() { this.onAdded(); }
+
     onAdded() {
         if (this.properties["url"] != "" && this.img == null) {
             this.loadImage(this.properties["url"]);
@@ -109,6 +111,7 @@ class GraphicsImage {
     }
 
     onExecute() {
+        this.releaseRetainedImage();
         if (!this.img) {
             this.boxcolor = "#000";
         }
@@ -123,23 +126,34 @@ class GraphicsImage {
     }
 
     onPropertyChanged(name, value) {
-        if (name === "url") this.loadImage(value);
+        if (name === "url" && !(this._droppingImage && this.getCompatibilityProfile() === "legacy")) this.loadImage(value);
     }
 
-    releaseImage() {
+    releaseRetainedImage() {
+        const retained = this._retainedImage;
+        this._retainedImage = null;
+        if (!retained) return;
+        retained.image.removeAttribute("src");
+        if (retained.url) URL.revokeObjectURL(retained.url);
+    }
+
+    releaseImage(keepCompleted = false) {
         if (this.img) {
             this.img.onload = this.img.onerror = null;
-            this.img.removeAttribute("src");
+            if (keepCompleted && !this._retainedImage && this.img.width && this.getOutputData(0) === this.img) {
+                this._retainedImage = { image: this.img, url: this._url };
+            } else {
+                this.img.removeAttribute("src");
+                if (this._url) URL.revokeObjectURL(this._url);
+            }
             this.img = null;
-        }
-        if (this._url) {
-            URL.revokeObjectURL(this._url);
-            this._url = null;
-        }
+        } else if (this._url) URL.revokeObjectURL(this._url);
+        this._url = null;
+        if (!keepCompleted) this.releaseRetainedImage();
     }
 
     loadImage(url, callback, owned = false) {
-        this.releaseImage();
+        this.releaseImage(this.getCompatibilityProfile() === "legacy");
         if (typeof url !== "string" || !url || !globalThis.document) {
             this.boxcolor = "#000";
             this.setOutputData(0, null);
@@ -150,7 +164,7 @@ class GraphicsImage {
         if (owned) this._url = url;
         const img = this.img = document.createElement("img");
         this.boxcolor = "#F95";
-        this.setOutputData(0, null);
+        if (this.getCompatibilityProfile() !== "legacy") this.setOutputData(0, null);
         img.onload = () => {
             if (this.img !== img) return;
             callback?.(img);
@@ -174,7 +188,9 @@ class GraphicsImage {
 
     onDropFile(file) {
         const previous = this.properties.url;
-        this.setProperty("url", "");
+        this._droppingImage = true;
+        try { this.setProperty("url", ""); }
+        finally { this._droppingImage = false; }
         if (this.properties.url !== "") return false;
         this.loadImage(URL.createObjectURL(file), img => {
             this.size[1] = (img.height / img.width) * this.size[0];
@@ -183,9 +199,10 @@ class GraphicsImage {
         return true;
     }
 
-    onRemoved() {
-        this.releaseImage();
-    }
+    _releaseResources() { this.releaseImage(); }
+    onRemoved() { this.releaseImage(); }
+    onConfigure() { this.releaseRetainedImage(); }
+
 
     static widgets = [{ name: "load", text: "Load", type: "button" }];
     static supported_extensions = ["jpg", "jpeg", "png", "gif"];

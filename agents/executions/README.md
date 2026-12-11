@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-11 | [fix: preserve explicit historical output retention](2026-12-11-nbc5-retention-policy.md) | Implemented; combined working-tree gate passed |
 | 2026-12-11 | [fix: preserve explicit legacy network session lifetime](2026-12-11-nbc4-session-policy.md) | Implemented; combined working-tree gate passed |
 | 2026-12-11 | [feat: add versioned graph compatibility profiles](2026-12-11-compatibility-profiles.md) | Implemented; combined working-tree gate passed |
 | 2026-12-11 | [Node-base component commits and linked host checkpoint](2026-12-11-node-base-publication.md) | Five component clean-clone checks passed; shared checkpoint, exact final-target proof in tag annotations, immutable host/source links |

@@ -52,7 +52,8 @@ class Selector {
         const index = Number.isFinite(selector) ? Math.round(selector) : 0;
         this.selected = choices.length ? ((index % choices.length) + choices.length) % choices.length : 0;
         this._selectedSlot = choices[this.selected];
-        this.setOutputData(0, this._selectedSlot === undefined ? undefined : this.getInputData(this._selectedSlot));
+        const value = this._selectedSlot === undefined ? undefined : this.getInputData(this._selectedSlot);
+        if (value !== undefined || this.getCompatibilityProfile() !== "legacy") this.setOutputData(0, value);
     }
 
     onGetInputs() {
