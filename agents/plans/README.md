@@ -28,6 +28,9 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
+| 2026-12-10 | [Node-base result and session policy ledger](2026-12-10-node-base-result-session-ledger.md) | proposed; measured old/current workflows, two maintainer choices, lifecycle and presentation dispositions |
+| 2026-12-10 | [Node-base compatibility consolidation after parallel work](2026-12-10-node-base-compatibility-consolidation.md) | in progress; [P0 verified](../executions/2026-12-10-basics-shared-compatibility.md) and [P1 host/protocol adapters verified](../executions/2026-12-10-network-host-compatibility.md), uncommitted; [NBC-3 and shader/host review](../executions/2026-12-10-node-base-follow-up.md) completed with explicit acceptance limits; result/session and GPU policies proposed |
+| 2026-12-08 | [Node-base compatibility consolidation](2026-12-08-node-base-compatibility.md) | original detailed proposal; ordering superseded by December 10 follow-up |
 | 2026-12-07 | [Host runtime contract](2026-12-07-host-runtime-contract.md): host clock, phases, host context, error policy, per-root execution state, open metadata and capability probes, reference kinds, definition library, diagnostics store, history adapter, debugger primitives, an optional behavior pack upstreamed from nunuStudio, typed codegen; after `LG/dev_node_base`; updated 2026-12-08 for the node base merge and nunuStudio N1–N11 (C5 replacement reports, C6 seedable ids, D4 palette filter, H4 re-vendor check, shader fixes in the `glshaders.js` pass) | proposed |
 | 2026-12-06 | [Practical node authoring](2026-12-06-node-authoring.md) | proposed; evidence-backed contracts and five worked examples, Basics first |
 | 2026-12-04 | [Node search](2026-12-04-node-search.md): search index, forgiving matching, connection-aware ranking, usage memory, structured search box, tunables | implemented; steps 1–9 done |

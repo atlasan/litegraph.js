@@ -4,6 +4,8 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 
 | Date | Audit | Scope |
 |---|---|---|
+| 2026-12-10 | [Node-base compatibility after parallel integration](2026-12-10-node-base-compatibility-follow-up.md) | Current reconciliation of host seams, pack flavours, downstream acceptance and NBC-1–8 |
+| 2026-12-08 | [Node-base compatibility and change classification](2026-12-08-node-base-compatibility.md) | Fresh before/after catalog and behavior comparison; necessary repairs versus API, policy and presentation changes |
 | 2026-12-07 | [nunuStudio as a LiteGraph host](2026-12-07-nunustudio-host-integration.md) | How nunuStudio hosts LiteGraph at `81752030`: 16 findings on clock, phases, error policy, host context, metadata, references, definitions, history, debugging and shader codegen; overlap with flows and debugger ideas |
 | 2026-12-07 | [WebGL FX authoring review](2026-12-07-webgl-fx-authoring.md) | Shared render targets, feedback and reuse identity |
 | 2026-12-07 | [WebGL Textures authoring review](2026-12-07-webgl-textures-authoring.md) | Texture source, preview, fallback and pool ownership |

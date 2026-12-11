@@ -92,3 +92,8 @@ Source: [network nodes](../../../src/nodes/nodejs_only/nodejs_network.js), [proc
 Nodes declaring `runtime` reject incompatible environments through `ready` before loading dependencies; fixtures verify this for process-info and service nodes with browser globals. Undeclared legacy browser dependencies can still throw during construction, causing `createNode` to return null or throw under its configured error policy. Awaiting readiness cannot recover a constructor that never returned a node.
 
 Reproduce the actual constructor/execution path before adding runtime support. Supply real APIs rather than stubs that only make readiness green. Next catalog work: per-node capability metadata, constructor-side resource review, and focused fixtures for the unverified rows above. Hardware/native/external-service checks remain distinct from deterministic core and loopback checks.
+
+
+## Node-base compatibility follow-up
+
+- Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../../executions/2026-12-10-basics-shared-compatibility.md).

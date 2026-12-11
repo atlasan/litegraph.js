@@ -1523,14 +1523,22 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const graph = node.graph;
     let signature = "";
 
+    // Keep the setter's public return unchanged; the editor records accepted edits only.
+    const setProperty = (name, value) => {
+        const previous = node.properties[name];
+        node.setProperty(name, value);
+        return !Object.is(previous, node.properties[name]);
+    };
+
     // one undo step per edit; beforeChange/afterChange still fire for hosts that listen to them
     const edit = (label, fn) => {
         const g = node.graph;
         if (!g) { fn(); return; }
         const run = () => {
             g.beforeChange(node);
-            try { fn(); } finally {
-                g.onGraphChanged({ action: label, doSave: true });
+            let changed;
+            try { changed = fn(); } finally {
+                if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
                 g.afterChange();
             }
         };
@@ -1548,16 +1556,16 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             g.beforeChange(node);
             session = { graph: g };
         }
-        fn();
-        g.onGraphChanged({ action: label, doSave: true });
+        if (fn() !== false) g.onGraphChanged({ action: label, doSave: true });
         graphcanvas.setDirty?.(true, true);
     };
     const commitEdit = (label, fn) => {
         if (!session) { edit(label, fn); return; }
         const g = session.graph;
         session = null;
-        try { fn(); } finally {
-            g.onGraphChanged({ action: label, doSave: true });
+        let changed;
+        try { changed = fn(); } finally {
+            if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
             g.afterChange();
             g.commitTransaction();
         }
@@ -1593,8 +1601,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     }
                     break;
                 default:
-                    node.setProperty(name, value);
-                    break;
+                    return setProperty(name, value);
             }
         });
     };
@@ -1744,8 +1751,8 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                         value,
                         info: { ...info, readonly: !!(info.readonly || connected), ...(connected ? { editor: "readonly" } : {}), type: info.type ?? (typeof value === "number" ? "number" : undefined) },
                         target: node,
-                        commit: (v) => commitEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
-                        preview: (v) => previewEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
+                        commit: (v) => commitEdit(`Edit ${pName}`, () => setProperty(pName, v)),
+                        preview: (v) => previewEdit(`Edit ${pName}`, () => setProperty(pName, v)),
                     });
                     bindingButtons(row, graphcanvas.getValueExposureOptions(node, pName));
                 }

@@ -5,6 +5,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Added
 
+
 * **Pack flavours:** `LiteGraph.packs.registerFlavor({id, title, description, packs})` names a selection of packs that the palette, the search box and the Add Node menu offer; the others stay registered and loadable, and `is:all` in a search lists them. Built-in flavours `all` (default), `scripting`, `media` and `web`; `setDefaultFlavor(id)` for hosts; the user's choice in `LiteGraph.Packs.Flavor`, and single packs turned on or off in `LiteGraph.Packs.Tunings` (`setOffered`). `isOffered`, `offersType`, `describeOffers`, `subscribeOffers`, `palette.offers`. [Host runtime contract](agents/plans/2026-12-07-host-runtime-contract.md) B5.
 
 * **Host seams from the nunuStudio audit:** `LiteGraph.palette.list`, `groups` and `searchGroups` take `graph` and then keep only the types whose `filter` equals the graph's, as the canvas menu does (`acceptsInGraph(type, graph)`). `LiteGraph.setIdSource(fn)` makes new graph, subgraph definition, slot and fragment ids reproducible for generators and tests. An automatic node replacement that drops a link now logs a `graph/load` warning naming the node and slot; `configured {replaced}` still lists them. [Host runtime contract](agents/plans/2026-12-07-host-runtime-contract.md) D4, C6 and C5.
@@ -57,6 +58,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * Compact **Sequence** nodes start with two inputs and two outputs, add spare ports as connections change, and offer horizontal and vertical layouts. Collapsed base nodes show an editable primary widget or a value preview where available. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
 
 ## Fixed
+
+
+
+
+
+* Details no longer creates undo entries for property edits that are vetoed or normalize back to the current value. Accepted drag previews still form one undo step. Historical Basics workflows now cover saved ports and geometry, Script C, File sources and decoding, Console arguments, Watch migration/displays and shared editor compatibility.
 
 * Node search box: Enter or the arrows while an input method composes no longer add a node or move the selection; ← in a typed `c:` filter no longer clears it; a click on the details pane or footer no longer leaves the keyboard (and Esc) without a target; Ctrl+C and other keys that change no text keep the selected row; Alt+1…9 work with Option on macOS and use the rows of the text just typed; Ctrl+D acts on the first row like Enter; a star toggled while browsing moves the row between Favourites and Recent at once; Shift+Enter from a dragged input no longer moves the link from the first new node to the next; splicing into a link no longer offers subgraph definitions, which cannot be spliced; the node goes to the canvas centre on high-DPI screens when the box opens without a pointer event.
 * Node search: `is:favorite` and `is:recent` check presets and subgraphs by their own key; the same-pack ranking bonus applies (it compared pack objects); a search provider whose `items()` returns something that is not a list is skipped instead of breaking the search.

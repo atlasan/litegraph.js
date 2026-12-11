@@ -103,6 +103,8 @@ The investigation includes runnable examples of all five patterns. [Worked examp
 
 ### Editing and running Basics nodes
 
+Property edits in Details, the property dialog and canvas widgets record accepted values. A vetoed edit or one normalized back to the current value does not create an undo step; accepted drag previews remain one undoable edit. Programmatic `setProperty` calls do not create history entries by themselves.
+
 The property dialog and bound widgets both call `setProperty`. A widget change event carries the accepted value after normalization. A veto or an edit normalized back to the old value leaves the widget at its previous value and adds no widget history entry. Existing property-event timing still applies.
 
 | Node | Behavior |
@@ -422,6 +424,16 @@ Existing wired controls on MIDI Event, Generator, Transpose, and Play retain the
 | Node.js WebSocket, Socket.IO, OSC, and UDP servers | Use the Node bundle. Set the listener endpoint and run the graph, or use explicit actions where available. UDP publishes decoded JSON or raw text. OSC publishes the received message object. |
 
 Stopping a graph or removing a node closes its owned connections or aborts its pending request. Server nodes can finish closing asynchronously. Hosts can use `stopAsync` or `whenIdle` to wait for the port to be released.
+
+#### Results and resource phases
+
+Built-in nodes have distinct result contracts. File keeps its last successful data while another valid source loads, then publishes the new result or clears on an error; a missing wired source is published as missing. Selector publishes the selected input even when it is undefined. A property reader publishes the current object's property and propagates an absent object. Image replacement clears its old frame immediately and publishes a frame after the next execution with a loaded image. These contracts do not imply one universal missing-value sentinel.
+
+For explicit held state, use `basic/data_store` and send `assign` when the value should be captured. It retains that value until another assignment; `serialize` controls whether the capture is saved. This is a deliberate graph edit when migrating an implicitly held workflow, rather than an automatic rewrite of old documents.
+
+Readiness, configure, Start, Stop and removal have different jobs. A dependency becoming ready does not grant ownership of a removed node's resources. Configure restores saved configuration; transient requests, sessions and device handles are not restored from JSON. Start may rearm acquisition; execution/manual stepping may perform it. Stop cancels pending File work and closes graph-owned WebSocket/WebRTC sessions, while completed File data and WebSocket's last received values can remain inspectable. WebSocket Start permits reconnection on execution; WebRTC needs fresh signaling after closing. Removal releases resources and invalidates their callbacks. Neither Stop nor removal can revoke an already shared JavaScript object held by another node.
+
+The compatibility review's [result/session ledger](../agents/plans/2026-12-10-node-base-result-session-ledger.md) distinguishes current behavior from pending decisions about historical held values and persistent host sessions. Existing defaults are unchanged by this follow-up.
 
 ### Built-in HTML nodes
 

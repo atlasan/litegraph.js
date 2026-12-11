@@ -395,3 +395,8 @@ Virtual/broadcast links, link routing as default, app mode / published parameter
 | D10 | Continuous integration: GitHub Actions or local | **Decided (user, 2026-11-24): local CI; GitHub CI kept but gated off.** The local CI (`npm run ci:local`, `tools/ci/`, [plan](2026-11-24-local-ci.md)) runs the workflow's steps in clean clones, in parallel, with proof reports (`Local-CI: pass <sha> ...`), before merges into `LG/dev` and PRs to `master`. `.github/workflows/validate.yml` stays, its job gated on the repository variable `LG_GITHUB_CI` = `on` (unset by default); only the user switches it (`npm run ci:github -- on|off`); a manual run (`workflow_dispatch`) always runs. No PR Auto-fix |
 
 Small node presentation: title reveal, content thresholds and widget bounds are configurable per canvas; resize retains a default minimum with an explicit zero-size opt-in. See [guide](../../docs/guide.md#small-node-presentation).
+
+
+## Node-base compatibility follow-up
+
+- Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../executions/2026-12-10-basics-shared-compatibility.md).

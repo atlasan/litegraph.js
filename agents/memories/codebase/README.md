@@ -213,3 +213,8 @@ Small node presentation lives in `LGraphCanvas`: `nodeContentVisible`, `nodeLabe
 widget hit testing enforces the same visibility and bounds policy.
 
 Node behavior/authoring evidence: [investigation](../research/2026-12-06-node-authoring-investigation.md), [per-type coverage](../research/node-authoring-2026-12-06/coverage.md), and [proposed contributor contracts](../../plans/2026-12-06-node-authoring.md). Source indexing and stubbed construction do not establish host behavior.
+
+
+## Node-base compatibility follow-up
+
+- Basics/shared compatibility: [2026-12-10-basics-shared-compatibility.md](../../executions/2026-12-10-basics-shared-compatibility.md).

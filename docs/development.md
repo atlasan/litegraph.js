@@ -40,6 +40,8 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/
 | `npm run lint` | ESLint, with warnings (the gate fails on errors only) |
 | `npm run docs` | JSDoc from `src/` into [docs/api](api/index.html); the plugin `docs/jsdoc-ts-types.cjs` turns TypeScript-style types JSDoc cannot parse into `function` / `Object` / `*` and keeps the original in the description |
 
+The [Basics compatibility corpus](../test/fixtures/node-base-compatibility/README.md) contains pre-node-base saved workflows and explicit older Watch alias shapes. Run `npm test -- --runInBand test/node-base-compatibility.test.js test/shared-edit-compatibility.test.js` for saved ports/geometry, effective inputs and fallbacks, resource ownership, Script permissions, Watch migration and accepted editor/history behavior. Regenerate fixtures only from their documented source revision, never automatically from the runtime under test.
+
 `--ignore-scripts` skips native integration bindings. Browser GPU, audio and MIDI nodes, and external services, are outside the gate.
 
 Runtime dependency security checks use `npm audit --omit=dev` with the npm lockfile. The direct `ws` dependency is pinned to 8.23.0, and the `ws: "$ws"` override makes nested Socket.IO/Engine.IO copies use the same reviewed version. Engine.IO is overridden to 6.6.12 for its invalid-upgrade error fix. Check both Socket.IO polling and WebSocket transport behavior on Bun and Node when changing these overrides. The [Engine.IO security verification](../agents/executions/2026-12-02-engineio-security-verification.md) records the completed fixes and clean runtime audit, following the [WebSocket update](../agents/executions/2026-12-02-websocket-dependency-security.md).
