@@ -8,6 +8,8 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 - 2026-12-06: [Shared node edits and Basics lifecycle proposal](2026-12-06-node-base-lifecycle.md) — proposed; coherent property commits, hydration, file/Watch/console/script lifecycle and compatibility choices.
 
+- 2026-12-11: [RC0 review closure](2026-12-11-rc0-review-closure.md) — proposed; canonical behavior adoption, host artifact publication, kept-owner cleanup and evidence precision.
+
 ## Lifecycle
 
 **Idea → proposal → plan → done**, or deferred, rejected, superseded.

@@ -417,3 +417,5 @@ RC0 release audit follow-up: [Engine.IO 6.6.13 security patch](../executions/202
 RC0 Bun acceptance follow-up: the Node Sys logger guards ancestor cycles before native JSON serialization. This preserves existing output contracts while avoiding Bun native cycle-detection delays; shared-reference and `toJSON` assertions cover the compatibility boundary.
 
 NBC-4/5 and 0.18.3-rc.0 are implemented and verified in the [linked RC0 acceptance ledger](../executions/2026-12-11-rc0-publication.md), including full release CI, explicit import policies and 145 distinct host cases.
+
+**Independent RC0 completion assessment:** the [fresh review](../audits/2026-12-11-rc0-independent-review.md) qualifies the preceding source acceptance: canonical host behavior definitions still need profile adoption (R1), tracked host distribution files need a publication build (R2), and the pre-existing `keep_old` path can orphan owners (R3). The [closure proposal](2026-12-11-rc0-review-closure.md) separates mandatory compatibility work, packaging and optional proof precision. Full host/integration closure remains open; published RC0 tags stay fixed.

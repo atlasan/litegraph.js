@@ -3,6 +3,11 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # 0.18.3-rc.0
 
+## Known limitations
+
+* The [independent completion review](agents/audits/2026-12-11-rc0-independent-review.md) identifies missing profile adoption for historical nunuStudio shared/local behavior definitions and older tracked host application outputs. The verified source-integration checkpoint does not close those paths.
+* The pre-existing `configure(data, true)` path can orphan displaced resource owners; it needs a separate compatibility review and cleanup repair.
+
 ## Added
 
 * **Versioned compatibility profiles (NBC-4/5):** document/node `litegraph_compatibility` markers preserve explicit current/legacy semantics through clone, nested/linked graphs and reopen. Ambiguous affected imports require a deliberate profile, with typed host/resolver APIs and an editor choice. The dry-run-first `tools/migrate-compatibility.mjs` adopts metadata without rewiring and keeps non-overwriting backups.

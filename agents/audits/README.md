@@ -4,6 +4,7 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 
 | Date | Audit | Scope |
 |---|---|---|
+| 2026-12-11 | [Independent RC0 functionality and completion review](2026-12-11-rc0-independent-review.md) | Source/host state, behavior-definition persistence, emitted artifacts and kept-owner cleanup; closure not complete |
 | 2026-12-11 | [Node-base compatibility closure](2026-12-11-node-base-closure.md) | Remaining packaged families; NBC disposition, narrow detach/adapter repairs and explicit acceptance limits |
 | 2026-12-10 | [Node-base compatibility after parallel integration](2026-12-10-node-base-compatibility-follow-up.md) | Current reconciliation of host seams, pack flavours, downstream acceptance and NBC-1–8 |
 | 2026-12-08 | [Node-base compatibility and change classification](2026-12-08-node-base-compatibility.md) | Fresh before/after catalog and behavior comparison; necessary repairs versus API, policy and presentation changes |

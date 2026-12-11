@@ -46,3 +46,5 @@ NBC-4/5 are approved in [decision 0011](../agents/memories/decisions/0011-sessio
 In 0.18.3-rc.0, [versioned session/output policies](guide.md#versioned-session-and-retention-policies-0183-rc0) implement decisions 0011/0012. Explicit saved markers take precedence; ambiguous affected imports require a host/editor choice. The metadata-only migration tool is `tools/migrate-compatibility.mjs` (dry run unless `--write`).
 
 RC0 component revisions, exact host/source hashes and final acceptance are linked in the [publication ledger](../agents/executions/2026-12-11-rc0-publication.md).
+
+The [independent RC0 completion review](../agents/audits/2026-12-11-rc0-independent-review.md) identifies limits beyond the verified graph-document paths: host canonical behavior definitions need profile adoption, tracked host application outputs remain older, and the pre-existing `keep_old` configure path can orphan resource owners. The source checkpoint is verified; broader integration closure is tracked separately.
