@@ -1,6 +1,6 @@
 # Codebase map
 
-> **Updated** 2026-12-11 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `15a53431` plus uncommitted compatibility work
+> **Updated** 2026-12-11 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `40e2ac96` (committed compatibility source)
 
 This is a map for finding things, not a contract; contracts are in [docs/development.md](../../../docs/development.md). Paths are relative to the repository root. The [node runtime catalog](node-runtime-catalog.md) covers node families in depth.
 
@@ -219,3 +219,5 @@ Node behavior/authoring evidence: [investigation](../research/2026-12-06-node-au
 - **Shader resource ownership and host migration:** `src/nodes/glshaders.js` owns shader graph programs/targets and preserves dynamic ports; `vendor/litegl.js` owns native restoration generations and handle disposal. See [runtime map](node-runtime-catalog.md), [GPU guide](../../../docs/guide.md#shader-graphs-and-gpu-ownership), and [verified dev/nunuStudio integration](../../executions/2026-12-10-shader-integration.md). Remaining category reviews are tracked in the roadmap.
 
 Remaining node-base families and resource-only containing-subgraph detach are mapped in the [runtime catalog](node-runtime-catalog.md#remaining-family-closure), with the [closure verification](../../executions/2026-12-11-node-base-closure.md).
+
+Published component/source and host revisions are linked in the [checkpoint ledger](../../executions/2026-12-11-node-base-publication.md).

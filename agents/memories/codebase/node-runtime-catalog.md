@@ -1,6 +1,6 @@
 # Built-in node runtime and dependency map
 
-> **Updated** 2026-12-11 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `15a53431` plus uncommitted compatibility work
+> **Updated** 2026-12-11 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `40e2ac96` (committed compatibility source)
 
 This is a family-level maintenance map, not a claim that every node has been executed. Registration, construction, readiness, execution, and resource cleanup are separate checks.
 
@@ -111,3 +111,5 @@ The [result/session ledger](../../plans/2026-12-10-node-base-result-session-ledg
 ## Remaining-family closure
 
 The [closure record](../../executions/2026-12-11-node-base-closure.md) and [audit](../../audits/2026-12-11-node-base-closure.md) complete the packaged-family review. `src/subgraph.js` uses an internal resource-only detach seam for shader/Sys owners: ordinary Stop remains distinct, disabled descendants are visited, async cleanup is tracked, and saved graph interfaces remain intact. Existing authoring, linked/function/definition, editing and promotion suites remain the primary graph-contract coverage; native WebGL verifies containing-subgraph resource disposal and reinsertion. Sys constructor ports/types/defaults are frozen separately at the pre-review dev commit.
+
+Published component/source and host revisions are linked in the [checkpoint ledger](../../executions/2026-12-11-node-base-publication.md).
