@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-11 | [0.18.3-rc.0 linked compatibility acceptance](2026-12-11-rc0-publication.md) | Final full clean-clone release proof; 145 distinct host cases; exact linked revisions |
 | 2026-12-11 | [RC0 Bun cyclic logging correction](2026-12-11-rc0-bun-logging.md) | Required gate, fresh milestone and 15 Bun Sys cases passed |
 | 2026-12-11 | [RC0 optional Engine.IO security patch](2026-12-11-rc0-engineio-security.md) | One-package patch; audit clean and 22 affected integrations passed |
 | 2026-12-11 | [chore: prepare 0.18.3-rc.0 milestone](2026-12-11-0.18.3-rc0.md) | Implemented; combined working-tree gate passed |

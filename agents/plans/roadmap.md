@@ -415,3 +415,5 @@ NBC-4/5 policy decisions are accepted: [0011 session lifetime](../memories/decis
 RC0 release audit follow-up: [Engine.IO 6.6.13 security patch](../executions/2026-12-11-rc0-engineio-security.md) clears the optional server advisory without changing core or the existing ws pin.
 
 RC0 Bun acceptance follow-up: the Node Sys logger guards ancestor cycles before native JSON serialization. This preserves existing output contracts while avoiding Bun native cycle-detection delays; shared-reference and `toJSON` assertions cover the compatibility boundary.
+
+NBC-4/5 and 0.18.3-rc.0 are implemented and verified in the [linked RC0 acceptance ledger](../executions/2026-12-11-rc0-publication.md), including full release CI, explicit import policies and 145 distinct host cases.
