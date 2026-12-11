@@ -265,3 +265,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | `apps/editor/editor_legacy_minimal.html` | Small upstream editor with Play, Step and workflow file controls |
 | `apps/editor/editor_embed.html` | Example host page with an editable LiteGraph canvas and manual execution |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |
+
+### Shader acceptance
+
+For `glshaders.js`, native LiteGL resource changes or a host shader migration, run `npm run check:shaders` in addition to the required `npm run check`. It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.

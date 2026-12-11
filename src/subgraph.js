@@ -33,6 +33,28 @@ function subgraphDropUnusedReroutes(graph, ids) {
     for (const id of ids) if (!used.has(id) && !floating.has(id)) graph.reroutes.delete(id);
 }
 
+// Detaching a containing node must not call each inner node's onRemoved:
+// graph/input and graph/output use that callback to edit the saved interface.
+// Resource owners can instead opt into this internal, resource-only cleanup.
+function releaseNestedResources(graph, visited = new Set()) {
+    if (visited.has(graph)) return;
+    visited.add(graph);
+    const errors = [];
+    for (const node of graph._nodes ?? []) {
+        try { graph._trackCleanup(node._releaseResources?.()); }
+        catch (error) { errors.push(error); }
+        if (node.subgraph) {
+            try { releaseNestedResources(node.subgraph, visited); }
+            catch (error) { errors.push(error); }
+            // A synchronous owner failure must not hide another descendant's
+            // pending asynchronous cleanup from the containing graph.
+            graph._trackCleanup(node.subgraph.whenIdle());
+        }
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, "Nested resource cleanup failed");
+}
+
 // Subgraph: a node that contains a graph
 export class Subgraph {
 
@@ -167,10 +189,18 @@ export class Subgraph {
     }
 
     onRemoved() {
-        // Removing a subgraph must release nested resources while retaining its
-        // configuration for undo or reinsertion.
-        if (this.subgraph.status === LiteGraph.LGraph.STATUS_RUNNING) this.subgraph.stop();
-        else this.subgraph.sendEventToAllNodes("onStop", undefined, null);
+        const errors = [];
+        try {
+            if (this.subgraph.status === LiteGraph.LGraph.STATUS_RUNNING) this.subgraph.stop();
+            else this.subgraph.sendEventToAllNodes("onStop", undefined, null);
+        } catch (error) { errors.push(error); }
+        try { releaseNestedResources(this.subgraph); }
+        catch (error) { errors.push(error); }
+        const cleanup = this.subgraph.whenIdle();
+        this.graph?._trackCleanup(cleanup);
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new AggregateError(errors, "Subgraph detach cleanup failed");
+        return cleanup;
     }
 
     onDrawBackground(ctx, graphcanvas, canvas, pos) {

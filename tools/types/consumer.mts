@@ -1,5 +1,5 @@
 import DefaultLibraryManager, {
-    LiteGraph, LiteGraphClass, LGraph, LGraphNode, Subgraph, LibraryManager,
+    LiteGraph, LiteGraphClass, LGraph, LGraphNode, Subgraph, LibraryManager, LGShaderContext,
     CallbackHandler, ContextMenu, CurveEditor, isBrowser, getRuntime, GraphLoader,
     type SerializedLLink,
     type WebRTCNode, type WebSocketClientNode, type RemoteObjectDecoder, type GamepadInputConstructor,
@@ -136,4 +136,12 @@ void firstIssue; void loadedOk; void loaderSummary; void GraphLoader.DEFAULT_LIM
     const hat: number = gamepad.UP | gamepad.LEFT;
     const neutral: Float32Array = gamepad.zero;
     void home; void button; void hat; void neutral;
+}
+
+// Host codegen remains usable without native rendering; ownership cleanup is explicit.
+{
+    const context = new LGShaderContext();
+    context.addFunction('helper', 'float helper(float v) { return v; }', {fs: true});
+    const released: void = context.dispose();
+    void released;
 }

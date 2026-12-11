@@ -28,6 +28,7 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
+| 2026-12-10 | [Native shader resource lifecycle follow-up](2026-12-10-native-shader-resource-lifecycle.md) | implemented uncommitted; [native recovery and actual N18 integration verified](../executions/2026-12-10-shader-integration.md); original topic preserved |
 | 2026-12-10 | [Node-base result and session policy ledger](2026-12-10-node-base-result-session-ledger.md) | proposed; measured old/current workflows, two maintainer choices, lifecycle and presentation dispositions |
 | 2026-12-10 | [Node-base compatibility consolidation after parallel work](2026-12-10-node-base-compatibility-consolidation.md) | in progress; [P0 verified](../executions/2026-12-10-basics-shared-compatibility.md) and [P1 host/protocol adapters verified](../executions/2026-12-10-network-host-compatibility.md), uncommitted; [NBC-3 and shader/host review](../executions/2026-12-10-node-base-follow-up.md) completed with explicit acceptance limits; result/session and GPU policies proposed |
 | 2026-12-08 | [Node-base compatibility consolidation](2026-12-08-node-base-compatibility.md) | original detailed proposal; ordering superseded by December 10 follow-up |

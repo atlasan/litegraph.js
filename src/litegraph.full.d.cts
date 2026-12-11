@@ -87,8 +87,10 @@ export declare class LGShaderContext {
     extra: Record<string, unknown>;
     clear(): void;
     addUniform(name: string, type: string, value?: unknown): void;
-    addFunction(name: string, code: string): void;
+    addFunction(name: string, code: string, destinations?: Record<string, unknown>): void;
     addCode(hook: string, code: string, destinations?: Record<string, unknown>): void;
+    /** Release the native program owned by this context; generated code remains usable. */
+    dispose(): void;
     computeCodeBlocks(graph: LGraph, extraUniforms?: Record<string, string>): unknown;
 }
 export declare function valueToGLSL(value: number | ArrayLike<number>, type?: string, precision?: number): string;

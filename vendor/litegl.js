@@ -527,6 +527,8 @@ var GL = new class {
 		canvas.is_webgl = true;
 		canvas.gl = gl;
 		gl.context_id = this.last_context_id++;
+		gl.context_generation = 0;
+		gl.context_lost = false;
 
 		//get all supported extensions
 		var supported_extensions = gl.getSupportedExtensions();
@@ -1355,6 +1357,28 @@ var GL = new class {
 			gl.context_lost = true;
 			if(gl.onlosecontext)
 				gl.onlosecontext(e);
+		}, false);
+
+		// GL.create owns the shared caches. Native restoration invalidates handles
+		// without changing the context object; hosts retain their named resources
+		// and may reupload/reacquire them in onrestorecontext.
+		gl.canvas.addEventListener("webglcontextrestored", function(e) {
+			gl.context_generation++;
+			gl.context_lost = false;
+			for (const cache of [gl.shaders, gl.textures, gl.meshes])
+				for (const name of Object.keys(cache))
+					if (name.startsWith(":")) delete cache[name];
+			gl._texture_pool = [];
+			gl._framebuffer = gl.__copy_fbo = gl._renderbuffer = gl._color_renderbuffer = null;
+			gl._renderbuffers_pool = {};
+			gl._current_shader = null;
+			if (FBO.current && FBO.current.gl === gl) FBO.current = null;
+			gl.extensions = {};
+			for (const name of gl.getSupportedExtensions() || [])
+				gl.extensions[name] = gl.getExtension(name);
+			gl.derivatives_supported = gl.extensions.OES_standard_derivatives != null || gl.webgl_version > 1;
+			gl.reset();
+			if (gl.onrestorecontext) gl.onrestorecontext(e);
 		}, false);
 
 		/**
@@ -6289,7 +6313,9 @@ class Texture {
 	* @method delete
 	*/
 	delete() {
-		gl.deleteTexture( this.handler );
+		if (!this.handler) return;
+		const context = this.gl;
+		if (!context.isTexture || context.isTexture(this.handler)) context.deleteTexture(this.handler);
 		this.handler = null;
 	}
 
@@ -6584,6 +6610,8 @@ class Texture {
 		//clears memory from unused buffer
 		function inner_check_destroy()
 		{
+			// A restored context may now own a different buffer under this key.
+			if (gl._renderbuffers_pool[key] !== this) return;
 			if( GL.getTime() - this.time >= 1000*60 )
 			{
 				//console.log("Buffer cleared");
@@ -8512,7 +8540,9 @@ class FBO {
 	}
 
 	delete() {
-		gl.deleteFramebuffer( this.handler );
+		if (!this.handler) return;
+		const context = this.gl;
+		if (!context.isFramebuffer || context.isFramebuffer(this.handler)) context.deleteFramebuffer(this.handler);
 		this.handler = null;
 	}
 
@@ -8593,44 +8623,29 @@ GL.FBO = FBO;
 */
 class Shader {
 	constructor( vertexSource, fragmentSource, macros ) {
-		if(GL.debug)
-			console.log("GL.Shader created");
+		if (!vertexSource || !fragmentSource) throw "GL.Shader source code parameter missing";
+		this.gl = global.gl;
+		this._context_id = this.gl.context_id;
+		this.program = this.vs_shader = this.fs_shader = null;
+		this._owns_vs_shader = this._owns_fs_shader = false;
+		Shader.prototype.updateShader.call(this, vertexSource, fragmentSource, macros);
+	}
 
-		if( !vertexSource || !fragmentSource )
-			throw("GL.Shader source code parameter missing");
-
-		//used to avoid problems with resources moving between different webgl context
-		this._context_id = global.gl.context_id; 
-		var gl = this.gl = global.gl;
-
-		//expand macros
-		var extra_code = Shader.expandMacros( macros );
-
-		var final_vertexSource = vertexSource.constructor === String ? Shader.injectCode( extra_code, vertexSource, gl ) : vertexSource;
-		var final_fragmentSource = fragmentSource.constructor === String ? Shader.injectCode( extra_code, fragmentSource, gl ) : fragmentSource;
-
-		this.program = gl.createProgram();
-
-		var vs = vertexSource.constructor === String ? GL.Shader.compileSource( gl.VERTEX_SHADER, final_vertexSource ) : vertexSource;
-		var fs = fragmentSource.constructor === String ? GL.Shader.compileSource( gl.FRAGMENT_SHADER, final_fragmentSource ) : fragmentSource;
-
-		gl.attachShader( this.program, vs, gl );
-		gl.attachShader( this.program, fs, gl );
-		gl.linkProgram(this.program);
-		if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) {
-			throw 'link error: ' + gl.getProgramInfoLog(this.program);
+	/** Release only owned native handles, through their original context. Idempotent. */
+	delete() {
+		var gl = this.gl;
+		if (gl._current_shader === this) {
+			gl.useProgram?.(null);
+			gl._current_shader = null;
 		}
-
-		this.vs_shader = vs;
-		this.fs_shader = fs;
-
-		//Extract info from the shader
-		this.attributes = {}; 
-		this.uniformInfo = {};
-		this.samplers = {};
-
-		//extract info about the shader to speed up future processes
-		this.extractShaderInfo();
+		// Old handles have already been destroyed by context loss.
+		if (this._context_generation === (gl.context_generation || 0)) {
+			if (this.program) gl.deleteProgram?.(this.program);
+			if (this._owns_vs_shader && this.vs_shader) gl.deleteShader?.(this.vs_shader);
+			if (this._owns_fs_shader && this.fs_shader) gl.deleteShader?.(this.fs_shader);
+		}
+		this.program = this.vs_shader = this.fs_shader = null;
+		this._owns_vs_shader = this._owns_fs_shader = false;
 	}
 	
 	static expandMacros(macros) {
@@ -8662,11 +8677,14 @@ class Shader {
 	*/
 	static compileSource( type, source, gl, shader ) {
 		gl = gl || global.gl;
+		const owned = !shader;
 		shader = shader || gl.createShader(type);
 		gl.shaderSource(shader, source);
 		gl.compileShader(shader);
 		if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-			throw (type == gl.VERTEX_SHADER ? "Vertex" : "Fragment") + ' shader compile error: ' + gl.getShaderInfoLog(shader);
+			const message = gl.getShaderInfoLog(shader);
+			if (owned) gl.deleteShader?.(shader);
+			throw (type == gl.VERTEX_SHADER ? "Vertex" : "Fragment") + ' shader compile error: ' + message;
 		}
 		return shader;
 	}
@@ -8696,43 +8714,64 @@ class Shader {
 	*/
 	updateShader( vertexSource, fragmentSource, macros ) {
 		var gl = this.gl || global.gl;
-
-		//expand macros
-		var extra_code = Shader.expandMacros( macros );
-
-		if(!this.program)
-			this.program = gl.createProgram();
-		else
-		{
-			gl.detachShader( this.program, this.vs_shader );
-			gl.detachShader( this.program, this.fs_shader );
+		var extra_code = Shader.expandMacros(macros);
+		const ownsVS = vertexSource.constructor === String;
+		const ownsFS = fragmentSource.constructor === String;
+		let vs = null, fs = null, program = null;
+		try {
+			vs = ownsVS ? GL.Shader.compileSource(gl.VERTEX_SHADER, Shader.injectCode(extra_code, vertexSource, gl), gl) : vertexSource;
+			fs = ownsFS ? GL.Shader.compileSource(gl.FRAGMENT_SHADER, Shader.injectCode(extra_code, fragmentSource, gl), gl) : fragmentSource;
+			program = gl.createProgram();
+			gl.attachShader(program, vs);
+			gl.attachShader(program, fs);
+			gl.linkProgram(program);
+			if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+				throw 'link error: ' + gl.getProgramInfoLog(program);
+		} catch (error) {
+			if (program) gl.deleteProgram?.(program);
+			if (ownsVS && vs) gl.deleteShader?.(vs);
+			if (ownsFS && fs) gl.deleteShader?.(fs);
+			throw error;
 		}
-
-		var extra_code = Shader.expandMacros( macros );
-
-		var final_vertexSource = vertexSource.constructor === String ? Shader.injectCode( extra_code, vertexSource, gl ) : vertexSource;
-		var final_fragmentSource = fragmentSource.constructor === String ? Shader.injectCode( extra_code, fragmentSource, gl ) : fragmentSource;
-
-		var vs = vertexSource.constructor === String ? GL.Shader.compileSource( gl.VERTEX_SHADER, final_vertexSource ) : vertexSource;
-		var fs = fragmentSource.constructor === String ? GL.Shader.compileSource( gl.FRAGMENT_SHADER, final_fragmentSource ) : fragmentSource;
-
-		gl.attachShader( this.program, vs, gl );
-		gl.attachShader( this.program, fs, gl );
-		gl.linkProgram( this.program );
-		if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) {
-			throw 'link error: ' + gl.getProgramInfoLog( this.program );
+		// Validate with a temporary program first, then retain the live program's
+		// identity for hosts holding its native handle across successful edits.
+		const reuse = this.program && this._context_generation === (gl.context_generation || 0) &&
+			(!gl.isProgram || gl.isProgram(this.program));
+		if (reuse) {
+			gl.detachShader(this.program, this.vs_shader);
+			gl.detachShader(this.program, this.fs_shader);
+			gl.attachShader(this.program, vs);
+			gl.attachShader(this.program, fs);
+			gl.linkProgram(this.program);
+			if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) {
+				const message = gl.getProgramInfoLog(this.program);
+				gl.detachShader(this.program, vs);
+				gl.detachShader(this.program, fs);
+				gl.attachShader(this.program, this.vs_shader);
+				gl.attachShader(this.program, this.fs_shader);
+				gl.linkProgram(this.program);
+				gl.deleteProgram?.(program);
+				if (ownsVS) gl.deleteShader?.(vs);
+				if (ownsFS) gl.deleteShader?.(fs);
+				throw 'link error: ' + message;
+			}
+			gl.deleteProgram?.(program);
+			program = this.program;
+			if (this._owns_vs_shader) gl.deleteShader?.(this.vs_shader);
+			if (this._owns_fs_shader) gl.deleteShader?.(this.fs_shader);
+		} else {
+			Shader.prototype.delete.call(this);
 		}
-
-		//store shaders separated
+		this.gl = gl;
+		this.program = program;
 		this.vs_shader = vs;
 		this.fs_shader = fs;
-
-		//Extract info from the shader
-		this.attributes = {}; 
+		this._owns_vs_shader = ownsVS;
+		this._owns_fs_shader = ownsFS;
+		this._context_generation = gl.context_generation || 0;
+		this.attributes = {};
 		this.uniformInfo = {};
 		this.samplers = {};
-
-		//extract info about the shader to speed up future processes
 		this.extractShaderInfo();
 	}
 

@@ -146,3 +146,99 @@ test('node classes only read static members through the class', () => {
     }
     assert.deepEqual(problems, []);
 });
+
+function trackedContext() {
+    const { gl, calls } = fakeContext();
+    calls.programs = [];
+    calls.stages = [];
+    gl.context_generation = 0;
+    gl.detachShader = () => {};
+    gl.deleteProgram = program => calls.programs.push(program);
+    gl.deleteShader = stage => calls.stages.push(stage);
+    return { gl, calls };
+}
+
+test('Shader relinking retains its native program, releases owned stages and deletes through the original context once', () => {
+    const saved = globalThis.gl;
+    const { gl, calls } = trackedContext();
+    globalThis.gl = gl;
+    try {
+        const shader = new Shader('void main(){}', 'void main(){}');
+        const previous = [shader.program, shader.vs_shader, shader.fs_shader];
+        shader.updateShader('void main(){}', 'void main(){}');
+        assert.equal(shader.program, previous[0]);
+        assert.equal(calls.programs.length, 1);
+        assert.notEqual(calls.programs[0], previous[0]);
+        const temporary = calls.programs[0];
+        assert.deepEqual(calls.stages, previous.slice(1));
+        const replacement = [shader.program, shader.vs_shader, shader.fs_shader];
+        // Another renderer becoming current must not receive this renderer's deletes.
+        globalThis.gl = trackedContext().gl;
+        shader.delete();
+        shader.delete();
+        assert.deepEqual(calls.programs, [temporary, replacement[0]]);
+        assert.deepEqual(calls.stages, [...previous.slice(1), ...replacement.slice(1)]);
+        assert.equal(shader.program, null);
+    } finally { globalThis.gl = saved; }
+});
+
+test('a failed Shader edit keeps the prior program and releases newly allocated stages/programs', () => {
+    const saved = globalThis.gl;
+    const { gl, calls } = trackedContext();
+    globalThis.gl = gl;
+    try {
+        const shader = new Shader('void main(){}', 'void main(){}');
+        const previous = [shader.program, shader.vs_shader, shader.fs_shader];
+        gl.getShaderParameter = stage => stage.type !== gl.FRAGMENT_SHADER;
+        gl.getShaderInfoLog = () => 'bad fragment';
+        assert.throws(() => shader.updateShader('void main(){}', 'broken'), /bad fragment/);
+        assert.equal(shader.program, previous[0]);
+        assert.equal(calls.stages.length, 2);
+        assert.equal(calls.programs.length, 0);
+        assert.ok(!calls.stages.includes(previous[1]));
+        gl.getShaderParameter = () => true;
+        gl.getProgramParameter = () => false;
+        gl.getProgramInfoLog = () => 'bad link';
+        assert.throws(() => shader.updateShader('void main(){}', 'void main(){}'), /bad link/);
+        assert.equal(shader.program, previous[0]);
+        assert.equal(calls.stages.length, 4);
+        assert.equal(calls.programs.length, 1);
+        assert.notEqual(calls.programs[0], previous[0]);
+        shader.delete();
+    } finally { globalThis.gl = saved; }
+});
+
+test('Shader cleanup never deletes borrowed compiled stages or stale handles from a lost epoch', () => {
+    const saved = globalThis.gl;
+    const { gl, calls } = trackedContext();
+    globalThis.gl = gl;
+    try {
+        const vertex = { compiled: 'vertex' }, fragment = { compiled: 'fragment' };
+        const shader = new Shader(vertex, fragment);
+        shader.delete();
+        assert.equal(calls.programs.length, 1);
+        assert.deepEqual(calls.stages, []);
+        const lost = new Shader('void main(){}', 'void main(){}');
+        gl.context_generation++;
+        lost.delete();
+        assert.equal(calls.programs.length, 1);
+        assert.deepEqual(calls.stages, []);
+    } finally { globalThis.gl = saved; }
+});
+
+test('Texture and FBO delete only their own original-context handles, once', () => {
+    const saved = globalThis.gl;
+    const deleted = [];
+    const original = { deleteTexture: value => deleted.push(['texture', value]),
+        deleteFramebuffer: value => deleted.push(['framebuffer', value]) };
+    const texture = Object.assign(Object.create(GL.Texture.prototype), { gl: original, handler: {} });
+    const fbo = Object.assign(Object.create(GL.FBO.prototype), { gl: original, handler: {} });
+    const handles = [texture.handler, fbo.handler];
+    globalThis.gl = { deleteTexture() { assert.fail('wrong texture context'); },
+        deleteFramebuffer() { assert.fail('wrong framebuffer context'); } };
+    try {
+        texture.delete(); texture.delete();
+        fbo.delete(); fbo.delete();
+        assert.deepEqual(deleted, [['texture', handles[0]], ['framebuffer', handles[1]]]);
+    } finally { globalThis.gl = saved; }
+});

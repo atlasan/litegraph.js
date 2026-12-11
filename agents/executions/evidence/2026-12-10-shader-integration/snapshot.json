@@ -1,0 +1,23 @@
+{
+  "base": "15a5343125dcfe8ee885da81f3e886b78ccfde6d",
+  "host_base": "95cfdb41618156f73a3a515e7be9cdd7704c408d",
+  "source": {
+    "src/nodes/glshaders.js": "4d8995a721e1ca8dbd4e0f42633da1dd1d13f09ff5d05aab88e95464d9515e31",
+    "src/litegraph.full.d.cts": "750b1a10ab8039a63c5aa1942503765ec4b7f829faad4e32df1c6a898696f7a2",
+    "vendor/litegl.js": "81ee0ec0b6b6848244bf9c6fa8ff9c34c87e91350ac82688560cc6a348051ed8",
+    "tools/browser/shader-authoring-probe.mjs": "beb8e1abc1a5a591be5cc32e8b0ac7523be0de5cd3d128813773300eed14a0d6",
+    "tools/tests/shader-graph.test.mjs": "67d2f8891e39d39cc5abb86c5f4582470e72d9357352f06276832a00e3e35692",
+    "tools/tests/litegl.test.mjs": "26102983b27c2250fbad9d1a05b9bb1d564d1199fb6be3b5e912786b8a8883e8"
+  },
+  "host_source": {
+    "source/lib/litegraph/litegraph.mini.js": "d76bc034c82a5d0dae7c27d0f98c3f5a71729208114c76d1266fb722b49ba631",
+    "source/core/materials/shader-material-nodes.js": "06a831697b9d52a8709778337fc45c4940da72ebab9bdfdad0640d3a75b0207c",
+    "source/core/materials/ShaderGraphMaterial.js": "ca4d0b6df94382793644d73c6379ff68baa42959370a0dbf9dd473c31d21403c"
+  },
+  "topic_preserved": {
+    "src/nodes/glshaders.js": "0cfd995b05548fa21522efc9b82fb018569016cf161eee96d169af3ced0165d7",
+    "tools/tests/shader-graph.test.mjs": "8dc956d6af0ef7d65467fbffb2ba60397adfe0606579f320af6b1a985d66a2eb",
+    "tools/browser/shader-authoring-probe.mjs": "92c519d373a5314f0bee21d05ba1645f9fb6d1f80ef45c05a7ad87bab0f49b8f"
+  },
+  "bundle_sha256": "d76bc034c82a5d0dae7c27d0f98c3f5a71729208114c76d1266fb722b49ba631"
+}

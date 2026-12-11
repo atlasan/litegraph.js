@@ -61,6 +61,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 ## Fixed
 
 
+* **Shader graph compatibility and ownership:** preserve saved dynamic ports/Uniform links and legacy Step value wiring; dedicated execution ports do not become uniforms. Correct GLSL function signatures, cubemap uniforms and stage helpers. Shader-owned programs/targets clean up on replacement/removal, while input textures stay borrowed. LiteGL rebuilds internal caches after native context restoration; repeated recovery and feedback are verified on WebGL 1/2. Successful native Shader edits retain program identity, and failed edits keep the prior program while freeing failed allocations.
 
 * **Gamepad host metadata compatibility:** restore the exact historical `zero`, `buttons`, `mapping`, `mapping_array` and hat constants on the registered node constructor. The 13-label host table remains separate from native button indices; native sampling, output ports and saved graphs keep the current fixes. The catalog adds a type-only `GamepadInputConstructor` interface.
 

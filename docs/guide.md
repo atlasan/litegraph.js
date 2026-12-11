@@ -1146,3 +1146,13 @@ slot rows. Hover reveal does not expand the node or move connections; widgets
 still require sufficient room. Resize the node to recover hidden controls.
 Custom foreground drawing remains the node author's responsibility. Explicit
 node/canvas clipping can also clip revealed titles.
+
+#### Shader graphs and GPU ownership
+
+`texture/shaderGraph` preserves saved dynamic input order, Uniform nodes and their links. Dedicated execution ports are not shader uniforms. GLSL function nodes use the actual function signature, while an older Step graph with a linked third value port keeps that link. Hosts may retain their own argument labels through the public node hooks without replacing code generation. `LGShaderContext.addFunction(name, code, destinations)` supports stage-local helpers; omitting destinations retains shared helpers and the existing code-block fields.
+
+The shader graph owns its cached native program and output render target. It releases them on reconfiguration/removal, including removal of a containing subgraph, and releases an old target after a size, format or context change. Inputs are borrowed and are never deleted by that cleanup. Ordinary Stop retains the completed GPU result. Output texture identity stays stable during uninterrupted rendering, including feedback; a resized or restored target has a new identity. Copy a frame into separately owned storage when it must outlive its producer or a resize. A host context used only for code generation can call `LGShaderContext.dispose()` repeatedly without losing its templates or code generation.
+
+LiteGL's `GL.create` owns native context recovery: `context_generation` advances on `webglcontextrestored`, internal framebuffer/pool state and reserved `:` caches are reset, and `onrestorecontext` runs after that reset. Named host resources remain in their dictionaries; the host must reupload/reacquire their invalid native handles in its restoration callback. Shader nodes acquire fresh programs and targets lazily, and publish no frame while the context is lost. No graph node destroys the host's context or installs a competing restoration listener. `Shader.updateShader` retains its native program identity after successful edits, frees replaced owned stages, and keeps the previous program on compilation/link failure; `Shader.delete()` releases owned handles once through their original context.
+
+Run `npm run check:shaders` after changes to shader generation or native GPU ownership, as well as `npm run check`. The shader check uses native Firefox WebGL 1 and 2 pixel readback for generation, feedback, repeated restoration, resize/removal and context switching. Software WebGL acceptance does not replace physical-device or external-host acceptance.
