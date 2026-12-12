@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-12 | [RC1 review closure](2026-12-12-rc1-closure.md) | R1/R2/R3 closed; full release proof, actual save/reopen and ZIP playback |
 | 2026-12-12 | [Kept configuration ownership and RC1 milestone](2026-12-12-kept-configuration-retirement.md) | R3/R4 closed; full gate, fresh milestone and native WebGL passed |
 | 2026-12-11 | [Canonical host behavior compatibility](2026-12-11-canonical-behavior-compatibility.md) | R1 source closed; three historical editor cases and static checks pass |
 | 2026-12-11 | [0.18.3-rc.0 linked compatibility acceptance](2026-12-11-rc0-publication.md) | Final full clean-clone release proof; 145 distinct host cases; exact linked revisions |

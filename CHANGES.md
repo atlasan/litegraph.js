@@ -3,6 +3,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # 0.18.3-rc.1
 
+Production acceptance: the [RC1 closure ledger](agents/executions/2026-12-12-rc1-closure.md) links the host publication rebuild, canonical save/reopen and exported ZIP playback proof, with unchanged RC0 tags.
+
 ## Fixed
 
 * **Kept graph ownership:** `configure(data, true)` retires replaced node owners, detaches old groups and clears obsolete lookup/link/route state before IDs are reused. Async cleanup remains observable through `whenIdle`, even when another owner throws. Graph identity, retained settings, clock and active scheduling remain intact; no Stop/Start callbacks are replayed. An obsolete pending start is canceled.
