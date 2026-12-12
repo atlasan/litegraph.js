@@ -1221,7 +1221,7 @@ Node Sys Log rejects ancestor cycles before native JSON serialization, keeping i
 
 ### Kept graph configuration (0.18.3-rc.1)
 
-`graph.configure(document, true)` retains graph-level identity, revision (unless supplied), clock, variables and scheduling state while **replacing** its contents. It does not append nodes. Old owners retire exactly once, old ID lookups disappear, and incoming IDs/ports/positions stay as saved. An omitted `config` retains existing settings alongside the adopted profile; an explicit `config` remains authoritative. Obsolete links/routes and group ownership are cleared.
+`graph.configure(document, true)` retains graph-level identity, revision (unless supplied), clock, variables and scheduling state while **replacing** its contents. It does not append nodes. Old owners retire exactly once, old ID lookups disappear, and incoming IDs/ports/positions stay as saved. An omitted `config` retains existing settings alongside the adopted profile; an explicit `config` remains authoritative. Obsolete links/routes and group ownership are cleared. The root subgraph definition registry, including unused definitions, remains available under `keep_old`; use ordinary full configuration when replacing that library state.
 
 `whenIdle()` observes asynchronous retirement, including descendants and pending work when another owner throws synchronously. Invalid compatibility imports refuse before retiring the existing contents. A pending Start belonging to the old contents is canceled. Kept configuration does not replay Stop/Start or reset a running host's clock. Hosts must await retirement before stepping or acquiring conflicting resources; when starting a new owner lifetime, stop before configuration and use `startAsync()` after cleanup.
 

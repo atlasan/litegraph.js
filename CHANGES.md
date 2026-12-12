@@ -1,6 +1,16 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
+# Unreleased
+
+## Fixed
+
+* **Host loader override compatibility:** the linked nunuStudio follow-up restores public `ObjectLoader.parseObject()` dispatch for projects and descendants while keeping canonical preflight before resources. Nested imports have independent choices and restore their outer scope on success or failure.
+
+## Documentation
+
+* The compatibility reference distinguishes historical proposals and tagged acceptance from the [post-RC1 follow-up](agents/executions/2026-12-12-loader-dispatch-followup.md). Kept configuration explicitly documents retained unused subgraph definitions. RC0 and RC1 tags remain unchanged.
+
 # 0.18.3-rc.1
 
 Production acceptance: the [RC1 closure ledger](agents/executions/2026-12-12-rc1-closure.md) links the host publication rebuild, canonical save/reopen and exported ZIP playback proof, with unchanged RC0 tags.
