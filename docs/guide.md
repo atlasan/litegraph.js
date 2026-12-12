@@ -1218,3 +1218,16 @@ node tools/migrate-compatibility.mjs --profile legacy --write old-graph.json
 The tool preflights every input, never executes a node, preserves node/port/geometry data and file permissions, and refuses unsupported profiles or an existing backup before replacing files. Four curated bundled examples carry legacy markers with frozen pre-node-base provenance; unrelated imports are not classified from their filenames.
 
 Node Sys Log rejects ancestor cycles before native JSON serialization, keeping its existing `[Invalid JSON]` result prompt on Bun as well as Node. Shared references in separate branches and `toJSON` conversion remain ordinary JSON.
+
+### Kept graph configuration (0.18.3-rc.1)
+
+`graph.configure(document, true)` retains graph-level identity, revision (unless supplied), clock, variables and scheduling state while **replacing** its contents. It does not append nodes. Old owners retire exactly once, old ID lookups disappear, and incoming IDs/ports/positions stay as saved. An omitted `config` retains existing settings alongside the adopted profile; an explicit `config` remains authoritative. Obsolete links/routes and group ownership are cleared.
+
+`whenIdle()` observes asynchronous retirement, including descendants and pending work when another owner throws synchronously. Invalid compatibility imports refuse before retiring the existing contents. A pending Start belonging to the old contents is canceled. Kept configuration does not replay Stop/Start or reset a running host's clock. Hosts must await retirement before stepping or acquiring conflicting resources; when starting a new owner lifetime, stop before configuration and use `startAsync()` after cleanup.
+
+```js
+graph.stop();
+graph.configure(replacement, true);
+await graph.whenIdle();
+await graph.startAsync(0, {manual: true});
+```

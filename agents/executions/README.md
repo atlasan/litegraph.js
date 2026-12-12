@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-12 | [Kept configuration ownership and RC1 milestone](2026-12-12-kept-configuration-retirement.md) | R3/R4 closed; full gate, fresh milestone and native WebGL passed |
 | 2026-12-11 | [Canonical host behavior compatibility](2026-12-11-canonical-behavior-compatibility.md) | R1 source closed; three historical editor cases and static checks pass |
 | 2026-12-11 | [0.18.3-rc.0 linked compatibility acceptance](2026-12-11-rc0-publication.md) | Final full clean-clone release proof; 145 distinct host cases; exact linked revisions |
 | 2026-12-11 | [RC0 Bun cyclic logging correction](2026-12-11-rc0-bun-logging.md) | Required gate, fresh milestone and 15 Bun Sys cases passed |

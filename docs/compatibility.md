@@ -48,3 +48,5 @@ In 0.18.3-rc.0, [versioned session/output policies](guide.md#versioned-session-a
 RC0 component revisions, exact host/source hashes and final acceptance are linked in the [publication ledger](../agents/executions/2026-12-11-rc0-publication.md).
 
 The [independent RC0 completion review](../agents/audits/2026-12-11-rc0-independent-review.md) identifies limits beyond the verified graph-document paths: host canonical behavior definitions need profile adoption, tracked host application outputs remain older, and the pre-existing `keep_old` configure path can orphan resource owners. The source checkpoint is verified; broader integration closure is tracked separately.
+
+The successor 0.18.3-rc.1 source repairs canonical host definition adoption and the [kept-configuration ownership path](guide.md#kept-graph-configuration-0183-rc1). It preserves the accepted current/legacy policies and saved topology. The original RC0 tags retain their original payloads; tracked host distribution acceptance is recorded separately.

@@ -942,6 +942,7 @@ export declare class LGraph {
      * @returns if there was any error parsing
      */
     /** returns null when a configuring listener cancelled loading */
+    /** keep_old retains graph-level state while replacing/retiring contents; await whenIdle for cleanup. It does not append or replay Stop/Start. */
     configure(data: object, keep_old?: boolean, options?: CompatibilityImportOptions): boolean | null | undefined;
     /**
      * Configures from untrusted data: validates it (LiteGraph.validateGraphData, repair mode by

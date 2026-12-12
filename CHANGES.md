@@ -1,6 +1,13 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
+# 0.18.3-rc.1
+
+## Fixed
+
+* **Kept graph ownership:** `configure(data, true)` retires replaced node owners, detaches old groups and clears obsolete lookup/link/route state before IDs are reused. Async cleanup remains observable through `whenIdle`, even when another owner throws. Graph identity, retained settings, clock and active scheduling remain intact; no Stop/Start callbacks are replayed. An obsolete pending start is canceled.
+* **Canonical host behavior policies:** the linked nunuStudio loader adopts profiles on shared, unused and local behavior definitions before resource construction, so save-before-Play and fresh playback preserve one deliberate choice. Explicit policies and input data are preserved.
+
 # 0.18.3-rc.0
 
 ## Known limitations

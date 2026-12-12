@@ -35,6 +35,8 @@ test('ambiguous unmarked 0.18.1 imports refuse atomically, including validated/o
     const result = graph.configureValidated(data);
     expect(result.ok).toBe(false); expect(result.report.issues[0].code).toBe('compatibility-required');
     expect(graph._nodes).toEqual([original]); expect(JSON.stringify(data)).toBe(before);
+    const getSetting = LiteGraph.settings.get.bind(LiteGraph.settings);
+    jest.spyOn(LiteGraph.settings, 'get').mockImplementation(key => key === 'LiteGraph.Loader.OnOpen' ? 'off' : getSetting(key));
     expect(graph._configureOpened(data, 'test').ok).toBe(false);
     expect(graph._nodes).toEqual([original]);
 });

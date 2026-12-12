@@ -321,6 +321,34 @@ export class LGraph {
         return this.supported_types ?? LGraph.supported_types;
     }
 
+    /** Retire replaced nodes and indexes without resetting the owning graph's settings or clock. */
+    _retireNodes() {
+        const errors = [];
+        const wasClearing = this._clearing;
+        this._clearing = true;
+        try {
+            this._nodes?.slice().forEach((node) => {
+                try {
+                    node.processCallbackHandlers("onRemoved", { def_cb: node.onRemoved, on_result: (value) => this._trackCleanup(value) }, this);
+                } catch (error) {
+                    errors.push(error);
+                } finally {
+                    if (node.subgraph) this._trackCleanup(node.subgraph.whenIdle());
+                    node.graph = null;
+                    node._waiting_actions = [];
+                    node.inputs?.forEach((input) => { input.link = null; });
+                    node.outputs?.forEach((output) => { output.links = null; });
+                }
+            });
+            this._nodes = [];
+            this._nodes_by_id = {};
+            this._nodes_in_order = [];
+            this._nodes_executable = null;
+            this._notifyReadinessChange();
+            return errors;
+        } finally { this._clearing = wasClearing; }
+    }
+
     /**
      * Removes all nodes from this graph
      * @method clear
@@ -342,28 +370,8 @@ export class LGraph {
 
         this._version = -1; // used to detect changes
 
-        // safe clear
-        this._nodes?.slice().forEach((node) => {
-            try {
-                node.processCallbackHandlers("onRemoved", { def_cb: node.onRemoved, on_result: (value) => this._trackCleanup(value) }, this);
-            } catch (error) {
-                errors.push(error);
-            } finally {
-                if (node.subgraph) this._trackCleanup(node.subgraph.whenIdle());
-                node.graph = null;
-                node._waiting_actions = [];
-                node.inputs?.forEach((input) => { input.link = null; });
-                node.outputs?.forEach((output) => { output.links = null; });
-            }
-        });
+        errors.push(...this._retireNodes());
         this._groups?.forEach((group) => { group.graph = null; });
-
-        // nodes
-        this._nodes = [];
-        this._notifyReadinessChange();
-        this._nodes_by_id = {};
-        this._nodes_in_order = []; // nodes sorted in execution order
-        this._nodes_executable = null; // nodes that contain onExecute sorted in execution order
 
         // other scene stuff
         this._groups = [];
@@ -2949,16 +2957,20 @@ export class LGraph {
     }
 
     /**
-     * Configure a graph from a JSON string
+     * Configure a graph from a serialized document.
      * @method configure
-     * @param {String} str configure a graph from a JSON string
-     * @param {Boolean} returns if there was any error parsing
+     * @param {Object} data serialized graph
+     * @param {Boolean} keep_old retain graph-level settings, identity, clock and scheduling state;
+     *   replace and retire the old contents, never append. Await whenIdle for asynchronous cleanup.
+     * @returns {Boolean|null|undefined} whether node loading reported an error (null when canceled)
      */
     configure(data, keep_old, options = {}) {
+        const retainedConfig = keep_old && data && !Object.hasOwn(data, "config") ? this.config : null;
         data = LGraph.prepareCompatibility(data, {
             compatibilityProfile: options.compatibilityProfile ?? this.unmarkedCompatibilityProfile,
             resolve: this.compatibilityResolver?.bind(this),
         });
+        if (retainedConfig) data.config = { ...retainedConfig, ...data.config };
         this._configuring = (this._configuring ?? 0) + 1;
         try {
             return this._configure(data, keep_old);
@@ -3033,6 +3045,20 @@ export class LGraph {
 
         if (!keep_old) {
             this.clear();
+        } else {
+            // keep_old retains graph-level state, not the contents being replaced.
+            // Retire owners before IDs can be reused; do not replay Stop/Start or reset the clock.
+            this._pending_start = null;
+            const errors = this._retireNodes();
+            this._groups?.forEach((group) => { group.graph = null; });
+            this._groups = [];
+            this.links = {};
+            this.reroutes = new Map();
+            this.floating_links = new Map();
+            this._floating_links_field = false;
+            try { this.sendActionToCanvas("clear"); } catch (error) { errors.push(error); }
+            if (errors.length === 1) throw errors[0];
+            if (errors.length) throw new AggregateError(errors, "Kept graph cleanup failed");
         }
 
         // mode numbering: documents from before numbering 2 (ON_REQUEST was 4) are renumbered once, here
