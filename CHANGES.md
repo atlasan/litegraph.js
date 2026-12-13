@@ -1,7 +1,9 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
-# Unreleased
+# 0.18.3-rc.2
+
+RC2 carries the post-RC1 loader compatibility repair and reference cleanup into a linked release checkpoint. Accepted current/legacy policies and saved graph topology remain unchanged.
 
 ## Fixed
 

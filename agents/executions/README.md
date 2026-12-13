@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-13 | [RC2 source milestone](2026-12-13-rc2-milestone.md) | 0.18.3-rc.2, fresh 12-bundle milestone, full gate and native WebGL checks |
 | 2026-12-12 | [Post-RC1 loader and reference follow-up](2026-12-12-loader-dispatch-followup.md) | RC1-1/2 closed; preserved canonical preflight, rebuilt production publication and compatibility checks |
 | 2026-12-12 | [RC1 review closure](2026-12-12-rc1-closure.md) | R1/R2/R3 closed; full release proof, actual save/reopen and ZIP playback |
 | 2026-12-12 | [Kept configuration ownership and RC1 milestone](2026-12-12-kept-configuration-retirement.md) | R3/R4 closed; full gate, fresh milestone and native WebGL passed |
