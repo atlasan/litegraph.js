@@ -1,6 +1,14 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
+# Unreleased
+
+## Host integration
+
+* [Post-RC2 host closure](agents/executions/2026-12-13-host-dependency-render-checks.md): resolve all 13 recorded production dependency findings, track the root lock and compile browser JSHint from patched sources. The standalone runtime remains byte-identical to RC2.
+* Calibrate only Portal/Star Wars software-rendering case budgets; the complete 163-case host gate now passes without a CLI timeout override or baseline/assertion changes. Production save/reopen and ZIP playback pass. RC0, RC1 and RC2 tags remain unchanged.
+* Review recent Tentone changes for selective integration; ISP/NodeScript removals are not imported.
+
 # 0.18.3-rc.2
 
 RC2 carries the post-RC1 loader compatibility repair and reference cleanup into a linked release checkpoint. Accepted current/legacy policies and saved graph topology remain unchanged.

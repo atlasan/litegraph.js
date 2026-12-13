@@ -4,7 +4,7 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 
 | Date | Audit | Scope |
 |---|---|---|
-| 2026-12-13 | [Host dependency audit scope](2026-12-13-host-dependency-security-scope.md) | 13 existing host package flags; browser/CLI entry-point triage and dependency provenance limits |
+| 2026-12-13 | [Host dependency audit scope](2026-12-13-host-dependency-security-scope.md) | Historical 13-flag/provenance snapshot; [post-RC2 repair closes the findings](../executions/2026-12-13-host-dependency-render-checks.md) |
 | 2026-12-12 | [Independent final RC1 review](2026-12-12-rc1-independent-final-review.md) | Library and actual host production checks; public loader override regression and remaining verification boundaries |
 | 2026-12-11 | [Independent RC0 functionality and completion review](2026-12-11-rc0-independent-review.md) | Source/host state, behavior-definition persistence, emitted artifacts and kept-owner cleanup; closure not complete |
 | 2026-12-11 | [Node-base compatibility closure](2026-12-11-node-base-closure.md) | Remaining packaged families; NBC disposition, narrow detach/adapter repairs and explicit acceptance limits |
