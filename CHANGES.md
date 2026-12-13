@@ -5,6 +5,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 RC2 carries the post-RC1 loader compatibility repair and reference cleanup into a linked release checkpoint. Accepted current/legacy policies and saved graph topology remain unchanged.
 
+The [RC2 closure ledger](agents/executions/2026-12-13-rc2-closure.md) links full library release CI, the 277-file host publication and actual binary save/reopen/ZIP playback. It explicitly records two host render-case timing limits and the existing host dependency audit findings; it does not claim an all-green stock host suite or a clean host audit.
+
 ## Fixed
 
 * **Host loader override compatibility:** the linked nunuStudio follow-up restores public `ObjectLoader.parseObject()` dispatch for projects and descendants while keeping canonical preflight before resources. Nested imports have independent choices and restore their outer scope on success or failure.
