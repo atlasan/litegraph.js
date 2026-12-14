@@ -36,6 +36,7 @@ Short operational notes for contributors and coding agents. Keep this file refer
   - Add them to the file lists in `build.py`, in dependency order.
   - Declare new public exports in `src/litegraph.d.cts`, or `src/litegraph.node.d.cts` for the Node bundle. `check:types` fails when the declared exports and the runtime exports differ.
 - **Docs:** update `docs/`, the [roadmap](agents/plans/roadmap.md) and `CHANGES.md` together with the change that makes them true. `docs/` holds only the generated API (`docs/api/`) and the reference pages.
+  - When the VisualScripting knowledge base is also open in the workspace, consult its catalog for changes to graph semantics, authoring, interchange or workflow examples. Follow its `AGENTS.md` to update affected records, verify examples against this checkout and regenerate the relevant print editions.
 
 ## Records
 
