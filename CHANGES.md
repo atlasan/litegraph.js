@@ -3,7 +3,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # 0.18.3-rc.3
 
-RC3 marks the verified host dependency/render-check closure as a new linked checkpoint. Library package/runtime metadata and the host vendor are promoted together; previous release tags remain unchanged.
+RC3 marks the verified host dependency/render-check closure as a new linked checkpoint. Library package/runtime metadata and the host vendor are promoted together; previous release tags remain unchanged. The [RC3 closure](agents/executions/2026-12-14-rc3-closure.md) links full release CI and exact host build/save/reopen/export proof.
 
 ## Host integration
 
