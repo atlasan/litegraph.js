@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-14 | [RC3 source milestone](2026-12-14-rc3-milestone.md) | Version-aligned 12-bundle milestone; required gate phases and snapshot passed, clean-clone release proof follows |
 | 2026-12-13 | [Host dependency and render-check closure](2026-12-13-host-dependency-render-checks.md) | 13 production findings resolved; committed lock; full host 163/163, production 23/23, NSP save/reopen/ZIP and 277 committed asset hashes; upstream candidates reviewed |
 | 2026-12-13 | [RC2 linked release closure](2026-12-13-rc2-closure.md) | Full library release CI; 163 host cases functionally completed with two explicit diagnostic timing limits; exact production save/reopen/ZIP and 277 committed assets |
 | 2026-12-13 | [RC2 source milestone](2026-12-13-rc2-milestone.md) | 0.18.3-rc.2, fresh 12-bundle milestone, full gate and native WebGL checks |

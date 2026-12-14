@@ -1,6 +1,6 @@
 {
     "name": "@litegraph/litegraph",
-    "version": "0.18.3-rc.2",
+    "version": "0.18.3-rc.3",
     "description": "A flow graph node editor on the web.",
     "main": "build_node/litegraph.cjs",
     "type": "module",
