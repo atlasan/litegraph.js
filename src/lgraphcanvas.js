@@ -277,17 +277,19 @@ export class LGraphCanvas {
             this.clear();
         }
 
+        // remove the graph stack in case a subgraph was open
+        this._graph_stack &&= null;
+        this._view_stack &&= null;
         if (!graph) {
-            this.graph?.detachCanvas(this);
+            const previous = this.graph;
+            previous?.detachCanvas(this);
+            this.graph = null;
+            this._emit("canvas-graph-changed", { graph: null, previous });
             return;
         }
 
         graph.attachCanvas(this);
         LiteGraph.log_debug("lgraphcanvas","setGraph",graph,this);
-
-        // remove the graph stack in case a subgraph was open
-        this._graph_stack &&= null;
-        this._view_stack &&= null;
         this.setDirty(true, true);
     }
 
@@ -3133,6 +3135,15 @@ export class LGraphCanvas {
             return true;
         }
         return false;
+    }
+
+    /** Claims an empty-space drop only when the requested action is available or is explicitly "none". */
+    tryLinkReleaseAction(event, action) {
+        if (event.target !== this || !event.cancelable || event.defaultPrevented) return false;
+        const shown = this.showLinkReleaseAction(action, event.detail, event.detail.event);
+        if (!shown && action !== "none") return false;
+        event.preventDefault();
+        return true;
     }
 
     /**

@@ -846,22 +846,36 @@ Native editing keys (select all, copy, paste, delete, undo and redo) use the cor
 
 ## Extensions
 
+In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, or Graph Status on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Saved extension preferences return when the feature is re-enabled.
+
+If a saved shortcut points to an inactive extension command, the shortcut uses an applicable default while the extension is off. **Keyboard Shortcuts** shows the inactive assignment and the current fallback. Re-enabling the extension restores the saved assignment. An explicitly unbound key stays unbound.
+
 ```js
 LiteGraph.registerExtension({
   name: "my.tools",
+  label: "My tools",
+  toggleable: true,
   setup(ctx) {
-    ctx.commands.register({ id: "my.tools.hello", label: "Hello", run: () => console.log("hi") });
-    ctx.keybindings.add({ combo: "ctrl+h", commandId: "my.tools.hello" });
-    ctx.menus.register("canvas", () => [{ command: "my.tools.hello" }]);
-    ctx.onEvent(graph, "node-added", (e) => {});              // typed event on a graph or canvas
-    ctx.onCanvas((canvas, c) => c.on("onKeyDown", (info, e) => {}));  // every canvas, now and later
+    ctx.onGraph((graph, scope) => {
+      scope.onEvent("execution-model-changed", (event) => {
+        console.log(event.detail.model)
+      })
+    })
+    ctx.onCanvas((canvas, scope) => {
+      scope.onEvent("canvas-graph-changed", () => canvas.setDirty(true, true))
+      scope.on("onDrawOverlay", (info, ctx2d) => {
+        ctx2d.fillText("My tools", 20, 90)
+      })
+    })
   },
-});
+})
 ```
 
-- **Disposal:** everything registered through `ctx` is removed when the extension is unregistered.
-- **Mutating commands:** `mutatesGraph: true` on a command makes each run one undo step.
-- **Settings:** `ctx.settings.define({ id, default, bind })` declares a user setting. `LiteGraph.persistPlatformState()` keeps settings and user key bindings across reloads.
+- **Activation.** An extension that opts in with `toggleable: true` stays listed while inactive. Hosts can use `LiteGraph.extensions.isEnabled(name)` and `setEnabled(name, enabled)`. Declare commands in `commands` when their saved shortcuts should be recognizable before first activation. A required extension can be switched off once its active dependents are switched off.
+- **Ownership.** The top-level context owns shared commands, menus, panel sections, value types, and listeners. `onCanvas` and `onGraph` each supply an owner-specific context with `on`, `onEvent`, and `addDisposer`. Use that context for listeners and resources belonging to its target. A setup function can also return its cleanup. Cleanup runs in reverse registration order and also runs on partial setup failure.
+- **Graphs and views.** A graph shared by two canvases has one graph contribution per extension. A canvas graph switch updates its graph associations and emits `canvas-graph-changed`. A host can retain graph contributions without a view by calling `const release = LiteGraph.extensions.retainGraph(graph)` and calling `release()` when the owner retires the graph.
+- **Settings and undo.** `ctx.settings.define({ id, default, bind })` declares a user setting. `LiteGraph.persistPlatformState()` keeps settings and the user shortcut layer across reloads. When a setting writes an extension-owned host flag, register a disposer for that live effect as well. A command with `mutatesGraph: true` groups edits into one undo step.
+- **Link release.** A `link-dropped-on-empty` listener can use `canvas.tryLinkReleaseAction(event, action)`. A priority-ordered listener can claim the drop by offering an available action or choosing `"none"`. An unavailable action leaves the drop open for later listeners or the canvas fallback. Other listeners still receive the event. [Callback order](callbacks.md#hooks-and-typed-events-at-the-same-point)
 
 ## Changes, saved state and execution state
 

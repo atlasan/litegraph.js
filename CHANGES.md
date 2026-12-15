@@ -1,6 +1,10 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
+# Unreleased
+
+* **Live editor extension switches.** Auto Connect, Quick Connect, and Graph Status can be switched off and on from Options. Their graph and viewport contributions clean up independently. A shortcut assigned to an inactive extension uses the available default and restores its saved assignment on re-enable.
+
 # 0.18.3-rc.3
 
 RC3 marks the verified host dependency/render-check closure as a new linked checkpoint. Library package/runtime metadata and the host vendor are promoted together; previous release tags remain unchanged. The [RC3 closure](agents/executions/2026-12-14-rc3-closure.md) links full release CI and exact host build/save/reopen/export proof.

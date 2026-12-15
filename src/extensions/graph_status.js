@@ -95,20 +95,38 @@ export function isOverGraphStatus(canvas, x, y) {
 
 export const graphStatusExtension = {
     name: "litegraph.graph_status",
+    label: "Graph Status",
+    toggleable: true,
     setup(ctx) {
         // the Editor may have defined it first, with its own default
         if (!ctx.host.settings?.has?.(GRAPH_STATUS_SETTING)) {
             ctx.settings.define({ id: GRAPH_STATUS_SETTING, name: "Show the graph's execution model and run state on the canvas", default: false });
         }
+        ctx.onGraph((graph, scope) => {
+            scope.onEvent("execution-model-changed", () => {
+                for (const canvas of ctx.host.extensions.canvases) {
+                    if (graphStatusRoot(canvas) === graph) canvas.setDirty(true, true);
+                }
+            });
+        });
         ctx.onCanvas((canvas, canvasCtx) => {
+            let menu;
+            const clear = () => {
+                menu?.close();
+                menu = null;
+                canvas._graph_status_rect = null;
+            };
+            canvasCtx.onEvent("canvas-graph-changed", clear);
             canvasCtx.on("onDrawOverlay", (_info, c2d) => drawGraphStatus(canvas, c2d));
             canvasCtx.on("onMouse", (_info, e) => {
-                if (e?.button !== undefined && e.button !== 0) return undefined;
+                if (!graphStatusEnabled() || (e?.button !== undefined && e.button !== 0)) return undefined;
                 const [x, y] = canvas.last_mouse_position ?? [];
                 if (!isOverGraphStatus(canvas, x, y)) return undefined;
-                LiteGraph.ContextMenu(graphStatusMenu(canvas), { event: e, title: "Execution model" });
+                menu?.close();
+                menu = LiteGraph.ContextMenu(graphStatusMenu(canvas), { event: e, title: "Execution model" });
                 return false; // handled: the canvas does not start a gesture
             });
+            return clear;
         });
     },
 };

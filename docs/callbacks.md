@@ -346,6 +346,7 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `link-dropped-on-empty` | `{ node: LGraphNode; slot: number; output: INodeOutputSlot \| null; input: INodeInputSlot \| null; type: string \| number \| undefined; canvasX: number; canvasY: number; event: PointerEvent }` | a dragged link was released on empty canvas; preventDefault() skips the default menu |
 | `subgraph-opened` | `{ graph: LGraph; parent: LGraph \| null }` |  |
 | `subgraph-closed` | `{ graph: LGraph; subgraph: LGraph; node: LGraphNode \| null }` |  |
+| `canvas-graph-changed` | `{ graph: LGraph \| null; previous: LGraph \| null }` | the viewport attached to, switched to, or detached from a graph |
 | `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute> }` |  |
 | `disposed` | `{ canvas: LGraphCanvas }` |  |
 | `command-executed` | `{ canvas: LGraphCanvas; commandId: string; source: string }` | a registered command ran on this canvas; source identifies the keyboard, menu, panel or API |

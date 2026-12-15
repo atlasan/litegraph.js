@@ -1285,6 +1285,66 @@ async function main() {
             await tapKey(ESCAPE);
         });
 
+        await step('switch bundled extensions live and restore a saved shortcut', async () => {
+            await wireFixture();
+            const toggle = async (name, enabled) => {
+                const selector = JSON.stringify(`#option-panel [data-property="LiteGraph.Extensions.${name}.Enabled"] .lg-switch`);
+                await evaluate(`(() => {
+                    if (!graphcanvas.options_panel) graphcanvas.showShowGraphOptionsPanel();
+                    graphcanvas.options_panel.showTab('settings');
+                    const row = document.querySelector(${selector});
+                    row.closest('details').open = true;
+                    row.scrollIntoView({ block: 'center' });
+                })()`);
+                const pos = await json(`(() => {
+                    const rect = document.querySelector(${selector}).getBoundingClientRect();
+                    return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
+                })()`);
+                await click(pos);
+                await waitFor(`__lgSmoke.LiteGraph.extensions.isEnabled(${JSON.stringify(name)}) === ${enabled}`, `${name} switched ${enabled ? 'on' : 'off'}`);
+            };
+            const auto = 'litegraph.autoconnect';
+            const status = 'litegraph.graph_status';
+            const focusSource = () => evaluate('graphcanvas.closePanels(); graphcanvas.selectNodes([wireFixture.from]); graphcanvas.canvas.focus()');
+            const target = await toClient([460, 230]);
+            await evaluate('__lgSmoke.LiteGraph.keybindings.setUserBinding("d", "litegraph.autoconnect")');
+            try {
+                await focusSource();
+                await tapKey('d');
+                await toggle(auto, false);
+                await evaluate('graphcanvas.closePanels(); graphcanvas.canvas.focus()');
+                await click(target);
+                expect(await json('wireFixture.to.inputs[0].link === null'), 'the pending Auto Connect should be canceled');
+                await focusSource();
+                await tapKey('d');
+                expect(await json('graphcanvas.node_panel?.node === wireFixture.from'), 'the saved inactive shortcut should fall back to Details');
+                await tapKey('?');
+                await waitFor('document.querySelector(\'#shortcuts-panel [data-command="litegraph.autoconnect"]\')?.textContent.includes("Extension off")', 'inactive shortcut in the Shortcuts panel');
+                await tapKey(ESCAPE);
+                await toggle(auto, true);
+                await focusSource();
+                await tapKey('d');
+                await click(target);
+                await waitFor('wireFixture.to.inputs[0].link != null', 'the restored Auto Connect shortcut');
+                await ctrl('z');
+                expect(await json('__lgSmoke.links().length === 0'), 'Auto Connect should undo in one step');
+
+                await evaluate('__lgSmoke.LiteGraph.settings.set("LiteGraph.Canvas.GraphStatus", true); graphcanvas.draw(true, true)');
+                await waitFor('!!graphcanvas._graph_status_rect', 'visible graph status chip');
+                await toggle(status, false);
+                expect(await json('!graphcanvas._graph_status_rect'), 'Graph Status should clean up its overlay immediately');
+                await toggle(status, true);
+                await waitFor('!!graphcanvas._graph_status_rect', 'graph status restored with its saved display preference');
+            } finally {
+                await evaluate(`(() => { const { LiteGraph } = __lgSmoke;
+                    LiteGraph.keybindings.clearUserBinding('d');
+                    LiteGraph.extensions.setEnabled('${auto}', true);
+                    LiteGraph.extensions.setEnabled('${status}', true);
+                    graphcanvas.closePanels();
+                })()`);
+            }
+        });
+
         await step('insert a node from Search in the A and right-click menus', async () => {
             await wireFixture();
             for (const [mode, point] of [['keyboard', [380, 110]], ['pointer', [650, 310]]]) {

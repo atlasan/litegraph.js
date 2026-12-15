@@ -189,6 +189,61 @@ describe('quick connect extension', () => {
         expect(graph.links[third.inputs[1].link].origin_id).toBe(dst.id);
         expect(quick.chainNodes(graph, [src])).toBe(0);
     });
+
+    test('a link drop respects the first claim and keeps the native fallback during live disable', () => {
+        const { canvas, src } = setup();
+        const name = quick.quickConnectExtension.name;
+        const setting = 'LiteGraph.LinkRelease.Action';
+        const was = LiteGraph.release_link_on_empty_shows_menu;
+        const out = src.getConnectionPos(false, 0);
+        const move = [out[0] + 50, out[1]];
+        const empty = [700, 600];
+        const show = jest.spyOn(canvas, 'showLinkReleaseAction').mockImplementation(action => action !== 'search-box');
+        const observed = jest.fn();
+        const stopObserving = canvas.events.on('link-dropped-on-empty', observed, { priority: -1 });
+        const claim = canvas.events.on('link-dropped-on-empty', event => event.preventDefault(), { priority: 1 });
+        try {
+            LiteGraph.release_link_on_empty_shows_menu = true;
+            LiteGraph.settings.set(setting, 'search-box');
+            drag(canvas, [out, move, empty]);
+            expect(show).not.toHaveBeenCalled();
+            expect(observed.mock.calls[0][0].defaultPrevented).toBe(true);
+
+            claim();
+            drag(canvas, [out, move, empty]);
+            expect(show.mock.calls.map(([action]) => action)).toEqual(['search-box', 'context-menu']);
+            show.mockClear();
+
+            LiteGraph.settings.set(setting, 'context-menu');
+            const second = jest.fn(event => canvas.tryLinkReleaseAction(event, 'none'));
+            const stopCompeting = canvas.events.on('link-dropped-on-empty', second, { priority: -1 });
+            try {
+                drag(canvas, [out, move, empty]);
+                expect(show.mock.calls.map(([action]) => action)).toEqual(['context-menu']);
+                expect(second).toHaveReturnedWith(false);
+            } finally { stopCompeting(); }
+            show.mockClear();
+            LiteGraph.settings.set(setting, 'search-box');
+
+            canvas.processMouseDown(ev(...out));
+            canvas.processMouseMove(ev(...move));
+            expect(canvas.linkConnector.isConnecting).toBe(true);
+            LiteGraph.extensions.setEnabled(name, false);
+            expect(canvas.linkConnector.isConnecting).toBe(true);
+            canvas.processMouseUp(ev(...empty, { buttons: 0 }));
+            expect(show.mock.calls.map(([action]) => action)).toEqual(['context-menu']);
+            LiteGraph.extensions.setEnabled(name, true);
+            expect(LiteGraph.settings.get(setting)).toBe('search-box');
+        } finally {
+            claim();
+            stopObserving();
+            LiteGraph.release_link_on_empty_shows_menu = was;
+            LiteGraph.extensions.setEnabled(name, true);
+            LiteGraph.settings.reset(setting);
+            LiteGraph.settings.reset(`LiteGraph.Extensions.${name}.Enabled`);
+            canvas.dispose();
+        }
+    });
 });
 
 describe('gestures on CanvasPointer (wave 2b)', () => {

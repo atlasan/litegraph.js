@@ -71,7 +71,7 @@ Mode 4 is BYPASS, as in ComfyUI: the node passes its inputs on as a wire. ON_REQ
 
 ## Platform and ecosystem
 
-- **Extensions:** `LiteGraph.registerExtension(def)` adds commands, key bindings, settings, menus and hooks, and removes them all again when it is unregistered.
+- **Extensions:** `LiteGraph.registerExtension(def)` tracks contributions at the extension, canvas, and graph lifetimes. An extension can opt into a live editor switch. Graph ownership is shared by its views, and hosts can retain a graph scope independently. [Extension authoring](guide.md#extensions)
 - **Packs:** `LiteGraph.packs` holds pack manifests (id, version, `requires.litegraph`, nodes). Nodes carry their pack and version. A missing type is reported with its source, and replacement mappings are data that can be applied on load.
 - **Search:** `LiteGraph.nodeSearch` ranks node definitions (`LiteGraph.getNodeDefinition`).
 - **Execution state:** a versioned message format (`LiteGraph.ExecutionState`) shares node status, progress and errors between the runner and the editor.

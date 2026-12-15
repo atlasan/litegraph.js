@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-14 | [Bundled editor extension lifecycle](2026-12-14-bundled-editor-extension-lifecycle.md) | Live switches and scoped cleanup for Auto Connect, Quick Connect, and Graph Status |
 | 2026-12-14 | [RC3 linked release closure](2026-12-14-rc3-closure.md) | Full clean-clone release CI; exact RC3 host vendor/embedded version, fresh production save/reopen/ZIP, 23 standalone cases and 277 committed asset hashes |
 | 2026-12-14 | [RC3 source milestone](2026-12-14-rc3-milestone.md) | Version-aligned 12-bundle milestone; required gate phases and snapshot passed, clean-clone release proof follows |
 | 2026-12-13 | [Host dependency and render-check closure](2026-12-13-host-dependency-render-checks.md) | 13 production findings resolved; committed lock; full host 163/163, production 23/23, NSP save/reopen/ZIP and 277 committed asset hashes; upstream candidates reviewed |
