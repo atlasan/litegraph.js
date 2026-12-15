@@ -36,6 +36,8 @@ export function chainNodes(graph, nodes) {
 
 export const quickConnectExtension = {
     name: "litegraph.quickconnect",
+    label: "Quick Connect",
+    toggleable: true,
     settings: [
         { id: "LiteGraph.LinkRelease.Action", name: "Link released on empty space", type: "combo", options: ACTIONS, default: "context-menu" },
         { id: "LiteGraph.LinkRelease.ShiftAction", name: "Link released on empty space with Shift", type: "combo", options: ACTIONS, default: "search-box" },
@@ -52,15 +54,14 @@ export const quickConnectExtension = {
         },
     }],
     setup(ctx) {
-        ctx.onCanvas((canvas) => {
-            ctx.onEvent(canvas, "link-dropped-on-empty", (event) => {
+        ctx.onCanvas((canvas, scope) => {
+            scope.onEvent("link-dropped-on-empty", (event) => {
                 if (!LiteGraph.release_link_on_empty_shows_menu) return;
                 const e = event.detail.event;
                 const id = e?.shiftKey ? "LiteGraph.LinkRelease.ShiftAction" : "LiteGraph.LinkRelease.Action";
                 const action = ctx.settings.get(id);
                 if (!ACTIONS.includes(action)) return; // unknown value: the canvas default applies
-                event.preventDefault();
-                canvas.showLinkReleaseAction(action, event.detail, e);
+                canvas.tryLinkReleaseAction(event, action);
             });
         });
     },

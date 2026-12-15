@@ -181,6 +181,34 @@ describe('ExtensionRegistry', () => {
         registry.register({ name: 'off', commands: [{ id: 'off.cmd', run() {} }] })();
         expect(host.commands.has('off.cmd')).toBe(false);
     });
+
+    test('a stored disabled extension is discoverable and its settings apply once on activation', () => {
+        const name = 'test.profileExtension';
+        const activation = `LiteGraph.Extensions.${name}.Enabled`;
+        const preference = 'Test.Extension.Value';
+        const storage = enabled => ({ load: () => ({ [activation]: enabled, [preference]: 'saved' }) });
+        const settings = new SettingsRegistry(storage(false));
+        const registry = new ExtensionRegistry({ settings, commands: new CommandRegistry() });
+        const onChange = jest.fn();
+        const dispose = registry.register({
+            name, toggleable: true,
+            commands: [{ id: 'test.profileCommand', run() {} }],
+            settings: [{ id: preference, default: 'initial', onChange }],
+        });
+        try {
+            expect(registry.has(name)).toBe(true);
+            expect(registry.isEnabled(name)).toBe(false);
+            expect(registry.isCommandInactive('test.profileCommand')).toBe(true);
+            expect(onChange).not.toHaveBeenCalled();
+            settings.setStorage(storage(true));
+            expect(registry.isEnabled(name)).toBe(true);
+            expect(onChange.mock.calls).toEqual([['saved', undefined]]);
+            settings.setStorage(storage(false));
+            expect(registry.isEnabled(name)).toBe(false);
+            expect(settings.has(preference)).toBe(false);
+            expect(settings.get(preference)).toBe('saved');
+        } finally { dispose(); }
+    });
 });
 
 describe('canvas integration', () => {
@@ -196,8 +224,7 @@ describe('canvas integration', () => {
     });
     afterEach(() => { dom.window.close(); delete globalThis.window; delete globalThis.document; jest.restoreAllMocks(); });
 
-    function setup() {
-        const graph = new LGraph();
+    function setup(graph = new LGraph()) {
         const el = document.createElement('canvas');
         document.querySelector('main').appendChild(el);
         const canvas = new LGraphCanvas(el, graph, { skip_render: true });
@@ -272,6 +299,102 @@ describe('canvas integration', () => {
         press(el, 'j', { ctrlKey: true, altKey: true });
         expect(runs).toEqual([1]);
         canvas.dispose();
+    });
+
+    test('canvas contributions close independently and graph contributions follow their owners', () => {
+        const { graph, canvas: first } = setup();
+        const { canvas: second } = setup(graph);
+        const registry = LiteGraph.extensions;
+        const release = registry.retainGraph(graph);
+        const viewEvent = jest.fn();
+        const closedView = jest.fn();
+        const graphEvent = jest.fn();
+        const closedGraph = jest.fn();
+        const name = 'test.scoped';
+        const dispose = LiteGraph.registerExtension({
+            name, toggleable: true,
+            setup(ctx) {
+                ctx.onCanvas((canvas, scope) => {
+                    if (canvas !== first && canvas !== second) return;
+                    scope.onEvent('selection-changed', viewEvent);
+                    return () => closedView(canvas);
+                });
+                ctx.onGraph((owner, scope) => {
+                    if (owner !== graph) return;
+                    scope.onEvent('graph-changed', graphEvent);
+                    return closedGraph;
+                });
+            },
+        });
+        try {
+            first.dispose();
+            first.events.dispatch('selection-changed', {});
+            second.events.dispatch('selection-changed', {});
+            graph.events.dispatch('graph-changed', {});
+            expect(closedView.mock.calls).toEqual([[first]]);
+            expect(viewEvent).toHaveBeenCalledTimes(1);
+            expect(graphEvent).toHaveBeenCalledTimes(1);
+            second.setGraph(new LGraph());
+            graph.events.dispatch('graph-changed', {});
+            expect(graphEvent).toHaveBeenCalledTimes(2);
+            expect(closedGraph).not.toHaveBeenCalled();
+            release();
+            expect(closedGraph).toHaveBeenCalledTimes(1);
+            registry.setEnabled(name, false);
+            second.events.dispatch('selection-changed', {});
+            expect(viewEvent).toHaveBeenCalledTimes(1);
+            registry.setEnabled(name, true);
+            second.events.dispatch('selection-changed', {});
+            expect(viewEvent).toHaveBeenCalledTimes(2);
+        } finally {
+            dispose();
+            release();
+            second.dispose();
+        }
+    });
+
+    test('an inactive saved shortcut uses the default until re-enabled and a failed setup rolls back', () => {
+        const registry = LiteGraph.extensions;
+        const keys = LiteGraph.keybindings;
+        const { canvas, el } = setup();
+        const available = jest.fn();
+        const custom = jest.fn();
+        const name = 'test.shortcutOwner';
+        let fail = false;
+        const removeDefault = LiteGraph.commands.register({ id: 'test.available', run: available });
+        const removeKey = keys.add({ combo: 'j', commandId: 'test.available' });
+        const dispose = LiteGraph.registerExtension({
+            name, toggleable: true,
+            commands: [{ id: 'test.custom', run: custom }],
+            setup() { if (fail) throw new Error('test activation failure'); },
+        });
+        try {
+            keys.setUserBinding('j', 'test.custom');
+            press(el, 'j');
+            registry.setEnabled(name, false);
+            press(el, 'j');
+            expect(available).toHaveBeenCalledTimes(1);
+            expect(keys.exportUserLayer().bindings.j).toBe('test.custom');
+            fail = true;
+            expect(() => registry.setEnabled(name, true)).toThrow('test activation failure');
+            expect(registry.isEnabled(name)).toBe(false);
+            expect(LiteGraph.commands.has('test.custom')).toBe(false);
+            fail = false;
+            registry.setEnabled(name, true);
+            press(el, 'j');
+            expect(custom).toHaveBeenCalledTimes(2);
+            registry.setEnabled(name, false);
+            keys.setUserBinding('j', null);
+            press(el, 'j');
+            expect(available).toHaveBeenCalledTimes(1);
+        } finally {
+            keys.clearUserBinding('j');
+            dispose();
+            LiteGraph.settings.reset(`LiteGraph.Extensions.${name}.Enabled`);
+            removeKey();
+            removeDefault();
+            canvas.dispose();
+        }
     });
 });
 

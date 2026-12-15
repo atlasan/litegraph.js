@@ -1646,6 +1646,8 @@ export interface LGraphCanvasEventMap {
     };
     "subgraph-opened": { graph: LGraph; parent: LGraph | null };
     "subgraph-closed": { graph: LGraph; subgraph: LGraph; node: LGraphNode | null };
+    /** the viewport attached to, switched to, or detached from a graph */
+    "canvas-graph-changed": { graph: LGraph | null; previous: LGraph | null };
     "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute> };
     disposed: { canvas: LGraphCanvas };
     /** a registered command ran on this canvas; source identifies the keyboard, menu, panel or API */
@@ -2281,6 +2283,7 @@ export declare class LGraphCanvas {
     /** draws floating links, dashed and dimmed */
     drawFloatingLinks(ctx: CanvasRenderingContext2D): void;
     showLinkReleaseAction(action: "context-menu" | "search-box" | "none", dropped: { node: LGraphNode; output?: INodeOutputSlot | null; input?: INodeInputSlot | null }, e: any): boolean;
+    tryLinkReleaseAction(event: LGraphEvent<LGraphCanvasEventMap["link-dropped-on-empty"], LGraphCanvas>, action: "context-menu" | "search-box" | "none"): boolean;
     renameNodes(nodes: LGraphNode[], event?: MouseEvent): boolean;
     getNodeTooltipText(node: LGraphNode): string;
     setSelectedInputWidgetVisibility(node: LGraphNode, visible?: boolean): void;
@@ -2798,6 +2801,8 @@ export declare class KeybindingRegistry {
     combosFor(commandId: string): string[];
     /** called after the user layer changes, with exportUserLayer() */
     onUserLayerChange: ((layer: { bindings: Record<string, string | null>; unset: string[] }) => void) | null;
+    /** a saved assignment to an inactive extension may use contextual defaults */
+    isCommandInactive?: (id: string) => boolean;
     handleKeyDown(event: KeyboardEvent, ctx?: CommandContext): boolean;
 }
 export interface SettingsStorage {
@@ -2830,9 +2835,13 @@ export declare class SettingsRegistry {
     set<T = any>(id: string, value: T): boolean;
     reset(id: string): boolean;
 }
-export interface ExtensionCanvasContext {
+export interface ExtensionTargetContext<Target, Events> {
     on(name: string, callback: (info: CallbackInfo, ...args: any[]) => any, options?: CallbackOptions): () => void;
+    onEvent<K extends keyof Events & string>(type: K, callback: (event: LGraphEvent<Events[K], Target>) => void, options?: ListenerOptions): () => void;
+    onEvent(type: "*", callback: (event: LGraphEvent<Events[keyof Events], Target>) => void, options?: ListenerOptions): () => void;
+    addDisposer(dispose: () => void): () => void;
 }
+export interface ExtensionCanvasContext extends ExtensionTargetContext<LGraphCanvas, LGraphCanvasEventMap> {}
 export interface ExtensionContext {
     name: string;
     host: object;
@@ -2842,6 +2851,7 @@ export interface ExtensionContext {
     on(name: string, callback: (info: CallbackInfo, ...args: any[]) => any, options?: CallbackOptions): () => void;
     onTarget(target: CallbackHost<any>, name: string, callback: (info: CallbackInfo, ...args: any[]) => any, options?: CallbackOptions): () => void;
     onCanvas(fn: (canvas: LGraphCanvas, ctx: ExtensionCanvasContext) => void | (() => void)): void;
+    onGraph(fn: (graph: LGraph, ctx: ExtensionTargetContext<LGraph, LGraphEventMap>) => void | (() => void)): void;
     menus: { register(location: MenuLocation, provider: MenuProvider): () => void };
     /** side panel sections and editors, removed on dispose */
     panels: { registerSection(section: PanelSectionDefinition): () => void; registerEditor(name: string, editor: PanelEditor): () => void };
@@ -2854,6 +2864,9 @@ export interface ExtensionContext {
 }
 export interface ExtensionDefinition {
     name: string;
+    label?: string;
+    /** expose an editor-wide live switch in Settings */
+    toggleable?: boolean;
     version?: string;
     requires?: string[];
     commands?: CommandDefinition[];
@@ -2869,9 +2882,15 @@ export declare class ExtensionRegistry {
     disabled: Set<string>;
     readonly canvases: LGraphCanvas[];
     attachCanvas(canvas: LGraphCanvas): void;
+    retainGraph(graph: LGraph): () => void;
     has(name: string): boolean;
     list(): string[];
     get(name: string): ExtensionDefinition | null;
+    isEnabled(name: string): boolean;
+    setEnabled(name: string, enabled: boolean): boolean;
+    inactiveCommands(): Readonly<CommandDefinition>[];
+    isCommandInactive(id: string): boolean;
+    onChange(listener: (name: string) => void): () => void;
     register(def: ExtensionDefinition): () => void;
     unregister(name: string): boolean;
 }

@@ -216,6 +216,12 @@ WebGL FX follows WebGL Textures on `LG/dev_node_base`. The four FX types and sha
 - Folding the canvas pointer flags and DragAndScale's own listeners into `CanvasPointer`.
 - Collapsing CallbackHandler and `LGraphEventTarget` into a single pipe. Both are bridged through the extension context today, and the main points emit typed events. **Not done in Wave 2, and out of scope in Wave 6. Core done in [Wave 7](#wave-7-event-integration-done).**
 
+## Bundled editor extension lifecycle track
+
+The pilot builds on Wave 1 registration and Wave 7 event ordering. Auto Connect, Quick Connect, and Graph Status have live switches in the bundled editor. Extensions own their canvas and graph contributions independently, a shared graph keeps one contribution across its views, and inactive extension shortcuts use the applicable default while their saved assignments are preserved. [Extension authoring](../../docs/guide.md#extensions) · [Execution record](../executions/2026-12-14-bundled-editor-extension-lifecycle.md)
+
+Follow up with real panel and viewport contributions before expanding editor activation controls to individual graphs or views. Scope preference storage with those consumers, then build on the existing panel host, search, and menu registries for the catalogued panel provenance, owned UI layers, and menu IDs (CFY-47, CFY-49, CFY-50). Keep idle loading and full editor profiles downstream of the lifecycle contract.
+
 ## Wave 2: authoring core (done)
 
 **2a** ([execution record](../executions/2026-11-20-wave2a-authoring.md)): subgraph conversion and unpack (B2, B3), group fit / mode / group-selected, clipboard fragments with groups and reroutes plus `insertFragment`, and ranked search with `i:` `o:` `c:` `s:` and definition filters.

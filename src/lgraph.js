@@ -467,7 +467,8 @@ export class LGraph {
         if (!isCanvas) {
             throw new Error("attachCanvas expects a LiteGraph.LGraphCanvas instance");
         }
-        if (graphcanvas.graph && graphcanvas.graph != this) {
+        const previous = graphcanvas.graph ?? null;
+        if (previous && previous !== this) {
             LiteGraph.log_debug("lgraph","attachCanvas","detaching previous");
             graphcanvas.graph.detachCanvas(graphcanvas);
         }
@@ -481,6 +482,7 @@ export class LGraph {
         }else{
             LiteGraph.log_debug("lgraph","attachCanvas","canvas was already attached");
         }
+        if (previous !== this) graphcanvas._emit?.("canvas-graph-changed", { graph: this, previous });
     }
 
     /**

@@ -151,8 +151,10 @@ export class KeybindingRegistry {
         if (this._user.has(normalized)) {
             const commandId = this._user.get(normalized);
             if (!commandId) return [];
-            const defaults = this._defaults.filter((entry) => entry.commandId === commandId);
-            return [{ combo: normalized, commandId, allowRepeat: !defaults.length || defaults.some((entry) => entry.allowRepeat) }];
+            if (!this.isCommandInactive?.(commandId)) {
+                const defaults = this._defaults.filter((entry) => entry.commandId === commandId);
+                return [{ combo: normalized, commandId, allowRepeat: !defaults.length || defaults.some((entry) => entry.allowRepeat) }];
+            }
         }
         return this._defaults
             .filter((entry) => entry.combo === normalized && !this._unset.has(`${normalized}|${entry.commandId}`))
@@ -163,7 +165,7 @@ export class KeybindingRegistry {
     combosFor(commandId) {
         const combos = new Set();
         for (const entry of this._defaults) {
-            if (entry.commandId === commandId && !this._user.has(entry.combo) && !this._unset.has(`${entry.combo}|${commandId}`)) combos.add(entry.combo);
+            if (entry.commandId === commandId && this.resolve(entry.combo).some(binding => binding.commandId === commandId)) combos.add(entry.combo);
         }
         for (const [combo, id] of this._user) if (id === commandId) combos.add(combo);
         return [...combos];

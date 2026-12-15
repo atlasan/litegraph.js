@@ -6,42 +6,54 @@
 
 import { LiteGraph } from "../litegraph.js";
 
-// canvas -> pending call_once handler id, so a second "a" or disposing the extension disarms it
-const pending = new Map();
-
-function disarm(graphcanvas) {
-    const id = pending.get(graphcanvas);
-    if (id === undefined) return;
-    pending.delete(graphcanvas);
-    graphcanvas.unregisterCallbackHandler("onMouseDown", id);
-}
+const armByCanvas = new WeakMap();
 
 export const autoconnectExtension = {
     name: "litegraph.autoconnect",
+    label: "Auto Connect",
+    toggleable: true,
     commands: [{
         id: "litegraph.autoconnect",
         label: "Auto-connect selection to the next clicked node",
         category: "edit",
-        when: (ctx) => !!ctx.canvas?.graph && !ctx.canvas.read_only && ctx.selectedNodes?.length > 0,
-        run(ctx) {
-            const graphcanvas = ctx.canvas;
-            const sources = [...ctx.selectedNodes];
-            disarm(graphcanvas);
-            const id = graphcanvas.registerCallbackHandler("onMouseDown", (info, e) => {
-                pending.delete(graphcanvas);
-                const graph = graphcanvas.graph;
-                const target = graph?.getNodeOnPos(e.canvasX, e.canvasY, graphcanvas.visible_nodes, 5);
-                if (!target) return;
-                graph.transact("autoconnect", () => {
-                    for (const source of sources) graph.autoConnectNodes(source, target);
-                });
-            }, { call_once: true });
-            pending.set(graphcanvas, id);
-        },
+        when: (ctx) => !!ctx.canvas?.graph && !ctx.canvas.read_only && !ctx.canvas.live_mode
+            && ctx.selectedNodes?.length > 0 && armByCanvas.has(ctx.canvas),
+        run: (ctx) => armByCanvas.get(ctx.canvas)?.([...ctx.selectedNodes]),
     }],
     keybindings: [{ combo: "a", commandId: "litegraph.autoconnect" }],
     setup(ctx) {
-        ctx.addDisposer(() => { for (const canvas of [...pending.keys()]) disarm(canvas); });
+        ctx.onCanvas((canvas, scope) => {
+            let cancelClick;
+            let cancelOnConfigure;
+            const cancel = () => {
+                cancelClick?.();
+                cancelOnConfigure?.();
+                cancelClick = cancelOnConfigure = null;
+            };
+            const arm = (sources) => {
+                cancel();
+                const graph = canvas.graph;
+                cancelClick = scope.on("onMouseDown", (_info, event) => {
+                    cancel();
+                    if (canvas.graph !== graph || canvas.read_only || canvas.live_mode) return;
+                    const target = graph.getNodeOnPos(event.canvasX, event.canvasY, canvas.visible_nodes, 5);
+                    if (!target) return;
+                    graph.transact("autoconnect", () => {
+                        for (const source of sources) {
+                            if (graph.getNodeById(source.id) === source) graph.autoConnectNodes(source, target);
+                        }
+                    });
+                });
+                cancelOnConfigure = scope.addDisposer(graph.events.on("configured", cancel));
+            };
+            armByCanvas.set(canvas, arm);
+            scope.onEvent("canvas-graph-changed", cancel);
+            scope.on("onKeyDown", (_info, event) => { if (event.key === "Escape") cancel(); });
+            return () => {
+                cancel();
+                if (armByCanvas.get(canvas) === arm) armByCanvas.delete(canvas);
+            };
+        });
     },
 };
 

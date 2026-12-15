@@ -38,10 +38,12 @@ export class SettingsRegistry {
     setStorage(storage) {
         this._storage = storage;
         // values as they were before the switch, so onChange reports what actually changed
-        const before = new Map([...this._defs.keys()].map((id) => [id, this.get(id)]));
+        const before = [...this._defs.values()].map((def) => [def, this.get(def.id)]);
         const loaded = storage?.load?.() ?? {};
         this._values = (loaded && typeof loaded === "object") ? { ...loaded } : {};
-        for (const def of this._defs.values()) this._applyLoaded(def, before.get(def.id));
+        for (const [def, previous] of before) {
+            if (this._defs.get(def.id) === def) this._applyLoaded(def, previous);
+        }
     }
 
     _save() {

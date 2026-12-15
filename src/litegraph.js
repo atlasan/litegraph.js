@@ -956,6 +956,7 @@ export class LiteGraphClass {
             });
         }
         this.extensions ??= new ExtensionRegistry(this);
+        this.keybindings.isCommandInactive ??= (id) => this.extensions.isCommandInactive?.(id) === true;
         this.layout ??= new LayoutRegistry();
         this.palette ??= new NodePalette(this);
         if (!this.settings.has("LiteGraph.Palette.Favorites")) {

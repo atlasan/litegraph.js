@@ -1263,6 +1263,7 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                         commit: (v) => {
                             try {
                                 settings.set(def.id, v);
+                                if (!Object.is(settings.get(def.id), v)) return false;
                                 if (def.id === "LiteGraph.Node.AutoInputWidgets") graphcanvas.node_panel?.refresh();
                             } catch (error) {
                                 graphcanvas.showExecutionNotice(error.message);
@@ -1317,6 +1318,9 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
     });
     refresh();
     panel.refresh = refresh;
+    panel.addDisposer(LiteGraph.extensions?.onChange(() => queueMicrotask(() => {
+        if (graphcanvas.options_panel === panel) refresh();
+    })));
     PanelHost.place(panel, graphcanvas.canvas.parentNode);
     return panel;
 };
@@ -1353,7 +1357,7 @@ PanelBuilder.showKeyboardShortcuts = function(canvas) {
     header.append(search, status, actions);
     panel.content.before(header);
     const labels = { canvas: "Editor", edit: "Editing", selection: "Selection", view: "View" };
-    const label = (command) => String(typeof command.label === "function" ? command.label(commands.contextFor(canvas)) : command.label);
+    const label = (command) => String(typeof command.label === "function" ? command.label(commands.contextFor(canvas)) : (command.label ?? command.id));
     const format = (combo) => combo.replace(/ $/, "space").replace(/arrow(left|right|up|down)/g, (_, key) => ({ left: "←", right: "→", up: "↑", down: "↓" })[key])
         .replace(/(^|\+)([a-z])/g, (_, prefix, letter) => prefix + letter.toUpperCase());
     const button = (parent, text, tooltip, callback) => {
@@ -1385,17 +1389,20 @@ PanelBuilder.showKeyboardShortcuts = function(canvas) {
     function render() {
         const query = search.value.trim().toLowerCase();
         const groups = new Map();
-        for (const command of commands.list()) {
+        const inactive = LiteGraph.extensions?.inactiveCommands() ?? [];
+        for (const command of [...commands.list(), ...inactive]) {
             const category = labels[command.category] ?? (command.category || "Other");
             const combos = keys.combosFor(command.id);
+            const disabled = !commands.has(command.id);
+            if (disabled && !combos.length) continue;
             if (![label(command), category, ...combos, ...combos.map(format)].join(" ").toLowerCase().includes(query)) continue;
             if (!groups.has(category)) groups.set(category, []);
-            groups.get(category).push({ command, combos });
+            groups.get(category).push({ command, combos, disabled });
         }
         panel.content.replaceChildren();
         for (const [category, rows] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
             panel.content.append(panelEl(doc, "h3", "lg-shortcut-category", category));
-            for (const { command, combos } of rows.sort((a, b) => label(a.command).localeCompare(label(b.command)))) {
+            for (const { command, combos, disabled } of rows.sort((a, b) => label(a.command).localeCompare(label(b.command)))) {
                 const row = panelEl(doc, "div", "lg-shortcut-row");
                 row.dataset.command = command.id;
                 row.append(panelEl(doc, "span", "lg-shortcut-label", label(command)));
@@ -1403,6 +1410,15 @@ PanelBuilder.showKeyboardShortcuts = function(canvas) {
                 for (const combo of combos) button(binding, format(combo), `Change ${format(combo)} for ${label(command)}`,
                     (event) => begin(command, combo, event.currentTarget));
                 if (!combos.length) binding.append(panelEl(doc, "span", "lg-shortcut-unbound", "Unbound"));
+                if (disabled) {
+                    const context = commands.contextFor(canvas);
+                    for (const combo of combos) {
+                        const effective = keys.resolve(combo).find(entry => commands.isEnabled(entry.commandId, context));
+                        const fallback = effective && commands.get(effective.commandId);
+                        binding.append(panelEl(doc, "span", "lg-shortcut-unbound",
+                            fallback ? `Extension off · ${format(combo)} uses ${label(fallback)}` : `Extension off · ${format(combo)} has no default here`));
+                    }
+                }
                 button(binding, "+", `Add a shortcut for ${label(command)}`, (event) => begin(command, null, event.currentTarget));
                 row.append(binding);
                 panel.content.append(row);
@@ -1440,7 +1456,9 @@ PanelBuilder.showKeyboardShortcuts = function(canvas) {
             search.focus();
             return;
         }
-        const conflicts = [...new Set(keys.resolve(combo).map((entry) => entry.commandId))].filter(id => id !== command.id);
+        const saved = keys.exportUserLayer().bindings;
+        const existing = Object.hasOwn(saved, combo) ? [saved[combo]] : [];
+        const conflicts = [...new Set([...existing, ...keys.resolve(combo).map(entry => entry.commandId)])].filter(id => id && id !== command.id);
         const save = () => {
             if (previous) keys.unbind(previous, command.id);
             keys.setUserBinding(combo, command.id);
@@ -1465,6 +1483,7 @@ PanelBuilder.showKeyboardShortcuts = function(canvas) {
     });
     reset();
     render();
+    panel.addDisposer(LiteGraph.extensions?.onChange(() => { reset(); render(); }));
     PanelHost.place(panel, canvas.canvas.parentNode);
     search.focus();
     return panel;
