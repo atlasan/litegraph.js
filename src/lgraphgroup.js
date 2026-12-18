@@ -164,12 +164,18 @@ export class LGraphGroup {
      * @returns {Array<object>} the nodes changed, with `skipped` (the nodes that refused the mode)
      */
     setNodesMode(mode) {
+        return this._changeNodeModes(() => mode);
+    }
+
+    _changeNodeModes(resolve) {
         const changed = [];
         // the nodes that refused the mode (not enumerable: the result stays a plain list)
         Object.defineProperty(changed, "skipped", { value: [], enumerable: false });
         if (!this.graph) return changed;
         this.recomputeInsideNodes();
-        for (const node of this._nodes.filter((n) => n.mode !== mode)) {
+        for (const node of this._nodes) {
+            const mode = resolve(node);
+            if (node.mode === mode) continue;
             const ok = node.changeMode ? node.changeMode(mode) !== false : ((node.mode = mode), true);
             (ok ? changed : changed.skipped).push(node);
         }

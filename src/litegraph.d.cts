@@ -2152,6 +2152,8 @@ export declare class LGraphCanvas {
 
     /** centers the camera on a given node */
     centerOnNode(node: LGraphNode): void;
+    frameItems(items: (LGraphNode | LGraphGroup)[]): void;
+    showJumpMenu(anchor?: HTMLElement): void;
     /** changes the zoom level of the graph (default is 1), you can pass also a place used to pivot the zoom */
     setZoom(value: number, center: Vector2): void;
     /** brings a node to front (above all other nodes) */
@@ -2277,7 +2279,7 @@ export declare class LGraphCanvas {
     /** the group's header toggle rectangle [x, y, w, h] (setting LiteGraph.Group.HeaderToggle), or null */
     getGroupToggleRect(group: LGraphGroup): number[] | null;
     isGroupMuted(group: LGraphGroup): boolean;
-    /** mutes the group's nodes, or sets them back to ALWAYS when all are muted; one undo step; returns the mode set */
+    /** mute or restore recorded node modes in one undo step, returning the first member mode */
     toggleGroupMuted(group: LGraphGroup): number;
     drawGroupToggle(group: LGraphGroup, ctx: CanvasRenderingContext2D): void;
     /** draws floating links, dashed and dimmed */
@@ -2961,6 +2963,8 @@ export interface ExecutionReport { model: string; issues: ExecutionIssue[] }
 export interface PackManifest {
     id: string;
     version: string;
+    /** Hide this pack's nodes from discovery while keeping them registered for saved graphs. */
+    hidden?: boolean;
     title?: string;
     description?: string;
     /** search tags inherited by the pack's node types */

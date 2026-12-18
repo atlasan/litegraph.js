@@ -60,6 +60,11 @@ export class Editor {
         };
         const graphcanvas = this.graphcanvas = new LGraphCanvas(canvas, graph);
 
+        // Let Space pan on first entry without taking focus from a field or dialog.
+        canvas.addEventListener("pointerenter", () => {
+            if (canvas.ownerDocument.activeElement === canvas.ownerDocument.body) canvas.focus({ preventScroll: true });
+        });
+
         graphcanvas.background_image = "imgs/grid.png";
         graph.onAfterExecute = () => {
             graphcanvas.draw(true);
@@ -159,7 +164,20 @@ export class Editor {
             if (node) this.graphcanvas.showShowNodePanel(node);
             else this.graphcanvas.showExecutionNotice("Select a node to show its details.");
         }, ".tools-left");
-        this.addToolsButton("starter_button", "Starter", null, () => this.showStarterGenerator(), ".tools-left");
+        this.addToolsButton("starter_button", "Quick start", null, () => this.showStarterGenerator(), ".tools-left");
+
+        this.addToolsButton("jump_button", "Jump", null, event => {
+            if (graphcanvas._closeJump) graphcanvas._closeJump();
+            else graphcanvas.showJumpMenu(event.currentTarget);
+        }, ".tools-left");
+        // Source-only pages have no View Tools extension or command bindings.
+        canvas.addEventListener("keydown", event => {
+            if (!LiteGraph.extensions?.has("litegraph.view_tools") && !event.defaultPrevented &&
+                event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyJ") {
+                event.preventDefault();
+                graphcanvas.showJumpMenu();
+            }
+        });
 
         // modified marker and draft autosave (settings LiteGraph.Editor.Autosave / AutosaveDelay)
         this.setupModifiedMarker();
@@ -198,7 +216,7 @@ export class Editor {
         this.starter_panel?.close();
         const panel = this.starter_panel = document.createElement("section");
         panel.className = "lg-starter-panel";
-        panel.setAttribute("aria-label", "Starter workflow generator");
+        panel.setAttribute("aria-label", "Quick start");
         const el = (tag, text, parent = panel) => {
             const item = document.createElement(tag);
             if (text) item.textContent = text;
@@ -206,7 +224,7 @@ export class Editor {
             return item;
         };
         const heading = el("div", "");
-        el("h2", "Starter workflow", heading);
+        el("h2", "Quick start", heading);
         const close = el("button", "Close", heading);
         const stopDismissal = PanelBuilder.watchDismissal(panel, () => panel.close());
         panel.close = () => {
@@ -215,24 +233,83 @@ export class Editor {
             this.starter_panel = null;
         };
         close.onclick = panel.close;
-        el("p", "Choose a pack or section to add its nodes.");
-        const packLabel = el("label", "Node pack ");
+        const canvas = this.graphcanvas;
+        const graph = canvas.graph;
+        const quick = el("div", "");
+        quick.className = "lg-quick-actions";
+        const action = (label, hint, run) => {
+            const button = el("button", label, quick);
+            el("small", hint, button);
+            button.onclick = async () => {
+                try { await run(); }
+                catch (error) { feedback.textContent = error.message; }
+            };
+            return button;
+        };
+        const frame = items => {
+            panel.close();
+            canvas.frameItems?.(items);
+            canvas.canvas?.focus();
+        };
+        const editable = () => {
+            if (canvas.graph !== graph || canvas.read_only) throw new Error("Open Quick start in an editable graph.");
+            if (graph.status === LGraph.STATUS_RUNNING) throw new Error("Stop playback first.");
+        };
+        const example = action("Add Number → Watch", "Change the number, then press Step to see its value.", () => {
+            editable();
+            const number = LiteGraph.createNode("basic/const");
+            const watch = LiteGraph.createNode("basic/watch");
+            if (!number || !watch) throw new Error("Load the basic nodes to use this example.");
+            const y = Math.max(100, ...[...graph._nodes, ...graph._groups].map(item => item.pos[1] + item.size[1] + 120));
+            graph.transact("quickStart", () => {
+                number.pos = [80, y];
+                watch.pos = [160 + number.size[0], y];
+                number.setProperty("value", 42);
+                graph.add(number);
+                graph.add(watch);
+                if (!number.connect(0, watch, 0)) throw new Error("Could not connect the example.");
+            }, { rollback: true });
+            canvas.selectNodes?.([number, watch]);
+            frame([number, watch]);
+        });
+        example.disabled = !!canvas.read_only;
+        action("Browse nodes", "Double-click empty canvas to search. Drag between sockets to connect.", () => {
+            panel.close();
+            this.togglePalette(true);
+        });
+        action("Fit workflow", "Hold Space and move to pan. Scroll to zoom.", () => {
+            frame([...canvas.graph._nodes, ...canvas.graph._groups]);
+        });
+        const organize = action("Organize", "Arrange two or more selected nodes, or the whole graph. Pinned nodes stay put.", async () => {
+            editable();
+            const selected = Object.values(canvas.selected_nodes ?? {});
+            const nodes = selected.length > 1 ? selected : graph._nodes;
+            if (nodes.length < 2) throw new Error("Add at least two nodes to organize.");
+            await graph.autoLayout({ nodes, engine: "layered" });
+            if (this.starter_panel === panel && canvas.graph === graph) frame(nodes);
+        });
+        organize.disabled = !!canvas.read_only;
+        const feedback = el("p", "");
+        feedback.setAttribute("role", "alert");
+        const inventory = el("details", "");
+        el("summary", "Place nodes by pack or section", inventory);
+        el("p", "Preview the types below. Stop playback before adding them as disconnected groups.", inventory);
+        const packLabel = el("label", "Node pack ", inventory);
         const pack = el("select", "", packLabel);
         pack.setAttribute("aria-label", "Node pack");
-        const categoryLabel = el("label", "Section ");
+        const categoryLabel = el("label", "Section ", inventory);
         const category = el("select", "", categoryLabel);
         category.setAttribute("aria-label", "Section");
         const option = (select, value, text) => { const opt = el("option", text, select); opt.value = value; };
         const scope = () => ({ pack: pack.value || undefined, category: category.value || undefined });
-        const status = el("p", "");
+        const status = el("p", "", inventory);
         status.setAttribute("role", "status");
-        const list = el("div", "");
+        const list = el("div", "", inventory);
         list.className = "lg-starter-list";
-        const actions = el("div", "");
+        const actions = el("div", "", inventory);
         const insert = el("button", "Add nodes to workflow", actions);
         const refresh = el("button", "Refresh packs", actions);
         const download = el("button", "Export metadata", actions);
-        el("p", "Stop playback before adding nodes.");
         let entries = [];
         const render = () => {
             entries = LiteGraph.palette.starterPreview(scope());
@@ -252,7 +329,7 @@ export class Editor {
             const previousPack = pack.value, previousCategory = category.value;
             pack.replaceChildren(); category.replaceChildren();
             option(pack, "", "All packs"); option(category, "", "All sections");
-            const defs = LiteGraph.listNodeDefinitions();
+            const defs = LiteGraph.listNodeDefinitions({ includeHidden: false });
             for (const id of [...new Set(defs.map((def) => def.pack?.id).filter(Boolean))].sort()) {
                 option(pack, id, LiteGraph.packs.get(id)?.title ?? id);
             }
@@ -265,7 +342,9 @@ export class Editor {
         refresh.onclick = reload;
         insert.onclick = () => {
             try {
-                const result = LiteGraph.palette.insertStarter(this.graphcanvas, scope());
+                editable();
+                const result = LiteGraph.palette.insertStarter(canvas, scope());
+                if (result.nodes.length) canvas.frameItems?.(result.nodes);
                 status.textContent = `Added ${result.nodes.length} nodes. ${result.skipped.length} skipped.`;
                 if (result.skipped.length) status.textContent += " " + result.skipped.map((item) => `${item.type}: ${item.reason}`).join("; ");
             } catch (error) { status.textContent = error.message; }
@@ -283,7 +362,7 @@ export class Editor {
         });
         this.content.appendChild(panel);
         reload();
-        pack.focus();
+        close.focus();
         return panel;
     }
 
@@ -408,7 +487,9 @@ export class Editor {
 
     onSaveButton() {}
 
-    onPlayButton() {
+    onPlayButton(event) {
+        // A pointer click leaves the native Stop button focused. Space would activate it again.
+        if (event?.detail) this.canvas.focus({ preventScroll: true });
         var graph = this.graph;
         if (graph.status == LGraph.STATUS_STOPPED) {
             const reason = graph.getExecutionBlockReason();
@@ -419,7 +500,8 @@ export class Editor {
         }
     }
 
-    onPlayStepButton() {
+    onPlayStepButton(event) {
+        if (event?.detail) this.canvas.focus({ preventScroll: true });
         var graph = this.graph;
         const reason = graph.getExecutionBlockReason();
         if (reason) return this.graphcanvas.showExecutionNotice(reason);
@@ -793,7 +875,8 @@ export class NodePalettePanel {
             return details;
         };
         if (!this.query && !this.favoritesOnly) {
-            const recent = palette.recent().map((type) => LiteGraph.getNodeDefinition(type)).filter(Boolean);
+            const visible = new Map(palette.definitions().map((def) => [def.type, def]));
+            const recent = palette.recent().map((type) => visible.get(type)).filter(Boolean);
             if (recent.length) {
                 const group = section("recent", "Recent");
                 for (const def of recent) group.appendChild(this.item({ ...def, favorite: palette.isFavorite(def.type) }));

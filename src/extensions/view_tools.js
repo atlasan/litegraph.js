@@ -49,6 +49,13 @@ export const viewToolsExtension = {
     toggleable: true,
     commands: [
         {
+            id: "litegraph.canvas.jump",
+            label: "Jump to group or node…",
+            category: "view",
+            when: ctx => !!ctx.canvas?.graph,
+            run: ctx => ctx.canvas.showJumpMenu(),
+        },
+        {
             id: "litegraph.canvas.toggleMinimap",
             label: (ctx) => (ctx.canvas?.minimap ? "Hide minimap" : "Show minimap"),
             category: "view",
@@ -97,10 +104,11 @@ export const viewToolsExtension = {
             },
         })),
     ],
-    keybindings: [{ combo: "alt+m", commandId: "litegraph.canvas.toggleMinimap" }],
+    keybindings: [{ combo: "alt+j", commandId: "litegraph.canvas.jump" }, { combo: "alt+m", commandId: "litegraph.canvas.toggleMinimap" }],
     setup(ctx) {
         ctx.menus.register("canvas", () => [
             null,
+            { command: "litegraph.canvas.jump" },
             { command: "litegraph.layout.auto" },
             { command: "litegraph.canvas.toggleMinimap" },
             ...VIEW_STYLE_COMMANDS.map(([, id]) => ({ command: id })),

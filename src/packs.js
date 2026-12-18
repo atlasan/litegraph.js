@@ -239,6 +239,10 @@ export class PackRegistry {
             ...(refusal ? { error: refusal } : {}),
         };
         this._packs.set(normalized.id, entry);
+        // A replacement manifest also governs types registered by the previous setup.
+        if (previous) {
+            for (const type of entry.types) this.host?.refreshNodeDefinition?.(type);
+        }
         for (const type of normalized.nodes) {
             if (this.host?.registered_node_types?.[type]) this._attribute(type, normalized.id);
         }

@@ -1473,3 +1473,11 @@
 .litegraph.dialog.lg-shortcuts .lg-shortcut-actions .btn { padding: 3px 6px; }
 .litegraph.dialog.lg-shortcuts .lg-shortcut-search:focus-visible,
 .litegraph.dialog.lg-shortcuts button:focus-visible { outline: 2px solid var(--lg-panel-accent); outline-offset: -2px; }
+
+.lg-jump { position: fixed; z-index: 1000; box-sizing: border-box; width: min(360px, 96vw); padding: 8px; border: 1px solid #536174; border-radius: 8px; background: #20252d; color: #e0e5ed; box-shadow: 0 8px 30px #0008; font: 13px/1.45 system-ui, sans-serif; }
+.lg-jump input { width: 100%; padding: 7px; color: inherit; background: #141920; border: 1px solid #6784a4; border-radius: 4px; }
+.lg-jump > div { max-height: min(38vh, 360px); overflow: auto; margin-top: 6px; }
+.lg-jump button { display: block; width: 100%; text-align: left; padding: 6px 9px; color: inherit; font: inherit; border: none; border-radius: 4px; background: none; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-jump small { display: block; color: #a7bdd3; }
+.lg-jump button.active { background: #334e6b; }
+.lg-jump button:hover { background: #405b75; }

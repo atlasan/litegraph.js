@@ -65,6 +65,28 @@ export class BaseWidget {
     }
 }
 
+// Draws a widget's value right-aligned and its label left-aligned between `left` and `right`.
+// The value comes first: the label gets up to half the room the value needs and shortens with an
+// ellipsis, so narrow nodes keep their labels; the full label and value are in the hover tooltip.
+function drawWidgetText(widget, ctx, env, left, right, baseline, value, color = env.colors.text) {
+    const room = right - left;
+    if (room <= 0) return;
+    const raw = String(value ?? "");
+    const name = env.show_label ? String(widget.label || widget.name || "") : "";
+    const label = name && name !== raw ? LGraphCanvas.fitText(ctx, name, room - Math.min(ctx.measureText(raw).width, room * 0.5) - 4) : "";
+    if (label) {
+        ctx.fillStyle = env.colors.secondary;
+        ctx.textAlign = "left";
+        ctx.fillText(label, left, baseline);
+    }
+    const text = LGraphCanvas.fitText(ctx, raw, room - (label ? ctx.measureText(label).width + 4 : 0));
+    if (text) {
+        ctx.fillStyle = color;
+        ctx.textAlign = "right";
+        ctx.fillText(text, right, baseline);
+    }
+}
+
 export class ButtonWidget extends BaseWidget {
     draw(ctx, node, widget_width, y, H, env) {
         const margin = env.margin;
@@ -78,7 +100,7 @@ export class ButtonWidget extends BaseWidget {
         if (env.show_text) {
             ctx.textAlign = "center";
             ctx.fillStyle = env.colors.text;
-            if (env.show_label) ctx.fillText(this.label || this.name, widget_width * 0.5, y + H * 0.7);
+            if (env.show_label) ctx.fillText(LGraphCanvas.fitText(ctx, this.label || this.name || "", widget_width - 2 * margin - 8), widget_width * 0.5, y + H * 0.7);
         }
     }
 
@@ -99,18 +121,14 @@ export class ToggleWidget extends BaseWidget {
         if (env.show_text && !this.disabled) ctx.stroke();
         ctx.fillStyle = this.value ? "#89A" : "#333";
         ctx.beginPath();
-        ctx.arc(widget_width - margin * 2, y + H * 0.5, H * 0.36, 0, Math.PI * 2);
+        const radius = Math.min(H * 0.36, Math.max(0, (widget_width - margin * 2) / 2 - 2));
+        const center = widget_width - margin - radius - 3;
+        ctx.arc(center, y + H * 0.5, radius, 0, Math.PI * 2);
         ctx.fill();
         if (env.show_text) {
-            ctx.fillStyle = env.colors.secondary;
-            const left = margin * 2;
-            const right = widget_width - margin * 2 - H * 0.36 - 5;
-            const state = LGraphCanvas.fitText(ctx, String(this.value ? this.options.on || "on" : this.options.off || "off"), right - left);
-            const label = env.show_label ? LGraphCanvas.fitText(ctx, String(this.label || this.name || ""), right - left - ctx.measureText(state).width - 5) : "";
-            if (label) ctx.fillText(label, left, y + H * 0.7);
-            ctx.fillStyle = this.value ? env.colors.text : env.colors.secondary;
-            ctx.textAlign = "right";
-            ctx.fillText(state, right, y + H * 0.7);
+            const state = this.value ? this.options.on || "on" : this.options.off || "off";
+            drawWidgetText(this, ctx, env, margin + 6, center - radius - 5, y + H * 0.7, state,
+                this.value ? env.colors.text : env.colors.secondary);
         }
     }
 
@@ -139,15 +157,8 @@ export class SliderWidget extends BaseWidget {
             ctx.fillRect(margin + marker_nvalue * (widget_width - margin * 2), y, 2, H);
         }
         if (env.show_text) {
-            ctx.textAlign = "center";
-            ctx.fillStyle = env.colors.text;
-            if (env.show_label) {
-                ctx.fillText(
-                    this.label || this.name + "  " + LiteGraph.formatNumber(this.value, options.precision != null ? options.precision : 3),
-                    widget_width * 0.5,
-                    y + H * 0.7,
-                );
-            }
+            drawWidgetText(this, ctx, env, margin + 5, widget_width - margin - 5, y + H * 0.7,
+                LiteGraph.formatNumber(this.value, options.precision ?? 3));
         }
     }
 
@@ -188,18 +199,7 @@ function drawArrowsAndLabel(widget, ctx, widget_width, y, H, env, valueText) {
         ctx.fill();
     }
     const start = env.linked ? margin : margin + inset + 3;
-    const end = widget_width - start;
-    const space = Math.max(0, end - start);
-    const value = String(valueText);
-    const label = env.show_label ? LGraphCanvas.fitText(ctx, String(widget.label || widget.name || ""),
-        space - Math.min(ctx.measureText(value).width, space * 0.5) - 4) : "";
-    if (label) {
-        ctx.fillStyle = env.colors.secondary;
-        ctx.fillText(label, start, y + H * 0.7);
-    }
-    ctx.fillStyle = env.colors.text;
-    ctx.textAlign = "right";
-    ctx.fillText(LGraphCanvas.fitText(ctx, value, space - (label ? ctx.measureText(label).width + 4 : 0)), end, y + H * 0.7);
+    drawWidgetText(widget, ctx, env, start, widget_width - start, y + H * 0.7, valueText);
 }
 
 export class NumberWidget extends BaseWidget {
@@ -311,23 +311,7 @@ export class TextWidget extends BaseWidget {
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (!env.show_text) return;
         if (!this.disabled) ctx.stroke();
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(margin, y, widget_width - margin * 2, H);
-        ctx.clip();
-        ctx.fillStyle = env.colors.secondary;
-        const label = this.label || this.name;
-        let label_width = 0;
-        if (label != null && env.show_label) {
-            ctx.fillText(label, margin * 2, y + H * 0.7);
-            label_width = ctx.measureText(String(label)).width + margin * 2;
-        }
-        ctx.fillStyle = env.colors.text;
-        ctx.textAlign = "right";
-        // show as much of the value as fits beside the label
-        const value_width = widget_width - margin * 4 - label_width;
-        ctx.fillText(LGraphCanvas.fitText(ctx, String(this.value), value_width), widget_width - margin * 2, y + H * 0.7);
-        ctx.restore();
+        drawWidgetText(this, ctx, env, margin + 6, widget_width - margin - 6, y + H * 0.7, this.value);
     }
 
     onPointer(event, env) {
@@ -335,17 +319,6 @@ export class TextWidget extends BaseWidget {
         const old_value = this.value;
         env.canvas.prompt("Value", this.value, (typed) => env.changed(this, typed, old_value), event, this.options ? this.options.multiline : false);
     }
-}
-
-/** Draws the label on the left of a pill; returns the x where the value area starts. */
-function drawWidgetLabel(widget, ctx, y, H, env) {
-    const margin = env.margin;
-    const label = widget.label || widget.name;
-    if (label == null || !env.show_label || !env.show_text) return margin * 2;
-    ctx.fillStyle = env.colors.secondary;
-    ctx.textAlign = "left";
-    ctx.fillText(String(label), margin * 2, y + H * 0.7);
-    return margin * 3 + ctx.measureText(String(label)).width;
 }
 
 /**
@@ -358,8 +331,8 @@ export class ColorWidget extends BaseWidget {
         const margin = env.margin;
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (env.show_text && !this.disabled) ctx.stroke();
-        const swatch_w = Math.min(48, widget_width * 0.3);
-        const sx = widget_width - margin * 2 - swatch_w;
+        const swatch_w = Math.min(48, widget_width * 0.3, Math.max(0, widget_width - 2 * margin - 12));
+        const sx = widget_width - margin - 6 - swatch_w;
         ctx.save();
         ctx.fillStyle = "#555";
         ctx.fillRect(sx, y + 3, swatch_w, H - 6);
@@ -367,18 +340,14 @@ export class ColorWidget extends BaseWidget {
         ctx.fillRect(sx, y + 3, swatch_w, H - 6);
         ctx.restore();
         if (!env.show_text) return;
-        const start = drawWidgetLabel(this, ctx, y, H, env);
-        ctx.fillStyle = env.colors.text;
-        ctx.textAlign = "right";
-        const room = sx - margin - start;
-        ctx.fillText(LGraphCanvas.fitText(ctx, String(this.value ?? ""), room), sx - margin, y + H * 0.7);
+        drawWidgetText(this, ctx, env, margin + 6, sx - 5, y + H * 0.7, this.value);
     }
 
     onPointer(event, env) {
         if (event.type !== "pointerdown" || this.options.read_only) return;
         const old_value = env.old_value;
         const swatch_w = Math.min(48, env.widget_width * 0.3);
-        const onSwatch = env.x > env.widget_width - swatch_w - 40;
+        const onSwatch = env.x >= env.widget_width - swatch_w - (this._autoInputSlot ? 2 : 15) - 6;
         const doc = env.ref_window?.document ?? (typeof document !== "undefined" ? document : null);
         const hex = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.exec(String(this.value ?? ""));
         if (onSwatch && doc) {
@@ -427,8 +396,14 @@ export class VectorWidget extends BaseWidget {
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (env.show_text && !this.disabled) ctx.stroke();
         if (!env.show_text) return;
-        drawWidgetLabel(this, ctx, y, H, env);
         const { size, start, cell } = VectorWidget.layout(this, ctx, widget_width, env);
+        const label = env.show_label ? LGraphCanvas.fitText(ctx, String(this.label || this.name || ""), start - env.margin * 2 - 5) : "";
+        if (label) {
+            ctx.fillStyle = env.colors.secondary;
+            ctx.textAlign = "left";
+            ctx.fillText(label, env.margin * 2, y + H * 0.7);
+        }
+        if (cell <= 2) return;
         const values = Array.isArray(this.value) ? this.value : [];
         const precision = this.options.precision ?? 3;
         for (let i = 0; i < size; ++i) {

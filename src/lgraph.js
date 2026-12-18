@@ -425,6 +425,8 @@ export class LGraph {
         this.ancestorsCall = false;
         this.initialization_error = null;
         this._clearing = false;
+        // A pending property/widget flush belongs to the discarded document.
+        this._pendingChangeKinds = null;
         // Notification failures must not prevent the remaining cleanup notifications.
         try { this.change(); } catch (error) { errors.push(error); }
         try { this.sendActionToCanvas("clear"); } catch (error) { errors.push(error); }

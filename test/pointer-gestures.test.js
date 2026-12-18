@@ -450,18 +450,28 @@ describe('node badges and title buttons', () => {
 });
 
 describe('group header toggle, lifecycle badges, reroute multi-select', () => {
-    test('the group header toggle mutes and unmutes the group nodes, one undo step each', () => {
+    test('group header opens actions without changing modes, and explicit restore preserves mixed modes', () => {
         const { canvas, graph, src, dst } = setup();
         const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [520, 200]; graph.add(group);
         const rect = canvas.getGroupToggleRect(group);
         expect(rect).not.toBeNull();
         const at = [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2];
+        src.mode = LiteGraph.ON_EVENT;
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
         drag(canvas, [at, at]);
-        expect([src.mode, dst.mode]).toEqual([LiteGraph.NEVER, LiteGraph.NEVER]);
+        expect(menu).toHaveBeenCalledTimes(1);
+        expect([src.mode, dst.mode]).toEqual([LiteGraph.ON_EVENT, LiteGraph.ALWAYS]);
+        const modes = menu.mock.calls[0][0].find(item => item?.content === 'Mode for all nodes').submenu;
+        modes.callback({ mode: LiteGraph.BYPASS });
+        modes.callback({ mode: LiteGraph.NEVER });
         expect(canvas.isGroupMuted(group)).toBe(true);
         expect(Array.from(group.pos)).toEqual([80, 40]);
-        drag(canvas, [at, at]);
-        expect([src.mode, dst.mode]).toEqual([LiteGraph.ALWAYS, LiteGraph.ALWAYS]);
+        const saved = graph.serialize();
+        graph.configure(saved);
+        const reloaded = graph._groups[0];
+        canvas.getGroupMenuOptions(reloaded).find(item => item?.content === 'Restore previous node modes').callback();
+        expect(graph._nodes.map(node => node.mode)).toEqual([LiteGraph.ON_EVENT, LiteGraph.ALWAYS]);
+        expect(reloaded.serialize().litegraphNodeModes).toBeUndefined();
         LiteGraph.settings.set('LiteGraph.Group.HeaderToggle', false);
         try { expect(canvas.getGroupToggleRect(group)).toBeNull(); } finally { LiteGraph.settings.set('LiteGraph.Group.HeaderToggle', true); }
     });
@@ -526,4 +536,27 @@ test('an active wire stays under the pointer during edge panning and Space panni
     canvas.processMouseUp(ev(...screen, { buttons: 0 }));
     expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
     expect(frames.size).toBe(0);
+});
+
+test('restoring group execution preserves later manual mode edits', () => {
+    const { canvas, graph, src, dst } = setup();
+    const group = new LGraphGroup('Modes');
+    group.pos = [80, 40]; group.size = [520, 200]; graph.add(group);
+    src.mode = LiteGraph.ON_EVENT;
+    const actions = () => canvas.getGroupMenuOptions(group);
+    actions().find(item => item?.content === 'Mode for all nodes').submenu.callback({ mode: LiteGraph.BYPASS });
+    expect([src.mode, dst.mode]).toEqual([LiteGraph.BYPASS, LiteGraph.BYPASS]);
+    dst.changeMode(LiteGraph.NEVER);
+    actions().find(item => item?.content === 'Restore previous node modes').callback();
+    expect([src.mode, dst.mode]).toEqual([LiteGraph.ON_EVENT, LiteGraph.NEVER]);
+});
+
+test('Remove group leaves selected nodes in place', () => {
+    const { canvas, graph, src, dst } = setup();
+    const group = new LGraphGroup('Keep members');
+    graph.add(group);
+    canvas.selectNodes([src, dst]);
+    canvas.getGroupMenuOptions(group).find(item => item?.content === 'Remove group').callback();
+    expect(graph._groups).toHaveLength(0);
+    expect(graph._nodes).toEqual([src, dst]);
 });

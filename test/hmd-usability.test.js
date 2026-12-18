@@ -172,3 +172,42 @@ test('example help displays instructions and treats author metadata as text', ()
     renderExampleHelp(element, null); expect(element.hidden).toBe(true);
     dom.window.close();
 });
+
+test('starter groups fill each row before wrapping, without touching other groups', () => {
+    LiteGraph.packs.register({ id: 'group-layout-test', version: '1.0.0' }, () => {
+        for (let i = 0; i < 10; i++) LiteGraph.registerNodeType('section' + i + '/item', class {});
+    });
+    const graph = new LGraph();
+    LiteGraph.palette.insertStarter({ graph, cssWidth: 450 }, { pack: 'group-layout-test' });
+    const [first, second, ...rest] = graph._groups;
+    expect(second.pos[0]).toBeGreaterThan(first.pos[0]);
+    expect(second.pos[1]).toBe(first.pos[1]);
+    expect(rest.at(-1).pos[1]).toBeGreaterThan(first.pos[1]);
+    for (const group of graph._groups) {
+        group.recomputeInsideNodes();
+        expect(group._nodes).toHaveLength(1);
+        for (const other of graph._groups) {
+            if (group !== other) expect(LiteGraph.overlapBounding(group.getBounding(), other.getBounding())).toBe(false);
+        }
+    }
+});
+
+test('workflow folders enumerate browser saves and keep demos nested, with safe download names', async () => {
+    const { workflowGroups, workflowName, workflowFilename } = await import('../apps/editor/js/workflows.js');
+    const dom = new JSDOM('', { url: 'https://example.test' });
+    const storage = dom.window.localStorage;
+    expect(workflowGroups([], storage).map(group => group.id)).toEqual(['demos']);
+    storage.setItem('litegraph.workflow:Work 10', '{}');
+    storage.setItem('litegraph.workflow:Work 2', '{}');
+    storage.setItem('other', '{}');
+    const folders = workflowGroups([{ id: 'flows/math', items: [] }], storage);
+    expect(folders.map(group => group.id)).toEqual(['local', 'demos', 'demos/flows/math']);
+    expect(folders[0].items.map(item => item.title)).toEqual(['Work 2', 'Work 10']);
+    const graph = new LGraph();
+    add(graph, 'basic/const').title = 'Input';
+    expect(workflowName(graph)).toBe('Input');
+    graph.extra.workflowName = 'A/B: puzzle.json.JSON';
+    expect(workflowFilename(workflowName(graph))).toBe('A-B- puzzle.json');
+    expect(workflowFilename('...')).toBe('Workflow.json');
+    dom.window.close();
+});

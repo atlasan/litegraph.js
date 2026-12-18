@@ -1,8 +1,16 @@
 # Examples and starter workflows
 
-Run `npm run editor` and open `/editor/editor_build.html`. In the **Demo** menu, start with **Editor lessons**. Selecting a lesson loads the workflow and opens a collapsible guide with steps and an expected result. The editor asks before discarding unsaved changes when switching demos. Opening a demo stops playback.
+Run `npm run editor` and open `/editor/editor_build.html`. Open **Workflows → Demos → Editor lessons**. Selecting a lesson loads the workflow and opens a collapsible guide with steps and an expected result. The editor asks before discarding unsaved changes when switching demos. Opening a demo stops playback.
 
 **Step** runs one graph cycle. **Play** runs continuously. Network and audio examples have their own prerequisites.
+
+## Manage workflows
+
+**Workflows → Empty** starts a blank graph. **Save** stores a named workflow under **My workflows** in this browser profile on this origin. Choose a different name to keep a second copy. Replacing or deleting a save requires confirmation. When available, **Recovery** lists the page backup or a previous unnamed save.
+
+**Download** exports the current graph directly as JSON. The filename comes from the saved name or demo title, then the first group or node title, with a fallback of `Workflow.json`. Use a download to move a workflow to a different browser or machine.
+
+**Quick start → Add Number → Watch** appends a connected pair. Press **Step** to see 42, then edit the number and step again. **Browse nodes** opens the palette. **Fit workflow** frames the current graph. **Organize** uses the built-in layered layout for two or more selected nodes, or for the whole graph when fewer are selected. Pinned nodes keep their positions.
 
 ## Editor lessons
 
@@ -59,13 +67,13 @@ The integration suite loads every visible workflow, checks its execution model a
 
 ## Generate a starter from a section or pack
 
-Click **Starter workflow** in the existing editor. Choose a **Node pack**, a **Section**, or their intersection. The preview lists every registered type in scope, its description/usage, and any reason it will be skipped. Missing descriptions receive clearly marked starter suggestions. The tool does not construct nodes during preview.
+Open **Quick start → Place nodes by pack or section**. Choose a **Node pack**, a **Section**, or their intersection. The preview lists every visible type in scope, its description/usage, and any reason it will be skipped. Missing descriptions receive clearly marked starter suggestions. The tool does not construct nodes during preview.
 
-**Add nodes to workflow** inserts one available node of each type, in rows grouped by category, below your current content. It creates no connections, starts no playback and preserves existing nodes. Stop a running graph first. Insertion is one undo step; as with other edits, a fresh graph needs an earlier saved history entry to have an undo baseline.
+**Add nodes to workflow** inserts one available node of each type, in rows grouped by category, below your current content. Groups fill the available row from left to right and wrap below the tallest group. It creates no connections, starts no playback and preserves existing nodes. Stop a running graph first. Insertion is one undo step; as with other edits, a fresh graph needs an earlier saved history entry to have an undo baseline.
 
 **Export metadata** downloads the current scope and entries as JSON (`litegraph-starter-metadata`, version 1), including proposed descriptions and skip reasons. The graph's normal Save/Download controls save the generated workflow itself. **Refresh packs** reads the live registry again after a pack registers new types; generate a fresh starter to explore the expanded pack. Updating a manually edited starter in place remains future work.
 
-Hidden/deprecated types, subgraph interface types, unsupported types and nodes declaring device/DOM/network or other individual-setup capabilities are reported as skipped. Constructors that fail are reported after insertion; unexpected graph insertion failures roll the operation back. Capability filtering depends on the pack's declarations and does not sandbox third-party constructors. The runner's existing execution policy remains authoritative when a graph is sent to it.
+Hidden types stay out of the preview. Deprecated types, subgraph interface types, unsupported types and nodes declaring device/DOM/network or other individual-setup capabilities are reported as skipped. Constructors that fail are reported after insertion; unexpected graph insertion failures roll the operation back. Capability filtering depends on the pack's declarations and does not sandbox third-party constructors. The runner's existing execution policy remains authoritative when a graph is sent to it.
 
 For embedders, `LiteGraph.palette.starterPreview({pack, category})` returns metadata without constructing nodes; `insertStarter(canvas, {pack, category})` returns `{nodes, skipped, entries}`. Pack and category filters are optional; categories include descendants. The UI remains part of the existing editor/runner direction, with no new runner shell or automatic wiring contract.
 

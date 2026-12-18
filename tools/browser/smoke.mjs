@@ -255,6 +255,40 @@ async function main() {
             states.push(state);
         });
 
+        await step('pan with Space after clicking Play without stopping the graph', async () => {
+            const play = await json(`(() => {
+                const r = document.querySelector('#playnode_button').getBoundingClientRect();
+                return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+            })()`);
+            await click(play);
+            await waitFor("document.querySelector('#playnode_button').dataset.running === 'true'", 'playback');
+            const start = await toClient([140, 125]);
+            const next = [start[0] + 30, start[1] + 10];
+            await mouse([move(start)]);
+            const offset = () => json('Array.from(graphcanvas.ds.offset)');
+            const cursor = () => json('getComputedStyle(graphcanvas.canvas).cursor');
+            const before = await offset();
+            await keys([{ type: 'keyDown', value: ' ' }]);
+            const hand = await cursor();
+            await mouse([move(next)]);
+            const moved = await offset();
+            await keys([{ type: 'keyUp', value: ' ' }]);
+            expect(await json("document.querySelector('#playnode_button').dataset.running === 'true'"), 'Space stopped playback');
+            await keys([{ type: 'keyDown', value: ' ' }]);
+            await mouse([{ type: 'pointerDown', button: 0 }, move([next[0] + 20, next[1] + 20], 100)]);
+            const held = await cursor();
+            await mouse([{ type: 'pointerUp', button: 0 }]);
+            const dragged = await offset();
+            await keys([{ type: 'keyUp', value: ' ' }]);
+            await mouse([move(start)]);
+            expect(await json("document.querySelector('#playnode_button').dataset.running === 'true'"), 'Space stopped playback');
+            expect(hand === 'grab' && held === 'grabbing' && !(await cursor()).startsWith('grab'), 'missing or stuck pan cursor');
+            expect(same(moved, [before[0] + 30, before[1] + 10]) && same(dragged, [moved[0] + 20, moved[1] + 20]) &&
+                same(await offset(), dragged) && same(await snapshot(), states[0]), 'Space should move only the view until keyup');
+            await click(play);
+            await evaluate('graphcanvas.ds.reset(); graphcanvas.setDirty(true, true)');
+        });
+
         await step('link them by dragging output to input', async () => {
             const [from, to] = await json(`[Array.from(__lgSmoke.node(${constId}).getConnectionPos(false, 0)), Array.from(__lgSmoke.node(${watchId}).getConnectionPos(true, 0))]`);
             await drag(await toClient(from), await toClient(to));
@@ -354,6 +388,10 @@ async function main() {
             };
             await evaluate('__lgSmoke.LiteGraph.search_hide_on_mouse_leave = true');
             await open();
+            await waitFor('!!document.querySelector(".litesearchbox .lite-search-item")', 'search results');
+            expect(await json(`__lgSmoke.LiteGraph.getNodeDefinition('features/widgets')?.hidden &&
+                ![...document.querySelectorAll('.litesearchbox .lite-search-item')].some(item => item.textContent.startsWith('features/'))`),
+            'editor demo helpers should load but stay out of search');
             const closeAt = await json(`(() => {
                 const button = document.querySelector('.litesearchbox button[aria-label="Close node search"]');
                 const rect = button.getBoundingClientRect();
@@ -407,8 +445,9 @@ async function main() {
                 const at = [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
                 return item.contains(document.elementFromPoint(...at)) ? at : null;
             })()`, text);
-            await click(await demoControl('.lg-demo-menu > summary', 'Demo'));
-            await click(await demoControl('.lg-demo-list > details > summary', 'Flows'));
+            await click(await demoControl('.lg-demo-menu > summary', 'Workflows'));
+            if (!await json('document.querySelector("[data-folder=demos]").open')) await click(await demoControl('.lg-demo-list > details > summary', 'Demos'));
+            await click(await demoControl('.lg-demo-list details details > summary', 'Flows'));
             await click(await demoControl('.lg-demo-list details details > summary', 'Dataflow'));
             await click(await demoControl('[data-example=values-math]', 'Numbers and math'));
             await waitFor(`graph._nodes.length === 10 && graphcanvas.visible_nodes.length === 10 &&
@@ -456,6 +495,15 @@ async function main() {
             await chooseDemo('groups-and-layout');
             await waitFor(`graph._groups.some(group => group.title === 'Move this group by its title') &&
                 document.querySelector('.lg-example-help summary')?.textContent === 'Groups, keyboard and layout'`, 'the group lesson');
+            await evaluate('graphcanvas.canvas.focus()');
+            const alt = '\uE00A';
+            await keys([{ type: 'keyDown', value: alt }, { type: 'keyDown', value: 'j' },
+                { type: 'keyUp', value: 'j' }, { type: 'keyUp', value: alt }]);
+            await waitFor('document.activeElement?.matches(".lg-jump input")', 'Jump search');
+            await type('move this');
+            await type(ENTER);
+            expect(await json("graphcanvas.selectedItems.includes(graph._groups.find(group => group.title === 'Move this group by its title'))"),
+                'Jump should select the matching group');
             await chooseDemo('linked-widget');
             await waitFor(`graph.subgraphs.size === 1 &&
                 document.querySelector('.lg-example-help summary')?.textContent === 'Linked subgraphs and promoted widgets'`, 'the linked subgraph lesson');
@@ -474,6 +522,25 @@ async function main() {
             await evaluate('graphcanvas.closePanels(); graphcanvas.canvas.focus()');
             await ctrl('z');
             expect(await json("graph.getMissingNodes().some(entry => entry.type === 'jquery/select')"), 'undo restores the missing node');
+        });
+
+        await step('open and leave a subgraph with event and numeric inputs', async () => {
+            await evaluate("graph.load('examples/wip_testing/testingSubgraph.JSON')");
+            await waitFor("graph._nodes.some(node => node.type === 'graph/subgraph')", 'the Subgraph demo');
+            const inputs = await json(`(() => {
+                const inner = graph._nodes.find(node => node.type === 'graph/subgraph').subgraph;
+                graphcanvas.openSubgraph(inner);
+                graphcanvas.ds.scale = 1;
+                graphcanvas.ds.offset = [0, 0];
+                graphcanvas.draw(true, true);
+                graph.runStep();
+                return graphcanvas.visible_nodes.filter(node => node.type === 'graph/input')
+                    .map(node => [node.properties.name, node.value_widget.last_y != null]).sort();
+            })()`);
+            expect(same(inputs, [['DO', false], ['value', true]]), `subgraph value controls: ${JSON.stringify(inputs)}`);
+            await frame();
+            await evaluate('graphcanvas.closeSubgraph()');
+            expect(await json('graphcanvas.graph === graph'), 'the parent graph should be active again');
         });
 
         await step('load a graph from a URL and a file without a callback', async () => {
@@ -813,6 +880,33 @@ async function main() {
             await evaluate('graphcanvas.node_panel.close()');
         });
 
+        await step('open a named save, download it and run a quick start', async () => {
+            const result = await json(`(() => {
+                const anchor = HTMLAnchorElement.prototype;
+                const click = anchor.click;
+                const confirm = window.confirm;
+                let filename;
+                try {
+                    window.confirm = () => true; // an earlier step may leave the graph modified
+                    document.querySelector('[data-workflow="litegraph.workflow:Authoring smoke workflow"]').click();
+                    const opened = graph._nodes.length === 1 && !graph.isModified;
+                    anchor.click = function () { filename = this.download; };
+                    document.querySelector('#download').click();
+                    document.querySelector('#new-workflow').click();
+                    document.querySelector('#starter_button').click();
+                    document.querySelector('.lg-quick-actions button').click();
+                    document.querySelector('#playstepnode_button').click();
+                    return { opened, filename, watched: graph._nodes.find(node => node.type === 'basic/watch')?.value };
+                } finally {
+                    anchor.click = click;
+                    window.confirm = confirm;
+                    graph.clear(); graph.markSaved(); graphcanvas.ds.reset();
+                }
+            })()`);
+            expect(result.opened && result.filename === 'Authoring smoke workflow.json' && result.watched === 42,
+                'Workflows and Quick start: ' + JSON.stringify(result));
+        });
+
         await step('rename from the title and use a collapsed widget', async () => {
             const id = await json(`(() => {
                 graphcanvas.ds.reset();
@@ -945,6 +1039,29 @@ async function main() {
             expect(restored, 'the reopened input lost its authored value');
         });
 
+        await step('keep the plot clear and edit an unset input from its label', async () => {
+            const fixture = await json(`(() => {
+                graphcanvas.ds.reset();
+                const plot = graph.add(__lgSmoke.LiteGraph.createNode('graphics/plot'));
+                plot.flags.autoInputWidgets = true;
+                plot.pos = [280, 180];
+                plot.size = [260, 120];
+                graphcanvas.draw(true, true);
+                const [x, y, w, h] = plot.getAutoInputWidget(plot.inputs[1])._rowBounds;
+                const row = plot.pos[1] + y + h / 2;
+                const clear = !graphcanvas.processNodeWidgets(plot, [plot.pos[0] + 130, row]);
+                return { id: plot.id, clear, width: w, at: [plot.pos[0] + x + 5, row] };
+            })()`);
+            expect(fixture.clear && fixture.width < 60, 'an empty input covered the middle of the plot');
+            await pause();
+            await click(await toClient(fixture.at));
+            await waitFor("graphcanvas.prompt_box?.querySelector('input') === document.activeElement", 'the Plot B number editor');
+            await type('0');
+            await keys([{ type: 'keyDown', value: ENTER }, { type: 'keyUp', value: ENTER }]);
+            await waitFor(`__lgSmoke.node(${fixture.id}).inputs[1].localValue === 0`, 'an explicit zero on Plot B');
+            await evaluate('graph.clear(); graph.markSaved()');
+        });
+
         await step('type a number, step it by wheel, and restore it after disconnect', async () => {
             const fixture = await json(`(() => {
                 graphcanvas.ds.reset();
@@ -1042,8 +1159,13 @@ async function main() {
                 const controls = [...toolbar.querySelectorAll('.tools > button, #LGEditorTopBarSelector > :is(button, a), .lg-demo-menu > summary')];
                 const icons = controls.length >= 14 && controls.every((control) => getComputedStyle(control, '::before').maskImage.startsWith('url('));
                 const paletteButton = toolbar.querySelector('#palette_button');
+                const registry = __lgSmoke.LiteGraph.palette;
+                const recent = registry.recent();
+                registry.recordUse('features/widgets');
                 if (!document.querySelector('.litegraph-palette')) paletteButton.click();
                 const palette = document.querySelector('.litegraph-palette');
+                const demosHidden = !palette.querySelector('.palette-item[data-type^="features/"]');
+                __lgSmoke.LiteGraph.settings.set('LiteGraph.Palette.Recent', recent);
                 const expand = palette.querySelector('[data-sections=expand]');
                 const collapse = palette.querySelector('[data-sections=collapse]');
                 const sections = [...palette.querySelectorAll('details')];
@@ -1053,10 +1175,10 @@ async function main() {
                 const expanded = sections.every((section) => section.open);
                 const width = expand.getBoundingClientRect().width;
                 paletteButton.click();
-                return { icons, starterAfterDemo: demo.nextElementSibling.id === 'starter_button', collapsed, expanded, width,
+                return { icons, demosHidden, starterAfterDemo: demo.nextElementSibling.id === 'starter_button', collapsed, expanded, width,
                     tooltipFont: __lgSmoke.LiteGraph.settings.get('LiteGraph.Node.TooltipFontSize') };
             })()`);
-            expect(state.icons && state.starterAfterDemo && state.collapsed && state.expanded && state.width <= 24 &&
+            expect(state.icons && state.demosHidden && state.starterAfterDemo && state.collapsed && state.expanded && state.width <= 24 &&
                 state.tooltipFont === 12, `toolbar or tooltip settings failed: ${JSON.stringify(state)}`);
         });
 
@@ -1127,20 +1249,24 @@ async function main() {
         await step('cancel a demo switch and recover from a corrupt saved workflow', async () => {
             const state = await json(`(() => {
                 const confirm = window.confirm;
-                const old = localStorage.getItem('graphdemo_save');
                 const before = JSON.stringify(graph.serialize());
                 try {
                     graph.markModified();
                     window.confirm = () => false;
                     document.querySelector('[data-example=essentials-bypass]').click();
                     const preserved = JSON.stringify(graph.serialize()) === before && graph.isModified;
-                    localStorage.setItem('graphdemo_save', '{broken');
-                    document.querySelector('#load').click();
+                    // a corrupt browser save is reported from the Workflows menu and leaves the graph alone
+                    localStorage.setItem('litegraph.workflow:Broken smoke save', '{broken');
+                    window.dispatchEvent(new StorageEvent('storage', { key: 'litegraph.workflow:Broken smoke save' }));
+                    window.confirm = () => { throw new Error('asked to discard changes for an unreadable save'); };
+                    document.querySelector('[data-workflow="litegraph.workflow:Broken smoke save"]').click();
                     const notice = document.querySelector('.litegraph-execution-notice')?.textContent;
-                    return preserved && notice?.startsWith('Could not read the saved workflow.');
+                    const kept = JSON.stringify(graph.serialize()) === before && graph.isModified;
+                    return preserved && kept && notice?.startsWith('Could not open the workflow. The saved workflow is not readable');
                 } finally {
                     window.confirm = confirm;
-                    if (old === null) localStorage.removeItem('graphdemo_save'); else localStorage.setItem('graphdemo_save', old);
+                    localStorage.removeItem('litegraph.workflow:Broken smoke save');
+                    window.dispatchEvent(new StorageEvent('storage', { key: 'litegraph.workflow:Broken smoke save' }));
                     graph.markSaved();
                 }
             })()`);

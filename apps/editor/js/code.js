@@ -1,6 +1,7 @@
 
 import { LiteGraph } from "../../../src/litegraph.js";
-import { Editor } from "../../../src/litegraph-editor.js";
+import { workflowGroups, workflowPrefix, workflowName, workflowFilename } from "./workflows.js";
+import { Editor, DraftAutosave } from "../../../src/litegraph-editor.js";
 import { fetchExampleManifest, exampleGroups, createDemoMenu, renderExampleHelp } from "./examples.js";
 
 export var gl = null; // webgl_canvas
@@ -19,7 +20,7 @@ LiteGraph.node_images_path = "../nodes_data/";
 var editor = new Editor("main",{miniwindow:false});
 editor.graphcanvas.open_node_details_on_double_click = false;
 window.graphcanvas = editor.graphcanvas;
-window.graph = editor.graph;
+const graph = window.graph = editor.graph;
 // The canvas owns its backing-store ratio. Observe its layout so docking guides and
 // responsive toolbars use the same CSS-pixel geometry as drawing and pointer input.
 const canvasLayout = new ResizeObserver(() => editor.graphcanvas.resize());
@@ -37,7 +38,8 @@ function updateExitWarning() {
 editor.graph.events.on("modified-changed", updateExitWarning);
 updateExitWarning();
 window.addEventListener("pagehide", () => {
-    localStorage.setItem("litegraphg demo backup", JSON.stringify(editor.graph.serialize()));
+    try { DraftAutosave.defaultStorage()?.setItem("litegraphg demo backup", JSON.stringify(editor.graph.serialize())); }
+    catch (error) { LiteGraph.log_warn("Editor:", "Backup unavailable", error); }
 });
 
 // allow_scripts is decided by js/defaults.js (on for the default page, off for the mobile and
@@ -56,16 +58,17 @@ function clearWorkflowOverlays() {
     graphcanvas._executionNotice = null;
 }
 
-function frameDemo() {
+function frameWorkflow() {
     const { graph, graphcanvas } = editor;
     graphcanvas.setGraph(graph);
     const { ds, cssWidth, cssHeight } = graphcanvas;
     ds.reset();
-    if (graph._nodes.length && cssWidth > 96 && cssHeight > 96) {
+    const items = [...graph._nodes, ...graph._groups];
+    if (items.length && cssWidth > 96 && cssHeight > 96) {
         let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
         const bounds = new Float32Array(4);
-        for (const node of graph._nodes) {
-            const [x, y, width, height] = node.getBounding(bounds);
+        for (const item of items) {
+            const [x, y, width, height] = item.getBounding(bounds);
             left = Math.min(left, x);
             top = Math.min(top, y);
             right = Math.max(right, x + width);
@@ -88,7 +91,6 @@ window.addEventListener("load", (event) => {
 	elem.innerHTML = `
         <button class="btn" id="new-workflow" type="button">New</button>
         <button class="btn" id="save" type="button">Save</button>
-        <button class="btn" id="load" type="button">Load</button>
         <button class="btn" id="download" type="button">Download</button>
         <button class="btn" id="webgl" type="button">WebGL</button>
         <button class="btn" id="multiview" type="button">Multiview</button>`;
@@ -105,58 +107,15 @@ window.addEventListener("load", (event) => {
     editor.content.appendChild(exampleHelp);
     exampleHelp.addEventListener("toggle", () => {
         graphcanvas.resize();
-        frameDemo();
+        frameWorkflow();
     });
-    let pendingDemo;
-    const setDemoGroups = createDemoMenu(elem, async (item) => {
-        if (graph.isModified && !window.confirm("Discard unsaved changes and open this demo?")) return;
-        pendingDemo?.abort();
-        graph.stop();
-        clearWorkflowOverlays();
-        const { url } = item;
-        renderExampleHelp(exampleHelp, null);
-        if (url) {
-            const request = pendingDemo = new AbortController();
-            try {
-                const response = await fetch(url, { signal: request.signal });
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                const text = await response.text();
-                if (request.signal.aborted || !graph._configureOpened(text, url).ok) return;
-            } catch (error) {
-                if (!request.signal.aborted) editor.graphcanvas.showExecutionNotice(`Demo could not be opened: ${error.message}`);
-                return;
-            } finally {
-                if (pendingDemo === request) pendingDemo = null;
-            }
-        } else if (item.data) {
-            graph.configure(item.data);
-        } else if (item.callback) {
-            item.callback();
-        } else {
-            graph.clear();
-            graph.markSaved?.();
-        }
-        if ((item.url || item.data) && LiteGraph.actionHistory_enabled) {
-            graph.onGraphChanged({ action: "openDemo" });
-            graph.markSaved();
-        }
-        renderExampleHelp(exampleHelp, item.url || item.data ? item : null);
-        graphcanvas.resize();
-        frameDemo();
-    }, [
-        { id: "empty", title: "Empty" },
-        { id: "autobackup", title: "Auto backup", callback: () => {
-            const data = localStorage.getItem("litegraphg demo backup");
-            if (data) graph._configureOpened(data, "auto backup");
-        } },
-    ]);
-    const starter = editor.root.querySelector("#starter_button");
-    if (starter) elem.querySelector(".lg-demo-menu").after(starter);
-    setDemoGroups([]);
-
-    elem.querySelector("#new-workflow").addEventListener("click", () => {
-        if (graph.isModified && !window.confirm("Discard unsaved changes and start a new workflow?")) return;
-        pendingDemo?.abort();
+    let pendingWorkflow, groups = [];
+    const storage = DraftAutosave.defaultStorage();
+    const notice = message => editor.graphcanvas.showExecutionNotice(message);
+    const replace = () => !graph.isModified || window.confirm("Discard unsaved changes and open this workflow?");
+    const reset = () => {
+        if (!replace()) return;
+        pendingWorkflow?.abort();
         graph.stop();
         clearWorkflowOverlays();
         graph.clear();
@@ -164,60 +123,108 @@ window.addEventListener("load", (event) => {
         editor.draft_bar?.remove();
         editor.draft_bar = null;
         renderExampleHelp(exampleHelp, null);
-        frameDemo();
-    });
-
-    const askWorkflowName = () => window.prompt("Workflow name", graph.extra?.workflowName ?? "Workflow")?.trim();
-    const serializeNamed = (name) => {
-        (graph.extra ??= {}).workflowName = name;
-        return JSON.stringify(graph.serialize(), null, 2);
+        frameWorkflow();
     };
-    elem.querySelector("#save").addEventListener("click", () => {
-        const name = askWorkflowName();
+    elem.querySelector("#new-workflow").addEventListener("click", reset);
+
+    const setGroups = createDemoMenu(elem, async item => {
+        if (item.id === "empty") return reset();
+        let data = item.data;
+        if (item.key) {
+            // check a browser save before asking to discard the current graph for it
+            try {
+                data = storage.getItem(item.key);
+                if (!data) throw new Error("No saved data found.");
+                JSON.parse(data);
+            } catch (error) {
+                return notice(`Could not open the workflow. The saved workflow is not readable (${error.message}).`);
+            }
+        }
+        // ask before fetching, so the answer applies to the graph as it is now
+        if (!replace()) return;
+        pendingWorkflow?.abort();
+        const request = pendingWorkflow = new AbortController();
+        try {
+            if (item.url) {
+                const response = await fetch(item.url, { signal: request.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                data = await response.text();
+            }
+            if (request.signal.aborted) return;
+            if (!data) throw new Error("No workflow data found.");
+            graph.stop();
+            clearWorkflowOverlays();
+            renderExampleHelp(exampleHelp, null);
+            if (!graph._configureOpened(data, item.url || item.title).ok) return;
+            if (!item.key) graph.extra.workflowName = item.title;
+            if (LiteGraph.actionHistory_enabled) graph.onGraphChanged({ action: "openWorkflow" });
+            graph.markSaved();
+            if (item.key === "litegraphg demo backup") graph.markModified();
+            renderExampleHelp(exampleHelp, item.key ? null : item);
+            graphcanvas.resize();
+            frameWorkflow();
+        } catch (error) {
+            if (!request.signal.aborted) notice(`Could not open the workflow. ${error.message}`);
+        } finally {
+            if (pendingWorkflow === request) pendingWorkflow = null;
+        }
+    }, [{ id: "empty", title: "Empty" }], {
+        title: "Workflows",
+        onDelete(item) {
+            if (!window.confirm(`Delete “${item.title}” from this browser?`)) return;
+            try {
+                storage.removeItem(item.key);
+                if (graph.extra.workflowName === item.title) graph.markModified();
+                refresh();
+            } catch (error) { notice(`Could not delete the workflow. ${error.message}`); }
+        },
+    });
+    const refresh = () => {
+        try { setGroups(workflowGroups(groups, storage)); }
+        catch { setGroups(workflowGroups(groups, null)); }
+    };
+    window.addEventListener("storage", event => {
+        if (!event.key || event.key.startsWith(workflowPrefix) || ["graphdemo_save", "litegraphg demo backup"].includes(event.key)) refresh();
+    });
+    // Workflows first, then Quick start and Jump, so narrow toolbars keep the menu in view
+    const starter = editor.root.querySelector("#starter_button");
+    const jump = editor.root.querySelector("#jump_button");
+    elem.querySelector(".lg-demo-menu").after(...[starter, jump].filter(Boolean));
+    refresh();
+
+    const serializeNamed = name => {
+        const data = graph.serialize();
+        data.extra = { ...data.extra, workflowName: name };
+        return JSON.stringify(data, null, 2);
+    };
+    const save = elem.querySelector("#save");
+    let feedbackTimer;
+    save.addEventListener("click", () => {
+        if (!storage) return notice("Browser storage is unavailable. Use Download to keep a copy.");
+        const name = window.prompt("Save workflow in this browser", workflowName(graph))?.trim();
         if (!name) return;
         try {
+            const key = workflowPrefix + name;
+            if (storage.getItem(key) !== null && !window.confirm(`Replace “${name}” in this browser?`)) return;
             const data = serializeNamed(name);
-            localStorage.setItem(`litegraph.workflow:${name}`, data);
-            localStorage.setItem("graphdemo_save", data);
+            storage.setItem(key, data);
+            storage.setItem("graphdemo_save", data); // the last save, as before; listed under Recovery
+            graph.extra.workflowName = name;
             graph.markSaved();
-        } catch (error) {
-            editor.graphcanvas.showExecutionNotice(`Could not save the workflow. ${error.message}`);
-        }
-    });
-
-    elem.querySelector("#load").addEventListener("click", () => {
-        const latest = localStorage.getItem("graphdemo_save");
-        if (!latest) return;
-        let defaultName;
-        try { defaultName = JSON.parse(latest).extra?.workflowName ?? ""; }
-        catch (error) {
-            editor.graphcanvas.showExecutionNotice(`Could not read the saved workflow. ${error.message}`);
-            return;
-        }
-        const name = window.prompt("Name of saved workflow", defaultName);
-        if (name === null) return;
-        const data = name.trim() ? localStorage.getItem(`litegraph.workflow:${name.trim()}`) : latest;
-        if (!data) {
-            editor.graphcanvas.showExecutionNotice("No saved workflow with that name.");
-            return;
-        }
-        if (graph.isModified && !window.confirm("Discard unsaved changes and open this workflow?")) return;
-        pendingDemo?.abort();
-        clearWorkflowOverlays();
-        if (graph._configureOpened(data, name || "saved workflow").ok) {
-            renderExampleHelp(exampleHelp, null);
-            frameDemo();
-        }
+            refresh();
+            save.textContent = "Saved";
+            clearTimeout(feedbackTimer);
+            feedbackTimer = setTimeout(() => { save.textContent = "Save"; }, 1600);
+        } catch (error) { notice(`Could not save the workflow. ${error.message}`); }
     });
 
     elem.querySelector("#download").addEventListener("click", () => {
-        const name = askWorkflowName();
-        if (!name) return;
+        const name = workflowName(graph);
         const file = new Blob([serializeNamed(name)], { type: "application/json" });
         const url = URL.createObjectURL(file);
         const element = document.createElement("a");
         element.href = url;
-        element.download = name.replace(/[\\/:*?"<>|]/g, "-").replace(/\.json$/i, "") + ".json";
+        element.download = workflowFilename(name);
         element.click();
         graph.markSaved();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -239,7 +246,8 @@ window.addEventListener("load", (event) => {
 	// the examples library (examples/index.json) and the active packs' templates, grouped by category;
 	// the example files keep their paths, so old links to them still work
 	fetchExampleManifest("examples/").then((manifest) => {
-        setDemoGroups(exampleGroups(manifest, LiteGraph.packs?.listTemplates?.() ?? []));
+        groups = exampleGroups(manifest, LiteGraph.packs?.listTemplates?.() ?? []);
+        refresh();
     }).catch((error) => LiteGraph.log_warn("Editor:", "examples manifest not loaded", error));
 });
 

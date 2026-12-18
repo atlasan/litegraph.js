@@ -111,7 +111,7 @@ export class NodePalette {
 
     /** Preview a section/pack inventory without constructing or executing any nodes. */
     starterPreview({ pack, category } = {}) {
-        return this.host.listNodeDefinitions({ category }).filter((def) => !pack || def.pack?.id === pack)
+        return this.host.listNodeDefinitions({ category, includeHidden: false }).filter((def) => !pack || def.pack?.id === pack)
             .sort((a, b) => a.category.localeCompare(b.category) || a.type.localeCompare(b.type))
             .map((def) => {
                 const sensitive = def.capabilities.filter((cap) => !["browser", "node"].includes(cap));
@@ -135,28 +135,42 @@ export class NodePalette {
         // Append below all existing content, preserving manual layouts and annotations.
         let y = Math.max(80, ...graph._nodes.map((node) => node.pos[1] + node.size[1] + 120),
             ...graph._groups.map((group) => group.pos[1] + group.size[1] + 120));
+        // Lay out each section independently, then pack its measured bounds into rows.
+        const rowWidth = Math.max(1100, Math.min(3600, (canvas.cssWidth || 1200) * 2));
+        let nextX = 40, rowBottom = y;
         graph.transact("starterWorkflow", () => {
             for (const category of new Set(entries.map((entry) => entry.category))) {
                 const section = [];
-                let x = 80, rowHeight = 0;
+                let x = 80, localY = 100, rowHeight = 0;
                 for (const entry of entries.filter((item) => item.category === category && !item.reason)) {
                     let node;
                     try { node = this.host.createNode(entry.type); }
                     catch (error) { skipped.push({ type: entry.type, reason: String(error?.message ?? error) }); continue; }
                     if (!node) { skipped.push({ type: entry.type, reason: "Constructor failed" }); continue; }
-                    node.pos = [x, y];
+                    node.pos = [x, localY];
                     graph.add(node);
                     nodes.push(node);
                     section.push(node);
                     rowHeight = Math.max(rowHeight, node.size[1] + 70);
                     x += Math.max(220, node.size[0] + 50);
-                    if (section.length % 3 === 0) { x = 80; y += rowHeight; rowHeight = 0; }
+                    if (section.length % 3 === 0) { x = 80; localY += rowHeight; rowHeight = 0; }
                 }
                 if (section.length) {
                     const group = new this.host.LGraphGroup(category || "Nodes");
                     group.resizeTo(section, 30);
+                    if (nextX > 40 && nextX + group.size[0] > rowWidth + 40) {
+                        nextX = 40;
+                        y = rowBottom + 60;
+                    }
+                    const dx = nextX - group.pos[0], dy = y - group.pos[1];
+                    for (const node of section) {
+                        node.pos[0] += dx;
+                        node.pos[1] += dy;
+                    }
+                    group.pos = [nextX, y];
                     graph.add(group);
-                    y = Math.max(...section.map((node) => node.pos[1] + node.size[1])) + 140;
+                    nextX += group.size[0] + 60;
+                    rowBottom = Math.max(rowBottom, y + group.size[1]);
                 }
             }
         }, { rollback: true });

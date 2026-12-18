@@ -434,7 +434,7 @@ export class LiteGraphClass {
             capabilities: Object.freeze([...capabilities]),
             deprecated: !!(own.deprecated ?? base_class.deprecated),
             experimental: !!(own.experimental ?? base_class.experimental),
-            hidden: !!(own.hidden ?? base_class.skip_list),
+            hidden: !!(own.hidden ?? base_class.skip_list) || (!!packOf && this.packs.get(packOf.id)?.hidden === true),
             source: own.source ?? base_class.source ?? null,
             icon: own.icon ?? base_class.icon ?? null,
             pack: packOf ? Object.freeze(packOf) : null,
@@ -896,7 +896,8 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Node.IdBadge", name: "Show node id badges", default: false });
             this.settings.define({ id: "LiteGraph.Node.SourceBadge", name: "Show node source badges", default: false });
             this.settings.define({ id: "LiteGraph.Node.LifecycleBadge", name: "Show deprecated and experimental badges", default: true });
-            this.settings.define({ id: "LiteGraph.Group.HeaderToggle", name: "Show the mute toggle in group headers", default: true, tooltip: "A dot at the right end of the title (a ring when the group's nodes are muted); a click mutes or unmutes them." });
+            this.settings.define({ id: "LiteGraph.Group.HeaderToggle", name: "Show group actions in headers", default: true, tooltip: "Open the group menu from the ellipsis in its title." });
+            this.settings.define({ id: "LiteGraph.Canvas.SnapToItems", name: "Snap to nodes and groups", default: true, tooltip: "Align nearby edges and centres during a drag. Hold Shift to move freely." });
             this.settings.define({ id: "LiteGraph.Group.BodyDrag", name: "Dragging a group's empty body", type: "combo", options: ["pan", "move"], default: "pan", tooltip: "pan: moves the view; the title bar or Alt+drag moves the group. move: moves the group (legacy LiteGraph)." });
             this.settings.define({ id: "LiteGraph.Group.TitleScale", name: "Keep group titles readable at every zoom", default: true, tooltip: "The title's on-screen size stays between the min and max px below. Off: the title scales with the canvas (legacy)." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverflow", name: "Allow group titles to extend past their bounds", default: false });
@@ -1525,7 +1526,7 @@ export class LiteGraphClass {
 
     getNodeTypesInCategory(category, filter) {
         const filteredTypes = Object.values(this.registered_node_types).filter((type) => {
-            if (type.filter !== filter) {
+            if (type.filter !== filter || this.getNodeDefinition(type.type)?.hidden) {
                 return false;
             }
 
@@ -1554,7 +1555,7 @@ export class LiteGraphClass {
         const categories = { "": 1 };
 
         Object.values(this.registered_node_types).forEach((type) => {
-            if (type.category && !type.skip_list && type.filter === filter) {
+            if (type.category && !this.getNodeDefinition(type.type)?.hidden && type.filter === filter) {
                 categories[type.category] = 1;
             }
         });

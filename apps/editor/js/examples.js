@@ -35,12 +35,12 @@ export function exampleGroups(manifest, templates = [], { base = "examples/", in
 }
 
 /** The shared toolbar demo picker. Slash-separated category IDs form collapsible subcategories. */
-export function createDemoMenu(container, onChoose, shortcuts = []) {
+export function createDemoMenu(container, onChoose, shortcuts = [], { title = "Demo", onDelete } = {}) {
     const doc = container.ownerDocument;
     const menu = doc.createElement("details");
     menu.className = "lg-demo-menu";
     const toggle = doc.createElement("summary");
-    toggle.textContent = "Demo";
+    toggle.textContent = title;
     const panel = doc.createElement("div");
     panel.className = "lg-demo-list";
     menu.append(toggle, panel);
@@ -71,13 +71,25 @@ export function createDemoMenu(container, onChoose, shortcuts = []) {
         button.type = "button";
         button.textContent = item.pack ? `${item.title} (${item.pack})` : item.title;
         if (item.description) button.title = item.description;
-        button.dataset.example = item.id;
+        if (item.id) button.dataset.example = item.id;
+        if (item.key) button.dataset.workflow = item.key;
         button.addEventListener("click", () => {
             toggle.focus();
             menu.open = false;
             onChoose(item);
         });
-        parent.append(button);
+        if (item.key && onDelete && parent.dataset.folder === "local") {
+            const row = doc.createElement("div");
+            row.className = "lg-workflow-row";
+            const remove = doc.createElement("button");
+            remove.type = "button";
+            remove.textContent = "×";
+            remove.title = "Delete " + item.title;
+            remove.setAttribute("aria-label", remove.title);
+            remove.addEventListener("click", () => onDelete(item));
+            row.append(button, remove);
+            parent.append(row);
+        } else parent.append(button);
     }
 
     return (groups) => {
@@ -88,11 +100,13 @@ export function createDemoMenu(container, onChoose, shortcuts = []) {
             if (sections.has(id)) return sections.get(id);
             const split = id.lastIndexOf("/");
             const parentId = split === -1 ? "" : id.slice(0, split);
-            const parent = parentId ? section(parentId, parentId[0].toUpperCase() + parentId.slice(1)) : panel;
+            const parent = parentId ? section(parentId, parentId.split("/").at(-1)) : panel;
             const category = doc.createElement("details");
             const summary = doc.createElement("summary");
             const label = parentId ? title.replace(/^Flows: /, "") : title;
             summary.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+            category.dataset.folder = id;
+            category.open = id === "local";
             category.append(summary);
             parent.append(category);
             sections.set(id, category);

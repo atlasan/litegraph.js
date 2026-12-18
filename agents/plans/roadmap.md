@@ -222,6 +222,8 @@ The pilot builds on Wave 1 registration and Wave 7 event ordering. Auto Connect,
 
 The next pass applies canvas ownership to real contributions from Node Packs and View Tools. Each missing-nodes report keeps its listeners for only as long as it is open. The minimap follows its viewport's graph and releases its element, subscriptions and queued redraw when View Tools removes it. Host-supplied minimaps keep their own lifetime. [Execution record](../executions/2026-12-15-node-packs-view-tools-cleanup.md)
 
+Recovered editor work (an uncommitted worktree from 2026-11-29): [Workflows and Quick start](../../docs/examples.md#manage-workflows), Jump, alignment guides, the group menu with restorable node modes, hidden nodes and packs, Space panning during playback, empty automatic inputs that leave Plot drawings clear, link hover cards and narrow-widget fixes. Where it overlapped later LG/dev work, the later design was kept: widget labels shorten with an ellipsis instead of disappearing, node, widget and socket tooltips keep their style presets, and automatic input widgets keep the label-visibility and bounds checks.
+
 Build on these examples and the existing panel host, search, and menu registries for panel provenance, owned UI layers, and menu IDs (CFY-47, CFY-49, CFY-50). Independent graph and viewport activation controls, idle loading and editor profiles remain follow-up work.
 
 ## Wave 2: authoring core (done)

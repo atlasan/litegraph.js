@@ -3,6 +3,16 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Workflows menu.** The current editor's **Demo** menu and **Load** button become one **Workflows** menu: Empty, Demos, named browser saves under **My workflows** (delete with confirmation), and **Recovery** for the page backup and the last save. Saves keep the existing `litegraph.workflow:<name>` and `graphdemo_save` keys, so earlier saves still open. **Download** names the file after the workflow. Opening a workflow still asks before discarding changes, stops playback and closes stale reports and notices; an unreadable save shows a notice without touching the graph. The legacy editor keeps its Demo menu.
+* **Quick start** adds a connected example, node browsing, framing and organization. The pack generator wraps category groups across rows.
+* **Jump** (Alt+J) finds and frames groups, annotations and nodes. Drags align nodes and groups with visible guides (`LiteGraph.Canvas.SnapToItems`); Shift suppresses them.
+* The group header button opens a group menu instead of muting on click. **Mode for all nodes** remembers each node's prior mode and **Restore previous node modes** brings it back, also after saving and reopening. `toggleGroupMuted` is unchanged.
+* Search, Add Node and the Nodes palette leave out hidden nodes and hidden packs (`hidden: true` on a node `def` or a pack manifest). The editor's demo helpers live in a hidden `litegraph/editor-demos` pack.
+* Opening a subgraph with an event input or an input without a registered value editor no longer stops canvas rendering.
+* Space pans after clicking Play or Step, with a hand cursor while panning.
+* Empty automatic inputs show only their socket label, so Plot and other drawing nodes stay visible; hover the label and click **+** to set a value.
+* Link hover shows a card with the output name, type and a bounded value sample. Toggle, slider, colour and vector widgets fit narrow nodes, and the slider shows its value again when it has a label.
+
 * Fixed side panels (Options, node panel) losing their title, search toolbar and tabs when a switch was toggled after scrolling down: the hidden switch input no longer scrolls the whole panel.
 
 * Fixed `bun run editor` and `npm run editor` failing with `ENOSPC` when the Linux file watch limit is exhausted.

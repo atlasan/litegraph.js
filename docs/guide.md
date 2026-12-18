@@ -679,7 +679,8 @@ Badges that would cover the title text are left out; buttons are always drawn.
 | `LiteGraph.Node.SourceBadge` | off | the node source, when it is not core |
 | `LiteGraph.Node.LifecycleBadge` | on | "deprecated" / "experimental" |
 | `LiteGraph.Node.LibraryBadge` | on | "loading libraries" while a node waits for its libraries, "library error" (with the message) when they failed |
-| `LiteGraph.Group.HeaderToggle` | on | a toggle at the right end of group titles that mutes and unmutes the group's nodes (see Groups) |
+| `LiteGraph.Group.HeaderToggle` | on | an ellipsis that opens the group menu |
+| `LiteGraph.Canvas.SnapToItems` | on | align nearby nodes and groups with visible guides |
 
 **The node pin** is the box at the left of the title. A click there collapses the node.
 - **Look:** the setting `LiteGraph.Node.PinStyle` picks a style.
@@ -727,6 +728,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Working inside subgraphs:**
 - **Navigation:** the ▼ title button or a double click opens a subgraph. The path at the top ("Root › Outer › Inner") is clickable: a click on an outer level leaves down to it.
+- A `graph/input` node shows a **Value** control on the canvas when its type has a registered widget. Event inputs and unsupported types keep the stored value hidden. Switching back to a supported type restores the control and converts the stored value to that type.
 - **Interface:** inside a subgraph, dropping a link from a slot on empty space offers "Add subgraph input" or "Add subgraph output". `graph/input` and `graph/output` nodes have "Move up/down in the interface", and a name already used by another slot is refused. Outer links follow renames and reorders, and so do the other linked instances. Promoted controls keep each instance’s value when their interface input is renamed or moved. Saving the root graph applies pending interface edits to linked instances before writing the document. Undo and redo preserve the in-progress edit and its control values.
 - **Promoted widgets:** "Promote widget" in an inner node's menu shows that widget on the subgraph node. Its value belongs to that instance, and a link into the input overrides it. The definition keeps the inner widget's default.
 - **Commands:** the `subgraph_tools` extension adds `litegraph.subgraph.open`, `close`, `closeAll`, `convert`, `unpack`, `makeUnique` and `removeUnusedDefinitions`.
@@ -748,7 +750,10 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
   The setting `LiteGraph.Group.BodyDrag` is `pan` (default) or `move`, where a body drag moves the group as in older LiteGraph.
 - **Title size:** with `LiteGraph.Group.TitleScale` (on by default) the title stays between `LiteGraph.Group.TitleMinPx` (12) and `TitleMaxPx` (48) pixels on screen: readable when zoomed out, not huge when zoomed in. Off, it scales with the canvas as before. The title band (selection and title drag) follows the drawn size: `canvas.getGroupTitleFontSize(group)`, `getGroupTitleHeight`, `isOverGroupTitle`.
-- **Header toggle** (`LiteGraph.Group.HeaderToggle`): a dot like the node pin (a ring when the group's nodes are all muted); a click mutes or unmutes them. It is `LGraphGroup.opts.toggle_size` (10) graph units, at most `toggle_max_px` (14) pixels on screen, and hidden below `toggle_min_px` (6). The title is wrapped and clipped left of it.
+- **Group actions** open from the title ellipsis or **Edit Group** in the context menu. **Mode for all nodes** records each member’s original mode. **Restore previous node modes** works across successive mode changes and saving and reopening. It leaves individually edited nodes and nodes outside the group alone. Hide the ellipsis with `LiteGraph.Group.HeaderToggle`.
+- **Alignment** shows dashed guides when a dragged node or group comes within five screen pixels of a matching edge or centre. A guide takes priority over grid rounding along its axis. Group resizing can align the right and bottom edges. Hold Shift to ignore item guides or disable `LiteGraph.Canvas.SnapToItems`.
+
+**Jump** opens a searchable list of groups, annotations and nodes in the current graph. Press Alt+J with canvas focus, type a title, type name, node ID or note text, then use Up, Down and Enter to select and frame a match. Escape closes the list. View Tools exposes the command `litegraph.canvas.jump`.
 
 **Clipboard and fragments:** `canvas.serializeSelection()` returns a fragment: nodes, their links, reroute chains and the selected groups. `canvas.insertFragment(fragment, pos)` inserts it with fresh ids as one undo step, so snippets and templates use the same path as paste.
 
@@ -808,6 +813,8 @@ From code: `LiteGraph.nodeSearch.configure({preset, weights, sort, fuzzy, halfLi
 
 Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on, or the query asks for `is:deprecated`. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters (`lift: "flag"` lets an `is:` flag switch one off), and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI; each result has `type`, `score`, `def` and `ranges` (the matched characters of the title).
 
+To keep a helper node out of Search, Add Node and the Nodes palette, give its class `static def = { hidden: true }` or use the classic `static skip_list = true`. For a whole pack, set `hidden: true` on its manifest. Pack visibility applies to every member, including nodes registered before a manifest update. Hidden types remain available to `createNode`, saved workflows and `getNodeDefinition`. Use `listNodeDefinitions({ includeHidden: false })` for a visible inventory. The current editor uses a hidden `litegraph/editor-demos` pack for its `features/*` examples.
+
 **Default keys:**
 
 | Key | Action |
@@ -817,7 +824,8 @@ Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated`
 | Ctrl+C, Ctrl+V | Copy, paste |
 | Ctrl+Shift+V | Paste, keeping links from unselected nodes |
 | Delete | Delete selection |
-| Space + move or drag | Pan (also over nodes and groups) |
+| Alt+J | Jump to a group, annotation or node |
+| Hold Space and move or drag | Pan over the canvas, nodes or groups. A hand cursor marks pan mode. Clicking Play or Step returns keyboard focus to the canvas so Space keeps panning during playback. |
 | Drag on a group's body / title | Pan / move the group (Alt+drag on the body moves it) |
 | Ctrl/Shift + click | Add to selection |
 
@@ -966,6 +974,8 @@ Collapsed base nodes can show a live value preview. Nodes such as constants and 
 
 Hover over a node to read its built-in description and usage. Use **Details** or **Appearance → Edit tooltip** to save a custom note with that node. Node, widget, and socket tooltips share the same appearance and visibility settings. In **Options → Settings**, search for **tooltip**. Choose **Classic**, **Neutral**, or **High contrast**, and adjust the font size and maximum width in screen pixels. The visibility setting offers `hover`, `selected` (only on hovered selected nodes), and `off`. Inline socket values have a separate display setting. Turn off `LiteGraph.Node.TooltipUsage` to show descriptions without usage notes.
 
+Hover over a link centre to inspect the output's label, type and value. The card sizes itself in screen pixels and moves above or below the pointer. Long values wrap, with an ellipsis between the beginning and end when space runs out. Arrays preview up to 12 items and objects up to six fields.
+
 ## Renamed node types
 
 The catalog cleanup (0.18) renamed some types. Documents with the old names load as the new ones (automatic replacement mappings, setting `LiteGraph.Packs.AutoReplace`), and runner settings still accept the old names.
@@ -1037,7 +1047,7 @@ LiteGraph.packs.subscribeOffers(() => redraw());
 
 `isOffered(packId)` and `offersType(type)` answer for one pack or type; `LiteGraph.palette.offers(type)` is the palette's view of the same.
 
-**Templates:** a pack can ship example graphs in its manifest's `templates[]`. Each entry is `{id, title, description, category, profile, flow, tags, packs, level}` plus a `url` (relative, http or https) or an inline `data` graph. `LiteGraph.packs.listTemplates()` returns the valid templates of the active packs. The editor's Demo menu lists them in their category, next to the examples of `apps/editor/examples/index.json`, which uses the same fields.
+**Templates:** a pack can ship example graphs in its manifest's `templates[]`. Each entry is `{id, title, description, category, profile, flow, tags, packs, level}` plus a `url` (relative, http or https) or an inline `data` graph. `LiteGraph.packs.listTemplates()` returns the valid templates of the active packs. The editor lists them under **Workflows → Demos** in their category, next to the examples of `apps/editor/examples/index.json`, which uses the same fields.
 
 ## Saving and loading
 
@@ -1103,6 +1113,8 @@ When opening a workflow, the editor reports repaired links and validation errors
 Click the centre of a number widget or numeric input row, to type a value or arithmetic expression. Enter applies it and Escape cancels. Scroll over an editable number to step through its range. Ctrl-wheel or a trackpad pinch zooms the canvas. Wired inputs show a dimmed live value, and the existing visibility menu can hide an explicitly attached widget while connected.
 
 At normal zoom, **Color values by slot type** uses the socket hue for widget values. Set **Value text shade** to zero for an exact match, above zero for lighter text, or below zero for darker text. **Show connected widget and socket values** toggles live readouts.
+
+Empty automatic inputs show just the socket label. Hover over the label of an unconnected input to see **+** and click to set a value. Zero and false stay visible. On nodes that draw their own content, such as Plot, standalone input values use compact text so the drawing stays visible.
 
 At 100% zoom, input widgets show their full controls. Below **Minimum zoom for widget controls and type colors**, compact controls stay editable and give the value priority over its label. Hover for details at a fixed screen font size. Below **Minimum zoom for compact widgets** (45% by default), the canvas hides values. Enable **Show node type in the centre when zoomed out** for a subdued type label. Preview nodes can set `this.draw_background_in_overview = true` in their constructor to keep painting their expanded body with `onDrawBackground` at overview zoom. Set both zoom thresholds to zero to keep controls visible. Group titles are clipped by default. Hover their title band for the full text, or enable **Allow group titles to extend past their bounds**. Keyboard menu filters open on the first typed character. Clearing the query or pressing Escape hides the filter.
 

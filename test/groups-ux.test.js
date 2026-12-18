@@ -177,9 +177,27 @@ describe('space panning', () => {
 
     test('losing focus ends space panning', () => {
         const { canvas } = setup();
+        canvas.canvas.style.cursor = 'crosshair';
         key(canvas, 'keydown');
+        expect(canvas.canvas.style.cursor).toBe('grab');
         canvas.canvas.dispatchEvent(new dom.window.FocusEvent('blur'));
         expect(canvas.dragging_canvas).toBe(false);
+        expect(canvas.canvas.style.cursor).toBe('crosshair');
+    });
+
+    test('Space without legacy keyCode respects disabled panning and window blur', () => {
+        const { canvas } = setup();
+        const press = () => canvas.canvas.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'Space', key: ' ' }));
+        canvas.allow_dragcanvas = false;
+        press();
+        expect(canvas.dragging_canvas).toBe(false);
+        canvas.allow_dragcanvas = true;
+        press();
+        press();
+        expect(canvas.dragging_canvas).toBe(true);
+        window.dispatchEvent(new window.FocusEvent('blur'));
+        expect(canvas.dragging_canvas).toBe(false);
+        expect(canvas.canvas.style.cursor).toBe('');
     });
 });
 
@@ -241,4 +259,88 @@ test.each([0.25, 1, 2])('node hover cards cancel canvas zoom at scale %p', (scal
     canvas.drawNodeTooltip(canvas.ctx, node);
     expect(calls).toContainEqual(['scale', 1 / scale, 1 / scale]);
     expect(calls.some(([name, text]) => name === 'fillText' && text === 'Hover help')).toBe(true);
+});
+
+test('widget tooltips fit the viewport and get shorter for short values', () => {
+    const { canvas, node } = setup();
+    canvas.ctx.measureText = text => ({ width: text.length * 7 });
+    canvas.ds.scale = 0.5;
+    canvas.visible_area.set([100, 200, 520, 400]);
+    canvas.graph_mouse = [615, 595];
+    const widget = canvas.over_widget = node.addWidget('text', 'Path', 'start/' + 'a'.repeat(5000) + '/file.json');
+    const render = () => {
+        calls.length = 0;
+        canvas.drawNodeTooltip(canvas.ctx, node);
+        const [, x, y, w, h] = calls.find(([name]) => name === 'roundRect');
+        expect(x).toBeGreaterThanOrEqual(58);
+        expect(y).toBeGreaterThanOrEqual(108);
+        expect(x + w).toBeLessThanOrEqual(302);
+        expect(y + h).toBeLessThanOrEqual(292);
+        const text = calls.filter(([name]) => name === 'fillText').map(([, line]) => line);
+        return { w, h, text };
+    };
+    // widgets use the canvas tooltip (style presets, max width); a long value wraps and is cut at nine lines
+    const long = render();
+    expect(long.text.slice(0, 2).join(' ')).toMatch(/^Path · "?start\//);
+    expect(long.text.length).toBeLessThanOrEqual(9);
+    widget.value = '';
+    canvas.graph_mouse = [105, 205];
+    const short = render();
+    expect(short.text.join(' ')).toContain('Path');
+    expect(short.h).toBeLessThan(long.h);
+});
+
+test('hover previews distinguish typed values and never evaluate object getters', () => {
+    const { canvas, node } = setup();
+    canvas.visible_area.set([0, 0, 800, 600]);
+    const value = { count: 0, enabled: false, get expensive() { throw new Error('getter called'); } };
+    value.self = value;
+    canvas.drawLinkTooltip(canvas.ctx, { _pos: [300, 240], data: value, type: '*' });
+    expect(calls.filter(([op]) => op === 'fillText').map(([, text]) => text)).toEqual(
+        expect.arrayContaining(['object', 'count: 0', 'enabled: false', 'expensive: …', 'self: {…}']));
+    canvas.over_widget = node.addWidget('toggle', 'Muted', false);
+    canvas.drawNodeTooltip(canvas.ctx, node);
+    expect(calls.some(([op, text]) => op === 'fillText' && /(^|· )false( ·|$)/.test(text))).toBe(true);
+});
+
+test('group moves snap with members, allow gradual release and clear alignment guides', () => {
+    const { graph, canvas, node, group } = setup();
+    const other = new LGraphGroup('Target'); other.pos = [180, 500]; other.size = [400, 200]; graph.add(other);
+    canvas.processMouseDown(ev(150, 50));
+    canvas.processMouseMove(ev(248, 75));
+    expect(Array.from(group.pos)).toEqual([180, 65]);
+    expect(Array.from(node.pos)).toEqual([220, 145]);
+    expect(canvas._guides.guides[0].value).toBe(180);
+    for (let x = 249; x <= 257; x++) canvas.processMouseMove(ev(x, 75));
+    expect(group.pos[0]).toBe(187);
+    canvas.processMouseUp(ev(257, 75, { buttons: 0 }));
+    expect(canvas._guides).toBeNull();
+    drag(canvas, [[257, 75], [248, 105]], { shiftKey: true });
+    expect(group.pos[0]).toBe(178);
+});
+
+test('group resizing and node moves align with stationary bounds', () => {
+    const { graph, canvas, group, node } = setup();
+    const other = new LGraphGroup('Target'); other.pos = [200, 500]; other.size = [350, 200]; graph.add(other);
+    drag(canvas, [[478, 338], [552, 370]]);
+    expect(group.size[0]).toBe(470);
+    drag(canvas, [[140, 130], [218, 180]]);
+    expect(node.pos[0]).toBe(200);
+});
+
+test('Jump filters text annotations, selects a group by keyboard and leaves the graph untouched', () => {
+    const { graph, canvas, group, node } = setup();
+    node.type = 'extra/sticker';
+    node.properties = { text: 'My landmark' };
+    graph.markSaved();
+    canvas.showJumpMenu();
+    const search = document.querySelector('.lg-jump input');
+    search.value = 'landmark'; search.oninput();
+    expect(document.querySelectorAll('.lg-jump button')).toHaveLength(1);
+    search.value = 'group title'; search.oninput();
+    search.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(canvas.selectedItems).toContain(group);
+    expect(document.querySelector('.lg-jump')).toBeNull();
+    expect(canvas.ds.offset[0]).toBe(220);
+    expect(graph.isModified).toBe(false);
 });

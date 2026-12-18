@@ -222,13 +222,13 @@
     vertical-align: -2px;
     margin-inline-end: 5px;
 }
-.litegraph-editor .header :where(button, a, summary):is(#new-workflow, #save, #load, #download, #webgl, #multiview, .lg-editor-switch, .lg-demo-menu > summary, #starter_button, #palette_button, #node_details_button, #playnode_button, #playstepnode_button, #livemode_button, #maximize_button) { --toolbar-icon-content: ""; }
+.litegraph-editor .header :where(button, a, summary):is(#new-workflow, #save, #jump_button, #download, #webgl, #multiview, .lg-editor-switch, .lg-demo-menu > summary, #starter_button, #palette_button, #node_details_button, #playnode_button, #playstepnode_button, #livemode_button, #maximize_button) { --toolbar-icon-content: ""; }
 .litegraph-editor .header :is(#palette_button, #playnode_button, #playstepnode_button, #livemode_button, #maximize_button) img { display: none; }
 .litegraph-editor .header #maximize_button::before { margin-inline-end: 0; }
 .litegraph-editor .header .lg-demo-menu > summary { list-style: none; }
 .litegraph-editor .header :where(#new-workflow) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 2v12M2 8h12' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
 .litegraph-editor .header :where(#save) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2h10l2 2v10H2zM5 2v4h6V2M5 14V9h6v5' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
-.litegraph-editor .header :where(#load) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 12V3h5l2 2h5v2M2 13l2-6h11l-2 6z' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.litegraph-editor .header :where(#jump_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1v4m0 6v4M1 8h4m6 0h4M8 3a5 5 0 1 0 .01 0' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .litegraph-editor .header :where(#download) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1v9M5 7l3 3 3-3M2 10v4h12v-4' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
 .litegraph-editor .header :where(#webgl) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l6 3v8l-6 3-6-3V4zM2 4l6 3 6-3M8 7v8' fill='none' stroke='black' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .litegraph-editor .header :where(#multiview, #node_details_button) { --toolbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 2.5h13v11h-13zM8 3v10' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E"); }
@@ -266,3 +266,16 @@
     .lg-example-help[open] { left:12px; right:12px; top:auto; bottom:12px; width:auto; height:210px; max-height:40%; }
     .litegraph-editor .content:has(> .lg-example-help[open]:not([hidden])) > .editor-area { width:100%; height:calc(100% - min(234px, 40% + 24px)); }
 }
+
+.lg-expose-all { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.lg-slot-actions .lg-btn { font-size: 11px; line-height: 16px; padding: 1px 5px; }
+
+.lg-starter-panel { overflow: auto; bottom: auto; max-height: calc(100% - 16px); }
+.lg-starter-panel .lg-quick-actions { display: grid; gap: 6px; }
+.lg-starter-panel .lg-quick-actions button { padding: 9px 12px; margin: 0; text-align: left; font-weight: 600; background: #283546; border-color: #3b5068; }
+.lg-starter-panel .lg-quick-actions button:hover { background: #344963; }
+.lg-quick-actions small { display: block; color: #beccdc; font: 12px/1.5 system-ui, sans-serif; }
+.lg-starter-panel [role="alert"]:empty { display: none; }
+.lg-starter-panel summary { cursor: pointer; color: #bfdbfc; font-weight: 600; }
+.lg-starter-panel details > * + * { margin-top: 10px; }
+.lg-starter-panel .lg-starter-list { max-height: 28vh; }

@@ -638,6 +638,7 @@ export class NodeSearch {
      * @param {object} [query] - a parsed query: its `is:` flags lift filters registered with `lift`
      */
     passesFilters(def, query) {
+        if (def.hidden) return false;
         const asked = query ? this._queryPlan(query).asked : null;
         for (const filter of this._filters.values()) {
             if (asked?.has("all") || (filter.lift && asked?.has(filter.lift))) continue;

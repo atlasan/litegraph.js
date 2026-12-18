@@ -62,6 +62,15 @@ describe('graph-changed (step 6)', () => {
         expect(seen[0]).toEqual(expect.arrayContaining(['node-added', 'link']));
     });
 
+    test('New discards pending property notifications from the previous workflow', async () => {
+        const graph = new LGraph();
+        make(graph, 'ws/src').setProperty('v', 12);
+        graph.clear();
+        graph.markSaved();
+        await Promise.resolve();
+        expect(graph.isModified).toBe(false);
+    });
+
     test('an edit inside a subgraph also reaches the root with kind subgraph; configure reports a load', () => {
         const root = new LGraph();
         const sub = make(root, 'graph/subgraph');

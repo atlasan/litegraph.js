@@ -40,6 +40,39 @@ afterEach(() => {
 const make = (graph, type, x = 0, y = 0) => { const n = LiteGraph.createNode(type); n.pos = [x, y]; graph.add(n); return n; };
 const acme = (extra = {}) => ({ id: 'acme', version: '1.2.0', requires: { litegraph: '>=0.10.0' }, ...extra });
 
+test('hidden nodes and packs stay loadable without appearing in search, menus or the palette', () => {
+    const category = 'pack-visibility';
+    const visible = category + '/public';
+    const internal = category + '/internal';
+    const classic = category + '/classic';
+    disposers.push(LiteGraph.packs.register(acme(), ({ registerNodeType }) => {
+        registerNodeType(visible, class PublicNode {});
+        registerNodeType(internal, class InternalNode { static def = { hidden: true, search_aliases: ['private-helper'] }; });
+        registerNodeType(classic, class ClassicNode { static skip_list = true; });
+    }));
+    const offered = () => {
+        const query = 'c:' + category;
+        const found = LiteGraph.nodeSearch.search(query).map(item => item.type);
+        expect(LiteGraph.palette.list({ category }).map(item => item.type)).toEqual(found);
+        expect(LiteGraph.palette.list({ query }).map(item => item.type)).toEqual(found);
+        expect(LiteGraph.getNodeTypesInCategory(category).map(cls => cls.type)).toEqual(found);
+        expect(LiteGraph.getNodeTypesCategories().includes(category)).toBe(found.length > 0);
+        return found;
+    };
+    expect(offered()).toEqual([visible]);
+    expect(LiteGraph.nodeSearch.search('private-helper')).toEqual([]);
+    LiteGraph.packs.register(acme({ hidden: true }));
+    expect(offered()).toEqual([]);
+    expect(LiteGraph.listNodeDefinitions({ category })).toHaveLength(3);
+    const graph = new LGraph();
+    const node = graph.add(LiteGraph.createNode(visible));
+    const copy = new LGraph(JSON.parse(JSON.stringify(graph.serialize())));
+    expect(copy.getMissingNodes()).toEqual([]);
+    expect(copy.getNodeById(node.id).type).toBe(visible);
+    LiteGraph.packs.register(acme({ hidden: false }));
+    expect(offered()).toEqual([visible]);
+});
+
 describe('version ranges', () => {
     test.each([
         ['0.10.10', '>=0.10.0', true], ['0.10.10', '<0.10.10', false], ['0.10.10', '^0.10.2', true], ['0.11.0', '^0.10.2', false],

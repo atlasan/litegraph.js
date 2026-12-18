@@ -147,7 +147,6 @@ function TestWidgetsNode()
 
 TestWidgetsNode.title = "Widgets";
 
-LiteGraph.registerNodeType("features/widgets", TestWidgetsNode );
 
 //Show value inside the debug console
 function TestSpecialNode()
@@ -229,7 +228,6 @@ TestSpecialNode.prototype.onBounding = function(rect)
 		rect[3] = this.size[1] + 20;
 }
 
-LiteGraph.registerNodeType("features/shape", TestSpecialNode );
 
 
 
@@ -248,7 +246,6 @@ function TestSlotsNode()
 TestSlotsNode.title = "Flat Slots";
 
 
-LiteGraph.registerNodeType("features/slots", TestSlotsNode );
 
 
 //Show value inside the debug console
@@ -273,7 +270,6 @@ function TestPropertyEditorsNode()
 
 TestPropertyEditorsNode.title = "Properties";
 
-LiteGraph.registerNodeType("features/properties_editor", TestPropertyEditorsNode );
 
 
 
@@ -304,7 +300,6 @@ function LargeInputNode()
 }
 
 LargeInputNode.title = "Large Input Node";
-LiteGraph.registerNodeType("features/largeinput_editor", LargeInputNode);
 
 function LargeOutputNode()
 {
@@ -332,7 +327,6 @@ function LargeOutputNode()
 }
 
 LargeOutputNode.title = "Large Output Node";
-LiteGraph.registerNodeType("features/largeoutput_editor", LargeOutputNode);
 
 
 // demostrate many slot types
@@ -375,7 +369,6 @@ function ManySlotsNode()
 }
 
 ManySlotsNode.title = "ManySlots Node";
-LiteGraph.registerNodeType("features/many_slots", ManySlotsNode);
 
 
 // demostrate many slot types ( subsection A )
@@ -402,7 +395,6 @@ function ManyHalfASlotsNode()
 }
 
 ManyHalfASlotsNode.title = "ManyHalfASlots Node";
-LiteGraph.registerNodeType("features/many_halfA_slots", ManyHalfASlotsNode);
 
 
 // demostrate many slot types ( subsection B )
@@ -429,4 +421,20 @@ function ManyHalfBSlotsNode()
 }
 
 ManyHalfBSlotsNode.title = "ManyHalfBSlots Node";
-LiteGraph.registerNodeType("features/many_halfB_slots", ManyHalfBSlotsNode);
+
+// Saved examples use these helpers. Keep them available to the loader without
+// listing them as general-purpose nodes in the editor.
+LiteGraph.packs.register({
+    id: "litegraph/editor-demos", version: LiteGraph.VERSION, title: "Editor demos",
+    builtin: true, hidden: true,
+}, ({ registerNodeType }) => {
+    registerNodeType("features/widgets", TestWidgetsNode);
+    registerNodeType("features/shape", TestSpecialNode);
+    registerNodeType("features/slots", TestSlotsNode);
+    registerNodeType("features/properties_editor", TestPropertyEditorsNode);
+    registerNodeType("features/largeinput_editor", LargeInputNode);
+    registerNodeType("features/largeoutput_editor", LargeOutputNode);
+    registerNodeType("features/many_slots", ManySlotsNode);
+    registerNodeType("features/many_halfA_slots", ManyHalfASlotsNode);
+    registerNodeType("features/many_halfB_slots", ManyHalfBSlotsNode);
+});
