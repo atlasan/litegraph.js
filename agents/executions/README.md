@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-15 | [Node Packs and View Tools cleanup](2026-12-15-node-packs-view-tools-cleanup.md) | Live switches and scoped cleanup for missing-node reports and minimaps |
 | 2026-12-14 | [Bundled editor extension lifecycle](2026-12-14-bundled-editor-extension-lifecycle.md) | Live switches and scoped cleanup for Auto Connect, Quick Connect, and Graph Status |
 | 2026-12-14 | [RC3 linked release closure](2026-12-14-rc3-closure.md) | Full clean-clone release CI; exact RC3 host vendor/embedded version, fresh production save/reopen/ZIP, 23 standalone cases and 277 committed asset hashes |
 | 2026-12-14 | [RC3 source milestone](2026-12-14-rc3-milestone.md) | Version-aligned 12-bundle milestone; required gate phases and snapshot passed, clean-clone release proof follows |

@@ -10,7 +10,7 @@ This is a map for finding things, not a contract; contracts are in [docs/develop
 |---|---|
 | `src/` | The library, as ES modules |
 | `src/nodes/` | Node catalog: 23 files in the standard build, plus 3 Node-only files in `nodejs_only/` |
-| `src/extensions/` | `autoconnect`, `renamer`, `keyboard_helper`, `quick_connect`, `subgraph_tools`, `node_packs`, `view_tools`, `node_pin` (pin style by mode and state, pin quick menu, node mode commands), `graph_status` (execution model chip) (registered extensions); `comfy_interop` (ComfyUI JSON import and export) |
+| `src/extensions/` | `autoconnect`, `renamer`, `keyboard_helper`, `quick_connect`, `subgraph_tools`, `node_packs` (per-canvas missing-nodes reports), `view_tools` (link and layout commands, owned minimaps), `node_pin` (pin style by mode and state, pin quick menu, node mode commands), `graph_status` (execution model chip); `comfy_interop` (ComfyUI JSON import and export) |
 | `build/`, `build_node/` | Milestone snapshot: 6 ESM and 6 CJS. Routine builds write the same paths inside the ignored `.lg/local-build/` package. |
 | `.lg/classic-build/` | Ignored, separate classic browser script for legacy hosts. Build with `npm run build:classic`. |
 | `lg.sh`, `lg.bat`, `tools/lg/` | Launcher: the wrappers pick Bun, else Node (`LG_RUNTIME`), and run `tools/lg/lg.mjs` (commands, menu); `core.mjs` (arguments, runtime choice, ports, app table), `state.mjs` (pid records, health, detached start, stop), `term.mjs` (colours, symbols). State in the git-ignored `.lg/` (`LG_STATE_DIR`) |

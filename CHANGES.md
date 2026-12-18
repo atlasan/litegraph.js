@@ -8,6 +8,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * Fixed `bun run editor` and `npm run editor` failing with `ENOSPC` when the Linux file watch limit is exhausted.
 
 * **Live editor extension switches.** Auto Connect, Quick Connect, and Graph Status can be switched off and on from Options. Their graph and viewport contributions clean up independently. A shortcut assigned to an inactive extension uses the available default and restores its saved assignment on re-enable.
+* **Node Packs and View Tools.** Their live switches close each viewport's missing-nodes report or extension-owned minimap. Minimap visibility is restored from the saved preference on re-enable, and host-owned minimaps stay visible.
 
 # 0.18.3-rc.3
 

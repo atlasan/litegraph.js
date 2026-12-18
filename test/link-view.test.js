@@ -6,7 +6,7 @@ import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import { RenderLink, LinkRouterRegistry, LinkStyleRegistry } from '../src/linkrender.js';
 import { MiniMap } from '../src/minimap.js';
 import { DragAndScale } from '../src/dragandscale.js';
-import '../src/extensions/view_tools.js';
+import { viewToolsExtension } from '../src/extensions/view_tools.js';
 
 /** Links and view (Wave 4c, plan steps 11-14). */
 
@@ -275,6 +275,67 @@ describe('minimap (step 13)', () => {
         expect(LiteGraph.settings.get('LiteGraph.Canvas.Minimap')).toBe(true);
         canvas.dispose();
         expect(document.querySelector('.litegraph-minimap')).toBeNull();
+    });
+
+    test('View Tools releases its own minimaps, frames and graph listeners and preserves host-owned maps', () => {
+        const frames = new Map();
+        let frameId = 0;
+        dom.window.requestAnimationFrame = fn => { frames.set(++frameId, fn); return frameId; };
+        dom.window.cancelAnimationFrame = jest.fn(id => frames.delete(id));
+        const graph = new LGraph();
+        const host = makeCanvas();
+        const manual = host.showMinimap();
+        const first = makeCanvas(graph);
+        LiteGraph.commands.execute('litegraph.canvas.toggleMinimap', LiteGraph.commands.contextFor(first));
+        const second = makeCanvas(graph);
+        const ownedFirst = first.minimap;
+        const ownedSecond = second.minimap;
+        const name = viewToolsExtension.name;
+        const setting = 'LiteGraph.Canvas.Minimap';
+        try {
+            expect(ownedFirst).toBeInstanceOf(MiniMap);
+            expect(ownedSecond).toBeInstanceOf(MiniMap);
+            first.dispose();
+            expect(ownedFirst.element).toBeNull();
+            expect(ownedSecond.element.isConnected).toBe(true);
+            expect(graph.events.has('graph-changed')).toBe(true);
+
+            const next = new LGraph();
+            second.setGraph(next, true);
+            expect(second.minimap).toBe(ownedSecond);
+            expect(graph.events.has('graph-changed')).toBe(false);
+            expect(next.events.has('graph-changed')).toBe(true);
+            const offLayer = ownedSecond.addLayer('test-layer', () => {});
+            const queued = frames.get(ownedSecond._frame);
+            const before = ownedSecond.redraws;
+
+            LiteGraph.extensions.setEnabled(name, false);
+            expect(second.minimap).toBeNull();
+            expect(host.minimap).toBe(manual);
+            expect(manual.element.isConnected).toBe(true);
+            expect(next.events.has('graph-changed')).toBe(false);
+            expect(LiteGraph.settings.get(setting)).toBe(true);
+            expect(LiteGraph.commands.has('litegraph.canvas.toggleMinimap')).toBe(false);
+            offLayer();
+            queued();
+            expect(ownedSecond.redraws).toBe(before);
+            expect(next.events.has('graph-changed')).toBe(false);
+
+            LiteGraph.extensions.setEnabled(name, true);
+            expect(second.minimap).toBeInstanceOf(MiniMap);
+            expect(second.minimap).not.toBe(ownedSecond);
+            expect(host.minimap).toBe(manual);
+
+            second.hideMinimap();
+            const replacement = second.showMinimap();
+            LiteGraph.extensions.setEnabled(name, false);
+            expect(second.minimap).toBe(replacement);
+        } finally {
+            LiteGraph.settings.set(setting, false);
+            LiteGraph.extensions.setEnabled(name, true);
+            LiteGraph.settings.reset(`LiteGraph.Extensions.${name}.Enabled`);
+            for (const canvas of [first, second, host]) canvas.dispose();
+        }
     });
 });
 

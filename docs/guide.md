@@ -846,7 +846,7 @@ Native editing keys (select all, copy, paste, delete, undo and redo) use the cor
 
 ## Extensions
 
-In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, or Graph Status on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Saved extension preferences return when the feature is re-enabled.
+In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, or View Tools on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
 
 If a saved shortcut points to an inactive extension command, the shortcut uses an applicable default while the extension is off. **Keyboard Shortcuts** shows the inactive assignment and the current fallback. Re-enabling the extension restores the saved assignment. An explicitly unbound key stays unbound.
 
@@ -931,7 +931,7 @@ minimap.addLayer("bookmarks", (ctx, map) => { const [x, y] = map.toMap([0, 0]); 
 
 - **Built-in styles:** `spotlight` (links of the selection stay bright, the rest fade), `dim-by-type` (while connecting, or for `canvas.link_type_focus`), `hidden` (`link.hidden`, or types in `LiteGraph.Canvas.HiddenLinkTypes`; not drawn and not clickable), `labelled` (enabled by default, shows the link’s explicit label or the concrete types shared by its endpoints). A style returns `{visible, alpha, color, width, dash, label}`; `alpha` multiplies and `visible: false` wins.
 - To **insert into a connection**, right-click either occupied slot and choose **Insert Node**, pick a connection if the output has several, and choose a compatible node. One undo restores the original wire.
-- **Minimap:** redraws on graph, viewport, selection and execution-state events (no timer); a click or drag centres the view; layers `selection` and `execution` are built in. Setting `LiteGraph.Canvas.Minimap` remembers it.
+- **Minimap.** Open it from the canvas menu or with **Alt+M**. It follows the graph in that viewport and redraws in response to graph, viewport, selection and execution-state changes. A click or drag centres the view. View Tools restores the saved minimap preference when re-enabled. A minimap opened directly by the host with `canvas.showMinimap()` stays under the canvas's ownership.
 - **Pointer:** panning (left drag on empty canvas, middle drag) is a `CanvasPointer` gesture; `DragAndScale` binds no listeners for a canvas, and `unbindEvents()` removes the ones a standalone `bindEvents` added.
 
 ## Layout and the node palette
@@ -1012,6 +1012,8 @@ graph.replaceNodes();      // every placeholder that can be replaced or rebuilt
 ```
 
 A linked slot the mapping cannot place is removed and listed in `dropped`. Slots are matched by name, so a replacement that renames a slot lists it in `inputs` or `outputs`. Automatic replacements are reported in `configured {replaced}`, and dropped links are also logged as a `graph/load` warning that names the node and slot. Commands: `litegraph.nodes.showMissing`, `litegraph.nodes.replaceMissing`, `litegraph.nodes.replace` (also in the node menu).
+
+The missing-nodes report belongs to the canvas that opened it. Closing that view, switching its graph, or replacing the reported graph's contents closes its panel and releases its listeners. The **Node Packs** switch controls the editor panel and commands. The pack registry still supplies the node types, missing-node data, and replacement mappings.
 
 | Setting | Default | Effect |
 |---|---|---|

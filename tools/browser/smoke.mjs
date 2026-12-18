@@ -1285,24 +1285,24 @@ async function main() {
             await tapKey(ESCAPE);
         });
 
+        const toggleExtension = async (name, enabled) => {
+            const selector = JSON.stringify(`#option-panel [data-property="LiteGraph.Extensions.${name}.Enabled"] .lg-switch`);
+            await evaluate(`(() => {
+                if (!graphcanvas.options_panel) graphcanvas.showShowGraphOptionsPanel();
+                graphcanvas.options_panel.showTab('settings');
+                const row = document.querySelector(${selector});
+                row.closest('details').open = true;
+                row.scrollIntoView({ block: 'center' });
+            })()`);
+            const pos = await json(`(() => {
+                const rect = document.querySelector(${selector}).getBoundingClientRect();
+                return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
+            })()`);
+            await click(pos);
+            await waitFor(`__lgSmoke.LiteGraph.extensions.isEnabled(${JSON.stringify(name)}) === ${enabled}`, `${name} switched ${enabled ? 'on' : 'off'}`);
+        };
         await step('switch bundled extensions live and restore a saved shortcut', async () => {
             await wireFixture();
-            const toggle = async (name, enabled) => {
-                const selector = JSON.stringify(`#option-panel [data-property="LiteGraph.Extensions.${name}.Enabled"] .lg-switch`);
-                await evaluate(`(() => {
-                    if (!graphcanvas.options_panel) graphcanvas.showShowGraphOptionsPanel();
-                    graphcanvas.options_panel.showTab('settings');
-                    const row = document.querySelector(${selector});
-                    row.closest('details').open = true;
-                    row.scrollIntoView({ block: 'center' });
-                })()`);
-                const pos = await json(`(() => {
-                    const rect = document.querySelector(${selector}).getBoundingClientRect();
-                    return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
-                })()`);
-                await click(pos);
-                await waitFor(`__lgSmoke.LiteGraph.extensions.isEnabled(${JSON.stringify(name)}) === ${enabled}`, `${name} switched ${enabled ? 'on' : 'off'}`);
-            };
             const auto = 'litegraph.autoconnect';
             const status = 'litegraph.graph_status';
             const focusSource = () => evaluate('graphcanvas.closePanels(); graphcanvas.selectNodes([wireFixture.from]); graphcanvas.canvas.focus()');
@@ -1311,7 +1311,7 @@ async function main() {
             try {
                 await focusSource();
                 await tapKey('d');
-                await toggle(auto, false);
+                await toggleExtension(auto, false);
                 await evaluate('graphcanvas.closePanels(); graphcanvas.canvas.focus()');
                 await click(target);
                 expect(await json('wireFixture.to.inputs[0].link === null'), 'the pending Auto Connect should be canceled');
@@ -1321,7 +1321,7 @@ async function main() {
                 await tapKey('?');
                 await waitFor('document.querySelector(\'#shortcuts-panel [data-command="litegraph.autoconnect"]\')?.textContent.includes("Extension off")', 'inactive shortcut in the Shortcuts panel');
                 await tapKey(ESCAPE);
-                await toggle(auto, true);
+                await toggleExtension(auto, true);
                 await focusSource();
                 await tapKey('d');
                 await click(target);
@@ -1331,15 +1331,55 @@ async function main() {
 
                 await evaluate('__lgSmoke.LiteGraph.settings.set("LiteGraph.Canvas.GraphStatus", true); graphcanvas.draw(true, true)');
                 await waitFor('!!graphcanvas._graph_status_rect', 'visible graph status chip');
-                await toggle(status, false);
+                await toggleExtension(status, false);
                 expect(await json('!graphcanvas._graph_status_rect'), 'Graph Status should clean up its overlay immediately');
-                await toggle(status, true);
+                await toggleExtension(status, true);
                 await waitFor('!!graphcanvas._graph_status_rect', 'graph status restored with its saved display preference');
             } finally {
                 await evaluate(`(() => { const { LiteGraph } = __lgSmoke;
                     LiteGraph.keybindings.clearUserBinding('d');
                     LiteGraph.extensions.setEnabled('${auto}', true);
                     LiteGraph.extensions.setEnabled('${status}', true);
+                    graphcanvas.closePanels();
+                })()`);
+            }
+        });
+
+        await step('switch off the missing-nodes panel and minimap without losing their preferences', async () => {
+            const packs = 'litegraph.node_packs';
+            const view = 'litegraph.view_tools';
+            const minimapPreference = 'LiteGraph.Canvas.Minimap';
+            try {
+                await chooseDemo('replace-legacy-node');
+                await waitFor("document.querySelector('#missing-nodes-panel')?.canvas === graphcanvas", 'the Node Packs report on the current viewport');
+                await toggleExtension(packs, false);
+                expect(await json("!document.querySelector('#missing-nodes-panel') && graph.getMissingNodes().length > 0"),
+                    'switching off Node Packs should close its panel and keep the missing nodes in the graph');
+                await toggleExtension(packs, true);
+                expect(await json("!document.querySelector('#missing-nodes-panel')"), 're-enable should leave the old report closed');
+                await evaluate(`__lgSmoke.LiteGraph.commands.execute('litegraph.nodes.showMissing',
+                    __lgSmoke.LiteGraph.commands.contextFor(graphcanvas))`);
+                await waitFor("!!document.querySelector('#missing-nodes-panel')", 'the report reopened by its command');
+                await evaluate("document.querySelector('#missing-nodes-panel').close(); graphcanvas.canvas.focus()");
+
+                const ALT = '\uE00A';
+                await keys([{ type: 'keyDown', value: ALT }, { type: 'keyDown', value: 'm' },
+                    { type: 'keyUp', value: 'm' }, { type: 'keyUp', value: ALT }]);
+                await waitFor('graphcanvas.minimap?.element?.isConnected', 'the View Tools minimap opened with Alt+M');
+                await toggleExtension(view, false);
+                expect(await json(`!graphcanvas.minimap && !document.querySelector('.litegraph-minimap') &&
+                    __lgSmoke.LiteGraph.settings.get('${minimapPreference}') === true`),
+                    'switching off View Tools should remove the minimap and preserve its preference');
+                await toggleExtension(view, true);
+                expect(await json("graphcanvas.minimap?.element?.isConnected && document.querySelectorAll('.litegraph-minimap').length === 1"),
+                    're-enable should restore one minimap');
+            } finally {
+                await evaluate(`(() => { const { LiteGraph } = __lgSmoke;
+                    LiteGraph.extensions.setEnabled('${packs}', true);
+                    LiteGraph.extensions.setEnabled('${view}', true);
+                    LiteGraph.settings.reset('${minimapPreference}');
+                    document.querySelector('#missing-nodes-panel')?.close();
+                    graphcanvas.hideMinimap();
                     graphcanvas.closePanels();
                 })()`);
             }

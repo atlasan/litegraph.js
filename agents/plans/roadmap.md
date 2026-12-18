@@ -220,7 +220,9 @@ WebGL FX follows WebGL Textures on `LG/dev_node_base`. The four FX types and sha
 
 The pilot builds on Wave 1 registration and Wave 7 event ordering. Auto Connect, Quick Connect, and Graph Status have live switches in the bundled editor. Extensions own their canvas and graph contributions independently, a shared graph keeps one contribution across its views, and inactive extension shortcuts use the applicable default while their saved assignments are preserved. [Extension authoring](../../docs/guide.md#extensions) · [Execution record](../executions/2026-12-14-bundled-editor-extension-lifecycle.md)
 
-Follow up with real panel and viewport contributions before expanding editor activation controls to individual graphs or views. Scope preference storage with those consumers, then build on the existing panel host, search, and menu registries for the catalogued panel provenance, owned UI layers, and menu IDs (CFY-47, CFY-49, CFY-50). Keep idle loading and full editor profiles downstream of the lifecycle contract.
+The next pass applies canvas ownership to real contributions from Node Packs and View Tools. Each missing-nodes report keeps its listeners for only as long as it is open. The minimap follows its viewport's graph and releases its element, subscriptions and queued redraw when View Tools removes it. Host-supplied minimaps keep their own lifetime. [Execution record](../executions/2026-12-15-node-packs-view-tools-cleanup.md)
+
+Build on these examples and the existing panel host, search, and menu registries for panel provenance, owned UI layers, and menu IDs (CFY-47, CFY-49, CFY-50). Independent graph and viewport activation controls, idle loading and editor profiles remain follow-up work.
 
 ## Wave 2: authoring core (done)
 

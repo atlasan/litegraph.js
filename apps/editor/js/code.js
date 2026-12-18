@@ -49,7 +49,9 @@ window.addEventListener("pagehide", () => {
 function clearWorkflowOverlays() {
     graphcanvas.closePanels();
     const host = graphcanvas.canvas.parentNode;
-    host.querySelector("#missing-nodes-panel")?.close?.();
+    for (const report of host.querySelectorAll("#missing-nodes-panel")) {
+        if (report.canvas === graphcanvas) report.close();
+    }
     graphcanvas._executionNotice?.remove();
     graphcanvas._executionNotice = null;
 }

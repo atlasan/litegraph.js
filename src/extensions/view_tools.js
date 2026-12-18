@@ -33,9 +33,20 @@ export function toggleLinkStyle(name, on = !isLinkStyleActive(name)) {
 }
 
 const viewRedraw = (ctx) => ctx.canvas?.setDirty?.(true, true);
+const ownedMinimaps = new WeakMap();
+
+function showOwnedMinimap(canvas) {
+    if (canvas.minimap) return true;
+    const minimap = canvas.showMinimap?.();
+    if (!minimap) return false;
+    ownedMinimaps.set(canvas, minimap);
+    return true;
+}
 
 export const viewToolsExtension = {
     name: "litegraph.view_tools",
+    label: "View Tools",
+    toggleable: true,
     commands: [
         {
             id: "litegraph.canvas.toggleMinimap",
@@ -43,7 +54,15 @@ export const viewToolsExtension = {
             category: "view",
             when: (ctx) => !!ctx.canvas?.canvas,
             run(ctx) {
-                const shown = ctx.canvas.toggleMinimap();
+                const canvas = ctx.canvas;
+                let shown;
+                if (canvas.minimap) {
+                    canvas.hideMinimap();
+                    ownedMinimaps.delete(canvas);
+                    shown = false;
+                } else {
+                    shown = showOwnedMinimap(canvas);
+                }
                 LiteGraph.settings.set("LiteGraph.Canvas.Minimap", shown);
                 return shown;
             },
@@ -88,7 +107,12 @@ export const viewToolsExtension = {
         ]);
         // canvases follow the remembered minimap choice
         ctx.onCanvas((canvas) => {
-            if (LiteGraph.settings.get("LiteGraph.Canvas.Minimap")) canvas.showMinimap?.();
+            if (LiteGraph.settings.get("LiteGraph.Canvas.Minimap")) showOwnedMinimap(canvas);
+            return () => {
+                const owned = ownedMinimaps.get(canvas);
+                ownedMinimaps.delete(canvas);
+                if (owned && canvas.minimap === owned) canvas.hideMinimap();
+            };
         });
     },
 };

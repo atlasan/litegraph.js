@@ -1,7 +1,10 @@
 import { jest } from '@jest/globals';
+import { JSDOM } from 'jsdom';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
+import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import { PackRegistry } from '../src/packs.js';
+import { nodePacksExtension } from '../src/extensions/node_packs.js';
 import '../src/nodes/base.js';
 import '../src/nodes/math.js';
 
@@ -150,6 +153,74 @@ function documentWith(type, properties = { factor: 5, pack: 'acme', pack_ver: '0
 }
 
 describe('missing-nodes report (step 4)', () => {
+    test('Node Packs owns one report per viewport and releases its panel, graph listeners and actions', () => {
+        const dom = new JSDOM('<main><canvas></canvas><canvas></canvas></main>');
+        globalThis.window = dom.window;
+        globalThis.document = dom.window.document;
+        dom.window.HTMLCanvasElement.prototype.getContext = () => ({ measureText: text => ({ width: text.length * 6 }) });
+        const type = 'scoped/old';
+        const data = documentWith(type);
+        const graph = new LGraph();
+        graph.configure(data);
+        const canvases = [...document.querySelectorAll('canvas')].map(element => new LGraphCanvas(element, graph, { skip_render: true }));
+        const [first, second] = canvases;
+        const name = nodePacksExtension.name;
+        const setting = 'LiteGraph.Nodes.ShowMissingOnLoad';
+        const show = canvas => {
+            const result = LiteGraph.commands.execute('litegraph.nodes.showMissing', LiteGraph.commands.contextFor(canvas));
+            expect(result).toEqual({ executed: true, result: true });
+            return [...document.querySelectorAll('#missing-nodes-panel')].find(panel => panel.canvas === canvas);
+        };
+        LiteGraph.registerNodeType(type, OldScale); // the placeholder now has a replacement action
+        try {
+            const earlier = show(first);
+            const report = show(first);
+            const neighbor = show(second);
+            expect(earlier.isConnected).toBe(false);
+            expect(document.querySelectorAll('#missing-nodes-panel')).toHaveLength(2);
+            report.querySelector('.dialog-footer button').click();
+            expect(graph.getMissingNodes()).toHaveLength(0);
+
+            LiteGraph.unregisterNodeType(type);
+            graph.configure(data);
+            expect(report.isConnected).toBe(false);
+            expect(neighbor.isConnected).toBe(false);
+            expect(graph.events.has('configured')).toBe(false);
+            LiteGraph.registerNodeType(type, OldScale);
+            const attached = show(first);
+            const remaining = show(second);
+            const oldReplace = remaining.querySelector('.dialog-footer button');
+
+            first.setGraph(new LGraph(), true);
+            expect(attached.isConnected).toBe(false);
+            expect(remaining.isConnected).toBe(true);
+            LiteGraph.settings.set(setting, false);
+            LiteGraph.extensions.setEnabled(name, false);
+            expect(remaining.isConnected).toBe(false);
+            expect(graph.events.has('configured')).toBe(false);
+            oldReplace.click();
+            expect(graph.getMissingNodes()[0].type).toBe(type);
+            expect(LiteGraph.commands.has('litegraph.nodes.showMissing')).toBe(false);
+
+            LiteGraph.extensions.setEnabled(name, true);
+            expect(LiteGraph.settings.get(setting)).toBe(false);
+            expect(document.querySelector('#missing-nodes-panel')).toBeNull();
+            const reopened = show(second);
+            second.dispose();
+            expect(reopened.isConnected).toBe(false);
+            expect(graph.events.has('configured')).toBe(false);
+        } finally {
+            LiteGraph.extensions.setEnabled(name, true);
+            LiteGraph.settings.reset(`LiteGraph.Extensions.${name}.Enabled`);
+            LiteGraph.settings.reset(setting);
+            if (LiteGraph.registered_node_types[type]) LiteGraph.unregisterNodeType(type);
+            for (const canvas of canvases) canvas.dispose();
+            dom.window.close();
+            delete globalThis.window;
+            delete globalThis.document;
+        }
+    });
+
     test('stamp, index and ComfyUI sources; nested paths; one event on configure', () => {
         const data = documentWith('acme/old');
         disposers.push(LiteGraph.packs.index({ id: 'gone', version: '2.0.0', nodes: ['gone/node'] }));
