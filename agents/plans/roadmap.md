@@ -345,6 +345,7 @@ Follow-ups: movable, dockable and configurable panels (X-13), multi-node editing
 - `lg.sh` / `lg.bat` → `tools/lg/lg.mjs` on Bun or Node: start, stop, restart, status, open, logs, info, menu; state in `.lg/`.
 - The apps run on Bun (`npm run editor:bun`, `graphrunner:bun`); `"node"` runtime declarations match Bun.
 - The editor server serves `/docs`.
+- The [editor script](../../docs/getting-started.md#the-apps-in-this-repository) polls only the server and its build path helper for automatic restarts.
 
 Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priority-review.md#launcher-and-comfyui-verification) and launcher ideas LCH-04 and LCH-06 to LCH-09. GRP-01 and the compatibility charter (C-4) shipped. The reroute audit, deeper group UI, custom-node survey and concept docs remain candidates.
 

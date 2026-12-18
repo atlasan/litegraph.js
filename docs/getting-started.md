@@ -102,6 +102,7 @@ Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 
 - **Apps:** the editor, tester and runner live in `apps/editor`, `apps/tester` and `apps/runner`; their old URLs and the old `headless/graphrunner/server/index.js` path keep working.
 - **Editor:** `/` and `/editor/editor_build.html` open the full editor with extensions, undo and redo, and property bindings. Choose **Legacy editor** for the restored original editor, upstream runtime and 0.4 workflow format. `/editor/index.html` loads `src/` directly.
+- **Editor restarts.** `bun run editor` and `npm run editor` poll only `apps/editor/server.js` and `tools/local-build.mjs`, so they work even when Linux runs out of file watches (`ENOSPC`). Refresh the page after editing static files. For bundled source changes, run `npm run build` first.
 - **Minimal editors:** open `/editor/editor_legacy_minimal.html` to open, edit and run an upstream workflow with a small toolbar. Open `/editor/editor_embed.html` for a host page with an editable canvas and manual Step control.
 - **Runner:** runs each graph in its own worker.
   - It only accepts its own page (Origin and Host checks).
