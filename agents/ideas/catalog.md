@@ -302,7 +302,7 @@ From the [execution flows](landscape/execution-flows.md) area and the [event flo
 | FLW-13 | Cook on demand: dirty propagation, cook only what an observed output needs, "needs cook" and "time dependent" badges | P2 P6 | core | L | ref | seed | Houdini, TouchDesigner; extends the Wave 6 memo |
 | FLW-14 | Loop pitfall lint: warn when a volatile source feeds a loop's count or collection | P9 | core | S | ref | promoted | UE ForEach pitfall; FLW-01 card; [plan](../plans/2026-11-25-call-scopes.md) |
 | FLW-15 | Functions vs macros: `graph/function` (one exec in, no latent nodes) against an inlined macro subgraph (several exec pins, latent allowed) | P3 P9 | core | M | ref | seed | Wave 3 subgraphs |
-| FLW-16 | Flow debugger: exec breakpoints, step, pin watches, animated exec wires, cook counts and times | P10 P9 | ext | L | ref | seed | USE-34, USE-42 |
+| FLW-16 | Flow debugger: exec breakpoints, step, pin watches, animated exec wires, cook counts and times ([card](cards/FLW-16-flow-debugger.md)) | P10 P9 | ext | L | ref | investigated | USE-34, USE-42; [research](../memories/research/2026-11-23-flow-debugger.md) |
 | FLW-17 | Signature cache with a per-node fingerprint hook (NaN = always rerun) | P1 P6 | core | M | ref | seed | CFY-29; ComfyUI design, re-implemented |
 | FLW-18 | Lazy inputs: a node asks for an input only when it needs it | P1 P6 | core | M | ref | seed | ComfyUI, Blender lazy functions |
 | FLW-19 | Zones: paired frame nodes for loops, caches and per-frame state | P2 P3 | ext | L | ref | seed | Blender zones, vvvv regions |
