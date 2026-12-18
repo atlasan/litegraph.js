@@ -4509,7 +4509,7 @@ export class LGraphCanvas {
             }
 
             const tooltipMode = LiteGraph.settings?.get("LiteGraph.Node.TooltipMode") ?? (LiteGraph.show_node_tooltip ? "selected" : "off");
-            if (tooltipMode !== "off" && !this._space_pan && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode) {
+            if (tooltipMode !== "off" && !this._space_pan && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode && !this._contextMenuOpen()) {
                 const hovered = this.node_over;
                 if (hovered && (tooltipMode === "hover" || hovered.is_selected)) this.drawNodeTooltip(ctx, hovered);
             }
@@ -4649,7 +4649,7 @@ export class LGraphCanvas {
             }
 
             // on top of link center
-            if(this.over_link_center && this.render_link_tooltip){
+            if(this.over_link_center && this.render_link_tooltip && !this._contextMenuOpen()){
                 this.drawLinkTooltip( ctx, this.over_link_center );
             }else{
                 // are we sure to call this here (?) should check for over_link
@@ -5600,6 +5600,33 @@ export class LGraphCanvas {
         }, event, true);
     }
 
+    /**
+     * The vertical span (graph units) a hover card must not cover: the hovered socket row or widget row.
+     * @returns {number[]|null} [top, bottom], or null to anchor at the pointer
+     */
+    _tooltipBand(node, socket, widget) {
+        if (node.flags?.collapsed) return null;
+        if (socket) {
+            const y = node.getConnectionPos(!!socket.input, socket.slot)[1];
+            const half = LiteGraph.NODE_SLOT_HEIGHT / 2;
+            return [y - half, y + half];
+        }
+        if (widget?._autoInputSlot && widget._rowBounds) {
+            const [, rowTop, , rowHeight] = widget._rowBounds;
+            return [node.pos[1] + rowTop, node.pos[1] + rowTop + rowHeight];
+        }
+        if (widget && widget.last_y != null) {
+            const height = widget.computeSize?.(node.size[0])?.[1] ?? LiteGraph.NODE_WIDGET_HEIGHT;
+            return [node.pos[1] + widget.last_y, node.pos[1] + widget.last_y + height];
+        }
+        return null;
+    }
+
+    /** true while a context menu (such as the link insertion menu) is open over this canvas */
+    _contextMenuOpen() {
+        return !!this.canvas?.ownerDocument?.querySelector(".litecontextmenu");
+    }
+
     drawNodeTooltip(ctx, node) {
         const socket = this.over_slot?.node === node ? this.over_slot : null;
         const widget = this.over_widget;
@@ -5636,12 +5663,26 @@ export class LGraphCanvas {
         const height = lines.length * lineHeight + padding * 2;
         const atPointer = socket || widget || this.widgetDetail() === "overview";
         const nodeCenter = atPointer ? this.graph_mouse[0] * scale : node.pos[0] * scale + nodeWidth / 2;
-        const x = Math.max(left + 8, Math.min(nodeCenter - cardWidth / 2, left + width - cardWidth - 8));
+        let x = Math.max(left + 8, Math.min(nodeCenter - cardWidth / 2, left + width - cardWidth - 8));
+        // keep the card off what is hovered: the socket row or the widget row, else the pointer
+        const band = this._tooltipBand(node, socket, widget);
         const anchorY = this.graph_mouse[1] * scale;
-        const above = (atPointer ? anchorY : (node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT) * scale) - height - 15;
-        const below = (atPointer ? anchorY : (node.pos[1] + (node.flags?.collapsed ? 0 : node.size[1])) * scale) + 15;
-        const fitsAbove = above >= top + 8;
-        const y = fitsAbove ? above : Math.max(top + 8, Math.min(below, top + viewportHeight - height - 8));
+        const above = (band ? band[0] * scale : atPointer ? anchorY : (node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT) * scale) - height - 15;
+        const below = (band ? band[1] * scale : atPointer ? anchorY : (node.pos[1] + (node.flags?.collapsed ? 0 : node.size[1])) * scale) + 15;
+        let fitsAbove = above >= top + 8;
+        let y = fitsAbove ? above : Math.max(top + 8, Math.min(below, top + viewportHeight - height - 8));
+        // a socket card goes beside the socket, outside the node, when there is room
+        let beside = false;
+        if (socket && !node.flags?.collapsed) {
+            const [sx, sy] = node.getConnectionPos(!!socket.input, socket.slot).map(v => v * scale);
+            const sideX = socket.input ? sx - 14 - cardWidth : sx + 14;
+            if (sideX >= left + 8 && sideX + cardWidth <= left + width - 8) {
+                beside = true;
+                fitsAbove = false;
+                x = sideX;
+                y = Math.max(top + 8, Math.min(sy - height / 2, top + viewportHeight - height - 8));
+            }
+        }
         const style = settings?.get("LiteGraph.Node.TooltipStyle");
         const styles = LGraphCanvas.tooltipStyles;
         const [background, foreground, opacity] = styles[Object.hasOwn(styles, style) ? style : "classic"];
@@ -5654,7 +5695,16 @@ export class LGraphCanvas {
         ctx.beginPath();
         if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, cardWidth, height, 3);
         else ctx.rect(x, y, cardWidth, height);
-        if (fitsAbove || y === below) {
+        if (beside) {
+            const sy = node.getConnectionPos(!!socket.input, socket.slot)[1] * scale;
+            const arrowY = Math.max(y + 10, Math.min(sy, y + height - 10));
+            const edge = socket.input ? x + cardWidth : x;
+            const tip = socket.input ? edge + 8 : edge - 8;
+            ctx.moveTo(edge, arrowY - 8);
+            ctx.lineTo(tip, arrowY);
+            ctx.lineTo(edge, arrowY + 8);
+            ctx.closePath();
+        } else if (fitsAbove || y === below) {
             const arrowX = Math.max(x + 13, Math.min(nodeCenter, x + cardWidth - 13));
             const arrowY = fitsAbove ? y + height : y;
             const arrowTip = arrowY + (fitsAbove ? 10 : -10);
@@ -6980,7 +7030,7 @@ export class LGraphCanvas {
         const widget = input && node.getWidgetFromSlot(slot);
         if (input && slot.link == null && !widget) return heading;
         const value = input ? (slot.link != null ? node.getInputData(index) : node.getSlotWidgetValue(widget)) : node.getOutputData(index);
-        return `${heading}\n${this.valuePreview(value)}`;
+        return `${heading}\n${value === undefined ? "no value yet" : this.valuePreview(value)}`;
     }
 
     drawConnectedSlotValue(ctx, node, slot, input, index, pos, label) {
@@ -6988,6 +7038,8 @@ export class LGraphCanvas {
         const link = node.graph?.links[input ? slot.link : slot.links?.[0]];
         if (!link) return false;
         const value = link.data;
+        // nothing has flowed yet (or a null): keep the socket's name rather than showing "undefined"/"null"
+        if (value == null) return false;
         const preview = this.valuePreview(value);
         const width = slotTextWidth(node, input, index, pos);
         if (width < 24) return false;

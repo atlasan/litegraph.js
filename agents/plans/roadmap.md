@@ -389,7 +389,7 @@ Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priori
 
 **Done** ([plan](2026-11-23-hmd-usability-first-pass.md), [execution](../executions/2026-11-24-hmd-usability-first-pass.md)), authorized 2026-11-23 and verified 2026-11-24. Feedback intake on `LG/dev_hmd_examples_nodes_icons`, then implementation on `LG/dev_hmd_usability`, merged into `LG/dev`: pack/section starter workflows in the existing editor, six explained examples, boolean and bounded auto-watch improvements, optional glyph/emoji slot labels. SVG asset management, schema validation, automatic wiring and generated-workflow reconciliation stay deferred. This is a named track, not a wave.
 
-**Next feedback (2026-12-18, proposed):** [editor feedback plan](2026-12-18-editor-feedback-tooltips-links-search.md) (HMD-09 to HMD-14) and [node families plan](2026-12-18-node-class-hierarchy.md) (HMD-15). Not yet authorized; the plan starts with two bugs: `undefined`/`null` socket labels before a run, and hover cards covering the hovered element.
+**Next feedback (2026-12-18, proposed):** [editor feedback plan](2026-12-18-editor-feedback-tooltips-links-search.md) (HMD-09 to HMD-14) and [node families plan](2026-12-18-node-class-hierarchy.md) (HMD-15). Item 1 (the two bugs, HMD-14) done 2026-12-18 on `LG/dev`: sockets without a value keep their name, socket cards sit beside the socket, cards hide while a context menu is open; Jest covers it, no dedicated smoke step yet. Items 2–7 and HMD-15 are not yet authorized.
 
 ## Node search track
 

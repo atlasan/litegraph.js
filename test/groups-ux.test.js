@@ -344,3 +344,73 @@ test('Jump filters text annotations, selects a group by keyboard and leaves the 
     expect(canvas.ds.offset[0]).toBe(220);
     expect(graph.isModified).toBe(false);
 });
+
+describe('hover cards and socket labels before a run', () => {
+    function linked() {
+        const ctx = setup();
+        const target = LiteGraph.createNode('gux/box'); target.addInput('in', 'number');
+        target.pos = [400, 120]; target.size = [100, 40]; ctx.graph.add(target);
+        ctx.node.connect(0, target, 0);
+        ctx.canvas.visible_area.set([0, 0, 1000, 800]);
+        return { ...ctx, target };
+    }
+
+    test('a link with no value yet keeps the socket name and the card says "no value yet"', () => {
+        const { graph, canvas, node, target } = linked();
+        LiteGraph.settings.set('LiteGraph.Canvas.SocketValueDisplay', 'always');
+        try {
+            const link = graph.links[target.inputs[0].link];
+            expect(link.data).toBeUndefined();
+            expect(canvas.drawConnectedSlotValue(canvas.ctx, target, target.inputs[0], true, 0, [0, 10], 'in')).toBe(false);
+            link.data = null;
+            expect(canvas.drawConnectedSlotValue(canvas.ctx, target, target.inputs[0], true, 0, [0, 10], 'in')).toBe(false);
+            link.data = 3;
+            expect(canvas.drawConnectedSlotValue(canvas.ctx, target, target.inputs[0], true, 0, [0, 10], 'in')).toBe(true);
+            expect(calls.some(([op, text]) => op === 'fillText' && /undefined|null/.test(String(text)))).toBe(false);
+        } finally {
+            LiteGraph.settings.reset?.('LiteGraph.Canvas.SocketValueDisplay');
+        }
+        expect(canvas.getSlotTooltipText({ node, output: node.outputs[0], slot: 0 })).toBe('out · number\nno value yet');
+        node.setOutputData(0, null);
+        expect(canvas.getSlotTooltipText({ node, output: node.outputs[0], slot: 0 })).toBe('out · number\nnull');
+    });
+
+    test('a socket card sits beside the socket, outside the node, and off its row', () => {
+        const { canvas, node, target } = linked();
+        for (const [owner, hit, outward] of [[node, { node, output: node.outputs[0], slot: 0 }, 1], [target, { node: target, input: target.inputs[0], slot: 0, link_pos: [0, 0] }, -1]]) {
+            canvas.over_slot = hit;
+            const [sx, sy] = owner.getConnectionPos(!!hit.input, 0);
+            canvas.graph_mouse = [sx, sy];
+            calls.length = 0;
+            canvas.drawNodeTooltip(canvas.ctx, owner);
+            const [, x, y, w, h] = calls.find(([name]) => name === 'roundRect');
+            if (outward > 0) expect(x).toBeGreaterThan(sx); else expect(x + w).toBeLessThan(sx);
+            expect(x + w <= owner.pos[0] || x >= owner.pos[0] + owner.size[0]).toBe(true);
+            expect(y).toBeLessThan(sy);
+            expect(y + h).toBeGreaterThan(sy);
+        }
+    });
+
+    test('a card without room beside the socket goes above or below the socket row', () => {
+        const { canvas, node } = linked();
+        canvas.visible_area.set([100, 0, 260, 800]);
+        canvas.over_slot = { node, output: node.outputs[0], slot: 0 };
+        const [sx, sy] = node.getConnectionPos(false, 0);
+        canvas.graph_mouse = [sx, sy];
+        canvas.drawNodeTooltip(canvas.ctx, node);
+        const [, , y, , h] = calls.find(([name]) => name === 'roundRect');
+        const half = LiteGraph.NODE_SLOT_HEIGHT / 2;
+        expect(y + h <= sy - half || y >= sy + half).toBe(true);
+        expect(canvas._tooltipBand(node, canvas.over_slot, null)).toEqual([sy - half, sy + half]);
+        expect(canvas._tooltipBand(node, null, null)).toBeNull();
+    });
+
+    test('no hover card while a context menu (the link insertion menu) is open', () => {
+        const { canvas } = setup();
+        expect(canvas._contextMenuOpen()).toBe(false);
+        const menu = document.createElement('div'); menu.className = 'litecontextmenu';
+        document.body.appendChild(menu);
+        expect(canvas._contextMenuOpen()).toBe(true);
+        menu.remove();
+    });
+});

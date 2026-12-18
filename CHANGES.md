@@ -13,6 +13,9 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * Empty automatic inputs show only their socket label, so Plot and other drawing nodes stay visible; hover the label and click **+** to set a value.
 * Link hover shows a card with the output name, type and a bounded value sample. Toggle, slider, colour and vector widgets fit narrow nodes, and the slider shows its value again when it has a label.
 
+* Connected sockets without a value yet keep their name instead of showing `undefined` or `null`, and their hover card says *no value yet*. A computed `null` still shows in the card. The Watch value display shows its input name until a value arrives.
+* Socket hover cards sit beside the socket, outside the node, so they no longer cover the hovered knob or widget; without room there they go above or below the hovered row. No node or link card is drawn while a context menu, such as the link insertion menu, is open.
+
 * Fixed side panels (Options, node panel) losing their title, search toolbar and tabs when a switch was toggled after scrolling down: the hidden switch input no longer scrolls the whole panel.
 
 * Fixed `bun run editor` and `npm run editor` failing with `ENOSPC` when the Linux file watch limit is exhausted.

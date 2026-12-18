@@ -882,10 +882,11 @@ class Watch {
         value: {
             execute(node) {
                 node.value = node.getInputData(0);
-                node._valueLabel = Watch.toString(node.value);
+                node._valueLabel = Watch.valueLabel(node.value);
             },
             draw(node) {
-                node.inputs[0].label = node._valueLabel ?? "null";
+                // before anything has arrived, show the slot name; a value that is null still reads "null"
+                node.inputs[0].label = node._valueLabel ?? node.inputs[0].name ?? "value";
             },
         },
         text: {
@@ -1018,7 +1019,7 @@ class Watch {
         }
         // Keep the connection-time refresh expected by existing workflows.
         this.value = this.getInputData(0, true);
-        this._valueLabel = Watch.toString(this.value);
+        this._valueLabel = Watch.valueLabel(this.value);
     }
 
     onExecute() {
@@ -1114,6 +1115,11 @@ class Watch {
 
     static toString(value) {
         return Watch.format(value, false);
+    }
+
+    // The input label of the value display: nothing (the slot name shows) until a value has arrived.
+    static valueLabel(value) {
+        return value === undefined ? undefined : Watch.toString(value);
     }
 
     onDrawBackground(ctx, canvas, element, pos) {
