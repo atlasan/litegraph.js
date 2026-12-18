@@ -1209,8 +1209,10 @@
 .litegraph.dialog.lg-panel .lg-range { flex: 1; min-width: 60px; accent-color: var(--lg-panel-accent); }
 .litegraph.dialog.lg-panel .lg-input-short { width: 64px; flex: none; text-align: right; }
 .litegraph.dialog.lg-panel .lg-combo { display: flex; flex-direction: column; gap: 4px; }
-.litegraph.dialog.lg-panel .lg-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.litegraph.dialog.lg-panel .lg-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* position: relative keeps the hidden input inside the scrolling content; positioned against the panel,
+   focusing it scrolled the whole panel and hid its header, toolbar and tabs */
+.litegraph.dialog.lg-panel .lg-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.litegraph.dialog.lg-panel .lg-switch input { position: absolute; left: 0; top: 50%; margin: 0; opacity: 0; width: 1px; height: 1px; }
 .litegraph.dialog.lg-panel .lg-switch-track {
     position: relative;
     width: 30px;

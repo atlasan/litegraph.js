@@ -3,6 +3,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* Fixed side panels (Options, node panel) losing their title, search toolbar and tabs when a switch was toggled after scrolling down: the hidden switch input no longer scrolls the whole panel.
+
 * Fixed `bun run editor` and `npm run editor` failing with `ENOSPC` when the Linux file watch limit is exhausted.
 
 * **Live editor extension switches.** Auto Connect, Quick Connect, and Graph Status can be switched off and on from Options. Their graph and viewport contributions clean up independently. A shortcut assigned to an inactive extension uses the available default and restores its saved assignment on re-enable.
