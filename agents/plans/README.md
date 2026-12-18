@@ -10,6 +10,10 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 - 2026-12-11: [RC0 review closure](2026-12-11-rc0-review-closure.md) — proposed; canonical behavior adoption, host artifact publication, kept-owner cleanup and evidence precision.
 
+- 2026-12-18: [Editor feedback: tooltips, link drops, search symbols, group titles and Live mode](2026-12-18-editor-feedback-tooltips-links-search.md) — proposed; two socket-label and tooltip bugs first, then symbol search, tooltip profiles, link drop choices, group title overlay and Live mode visibility.
+
+- 2026-12-18: [Node families and class hierarchy](2026-12-18-node-class-hierarchy.md) — proposed, to work on later; operator tables, search variants and documented base classes, without changing saved types.
+
 ## Lifecycle
 
 **Idea → proposal → plan → done**, or deferred, rejected, superseded.
