@@ -1,6 +1,6 @@
 # Editor feedback: menus, custom outputs, colour picker, link menu and Jump
 
-> **Date** 2026-12-19 · **Kind** execution · **Status** final · **Base** `LG/dev_editor_feedback` @ `82d3eb0e` · **Plan** direct feedback (HMD-16 in the [catalog](../ideas/catalog.md))
+> **Date** 2026-12-19 · **Kind** execution · **Status** final · **Base** `LG/dev_editor_feedback` @ `82d3eb0e`, merged with `LG/dev` @ `8dec5745` · **Plan** direct feedback (HMD-16 in the [catalog](../ideas/catalog.md))
 
 Direct human feedback of 2026-12-19, with screenshots of the bundled editor. Work ran on `LG/dev_editor_feedback`, cut from `LG/dev` @ `82d3eb0e`, because other sessions were editing the same files in the main checkout at the same time.
 
@@ -28,7 +28,12 @@ An unrelated leak was fixed on the way: a group click logged the loop variable `
 
 The first full gate run failed once in `tools/tests/runner.test.mjs` (a runner graph's iteration was still 0) while other sessions were busy on the machine. The file passed three times in a row on its own and in the second full run.
 
+Local CI on the merge with `LG/dev` @ `8dec5745`:
+
+```
+Local-CI: pass 1af42aa node22.23.4 jest 1715/1715 int 231/231 browser 44/44 execution parity 5/5 snapshot ok
+```
+
 ## Left open
 
 - Existing documents that used **Create output** before 2026-12-19 have no `custom` flag: their output widgets are now display-only. Re-create the output, or set `custom: true` on the slot, to make the widget the value again.
-- Not merged into `LG/dev`.
