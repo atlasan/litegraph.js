@@ -67,7 +67,7 @@ node tools/examples/run-demo.mjs basics/button_counter.json
 UPDATE_EXAMPLE_SNAPSHOTS=1 node --test tools/tests/examples.test.mjs
 ```
 
-`examples:build` rewrites the demo files and their entries in `apps/editor/examples/index.json`, and reports overlapping nodes or sections and layouts too large to frame at a readable zoom. `run-demo.mjs` steps a demo headless, presses its buttons and prints what the result nodes show. The editor lessons, essentials and subgraph examples are saved workflows and are edited in the editor.
+`examples:build` rewrites the demo files and their entries in `apps/editor/examples/index.json`, and reports overlapping nodes or sections and layouts too large to frame at a readable zoom. `run-demo.mjs` steps a demo headless, presses its buttons and prints what the result nodes show. The editor lessons, essentials and subgraph examples are saved workflows and are edited in the editor. The hidden **Historical** category keeps four older example files byte-identical, because `test/compatibility-policy.test.js` uses them as legacy-profile compatibility fixtures. Their rebuilt demos have their own files and keep the original menu ids.
 
 ## Essentials lessons
 
