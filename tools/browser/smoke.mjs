@@ -316,13 +316,13 @@ async function main() {
             const center = await waitFor('(() => { const l = __lgSmoke.links()[0]; return l?._pos ? [l._pos[0], l._pos[1]] : null; })()', 'the link center marker');
             await click(await toClient(center));
             const entry = await waitFor(`(() => {
-                const item = [...document.querySelectorAll('.litecontextmenu .litemenu-entry')].find((e) => e.textContent.trim() === 'Add Reroute');
+                const item = [...document.querySelectorAll('.litecontextmenu .litemenu-entry')].find((e) => e.textContent.trim() === 'Add reroute');
                 if (!item) return null;
                 const r = item.getBoundingClientRect();
                 const at = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
                 // the menu ignores the pointer for its first 100 ms (pointer-events: none)
                 return item.contains(document.elementFromPoint(at[0], at[1])) ? at : null;
-            })()`, 'the link menu with "Add Reroute"');
+            })()`, 'the link menu with "Add reroute"');
             await click(entry);
             const state = await snapshot();
             expect(state.reroutes.length === 1, `expected 1 reroute, got ${state.reroutes.length}`);
@@ -757,8 +757,14 @@ async function main() {
                     const compact = bindingRow.children.length === 3 && [...bindingRow.children].every(button =>
                         button.getAttribute('aria-label') && button.getBoundingClientRect().width <= 24);
                     expose(0).click();
+                    // custom outputs are off by default and the disabled button names the setting
+                    const refused = expose(1).disabled && expose(1).title.includes('LiteGraph.Node.CustomOutputs');
+                    const settings = __lgSmoke.LiteGraph.settings;
+                    settings.set('LiteGraph.Node.CustomOutputs', true);
+                    graphcanvas.node_panel.refresh();
                     expose(1).click();
-                    const bound = compact && number.inputs.some((slot) => slot.property === 'value') &&
+                    settings.reset?.('LiteGraph.Node.CustomOutputs') ?? settings.set('LiteGraph.Node.CustomOutputs', false);
+                    const bound = refused && compact && number.inputs.some((slot) => slot.property === 'value') &&
                         number.outputs.some((slot) => slot.property === 'value') && number.widgets.length === 1;
                     const slotActions = (node) => graphcanvas.getNodeMenuOptions(node)
                         .find((action) => action?.content === 'Slots and widgets').submenu.options;

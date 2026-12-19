@@ -61,7 +61,7 @@ The Network pass covers the nine `network/*` registrations and the separately lo
 
 The HTML pass covers all 12 `html/*` registrations in `src/nodes/html.js`. Overlays preserve unchanged DOM content. Json View escapes display data, while explicit markup nodes render trusted HTML. Event handles keep their existing shape and the listener node owns cleanup. [HTML audit](../../audits/2026-12-07-html-authoring.md) [HTML tests](../../../test/html-lifecycle.test.js)
 
-The Interface pass covers all ten `widget/*` registrations in `src/nodes/interface.js`. Number, Knob and H.Slider use saved properties and canvas pointer gestures. Bound controls read incoming widget values separately from local settings. [Interface audit](../../audits/2026-12-07-interface-authoring.md) [Interface tests](../../../test/interface-nodes.test.js)
+The Interface pass covers the ten `widget/*` registrations of 2026-12-07 in `src/nodes/interface.js`; `widget/color` (2026-12-19) was added after it. Number, Knob and H.Slider use saved properties and canvas pointer gestures. Bound controls read incoming widget values separately from local settings. [Interface audit](../../audits/2026-12-07-interface-authoring.md) [Interface tests](../../../test/interface-nodes.test.js)
 
 The Watch pack contributes the Tree display for `basic/watch` and the automatic `watch/value` replacement. Tree samples bounded snapshots, tracks expansion for the editor session and requests redraw after interaction. [Watch audit](../../audits/2026-12-07-watch-authoring.md) [Watch tests](../../../test/watch-tree.test.js)
 

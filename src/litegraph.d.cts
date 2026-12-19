@@ -1004,6 +1004,8 @@ export declare class LGraphNode {
     getCompatibilityProfile(): CompatibilityProfile;
     /** Allow users to create arbitrary named input slots in the editor. Defaults to false. */
     static allowCustomInputs?: boolean;
+    /** Offer Create output and output widgets on this type; `false` refuses them whatever `LiteGraph.Node.CustomOutputs` says. */
+    static allowCustomOutputs?: boolean;
     refreshAutoInputWidgets(): void;
     getAutoInputWidgetsVisible(): boolean;
     getAutoInputWidget(slot: INodeInputSlot): IWidget | null;
@@ -1295,6 +1297,12 @@ export declare class LGraphNode {
     getSlotFromWidget(widget: IWidget): INodeInputSlot | null;
     isWidgetLinked(widget: IWidget): boolean;
     getOutputFromWidget(widget: IWidget): INodeOutputSlot | undefined;
+    /** Whether the editor offers custom outputs and output widgets: `static allowCustomOutputs`, else the setting `LiteGraph.Node.CustomOutputs` (off). */
+    canCreateCustomOutputs(): boolean;
+    /** An output the user made (Create output, `custom: true`) or a property exposed as an output. */
+    isCustomOutput(slot: INodeOutputSlot | null | undefined): boolean;
+    /** A widget on a computed (non-custom) output, drawn read-only with the output value. */
+    isOutputWidgetReadOnly(widget: IWidget): boolean;
     getSlotWidgetValue(widget: IWidget, mapLocal?: (value: any) => unknown): unknown;
     isSlotWidgetVisible(widget: IWidget): boolean;
     attachSlotWidget(input: boolean, index: number, options?: { widget?: IWidget; type?: string; value?: unknown }): IWidget | null;
@@ -2262,6 +2270,10 @@ export declare class LGraphCanvas {
     onNodeSelectionChange(): void;
     touchHandler(event: TouchEvent): void;
 
+    /** The visible link whose centre marker is within `radius` of a canvas position. */
+    getLinkCenterOnPos(x: number, y: number, radius?: number): LLink | null;
+    /** Entries of the link menu: insert a node, reroutes, go to either end, delete. */
+    getLinkMenuOptions(link: LLink): (IContextMenuItem | null)[];
     showLinkMenu(link: LLink, e: any): false;
     /** what a link released on empty space offers; true when something was shown */
     /** badge and title-button rectangles in node space (right-aligned, buttons outermost) */
@@ -2270,6 +2282,8 @@ export declare class LGraphCanvas {
     static EXECUTION_STATUS_COLORS: Record<ExecutionStatus, string>;
     /** drag data type for a node type dropped on the canvas (inserted through LiteGraph.palette) */
     static NODE_DRAG_MIME: string;
+    /** The notice shown while custom outputs are off. */
+    static CUSTOM_OUTPUTS_OFF: string;
     executionOverlaysEnabled(): boolean;
     getNodeIcon(node: LGraphNode): string | CanvasImageSource | null;
     drawNodeTitleText(node: LGraphNode, ctx: CanvasRenderingContext2D, title_height: number, selected: boolean): void;

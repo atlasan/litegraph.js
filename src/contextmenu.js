@@ -76,6 +76,18 @@ export class ContextMenu {
                 return true;
             }
         });
+        // The wheel scrolls a long menu and never reaches the canvas or page below it.
+        root.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const range = root.scrollHeight - root.clientHeight;
+            if (range <= 0) return;
+            const line = e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? root.clientHeight : 1;
+            const before = root.scrollTop;
+            root.scrollTop = Math.max(0, Math.min(range, before + e.deltaY * line));
+            // a submenu stays anchored to its entry, which just moved
+            if (root.scrollTop !== before) this.current_submenu?.close(e, true);
+        }, { passive: false });
         root.addEventListener("pointerenter", (_event) => {
             // LiteGraph.log?.("pointerevents: ContextMenu enter");
             if (root.closing_timer) {
@@ -250,6 +262,9 @@ export class ContextMenu {
             root.style.transform = `scale(${Math.round(options.scale * 4) * 0.25})`;
             root.style.transformOrigin = "top left";
         }
+        // Fit the menu in the viewport before measuring it; a scaled menu needs the unscaled limit.
+        const scale = options.scale ? Math.round(options.scale * 4) * 0.25 || 1 : 1;
+        root.style.maxHeight = `${Math.max(40, (height - 8) / scale)}px`;
         const rect = root.getBoundingClientRect();
         const event = options.event;
         let left = options.left ?? ((event?.clientX ?? 10) - 10);
@@ -263,11 +278,13 @@ export class ContextMenu {
             top = anchor?.top ?? top;
         }
         left = Math.max(0, Math.min(left, width - rect.width - 4));
-        top = Math.max(0, Math.min(top, height - rect.height - 4));
+        top = Math.max(4, Math.min(top, height - rect.height - 4));
         this.top_original = top;
 
         root.style.left = `${left}px`;
         root.style.top = `${top}px`;
+        // whatever is left below the top edge scrolls (wheel, keyboard or scrollbar)
+        root.style.maxHeight = `${Math.max(40, (height - top - 4) / scale)}px`;
 
     }
 

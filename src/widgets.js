@@ -109,6 +109,15 @@ export class ButtonWidget extends BaseWidget {
         if (this.callback) {
             setTimeout(() => this.callback(this, env.canvas, env.node, env.pos, event), 20);
         }
+        // the button of an event output fires that output
+        const node = env.node;
+        const output = node?.getOutputFromWidget?.(this);
+        if (output?.type === LiteGraph.EVENT) {
+            setTimeout(() => {
+                const index = node.outputs?.indexOf(output) ?? -1;
+                if (index >= 0) node.triggerSlot(index, null);
+            }, 20);
+        }
         this.clicked = true;
         env.canvas.dirty_canvas = true;
     }

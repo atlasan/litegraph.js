@@ -987,6 +987,10 @@ export class LiteGraphClass {
         if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
             this.settings.define({ id: "LiteGraph.Node.AutoInputWidgets", name: "Show automatic input widgets", default: true });
         }
+        if (!this.settings.has("LiteGraph.Node.CustomOutputs")) {
+            this.settings.define({ id: "LiteGraph.Node.CustomOutputs", name: "Allow custom outputs and output widgets", default: false,
+                tooltip: "Offers Create output, Expose as output and widgets on your own outputs. A widget on a computed output only shows its value." });
+        }
         if (!this.settings.has("LiteGraph.Node.TooltipMode")) {
             this.settings.define({ id: "LiteGraph.Node.TooltipMode", name: "Node, widget and socket tooltips", type: "combo", options: ["hover", "selected", "off"], default: "hover" });
             this.settings.define({ id: "LiteGraph.Node.TooltipUsage", name: "Include usage in node tooltips", default: true });

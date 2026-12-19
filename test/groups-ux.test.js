@@ -414,3 +414,62 @@ describe('hover cards and socket labels before a run', () => {
         menu.remove();
     });
 });
+
+test('Jump ranks whole and leading title matches first, names the group and says how many more there are', () => {
+    const { graph, canvas, group } = setup();
+    for (let i = 0; i < 130; i++) {
+        const box = LiteGraph.createNode('gux/box');
+        box.title = i === 129 ? 'Mixer' : 'Pre mixer ' + i;
+        box.pos = [100 + (i % 3) * 10, 100]; box.size = [50, 30];
+        graph.add(box);
+    }
+    group.recomputeInsideNodes();
+    canvas.showJumpMenu();
+    const search = document.querySelector('.lg-jump input');
+    search.value = 'mixer'; search.oninput();
+    const rows = [...document.querySelectorAll('.lg-jump button')];
+    expect(rows).toHaveLength(100);
+    expect(rows[0].textContent).toMatch(/^Mixer/);
+    expect(rows[0].querySelector('small').textContent).toContain('· Group title');
+    expect(document.querySelector('.lg-jump-more').textContent).toBe('30 more of 130; type to narrow');
+    search.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    expect(document.querySelector('.lg-jump button.active')).toBe(rows[99]); // the "more" line is not a row
+});
+
+test('the link menu opens on a left or right click on the link centre and offers the current entries', () => {
+    const { graph, canvas, node } = setup();
+    const target = LiteGraph.createNode('gux/box'); target.addInput('in', 'number'); target.title = 'Sink';
+    target.pos = [400, 120]; target.size = [100, 40]; graph.add(target);
+    node.connect(0, target, 0);
+    const link = graph.links[target.inputs[0].link];
+    link._pos = new Float32Array([300, 140]);
+    canvas.visible_links = [link];
+    expect(canvas.getLinkCenterOnPos(302, 141)).toBe(link);
+    expect(canvas.getLinkCenterOnPos(320, 141)).toBeNull();
+    const labels = canvas.getLinkMenuOptions(link).map((entry) => entry?.content ?? null);
+    expect(labels).toEqual(['Insert node…', 'Add reroute', null, 'Go to source · Box.out', 'Go to target · Sink.in', null, 'Delete link']);
+    const menu = jest.spyOn(canvas, 'showLinkMenu').mockImplementation(() => false);
+    canvas.processContextMenu(null, { canvasX: 303, canvasY: 139, clientX: 0, clientY: 0 });
+    expect(menu).toHaveBeenCalledWith(link, expect.anything());
+    menu.mockRestore();
+    canvas.getLinkMenuOptions(link).at(-1).callback();
+    expect(target.inputs[0].link).toBeNull();
+});
+
+test('a long context menu fits below its top edge and scrolls with the wheel without reaching the canvas', () => {
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 400 });
+    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 800 });
+    const menu = new LiteGraph.ContextMenu(Array.from({ length: 60 }, (_, i) => 'Item ' + i), { event: { clientX: 100, clientY: 300, target: document.body } });
+    const root = menu.root;
+    expect(parseFloat(root.style.maxHeight)).toBeLessThanOrEqual(400 - parseFloat(root.style.top) - 4);
+    Object.defineProperty(root, 'scrollHeight', { configurable: true, value: 1200 });
+    Object.defineProperty(root, 'clientHeight', { configurable: true, value: 300 });
+    const outside = jest.fn();
+    document.body.addEventListener('wheel', outside);
+    const wheel = new window.WheelEvent('wheel', { deltaY: 3, deltaMode: 1, bubbles: true, cancelable: true });
+    root.firstElementChild.dispatchEvent(wheel);
+    expect(root.scrollTop).toBe(60);
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(outside).not.toHaveBeenCalled();
+    menu.close();
+});

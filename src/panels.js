@@ -1264,7 +1264,7 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                             try {
                                 settings.set(def.id, v);
                                 if (!Object.is(settings.get(def.id), v)) return false;
-                                if (def.id === "LiteGraph.Node.AutoInputWidgets") graphcanvas.node_panel?.refresh();
+                                if (def.id === "LiteGraph.Node.AutoInputWidgets" || def.id === "LiteGraph.Node.CustomOutputs") graphcanvas.node_panel?.refresh();
                             } catch (error) {
                                 graphcanvas.showExecutionNotice(error.message);
                                 return false;
@@ -1821,7 +1821,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         // Inputs and outputs
         const slotRows = (title, id, slots, isInput) => {
             panel.addSection(title, { id, collapsed: false });
-            if (!isInput || node.constructor.allowCustomInputs === true) {
+            if (isInput ? node.constructor.allowCustomInputs === true : node.canCreateCustomOutputs?.()) {
                 const create = panelEl(doc, "button", "lg-btn", isInput ? "Create input" : "Create output");
                 create.type = "button";
                 create.addEventListener("click", (event) => graphcanvas.showNewSlotMenu(node, isInput, event));

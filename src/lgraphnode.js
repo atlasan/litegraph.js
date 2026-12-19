@@ -1499,7 +1499,7 @@ export class LGraphNode {
     doUpdateBindedOutputProperties() {
         for (const [index, output] of (this.outputs ?? []).entries()) {
             const property = output.property ?? (LiteGraph.properties_allow_output_binding && output.param_bind ? output.name : null);
-            const widget = output.widget?.fallback && this.getWidgetFromSlot(output);
+            const widget = output.widget?.fallback && output.type !== LiteGraph.EVENT && this.isCustomOutput(output) && this.getWidgetFromSlot(output);
             if (widget && (!property || this.isWidgetLinked(widget))) this.setOutputData(index, this.getSlotWidgetValue(widget));
             else if (property && Object.hasOwn(this.properties ?? {}, property)) this.setOutputData(index, this.properties[property]);
         }
@@ -2088,6 +2088,26 @@ export class LGraphNode {
         this.widgets.splice(this.widgets.indexOf(widget), 1);
     }
 
+    /**
+     * Whether the editor offers custom outputs and output widgets on this node. Off unless the class sets
+     * `static allowCustomOutputs = true` or the setting `LiteGraph.Node.CustomOutputs` is on; a class can
+     * refuse them with `false` whatever the setting.
+     */
+    canCreateCustomOutputs() {
+        return this.constructor.allowCustomOutputs ?? LiteGraph.settings?.get("LiteGraph.Node.CustomOutputs") ?? false;
+    }
+
+    /** An output a user made (Create output, or a property exposed as an output), whose widget is its value. */
+    isCustomOutput(slot) {
+        return !!slot && (slot.custom === true || slot.property != null || !!slot.param_bind);
+    }
+
+    /** A widget on a computed output only shows that output's value. */
+    isOutputWidgetReadOnly(widget) {
+        const output = this.getOutputFromWidget(widget);
+        return !!output && !this.isCustomOutput(output);
+    }
+
     /** The output, if any, using this widget as its source. */
     getOutputFromWidget(widget) {
         return widget && !widget._autoInputSlot ? this.outputs?.find((output) => output.widget?.name === widget.name) : undefined;
@@ -2180,8 +2200,14 @@ export class LGraphNode {
     attachSlotWidget(input, index, { widget, type, value } = {}) {
         const slots = input ? this.inputs : this.outputs;
         const slot = slots?.[index];
-        if (!slot || slot.type === LiteGraph.EVENT) return null;
+        if (!slot) return null;
         if (slot.widget && this.getWidgetFromSlot(slot)) return this.getWidgetFromSlot(slot);
+        if (slot.type === LiteGraph.EVENT) {
+            // an event output gets a button that fires it; an event input gets no widget
+            if (input || widget) return null;
+            type = "button";
+            value = null;
+        }
         const property = input ? this._inputWidgetProperty(slot) : slot.property ?? (slot.param_bind ? slot.name : null);
         if (!widget && property) widget = this.widgets?.find((w) => w.options?.property === property);
         const other = widget && (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget));

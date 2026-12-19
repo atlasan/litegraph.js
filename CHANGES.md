@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Custom outputs off by default.** **Create output**, **Expose as output** and output widgets need `LiteGraph.Node.CustomOutputs` (*Allow custom outputs and output widgets*) or `static allowCustomOutputs = true` on the node type; disabled entries name the setting. A computed output never offers a widget; one found in an older document is read-only and shows the output's value instead of replacing it. A custom event output gets a button that fires it, also after reloading. The node API (`exposeSlotValue`, `attachSlotWidget`) is unchanged.
+* **Color** widget node (`widget/color`): a colour picker that publishes a colour value and fires `change`; it is the default node for a colour input.
+* Long context menus fit the space below where they open (also when scaled) and scroll with the mouse wheel; the wheel over a menu no longer reaches the canvas.
+* The link menu opens on a right click as well as a left click on the link centre, with **Insert node…**, **Add reroute**, **Go to source**, **Go to target** and **Delete link**.
+* **Jump** ranks whole and leading title matches first, shows the group a node is in, and says how many matches are beyond the first 100.
+
 * **Workflows menu.** The current editor's **Demo** menu and **Load** button become one **Workflows** menu: Empty, Demos, named browser saves under **My workflows** (delete with confirmation), and **Recovery** for the page backup and the last save. Saves keep the existing `litegraph.workflow:<name>` and `graphdemo_save` keys, so earlier saves still open. **Download** names the file after the workflow. Opening a workflow still asks before discarding changes, stops playback and closes stale reports and notices; an unreadable save shows a notice without touching the graph. The legacy editor keeps its Demo menu.
 * **Quick start** adds a connected example, node browsing, framing and organization. The pack generator wraps category groups across rows.
 * **Jump** (Alt+J) finds and frames groups, annotations and nodes. Drags align nodes and groups with visible guides (`LiteGraph.Canvas.SnapToItems`); Shift suppresses them.

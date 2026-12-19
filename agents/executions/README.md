@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-19 | [Editor feedback: menus, custom outputs, colour picker, link menu and Jump](2026-12-19-editor-menus-custom-outputs.md) | Wheel-scrolled menus, custom outputs off by default with event buttons, `widget/color`, link menu on right click, Jump ranking |
 | 2026-12-18 | [Recovery of unmerged worktree work](2026-12-18-worktree-recovery.md) | Six sources checked; four recovered, two already landed; editor recovery 1,677 Jest / 224 integration / 44 Firefox / five parity |
 | 2026-12-15 | [Node Packs and View Tools cleanup](2026-12-15-node-packs-view-tools-cleanup.md) | Live switches and scoped cleanup for missing-node reports and minimaps |
 | 2026-12-14 | [Bundled editor extension lifecycle](2026-12-14-bundled-editor-extension-lifecycle.md) | Live switches and scoped cleanup for Auto Connect, Quick Connect, and Graph Status |

@@ -24,6 +24,8 @@
     z-index: 10;
     max-height: calc(100vh - 8px);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }
 
 .litegraph.litecontextmenu.dark {
@@ -1481,3 +1483,4 @@
 .lg-jump small { display: block; color: #a7bdd3; }
 .lg-jump button.active { background: #334e6b; }
 .lg-jump button:hover { background: #405b75; }
+.lg-jump .lg-jump-more { padding: 6px 9px; color: #a7bdd3; font-size: 12px; font-style: italic; }

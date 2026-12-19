@@ -401,6 +401,34 @@ class WidgetCombo {
 }
 LiteGraph.registerNodeType("widget/combo", WidgetCombo);
 
+/* Color ****************/
+
+class WidgetColor {
+
+    static title = "Color";
+    static desc = "Pick a colour and publish it as a colour value.";
+    static def = { usage: "Click the swatch for the colour picker, or the label to type any CSS colour. A wired colour controls the output. Picking a colour publishes it before firing change." };
+
+    constructor() {
+        this.addInput("", "color");
+        this.addOutput("", "color");
+        this.addOutput("change", LiteGraph.EVENT);
+        this.properties = { value: "#3388ff" };
+        this.size = [140, 50];
+        this.widgets_up = true;
+        this.addWidget("color", "", this.properties.value, (value) => {
+            this.setProperty("value", value);
+            this.onExecute();
+            this.triggerSlot(1, this.getOutputData(0));
+        }, { property: "value", readsInput: true });
+    }
+
+    onExecute() {
+        this.setOutputData(0, this.getInputOrProperty("", "value"));
+    }
+}
+LiteGraph.registerNodeType("widget/color", WidgetColor);
+
 
 class WidgetKnob {
 

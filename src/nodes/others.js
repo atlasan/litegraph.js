@@ -11,6 +11,7 @@ if (typeof LiteGraph.slot_types_default_in == "undefined")
 LiteGraph.slot_types_default_in["_event_"] = "widget/button";
 LiteGraph.slot_types_default_in["array"] = "basic/array";
 LiteGraph.slot_types_default_in["boolean"] = "basic/boolean";
+LiteGraph.slot_types_default_in["color"] = "widget/color";
 LiteGraph.slot_types_default_in["number"] = "widget/number";
 LiteGraph.slot_types_default_in["object"] = "basic/data";
 LiteGraph.slot_types_default_in["string"] = [
