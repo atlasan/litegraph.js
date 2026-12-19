@@ -1894,8 +1894,29 @@ export declare class LGraphCanvas {
     renderLinkPath(ctx: CanvasRenderingContext2D, points: ArrayLike<number>[], link: LLink | null, skip_border?: boolean, flow?: number, color?: string | null, start_dir?: number, end_dir?: number): void;
     /** Adds a reroute to a link at pos, in a segment of its path (0 = from the origin), as one undo step, and selects it. */
     insertRerouteOnWire(link: LLink, segment: number, pos: ArrayLike<number>): Reroute | null;
-    /** while a link is dragged: a waypoint reroute at pos (the pointer by default); setting LiteGraph.Canvas.Reroute.Waypoints */
+    /** while a link is dragged: a waypoint reroute at pos (the pointer by default); the reroute extension calls it for its key and click */
     addLinkWaypoint(pos?: ArrayLike<number>): Reroute | null;
+    /**
+     * Canvas interaction hooks (experimental): extensions take part in presses, link drags, drops and
+     * menus. Each returns a disposer; handlers run by `order` (default 0), then registration; a
+     * throwing handler is logged and skipped.
+     */
+    /** a press on what hitTest found, before the basic gesture; return true after setting `pointer` handlers to claim it */
+    addPressHandler(kind: "reroute" | "wire" | "marker", handler: (hit: CanvasHit, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
+    /** a key while a link is dragged (keybindings are paused then); return true to consume it */
+    addLinkDragKeyHandler(handler: (e: KeyboardEvent, connector: LinkConnector) => boolean, options?: { order?: number }): () => void;
+    /** a click (or double click) while click-to-connect holds a wire; return true to claim it */
+    addClickConnectHandler(handler: (e: PointerEvent, hit: CanvasHit, connector: LinkConnector, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
+    /** something other than a node that a dragged link can be dropped on */
+    addLinkDropTarget(target: { hover(hit: CanvasHit, connector: LinkConnector, canvas: LGraphCanvas): object | null; drop(hit: CanvasHit, connector: LinkConnector, e: PointerEvent, canvas: LGraphCanvas): boolean; draw?(ctx: CanvasRenderingContext2D, state: object, canvas: LGraphCanvas): void }, options?: { order?: number }): () => void;
+    /** a right click outside nodes, before the canvas menu; return true when it opened its own menu */
+    addContextMenuHandler(handler: (hit: CanvasHit, event: MouseEvent) => boolean, options?: { order?: number }): () => void;
+    /** draws over the links and reroutes, in graph space */
+    addOverlay(draw: (ctx: CanvasRenderingContext2D, canvas: LGraphCanvas) => void, options?: { order?: number }): () => void;
+    /** when the menus of a link released on empty space close: return the added links to route through `dropped.route` */
+    addReleaseSettler(handler: (dropped: LinkDroppedOnEmpty, addedLinks: LLink[]) => LLink[] | void, options?: { order?: number }): () => void;
+    /** at the end of a node drag, inside its undo step; return true to stop later handlers */
+    addNodeDragEndHandler(handler: (node: LGraphNode, e: PointerEvent) => boolean | void, options?: { order?: number }): () => void;
     /** The wire nearest a graph-space point within the grab distance, whatever is drawn over it. */
     wireAt(x: number, y: number): { kind: "wire"; link: LLink; segment: number; pos: [number, number]; t: number; distance: number } | null;
     /** Selects every reroute on the links that pass through a reroute; returns them, origin side first. */
@@ -3389,7 +3410,9 @@ export declare class NodePalette {
     insert(canvas: LGraphCanvas, type: string, pos: ArrayLike<number>): LGraphNode | null;
 }
 
-export type MenuLocation = 'canvas' | 'node' | 'node-pin';
+export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'link' | 'link-release';
+/** what LGraphCanvas.hitTest returns; press handlers also get `pos`, the graph-space press point */
+export type CanvasHit = ReturnType<LGraphCanvas["hitTest"]> & { pos?: [number, number] };
 /** A ContextMenu item, `{command: id}` (runs a registered command), or null for a separator. */
 export type MenuItem = { command: string; content?: string; [key: string]: any } | { content: string; callback?: (...args: any[]) => any; [key: string]: any } | null;
 export type MenuProvider = (ctx: CommandContext & { node?: LGraphNode }) => MenuItem[] | null | undefined;

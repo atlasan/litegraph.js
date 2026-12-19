@@ -37,7 +37,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-19 | Editor conversion between widget and input slot with link and fallback preservation | P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-20 | Virtual links with explicit scope, diagnostics and serialization | P10 | core | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-21 | Remote pack discovery with provenance and explicit install boundaries | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
-| X-22 | Canvas interaction hooks for extensions: press handlers per hit kind, link-drag keys, drop targets, menu providers, overlays ([card](cards/X-22-canvas-interaction-hooks.md)) | P10 | core | M | — | investigated: planned as R5b.1 ([plan](../plans/2026-12-19-reroutes-extension-and-settings-files.md)) | Reroute decision R-F; X-09 |
+| X-22 | Canvas interaction hooks for extensions: press handlers per hit kind, link-drag keys, drop targets, menu providers, overlays ([card](cards/X-22-canvas-interaction-hooks.md)) | P10 | core | M | — | done (experimental) in R5b ([record](../executions/2026-12-19-reroutes-r5b.md)) | Reroute decision R-F; X-09 |
 
 ## Census of litegraph users (`USE`)
 

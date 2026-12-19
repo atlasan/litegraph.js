@@ -79,7 +79,6 @@ export class CommandRegistry {
         add("edit.paste", "Paste", "edit", editable, ({ canvas }) => canvas.pasteFromClipboard(false), ["ctrl+v", "meta+v"]);
         add("edit.pasteLinked", "Paste with incoming links", "edit", editable, ({ canvas }) => canvas.pasteFromClipboard(true), ["ctrl+shift+v", "meta+shift+v"]);
         add("edit.delete", "Delete selection", "edit", editable, ({ canvas }) => canvas.deleteSelected(), ["delete"]);
-        add("edit.deleteWithLinks", "Delete selection, with the links through selected reroutes", "edit", editable, ({ canvas }) => canvas.deleteSelected({ withLinks: true }), ["shift+delete"]);
         add("edit.backspace", "Delete selection (when Backspace deletion is enabled)", "edit", (ctx) => editable(ctx) && litegraph.backspace_delete, ({ canvas }) => canvas.deleteSelected(), ["backspace"]);
         add("edit.undo", "Undo", "edit", canEditHistory, ({ graph }) => graph.actionHistoryBack(), ["ctrl+z", "meta+z"]);
         add("edit.redo", "Redo", "edit", canEditHistory, ({ graph }) => graph.actionHistoryForward(), ["ctrl+y", "ctrl+shift+z", "meta+shift+z"]);

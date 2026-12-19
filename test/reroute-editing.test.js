@@ -4,6 +4,7 @@ import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
 import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import { ComfyInterop } from '../src/extensions/comfy_interop.js';
+import '../src/extensions/reroutes.js';
 import { LinkConnector } from '../src/linkconnector.js';
 import { RenderLink, linkWirePoints, linkWireBox, linkWireChunks, linkNearestOnPolyline } from '../src/linkrender.js';
 
@@ -442,12 +443,13 @@ describe('R2 reroute gestures', () => {
 
     test('the settings are structured options in the Canvas / Reroute group', () => {
         const defs = LiteGraph.settings.list('LiteGraph.Canvas.Reroute.');
+        // the core keeps the hit radii; the reroute extension adds the rest, in its own order
         expect(defs.map((d) => d.id)).toEqual([
             'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius',
-            'LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.DoubleClick',
-            'LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.NodeOnWire', 'LiteGraph.Canvas.Reroute.Waypoints',
-            'LiteGraph.Canvas.Reroute.WaypointKey', 'LiteGraph.Canvas.Reroute.ClickToConnectClick', 'LiteGraph.Canvas.Reroute.WireDoubleClick',
-            'LiteGraph.Canvas.Reroute.WireMenu', 'LiteGraph.Canvas.Reroute.AltClick', 'LiteGraph.Canvas.Reroute.DropOnReroute',
+            'LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.DoubleClick', 'LiteGraph.Canvas.Reroute.AltClick',
+            'LiteGraph.Canvas.Reroute.DropOnReroute', 'LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.WireDoubleClick',
+            'LiteGraph.Canvas.Reroute.WireMenu', 'LiteGraph.Canvas.Reroute.NodeOnWire', 'LiteGraph.Canvas.Reroute.Waypoints',
+            'LiteGraph.Canvas.Reroute.WaypointKey', 'LiteGraph.Canvas.Reroute.ClickToConnectClick',
             'LiteGraph.Canvas.Reroute.ReleaseMenuReroute', 'LiteGraph.Canvas.Reroute.MenuNodeRoute',
         ]);
         expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.Drag')).toMatchObject({ type: 'combo', default: 'move' });
@@ -571,12 +573,12 @@ describe('R3 dropping a link on a reroute', () => {
         canvas.processMouseDown(ev(out[0], out[1]));
         canvas.processMouseMove(ev(out[0] + 40, out[1]));
         canvas.processMouseMove(ev(...r1.pos));
-        expect(canvas._reroute_drop).toMatchObject({ reroute: r1, ok: true, count: 2, reason: 'Rewire 2 links to this output' });
+        expect(canvas._linkDropTarget?.state ?? null).toMatchObject({ reroute: r1, ok: true, count: 2, reason: 'Rewire 2 links to this output' });
         const ctx = { save() {}, restore() {}, beginPath() {}, arc: jest.fn(), fill() {}, stroke() {}, setLineDash() {}, fillText: jest.fn() };
-        canvas.drawReroutes(ctx);
+        canvas._drawOverlays(ctx);
         expect(ctx.fillText).toHaveBeenCalledWith('Rewire 2 links to this output', r1.pos[0], r1.pos[1] - 17);
         canvas.processMouseMove(ev(800, 50));
-        expect(canvas._reroute_drop).toBeNull();
+        expect(canvas._linkDropTarget?.state ?? null).toBeNull();
         canvas.processMouseUp(ev(800, 50, { buttons: 0 }));
     });
 });
@@ -821,7 +823,7 @@ describe('R5 waypoints while dragging a link', () => {
         const { graph, canvas, out } = seeded();
         dragWithWaypoints(canvas, out, [[300, 300]], null);
         canvas.processMouseMove(ev(302, 301));
-        expect(canvas._reroute_drop).toBe(null);
+        expect(canvas._linkDropTarget?.state ?? null).toBe(null);
         const render = jest.spyOn(canvas, 'renderLink');
         canvas.drawFrontCanvas();
         const from = render.mock.calls.map((call) => Array.from(call[1]).map(Math.round));
@@ -1042,7 +1044,7 @@ describe('every reroute behaviour can be switched off or changed (settings)', ()
         canvas.visible_nodes = graph._nodes.slice();
         drag(canvas, [other.getConnectionPos(true, 1), [400, 350], [...r.pos]]);
         expect(other.inputs[1].link).toBe(null);
-        expect(canvas._reroute_drop).toBe(null);
+        expect(canvas._linkDropTarget?.state ?? null).toBe(null);
     });
 
     test('ReleaseMenuReroute off: no "Add reroute here" entry', () => {
@@ -1072,5 +1074,171 @@ describe('every reroute behaviour can be switched off or changed (settings)', ()
         canvas._heldMove.finish(); // the menu closed
         expect(link.parentId).toBeUndefined();
         expect(graph.floating_links.size).toBe(1);
+    });
+});
+
+describe('R5b the reroute extension switched off: the core keeps basic, compatible reroutes', () => {
+    const NAME = 'litegraph.reroutes';
+    let menuWas, historyWas;
+    beforeEach(() => {
+        menuWas = LiteGraph.release_link_on_empty_shows_menu; LiteGraph.release_link_on_empty_shows_menu = false;
+        historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true;
+        expect(LiteGraph.extensions.setEnabled(NAME, false)).toBe(true);
+    });
+    afterEach(() => {
+        LiteGraph.release_link_on_empty_shows_menu = menuWas;
+        LiteGraph.actionHistory_enabled = historyWas;
+        LiteGraph.extensions.setEnabled(NAME, true);
+        LiteGraph.settings.reset('LiteGraph.Canvas.Reroute.DoubleClick');
+    });
+    const click = (canvas, x, y, extra = {}) => {
+        canvas.processMouseDown(ev(x, y, extra));
+        canvas.processMouseUp(ev(x, y, { ...extra, buttons: 0 }));
+    };
+    const doubleClick = (canvas, x, y) => { canvas.pointer.lastClick = null; click(canvas, x, y); click(canvas, x, y); };
+    const key = (canvas, k) => canvas.processKey({ type: 'keydown', key: k, target: canvas.canvas, preventDefault() {}, stopImmediatePropagation() {} });
+    const wireAt = (canvas, link, t = 0.3) => {
+        const hit = canvas._wireHits.find((h) => h.link === link);
+        return hit.router.point(hit.rl, t);
+    };
+    function routed() {
+        const env = setup();
+        const link = env.src.connect(0, env.dst, 1);
+        const r = env.graph.addReroute([300, 300], link);
+        drawLinks(env.canvas);
+        return { ...env, link, r };
+    }
+
+    test('the extension is a toggleable one with an enable setting, and switching it off is a setting', () => {
+        expect(LiteGraph.extensions.isEnabled(NAME)).toBe(false);
+        expect(LiteGraph.settings.get('LiteGraph.Extensions.litegraph.reroutes.Enabled')).toBe(false);
+        const def = LiteGraph.settings.getDefinition('LiteGraph.Extensions.litegraph.reroutes.Enabled');
+        expect(def).toMatchObject({ type: 'boolean', default: true });
+        expect(def.tooltip).toBeTruthy();
+    });
+
+    test('its settings leave the Settings tab and keep their stored values for when it comes back', () => {
+        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.').map((d) => d.id)).toEqual([
+            'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius']);
+        LiteGraph.extensions.setEnabled(NAME, true);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DoubleClick', 'none');
+        LiteGraph.extensions.setEnabled(NAME, false);
+        LiteGraph.extensions.setEnabled(NAME, true);
+        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')).toHaveLength(15);
+        expect(LiteGraph.settings.get('LiteGraph.Canvas.Reroute.DoubleClick')).toBe('none');
+        LiteGraph.extensions.setEnabled(NAME, false);
+    });
+
+    test('ComfyUI 0.4 and version 1 documents round trip unchanged', () => {
+        const graph = new LGraph();
+        const original = workflow04();
+        expect(ComfyInterop.importWorkflow(graph, json(original)).error).toBe(false);
+        const out = json(ComfyInterop.exportWorkflow(graph));
+        expect(out.extra.reroutes).toEqual(original.extra.reroutes);
+        expect(out.extra.linkExtensions).toEqual(original.extra.linkExtensions);
+        expect(out.floatingLinks).toEqual(original.floatingLinks);
+        const v1 = json(ComfyInterop.exportWorkflow(graph, { version: 1 }));
+        const again = new LGraph();
+        ComfyInterop.importWorkflow(again, v1);
+        expect(json(ComfyInterop.exportWorkflow(again, { version: 1 }))).toEqual(v1);
+        graph.clear(); again.clear();
+    });
+
+    test('reroutes load, save and draw; a drag moves one, a double click only selects', () => {
+        const { graph, canvas, link, r } = routed();
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DoubleClick', 'remove'); // an extension setting: ignored when off
+        doubleClick(canvas, 300, 300);
+        expect(graph.reroutes.has(r.id)).toBe(true);
+        expect(canvas.selectedItems).toEqual([r]);
+        canvas.pointer.lastClick = null;
+        drag(canvas, [[300, 300], [310, 310], [330, 340]]);
+        expect(Array.from(r.pos)).toEqual([330, 340]);
+        expect(graph.getRerouteChain(link).map((x) => x.id)).toEqual([r.id]);
+        const saved = json(graph.serialize());
+        const again = new LGraph(); again.configure(saved);
+        expect(again.reroutes.size).toBe(1);
+    });
+
+    test('Shift-drag from a reroute starts a new link from the output feeding it', () => {
+        const { graph, canvas, src, r } = routed();
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; other.size = [160, 60]; graph.add(other);
+        canvas.visible_nodes = graph._nodes.slice();
+        drag(canvas, [[300, 300], [320, 330], other.getConnectionPos(true, 1)], { shiftKey: true });
+        const made = graph.links[other.inputs[1].link];
+        expect(made.origin_id).toBe(src.id);
+        expect(made.parentId).toBe(r.id);
+    });
+
+    test('Alt+click keeps a reroute; a wire double click or Alt+click changes nothing; a wire drag pans', () => {
+        const { graph, canvas, dst, link, r } = routed();
+        canvas.pointer.lastClick = null;
+        click(canvas, 300, 300, { altKey: true });
+        expect(graph.reroutes.has(r.id)).toBe(true);
+        const [x, y] = wireAt(canvas, link);
+        doubleClick(canvas, x, y);
+        canvas.pointer.lastClick = null;
+        click(canvas, x, y, { altKey: true });
+        expect(graph.reroutes.size).toBe(1);
+        expect(dst.inputs[1].link).toBe(link.id);
+        const offset = Array.from(canvas.ds.offset);
+        drag(canvas, [[x, y], [x + 10, y + 20], [x + 30, y + 80]]);
+        expect(graph.reroutes.size).toBe(1);
+        expect(Array.from(canvas.ds.offset)).not.toEqual(offset);
+    });
+
+    test('the centre marker: a click opens the link menu, a drag moves the target end', () => {
+        const { canvas, dst, link } = routed();
+        const linkMenu = jest.spyOn(canvas, 'showLinkMenu').mockImplementation(() => false);
+        const [mx, my] = link._pos;
+        canvas.pointer.lastClick = null;
+        click(canvas, mx, my);
+        expect(linkMenu).toHaveBeenCalled();
+        drawLinks(canvas);
+        drag(canvas, [[mx, my], [mx + 30, my + 40], [mx + 60, my + 300]]);
+        expect(dst.inputs[1].link).toBeNull();
+    });
+
+    test('a link dropped on a reroute is a drop on empty space; R adds no waypoint', () => {
+        const { graph, canvas, r } = routed();
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; other.size = [160, 60]; graph.add(other);
+        canvas.visible_nodes = graph._nodes.slice();
+        canvas.processMouseDown(ev(...other.getConnectionPos(true, 1)));
+        canvas.processMouseMove(ev(400, 350));
+        key(canvas, 'r');
+        canvas.processMouseMove(ev(...r.pos));
+        expect(canvas._linkDropTarget).toBeFalsy();
+        canvas.processMouseUp(ev(...r.pos, { buttons: 0 }));
+        expect(other.inputs[1].link).toBeNull();
+        expect(graph.reroutes.size).toBe(1);
+    });
+
+    test('click to connect: a click on empty canvas ends the link, with no waypoint', () => {
+        const { graph, canvas, src } = setup();
+        const out = src.getConnectionPos(false, 0);
+        canvas.pointer.lastClick = null;
+        click(canvas, out[0], out[1]);
+        expect(canvas.linkConnector.isConnecting).toBe(true);
+        canvas.pointer.lastClick = null;
+        click(canvas, 300, 300);
+        expect(canvas.linkConnector.isConnecting).toBe(false);
+        expect(graph.reroutes.size).toBe(0);
+    });
+
+    test('no "Add reroute here" in the link or release menus; Shift+Delete is inactive', () => {
+        const { canvas, src, link } = routed();
+        const at = { pos: wireAt(canvas, link), segment: 0 };
+        expect(canvas.getLinkMenuOptions(link, at).filter(Boolean).map((o) => o.content)).not.toContain('Add reroute here');
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
+        canvas.showLinkReleaseAction('context-menu', { node: src, output: src.outputs[0] }, ev(300, 300));
+        expect(menu.mock.calls[0][0].filter(Boolean).map((i) => i.content)).not.toContain('Add reroute here');
+        expect(LiteGraph.extensions.isCommandInactive('litegraph.edit.deleteWithLinks')).toBe(true);
+    });
+
+    test('switched back on, the canvases made while it was off get the advanced gestures', () => {
+        const { graph, canvas, link } = routed();
+        LiteGraph.extensions.setEnabled(NAME, true);
+        const [x, y] = wireAt(canvas, link);
+        doubleClick(canvas, x, y);
+        expect(graph.reroutes.size).toBe(2);
     });
 });

@@ -487,7 +487,7 @@ async function main() {
                 const covered = [...new Set(manifest.examples.flatMap(example => example.guide?.extensions ?? []))].sort();
                 return { registered, covered };
             })()`);
-            expect(coverage.registered.length === 9 && same(coverage.registered, coverage.covered),
+            expect(coverage.registered.length === 10 && same(coverage.registered, coverage.covered),
                 `extension guide coverage: ${JSON.stringify(coverage)}`);
             await chooseDemo('reroutes');
             await waitFor(`graph.reroutes.size === 2 && graphcanvas.visible_nodes.length === 2 &&
@@ -610,6 +610,45 @@ async function main() {
             await evaluate('graph.load(window.__lgRerouteSave)');
             await waitFor(`__lgSmoke.links().some(link => link.target_id === ${fixture.newTarget})`, 'the saved branch to reopen');
             expect(same(await snapshot(), moved), 'reopening must restore the moved endpoint and the full shared route');
+        });
+
+        await step('Reroute editing on: a wire double click adds a reroute; off: the basic drag still moves it', async () => {
+            await evaluate(`(() => {
+                graph.clear();
+                graphcanvas.ds.reset();
+                const source = __lgSmoke.LiteGraph.createNode('basic/const');
+                const target = __lgSmoke.LiteGraph.createNode('basic/watch');
+                source.pos = [100, 160];
+                target.pos = [650, 360];
+                graph.add(source);
+                graph.add(target);
+                source.connect(0, target, 0);
+            })()`);
+            await waitFor('graphcanvas.visible_nodes.length === 2 && graphcanvas._wireHits?.length > 0', 'the wire to render');
+            const wirePoint = `(() => { const h = graphcanvas._wireHits.find((x) => x.segment === 0); return h ? Array.from(h.router.point(h.rl, 0.3)).map(Math.round) : null; })()`;
+            await pause();
+            await doubleClick(await toClient(await json(wirePoint)));
+            await waitFor('graph.reroutes.size === 1', 'a reroute from the wire double click');
+            await evaluate("__lgSmoke.LiteGraph.extensions.setEnabled('litegraph.reroutes', false)");
+            try {
+                await frame();
+                await pause();
+                await doubleClick(await toClient(await waitFor(wirePoint, 'the wire after the reroute')));
+                await frame();
+                expect(await json('graph.reroutes.size') === 1, 'with Reroute editing off, a wire double click must not add a reroute');
+                // the wire body is empty canvas then: the double click opened the node search
+                await evaluate('document.querySelector(".litesearchbox")?.close?.()');
+                await keys([{ type: 'keyDown', value: '\uE00C' }, { type: 'keyUp', value: '\uE00C' }]);
+                await waitFor('!document.querySelector(".litesearchbox")', 'the search box to close');
+                const before = await json('Array.from(graph.reroutes.values().next().value.pos)');
+                await pause();
+                await drag(await toClient(before), await toClient([before[0] + 30, before[1] + 60]));
+                const after = await json('Array.from(graph.reroutes.values().next().value.pos)');
+                const target = await json(`__lgSmoke.snap([${before[0] + 30}, ${before[1] + 60}])`);
+                expect(same(after, target), `with Reroute editing off the reroute is at ${JSON.stringify(after)}, expected ${JSON.stringify(target)}`);
+            } finally {
+                await evaluate("__lgSmoke.LiteGraph.extensions.setEnabled('litegraph.reroutes', true)");
+            }
         });
 
         await step('insert into a connection from the input and the output', async () => {

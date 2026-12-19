@@ -1,6 +1,6 @@
 # Reroute editing extension and settings files
 
-> **Date** 2026-12-19 · **Kind** plan · **Status** proposed · **Base** `LG/dev_reroutes` @ `3349f796` + R5 (uncommitted at writing) · **Parent** [Reroutes and wire editing](2026-12-19-reroutes-and-wire-editing.md), decision R-F
+> **Date** 2026-12-19 · **Kind** plan · **Status** accepted · **Base** `LG/dev_reroutes` @ `3349f796` + R5 (uncommitted at writing) · **Parent** [Reroutes and wire editing](2026-12-19-reroutes-and-wire-editing.md), decision R-F
 
 Split the reroute work into a basic, native and compatible core that is safe with every extension off, and a `litegraph.reroutes` extension that holds the advanced editing and all its customization (step R5b). Then make settings complete, documented and portable: every setting checked for a name, tooltip, type and valid default, plus settings files that the editor can export and import and a host can load at startup (step R5c). Both come before R6, so the drawing and command work of R6–R7 goes straight into the extension and nothing moves twice.
 
@@ -186,3 +186,5 @@ Steps 1 and 7–8 don't depend on each other. Steps 2–6 need step 1. Step 8 ne
 ## History
 
 - 2026-12-19: proposed, after R-F was accepted in the parent plan.
+- 2026-12-19: accepted ("Accept, start R5b"); R5b started on `LG/dev_reroutes` @ `1afd9929`.
+- 2026-12-19: R5b (steps 1–6) done ([record](../executions/2026-12-19-reroutes-r5b.md)). Differences from the design: menu entries use the `MenuRegistry` locations `link` and `link-release` instead of a canvas `addMenuProvider`; `addOverlay` has one layer (after the reroutes); node on wire and the wire right click use two more hooks, `addNodeDragEndHandler` and `addContextMenuHandler`. R5c (steps 7–8) is next.
