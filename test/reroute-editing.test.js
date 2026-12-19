@@ -445,7 +445,10 @@ describe('R2 reroute gestures', () => {
         expect(defs.map((d) => d.id)).toEqual([
             'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius',
             'LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.DoubleClick',
-            'LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.NodeOnWire',
+            'LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.NodeOnWire', 'LiteGraph.Canvas.Reroute.Waypoints',
+            'LiteGraph.Canvas.Reroute.WaypointKey', 'LiteGraph.Canvas.Reroute.ClickToConnectClick', 'LiteGraph.Canvas.Reroute.WireDoubleClick',
+            'LiteGraph.Canvas.Reroute.WireMenu', 'LiteGraph.Canvas.Reroute.AltClick', 'LiteGraph.Canvas.Reroute.DropOnReroute',
+            'LiteGraph.Canvas.Reroute.ReleaseMenuReroute', 'LiteGraph.Canvas.Reroute.MenuNodeRoute',
         ]);
         expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.Drag')).toMatchObject({ type: 'combo', default: 'move' });
         expect(() => LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Drag', 'fly')).toThrow(RangeError);
@@ -736,5 +739,338 @@ describe('R4 adding reroutes on a wire', () => {
         // where it was dropped (alignment may snap it a few pixels), not moved to the link's middle
         expect(Math.abs(mid.pos[0] - (x - 60))).toBeLessThan(10);
         expect(Math.abs(mid.pos[1] - (y - 30))).toBeLessThan(10);
+    });
+});
+
+describe('R5 waypoints while dragging a link', () => {
+    const history = (graph) => graph.history.actionHistoryVersions.length;
+    let historyWas, menuWas;
+    beforeEach(() => {
+        historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true;
+        menuWas = LiteGraph.release_link_on_empty_shows_menu; LiteGraph.release_link_on_empty_shows_menu = false;
+    });
+    afterEach(() => {
+        LiteGraph.actionHistory_enabled = historyWas;
+        LiteGraph.release_link_on_empty_shows_menu = menuWas;
+        for (const id of ['LiteGraph.Canvas.Reroute.Waypoints', 'LiteGraph.Canvas.ClickToConnect']) LiteGraph.settings.reset(id);
+    });
+    const ids = (graph, link) => graph.getRerouteChain(link).map((r) => r.id);
+    const key = (canvas, k, extra = {}) => canvas.processKey({ type: 'keydown', key: k, target: canvas.canvas,
+        preventDefault() {}, stopImmediatePropagation() {}, ...extra });
+    function seeded() {
+        const env = setup();
+        env.graph.onGraphChanged({ action: 'seed', doSave: true });
+        env.out = env.src.getConnectionPos(false, 0);
+        env.inB = env.dst.getConnectionPos(true, 1);
+        return env;
+    }
+    /** press on `from`, then for each point: move there and press R (null: just move), release on `to` */
+    function dragWithWaypoints(canvas, from, points, to) {
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(from[0], from[1]));
+        const placed = [];
+        for (const [x, y] of points) {
+            canvas.processMouseMove(ev(x, y));
+            key(canvas, 'r');
+            placed.push([x, y]);
+        }
+        if (to) {
+            canvas.processMouseMove(ev(to[0], to[1]));
+            canvas.processMouseUp(ev(to[0], to[1], { buttons: 0 }));
+        }
+        return placed;
+    }
+
+    test('R drops waypoints from an output: the link runs through them in order, as one undo step', () => {
+        const { graph, canvas, src, dst, out, inB } = seeded();
+        const before = history(graph);
+        dragWithWaypoints(canvas, out, [[300, 300], [380, 240], [440, 320]], inB);
+        const link = graph.links[dst.inputs[1].link];
+        expect(link?.origin_id).toBe(src.id);
+        const chain = graph.getRerouteChain(link);
+        expect(chain.map((r) => Array.from(r.pos))).toEqual([[300, 300], [380, 240], [440, 320]]);
+        expect(graph.floating_links.size).toBe(0);
+        expect(history(graph)).toBe(before + 1);
+        graph.actionHistoryBack();
+        expect(graph.getNodeById(dst.id).inputs[1].link).toBe(null);
+        expect(graph.reroutes.size).toBe(0);
+    });
+
+    test('from an input: the first waypoint is nearest the input', () => {
+        const { graph, canvas, src, dst, out, inB } = seeded();
+        dragWithWaypoints(canvas, inB, [[440, 320], [300, 300]], out);
+        const link = graph.links[dst.inputs[1].link];
+        expect(link?.origin_id).toBe(src.id);
+        expect(graph.getRerouteChain(link).map((r) => Array.from(r.pos))).toEqual([[300, 300], [440, 320]]);
+    });
+
+    test('Escape removes the waypoints of that drag and leaves no undo step', () => {
+        const { graph, canvas, dst, out } = seeded();
+        const before = history(graph);
+        dragWithWaypoints(canvas, out, [[300, 300], [380, 240]], null);
+        expect(graph.reroutes.size).toBe(2);
+        expect(canvas.linkConnector.waypoints).toHaveLength(2);
+        key(canvas, 'Escape');
+        canvas.processMouseUp(ev(380, 240, { buttons: 0 }));
+        expect(graph.reroutes.size).toBe(0);
+        expect(dst.inputs[1].link).toBe(null);
+        expect(history(graph)).toBe(before);
+    });
+
+    test('a waypoint under the pointer is not a drop target, and the preview runs through the waypoints', () => {
+        const { graph, canvas, out } = seeded();
+        dragWithWaypoints(canvas, out, [[300, 300]], null);
+        canvas.processMouseMove(ev(302, 301));
+        expect(canvas._reroute_drop).toBe(null);
+        const render = jest.spyOn(canvas, 'renderLink');
+        canvas.drawFrontCanvas();
+        const from = render.mock.calls.map((call) => Array.from(call[1]).map(Math.round));
+        expect(from).toContainEqual(Array.from(out).map(Math.round));
+        expect(from).toContainEqual([300, 300]);
+        key(canvas, 'Escape');
+        canvas.processMouseUp(ev(302, 301, { buttons: 0 }));
+        expect(graph.reroutes.size).toBe(0);
+    });
+
+    test('dropped on empty space, the waypoints stay as a floating chain on the output', () => {
+        const { graph, canvas, src, out } = seeded();
+        const before = history(graph);
+        dragWithWaypoints(canvas, out, [[300, 300], [380, 240]], [450, 450]);
+        expect(graph.reroutes.size).toBe(2);
+        const [floating] = graph.floating_links.values();
+        expect(floating).toMatchObject({ origin_id: src.id, origin_slot: 0, target_id: -1 });
+        expect(graph.getRerouteChain(floating).map((r) => Array.from(r.pos))).toEqual([[300, 300], [380, 240]]);
+        expect(history(graph)).toBe(before + 1);
+        // and it saves as a ComfyUI floating link
+        expect(json(graph.serialize()).floatingLinks).toHaveLength(1);
+    });
+
+    test('a held drop: a node connected from the menu takes the waypoint route', () => {
+        const { graph, src, dst } = seeded();
+        const before = history(graph);
+        const connector = new LinkConnector();
+        connector.startFromOutput(src, 0);
+        const w1 = connector.addWaypoint([300, 300], graph);
+        const w2 = connector.addWaypoint([380, 240], graph);
+        const dropped = connector.dropOnEmpty({ hold: true });
+        expect(dropped.route).toBe(w2.id);
+        expect(dropped.held).toBeTruthy();
+        const link = src.connect(0, dst, 1);
+        dropped.held.settle(false, [link]);
+        expect(ids(graph, link)).toEqual([w1.id, w2.id]);
+        expect(graph.floating_links.size).toBe(0);
+        expect(history(graph)).toBe(before + 1);
+    });
+
+    test('"Add reroute here" extends the dropped route and keeps it as a floating chain', () => {
+        const { graph, src, dst } = seeded();
+        const connector = new LinkConnector();
+        connector.startFromInput(dst, 1);
+        const w1 = connector.addWaypoint([440, 320], graph);
+        const dropped = connector.dropOnEmpty();
+        const extra = LinkConnector.addRerouteToDropped(graph, dropped, [300, 300]);
+        expect(dropped.keep).toBe(true);
+        const [floating] = graph.floating_links.values();
+        expect(floating).toMatchObject({ target_id: dst.id, target_slot: 1, origin_id: -1 });
+        expect(graph.getRerouteChain(floating).map((r) => r.id)).toEqual([extra.id, w1.id]);
+        // without waypoints it starts a chain
+        const plain = new LinkConnector();
+        plain.startFromOutput(src, 0);
+        const d2 = plain.dropOnEmpty();
+        const r = LinkConnector.addRerouteToDropped(graph, d2, [200, 400]);
+        const chains = [...graph.floating_links.values()].map((f) => graph.getRerouteChain(f).map((x) => x.id));
+        expect(chains).toContainEqual([r.id]);
+    });
+
+    test('the release menu offers "Add reroute here"', () => {
+        LiteGraph.release_link_on_empty_shows_menu = true;
+        const { graph, canvas, src, out } = seeded();
+        drag(canvas, [out, [450, 450]]);
+        const item = [...document.querySelectorAll('.litemenu-entry')].find((el) => el.textContent === 'Add reroute here');
+        expect(item).toBeTruthy();
+        item.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+        const [floating] = graph.floating_links.values();
+        expect(floating).toMatchObject({ origin_id: src.id, origin_slot: 0 });
+        expect(graph.getRerouteChain(floating).map((r) => Array.from(r.pos))).toEqual([[450, 450]]);
+    });
+
+    test('dropped on a reroute, the waypoints join its route (tap from an input)', () => {
+        const { graph, canvas, src, dst, out } = seeded();
+        const tapped = src.connect(0, dst, 1);
+        const r = graph.addReroute([300, 200], tapped);
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; other.size = [160, 60]; graph.add(other);
+        canvas.visible_nodes = graph._nodes.slice();
+        const inB2 = other.getConnectionPos(true, 1);
+        dragWithWaypoints(canvas, inB2, [[420, 420]], r.pos);
+        const link = graph.links[other.inputs[1].link];
+        expect(link?.origin_id).toBe(src.id);
+        expect(graph.getRerouteChain(link).map((x) => x.id)).toEqual([r.id, graph.getRerouteChain(link)[1].id]);
+        expect(Array.from(graph.getRerouteChain(link)[1].pos)).toEqual([420, 420]);
+        expect(ids(graph, tapped)).toEqual([r.id]);
+        void out;
+    });
+
+    test('click to connect: a click on empty canvas drops a waypoint; a double click ends the link there', () => {
+        const { graph, canvas, src, out, inB, dst } = seeded();
+        const click = (x, y) => {
+            canvas.processMouseDown(ev(x, y));
+            canvas.processMouseUp(ev(x, y, { buttons: 0 }));
+        };
+        canvas.pointer.lastClick = null;
+        click(out[0], out[1]); // picks up a wire
+        expect(canvas.linkConnector.isConnecting).toBe(true);
+        canvas.pointer.lastClick = null;
+        click(300, 300);
+        canvas.pointer.lastClick = null;
+        click(380, 240);
+        expect(canvas.linkConnector.waypoints).toHaveLength(2);
+        canvas.pointer.lastClick = null;
+        click(inB[0], inB[1]);
+        const link = graph.links[dst.inputs[1].link];
+        expect(graph.getRerouteChain(link).map((r) => Array.from(r.pos))).toEqual([[300, 300], [380, 240]]);
+
+        canvas.pointer.lastClick = null;
+        click(out[0], out[1]);
+        canvas.pointer.lastClick = null;
+        click(250, 500);
+        click(250, 500); // double click: no waypoint there, the link ends on empty space
+        expect(canvas.linkConnector.isConnecting).toBe(false);
+        const chains = [...graph.floating_links.values()].filter((f) => f.origin_id === src.id).map((f) => graph.getRerouteChain(f).map((r) => Array.from(r.pos)));
+        expect(chains).toEqual([]);
+    });
+
+    test('setting Waypoints off: R does nothing', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Waypoints', false);
+        const { graph, canvas, dst, out, inB } = seeded();
+        dragWithWaypoints(canvas, out, [[300, 300]], inB);
+        expect(graph.reroutes.size).toBe(0);
+        expect(dst.inputs[1].link).not.toBe(null);
+    });
+});
+
+describe('every reroute behaviour can be switched off or changed (settings)', () => {
+    let menuWas;
+    const ids = ['WaypointKey', 'ClickToConnectClick', 'WireDoubleClick', 'WireMenu', 'AltClick', 'DropOnReroute', 'ReleaseMenuReroute', 'MenuNodeRoute', 'Waypoints']
+        .map((name) => 'LiteGraph.Canvas.Reroute.' + name);
+    beforeEach(() => { menuWas = LiteGraph.release_link_on_empty_shows_menu; LiteGraph.release_link_on_empty_shows_menu = false; });
+    afterEach(() => { LiteGraph.release_link_on_empty_shows_menu = menuWas; for (const id of ids) LiteGraph.settings.reset(id); });
+    const key = (canvas, k) => canvas.processKey({ type: 'keydown', key: k, target: canvas.canvas, preventDefault() {}, stopImmediatePropagation() {} });
+    const click = (canvas, x, y, extra = {}) => {
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(x, y, extra));
+        canvas.processMouseUp(ev(x, y, { ...extra, buttons: 0 }));
+    };
+    const offWire = (canvas, link) => {
+        const hit = canvas._wireHits.find((h) => h.link === link);
+        return hit.router.point(hit.rl, 0.3); // away from the centre marker
+    };
+
+    test('every Canvas / Reroute setting has a name, a tooltip, a type and a valid default', () => {
+        for (const def of LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')) {
+            expect(def.name?.length).toBeGreaterThan(3);
+            expect(def.tooltip?.length).toBeGreaterThan(20);
+            expect(['boolean', 'combo', 'number', 'text']).toContain(def.type ?? typeof def.default);
+            if (def.type === 'combo') {
+                const values = def.options.map((o) => o.value ?? o);
+                expect(values).toContain(def.default);
+                for (const option of def.options) expect(typeof (option.text ?? option)).toBe('string');
+            }
+        }
+    });
+
+    test('WaypointKey: another key, or none', () => {
+        const { graph, canvas, src } = setup();
+        const out = src.getConnectionPos(false, 0);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WaypointKey', 'Insert');
+        canvas.processMouseDown(ev(out[0], out[1]));
+        canvas.processMouseMove(ev(300, 300));
+        key(canvas, 'r');
+        expect(graph.reroutes.size).toBe(0);
+        key(canvas, 'Insert');
+        expect(graph.reroutes.size).toBe(1);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WaypointKey', '');
+        canvas.processMouseMove(ev(350, 300));
+        key(canvas, 'Insert');
+        expect(graph.reroutes.size).toBe(1);
+        key(canvas, 'Escape');
+        canvas.processMouseUp(ev(350, 300, { buttons: 0 }));
+        expect(graph.reroutes.size).toBe(0);
+    });
+
+    test('ClickToConnectClick end: a click on empty canvas ends the link there', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.ClickToConnectClick', 'end');
+        const { graph, canvas, src } = setup();
+        const out = src.getConnectionPos(false, 0);
+        click(canvas, out[0], out[1]);
+        expect(canvas.linkConnector.isConnecting).toBe(true);
+        click(canvas, 300, 300);
+        expect(canvas.linkConnector.isConnecting).toBe(false);
+        expect(graph.reroutes.size).toBe(0);
+    });
+
+    test('WireDoubleClick, AltClick and WireMenu off leave the wire to the canvas', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        drawLinks(canvas);
+        const [x, y] = offWire(canvas, link);
+        for (const id of ['WireDoubleClick', 'AltClick', 'WireMenu']) LiteGraph.settings.set('LiteGraph.Canvas.Reroute.' + id, false);
+        click(canvas, x, y, { altKey: true });
+        expect(graph.links[link.id]).toBe(link);
+        canvas.processMouseDown(ev(x, y)); canvas.processMouseUp(ev(x, y, { buttons: 0 }));
+        canvas.processMouseDown(ev(x, y)); canvas.processMouseUp(ev(x, y, { buttons: 0 }));
+        expect(graph.reroutes.size).toBe(0);
+        const linkMenu = jest.spyOn(canvas, 'showLinkMenu').mockImplementation(() => {});
+        try { canvas.processContextMenu(null, ev(x, y, { button: 2, canvasX: x, canvasY: y })); } catch { /* the canvas menu needs a full DOM */ }
+        expect(linkMenu).not.toHaveBeenCalled();
+    });
+
+    test('AltClick off: Alt+click on a reroute keeps it', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.AltClick', false);
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        const r = graph.addReroute([300, 300], link);
+        click(canvas, 300, 300, { altKey: true });
+        expect(graph.reroutes.has(r.id)).toBe(true);
+    });
+
+    test('DropOnReroute off: a link dropped on a reroute is a drop on empty space', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DropOnReroute', false);
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        const r = graph.addReroute([300, 300], link);
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; other.size = [160, 60]; graph.add(other);
+        canvas.visible_nodes = graph._nodes.slice();
+        drag(canvas, [other.getConnectionPos(true, 1), [400, 350], [...r.pos]]);
+        expect(other.inputs[1].link).toBe(null);
+        expect(canvas._reroute_drop).toBe(null);
+    });
+
+    test('ReleaseMenuReroute off: no "Add reroute here" entry', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.ReleaseMenuReroute', false);
+        const { canvas, src, dst } = setup();
+        src.connect(0, dst, 1);
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
+        canvas.showLinkReleaseAction('context-menu', { node: src, output: src.outputs[0] }, ev(300, 300));
+        const [items] = menu.mock.calls[0];
+        expect(items.filter(Boolean).map((i) => i.content)).not.toContain('Add reroute here');
+    });
+
+    test('MenuNodeRoute off: a node connected from the release menu gets a direct link; the waypoints stay floating', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.MenuNodeRoute', false);
+        LiteGraph.release_link_on_empty_shows_menu = true;
+        const { graph, canvas, src, dst } = setup();
+        const out = src.getConnectionPos(false, 0);
+        const shown = jest.spyOn(canvas, 'showLinkReleaseAction').mockImplementation(function () { this._linkReleaseShown = true; return true; });
+        canvas.processMouseDown(ev(out[0], out[1]));
+        canvas.processMouseMove(ev(300, 300));
+        key(canvas, 'r');
+        canvas.processMouseMove(ev(420, 420));
+        canvas.processMouseUp(ev(420, 420, { buttons: 0 }));
+        expect(shown).toHaveBeenCalled();
+        expect(canvas._heldMove).toBeTruthy();
+        const link = src.connect(0, dst, 1); // what the menu would do
+        canvas._heldMove.finish(); // the menu closed
+        expect(link.parentId).toBeUndefined();
+        expect(graph.floating_links.size).toBe(1);
     });
 });

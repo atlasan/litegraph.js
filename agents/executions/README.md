@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-19 | [Reroutes R5: waypoints while dragging a link](2026-12-19-reroutes-r5.md) | R or a click in click-to-connect drops a waypoint reroute; Escape removes them; floating chain on empty space; "Add reroute here" in the release menu |
 | 2026-12-19 | [Bun track, phase 1](2026-12-19-bun-track-phase-1.md) | `lg setup` / `doctor` with guided fixes, `bun --watch` server scripts, Bun measurements, `bun build --compile` prototype; plan, ideas and card |
 | 2026-12-19 | [Reroutes R4: reroutes on a wire](2026-12-19-reroutes-r4.md) | Drag or double click a wire to add a reroute in that segment; Alt+click, right-click menu; `WireDrag` and `NodeOnWire` settings |
 | 2026-12-19 | [Reroutes R3: drop a link on a reroute](2026-12-19-reroutes-r3.md) | Tap a reroute's source, rewire every link through it, revive a floating chain; hover ring and hint, refusal reasons |

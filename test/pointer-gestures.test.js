@@ -577,7 +577,8 @@ describe('link drop choices (editor feedback plan, item 5)', () => {
         const [items, options] = menu.mock.calls[0];
         expect(options.title).toBe('Link dropped');
         expect(items[0].content).toMatch(/^New node/);
-        const insert = items[2];
+        expect(items[1].content).toBe('Add reroute here');
+        const insert = items[3];
         expect(insert.content).toContain(dst.title);
         insert.onHover(true);
         expect(canvas._linkDropPreview.target_id).toBe(dst.id);

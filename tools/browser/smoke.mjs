@@ -1366,8 +1366,10 @@ async function main() {
                 const empty = await toClient([460, 110]);
                 await pause();
                 if (gesture === 'drag') await drag(start, empty);
-                else { await click(start); await click(empty); }
+                // click to connect: a single click on empty canvas drops a waypoint (reroute plan R5); a double click ends the link
+                else { await click(start); await doubleClick(empty); }
                 await waitFor('!!document.querySelector(".litecontextmenu")', `${gesture} release menu`);
+                if (gesture === 'click') expect(await json('graph.reroutes.size === 0'), 'the double click should leave no waypoint');
                 await type('wat');
                 const query = 'document.querySelector(".litesearchbox input")';
                 await waitFor(`${query} === document.activeElement && ${query}.value === "wat" && !document.querySelector(".litecontextmenu")`, 'focused search with the whole query');

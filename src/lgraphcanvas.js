@@ -8,6 +8,13 @@ import { DragAndScale } from "./dragandscale.js";
 import { ContextMenu } from "./contextmenu.js";
 import { CanvasPointer } from "./canvaspointer.js";
 import { LinkConnector } from "./linkconnector.js";
+
+/** a `LiteGraph.Canvas.Reroute.*` setting, or `fallback` without a settings registry */
+const rerouteSetting = (name, fallback) => LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute." + name) ?? fallback;
+
+/** true when a key event matches a configured key name ("r", "Insert"); empty never matches */
+const matchesKeySetting = (e, key) => typeof key === "string" && key.trim() !== "" &&
+    String(e.key ?? "").toLowerCase() === key.trim().toLowerCase();
 import { widgetImplementation } from "./widgets.js";
 import { PanelBuilder } from "./panels.js";
 import { NodeSearchBox } from "./searchbox.js";
@@ -1211,7 +1218,17 @@ export class LGraphCanvas {
             if (this._canCompleteClickConnection()) {
                 this._pauseClickPreview?.();
                 this._linkDragGesture();
-                this.pointer.onClick = this.pointer.onDoubleClick = (event) => this._dropLink(event);
+                this.pointer.onClick = (event) => {
+                    if (this._waypointClick(event)) return;
+                    this._dropLink(event);
+                };
+                this.pointer.onDoubleClick = (event) => {
+                    // the double click's first click dropped a waypoint here: it ends the link instead
+                    const last = this.linkConnector?.waypoints.at(-1);
+                    if (last && last === this._lastWaypointClick) this.linkConnector.removeLastWaypoint();
+                    this._lastWaypointClick = null;
+                    this._dropLink(event);
+                };
                 e.preventDefault();
                 e.stopPropagation();
                 return false;
@@ -1590,7 +1607,7 @@ export class LGraphCanvas {
                         this.pointer.onDoubleClick = doubleClick === "remove"
                             ? () => this.graph.transact("removeReroute", () => this.graph.removeReroute(reroute.id))
                             : () => this.selectRerouteChain(reroute, additive);
-                    } else if (e.altKey) {
+                    } else if (e.altKey && rerouteSetting("AltClick", true)) {
                         // Alt+click removes the reroute; its links stay, routed through the rest of the chain
                         this.pointer.onClick = () => this.graph.transact("removeReroute", () => this.graph.removeReroute(reroute.id));
                     } else if ((dragMode === "link") !== !!e.shiftKey && LinkConnector.rerouteEnd(reroute, this.graph)) {
@@ -2700,6 +2717,15 @@ export class LGraphCanvas {
             return;
         }
 
+        // the waypoint key (R) while dragging a link: a waypoint reroute at the pointer (LiteGraph.Canvas.Reroute.WaypointKey)
+        if (e.type === "keydown" && this.linkConnector?.isConnecting && !this._pendingReconnect && !e.ctrlKey && !e.metaKey && !e.altKey &&
+            rerouteSetting("Waypoints", true) !== false && matchesKeySetting(e, rerouteSetting("WaypointKey", "r"))) {
+            if (!e.repeat) this.addLinkWaypoint();
+            e.preventDefault();
+            e.stopImmediatePropagation?.();
+            return;
+        }
+
         // bound key combos run their command instead of the built-in handling below
         if (e.type === "keydown" && !this.linkConnector?.isConnecting && LiteGraph.keybindings?.handleKeyDown(e, LiteGraph.commands.contextFor(this))) {
             e.preventDefault();
@@ -3370,7 +3396,10 @@ export class LGraphCanvas {
         const entries = [{ content: "New node for this link…", callback: () => {
             this._linkDropPreview = null;
             setTimeout(() => this._showNewNodeForLink(action, dropped, e), 0);
-        } }, null];
+        } }, rerouteSetting("ReleaseMenuReroute", true) ? { content: "Add reroute here", callback: () => {
+            this._linkDropPreview = null;
+            this._addReleaseReroute(dropped, e);
+        } } : undefined, null].filter((entry) => entry !== undefined);
         for (const link of links) {
             const node = this.graph.getNodeById(link.target_id);
             const slot = node?.inputs?.[link.target_slot];
@@ -3393,11 +3422,26 @@ export class LGraphCanvas {
             return true;
         }
         if (action === "context-menu") {
-            if (dropped.output) this.showConnectionMenu({ nodeFrom: dropped.node, slotFrom: dropped.output, e, searchOnType: true });
-            else this.showConnectionMenu({ nodeTo: dropped.node, slotTo: dropped.input, e, searchOnType: true });
+            const addReroute = rerouteSetting("ReleaseMenuReroute", true) ? () => this._addReleaseReroute(dropped, e) : null;
+            if (dropped.output) this.showConnectionMenu({ nodeFrom: dropped.node, slotFrom: dropped.output, e, searchOnType: true, addReroute });
+            else this.showConnectionMenu({ nodeTo: dropped.node, slotTo: dropped.input, e, searchOnType: true, addReroute });
             return true;
         }
         return false;
+    }
+
+    /**
+     * "Add reroute here" in the menu of a link released on empty space: a reroute at the drop point,
+     * left as a floating chain on the dragged slot (with any waypoints), to finish later.
+     */
+    _addReleaseReroute(dropped, e) {
+        const graph = this.graph;
+        if (!graph || this.read_only || dropped?.node?.graph !== graph || !Number.isFinite(e?.canvasX)) return null;
+        const add = () => LinkConnector.addRerouteToDropped(graph, dropped, [e.canvasX, e.canvasY]);
+        // a held move (or held waypoints) is still the open transaction: same undo step
+        const reroute = dropped.held && !dropped.held.settled && graph.isInTransaction ? add() : graph.transact("rerouteAdd", add);
+        this.setDirty(true, true);
+        return reroute;
     }
 
     /** Claims an empty-space drop only when the requested action is available or is explicitly "none". */
@@ -3591,6 +3635,42 @@ export class LGraphCanvas {
     }
 
     /**
+     * Drops a waypoint reroute while a link is dragged (R, or a click on empty canvas in
+     * click-to-connect): the link goes on from it and is routed through it when it connects.
+     * Setting `LiteGraph.Canvas.Reroute.Waypoints`.
+     * @param {number[]} [pos] - graph space; the pointer by default
+     * @returns {Reroute|null}
+     */
+    addLinkWaypoint(pos = this.graph_mouse) {
+        const connector = this.linkConnector;
+        if (!connector?.isConnecting || !this.graph || this.read_only || this.live_mode) return null;
+        if (LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.Waypoints") === false) return null;
+        const refusal = connector.waypointRefusal(this.graph);
+        if (refusal) {
+            this.showExecutionNotice?.(refusal, 2000);
+            return null;
+        }
+        const reroute = connector.addWaypoint([pos[0], pos[1]], this.graph);
+        this._reroute_drop = null;
+        this.setDirty(true, true);
+        return reroute;
+    }
+
+    /** click-to-connect: a click on empty canvas (or a wire, or a group) drops a waypoint */
+    _waypointClick(e) {
+        if (rerouteSetting("Waypoints", true) === false || rerouteSetting("ClickToConnectClick", "waypoint") !== "waypoint") return false;
+        if (!this._clickConnection || !this._canCompleteClickConnection()) return false;
+        const hit = this.hitTest(e.canvasX, e.canvasY);
+        if (hit.kind === "slot" || hit.kind === "node") return false;
+        if (hit.kind === "reroute" && !this.linkConnector.waypoints.includes(hit.reroute)) return false;
+        if (hit.kind === "reroute") return true; // on one of its own waypoints: nothing to add
+        const reroute = this.addLinkWaypoint([e.canvasX, e.canvasY]);
+        this._lastWaypointClick = reroute;
+        if (reroute) this._trackClickPreview?.(e);
+        return !!reroute;
+    }
+
+    /**
      * Drops the dragged link at the pointer: on the slot under it (or the one a drop on the node
      * body picks), or on empty space (link-dropped-on-empty, then the release action).
      */
@@ -3603,7 +3683,7 @@ export class LGraphCanvas {
         if (!this.linkConnector?.isConnecting) return;
         if (this.read_only || this.live_mode) return this.cancelClickConnection();
         const hit = this.hitTest(e.canvasX, e.canvasY);
-        if (hit.kind === "reroute") {
+        if (hit.kind === "reroute" && !this.linkConnector.waypoints.includes(hit.reroute) && rerouteSetting("DropOnReroute", true)) {
             // through a reroute: tap its source, or rewire what goes through it (planRerouteDrop)
             const result = this.linkConnector.dropOnReroute(hit.reroute, this.graph);
             if (!result && this.linkConnector.lastRefusal) this.showExecutionNotice?.(this.linkConnector.lastRefusal, 2500);
@@ -3623,7 +3703,9 @@ export class LGraphCanvas {
         } else {
             // a moved link stays one open move while the menu is up: dismissed, it goes back (setting)
             const menu = LiteGraph.release_link_on_empty_shows_menu;
-            const hold = menu && LiteGraph.settings?.get("LiteGraph.Canvas.MovedLinkOnDismiss") !== "remove";
+            const restoreMoved = LiteGraph.settings?.get("LiteGraph.Canvas.MovedLinkOnDismiss") !== "remove";
+            // waypoints are held too: a node picked from the menu is routed through them
+            const hold = menu && (restoreMoved || this.linkConnector.waypoints.length > 0);
             const menusBefore = hold ? this._openMenus() : null;
             const dropped = this.linkConnector.dropOnEmpty({ hold });
             this._linkReleaseShown = false;
@@ -3635,7 +3717,7 @@ export class LGraphCanvas {
             }
             if (dropped?.held) {
                 // a release menu is up (ours, or one a listener such as quick connect opened)
-                if (this._linkReleaseShown || this._releaseUiOpen(menusBefore)) this._holdMovedLink(dropped, menusBefore);
+                if (this._linkReleaseShown || this._releaseUiOpen(menusBefore)) this._holdMovedLink(dropped, menusBefore, { restore: restoreMoved });
                 else dropped.held.settle(false);
             }
             this._linkReleaseShown = false;
@@ -3661,7 +3743,7 @@ export class LGraphCanvas {
      * kept when the dropped slot got a new link, otherwise the link is put back
      * (`LiteGraph.Canvas.MovedLinkOnDismiss` "restore").
      */
-    _holdMovedLink(dropped, menusBefore) {
+    _holdMovedLink(dropped, menusBefore, { restore = true } = {}) {
         this._heldMove?.finish();
         const slotLinks = () => (dropped.output
             ? [...(dropped.node.outputs?.[dropped.slot]?.links ?? [])]
@@ -3672,8 +3754,9 @@ export class LGraphCanvas {
             if (this._heldMove !== held) return;
             clearInterval(timer);
             this._heldMove = null;
-            const connected = slotLinks().some((id) => !before.includes(id));
-            dropped.held.settle(!connected);
+            const added = slotLinks().filter((id) => !before.includes(id)).map((id) => dropped.node.graph?.links[id]).filter(Boolean);
+            // dismissed: a moved link goes back (and its waypoints go), unless "Add reroute here" kept the chain
+            dropped.held.settle(!added.length && restore && !dropped.keep && !!dropped.held.detached.length, rerouteSetting("MenuNodeRoute", true) ? added : []);
             this.setDirty(true, true);
         };
         // two quiet ticks: a menu entry may open the next menu or search box a moment later
@@ -4062,10 +4145,11 @@ export class LGraphCanvas {
         const pos = onMarker ? [link._pos[0], link._pos[1]] : [hit.pos[0], hit.pos[1]];
         const wireDrag = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.WireDrag") ?? "reroute";
         if (isDoubleClick) {
+            if (!rerouteSetting("WireDoubleClick", true)) return false;
             this.pointer.onDoubleClick = () => this.insertRerouteOnWire(link, segment, pos);
             return true;
         }
-        if (e.altKey) {
+        if (e.altKey && rerouteSetting("AltClick", true)) {
             this.pointer.onClick = () => graph.transact("removeLink", () => graph.removeLink(link.id));
             return true;
         }
@@ -5026,6 +5110,18 @@ export class LGraphCanvas {
                         link_color = LiteGraph.CONNECTING_LINK_COLOR;
                 }
 
+                // the route so far through waypoints placed during this drag (slot first)
+                const waypoints = this.linkConnector?.waypoints ?? [];
+                if (waypoints.length && this.linkConnector.anchor) {
+                    let from = this.linkConnector.anchor;
+                    let dir = connDir;
+                    for (const waypoint of waypoints) {
+                        this.renderLink(ctx, from, waypoint.pos, null, false, null, link_color, dir, LiteGraph.CENTER);
+                        from = waypoint.pos;
+                        dir = LiteGraph.CENTER;
+                    }
+                }
+
                 // the connection being dragged by the mouse
                 this.renderLink(
                     ctx,
@@ -5035,7 +5131,7 @@ export class LGraphCanvas {
                     false,
                     null,
                     link_color,
-                    connDir,
+                    waypoints.length ? LiteGraph.CENTER : connDir,
                     LiteGraph.CENTER,
                 );
 
@@ -7514,7 +7610,7 @@ export class LGraphCanvas {
      */
     _updateRerouteDropTarget(x, y) {
         const hit = this.hitTest(x, y);
-        if (hit.kind !== "reroute" || !this.linkConnector?.isConnecting) {
+        if (hit.kind !== "reroute" || !this.linkConnector?.isConnecting || this.linkConnector.waypoints.includes(hit.reroute) || !rerouteSetting("DropOnReroute", true)) {
             this._reroute_drop = null;
             return;
         }
@@ -9497,7 +9593,8 @@ export class LGraphCanvas {
             nodeTo: null, // output
             slotTo: null, // output
             e: null,
-            isCustomEvent: false
+            isCustomEvent: false,
+            addReroute: null, // a link released on empty space: "Add reroute here"
         },optPass);
 
         var that = this;
@@ -9534,6 +9631,7 @@ export class LGraphCanvas {
         }
 
         var options = ["Add Node",null];
+        if (typeof opts.addReroute === "function") options.splice(1, 0, "Add reroute here");
 
         if (that.allow_searchbox) {
             options.push("Search");
@@ -9601,6 +9699,7 @@ export class LGraphCanvas {
                     "Search": () => {
                         search(opts.searchOnType ? opts.e : e);
                     },
+                    "Add reroute here": () => opts.addReroute?.(),
                     "default": () => {
                         LiteGraph.log_debug("lgraphcanvas","showConnectionMenu","callback","createDefaultNodeForSlot",v,options,e);
                         // const new_pos = this.convertOffsetToEditorArea([opts.e.clientX, opts.e.clientY]);
@@ -11166,7 +11265,7 @@ export class LGraphCanvas {
         const link = !node && !this.read_only && Number.isFinite(event?.canvasX) ? this.getLinkCenterOnPos(event.canvasX, event.canvasY, 6) : null;
         if (link) return this.showLinkMenu(link, event);
         // and on the wire itself, with "Add reroute here"
-        const wire = !node && !this.read_only && Number.isFinite(event?.canvasX) ? this.hitTest(event.canvasX, event.canvasY) : null;
+        const wire = !node && !this.read_only && Number.isFinite(event?.canvasX) && rerouteSetting("WireMenu", true) ? this.hitTest(event.canvasX, event.canvasY) : null;
         if (wire?.kind === "wire") return this.showLinkMenu(wire.link, event, { segment: wire.segment, pos: wire.pos });
 
         var menu_info = null;
