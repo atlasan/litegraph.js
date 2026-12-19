@@ -590,7 +590,21 @@ Each edit is one undo step, and a drag (scrub, slider, colour picker) is one ste
 **Options panel:** opened with "Options" in the canvas menu (`LiteGraph.showCanvasOptions`). It has three tabs:
 - **Graph:** the execution model, with help and document facts.
 - **Canvas:** this canvas's options with labels, tooltips and categories (`LGraphCanvas.optionInfo`). "Save canvas as defaults" writes them to `LiteGraph.Canvas.Defaults`, which new canvases apply.
-- **Settings:** every `LiteGraph.settings` definition, grouped by category.
+- **Settings:** every `LiteGraph.settings` definition, grouped by category, each with a name, a tooltip (the **?** shows it) and, for choices and numbers, labelled options and a range. Its footer has **Export settings…** (only what you changed, or all), **Import settings…** and **Reset settings…** (favourites, recent nodes and panel layout are kept).
+
+**Settings files** (`.lgsettings.json`) hold settings as data, never code:
+
+```json
+{ "litegraph_settings": 1, "about": "optional text", "values": { "LiteGraph.Canvas.Reroute.DoubleClick": "remove" } }
+```
+
+- `LiteGraph.settings.toJSON({changed = true, prefix, includeHidden})` writes one; `load(file, {strict, prefix, asDefaults})` applies one and returns `{applied, unchanged, pending, refused}`.
+- Every value is checked against its setting (`settings.check(id, value)`): a wrong type, a number out of range or a choice that is not an option is refused, with a reason naming what is allowed, and changes nothing. `strict` throws on the first refusal before applying anything.
+- A value for a setting no extension has defined yet is kept, and checked when that setting is defined.
+- A setting defined with `fromFile: false` is never set from a file.
+- **Startup file:** `asDefaults: true` makes the file's values the defaults: what the user changed still wins and nothing is stored. The editor does this with `?settings=<url>` (same origin only), or `?settings` alone for a `settings.json` beside the page. A host calls `LiteGraph.settings.load(file, {asDefaults: true})` itself.
+- Example: [apps/editor/settings/classic-reroute-gestures.lgsettings.json](../apps/editor/settings/classic-reroute-gestures.lgsettings.json) brings back the reroute gestures from before the reroute editing work.
+- **Writing settings:** every setting needs a `name`, a `type`, a `tooltip` (what each value does, and what off means) and a valid `default`; combo options are `{text, value}` and numbers have `min` and `max`. Stored state that is not a preference is `hidden: true`. A toggleable extension needs a `description`, which its enable switch shows as its tooltip. `test/settings-quality.test.js` checks all of this for the core and the bundled extensions.
 
 Under **Options → Settings**, search for **Panel auto-hide**. **Manual close** keeps panels open until you close them. **Click outside** closes when you click elsewhere. **After losing focus** waits for the **Panel focus-loss timeout** (1,200 ms by default). Returning to the panel cancels the timer. The preference also applies to the node palette and the starter workflow panel.
 
@@ -659,7 +673,7 @@ LiteGraph.registerPanelSection({
 canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.link));
 ```
 
-**Floating reroutes:** when a link that runs through reroutes is removed, its reroutes stay, attached to the end that remains. They are drawn dashed, saved as ComfyUI `floatingLinks`, and you can Shift-drag from them, or drop a link on them, to connect again. Set `LiteGraph.keep_floating_reroutes = false` to drop them with the link.
+**Floating reroutes:** when a link that runs through reroutes is removed, its reroutes stay, attached to the end that remains. They are drawn dashed, saved as ComfyUI `floatingLinks`, and you can drag from them, or drop a link on them, to connect again. Set `LiteGraph.keep_floating_reroutes = false` to drop them with the link.
 
 **What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
 
@@ -667,15 +681,18 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 
 **Reroutes:**
 - Dragging a reroute moves it; Shift-drag starts a new link from the output that feeds it, routed through it. `LiteGraph.Canvas.Reroute.Drag` `link` swaps the two.
+- Dragging a floating reroute (one connected on one side only) starts a link from the chain's free end: from an output, the new link connects through the whole chain; from an input, you drag toward an output and the input is fed through the chain. Shift-drag still moves it. `LiteGraph.Canvas.Reroute.FloatingDrag`: `connect` (default, the whole chain), `connect-here` (only the reroutes up to the one dragged), `move`.
+- A right click on a reroute opens the same menu as a link's centre marker, for the link through it (one submenu per link when it is shared), plus **Select chain** and **Remove reroute**. Hovering it shows the link card. `LiteGraph.Canvas.Reroute.Menu` and `HoverCard` turn these off.
 - A double click selects its chain: every reroute on the links through it (`canvas.selectRerouteChain`). `LiteGraph.Canvas.Reroute.DoubleClick` `remove` removes it instead.
 - Drop a dragged link on a reroute: from an input, the input is fed by the reroute's source, routed through it; from an output, every link through the reroute takes that output as its source and keeps its route, and a floating chain left on an input becomes a link again. While dragging, the reroute shows a ring and what the drop would do ("Rewire 2 links to this output"), or a dashed ring and why not; a refused drop shows the reason and puts a moved link back. `LinkConnector.planRerouteDrop` / `dropOnReroute`.
 - Alt+click removes one reroute; its links stay. Delete removes the selected reroutes the same way; Shift+Delete also removes the links through them.
 
-**Adding reroutes on a wire:** wires can be grabbed along their whole length, not only at the marker.
-- Dragging a wire, or its marker, adds a reroute there and moves it with the pointer: one undo step. The reroute goes into the segment you grabbed, so a link that already has reroutes keeps their order.
+**Adding reroutes on a wire:** reroutes are added on purpose, not by every drag.
 - A double click on a wire adds a reroute there and selects it.
+- Dragging a link's centre marker adds a reroute there and moves it with the pointer: one undo step. This is the only drag that creates one (`LiteGraph.Canvas.Reroute.MarkerDrag` `move-input` moves the link's target end instead).
+- A link that runs through reroutes has no centre marker: its reroutes are its handles (`LiteGraph.Canvas.Reroute.LinkMarkers`: `last` draws one on the last segment, `all` on every segment, as before).
+- Dragging the wire body pans and selects like empty canvas. `LiteGraph.Canvas.Reroute.WireDrag` `reroute` adds a reroute in the grabbed segment instead (a link that already has reroutes keeps their order); `move-input` moves the target end.
 - Alt+click on a wire deletes the link.
-- `LiteGraph.Canvas.Reroute.WireDrag`: `reroute` (default), `move-input` (a drag moves the target end), `off` (the wire body pans and selects like empty canvas; the marker still moves the link).
 - `LiteGraph.Canvas.Reroute.NodeOnWire` `insert`: a single node with no links, dragged onto a wire, is inserted into that link where it was dropped, in the move's undo step. Off by default.
 - In code: `graph.addReroute(pos, link, {segment})` (segment 0 is next to the origin), `canvas.insertRerouteOnWire(link, segment, pos)`, `canvas.wireAt(x, y)`.
 
@@ -728,9 +745,14 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.MovedLinkOnDismiss` | `restore` | a link moved by its centre (or detached from a socket) and released in empty space opens the new-node menu. Closing the menu, or clicking the canvas, without connecting a node puts the link back with no undo step; a connected node makes the move one undo step. `remove`: the link stays removed, as before |
 | `LiteGraph.Canvas.Reroute.WireHitRadius` | 6 | how close, in screen pixels, the pointer must be to a wire to be on it, at any zoom (`canvas.hitTest`) |
 | `LiteGraph.Canvas.Reroute.HitRadius` | 9 | the same for a reroute; zoomed in, the drawn reroute is the minimum |
+| `LiteGraph.Canvas.Reroute.LinkMarkers` | `reroutes` | a link with reroutes draws no centre marker, its reroutes are its handles; `last`: a marker on the last segment; `all`: on every segment (legacy) |
+| `LiteGraph.Canvas.Reroute.Menu` | `true` | a right click on a reroute opens its link's menu; `false`: the canvas menu |
+| `LiteGraph.Canvas.Reroute.HoverCard` | `true` | hovering a reroute shows its link's card |
 | `LiteGraph.Canvas.Reroute.Drag` | `move` | a drag moves a reroute and Shift-drag starts a link from it; `link` swaps them |
 | `LiteGraph.Canvas.Reroute.DoubleClick` | `select-chain` | a double click selects every reroute on the links through it; `remove` removes it (the old behaviour); `none` does nothing |
-| `LiteGraph.Canvas.Reroute.WireDrag` | `reroute` | dragging a wire adds a reroute and bends it; `move-input` moves the link's target end (the old marker drag); `off` leaves the wire body to panning and selection |
+| `LiteGraph.Canvas.Reroute.FloatingDrag` | `connect` | dragging a floating reroute starts a link through its whole chain; `connect-here`: only up to the dragged reroute; `move`: moves it |
+| `LiteGraph.Canvas.Reroute.MarkerDrag` | `reroute` | dragging a link's centre marker adds a reroute there; `move-input` moves the link's target end |
+| `LiteGraph.Canvas.Reroute.WireDrag` | `off` | the wire body pans and selects like empty canvas; `reroute`: a drag adds a reroute and bends it; `move-input` moves the link's target end |
 | `LiteGraph.Canvas.Reroute.NodeOnWire` | `off` | `insert`: a single unlinked node dropped on a wire is inserted into that link |
 | `LiteGraph.Canvas.Reroute.Waypoints` | `true` | waypoints while dragging a link; `false` turns the key and the click below off |
 | `LiteGraph.Canvas.Reroute.WaypointKey` | `r` | the key that drops a waypoint while a link is dragged (`Insert`, `w`…); empty for none |
@@ -742,7 +764,7 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.Reroute.ReleaseMenuReroute` | `true` | **Add reroute here** in the menu of a link released on empty space |
 | `LiteGraph.Canvas.Reroute.MenuNodeRoute` | `true` | a node picked from that menu is connected through the waypoints, or the moved link's reroutes; `false`: a direct link |
 | `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
-| `LiteGraph.Group.TitleOverlay` | off | between `TitleOverlayMinZoom` (0.2) and `TitleOverlayMaxZoom` (0.6), draw each group's title over its nodes |
+| `LiteGraph.Group.TitleOverlay` | off | zoomed out from `TitleOverlayMaxZoom` (0.6) down to `TitleOverlayMinZoom` (0: however far), draw each group's title over its nodes |
 | `LiteGraph.Group.TitleOverlayDrag` | on | a press on a drawn overlay title moves its group, even over a node. Off: the overlay is display only |
 | `LiteGraph.Group.FarBodyDrag` | off | below the zoom `LiteGraph.Group.FarZoom` (0.5), a press on a group's empty body moves the group, whatever `BodyDrag` says |
 | `LiteGraph.Group.MenuPosition` | `top` | right-clicking a group's body puts **Edit Group** and **Select nodes** first; `bottom`: after the canvas entries, as before |
@@ -931,6 +953,8 @@ The `quick_connect` extension adds:
 - The command `litegraph.link.chainSelection`, which connects the selected nodes left to right.
 
 Open **Keyboard Shortcuts** from the canvas menu or **Options** to search by command or key. Click a key to change or remove it, or use **+** to add another. A key shared by contextual defaults (such as `A`) still appears under each relevant command. Replacing a shared key requires confirmation. **Restore defaults** clears your custom shortcuts. The editor saves changes in `LiteGraph.Keybindings.UserLayer` through the platform settings adapter.
+
+**Auto-connect** (`A` with nodes selected, then click a target node) connects the selected nodes' outputs to the target's compatible inputs. It uses inputs that have no link and never replaces an existing one; outputs without links pick first. `LiteGraph.AutoConnect.ReplaceLinks` (off) allows replacing when no free input fits, `FreeOutputsFirst` (on) and `ConnectedOutputs` (on) tune the order and which outputs take part. In code: `graph.autoConnectNodes(from, to, {replace, freeOutputsFirst, keep_alredy_connected})` returns the links made.
 
 Native editing keys (select all, copy, paste, delete, undo and redo) use the core registry. The `keyboard_helper` extension adds the view and navigation keys, and `autoconnect` supplies Auto-connect's `A` binding. Escape while connecting and hold-to-pan with Space are canvas interactions. Hosts can install their own defaults through `LiteGraph.keybindings` and listen to `canvas.events.on("command-executed", ...)` for the command ID and its source.
 

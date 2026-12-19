@@ -20,6 +20,33 @@ LiteGraph.node_images_path = "../nodes_data/";
 var editor = new Editor("main",{miniwindow:false});
 editor.graphcanvas.open_node_details_on_double_click = false;
 window.graphcanvas = editor.graphcanvas;
+loadStartupSettings(editor.graphcanvas);
+
+/**
+ * A host's settings file, as defaults (what the user changed still wins): `?settings=<url>` on the
+ * same origin, or `?settings` alone for `settings.json` beside this page. Never fetched otherwise,
+ * so a page without it makes no extra request.
+ */
+async function loadStartupSettings(canvas) {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("settings")) return;
+    const url = new URL(params.get("settings") || "settings.json", location.href);
+    if (url.origin !== location.origin) {
+        canvas.showExecutionNotice?.(`Settings file not loaded: ${url.origin} is not this page's origin`, 6000);
+        return;
+    }
+    try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+        const result = LiteGraph.settings.load(await response.text(), { asDefaults: true });
+        const refused = result.refused.map((r) => `${r.id}: ${r.reason}`);
+        canvas.showExecutionNotice?.(`Settings file ${url.pathname.split("/").pop()}: ${result.applied.length} applied` +
+            (refused.length ? `, ${refused.length} refused (${refused.slice(0, 2).join("; ")})` : ""), refused.length ? 8000 : 2500);
+        canvas.setDirty(true, true);
+    } catch (error) {
+        canvas.showExecutionNotice?.(`Settings file not loaded: ${error.message}`, 6000);
+    }
+}
 const graph = window.graph = editor.graph;
 // The canvas owns its backing-store ratio. Observe its layout so docking guides and
 // responsive toolbars use the same CSS-pixel geometry as drawing and pointer input.

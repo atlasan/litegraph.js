@@ -96,11 +96,13 @@ export function isOverGraphStatus(canvas, x, y) {
 export const graphStatusExtension = {
     name: "litegraph.graph_status",
     label: "Graph Status",
+    description: "A chip at the top left of the canvas shows the document's execution model and whether the graph runs; click it to switch the model or start and stop. Off: no chip (setting Canvas / Graph Status hides it too).",
     toggleable: true,
     setup(ctx) {
         // the Editor may have defined it first, with its own default
         if (!ctx.host.settings?.has?.(GRAPH_STATUS_SETTING)) {
-            ctx.settings.define({ id: GRAPH_STATUS_SETTING, name: "Show the graph's execution model and run state on the canvas", default: false });
+            ctx.settings.define({ id: GRAPH_STATUS_SETTING, name: "Show the graph's execution model and run state on the canvas", default: false,
+                tooltip: "The chip at the top left: the execution model and whether the graph runs; click it to switch the model or to start and stop. Off: hidden (the Editor turns it on by default)." });
         }
         ctx.onGraph((graph, scope) => {
             scope.onEvent("execution-model-changed", () => {

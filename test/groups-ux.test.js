@@ -619,7 +619,9 @@ describe('group title overlay (editor feedback plan, item 6)', () => {
         expect(y).toBe((120 - LiteGraph.NODE_TITLE_HEIGHT + 160) / 2);
         canvas.ds.scale = 1;
         expect(titles()).toEqual([]);
-        canvas.ds.scale = 0.1;
+        canvas.ds.scale = 0.1; // fully zoomed out: shown (TitleOverlayMinZoom 0)
+        expect(titles()).toHaveLength(1);
+        setGroup('TitleOverlayMinZoom', 0.2);
         expect(titles()).toEqual([]);
         canvas.ds.scale = 0.4;
         expect(canvas.graph.getGroupOnPos(170, 140)).toBe(group); // hit testing unchanged

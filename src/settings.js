@@ -10,6 +10,10 @@
  *
  * Values are kept even for settings not defined yet, so a stored value can be loaded before the
  * extension that defines it. Persistence goes through a storage adapter `{load(): object, save(values)}`.
+ *
+ * Settings files: `toJSON()` writes `{litegraph_settings: 1, values}` and `load(file)` applies one,
+ * checking every value against its definition (`check`). A file holds data only; loading it never
+ * runs code. A definition with `fromFile: false` is never set from a file.
  */
 export class SettingsRegistry {
 
@@ -92,6 +96,24 @@ export class SettingsRegistry {
             default: defaultValue,
         };
         this._defs.set(def.id, entry);
+        if (this._pendingDefaults?.has(def.id)) {
+            // a default a startup file gave before the setting existed: checked now
+            const value = this._pendingDefaults.get(def.id);
+            this._pendingDefaults.delete(def.id);
+            const reason = this.check(def.id, value);
+            if (reason) console.warn?.(`setting ${def.id}: the default from a settings file is ignored (${reason})`);
+            else entry.default = value;
+        }
+        if (this._fromFile?.has(def.id)) {
+            // a value a settings file gave before the setting existed: checked now
+            this._fromFile.delete(def.id);
+            const reason = this.check(def.id, this._values[def.id]);
+            if (reason) {
+                console.warn?.(`setting ${def.id}: the value from a settings file is dropped (${reason})`);
+                delete this._values[def.id];
+                this._save();
+            }
+        }
         this._applyLoaded(entry);
         return () => {
             if (this._defs.get(def.id) === entry) this._defs.delete(def.id);
@@ -136,6 +158,144 @@ export class SettingsRegistry {
         if (def?.bind) def.bind.target[def.bind.key] = value;
         if (def && previous !== value) this._notify(def, value, previous);
         return previous !== value;
+    }
+
+    /**
+     * Why a value is not valid for a setting, or null when it is.
+     * @param {string} id
+     * @param {*} value
+     * @returns {string|null} the reason, naming what is allowed
+     */
+    check(id, value) {
+        const def = this._defs.get(id);
+        if (!def) return "unknown setting";
+        switch (def.type) {
+            case "boolean":
+                return typeof value === "boolean" ? null : "must be true or false";
+            case "number": {
+                if (value === null && def.default === null) return null;
+                if (typeof value !== "number" || !Number.isFinite(value)) return "must be a number";
+                const range = `${def.min ?? "-∞"} to ${def.max ?? "∞"}`;
+                if ((def.min !== undefined && value < def.min) || (def.max !== undefined && value > def.max)) return `must be from ${range}`;
+                return null;
+            }
+            case "text":
+            case "color":
+                return typeof value === "string" ? null : "must be text";
+            case "combo": {
+                const allowed = (def.options ?? []).map((option) => (option && typeof option === "object" ? option.value : option));
+                return allowed.includes(value) ? null : `must be one of ${allowed.map((v) => JSON.stringify(v)).join(", ")}`;
+            }
+            case "json":
+                try {
+                    return value === undefined || JSON.stringify(value) === undefined ? "must be JSON data" : null;
+                } catch {
+                    return "must be JSON data";
+                }
+            default:
+                return value === undefined || typeof value === "function" ? "must be data" : null;
+        }
+    }
+
+    /**
+     * The values as a settings file: `{litegraph_settings: 1, values: {id: value}}`.
+     * @param {{prefix?: string, changed?: boolean, includeHidden?: boolean, about?: string}} [options]
+     *   `changed` (default true) leaves out values equal to their default; hidden settings (stored
+     *   state such as favourites) are left out unless `includeHidden`.
+     */
+    toJSON({ prefix = "", changed = true, includeHidden = false, about } = {}) {
+        const values = {};
+        for (const def of this._defs.values()) {
+            if (!def.id.startsWith(prefix) || (def.hidden && !includeHidden) || def.fromFile === false) continue;
+            const value = this.get(def.id);
+            const defaultValue = typeof def.default === "function" ? def.default() : def.default;
+            if (changed && JSON.stringify(value) === JSON.stringify(defaultValue)) continue;
+            values[def.id] = value === undefined ? null : JSON.parse(JSON.stringify(value));
+        }
+        const file = { litegraph_settings: 1 };
+        if (about) file.about = String(about);
+        file.values = values;
+        return file;
+    }
+
+    /**
+     * Applies a settings file (an object or its JSON text). Each value is checked against its
+     * definition; refused values are reported with their reason and change nothing. A value for a
+     * setting not defined yet (an extension that loads later) is kept and applied when it is
+     * defined, unless `pending` is false.
+     * @param {object|string} file - `{litegraph_settings: 1, about?, values: {id: value}}`
+     * @param {{strict?: boolean, prefix?: string, pending?: boolean, asDefaults?: boolean}} [options] -
+     *   `strict` throws on the first refusal before anything is applied. `asDefaults` makes the
+     *   values the defaults instead (a host's startup file): what the user changed still wins, and
+     *   nothing is stored.
+     * @returns {{applied: string[], unchanged: string[], pending: string[], refused: {id: string, value: *, reason: string}[]}}
+     */
+    load(file, { strict = false, prefix = "", pending = true, asDefaults = false } = {}) {
+        let data = file;
+        if (typeof data === "string") {
+            try { data = JSON.parse(data); } catch (error) { throw new SyntaxError(`settings file: not JSON (${error.message})`); }
+        }
+        if (!data || typeof data !== "object" || data.litegraph_settings !== 1) {
+            throw new TypeError("settings file: expected {litegraph_settings: 1, values: {...}}");
+        }
+        if (!data.values || typeof data.values !== "object" || Array.isArray(data.values)) {
+            throw new TypeError("settings file: values must be an object of setting ids");
+        }
+        const result = { applied: [], unchanged: [], pending: [], refused: [] };
+        const plan = [];
+        for (const [id, value] of Object.entries(data.values)) {
+            let reason = null;
+            const def = this._defs.get(id);
+            if (!id.startsWith(prefix)) reason = `outside ${prefix}`;
+            else if (def?.fromFile === false || def?.bind?.key === "allow_scripts") reason = "cannot be set from a file";
+            else if (!def) reason = pending && !strict ? null : "unknown setting";
+            else reason = this.check(id, value);
+            if (reason) {
+                if (strict) throw new RangeError(`settings file: ${id}: ${reason}`);
+                result.refused.push({ id, value, reason });
+            } else {
+                plan.push([id, value, !!def]);
+            }
+        }
+        for (const [id, value, defined] of plan) {
+            if (asDefaults) {
+                if (defined) {
+                    const before = this.get(id);
+                    this._setDefault(this._defs.get(id), value);
+                    (JSON.stringify(before) === JSON.stringify(this.get(id)) ? result.unchanged : result.applied).push(id);
+                } else {
+                    (this._pendingDefaults ??= new Map()).set(id, value);
+                    result.pending.push(id);
+                }
+            } else if (!defined) {
+                this._values[id] = value;
+                (this._fromFile ??= new Set()).add(id);
+                result.pending.push(id);
+            } else if (JSON.stringify(this.get(id)) !== JSON.stringify(value) && this.set(id, value)) {
+                result.applied.push(id);
+            } else {
+                result.unchanged.push(id);
+            }
+        }
+        if (result.pending.length && !asDefaults) this._save();
+        return result;
+    }
+
+    /** replaces a definition's default; a value the user stored still wins */
+    _setDefault(def, value) {
+        const previous = this.get(def.id);
+        def.default = value;
+        if (Object.hasOwn(this._values, def.id)) return;
+        if (def.bind) def.bind.target[def.bind.key] = value;
+        if (previous !== value) this._notify(def, value, previous);
+    }
+
+    /**
+     * Forgets every stored value (or those under a prefix), going back to the defaults.
+     * @returns {string[]} the ids that were reset
+     */
+    resetAll(prefix = "") {
+        return Object.keys(this._values).filter((id) => id.startsWith(prefix) && this.reset(id));
     }
 
     /** Forgets the stored value, going back to the default. */

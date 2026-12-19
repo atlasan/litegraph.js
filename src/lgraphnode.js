@@ -2756,6 +2756,8 @@ export class LGraphNode {
      * @param {number|string} slot Slot number or name of the output slot
      * @param {LGraphNode} target_node The target node
      * @param {string} target_slotType The expected input slot type of the target node
+     * @param {object} [optsIn] - `preferFreeSlot`: free inputs first; with `doNotUseOccupied` too,
+     *   an input that already has a link is never used (its link is never replaced)
      * @return {Object|null} Link info if created, otherwise null
      */
     connectByType(slot, target_node, target_slotType = "*", optsIn = {}) {
@@ -2764,6 +2766,7 @@ export class LGraphNode {
             firstFreeIfOutputGeneralInCase: true,
             generalTypeInCase: true,
             preferFreeSlot: false,
+            doNotUseOccupied: false,
         }, optsIn);
 
         if (typeof target_node === "number") {
@@ -2771,7 +2774,7 @@ export class LGraphNode {
         }
         if (!target_node) return null;
 
-        let target_slot = target_node.findSlotByType(true, target_slotType, false, opts.preferFreeSlot);
+        let target_slot = target_node.findSlotByType(true, target_slotType, false, opts.preferFreeSlot || opts.doNotUseOccupied, opts.doNotUseOccupied);
         if (target_slot >= 0) {
             LiteGraph.log_debug("lgraphnode", "connectByType", "Connecting type", target_slotType, "to slot", target_slot);
             return this.connect(slot, target_node, target_slot);
@@ -2783,7 +2786,7 @@ export class LGraphNode {
         }
 
         if (opts.generalTypeInCase) {
-            target_slot = target_node.findSlotByType(true, 0, false, true);
+            target_slot = target_node.findSlotByType(true, 0, false, true, opts.doNotUseOccupied);
             if (target_slot >= 0) {
                 return this.connect(slot, target_node, target_slot);
             }

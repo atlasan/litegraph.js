@@ -31,7 +31,7 @@ beforeEach(() => {
     });
     for (const level of ['info', 'debug', 'log', 'warn']) jest.spyOn(console, level).mockImplementation(() => {});
 });
-afterEach(() => { dom.window.close(); delete globalThis.window; delete globalThis.document; jest.restoreAllMocks(); });
+afterEach(() => { LiteGraph.settings.resetAll('LiteGraph.Canvas.Reroute.'); dom.window.close(); delete globalThis.window; delete globalThis.document; jest.restoreAllMocks(); });
 
 const json = (value) => JSON.parse(JSON.stringify(value));
 
@@ -283,7 +283,13 @@ describe('R1 hit testing: canvas.hitTest', () => {
         expect(canvas.hitTest(out[0], out[1])).toMatchObject({ kind: 'slot', node: src, slot: 0, isInput: false });
         expect(canvas.hitTest(150, 130)).toEqual({ kind: 'node', node: src });
         expect(canvas.hitTest(386, 304)).toEqual({ kind: 'reroute', reroute }); // 7.2 px off: inside 9 px
+        // a rerouted link has no centre marker (LiteGraph.Canvas.Reroute.LinkMarkers "reroutes"): the wire is there
+        expect(link._markerHidden).toBe(true);
+        expect(canvas.hitTest(link._pos[0], link._pos[1])).toMatchObject({ kind: 'wire', link, segment: 1 });
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.LinkMarkers', 'last');
+        drawLinks(canvas);
         expect(canvas.hitTest(link._pos[0], link._pos[1])).toEqual({ kind: 'marker', link });
+        LiteGraph.settings.reset('LiteGraph.Canvas.Reroute.LinkMarkers');
 
         expect(canvas.hitTest(...offWire(canvas, link, 0, 0.3, 3))).toMatchObject({ kind: 'wire', link, segment: 0 }); // origin -> reroute
         const [lx, ly] = wirePoint(canvas, link, 1, 0.85); // reroute -> input, away from the marker
@@ -446,8 +452,9 @@ describe('R2 reroute gestures', () => {
         // the core keeps the hit radii; the reroute extension adds the rest, in its own order
         expect(defs.map((d) => d.id)).toEqual([
             'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius',
-            'LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.DoubleClick', 'LiteGraph.Canvas.Reroute.AltClick',
-            'LiteGraph.Canvas.Reroute.DropOnReroute', 'LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.WireDoubleClick',
+            'LiteGraph.Canvas.Reroute.LinkMarkers', 'LiteGraph.Canvas.Reroute.Menu', 'LiteGraph.Canvas.Reroute.HoverCard',
+            'LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.FloatingDrag', 'LiteGraph.Canvas.Reroute.DoubleClick', 'LiteGraph.Canvas.Reroute.AltClick',
+            'LiteGraph.Canvas.Reroute.DropOnReroute', 'LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.MarkerDrag', 'LiteGraph.Canvas.Reroute.WireDoubleClick',
             'LiteGraph.Canvas.Reroute.WireMenu', 'LiteGraph.Canvas.Reroute.NodeOnWire', 'LiteGraph.Canvas.Reroute.Waypoints',
             'LiteGraph.Canvas.Reroute.WaypointKey', 'LiteGraph.Canvas.Reroute.ClickToConnectClick',
             'LiteGraph.Canvas.Reroute.ReleaseMenuReroute', 'LiteGraph.Canvas.Reroute.MenuNodeRoute',
@@ -645,7 +652,8 @@ describe('R4 adding reroutes on a wire', () => {
         expect(graph.reroutes.size).toBe(2);
     });
 
-    test('dragging a wire adds a reroute and drags it: one undo step', () => {
+    test('dragging a wire adds a reroute and drags it: one undo step (WireDrag reroute)', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireDrag', 'reroute');
         const { graph, canvas, link, r1 } = routed();
         const [x, y] = wirePoint(canvas, link, 0, 0.5); // origin -> r1
         const before = history(graph);
@@ -663,6 +671,7 @@ describe('R4 adding reroutes on a wire', () => {
     });
 
     test('the centre marker: a drag adds a reroute in the last segment; Shift-drag moves the input end', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.LinkMarkers', 'last');
         const { graph, canvas, dst, link, r2 } = routed();
         const [mx, my] = link._pos;
         drag(canvas, [[mx, my], [mx + 10, my + 10], [mx + 20, my + 40]]);
@@ -1119,12 +1128,13 @@ describe('R5b the reroute extension switched off: the core keeps basic, compatib
 
     test('its settings leave the Settings tab and keep their stored values for when it comes back', () => {
         expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.').map((d) => d.id)).toEqual([
-            'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius']);
+            'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius',
+            'LiteGraph.Canvas.Reroute.LinkMarkers', 'LiteGraph.Canvas.Reroute.Menu', 'LiteGraph.Canvas.Reroute.HoverCard']);
         LiteGraph.extensions.setEnabled(NAME, true);
         LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DoubleClick', 'none');
         LiteGraph.extensions.setEnabled(NAME, false);
         LiteGraph.extensions.setEnabled(NAME, true);
-        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')).toHaveLength(15);
+        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')).toHaveLength(20);
         expect(LiteGraph.settings.get('LiteGraph.Canvas.Reroute.DoubleClick')).toBe('none');
         LiteGraph.extensions.setEnabled(NAME, false);
     });
@@ -1187,6 +1197,7 @@ describe('R5b the reroute extension switched off: the core keeps basic, compatib
     });
 
     test('the centre marker: a click opens the link menu, a drag moves the target end', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.LinkMarkers', 'last');
         const { canvas, dst, link } = routed();
         const linkMenu = jest.spyOn(canvas, 'showLinkMenu').mockImplementation(() => false);
         const [mx, my] = link._pos;
@@ -1240,5 +1251,188 @@ describe('R5b the reroute extension switched off: the core keeps basic, compatib
         const [x, y] = wireAt(canvas, link);
         doubleClick(canvas, x, y);
         expect(graph.reroutes.size).toBe(2);
+    });
+});
+
+describe('R5d fewer reroutes: the reroutes are the markers, a floating chain drag connects', () => {
+    let menuWas;
+    beforeEach(() => { menuWas = LiteGraph.release_link_on_empty_shows_menu; LiteGraph.release_link_on_empty_shows_menu = false; });
+    afterEach(() => { LiteGraph.release_link_on_empty_shows_menu = menuWas; });
+    const ids = (graph, link) => graph.getRerouteChain(link).map((r) => r.id);
+    const wirePoint = (canvas, link, segment, t) => {
+        const hit = canvas._wireHits.find((h) => h.link === link && h.segment === segment);
+        return hit.router.point(hit.rl, t);
+    };
+    function routed() {
+        const env = setup();
+        const link = env.src.connect(0, env.dst, 1);
+        const r1 = env.graph.addReroute([300, 300], link);
+        const r2 = env.graph.addReroute([420, 260], link);
+        drawLinks(env.canvas);
+        return { ...env, link, r1, r2 };
+    }
+    /** src's output with a floating chain r1 -> r2 left by a disconnected input */
+    function floatingFromOutput() {
+        const env = routed();
+        env.dst.disconnectInput(1);
+        expect(env.graph.floating_links.size).toBe(1);
+        const other = LiteGraph.createNode('re/dst'); other.pos = [600, 400]; other.size = [160, 60]; env.graph.add(other);
+        env.canvas.visible_nodes = env.graph._nodes.slice();
+        return { ...env, other };
+    }
+
+    test('a rerouted wire draws no centre circles; a direct link keeps its marker', () => {
+        const { graph, canvas, src, link, r1, r2 } = routed();
+        const arcs = [];
+        const midpoints = () => arcs.filter(([x, y, r]) => r === 5 && ![r1, r2].some((rr) => rr.pos[0] === x && rr.pos[1] === y));
+        const ctx = new Proxy({}, { get: (t, k) => k in t ? t[k] : (k === 'arc' ? (x, y, r) => arcs.push([Math.round(x), Math.round(y), r]) : () => ({ width: 0 })), set: (t, k, v) => { t[k] = v; return true; } });
+        canvas.visible_area.set([-10000, -10000, 20000, 20000]);
+        canvas.drawConnections(ctx);
+        expect(midpoints()).toEqual([]); // only the reroutes themselves are circles
+        expect(link._markerHidden).toBe(true);
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 500]; graph.add(other);
+        const direct = src.connect(0, other, 1);
+        arcs.length = 0;
+        canvas.drawConnections(ctx);
+        expect(direct._markerHidden).toBe(false);
+        expect(midpoints()).toHaveLength(1);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.LinkMarkers', 'all');
+        arcs.length = 0;
+        canvas.drawConnections(ctx);
+        expect(midpoints()).toHaveLength(4); // 3 segments + the direct link
+    });
+
+    test('a drag on a wire pans and adds nothing; a double click adds one; the marker drag of a direct link adds one', () => {
+        const { graph, canvas, src, dst, link } = routed();
+        const [x, y] = wirePoint(canvas, link, 0, 0.5);
+        const offset = Array.from(canvas.ds.offset);
+        drag(canvas, [[x, y], [x + 10, y + 20], [x + 30, y + 80]]);
+        expect(graph.reroutes.size).toBe(2);
+        expect(Array.from(canvas.ds.offset)).not.toEqual(offset);
+        canvas.ds.offset[0] = 0; canvas.ds.offset[1] = 0;
+        drawLinks(canvas);
+        const [dx, dy] = wirePoint(canvas, link, 0, 0.5);
+        canvas.pointer.lastClick = null;
+        for (let i = 0; i < 2; i++) { canvas.processMouseDown(ev(dx, dy)); canvas.processMouseUp(ev(dx, dy, { buttons: 0 })); }
+        expect(graph.reroutes.size).toBe(3);
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 500]; other.size = [160, 60]; graph.add(other);
+        canvas.visible_nodes = graph._nodes.slice();
+        const direct = src.connect(0, other, 1);
+        drawLinks(canvas);
+        const [mx, my] = direct._pos;
+        drag(canvas, [[mx, my], [mx + 10, my + 10], [mx + 20, my + 40]]);
+        expect(ids(graph, graph.links[direct.id])).toHaveLength(1);
+        expect(dst.inputs[1].link).toBe(link.id);
+    });
+
+    test('a right click on a reroute opens the link menu, with Select chain and Remove reroute', () => {
+        const { graph, canvas, link, r1, r2 } = routed();
+        const shown = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
+        canvas.processContextMenu(null, { canvasX: r2.pos[0], canvasY: r2.pos[1], clientX: 0, clientY: 0, preventDefault() {} });
+        const [items, options] = shown.mock.calls[0];
+        expect(options.title).toBe('Reroute · link');
+        const names = items.filter(Boolean).map((i) => i.content);
+        expect(names.slice(0, 2)).toEqual(['Insert node…', 'Add reroute']);
+        expect(names).not.toContain('Add reroute here');
+        expect(names).toEqual(expect.arrayContaining(['Remove reroutes', 'Delete link', 'Select chain', 'Remove reroute']));
+        items.find((i) => i?.content === 'Remove reroute').callback();
+        expect(ids(graph, link)).toEqual([r1.id]);
+
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Menu', false);
+        shown.mockClear();
+        const canvasMenu = jest.spyOn(canvas, 'showRerouteMenu');
+        try { canvas.processContextMenu(null, { canvasX: r1.pos[0], canvasY: r1.pos[1], clientX: 0, clientY: 0, preventDefault() {} }); } catch { /* the canvas menu needs a full DOM */ }
+        expect(canvasMenu).not.toHaveBeenCalled();
+    });
+
+    test('a shared reroute: one submenu per link', () => {
+        const { graph, canvas, src, r1 } = routed();
+        const other = LiteGraph.createNode('re/dst'); other.title = 'Other'; graph.add(other);
+        const second = src.connect(0, other, 1);
+        graph.routeLink(second, r1.id);
+        const items = canvas.getRerouteMenuOptions(r1);
+        const links = items.filter((i) => i?.has_submenu);
+        expect(links).toHaveLength(2);
+        expect(links[1].content).toBe('Link to Other.b');
+        expect(links[1].submenu.options.filter(Boolean).map((i) => i.content)).toContain('Delete link');
+    });
+
+    test('hovering a reroute shows the card of its link', () => {
+        const { canvas, link, r1 } = routed();
+        canvas.processMouseMove(ev(...r1.pos, { buttons: 0 }));
+        expect(canvas.over_link_center).toBe(link);
+        expect(canvas.over_link_reroute).toBe(r1);
+        canvas._startLinkDrag(() => true);
+        expect(canvas.over_link_reroute).toBeNull();
+        canvas.linkConnector.reset?.();
+        canvas.processMouseMove(ev(...r1.pos, { buttons: 0 }));
+        expect(canvas.over_link_reroute).toBe(r1);
+        canvas.processMouseMove(ev(900, 700, { buttons: 0 }));
+        expect(canvas.over_link_center).toBeNull();
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.HoverCard', false);
+        canvas.processMouseMove(ev(...r1.pos, { buttons: 0 }));
+        expect(canvas.over_link_center).toBeNull();
+    });
+
+    test('dragging a floating chain from an output connects to an input through the whole chain', () => {
+        const { graph, canvas, src, other, r1, r2 } = floatingFromOutput();
+        drag(canvas, [[...r1.pos], [400, 350], other.getConnectionPos(true, 1)]);
+        const made = graph.links[other.inputs[1].link];
+        expect(made.origin_id).toBe(src.id);
+        expect(ids(graph, made)).toEqual([r1.id, r2.id]);
+        expect(graph.floating_links.size).toBe(0);
+        expect(Array.from(r1.pos)).toEqual([300, 300]); // not moved
+    });
+
+    test('connect-here: only the chain up to the dragged reroute; move: drags it', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.FloatingDrag', 'connect-here');
+        const { graph, canvas, other, r1 } = floatingFromOutput();
+        drag(canvas, [[...r1.pos], [400, 350], other.getConnectionPos(true, 1)]);
+        expect(ids(graph, graph.links[other.inputs[1].link])).toEqual([r1.id]);
+
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.FloatingDrag', 'move');
+        const env = floatingFromOutput();
+        drag(env.canvas, [[...env.r2.pos], [430, 270], [450, 290]]);
+        expect(Array.from(env.r2.pos)).toEqual([450, 290]);
+    });
+
+    test('dragging a floating chain on an input connects it from an output', () => {
+        const { graph, canvas, src, dst, link, r1, r2 } = routed();
+        src.disconnectOutput(0);
+        expect(dst.inputs[1].link).toBeNull();
+        expect(graph.floating_links.size).toBe(1);
+        const source = LiteGraph.createNode('re/src'); source.pos = [100, 400]; source.size = [160, 60]; graph.add(source);
+        canvas.visible_nodes = graph._nodes.slice();
+        drag(canvas, [[...r2.pos], [300, 380], source.getConnectionPos(false, 0)]);
+        const made = graph.links[dst.inputs[1].link];
+        expect(made?.origin_id).toBe(source.id);
+        expect(ids(graph, made)).toEqual([r1.id, r2.id]);
+        expect(graph.floating_links.size).toBe(0);
+        expect(link.id).not.toBe(made.id);
+    });
+});
+
+describe('autoconnect uses free inputs and never replaces a link', () => {
+    test('free outputs first, no replaced links; ReplaceLinks brings the old behaviour back', async () => {
+        await import('../src/extensions/autoconnect.js');
+        const graph = new LGraph();
+        class Two { constructor() { this.addOutput('a', 'number'); this.addOutput('b', 'number'); } }
+        class One { constructor() { this.addInput('x', 'number'); } }
+        LiteGraph.registerNodeType('ac/two', Two);
+        LiteGraph.registerNodeType('ac/one', One);
+        const from = LiteGraph.createNode('ac/two'); graph.add(from);
+        const to = LiteGraph.createNode('ac/one'); graph.add(to);
+        const keep = LiteGraph.createNode('ac/two'); graph.add(keep);
+        const sink = LiteGraph.createNode('ac/one'); graph.add(sink);
+        from.connect(0, sink, 0); // output a already feeds another node
+        const made = graph.autoConnectNodes(from, to, { replace: false, freeOutputsFirst: true });
+        expect(made).toHaveLength(1);
+        expect(graph.links[to.inputs[0].link].origin_slot).toBe(1); // b, the free output
+        const before = to.inputs[0].link;
+        expect(graph.autoConnectNodes(keep, to, { replace: false })).toEqual([]);
+        expect(to.inputs[0].link).toBe(before);
+        graph.autoConnectNodes(keep, to); // legacy default: replaces
+        expect(graph.links[to.inputs[0].link].origin_id).toBe(keep.id);
+        expect(LiteGraph.settings.get('LiteGraph.AutoConnect.ReplaceLinks')).toBe(false);
     });
 });

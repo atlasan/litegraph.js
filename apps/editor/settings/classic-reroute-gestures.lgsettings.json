@@ -1,0 +1,13 @@
+{
+  "litegraph_settings": 1,
+  "about": "Reroute gestures as before the reroute editing work: a double click removes a reroute, dragging a link's centre marker moves its input end, every segment of a rerouted link has a marker, dragging a floating reroute moves it, a click on empty canvas ends a click-to-connect link, and no waypoints. Load it from Options → Settings → Import settings…, or open the editor with ?settings=settings/classic-reroute-gestures.lgsettings.json",
+  "values": {
+    "LiteGraph.Canvas.Reroute.DoubleClick": "remove",
+    "LiteGraph.Canvas.Reroute.WireDrag": "off",
+    "LiteGraph.Canvas.Reroute.MarkerDrag": "move-input",
+    "LiteGraph.Canvas.Reroute.LinkMarkers": "all",
+    "LiteGraph.Canvas.Reroute.FloatingDrag": "move",
+    "LiteGraph.Canvas.Reroute.ClickToConnectClick": "end",
+    "LiteGraph.Canvas.Reroute.Waypoints": false
+  }
+}

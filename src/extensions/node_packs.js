@@ -89,9 +89,11 @@ export function showMissingNodesPanel(canvas, graph = canvas?.graph?.rootGraph ?
 export const nodePacksExtension = {
     name: "litegraph.node_packs",
     label: "Node Packs",
+    description: "Missing nodes: a report panel, Replace missing nodes, and Replace node in the node menu. Off: missing nodes still load as placeholders and save unchanged; the panel and commands are gone.",
     toggleable: true,
     settings: [
-        { id: "LiteGraph.Nodes.ShowMissingOnLoad", name: "Show the missing-nodes panel when a document with missing node types loads (Editor)", default: true },
+        { id: "LiteGraph.Nodes.ShowMissingOnLoad", name: "Show the missing-nodes panel when a document with missing node types loads (Editor)", default: true,
+            tooltip: "Lists the node types the document uses that are not registered, with a replacement when one is known. Off: the panel opens only from Show missing nodes." },
     ],
     commands: [
         {

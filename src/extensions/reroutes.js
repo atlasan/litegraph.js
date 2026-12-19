@@ -36,7 +36,12 @@ const matchesKeySetting = (e, key) => typeof key === "string" && key.trim() !== 
 export const REROUTE_SETTINGS = [
     { id: ID + "Drag", name: "Dragging a reroute", type: "combo", default: "move", options: [
         { text: "Moves it (Shift-drag starts a link)", value: "move" }, { text: "Starts a link from it (Shift-drag moves it)", value: "link" },
-    ], tooltip: "A link started from a reroute leaves the output that feeds it and is routed through it. With this extension off, a drag moves and Shift-drag starts a link." },
+    ], tooltip: "For a reroute a link runs through. A link started from a reroute leaves the output that feeds it and is routed through it. With this extension off, a drag moves and Shift-drag starts a link." },
+    { id: ID + "FloatingDrag", name: "Dragging a reroute that is connected on one side only", type: "combo", default: "connect", options: [
+        { text: "Starts a link through its whole chain (Shift-drag moves it)", value: "connect" },
+        { text: "Starts a link through the chain up to it", value: "connect-here" },
+        { text: "Moves it, as a connected reroute", value: "move" },
+    ], tooltip: "A floating chain hangs from an output or an input. Dragging one of its reroutes starts a link from that slot, routed through the chain: to an input when it hangs from an output, from an output when it hangs from an input. Drop it on a slot to finish the connection." },
     { id: ID + "DoubleClick", name: "Double click on a reroute", type: "combo", default: "select-chain", options: [
         { text: "Selects its chain", value: "select-chain" }, { text: "Removes it", value: "remove" }, { text: "Nothing", value: "none" },
     ], tooltip: "The chain is every reroute on the links that pass through it. Delete removes selected reroutes; Alt+click removes one; Shift+Delete also removes their links." },
@@ -44,10 +49,13 @@ export const REROUTE_SETTINGS = [
         tooltip: "Alt+click on a reroute removes it (its links stay, routed through the rest of the chain); on a wire it deletes the link. Off: Alt+click acts as a plain click." },
     { id: ID + "DropOnReroute", name: "Drop a link on a reroute", type: "boolean", default: true,
         tooltip: "Connects through the reroute: from an input it taps the reroute's source; from an output it rewires every link through it; on a floating chain it makes a link again. A ring and a hint show what a drop does, or why not. Off: a reroute is empty canvas for a dropped link." },
-    { id: ID + "WireDrag", name: "Dragging a wire", type: "combo", default: "reroute", options: [
-        { text: "Adds a reroute and bends the wire", value: "reroute" }, { text: "Moves the link's target end", value: "move-input" },
+    { id: ID + "WireDrag", name: "Dragging a wire", type: "combo", default: "off", options: [
         { text: "Nothing: pan and select as on empty canvas", value: "off" },
-    ], tooltip: "Applies to the wire body and to the link's centre marker. Shift-drag always moves the target end." },
+        { text: "Adds a reroute and bends the wire", value: "reroute" }, { text: "Moves the link's target end", value: "move-input" },
+    ], tooltip: "The wire body, away from its centre marker. Off by default, so a drag never adds reroutes by accident: double click the wire, or drag its centre marker, to add one. Shift-drag always moves the target end." },
+    { id: ID + "MarkerDrag", name: "Dragging a link's centre marker", type: "combo", default: "reroute", options: [
+        { text: "Adds a reroute there and moves it", value: "reroute" }, { text: "Moves the link's target end", value: "move-input" },
+    ], tooltip: "The circle in the middle of a direct link: the one place a drag creates a reroute by default. A click opens the link menu; Shift-drag moves the target end." },
     { id: ID + "WireDoubleClick", name: "Double click on a wire", type: "boolean", default: true,
         tooltip: "Adds a reroute where you double click, in that segment of the wire, and selects it. Off: the double click acts as on empty canvas." },
     { id: ID + "WireMenu", name: "Right click on a wire", type: "boolean", default: true,
@@ -87,10 +95,25 @@ function reroutePress(canvas, { reroute }, e, { isDoubleClick }) {
         canvas.pointer.onClick = () => graph.transact("removeReroute", () => graph.removeReroute(reroute.id));
         return true;
     }
+    // a floating chain (connected on one side only): a drag finishes its connection
+    const floatingDrag = rerouteSetting("FloatingDrag", "connect");
+    if (floatingDrag !== "move" && !e.shiftKey && isFloatingReroute(graph, reroute)) {
+        const wholeChain = floatingDrag === "connect";
+        if (!LinkConnector.rerouteEnd(reroute, graph)) return false;
+        canvas.pointer.onClick = () => canvas.selectItem(reroute, additive);
+        canvas.pointer.onDragStart = () => canvas._startLinkDrag(() => canvas.linkConnector.startFromReroute(reroute, graph, { wholeChain }));
+        return true;
+    }
     if (rerouteSetting("Drag", "move") !== "link") return false; // the core: drag moves, Shift-drag starts a link
     if (e.shiftKey) canvas._rerouteMovePress(reroute, e);
     else if (!canvas._rerouteLinkPress(reroute, e)) canvas._rerouteMovePress(reroute, e);
     return true;
+}
+
+/** true when no link runs through the reroute, only a floating chain (attached to one slot) */
+function isFloatingReroute(graph, reroute) {
+    if (graph.getRerouteLinkIds().get(reroute.id)?.length) return false;
+    return (graph.getFloatingLinksThrough?.(reroute.id) ?? []).length > 0;
 }
 
 /** press on a wire or a link's centre marker (hit kinds "wire" and "marker") */
@@ -110,13 +133,13 @@ function wirePress(canvas, hit, e, { isDoubleClick }) {
         canvas.pointer.onClick = () => graph.transact("removeLink", () => graph.removeLink(link.id));
         return true;
     }
-    const wireDrag = rerouteSetting("WireDrag", "reroute");
+    const wireDrag = onMarker ? rerouteSetting("MarkerDrag", "reroute") : rerouteSetting("WireDrag", "off");
     if (e.shiftKey || wireDrag === "move-input") {
         if (onMarker) return false; // the core: the marker moves the target end (a click opens the menu)
         canvas.pointer.onDragStart = () => canvas._moveLinkInputGesture(link);
         return true;
     }
-    if (wireDrag === "off") return false; // the core: the marker moves the target end; the wire body pans
+    if (wireDrag === "off") return false; // the core: the wire body pans
     if (onMarker) canvas.pointer.onClick = () => canvas.showLinkMenu(link, e);
     canvas.pointer.onDragStart = () => insertRerouteDrag(canvas, link, segment, pos);
     return true;
@@ -255,7 +278,7 @@ export const reroutesExtension = {
     keybindings: [{ combo: "shift+delete", commandId: "litegraph.edit.deleteWithLinks" }],
     menus: {
         // the link menu opened at a point of the wire
-        link: (ctx) => (ctx.at?.pos && ctx.link && rerouteSetting("WireMenu", true) ? [{
+        link: (ctx) => (ctx.at?.pos && !ctx.at.reroute && ctx.link && rerouteSetting("WireMenu", true) ? [{
             content: "Add reroute here",
             callback: () => ctx.canvas.insertRerouteOnWire(ctx.link, ctx.at.segment, ctx.at.pos),
         }] : []),

@@ -92,11 +92,20 @@ export class LinkConnector {
      * through it (and the reroutes before it).
      * @param {Reroute} reroute
      * @param {LGraph} graph
+     * @param {{wholeChain?: boolean}} [options] - a floating chain: start from its free end, so the
+     *   new link runs through the whole chain
      * @returns {boolean} false when no link passes through the reroute
      */
-    startFromReroute(reroute, graph) {
-        const end = LinkConnector.rerouteEnd(reroute, graph);
+    startFromReroute(reroute, graph, { wholeChain = false } = {}) {
+        const end = LinkConnector.rerouteEnd(reroute, graph, { wholeChain });
         if (!end) return false;
+        if (wholeChain && end.floating) {
+            // the drag leaves from the chain's free end: on an output, the reroute nearest that end;
+            // on an input, the chain's first reroute (parentId runs toward the origin side)
+            let free = graph.reroutes.get(end.parentId);
+            if (!end.isOutput) while (free?.parentId !== undefined && graph.reroutes.has(free.parentId)) free = graph.reroutes.get(free.parentId);
+            reroute = free ?? reroute;
+        }
         this._restart();
         if (end.isOutput) this._attachOutput(end.node, end.slot);
         else this._attachInput(end.node, end.slot);
@@ -200,10 +209,11 @@ export class LinkConnector {
     /**
      * Where a link started from a reroute is anchored: the output feeding it (a link passes through
      * it, or a floating link attached to an output), or the input a floating link is attached to.
-     * `parentId` is the route the new link takes.
-     * @returns {{node, slot: number, isOutput: boolean, parentId: number}|null}
+     * `parentId` is the route the new link takes. With `wholeChain`, a floating chain on an output
+     * gives its whole route (to its free end), not only the part up to this reroute.
+     * @returns {{node, slot: number, isOutput: boolean, parentId: number, floating?: LLink}|null}
      */
-    static rerouteEnd(reroute, graph) {
+    static rerouteEnd(reroute, graph, { wholeChain = false } = {}) {
         if (!reroute || !graph) return null;
         for (const id of graph.getRerouteLinkIds?.().get(reroute.id) ?? []) {
             const link = graph.links[id];
@@ -214,7 +224,7 @@ export class LinkConnector {
             const end = graph.getFloatingLinkEnd(floating);
             if (!end) continue;
             // towards an output the route ends at this reroute; towards an input it is the whole chain
-            return { ...end, parentId: end.isOutput ? reroute.id : floating.parentId };
+            return { ...end, parentId: end.isOutput && !wholeChain ? reroute.id : floating.parentId, floating };
         }
         return null;
     }

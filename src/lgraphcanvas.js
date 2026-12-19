@@ -360,6 +360,8 @@ export class LGraphCanvas {
         this.over_slot = null;
         this.over_node = null;
         this.over_link_center = null;
+        /** the reroute whose link card shows (LiteGraph.Canvas.Reroute.HoverCard) */
+        this.over_link_reroute = null;
         this.last_mouse_position = [0, 0];
         this.visible_area = this.ds.visible_area;
         this.visible_links = [];
@@ -1917,6 +1919,8 @@ export class LGraphCanvas {
 
             // mouse over a node
             if (node) {
+                // a reroute's hover card ends when the pointer reaches a node
+                if (this.over_link_reroute) { this.over_link_reroute = null; this.over_link_center = null; this.dirty_canvas = true; }
 
                 if(node.redraw_on_mouse)
                     this.dirty_canvas = true;
@@ -1985,7 +1989,7 @@ export class LGraphCanvas {
                     var link = this.visible_links[i];
                     var center = link._pos;
                     if (
-                        !center ||
+                        !center || link._markerHidden ||
                         e.canvasX < center[0] - 4 ||
                         e.canvasX > center[0] + 4 ||
                         e.canvasY < center[1] - 4 ||
@@ -1996,8 +2000,19 @@ export class LGraphCanvas {
                     over_link = link;
                     break;
                 }
-                if( over_link != this.over_link_center ) {
+                // a reroute shows the card of the link through it, as a link's centre marker does
+                // (LiteGraph.Canvas.Reroute.HoverCard)
+                let overReroute = null;
+                if (!over_link && this.graph?.reroutes?.size && !this.linkConnector?.isConnecting &&
+                    LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.HoverCard") !== false) {
+                    overReroute = this.graph.getRerouteOnPos(e.canvasX, e.canvasY, this._rerouteHitRadius());
+                    const id = overReroute && this.graph.getRerouteLinkIds().get(overReroute.id)?.[0];
+                    over_link = id !== undefined && id !== null ? this.graph.links[id] ?? null : null;
+                    if (!over_link) overReroute = null;
+                }
+                if( over_link != this.over_link_center || overReroute != this.over_link_reroute ) {
                     this.over_link_center = over_link;
+                    this.over_link_reroute = overReroute;
                     this.dirty_canvas = true;
                 }
 
@@ -3424,6 +3439,9 @@ export class LGraphCanvas {
     _startLinkDrag(start) {
         this.pointer.clearHandlers();
         this.clearSlotHighlights();
+        // no hover card stays up while a link is dragged
+        this.over_link_reroute = null;
+        this.over_link_center = null;
         if (start() === false) return false;
         this._linkDragGesture();
         this.dirty_canvas = true;
@@ -4332,7 +4350,7 @@ export class LGraphCanvas {
         const wireRadius = px("LiteGraph.Canvas.Reroute.WireHitRadius", 6);
         const markerHalf = Math.max(wireRadius, 4);
         for (const link of this.visible_links) {
-            const center = link._pos;
+            const center = !link._markerHidden && link._pos;
             if (center && Math.abs(x - center[0]) <= markerHalf && Math.abs(y - center[1]) <= markerHalf) return { kind: "marker", link };
         }
 
@@ -6600,11 +6618,15 @@ export class LGraphCanvas {
 
     // used by this.over_link_center
     drawLinkTooltip(ctx, link) {
-        var pos = link._pos;
-        ctx.fillStyle = "black";
-        ctx.beginPath();
-        ctx.arc( pos[0], pos[1], 3, 0, Math.PI * 2 );
-        ctx.fill();
+        // over a reroute (LiteGraph.Canvas.Reroute.HoverCard) the card sits on the reroute
+        const reroute = this.over_link_reroute && this.over_link_center === link ? this.over_link_reroute : null;
+        var pos = reroute ? reroute.pos : link._pos;
+        if (!reroute) {
+            ctx.fillStyle = "black";
+            ctx.beginPath();
+            ctx.arc( pos[0], pos[1], 3, 0, Math.PI * 2 );
+            ctx.fill();
+        }
 
         if(link.data == null)
             return;
@@ -7036,8 +7058,12 @@ export class LGraphCanvas {
             segmentColor = this.highlighted_links[link.id] ? "#FFF" : (link.color || LGraphCanvas.link_type_colors[link.type]);
         }
         segmentColor ||= this.default_link_color;
+        // centre circles on a rerouted link (LiteGraph.Canvas.Reroute.LinkMarkers): none by default,
+        // its reroutes take the marker's role; "last": the link's marker on its last segment; "all": legacy
+        const markers = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.LinkMarkers") ?? "reroutes";
         for (let k = 0; k < points.length - 1; k++) {
             const last = k === points.length - 2;
+            const marker = markers === "all" || (last && markers === "last");
             this.renderLink(
                 ctx, points[k], points[k + 1],
                 last ? link : null, skip_border, flow,
@@ -7045,7 +7071,7 @@ export class LGraphCanvas {
                 k === 0 ? start_dir : LiteGraph.RIGHT,
                 last ? end_dir : LiteGraph.LEFT,
                 undefined,
-                { style: style && !last ? { ...style, label: undefined } : style, source: link, segment: k },
+                { style: style && !last ? { ...style, label: undefined } : style, source: link, segment: k, marker },
             );
         }
     }
@@ -7198,6 +7224,8 @@ export class LGraphCanvas {
             link._pos[0] = pos[0];
             link._pos[1] = pos[1];
         }
+        // no centre marker (a rerouted link, see renderLinkPath): nothing to hover, click or grab there
+        if (link) link._markerHidden = options.marker === false;
 
         // render arrow in the middle
         if (
@@ -7245,9 +7273,11 @@ export class LGraphCanvas {
             }
 
             // circle
-            ctx.beginPath();
-            ctx.arc(pos[0], pos[1], 5, 0, Math.PI * 2);
-            ctx.fill();
+            if (options.marker !== false) {
+                ctx.beginPath();
+                ctx.arc(pos[0], pos[1], 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
 
         // render flowing points
@@ -8320,7 +8350,7 @@ export class LGraphCanvas {
         this._groupOverlayRects = null;
         if (this._groupSetting("TitleOverlay", false) !== true || !this.graph?._groups?.length) return 0;
         const scale = this.ds.scale;
-        const min = Number(this._groupSetting("TitleOverlayMinZoom", 0.2)) || 0;
+        const min = Number(this._groupSetting("TitleOverlayMinZoom", 0)) || 0;
         const max = Number(this._groupSetting("TitleOverlayMaxZoom", 0.6));
         if (scale < min || !(scale <= max)) return 0;
         const [vx, vy, vw, vh] = this.visible_area;
@@ -9473,7 +9503,7 @@ export class LGraphCanvas {
     /** The visible link whose centre marker is at a canvas position, or null. */
     getLinkCenterOnPos(x, y, radius = 4) {
         for (const link of this.visible_links ?? []) {
-            const center = link._pos;
+            const center = !link._markerHidden && link._pos;
             if (center && Math.abs(x - center[0]) <= radius && Math.abs(y - center[1]) <= radius) return link;
         }
         return null;
@@ -9516,6 +9546,42 @@ export class LGraphCanvas {
         const contributed = LiteGraph.menus?.collect("link", LiteGraph.commands.contextFor(this, { link, at })) ?? [];
         if (contributed.length) options.splice(2, 0, ...contributed);
         return options;
+    }
+
+    /**
+     * Menu entries for a reroute: the menu of the link through it (a submenu per link when several
+     * share it), then Select chain and Remove reroute.
+     */
+    getRerouteMenuOptions(reroute) {
+        const graph = this.graph;
+        const links = (graph.getRerouteLinkIds().get(reroute.id) ?? []).map((id) => graph.links[id]).filter(Boolean);
+        const at = { reroute, pos: [reroute.pos[0], reroute.pos[1]] };
+        const own = [
+            { content: "Select chain", tooltip: "Every reroute on the links through this one", callback: () => this.selectRerouteChain(reroute) },
+            { content: "Remove reroute", tooltip: "Its links stay, routed through the rest of the chain", callback: () => graph.transact("removeReroute", () => graph.removeReroute(reroute.id)) },
+        ];
+        if (links.length === 1) return [...this.getLinkMenuOptions(links[0], at), null, ...own];
+        const perLink = links.map((link) => {
+            const target = graph.getNodeById(link.target_id);
+            const name = target ? `${target.title || target.type}.${target.inputs?.[link.target_slot]?.label || target.inputs?.[link.target_slot]?.name || link.target_slot}` : String(link.id);
+            return { content: `Link to ${LGraphCanvas.escapeHTML(name)}`, has_submenu: true, submenu: { options: this.getLinkMenuOptions(link, at) } };
+        });
+        return perLink.length ? [...perLink, null, ...own] : own;
+    }
+
+    showRerouteMenu(reroute, e) {
+        const count = this.graph.getRerouteLinkIds().get(reroute.id)?.length ?? 0;
+        LiteGraph.ContextMenu(this.getRerouteMenuOptions(reroute), {
+            event: e,
+            title: count === 1 ? "Reroute · link" : count ? `Reroute · ${count} links` : "Reroute",
+        }, this.getCanvasWindow());
+        return false;
+    }
+
+    /** graph-space radius that counts as on a reroute (LiteGraph.Canvas.Reroute.HitRadius, screen px) */
+    _rerouteHitRadius() {
+        const px = Number(LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.HitRadius") ?? 9) || 9;
+        return Math.max(px / (this.ds?.scale || 1), Reroute.radius ?? 5);
     }
 
     showLinkMenu(link, e, at = null) {
@@ -11319,6 +11385,11 @@ export class LGraphCanvas {
         // extensions first (addContextMenuHandler: the reroute extension's wire menu)
         const hit = !node && !this.read_only && Number.isFinite(event?.canvasX) && this._hooks?.contextMenu?.length ? this.hitTest(event.canvasX, event.canvasY) : null;
         if (hit && this._runHooks("contextMenu", (h) => h.handler(hit, event))) return;
+        // a right click on a reroute opens the menu of the link through it (LiteGraph.Canvas.Reroute.Menu)
+        const reroute = !node && !this.read_only && Number.isFinite(event?.canvasX) && this.graph?.reroutes?.size &&
+            LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.Menu") !== false
+            ? this.graph.getRerouteOnPos(event.canvasX, event.canvasY, this._rerouteHitRadius()) : null;
+        if (reroute) return this.showRerouteMenu(reroute, event);
 
         var menu_info = null;
         var options = {

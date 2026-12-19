@@ -1715,9 +1715,10 @@ export declare class LinkConnector {
     moveOutputLinks(node: LGraphNode, slot: number, defer?: boolean): boolean;
     activateMove(): boolean;
     /** starts a new link from a reroute (the output feeding it, or the input a floating chain is attached to), routed through it; false when nothing uses it */
-    startFromReroute(reroute: Reroute, graph: LGraph): boolean;
+    /** `wholeChain`: a floating chain is used whole, from its free end */
+    startFromReroute(reroute: Reroute, graph: LGraph, options?: { wholeChain?: boolean }): boolean;
     /** where a link started from the reroute is anchored, and the route it takes; null when nothing uses the reroute */
-    static rerouteEnd(reroute: Reroute, graph: LGraph): { node: LGraphNode; slot: number; isOutput: boolean; parentId: number } | null;
+    static rerouteEnd(reroute: Reroute, graph: LGraph, options?: { wholeChain?: boolean }): { node: LGraphNode; slot: number; isOutput: boolean; parentId: number; floating?: LLink } | null;
     /** the slot a drop on the node body would connect to (a free compatible slot first), or -1 */
     findTargetSlot(target: LGraphNode): number;
     dropOnNode(target: LGraphNode, targetSlot?: number): unknown;
@@ -2364,7 +2365,13 @@ export declare class LGraphCanvas {
     /** Entries of the link menu: insert a node, reroutes, go to either end, delete. */
     /** `at` (a wire hit) adds "Add reroute here". */
     getLinkMenuOptions(link: LLink, at?: { segment: number; pos: ArrayLike<number> } | null): (IContextMenuItem | null)[];
-    showLinkMenu(link: LLink, e: any, at?: { segment: number; pos: ArrayLike<number> } | null): false;
+    showLinkMenu(link: LLink, e: any, at?: { segment?: number; pos: ArrayLike<number>; reroute?: Reroute } | null): false;
+    /** the link menu of the link through a reroute (a submenu per link when shared), then Select chain and Remove reroute */
+    getRerouteMenuOptions(reroute: Reroute): any[];
+    /** opens it (setting LiteGraph.Canvas.Reroute.Menu routes a right click on a reroute here) */
+    showRerouteMenu(reroute: Reroute, e: any): false;
+    /** the reroute whose link card shows on hover (LiteGraph.Canvas.Reroute.HoverCard), with over_link_center */
+    over_link_reroute: Reroute | null;
     /** what a link released on empty space offers; true when something was shown */
     /** badge and title-button rectangles in node space (right-aligned, buttons outermost) */
     getNodeTitleDecorations(node: LGraphNode, ctx?: CanvasRenderingContext2D | null): { buttons: Array<{ button: NodeTitleButton; rect: number[] }>; badges: Array<{ badge: NodeBadge; rect: number[] }>; font: string };
@@ -2936,6 +2943,16 @@ export interface SettingDefinition<T = any> {
     onChange?(value: T, previous: T | undefined): void;
     /** mirror the value onto an existing property, e.g. a LiteGraph flag */
     bind?: { target: object; key: string };
+    /** stored state, not shown in the Settings tab nor exported unless asked */
+    hidden?: boolean;
+    /** false: a settings file can never set it */
+    fromFile?: boolean;
+    min?: number;
+    max?: number;
+    step?: number;
+    unit?: string;
+    description?: string;
+    examples?: string[];
     [key: string]: any;
 }
 export declare class SettingsRegistry {
@@ -2949,6 +2966,23 @@ export declare class SettingsRegistry {
     get<T = any>(id: string): T | undefined;
     set<T = any>(id: string, value: T): boolean;
     reset(id: string): boolean;
+    /** every stored value under a prefix back to its default; returns the reset ids */
+    resetAll(prefix?: string): string[];
+    /** why a value is not valid for a setting (naming what is allowed), or null */
+    check(id: string, value: unknown): string | null;
+    /** the values as a settings file; `changed` (default true) leaves out defaults, hidden state only with `includeHidden` */
+    toJSON(options?: { prefix?: string; changed?: boolean; includeHidden?: boolean; about?: string }): SettingsFile;
+    /** applies a settings file, checking each value; `asDefaults` makes them defaults (a host's startup file) */
+    load(file: SettingsFile | string, options?: { strict?: boolean; prefix?: string; pending?: boolean; asDefaults?: boolean }): SettingsLoadResult;
+}
+/** a settings file (.lgsettings.json): data only, never code */
+export interface SettingsFile { litegraph_settings: 1; about?: string; values: Record<string, unknown> }
+export interface SettingsLoadResult {
+    applied: string[];
+    unchanged: string[];
+    /** values for settings not defined yet, applied when an extension defines them */
+    pending: string[];
+    refused: { id: string; value: unknown; reason: string }[];
 }
 export interface ExtensionTargetContext<Target, Events> {
     on(name: string, callback: (info: CallbackInfo, ...args: any[]) => any, options?: CallbackOptions): () => void;
@@ -3626,6 +3660,12 @@ export declare class PanelBuilder {
     static highlight(el: HTMLElement | null, query: string): void;
     /** builds the graph options panel of a canvas */
     static showGraphOptions(canvas: LGraphCanvas): PanelElement;
+    /** downloads the settings as a .lgsettings.json file (changed values only by default) */
+    static exportSettings(options?: { changed?: boolean; filename?: string }): SettingsFile;
+    /** applies a settings file and shows a summary notice on the canvas; null when the file is not a settings file */
+    static importSettings(canvas: LGraphCanvas | null, text: string | SettingsFile): SettingsLoadResult | null;
+    /** every visible setting back to its default; returns how many were reset */
+    static resetSettings(): number;
     /** builds the node details panel */
     static showNode(canvas: LGraphCanvas, node: LGraphNode): PanelElement;
     static extraEditors(): Record<string, PanelEditor>;

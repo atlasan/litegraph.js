@@ -3577,31 +3577,40 @@ export class LGraph {
     }
     
     /**
-     * connect TWO nodes looking for matching types
+     * Connects two nodes by matching types: each output of `node_from` to a compatible input of
+     * `node_to`, free inputs first.
      * @method autoConnectNodes
+     * @param {object} [optsIn] - `keep_alredy_connected` (default true): outputs that already have
+     *   links connect too; `replace` (default true): when no compatible input is free, an occupied
+     *   one is used and its link replaced (false: never); `freeOutputsFirst` (default false):
+     *   outputs without links pick inputs first
+     * @returns {LLink[]|false} the links made
      **/
     autoConnectNodes(node_from, node_to, optsIn = {}) {
         var optsDef = {
             keep_alredy_connected: true,
+            replace: true,
+            freeOutputsFirst: false,
         };
         var opts = Object.assign(optsDef,optsIn);
 
         if(!node_from || !node_to || !node_from.outputs || !node_from.outputs.length || !node_to.inputs || !node_to.inputs.length){
             return false;
         }
-        // cycle outputs
-        // for(let iO in node_from.outputs){ // WARNING THIS GETS INDEXES AS STRING : ARE THOSE SAVED AS STRING AND IF SO WHY?
-        for(let iO=0; iO<node_from.outputs.length; iO++){ // TODO: Check if outputs are keyed by string and when
-            let output = node_from.outputs[iO];
-            if(!opts.keep_alredy_connected){
-                if(output.links !== null && output.links.length > 0){
-                    continue;
-                }
-            }
-            node_from.connectByType(iO, node_to, output.type,{
-                preferFreeSlot: true
+        const order = node_from.outputs.map((_output, index) => index);
+        const linked = (index) => (node_from.outputs[index].links?.length ?? 0) > 0;
+        if (opts.freeOutputsFirst) order.sort((a, b) => Number(linked(a)) - Number(linked(b)));
+        const made = [];
+        for (const iO of order) {
+            const output = node_from.outputs[iO];
+            if (!opts.keep_alredy_connected && linked(iO)) continue;
+            const link = node_from.connectByType(iO, node_to, output.type, {
+                preferFreeSlot: true,
+                doNotUseOccupied: opts.replace === false,
             });
+            if (link) made.push(link);
         }
+        return made;
     }
 
     updateNodeLinks(node, is_input, slots_from, slots_to){

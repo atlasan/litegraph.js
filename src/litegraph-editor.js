@@ -47,7 +47,8 @@ export class Editor {
         const pinSetting = LiteGraph.settings?.getDefinition("LiteGraph.Node.PinStyle");
         if (pinSetting) pinSetting.default = "modes";
         if (LiteGraph.settings && !LiteGraph.settings.has("LiteGraph.Canvas.GraphStatus")) {
-            LiteGraph.settings.define({ id: "LiteGraph.Canvas.GraphStatus", name: "Show the graph's execution model and run state on the canvas", default: true });
+            LiteGraph.settings.define({ id: "LiteGraph.Canvas.GraphStatus", name: "Show the graph's execution model and run state on the canvas", default: true,
+                tooltip: "The chip at the top left (Graph Status extension): the execution model and whether the graph runs; click it to switch or to start and stop. Off: hidden." });
         }
 
         const canvas = this.canvas = root.querySelector(".graphcanvas");

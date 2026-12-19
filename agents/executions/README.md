@@ -6,6 +6,8 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-20 | [Reroutes R5d: fewer reroutes, reroute menu, safe Auto-connect](2026-12-20-reroutes-r5d.md) | Reroutes added only on purpose, rerouted links without centre markers, floating chains drag a link, reroute menu and hover card, Auto-connect keeps links, group titles at every zoom out |
+| 2026-12-19 | [Reroutes R5c: complete settings and settings files](2026-12-19-reroutes-r5c.md) | Every setting with tooltip, option texts and range, checked by a test; `.lgsettings.json` export, import, reset and `?settings=` startup defaults |
 | 2026-12-19 | [Reroutes R5b: the Reroute editing extension and canvas interaction hooks](2026-12-19-reroutes-r5b.md) | Advanced reroute gestures and their settings move to `litegraph.reroutes` (on by default); the core keeps basic, compatible reroutes; eight canvas hooks and two menu locations |
 | 2026-12-19 | [Reroutes R5: waypoints while dragging a link](2026-12-19-reroutes-r5.md) | R or a click in click-to-connect drops a waypoint reroute; Escape removes them; floating chain on empty space; "Add reroute here" in the release menu |
 | 2026-12-19 | [Bun track, phase 1](2026-12-19-bun-track-phase-1.md) | `lg setup` / `doctor` with guided fixes, `bun --watch` server scripts, Bun measurements, `bun build --compile` prototype; plan, ideas and card |

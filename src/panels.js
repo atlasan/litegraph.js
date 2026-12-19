@@ -1299,6 +1299,36 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
             panelSaveSetting("LiteGraph.Canvas.Defaults", values);
             graphcanvas.showExecutionNotice?.("Canvas options saved as defaults for new canvases", 2500);
         }).title = "New canvases start with these Canvas options (setting LiteGraph.Canvas.Defaults)";
+        if (settings) {
+            panel.addButton("Export settings…", (e) => {
+                const save = (all) => PanelBuilder.exportSettings({ changed: !all });
+                if (!LiteGraph.ContextMenu) return save(false);
+                new LiteGraph.ContextMenu([
+                    { content: "Changed settings only", callback: () => save(false) },
+                    { content: "All settings", callback: () => save(true) },
+                ], { event: e, title: "Export settings" });
+            }).title = "Saves your settings to a .lgsettings.json file: only those you changed, or all of them";
+            panel.addButton("Import settings…", () => {
+                const input = document.createElement("input");
+                input.type = "file";
+                input.accept = ".json,application/json";
+                input.addEventListener("change", async () => {
+                    const file = input.files?.[0];
+                    if (!file) return;
+                    PanelBuilder.importSettings(graphcanvas, await file.text());
+                    refresh();
+                });
+                input.click();
+            }).title = "Loads a .lgsettings.json file; each value is checked, and a summary says what was applied or refused and why";
+            panel.addButton("Reset settings…", () => {
+                const confirmed = globalThis.confirm ? globalThis.confirm("Reset every setting to its default? Favourites, recent nodes and panel layout are kept.") : true;
+                if (!confirmed) return;
+                const count = PanelBuilder.resetSettings();
+                graphcanvas.showExecutionNotice?.(`${count} setting${count === 1 ? "" : "s"} reset to the default`, 2500);
+                graphcanvas.setDirty(true, true);
+                refresh();
+            }).title = "Every setting back to its default; stored state (favourites, recent nodes, panel layout) is kept";
+        }
         if (LiteGraph.nodeSearch?.usage) {
             panel.addButton("Forget node search history", () => {
                 LiteGraph.nodeSearch.usage.clear();
@@ -1324,6 +1354,57 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
     })));
     PanelHost.place(panel, graphcanvas.canvas.parentNode);
     return panel;
+};
+
+/**
+ * Downloads the settings as a settings file (`LiteGraph.settings.toJSON`).
+ * @param {{changed?: boolean, filename?: string}} [options] - `changed` (default true): only the changed values
+ * @returns {object} the file's content
+ */
+PanelBuilder.exportSettings = function({ changed = true, filename = "litegraph.lgsettings.json" } = {}) {
+    const data = LiteGraph.settings.toJSON({ changed, about: `LiteGraph settings, ${changed ? "changed values" : "all values"}, ${new Date().toISOString().slice(0, 10)}` });
+    const doc = globalThis.document;
+    if (doc && globalThis.URL?.createObjectURL) {
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+        const link = doc.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+    return data;
+};
+
+/**
+ * Applies a settings file and shows what happened: applied, unchanged, waiting for an extension,
+ * refused (with the reasons). A file that is not a settings file changes nothing.
+ * @returns {{applied: string[], unchanged: string[], pending: string[], refused: object[]}|null}
+ */
+PanelBuilder.importSettings = function(graphcanvas, text) {
+    let result;
+    try {
+        result = LiteGraph.settings.load(text);
+    } catch (error) {
+        graphcanvas?.showExecutionNotice?.(`Not imported: ${error.message}`, 5000);
+        return null;
+    }
+    const parts = [`${result.applied.length} applied`];
+    if (result.unchanged.length) parts.push(`${result.unchanged.length} unchanged`);
+    if (result.pending.length) parts.push(`${result.pending.length} kept for extensions not loaded`);
+    if (result.refused.length) parts.push(`${result.refused.length} refused`);
+    let message = `Settings imported: ${parts.join(", ")}`;
+    if (result.refused.length) {
+        message += ". " + result.refused.slice(0, 3).map((r) => `${r.id}: ${r.reason}`).join("; ") + (result.refused.length > 3 ? "; …" : "");
+    }
+    graphcanvas?.showExecutionNotice?.(message, result.refused.length ? 8000 : 3000);
+    graphcanvas?.setDirty?.(true, true);
+    return result;
+};
+
+/** Every visible setting back to its default; hidden state (favourites, panel layout) stays. @returns {number} how many were reset */
+PanelBuilder.resetSettings = function() {
+    const settings = LiteGraph.settings;
+    return settings.list().filter((def) => !def.hidden && settings.reset(def.id)).length;
 };
 
 // ---- keyboard shortcuts panel ----

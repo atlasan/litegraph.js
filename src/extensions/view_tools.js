@@ -46,6 +46,7 @@ function showOwnedMinimap(canvas) {
 export const viewToolsExtension = {
     name: "litegraph.view_tools",
     label: "View Tools",
+    description: "View commands: auto layout, the minimap (Alt+M), Jump to a group or node (Alt+J) and the link styles (spotlight, dim by type, labels, hidden), also in the canvas menu. Off: those commands and menu entries are gone; saved choices stay.",
     toggleable: true,
     commands: [
         {

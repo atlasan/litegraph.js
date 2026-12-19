@@ -648,10 +648,17 @@ export const GraphLoader = {
     /** declares the loader settings on a settings registry (LiteGraph.setupPlatform calls it) */
     defineSettings(settings) {
         for (const [key, [id, name]] of Object.entries(LIMIT_SETTINGS)) {
-            if (!settings.has(id)) settings.define({ id, name, type: "number", default: DEFAULT_LIMITS[key] });
+            if (!settings.has(id)) {
+                settings.define({ id, name, type: "number", default: DEFAULT_LIMITS[key], min: 0, max: Number.MAX_SAFE_INTEGER, step: 1,
+                    tooltip: `${name}. A larger document is refused, with the limit named in the report, before anything is created (the editor's open and drop, graph.load, the runner). Raise it for documents you trust; the default is ${DEFAULT_LIMITS[key]}.` });
+            }
         }
         if (!settings.has("LiteGraph.Loader.OnOpen")) {
-            settings.define({ id: "LiteGraph.Loader.OnOpen", name: "Check opened and dropped graph files", type: "combo", options: ["repair", "strict", "off"], default: "repair",
+            settings.define({ id: "LiteGraph.Loader.OnOpen", name: "Check opened and dropped graph files", type: "combo", options: [
+                { text: "Repair: fix what is safe, refuse the rest", value: "repair" },
+                { text: "Strict: refuse any problem", value: "strict" },
+                { text: "Off: load as is (trusted files only)", value: "off" },
+            ], default: "repair",
                 tooltip: "repair: refuse oversized files, drop runtime-only fields and remove malformed links. strict: refuse any problem. off: load as before (trusted files only)." });
         }
     },
