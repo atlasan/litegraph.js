@@ -1051,6 +1051,13 @@ export class LiteGraphClass {
                 { text: "Put the link back", value: "restore" }, { text: "Remove the link", value: "remove" },
             ], tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it." });
         }
+        // reroutes and wire editing (plan 2026-12-19-reroutes-and-wire-editing): one block, one category
+        if (!this.settings.has("LiteGraph.Canvas.Reroute.WireHitRadius")) {
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.WireHitRadius", name: "Wire grab distance", type: "number", default: 6, min: 2, max: 20, step: 1, unit: "px",
+                tooltip: "How close to a wire, in screen pixels, the pointer counts as on it, at any zoom." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.HitRadius", name: "Reroute grab distance", type: "number", default: 9, min: 4, max: 24, step: 1, unit: "px",
+                tooltip: "How close to a reroute, in screen pixels, the pointer counts as on it. Zoomed in, the reroute's drawn size is the minimum." });
+        }
         if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
             this.settings.define({ id: "LiteGraph.Canvas.ClickToConnect", name: "Click to connect", default: true,
                 tooltip: "Click a socket to pick up a wire, then click to connect or press Escape to cancel. Dragging still works." });

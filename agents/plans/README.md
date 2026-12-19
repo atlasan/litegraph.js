@@ -14,6 +14,8 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 - 2026-12-18: [Node families and class hierarchy](2026-12-18-node-class-hierarchy.md) — proposed, to work on later; operator tables, search variants and documented base classes, without changing saved types.
 
+- 2026-12-19: [Reroutes and wire editing](2026-12-19-reroutes-and-wire-editing.md) — accepted, R0–R1 done on `LG/dev_reroutes`; one hit-test order and gesture table for wires and reroutes, drop on reroutes, waypoints while dragging, legacy `Reroute` nodes, ComfyUI-compatible documents.
+
 ## Lifecycle
 
 **Idea → proposal → plan → done**, or deferred, rejected, superseded.

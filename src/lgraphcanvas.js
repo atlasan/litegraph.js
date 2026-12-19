@@ -1,5 +1,6 @@
 import { LiteGraph } from "./litegraph.js";
-import { RenderLink, LinkRouterRegistry } from "./linkrender.js";
+import { RenderLink, LinkRouterRegistry, linkWirePoints, linkWireBox, linkWireChunks, linkNearestOnPolyline } from "./linkrender.js";
+import { Reroute } from "./reroute.js";
 import { MiniMap } from "./minimap.js";
 import { CallbackHandler, installHooks } from "./callbackhandler.js";
 import { ExecutionEngine } from "./execution.js";
@@ -362,6 +363,8 @@ export class LGraphCanvas {
         this.last_mouse_position = [0, 0];
         this.visible_area = this.ds.visible_area;
         this.visible_links = [];
+        /** wire segments drawn this frame, for hitTest: [{link, segment, rl, router}] */
+        this._wireHits = [];
 
         this.viewport = options.viewport || null; // to constraint render area to a portion of the canvas
         this.low_quality_rendering_threshold = 5; // amount of slow fps to switch to low quality rendering
@@ -4002,6 +4005,72 @@ export class LGraphCanvas {
         });
     }
 
+    /**
+     * What is at a graph-space point, in the order the pointer resolves it: a slot, a node, a
+     * reroute, a wire's centre marker, the wire itself, a group, or empty canvas. Nodes come before
+     * reroutes and wires because they are drawn over them. Grab sizes are screen pixels (settings
+     * `LiteGraph.Canvas.Reroute.HitRadius` and `WireHitRadius`), never smaller than what is drawn.
+     * Wires are those of the last frame drawn.
+     * @param {number} x - graph space
+     * @param {number} y
+     * @returns {{kind: "slot", node, slot: number, isInput: boolean}
+     *   | {kind: "node", node} | {kind: "reroute", reroute} | {kind: "marker", link}
+     *   | {kind: "wire", link, segment: number, pos: number[], t: number, distance: number}
+     *   | {kind: "group", group} | {kind: "canvas"}}
+     *   `segment` counts the link's pieces from its origin (0 = origin to the first reroute) and
+     *   `t` is the fraction along that piece.
+     */
+    hitTest(x, y) {
+        const graph = this.graph;
+        if (!graph) return { kind: "canvas" };
+        const scale = this.ds?.scale || 1;
+        const px = (id, fallback) => {
+            const value = LiteGraph.settings?.get?.(id);
+            return (typeof value === "number" && value > 0 ? value : fallback) / scale;
+        };
+        const nodes = this.visible_nodes?.length ? this.visible_nodes : graph._nodes;
+
+        // slots sit on the node's edge: look a little outside it
+        const near = graph.getNodeOnPos(x, y, nodes, 10);
+        if (near) {
+            const input = this.isOverNodeInput(near, x, y);
+            if (input !== -1) return { kind: "slot", node: near, slot: input, isInput: true };
+            const output = this.isOverNodeOutput(near, x, y);
+            if (output !== -1) return { kind: "slot", node: near, slot: output, isInput: false };
+        }
+        const node = graph.getNodeOnPos(x, y, nodes);
+        if (node) return { kind: "node", node };
+
+        const reroute = graph.getRerouteOnPos?.(x, y, Math.max(px("LiteGraph.Canvas.Reroute.HitRadius", 9), Reroute.radius));
+        if (reroute) return { kind: "reroute", reroute };
+
+        const wireRadius = px("LiteGraph.Canvas.Reroute.WireHitRadius", 6);
+        const markerHalf = Math.max(wireRadius, 4);
+        for (const link of this.visible_links) {
+            const center = link._pos;
+            if (center && Math.abs(x - center[0]) <= markerHalf && Math.abs(y - center[1]) <= markerHalf) return { kind: "marker", link };
+        }
+
+        const tolerance = Math.max(wireRadius, (this.connections_width ?? 3) / 2 + 1);
+        let best = null;
+        for (const hit of this._wireHits) {
+            hit.samples ??= linkWirePoints(hit.router, hit.rl);
+            hit.box ??= linkWireBox(hit.samples);
+            const [bx, by, bw, bh] = hit.box;
+            if (x < bx - tolerance || x > bx + bw + tolerance || y < by - tolerance || y > by + bh + tolerance) continue;
+            hit.chunks ??= linkWireChunks(hit.samples);
+            const nearest = linkNearestOnPolyline(hit.samples, x, y, { chunks: hit.chunks, within: tolerance });
+            if (nearest.distance <= tolerance && (!best || nearest.distance < best.distance)) {
+                best = { kind: "wire", link: hit.link, segment: hit.segment, pos: nearest.pos, t: nearest.t, distance: nearest.distance };
+            }
+        }
+        if (best) return best;
+
+        const group = graph.getGroupOnPos?.(x, y);
+        if (group) return { kind: "group", group };
+        return { kind: "canvas" };
+    }
+
     /** the reroutes a drag moves: the selected ones, plus `extra` */
     _movingReroutes(extra = null) {
         const reroutes = new Set();
@@ -5226,6 +5295,7 @@ export class LGraphCanvas {
             ctx.setTransform(this.pixel_ratio, 0, 0, this.pixel_ratio, 0, 0);
         }
         this.visible_links.length = 0;
+        this._wireHits.length = 0;
 
         if (this.graph) {
             // apply transformations
@@ -6641,7 +6711,7 @@ export class LGraphCanvas {
                 k === 0 ? start_dir : LiteGraph.RIGHT,
                 last ? end_dir : LiteGraph.LEFT,
                 undefined,
-                { style: style && !last ? { ...style, label: undefined } : style, source: link },
+                { style: style && !last ? { ...style, label: undefined } : style, source: link, segment: k },
             );
         }
     }
@@ -6733,6 +6803,12 @@ export class LGraphCanvas {
 
         if (link) {
             this.visible_links.push(link);
+        }
+        // hit testing (hitTest): the link this segment belongs to and its index along the link
+        const hitLink = link ?? options.source ?? null;
+        if (hitLink) {
+            const hitRl = new RenderLink({ a: [a[0], a[1]], b: [b[0], b[1]], startDir: start_dir, endDir: end_dir, link: hitLink });
+            this._wireHits.push({ link: hitLink, segment: options.segment ?? 0, rl: hitRl, router, samples: null, box: null, chunks: null });
         }
 
         // choose color

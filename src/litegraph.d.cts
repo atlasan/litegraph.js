@@ -1853,6 +1853,15 @@ export declare class LGraphCanvas {
     dragging_reroute: Reroute | null;
     /** draw a link through intermediate points (reroutes) */
     renderLinkPath(ctx: CanvasRenderingContext2D, points: ArrayLike<number>[], link: LLink | null, skip_border?: boolean, flow?: number, color?: string | null, start_dir?: number, end_dir?: number): void;
+    /** What is at a graph-space point: slot, node, reroute, wire marker, wire body, group or empty canvas (in that order). */
+    hitTest(x: number, y: number):
+        | { kind: "slot"; node: LGraphNode; slot: number; isInput: boolean }
+        | { kind: "node"; node: LGraphNode }
+        | { kind: "reroute"; reroute: Reroute }
+        | { kind: "marker"; link: LLink }
+        | { kind: "wire"; link: LLink; segment: number; pos: [number, number]; t: number; distance: number }
+        | { kind: "group"; group: LGraphGroup }
+        | { kind: "canvas" };
     /** draw the reroutes links pass through */
     drawReroutes(ctx: CanvasRenderingContext2D): void;
     /** link-drag state; connecting_* fields are accessors over it */
@@ -3232,6 +3241,14 @@ export interface LinkRouter {
     /** corner points, for polyline routers */
     polyline?(renderLink: RenderLink): ArrayLike<number>[];
 }
+/** Points along a drawn segment: a polyline router's corners, else `samples` + 1 points of `point` (wire hit tests). */
+export declare function linkWirePoints(router: LinkRouter, renderLink: RenderLink, samples?: number): [number, number][];
+/** [x, y, width, height] around points. */
+export declare function linkWireBox(points: ArrayLike<number>[]): [number, number, number, number];
+/** Boxes around runs of `size` segments of a polyline, for linkNearestOnPolyline. */
+export declare function linkWireChunks(points: ArrayLike<number>[], size?: number): { from: number; to: number; box: [number, number, number, number] }[];
+/** The point of a polyline nearest (x, y); with chunks, only runs within `within` are searched. Beyond `within`, t is NaN. */
+export declare function linkNearestOnPolyline(points: ArrayLike<number>[], x: number, y: number, options?: { chunks?: { from: number; to: number; box: ArrayLike<number> }[] | null; within?: number }): { distance: number; pos: [number, number]; t: number };
 export declare class LinkRouterRegistry {
     static MODE_NAMES: Record<number, string>;
     static nameForMode(mode: number): string | null;

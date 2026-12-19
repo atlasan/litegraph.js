@@ -49,7 +49,7 @@ Listed in build order (`build.py` `lib_js_files`):
 | `lgraphcanvas.js` | Rendering and interaction, about 10k lines. Hover cards (`tooltipWanted`, `getNodeCardText`, interactive card `showInteractiveTooltip`), link drop and reconnect menus (`_showLinkDropChoices`, `_askReconnect`), group title overlay, Live mode visibility (`isNodeShownLive`, `setNodesShownLive`), nearby-only snapping (`_alignmentTargets`, `_nearbyTargets`) |
 | `librarymanager.js` | Optional library loading and manifest |
 | `executionstate.js` | `ExecutionState` (`LiteGraph.ExecutionState`): the v1 execution-state messages (`create`, `isMessage`, `apply` by path, `applyToNode`, `clear`) (Wave 4b) |
-| `linkrender.js`, `minimap.js` | `RenderLink`, `LinkRouterRegistry` (`LiteGraph.linkRouters`), `LinkStyleRegistry` (`LiteGraph.linkStyles`); `MiniMap` (Wave 4c) |
+| `linkrender.js`, `minimap.js` | `RenderLink`, `LinkRouterRegistry` (`LiteGraph.linkRouters`), `LinkStyleRegistry` (`LiteGraph.linkStyles`), wire geometry for hit tests (`linkWirePoints`, `linkWireChunks`, `linkNearestOnPolyline`); `MiniMap` (Wave 4c) |
 | `layout.js`, `palette.js` | `LayoutRegistry` (`LiteGraph.layout`: dagre via LibraryManager, layered, ELK adapter); `NodePalette` (`LiteGraph.palette`): node-type searches through `NodeSearch.search` and `groupResults` (`searchGroups`), pack/category browsing (`groups`), favourites and recents through `nodeSearch.usage`, plus definition-only `starterPreview` and grouped, transactional `insertStarter` (HMD first pass) |
 | `packs.js` | `PackRegistry` (`LiteGraph.packs`): pack manifests, type attribution, index, version ranges, replacement mappings; `replaceNodeInGraph` (Wave 4a) |
 | `widgets.js` | `BaseWidget` and its subclasses (`ColorWidget`, `VectorWidget` included); `widgetImplementation` (follows a changed `type` on built-in instances; a plain object's own `draw`/`mouse` wins for types without a pre-value-types class); the safe arithmetic parser |
@@ -71,6 +71,7 @@ Listed in build order (`build.py` `lib_js_files`):
 - **LGraph**
   - **Contents:** `_nodes`, `_groups`, `links` (an object keyed by id), `reroutes` (a Map), `floating_links` (a Map), `state.last*Id`, `revision`.
   - **Serialization:** `serialize()` writes `version: 0.4` and keeps unknown top-level fields. Reroutes go to `extra.reroutes`, in ComfyUI form; floating links go to `floatingLinks`, and the reroutes only they use carry `floating: {slotType}`.
+  - **Hit testing:** `LGraphCanvas.hitTest(x, y)` resolves slot → node → reroute → link marker → wire → group. `renderLink` records each drawn piece in `_wireHits` (`{link, segment, rl, router}`, reset with `visible_links` each frame); samples and boxes are made on first use.
   - **Floating links:** `LGraphNode._disconnectLinks` keeps a removed link's reroute chain on the remaining end (`_keepFloatingLink`); `routeLink(link, parentId)` re-attaches it. Conversion and unpack suspend this (`_withoutFloatingLinks`).
   - **Transactions:** `transact(label, fn, {rollback})` records one history entry. Undo history (`actionHistory*`) records only when `LiteGraph.actionHistory_enabled` is set; it is off in the core and on in the editor defaults.
   - **Repair:** `validateLinks({repair})` repairs dangling links and back-pointers, for the current graph only.

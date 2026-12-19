@@ -1,0 +1,390 @@
+import { jest } from '@jest/globals';
+import { JSDOM } from 'jsdom';
+import { LiteGraph } from '../src/litegraph.js';
+import { LGraph } from '../src/lgraph.js';
+import { LGraphCanvas } from '../src/lgraphcanvas.js';
+import { ComfyInterop } from '../src/extensions/comfy_interop.js';
+import { LinkConnector } from '../src/linkconnector.js';
+import { RenderLink, linkWirePoints, linkWireBox, linkWireChunks, linkNearestOnPolyline } from '../src/linkrender.js';
+
+/**
+ * Reroutes and wire editing: the audit (plan step R0) and hit testing (R1).
+ * See agents/plans/2026-12-19-reroutes-and-wire-editing.md.
+ */
+
+let dom;
+beforeAll(async () => {
+    LiteGraph.initialize();
+    await LiteGraph.LibraryManager.ready;
+    class Src { constructor() { this.addOutput('out', 'number'); } }
+    class Dst { constructor() { this.addInput('a', 'string'); this.addInput('b', 'number'); this.addOutput('o', 'number'); } }
+    LiteGraph.registerNodeType('re/src', Src);
+    LiteGraph.registerNodeType('re/dst', Dst);
+});
+beforeEach(() => {
+    dom = new JSDOM('<main></main>');
+    globalThis.window = dom.window; globalThis.document = dom.window.document;
+    dom.window.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
+        get: (target, k) => k in target ? target[k] : (k === 'start' || k === 'finish' ? undefined : () => ({ width: 0 })),
+        set: (target, k, v) => { target[k] = v; return true; },
+    });
+    for (const level of ['info', 'debug', 'log', 'warn']) jest.spyOn(console, level).mockImplementation(() => {});
+});
+afterEach(() => { dom.window.close(); delete globalThis.window; delete globalThis.document; jest.restoreAllMocks(); });
+
+const json = (value) => JSON.parse(JSON.stringify(value));
+
+function setup() {
+    const graph = new LGraph();
+    const el = document.createElement('canvas');
+    el.width = 1000; el.height = 800;
+    document.querySelector('main').appendChild(el);
+    const canvas = new LGraphCanvas(el, graph, { skip_render: true });
+    const src = LiteGraph.createNode('re/src'); src.pos = [100, 100]; src.size = [160, 60]; graph.add(src);
+    const dst = LiteGraph.createNode('re/dst'); dst.pos = [500, 100]; dst.size = [160, 60]; graph.add(dst);
+    canvas.visible_nodes = graph._nodes.slice();
+    return { graph, canvas, src, dst };
+}
+
+/** draws links once so `visible_links`, link centers and the hit cache are filled */
+function drawLinks(canvas) {
+    const ctx = canvas.canvas.getContext('2d');
+    canvas.visible_area = [-10000, -10000, 20000, 20000];
+    canvas.drawConnections(ctx);
+}
+
+function ev(x, y, extra = {}) {
+    return { clientX: x, clientY: y, which: 1, button: 0, buttons: 1, isPrimary: true, pointerId: 1,
+        shiftKey: false, ctrlKey: false, altKey: false, metaKey: false,
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...extra };
+}
+function drag(canvas, points, extra = {}) {
+    canvas.pointer.lastClick = null;
+    const [first, ...rest] = points;
+    canvas.processMouseDown(ev(first[0], first[1], extra));
+    for (const [x, y] of rest) canvas.processMouseMove(ev(x, y, extra));
+    const last = points[points.length - 1];
+    canvas.processMouseUp(ev(last[0], last[1], { ...extra, buttons: 0 }));
+}
+
+// ComfyUI 0.4 workflow: one output feeds two inputs through a shared reroute (1), the second link
+// goes on through its own reroute (2), and a floating chain (3) hangs off the same output.
+function workflow04() {
+    return {
+        id: '0b7d4a2c-5555-4666-8777-888899990000',
+        revision: 0,
+        last_node_id: 3,
+        last_link_id: 2,
+        nodes: [
+            { id: 1, type: 'CheckpointLoaderSimple', pos: [0, 0], size: [315, 98], flags: {}, order: 0, mode: 0,
+                outputs: [{ name: 'MODEL', type: 'MODEL', links: [1, 2], slot_index: 0 }],
+                properties: {}, widgets_values: ['model.safetensors'] },
+            { id: 2, type: 'KSampler', pos: [600, 0], size: [315, 262], flags: {}, order: 1, mode: 0,
+                inputs: [{ name: 'model', type: 'MODEL', link: 1 }],
+                outputs: [{ name: 'LATENT', type: 'LATENT', links: null }],
+                properties: {}, widgets_values: [1, 'fixed', 20, 8, 'euler', 'normal', 1] },
+            { id: 3, type: 'KSampler', pos: [600, 400], size: [315, 262], flags: {}, order: 2, mode: 0,
+                inputs: [{ name: 'model', type: 'MODEL', link: 2 }],
+                outputs: [{ name: 'LATENT', type: 'LATENT', links: null }],
+                properties: {}, widgets_values: [2, 'fixed', 20, 8, 'euler', 'normal', 1] },
+        ],
+        links: [[1, 1, 0, 2, 0, 'MODEL'], [2, 1, 0, 3, 0, 'MODEL']],
+        groups: [],
+        config: {},
+        extra: {
+            ds: { scale: 1, offset: [0, 0] },
+            reroutes: [
+                { id: 1, pos: [350, 50], linkIds: [1, 2] },
+                { id: 2, parentId: 1, pos: [450, 420], linkIds: [2] },
+                { id: 3, parentId: 1, pos: [400, 700], linkIds: [], floating: { slotType: 'output' } },
+            ],
+            linkExtensions: [{ id: 1, parentId: 1 }, { id: 2, parentId: 2 }],
+        },
+        floatingLinks: [{ id: 1, origin_id: 1, origin_slot: 0, target_id: -1, target_slot: -1, type: 'MODEL', parentId: 3 }],
+        version: 0.4,
+    };
+}
+
+describe('R0 audit: ComfyUI round trips', () => {
+    test('0.4: shared, chained and floating reroutes come back byte-identical', () => {
+        const graph = new LGraph();
+        const original = workflow04();
+        expect(ComfyInterop.importWorkflow(graph, json(original)).error).toBe(false);
+        expect(graph.getRerouteChain(graph.links[2]).map((r) => r.id)).toEqual([1, 2]);
+        expect(graph.floating_links.size).toBe(1);
+        const out = json(ComfyInterop.exportWorkflow(graph));
+        expect(out.extra.reroutes).toEqual(original.extra.reroutes);
+        expect(out.extra.linkExtensions).toEqual(original.extra.linkExtensions);
+        expect(out.floatingLinks).toEqual(original.floatingLinks);
+        expect(out.links).toEqual(original.links);
+        graph.clear();
+    });
+
+    test('version 1: the same document survives export and import twice', () => {
+        const graph = new LGraph();
+        ComfyInterop.importWorkflow(graph, workflow04());
+        const v1 = json(ComfyInterop.exportWorkflow(graph, { version: 1 }));
+        expect(v1.reroutes.map((r) => r.id)).toEqual([1, 2, 3]);
+        expect(v1.floatingLinks).toHaveLength(1);
+        const again = new LGraph();
+        ComfyInterop.importWorkflow(again, v1);
+        expect(json(ComfyInterop.exportWorkflow(again, { version: 1 }))).toEqual(v1);
+        graph.clear(); again.clear();
+    });
+
+    test('reroutes inside a subgraph definition are kept through a version 1 round trip', () => {
+        const graph = new LGraph();
+        const a = LiteGraph.createNode('re/src'); a.pos = [0, 0]; graph.add(a);
+        const b = LiteGraph.createNode('re/dst'); b.pos = [300, 0]; graph.add(b);
+        graph.addReroute([150, 80], a.connect(0, b, 1));
+        graph.convertToSubgraph([a, b]);
+        const v1 = json(ComfyInterop.exportWorkflow(graph, { version: 1 }));
+        const [definition] = v1.definitions.subgraphs;
+        expect(definition.reroutes).toEqual([expect.objectContaining({ pos: [150, 80] })]);
+        const again = new LGraph();
+        ComfyInterop.importWorkflow(again, v1);
+        expect(json(ComfyInterop.exportWorkflow(again, { version: 1 })).definitions).toEqual(v1.definitions);
+        graph.clear(); again.clear();
+    });
+
+    test('legacy ComfyUI Reroute nodes load as nodes and save unchanged (R8 makes them run)', () => {
+        const doc = workflow04();
+        delete doc.extra.reroutes; delete doc.extra.linkExtensions; delete doc.floatingLinks;
+        doc.nodes.push({ id: 4, type: 'Reroute', pos: [350, 40], size: [75, 26], flags: {}, order: 3, mode: 0,
+            inputs: [{ name: '', type: '*', link: 3 }],
+            outputs: [{ name: '', type: 'MODEL', links: [1], slot_index: 0 }],
+            properties: { showOutputText: false, horizontal: false } });
+        doc.nodes[0].outputs[0].links = [3, 2];
+        doc.links = [[1, 4, 0, 2, 0, 'MODEL'], [2, 1, 0, 3, 0, 'MODEL'], [3, 1, 0, 4, 0, '*']];
+        doc.last_node_id = 4; doc.last_link_id = 3;
+        const graph = new LGraph();
+        expect(ComfyInterop.importWorkflow(graph, json(doc)).error).toBe(false);
+        expect(graph.getNodeById(4).type).toBe('Reroute');
+        const out = json(ComfyInterop.exportWorkflow(graph));
+        const strip = (d) => d.nodes.map(({ order: _order, ...node }) => node);
+        expect(strip(out)).toEqual(strip(doc));
+        expect(out.links).toEqual(doc.links);
+        graph.clear();
+    });
+});
+
+describe('R0 audit: canvas behaviour today (pinned until its step changes it)', () => {
+    test('the link marker sits on the last segment of a rerouted link', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        graph.addReroute([300, 300], link);
+        drawLinks(canvas);
+        const end = dst.getConnectionPos(true, 1);
+        // between the reroute and the input, not between the output and the reroute
+        expect(link._pos[0]).toBeGreaterThan(300);
+        expect(link._pos[0]).toBeLessThan(end[0]);
+    });
+
+    test('dragging the link marker unplugs the input end (R4 moves this to Shift+drag)', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        drawLinks(canvas);
+        const [x, y] = link._pos;
+        drag(canvas, [[x, y], [x + 30, y + 40], [x + 60, y + 300]]);
+        expect(dst.inputs[1].link).toBeNull();
+        expect(graph.links[link.id]).toBeUndefined();
+    });
+
+    test('a link dropped on a reroute does not connect through it (P2; R3 adds the drop)', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        const reroute = graph.addReroute([300, 300], link);
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; other.size = [160, 60]; graph.add(other);
+        canvas.visible_nodes = graph._nodes.slice();
+        const was = LiteGraph.release_link_on_empty_shows_menu;
+        LiteGraph.release_link_on_empty_shows_menu = false;
+        try {
+            const inp = other.getConnectionPos(true, 1);
+            drag(canvas, [inp, [inp[0] - 40, inp[1]], [...reroute.pos]]);
+        } finally { LiteGraph.release_link_on_empty_shows_menu = was; }
+        expect(other.inputs[1].link).toBeNull();
+    });
+
+    test('a plain drag on a reroute moves it; it does not start a link (R2 makes this a setting)', () => {
+        const { graph, canvas, src, dst } = setup();
+        const reroute = graph.addReroute([300, 300], src.connect(0, dst, 1));
+        drag(canvas, [[300, 300], [320, 310], [340, 330]]);
+        expect(Array.from(reroute.pos)).toEqual([340, 330]);
+        expect(Object.keys(graph.links)).toHaveLength(1);
+    });
+
+    test('a double click on a reroute removes it (R2 changes the default to select its chain)', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        const reroute = graph.addReroute([300, 300], link);
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(300, 300));
+        canvas.processMouseUp(ev(300, 300, { buttons: 0 }));
+        canvas.processMouseDown(ev(300, 300));
+        canvas.processMouseUp(ev(300, 300, { buttons: 0 }));
+        expect(graph.reroutes.has(reroute.id)).toBe(false);
+        expect(link.parentId).toBeUndefined();
+    });
+
+    test('a held move that is put back keeps its reroutes (LinkConnector.holdMove / _restoreLinks)', () => {
+        const { graph, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        const r1 = graph.addReroute([300, 300], link);
+        const r2 = graph.addReroute([400, 300], link);
+        const connector = new LinkConnector();
+        expect(connector.moveInputLink(dst, 1)).toBe(true);
+        const dropped = connector.dropOnEmpty({ hold: true });
+        expect(dropped.held).toBeTruthy();
+        expect(dst.inputs[1].link).toBeNull();
+        dropped.held.settle(true);
+        const back = graph.links[dst.inputs[1].link];
+        expect(graph.getRerouteChain(back).map((r) => r.id)).toEqual([r1.id, r2.id]);
+        expect(graph.floating_links.size).toBe(0);
+        expect(graph.isInTransaction).toBeFalsy();
+    });
+
+    // Problems P1–P7 of the plan, open until their step lands.
+    test.todo('P1: the wire marker and a reroute are drawn differently (R6)');
+    test.todo('P2: a link dropped on a reroute connects through it (R3)');
+    test.todo('P3: a double click anywhere on a wire inserts a reroute in that segment (R4)');
+    test.todo('P4: a double click on a reroute selects its chain instead of removing it (R2)');
+    test.todo('P5: a floating chain accepts a dropped link (R3)');
+    test.todo('P6: wire segments follow the direction to the next point (R6)');
+});
+
+describe('R1 hit testing: wire geometry', () => {
+    const rl = () => new RenderLink({ a: [0, 0], b: [200, 100], startDir: LiteGraph.RIGHT, endDir: LiteGraph.LEFT });
+
+    test('polyline routers give their corners; curves are sampled through point()', () => {
+        const straight = LiteGraph.linkRouters.get('straight');
+        expect(linkWirePoints(straight, rl())).toEqual(straight.polyline(rl()).map((p) => [p[0], p[1]]));
+        const spline = LiteGraph.linkRouters.get('spline');
+        const points = linkWirePoints(spline, rl(), 16);
+        expect(points).toHaveLength(17);
+        expect(points[0]).toEqual([0, 0]);
+        expect(points[16]).toEqual([200, 100]);
+        expect(points[8]).toEqual(spline.point(rl(), 0.5));
+    });
+
+    test('nearest point: distance, position and fraction along the wire', () => {
+        const near = linkNearestOnPolyline([[0, 0], [100, 0], [100, 100]], 50, 10);
+        expect(near.distance).toBeCloseTo(10);
+        expect(near.pos).toEqual([50, 0]);
+        expect(near.t).toBeCloseTo(0.25);
+        expect(linkNearestOnPolyline([[0, 0], [100, 0], [100, 100]], 120, 100).t).toBeCloseTo(1);
+        expect(linkWireBox([[0, 5], [10, -5], [4, 2]])).toEqual([0, -5, 10, 10]);
+    });
+
+    test('chunked search finds the same point as the full search, and skips far runs', () => {
+        const spline = LiteGraph.linkRouters.get('spline');
+        const points = linkWirePoints(spline, rl());
+        const chunks = linkWireChunks(points);
+        expect(chunks.map((c) => [c.from, c.to])).toEqual([[1, 5], [5, 9], [9, 13], [13, 17], [17, 21], [21, 25]]);
+        for (const [x, y] of [[20, 4], [100, 55], [190, 97]]) {
+            const full = linkNearestOnPolyline(points, x, y);
+            const chunked = linkNearestOnPolyline(points, x, y, { chunks, within: 10 });
+            expect(chunked.distance).toBeCloseTo(full.distance);
+            expect(chunked.t).toBeCloseTo(full.t);
+        }
+        expect(linkNearestOnPolyline(points, 100, 500, { chunks, within: 10 }).distance).toBe(Infinity);
+        expect(linkNearestOnPolyline(points, 100, 70, { within: 1 }).t).toBeNaN();
+    });
+
+    test('a point on the drawn spline is within a pixel of the sampled wire', () => {
+        const spline = LiteGraph.linkRouters.get('spline');
+        const points = linkWirePoints(spline, rl());
+        for (const t of [0.1, 0.33, 0.5, 0.77]) {
+            const [x, y] = spline.point(rl(), t);
+            expect(linkNearestOnPolyline(points, x, y).distance).toBeLessThan(1);
+        }
+    });
+});
+
+describe('R1 hit testing: canvas.hitTest', () => {
+    const wirePoint = (canvas, link, segment, t) => {
+        const hit = canvas._wireHits.find((h) => h.link === link && h.segment === segment);
+        return hit.router.point(hit.rl, t);
+    };
+    /** the point `d` graph units off the wire at t, along its normal */
+    const offWire = (canvas, link, segment, t, d) => {
+        const [x0, y0] = wirePoint(canvas, link, segment, t);
+        const [x1, y1] = wirePoint(canvas, link, segment, t + 0.001);
+        const len = Math.hypot(x1 - x0, y1 - y0);
+        return [x0 - ((y1 - y0) / len) * d, y0 + ((x1 - x0) / len) * d];
+    };
+
+    test('slots, nodes, reroutes, markers, wires, groups and empty canvas', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        const reroute = graph.addReroute([380, 300], link);
+        drawLinks(canvas);
+        const inp = dst.getConnectionPos(true, 1);
+        expect(canvas.hitTest(inp[0], inp[1])).toMatchObject({ kind: 'slot', node: dst, slot: 1, isInput: true });
+        const out = src.getConnectionPos(false, 0);
+        expect(canvas.hitTest(out[0], out[1])).toMatchObject({ kind: 'slot', node: src, slot: 0, isInput: false });
+        expect(canvas.hitTest(150, 130)).toEqual({ kind: 'node', node: src });
+        expect(canvas.hitTest(386, 304)).toEqual({ kind: 'reroute', reroute }); // 7.2 px off: inside 9 px
+        expect(canvas.hitTest(link._pos[0], link._pos[1])).toEqual({ kind: 'marker', link });
+
+        expect(canvas.hitTest(...offWire(canvas, link, 0, 0.3, 3))).toMatchObject({ kind: 'wire', link, segment: 0 }); // origin -> reroute
+        const [lx, ly] = wirePoint(canvas, link, 1, 0.85); // reroute -> input, away from the marker
+        const last = canvas.hitTest(lx, ly);
+        expect(last).toMatchObject({ kind: 'wire', link, segment: 1 });
+        expect(last.t).toBeGreaterThan(0.7);
+        expect(canvas.hitTest(...offWire(canvas, link, 0, 0.3, 12))).toEqual({ kind: 'canvas' });
+
+        const group = new LiteGraph.LGraphGroup('g');
+        group.pos = [700, 500]; group.size = [200, 200];
+        graph.add(group);
+        expect(canvas.hitTest(800, 600)).toEqual({ kind: 'group', group });
+    });
+
+    test('a node drawn over a wire wins over the wire', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        drawLinks(canvas);
+        const [x, y] = wirePoint(canvas, link, 0, 0.3);
+        const cover = LiteGraph.createNode('re/src'); cover.pos = [x - 40, y - 30]; cover.size = [80, 60]; graph.add(cover);
+        canvas.visible_nodes = graph._nodes.slice();
+        expect(canvas.hitTest(x, y)).toEqual({ kind: 'node', node: cover });
+    });
+
+    test('grab sizes are screen pixels: zoomed out they grow in graph units; the settings change them', () => {
+        const { graph, canvas, src, dst } = setup();
+        const link = src.connect(0, dst, 1);
+        const reroute = graph.addReroute([380, 300], link);
+        drawLinks(canvas);
+        const off10 = offWire(canvas, link, 0, 0.3, 10);
+        expect(canvas.hitTest(...off10).kind).toBe('canvas');
+        expect(canvas.hitTest(380, 314).kind).toBe('canvas');
+        canvas.ds.scale = 0.5; // 6 px = 12 graph units, 9 px = 18
+        expect(canvas.hitTest(...off10)).toMatchObject({ kind: 'wire', link });
+        expect(canvas.hitTest(380, 314)).toEqual({ kind: 'reroute', reroute });
+        canvas.ds.scale = 4; // zoomed in: never smaller than the drawn reroute
+        expect(canvas.hitTest(385, 303)).toEqual({ kind: 'reroute', reroute });
+        canvas.ds.scale = 1;
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireHitRadius', 12);
+        try {
+            expect(canvas.hitTest(...off10)).toMatchObject({ kind: 'wire', link });
+        } finally { LiteGraph.settings.reset('LiteGraph.Canvas.Reroute.WireHitRadius'); }
+        expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.WireHitRadius')).toMatchObject({ type: 'number', unit: 'px', default: 6 });
+    });
+
+    test('a hover over 100 drawn links stays under a millisecond', () => {
+        const { graph, canvas } = setup();
+        for (let i = 0; i < 100; i++) {
+            const a = LiteGraph.createNode('re/src'); a.pos = [0, i * 70]; a.size = [100, 50]; graph.add(a);
+            const b = LiteGraph.createNode('re/dst'); b.pos = [900, ((i * 37) % 100) * 70]; b.size = [100, 50]; graph.add(b);
+            const link = a.connect(0, b, 1);
+            if (i % 3 === 0) graph.addReroute([450, i * 70 + 20], link);
+        }
+        canvas.visible_nodes = graph._nodes.slice();
+        drawLinks(canvas);
+        const hover = (i) => canvas.hitTest(200 + (i * 13) % 600, (i * 97) % 7000);
+        for (let i = 0; i < 500; i++) hover(i); // wire samples are made on first use; let the JIT settle
+        const runs = 1000;
+        const start = performance.now();
+        for (let i = 0; i < runs; i++) hover(i);
+        expect((performance.now() - start) / runs).toBeLessThan(1); // about 0.3 ms in plain Node
+    });
+});
