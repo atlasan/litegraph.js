@@ -2385,15 +2385,24 @@ export class LGraph {
     }
 
     /**
-     * Adds a reroute to a link, as the point nearest the link's target.
+     * Adds a reroute to a link: by default as the point nearest the link's target, or in a given
+     * segment of its path.
      * @param {number[]} pos - graph-space position
      * @param {LLink} [link] - link to route through it
+     * @param {{segment?: number}} [options] - segment: which piece of the link's path the reroute
+     *   goes in, counted from the origin (0: origin to the first reroute; the number of reroutes:
+     *   the last one to the target, the default). A reroute shared with other links puts the new
+     *   one on their path too when it goes before it.
      * @returns {Reroute}
      */
-    addReroute(pos, link) {
-        const reroute = new Reroute(++this.state.lastRerouteId, pos, link?.parentId);
+    addReroute(pos, link, { segment } = {}) {
+        const chain = link ? this.getRerouteChain(link) : [];
+        const at = segment === undefined || segment === null ? chain.length : Math.max(0, Math.min(chain.length, Math.trunc(segment) || 0));
+        const parentId = at === chain.length ? link?.parentId : at > 0 ? chain[at - 1].id : undefined;
+        const reroute = new Reroute(++this.state.lastRerouteId, pos, parentId);
         this.reroutes.set(reroute.id, reroute);
-        if (link) link.parentId = reroute.id;
+        if (link && at === chain.length) link.parentId = reroute.id;
+        else if (link) chain[at].parentId = reroute.id;
         this._markChange("reroute");
         this.onGraphChanged({action: "rerouteAdd"});
         this._emit("reroute-added", { reroute, link: link ?? null }, { recorded: true });

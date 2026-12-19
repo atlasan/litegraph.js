@@ -1,3 +1,5 @@
+import { LiteGraph } from "./litegraph.js";
+
 /**
  * State machine for dragging links on a canvas.
  *
@@ -18,6 +20,8 @@ export class LinkConnector {
     constructor() {
         /** @type {((type: string, detail: object) => void) | null} */
         this.onEvent = null;
+        /** why the last dropOnReroute was refused (kept across reset) */
+        this.lastRefusal = null;
         this.reset();
     }
 
@@ -229,6 +233,121 @@ export class LinkConnector {
             this.reset();
         }
         this._emit("link-drag-end", { ...ended, outcome: result ? "connected" : "rejected", link: result || null, target });
+        return result;
+    }
+
+    /**
+     * What dropping the dragged link on a reroute would do, without doing it.
+     * - From an input (or inputs being moved): connect each input to the output feeding the
+     *   reroute, routed through it.
+     * - From an output: that output becomes the source of every link through the reroute (each
+     *   keeps its route), or, for a floating chain attached to an input, the chain becomes a link.
+     * @returns {{ok: boolean, reason: string, count: number, apply?: () => *}} count: the links
+     *   that would be made or rewired; reason: why not (ok false), or what it does (ok true)
+     */
+    planRerouteDrop(reroute, graph) {
+        const no = (reason) => ({ ok: false, reason, count: 0 });
+        if (!this.isConnecting || !reroute || !graph?.reroutes?.has(reroute.id)) return no("Nothing to drop");
+        const valid = (outType, inType) => LiteGraph.isValidConnection(outType ?? 0, inType ?? 0);
+        const end = LinkConnector.rerouteEnd(reroute, graph);
+        if (!end) return no("No link passes through this reroute");
+
+        if (!this.output) {
+            // dragged from an input (or moving inputs): tap the output that feeds the reroute
+            if (!end.isOutput) return no("No output feeds this reroute");
+            const outType = end.node.outputs?.[end.slot]?.type;
+            const inputs = this.movingInputs ?? [{ node: this.node, slot: this.slot }];
+            const bad = inputs.find(({ node, slot }) => node === end.node || !valid(outType, node.inputs?.[slot]?.type));
+            if (bad) return no(bad.node === end.node ? "A node can't feed itself through a reroute" : `Type ${outType} doesn't fit input ${bad.node.inputs?.[bad.slot]?.name ?? bad.slot}`);
+            return {
+                ok: true, count: inputs.length,
+                reason: inputs.length > 1 ? `Connect ${inputs.length} inputs through this reroute` : "Connect through this reroute",
+                apply: () => {
+                    let result = null;
+                    for (const { node, slot } of inputs) {
+                        result = end.node.connect(end.slot, node, slot);
+                        if (result && typeof result === "object") LinkConnector._route(graph, result, end.parentId);
+                    }
+                    return result;
+                },
+            };
+        }
+
+        // dragged from an output
+        const outType = this.output.type;
+        if (!end.isOutput) {
+            // a floating chain left on an input: it becomes a link again
+            if (end.node === this.node) return no("A node can't feed itself through a reroute");
+            if (!valid(outType, end.node.inputs?.[end.slot]?.type)) return no(`Type ${outType} doesn't fit input ${end.node.inputs?.[end.slot]?.name ?? end.slot}`);
+            if (end.node.inputs?.[end.slot]?.link != null) return no("That input is connected again already");
+            return {
+                ok: true, count: 1, reason: "Connect through this reroute",
+                apply: () => {
+                    const result = this.node.connect(this.slot, end.node, end.slot);
+                    if (result && typeof result === "object") LinkConnector._route(graph, result, end.parentId);
+                    return result;
+                },
+            };
+        }
+        if (end.node === this.node && end.slot === this.slot) return no("This output already feeds this reroute");
+        const targets = (graph.getRerouteLinkIds().get(reroute.id) ?? [])
+            .map((id) => graph.links[id])
+            .filter((link) => link && graph.getNodeById(link.target_id))
+            .map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot, parentId: link.parentId }));
+        const bad = targets.find(({ node, slot }) => node === this.node || !valid(outType, node.inputs?.[slot]?.type));
+        if (bad) return no(bad.node === this.node ? "A node can't feed itself through a reroute" : `Type ${outType} doesn't fit input ${bad.node.inputs?.[bad.slot]?.name ?? bad.slot}`);
+        const floating = graph.getFloatingLinksThrough(reroute.id).filter((f) => f.origin_id !== -1);
+        return {
+            ok: true, count: targets.length,
+            reason: targets.length > 1 ? `Rewire ${targets.length} links to this output` : "Rewire the link to this output",
+            apply: () => graph._withoutFloatingLinks(() => {
+                let result = null;
+                for (const { node, slot, parentId } of targets) {
+                    result = this.node.connect(this.slot, node, slot);
+                    if (result && typeof result === "object") LinkConnector._route(graph, result, parentId);
+                }
+                for (const f of floating) {
+                    f.origin_id = this.node.id;
+                    f.origin_slot = this.slot;
+                    f.type = outType;
+                }
+                return result;
+            }),
+        };
+    }
+
+    /**
+     * Drop the dragged link on a reroute (see planRerouteDrop). One transaction with a move the
+     * drag started; a refused drop cancels (a moved link goes back) and reports the reason.
+     * @returns {*} the last link made (falsy when refused); `this.lastRefusal` holds the reason
+     */
+    dropOnReroute(reroute, graph) {
+        this.lastRefusal = null;
+        if (!this.isConnecting || !this.activateMove()) return this.cancel();
+        graph ??= this._graph ?? this.node?.graph;
+        const plan = this.planRerouteDrop(reroute, graph);
+        const ended = this._snapshot();
+        if (!plan.ok) {
+            this.lastRefusal = plan.reason;
+            if (this.detached) this._restoreDetached();
+            this._finishTransaction();
+            this.reset();
+            this._emit("link-drag-end", { ...ended, outcome: "rejected", link: null, target: reroute, reason: plan.reason });
+            return null;
+        }
+        let result;
+        try {
+            const run = () => {
+                const made = plan.apply();
+                graph?.onGraphChanged?.({ action: "linkRoute" });
+                return made;
+            };
+            result = graph?.transact && !this._graph ? graph.transact("connectLinkReroute", run) : run();
+        } finally {
+            this._finishTransaction();
+            this.reset();
+        }
+        this._emit("link-drag-end", { ...ended, outcome: result ? "connected" : "rejected", link: result || null, target: reroute });
         return result;
     }
 

@@ -1051,6 +1051,26 @@ export class LiteGraphClass {
                 { text: "Put the link back", value: "restore" }, { text: "Remove the link", value: "remove" },
             ], tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it." });
         }
+        // reroutes and wire editing (plan 2026-12-19-reroutes-and-wire-editing): one block, one category
+        if (!this.settings.has("LiteGraph.Canvas.Reroute.WireHitRadius")) {
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.WireHitRadius", name: "Wire grab distance", type: "number", default: 6, min: 2, max: 20, step: 1, unit: "px",
+                tooltip: "How close to a wire, in screen pixels, the pointer counts as on it, at any zoom." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.HitRadius", name: "Reroute grab distance", type: "number", default: 9, min: 4, max: 24, step: 1, unit: "px",
+                tooltip: "How close to a reroute, in screen pixels, the pointer counts as on it. Zoomed in, the reroute's drawn size is the minimum." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.Drag", name: "Dragging a reroute", type: "combo", default: "move", options: [
+                { text: "Moves it (Shift-drag starts a link)", value: "move" }, { text: "Starts a link from it (Shift-drag moves it)", value: "link" },
+            ], tooltip: "A link started from a reroute leaves the output that feeds it and is routed through it." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.DoubleClick", name: "Double click on a reroute", type: "combo", default: "select-chain", options: [
+                { text: "Selects its chain", value: "select-chain" }, { text: "Removes it", value: "remove" },
+            ], tooltip: "The chain is every reroute on the links that pass through it. Delete removes selected reroutes; Alt+click removes one; Shift+Delete also removes their links." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.WireDrag", name: "Dragging a wire", type: "combo", default: "reroute", options: [
+                { text: "Adds a reroute and bends the wire", value: "reroute" }, { text: "Moves the link's target end", value: "move-input" },
+                { text: "Nothing: pan and select as on empty canvas", value: "off" },
+            ], tooltip: "Shift-drag always moves the target end. A double click on a wire adds a reroute; Alt+click deletes the link." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.NodeOnWire", name: "Node dropped on a wire", type: "combo", default: "off", options: [
+                { text: "Stays where it is dropped", value: "off" }, { text: "Is inserted into that link", value: "insert" },
+            ], tooltip: "Only a single node with no links of its own is inserted." });
+        }
         if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
             this.settings.define({ id: "LiteGraph.Canvas.ClickToConnect", name: "Click to connect", default: true,
                 tooltip: "Click a socket to pick up a wire, then click to connect or press Escape to cancel. Dragging still works." });

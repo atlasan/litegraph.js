@@ -68,6 +68,87 @@ function linkPointOnPolyline(points, t) {
     return [points[points.length - 1][0], points[points.length - 1][1]];
 }
 
+/** points along a drawn segment: a polyline router's corners, else `samples` + 1 points of `point` */
+export function linkWirePoints(router, rl, samples = 24) {
+    if (typeof router?.polyline === "function") return router.polyline(rl).map((p) => [p[0], p[1]]);
+    if (typeof router?.point !== "function") return [[rl.a[0], rl.a[1]], [rl.b[0], rl.b[1]]];
+    const points = [];
+    for (let i = 0; i <= samples; i++) {
+        const p = router.point(rl, i / samples);
+        points.push([p[0], p[1]]);
+    }
+    return points;
+}
+
+/** [x, y, width, height] around a list of points */
+export function linkWireBox(points) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of points) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+    }
+    return [minX, minY, maxX - minX, maxY - minY];
+}
+
+/**
+ * Boxes around runs of `size` segments of a polyline, for linkNearestOnPolyline's `chunks`.
+ * @returns {{from: number, to: number, box: number[]}[]} segments from..to-1 end at points from+1..to
+ */
+export function linkWireChunks(points, size = 4) {
+    const chunks = [];
+    for (let from = 1; from < points.length; from += size) {
+        const to = Math.min(from + size, points.length);
+        chunks.push({ from, to, box: linkWireBox(points.slice(from - 1, to)) });
+    }
+    return chunks;
+}
+
+/**
+ * The point of a polyline nearest (x, y).
+ * @param {number[][]} points
+ * @param {number} x
+ * @param {number} y
+ * @param {{chunks?: object[], within?: number}} [options] - with chunks (linkWireChunks), only
+ *   runs whose box is within `within` of the point are searched (none: distance is Infinity).
+ *   Beyond `within`, `pos` is rough and `t` is NaN.
+ * @returns {{distance: number, pos: number[], t: number}} t: fraction of the polyline's length
+ */
+export function linkNearestOnPolyline(points, x, y, { chunks = null, within = Infinity } = {}) {
+    // squared distances while searching (hover runs this for every wire near the pointer)
+    let bestD2 = Infinity, bestI = 1, bestF = 0;
+    const runs = chunks ?? [{ from: 1, to: points.length, box: null }];
+    for (const run of runs) {
+        if (run.box) {
+            const [bx, by, bw, bh] = run.box;
+            if (x < bx - within || x > bx + bw + within || y < by - within || y > by + bh + within) continue;
+        }
+        for (let i = run.from; i < run.to; i++) {
+            const ax = points[i - 1][0], ay = points[i - 1][1];
+            const dx = points[i][0] - ax, dy = points[i][1] - ay;
+            const len2 = dx * dx + dy * dy;
+            let f = len2 ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0;
+            f = f < 0 ? 0 : f > 1 ? 1 : f;
+            const ex = ax + dx * f - x, ey = ay + dy * f - y;
+            const d2 = ex * ex + ey * ey;
+            if (d2 < bestD2) { bestD2 = d2; bestI = i; bestF = f; }
+        }
+    }
+    if (bestD2 === Infinity && points.length >= 2) return { distance: Infinity, pos: [points[0][0], points[0][1]], t: NaN };
+    if (bestD2 > within * within) return { distance: Math.sqrt(bestD2), pos: [points[bestI][0], points[bestI][1]], t: NaN }; // a miss: no position along the wire
+    if (points.length < 2) return { distance: Math.sqrt((points[0][0] - x) ** 2 + (points[0][1] - y) ** 2), pos: [points[0][0], points[0][1]], t: 0 };
+    const a = points[bestI - 1], b = points[bestI];
+    let total = 0, before = 0;
+    for (let i = 1; i < points.length; i++) {
+        const len = Math.sqrt((points[i][0] - points[i - 1][0]) ** 2 + (points[i][1] - points[i - 1][1]) ** 2);
+        if (i < bestI) before += len;
+        else if (i === bestI) before += len * bestF;
+        total += len;
+    }
+    return { distance: Math.sqrt(bestD2), pos: [a[0] + (b[0] - a[0]) * bestF, a[1] + (b[1] - a[1]) * bestF], t: total ? before / total : 0 };
+}
+
 /** a router that draws a polyline (its corner points) */
 const linkPolylineRouter = (polyline) => ({
     polyline,

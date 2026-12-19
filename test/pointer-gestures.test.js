@@ -122,7 +122,8 @@ describe('link dragging (wave 2b)', () => {
         expect(canvas.selectedItems).toContain(reroute);
     });
 
-    test('dragging a link center moves the link; clicking it opens the link menu', () => {
+    test('dragging a link center moves the link (WireDrag move-input); clicking it opens the link menu', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireDrag', 'move-input'); // the default adds a reroute (reroute-editing tests)
         const { canvas, src, dst, graph } = setup();
         const link = src.connect(0, dst, 1);
         const extra = LiteGraph.createNode('pg/dst'); extra.pos = [400, 400]; extra.size = [160, 60]; graph.add(extra);
@@ -140,6 +141,7 @@ describe('link dragging (wave 2b)', () => {
         expect(menu).toHaveBeenCalledTimes(1);
         expect(canvas.dragging_canvas).toBe(false);
         void before;
+        LiteGraph.settings.reset('LiteGraph.Canvas.Reroute.WireDrag');
     });
 });
 
@@ -682,7 +684,9 @@ describe('a moved link dropped on empty space (setting MovedLinkOnDismiss)', () 
     beforeEach(() => {
         was = LiteGraph.release_link_on_empty_shows_menu; LiteGraph.release_link_on_empty_shows_menu = true;
         history = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true;
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireDrag', 'move-input'); // these drag a link by its centre to move it
     });
+    afterEach(() => LiteGraph.settings.reset('LiteGraph.Canvas.Reroute.WireDrag'));
     afterEach(() => {
         LiteGraph.release_link_on_empty_shows_menu = was; LiteGraph.actionHistory_enabled = history;
         LiteGraph.settings.reset('LiteGraph.Canvas.MovedLinkOnDismiss');

@@ -648,7 +648,8 @@ export declare class LGraph {
     /** reroutes by id */
     reroutes: Map<number, Reroute>;
     /** add a reroute to a link (nearest the target) */
-    addReroute(pos: ArrayLike<number>, link?: LLink): Reroute;
+    /** segment: which piece of the link's path, from the origin (default: the last, nearest the target). */
+    addReroute(pos: ArrayLike<number>, link?: LLink, options?: { segment?: number }): Reroute;
     /** remove a reroute; links and reroutes through it reconnect to its parent */
     removeReroute(id: number): boolean;
     getRerouteOnPos(x: number, y: number, radius?: number): Reroute | null;
@@ -1711,6 +1712,12 @@ export declare class LinkConnector {
     findTargetSlot(target: LGraphNode): number;
     dropOnNode(target: LGraphNode, targetSlot?: number): unknown;
     /** `hold`: a moved link keeps its move transaction open; the result's `held.settle(restore)` ends it */
+    /** What dropping the dragged link on a reroute would do: tap its source (from an input) or rewire the links through it (from an output). */
+    planRerouteDrop(reroute: Reroute, graph: LGraph): { ok: boolean; reason: string; count: number; apply?: () => unknown };
+    /** Drops the dragged link on a reroute as one transaction; refused drops cancel and set lastRefusal. */
+    dropOnReroute(reroute: Reroute, graph?: LGraph): LLink | null | false | undefined;
+    /** Why the last dropOnReroute was refused, or null. */
+    lastRefusal: string | null;
     dropOnEmpty(options?: { hold?: boolean }): { node: LGraphNode; slot: number; output: INodeOutputSlot | null; input: INodeInputSlot | null; type: string | number | undefined; held?: { graph: LGraph; detached: object[]; settled: boolean; settle(restore: boolean): void } } | null;
     cancel(): null;
 }
@@ -1853,6 +1860,21 @@ export declare class LGraphCanvas {
     dragging_reroute: Reroute | null;
     /** draw a link through intermediate points (reroutes) */
     renderLinkPath(ctx: CanvasRenderingContext2D, points: ArrayLike<number>[], link: LLink | null, skip_border?: boolean, flow?: number, color?: string | null, start_dir?: number, end_dir?: number): void;
+    /** Adds a reroute to a link at pos, in a segment of its path (0 = from the origin), as one undo step, and selects it. */
+    insertRerouteOnWire(link: LLink, segment: number, pos: ArrayLike<number>): Reroute | null;
+    /** The wire nearest a graph-space point within the grab distance, whatever is drawn over it. */
+    wireAt(x: number, y: number): { kind: "wire"; link: LLink; segment: number; pos: [number, number]; t: number; distance: number } | null;
+    /** Selects every reroute on the links that pass through a reroute; returns them, origin side first. */
+    selectRerouteChain(reroute: Reroute, additive?: boolean): Reroute[];
+    /** What is at a graph-space point: slot, node, reroute, wire marker, wire body, group or empty canvas (in that order). */
+    hitTest(x: number, y: number):
+        | { kind: "slot"; node: LGraphNode; slot: number; isInput: boolean }
+        | { kind: "node"; node: LGraphNode }
+        | { kind: "reroute"; reroute: Reroute }
+        | { kind: "marker"; link: LLink }
+        | { kind: "wire"; link: LLink; segment: number; pos: [number, number]; t: number; distance: number }
+        | { kind: "group"; group: LGraphGroup }
+        | { kind: "canvas" };
     /** draw the reroutes links pass through */
     drawReroutes(ctx: CanvasRenderingContext2D): void;
     /** link-drag state; connecting_* fields are accessors over it */
@@ -2148,7 +2170,8 @@ export declare class LGraphCanvas {
     /** moves the selection (group children are carried once), one undo step */
     moveSelected(dx: number, dy: number): void;
     /** deletes selected nodes, groups and reroutes, one undo step */
-    deleteSelected(): void;
+    /** Deletes the selected nodes, groups and reroutes (one undo step); withLinks also removes the links through selected reroutes. */
+    deleteSelected(options?: { withLinks?: boolean }): void;
     /** the selection as a portable fragment (nodes, links incl. incoming ones, reroute chains, groups) */
     serializeSelection(): { litegraph_fragment: number; nodes: object[]; links: any[]; groups: object[] };
     /** inserts a fragment with fresh ids at pos (graph coordinates), one undo step */
@@ -2274,8 +2297,9 @@ export declare class LGraphCanvas {
     /** The visible link whose centre marker is within `radius` of a canvas position. */
     getLinkCenterOnPos(x: number, y: number, radius?: number): LLink | null;
     /** Entries of the link menu: insert a node, reroutes, go to either end, delete. */
-    getLinkMenuOptions(link: LLink): (IContextMenuItem | null)[];
-    showLinkMenu(link: LLink, e: any): false;
+    /** `at` (a wire hit) adds "Add reroute here". */
+    getLinkMenuOptions(link: LLink, at?: { segment: number; pos: ArrayLike<number> } | null): (IContextMenuItem | null)[];
+    showLinkMenu(link: LLink, e: any, at?: { segment: number; pos: ArrayLike<number> } | null): false;
     /** what a link released on empty space offers; true when something was shown */
     /** badge and title-button rectangles in node space (right-aligned, buttons outermost) */
     getNodeTitleDecorations(node: LGraphNode, ctx?: CanvasRenderingContext2D | null): { buttons: Array<{ button: NodeTitleButton; rect: number[] }>; badges: Array<{ badge: NodeBadge; rect: number[] }>; font: string };
@@ -3232,6 +3256,14 @@ export interface LinkRouter {
     /** corner points, for polyline routers */
     polyline?(renderLink: RenderLink): ArrayLike<number>[];
 }
+/** Points along a drawn segment: a polyline router's corners, else `samples` + 1 points of `point` (wire hit tests). */
+export declare function linkWirePoints(router: LinkRouter, renderLink: RenderLink, samples?: number): [number, number][];
+/** [x, y, width, height] around points. */
+export declare function linkWireBox(points: ArrayLike<number>[]): [number, number, number, number];
+/** Boxes around runs of `size` segments of a polyline, for linkNearestOnPolyline. */
+export declare function linkWireChunks(points: ArrayLike<number>[], size?: number): { from: number; to: number; box: [number, number, number, number] }[];
+/** The point of a polyline nearest (x, y); with chunks, only runs within `within` are searched. Beyond `within`, t is NaN. */
+export declare function linkNearestOnPolyline(points: ArrayLike<number>[], x: number, y: number, options?: { chunks?: { from: number; to: number; box: ArrayLike<number> }[] | null; within?: number }): { distance: number; pos: [number, number]; t: number };
 export declare class LinkRouterRegistry {
     static MODE_NAMES: Record<number, string>;
     static nameForMode(mode: number): string | null;

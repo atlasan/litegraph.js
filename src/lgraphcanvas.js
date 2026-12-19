@@ -1,5 +1,6 @@
 import { LiteGraph } from "./litegraph.js";
-import { RenderLink, LinkRouterRegistry } from "./linkrender.js";
+import { RenderLink, LinkRouterRegistry, linkWirePoints, linkWireBox, linkWireChunks, linkNearestOnPolyline } from "./linkrender.js";
+import { Reroute } from "./reroute.js";
 import { MiniMap } from "./minimap.js";
 import { CallbackHandler, installHooks } from "./callbackhandler.js";
 import { ExecutionEngine } from "./execution.js";
@@ -362,6 +363,8 @@ export class LGraphCanvas {
         this.last_mouse_position = [0, 0];
         this.visible_area = this.ds.visible_area;
         this.visible_links = [];
+        /** wire segments drawn this frame, for hitTest: [{link, segment, rl, router}] */
+        this._wireHits = [];
 
         this.viewport = options.viewport || null; // to constraint render area to a portion of the canvas
         this.low_quality_rendering_threshold = 5; // amount of slow fps to switch to low quality rendering
@@ -1578,30 +1581,39 @@ export class LGraphCanvas {
                 // reroutes: drag them, double click removes
                 const reroute = !skip_action && !this.read_only ? this.graph.getRerouteOnPos?.(e.canvasX, e.canvasY) : null;
                 if (reroute) {
+                    // settings LiteGraph.Canvas.Reroute.Drag and DoubleClick
+                    const dragMode = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.Drag") ?? "move";
+                    const doubleClick = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.DoubleClick") ?? "select-chain";
+                    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
                     if (is_double_click) {
-                        this.graph.removeReroute(reroute.id);
-                    } else if (e.shiftKey && LinkConnector.rerouteEnd(reroute, this.graph)) {
-                        // shift: a click adds the reroute to the selection, a drag starts a new link from it
-                        this.pointer.onClick = () => this.selectItem(reroute, true);
+                        // on the click, so the release does not count as a click on empty canvas
+                        this.pointer.onDoubleClick = doubleClick === "remove"
+                            ? () => this.graph.transact("removeReroute", () => this.graph.removeReroute(reroute.id))
+                            : () => this.selectRerouteChain(reroute, additive);
+                    } else if (e.altKey) {
+                        // Alt+click removes the reroute; its links stay, routed through the rest of the chain
+                        this.pointer.onClick = () => this.graph.transact("removeReroute", () => this.graph.removeReroute(reroute.id));
+                    } else if ((dragMode === "link") !== !!e.shiftKey && LinkConnector.rerouteEnd(reroute, this.graph)) {
+                        // a click selects (Shift adds), a drag starts a new link from it
+                        this.pointer.onClick = () => this.selectItem(reroute, additive);
                         this.pointer.onDragStart = () => this._startLinkDrag(() => this.linkConnector.startFromReroute(reroute, this.graph));
                     } else {
                         // a press on a selected reroute keeps the selection, so a drag moves all of it;
                         // a click then applies the usual selection change
                         const keepSelection = !!reroute.selected;
-                        if (!keepSelection) this.selectItem(reroute, e.shiftKey || e.ctrlKey);
+                        if (!keepSelection) this.selectItem(reroute, additive);
                         this._dragRerouteGesture(reroute);
-                        if (keepSelection) this.pointer.onClick = () => this.selectItem(reroute, e.shiftKey || e.ctrlKey);
+                        if (keepSelection) this.pointer.onClick = () => this.selectItem(reroute, additive);
                     }
                     skip_action = true;
                 }
 
-                if (!skip_action) {
+                if (!skip_action && !this.read_only) {
 
-                    // search for mouseDown on LINKS: a click opens the link menu, a drag moves the link
-                    const link = this.read_only ? null : this.getLinkCenterOnPos(e.canvasX, e.canvasY);
-                    if (link) {
-                        LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on link",link);
-                        this._linkCenterGesture(link, e);
+                    // a link's centre marker or the wire itself (see _wireGesture)
+                    const hit = this.hitTest(e.canvasX, e.canvasY);
+                    if ((hit.kind === "marker" || hit.kind === "wire") && this._wireGesture(hit, e, is_double_click)) {
+                        LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on link", hit.link);
                         this.over_link_center = null; // clear tooltip
                         skip_action = true;
                     }
@@ -3290,13 +3302,26 @@ export class LGraphCanvas {
         this.setDirty(true, true);
     }
 
-    /** Deletes the selected nodes, groups and reroutes as one undo step. */
-    deleteSelected() {
+    /**
+     * Deletes the selected nodes, groups and reroutes as one undo step.
+     * @param {{withLinks?: boolean}} [options] - withLinks: also remove the links (and floating
+     *   chains) that pass through the selected reroutes; otherwise they stay, rerouted around them
+     */
+    deleteSelected({ withLinks = false } = {}) {
         const graph = this.graph;
         if (!graph) return;
         const others = [...this._selected_items];
         if (!others.length) return this.deleteSelectedNodes();
         graph.transact("deleteSelected", () => {
+            if (withLinks) {
+                const ids = new Set(others.filter((item) => graph.reroutes?.get?.(item.id) === item).map((item) => item.id));
+                const through = (link) => graph.getRerouteChain(link).some((r) => ids.has(r.id));
+                // the removed links leave no floating chains behind
+                graph._withoutFloatingLinks(() => {
+                    for (const link of Object.values(graph.links ?? {})) if (link && through(link)) graph.removeLink(link.id);
+                });
+                for (const [id, floating] of graph.floating_links ?? []) if (through(floating)) graph.floating_links.delete(id);
+            }
             for (const item of others) {
                 if (item instanceof LiteGraph.LGraphGroup) graph.remove(item);
                 else if (graph.reroutes?.get?.(item.id) === item) graph.removeReroute(item.id);
@@ -3482,6 +3507,7 @@ export class LGraphCanvas {
             const node = this.graph?.getNodeOnPos(x, y);
             if (node && !this._space_pan) this._updateLinkDragHighlight(node, x, y);
             else this.clearSlotHighlights();
+            if (!node && !this._space_pan) this._updateRerouteDropTarget(x, y);
             this.dirty_canvas = true;
         };
 
@@ -3576,6 +3602,15 @@ export class LGraphCanvas {
         this.dirty_bgcanvas = true;
         if (!this.linkConnector?.isConnecting) return;
         if (this.read_only || this.live_mode) return this.cancelClickConnection();
+        const hit = this.hitTest(e.canvasX, e.canvasY);
+        if (hit.kind === "reroute") {
+            // through a reroute: tap its source, or rewire what goes through it (planRerouteDrop)
+            const result = this.linkConnector.dropOnReroute(hit.reroute, this.graph);
+            if (!result && this.linkConnector.lastRefusal) this.showExecutionNotice?.(this.linkConnector.lastRefusal, 2500);
+            this.linkConnector.reset();
+            this.clearSlotHighlights();
+            return;
+        }
         const node = this.graph.getNodeOnPos(e.canvasX, e.canvasY);
         if (node) {
             // slot below the pointer, or -1 to pick the first compatible one
@@ -3900,7 +3935,7 @@ export class LGraphCanvas {
                 this.setDirty(true, true);
             }
         };
-        pointer.onDragEnd = () => {
+        pointer.onDragEnd = (e) => {
             for (const n of Object.values(this.selected_nodes)) {
                 if (n.flags?.pinned) continue;
                 n.pos[0] = Math.round(n.pos[0]);
@@ -3921,6 +3956,7 @@ export class LGraphCanvas {
             for (const n of Object.values(this.selected_nodes)) {
                 n.processCallbackHandlers("onMoved", { def_cb: n.onMoved }, node, this.selected_nodes);
             }
+            if (e && !this.live_mode) this._dropNodeOnWire(node, e); // in the move's undo step
             graph.onGraphChanged({ action: "nodeDrag", doSave: true });
             graph.afterChange(node);
             ended = true;
@@ -3996,10 +4032,203 @@ export class LGraphCanvas {
     /** Pointer gesture on a link's center marker: a click opens the link menu, a drag moves the link's target end. */
     _linkCenterGesture(link, downEvent) {
         this.pointer.onClick = () => this.showLinkMenu(link, downEvent);
-        this.pointer.onDragStart = () => this._startLinkDrag(() => {
+        this.pointer.onDragStart = () => this._moveLinkInputGesture(link);
+    }
+
+    /** starts moving a link's target end (dragged from its origin output) */
+    _moveLinkInputGesture(link) {
+        this._startLinkDrag(() => {
             const target = this.graph.getNodeById(link.target_id);
             return !!target && this.linkConnector.moveInputLink(target, link.target_slot);
         });
+    }
+
+    /**
+     * Pointer gesture on a wire or its centre marker (from hitTest):
+     * - double click: a reroute here, in that segment;
+     * - Alt+click: delete the link;
+     * - click on the marker: the link menu;
+     * - drag: per `LiteGraph.Canvas.Reroute.WireDrag`: `reroute` adds a reroute here and drags it
+     *   (one undo step), `move-input` moves the link's target end, `off` leaves the wire body to
+     *   panning and selection (the marker still moves the target end). Shift-drag moves the target end.
+     * @returns {boolean} false when the press is not taken (it goes on to groups and the canvas)
+     */
+    _wireGesture(hit, e, isDoubleClick) {
+        const graph = this.graph;
+        const link = hit.link;
+        if (!graph || graph.links[link.id] !== link) return false;
+        const onMarker = hit.kind === "marker";
+        const segment = onMarker ? graph.getRerouteChain(link).length : hit.segment;
+        const pos = onMarker ? [link._pos[0], link._pos[1]] : [hit.pos[0], hit.pos[1]];
+        const wireDrag = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.WireDrag") ?? "reroute";
+        if (isDoubleClick) {
+            this.pointer.onDoubleClick = () => this.insertRerouteOnWire(link, segment, pos);
+            return true;
+        }
+        if (e.altKey) {
+            this.pointer.onClick = () => graph.transact("removeLink", () => graph.removeLink(link.id));
+            return true;
+        }
+        if (onMarker) this.pointer.onClick = () => this.showLinkMenu(link, e);
+        if (e.shiftKey || wireDrag === "move-input" || (wireDrag === "off" && onMarker)) {
+            this.pointer.onDragStart = () => this._moveLinkInputGesture(link);
+        } else if (wireDrag === "reroute") {
+            this.pointer.onDragStart = () => this._insertRerouteDrag(link, segment, pos);
+        } else if (!onMarker) {
+            return false; // off: the wire body pans and selects like empty canvas
+        }
+        return true;
+    }
+
+    /** drag start on a wire: a new reroute there follows the pointer; insert and move are one undo step */
+    _insertRerouteDrag(link, segment, pos) {
+        const graph = this.graph;
+        graph.beginTransaction("rerouteInsert");
+        let reroute = null;
+        try {
+            reroute = graph.addReroute([Math.round(pos[0]), Math.round(pos[1])], link, { segment });
+        } finally {
+            if (!reroute && graph.isInTransaction) graph.commitTransaction();
+        }
+        if (!reroute) return;
+        this.selectItem(reroute);
+        this._dragRerouteGesture(reroute); // its onDragStart is past: the transaction above holds the move
+        const pointer = this.pointer;
+        const finish = pointer.finally;
+        pointer.finally = (event) => {
+            try { finish?.(event); } finally {
+                if (graph.isInTransaction) graph.commitTransaction();
+            }
+        };
+    }
+
+    /**
+     * `LiteGraph.Canvas.Reroute.NodeOnWire` `insert`: a single unlinked node released over a wire
+     * is placed on that link, in the same undo step as the move.
+     * @returns {boolean} true when it was inserted
+     */
+    _dropNodeOnWire(node, e) {
+        if (LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.NodeOnWire") !== "insert" || !node || this.read_only) return false;
+        if (Object.keys(this.selected_nodes ?? {}).length > 1) return false;
+        const hit = this.wireAt(e.canvasX, e.canvasY);
+        if (!hit || hit.link.origin_id === node.id || hit.link.target_id === node.id) return false;
+        return this._insertNodeOnLink(hit.link, node);
+    }
+
+    /**
+     * Adds a reroute to a link at a position, in a segment of its path (see LGraph.addReroute), as
+     * one undo step, and selects it.
+     * @returns {Reroute|null}
+     */
+    insertRerouteOnWire(link, segment, pos) {
+        const graph = this.graph;
+        if (!graph || graph.links[link?.id] !== link) return null;
+        const reroute = graph.transact("rerouteInsert", () => graph.addReroute([Math.round(pos[0]), Math.round(pos[1])], link, { segment }));
+        if (reroute) this.selectItem(reroute);
+        this.setDirty(true, true);
+        return reroute ?? null;
+    }
+
+    /**
+     * What is at a graph-space point, in the order the pointer resolves it: a slot, a node, a
+     * reroute, a wire's centre marker, the wire itself, a group, or empty canvas. Nodes come before
+     * reroutes and wires because they are drawn over them. Grab sizes are screen pixels (settings
+     * `LiteGraph.Canvas.Reroute.HitRadius` and `WireHitRadius`), never smaller than what is drawn.
+     * Wires are those of the last frame drawn.
+     * @param {number} x - graph space
+     * @param {number} y
+     * @returns {{kind: "slot", node, slot: number, isInput: boolean}
+     *   | {kind: "node", node} | {kind: "reroute", reroute} | {kind: "marker", link}
+     *   | {kind: "wire", link, segment: number, pos: number[], t: number, distance: number}
+     *   | {kind: "group", group} | {kind: "canvas"}}
+     *   `segment` counts the link's pieces from its origin (0 = origin to the first reroute) and
+     *   `t` is the fraction along that piece.
+     */
+    hitTest(x, y) {
+        const graph = this.graph;
+        if (!graph) return { kind: "canvas" };
+        const scale = this.ds?.scale || 1;
+        const px = (id, fallback) => {
+            const value = LiteGraph.settings?.get?.(id);
+            return (typeof value === "number" && value > 0 ? value : fallback) / scale;
+        };
+        const nodes = this.visible_nodes?.length ? this.visible_nodes : graph._nodes;
+
+        // slots sit on the node's edge: look a little outside it
+        const near = graph.getNodeOnPos(x, y, nodes, 10);
+        if (near) {
+            const input = this.isOverNodeInput(near, x, y);
+            if (input !== -1) return { kind: "slot", node: near, slot: input, isInput: true };
+            const output = this.isOverNodeOutput(near, x, y);
+            if (output !== -1) return { kind: "slot", node: near, slot: output, isInput: false };
+        }
+        const node = graph.getNodeOnPos(x, y, nodes);
+        if (node) return { kind: "node", node };
+
+        const reroute = graph.getRerouteOnPos?.(x, y, Math.max(px("LiteGraph.Canvas.Reroute.HitRadius", 9), Reroute.radius));
+        if (reroute) return { kind: "reroute", reroute };
+
+        const wireRadius = px("LiteGraph.Canvas.Reroute.WireHitRadius", 6);
+        const markerHalf = Math.max(wireRadius, 4);
+        for (const link of this.visible_links) {
+            const center = link._pos;
+            if (center && Math.abs(x - center[0]) <= markerHalf && Math.abs(y - center[1]) <= markerHalf) return { kind: "marker", link };
+        }
+
+        const best = this.wireAt(x, y);
+        if (best) return best;
+
+        const group = graph.getGroupOnPos?.(x, y);
+        if (group) return { kind: "group", group };
+        return { kind: "canvas" };
+    }
+
+    /**
+     * The wire nearest a graph-space point within the grab distance, whatever is drawn over it
+     * (hitTest gives nodes and reroutes first).
+     * @returns {{kind: "wire", link, segment: number, pos: number[], t: number, distance: number}|null}
+     */
+    wireAt(x, y) {
+        const scale = this.ds?.scale || 1;
+        const setting = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.WireHitRadius");
+        const wireRadius = (typeof setting === "number" && setting > 0 ? setting : 6) / scale;
+        const tolerance = Math.max(wireRadius, (this.connections_width ?? 3) / 2 + 1);
+        let best = null;
+        for (const hit of this._wireHits) {
+            hit.samples ??= linkWirePoints(hit.router, hit.rl);
+            hit.box ??= linkWireBox(hit.samples);
+            const [bx, by, bw, bh] = hit.box;
+            if (x < bx - tolerance || x > bx + bw + tolerance || y < by - tolerance || y > by + bh + tolerance) continue;
+            hit.chunks ??= linkWireChunks(hit.samples);
+            const nearest = linkNearestOnPolyline(hit.samples, x, y, { chunks: hit.chunks, within: tolerance });
+            if (nearest.distance <= tolerance && (!best || nearest.distance < best.distance)) {
+                best = { kind: "wire", link: hit.link, segment: hit.segment, pos: nearest.pos, t: nearest.t, distance: nearest.distance };
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Selects a reroute's chain: every reroute on the links (and floating links) that pass through it.
+     * @param {Reroute} reroute
+     * @param {boolean} [additive] - keep the current selection
+     * @returns {Reroute[]} the chain, origin side first
+     */
+    selectRerouteChain(reroute, additive = false) {
+        const graph = this.graph;
+        if (!graph || !reroute) return [];
+        const chain = new Set();
+        const linkIds = graph.getRerouteLinkIds().get(reroute.id) ?? [];
+        for (const id of linkIds) for (const r of graph.getRerouteChain(graph.links[id])) chain.add(r);
+        for (const floating of graph.getFloatingLinksThrough(reroute.id)) for (const r of graph.getRerouteChain(floating)) chain.add(r);
+        chain.add(reroute);
+        let first = !additive;
+        for (const r of chain) {
+            this.selectItem(r, !first);
+            first = false;
+        }
+        this.setDirty(true, true);
+        return [...chain];
     }
 
     /** the reroutes a drag moves: the selected ones, plus `extra` */
@@ -5226,6 +5455,7 @@ export class LGraphCanvas {
             ctx.setTransform(this.pixel_ratio, 0, 0, this.pixel_ratio, 0, 0);
         }
         this.visible_links.length = 0;
+        this._wireHits.length = 0;
 
         if (this.graph) {
             // apply transformations
@@ -6641,7 +6871,7 @@ export class LGraphCanvas {
                 k === 0 ? start_dir : LiteGraph.RIGHT,
                 last ? end_dir : LiteGraph.LEFT,
                 undefined,
-                { style: style && !last ? { ...style, label: undefined } : style, source: link },
+                { style: style && !last ? { ...style, label: undefined } : style, source: link, segment: k },
             );
         }
     }
@@ -6671,6 +6901,25 @@ export class LGraphCanvas {
             draw(this.graph.reroutes.get(id), link?.color || LGraphCanvas.link_type_colors[link?.type] || this.default_link_color, 1);
         }
         for (const id of floating.keys()) draw(this.graph.reroutes.get(id), this.default_link_color, 0.6); // floating: dimmed
+        // a dragged link over a reroute: a ring and what a drop would do
+        const drop = this._reroute_drop;
+        if (drop && this.linkConnector?.isConnecting && this.graph.reroutes.get(drop.reroute.id) === drop.reroute) {
+            const [x, y] = drop.reroute.pos;
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.arc(x, y, 11, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = drop.ok ? "#FFF" : "#E66";
+            ctx.setLineDash?.(drop.ok ? [] : [3, 3]);
+            ctx.stroke();
+            ctx.setLineDash?.([]);
+            if (drop.reason) {
+                ctx.font = "12px Arial";
+                ctx.textAlign = "center";
+                ctx.fillStyle = drop.ok ? "#EEE" : "#E88";
+                ctx.fillText(drop.reason, x, y - 17);
+            }
+        }
         ctx.restore();
     }
 
@@ -6733,6 +6982,12 @@ export class LGraphCanvas {
 
         if (link) {
             this.visible_links.push(link);
+        }
+        // hit testing (hitTest): the link this segment belongs to and its index along the link
+        const hitLink = link ?? options.source ?? null;
+        if (hitLink) {
+            const hitRl = new RenderLink({ a: [a[0], a[1]], b: [b[0], b[1]], startDir: start_dir, endDir: end_dir, link: hitLink });
+            this._wireHits.push({ link: hitLink, segment: options.segment ?? 0, rl: hitRl, router, samples: null, box: null, chunks: null });
         }
 
         // choose color
@@ -7250,6 +7505,22 @@ export class LGraphCanvas {
         this._highlight_input_slot = null;
         this._highlight_output = null;
         this._highlight_output_slot = null;
+        this._reroute_drop = null;
+    }
+
+    /**
+     * While a link is dragged over a reroute: what a drop would do (LinkConnector.planRerouteDrop),
+     * drawn by drawReroutes as a ring and a hint.
+     */
+    _updateRerouteDropTarget(x, y) {
+        const hit = this.hitTest(x, y);
+        if (hit.kind !== "reroute" || !this.linkConnector?.isConnecting) {
+            this._reroute_drop = null;
+            return;
+        }
+        if (this._reroute_drop?.reroute === hit.reroute) return;
+        const { ok, reason, count } = this.linkConnector.planRerouteDrop(hit.reroute, this.graph);
+        this._reroute_drop = { reroute: hit.reroute, ok, reason, count };
     }
 
     // corner points of a LINEAR_LINK / STRAIGHT_LINK path, as drawn by renderLink
@@ -8964,7 +9235,10 @@ export class LGraphCanvas {
 
     _insertNodeOnLink(link, node) {
         const graph = this.graph;
-        if (!graph || graph.links[link.id] !== link || node.graph) return false;
+        // a node already in the graph (dropped on a wire) keeps its place; it must be unlinked
+        const existing = !!node.graph && node.graph === graph;
+        if (!graph || graph.links[link.id] !== link || (node.graph && !existing)) return false;
+        if (existing && [...(node.inputs ?? []), ...(node.outputs ?? [])].some((slot) => slot.link != null || slot.links?.length)) return false;
         const origin = graph.getNodeById(link.origin_id);
         const target = graph.getNodeById(link.target_id);
         const originSlot = origin?.outputs?.[link.origin_slot];
@@ -8983,12 +9257,12 @@ export class LGraphCanvas {
 
         const start = graph.reroutes?.get(link.parentId)?.pos ?? origin.getConnectionPos(false, link.origin_slot);
         const end = target.getConnectionPos(true, link.target_slot);
-        node.pos = [(start[0] + end[0] - node.size[0]) / 2, (start[1] + end[1] - node.size[1]) / 2];
+        if (!existing) node.pos = [(start[0] + end[0] - node.size[0]) / 2, (start[1] + end[1] - node.size[1]) / 2];
         const declined = new Error("Insertion connection was declined");
         graph.beforeChange();
         try {
             return graph.transact("insertNodeOnLink", () => {
-                if (!graph.add(node, false, { doProcessChange: false })) throw declined;
+                if (!existing && !graph.add(node, false, { doProcessChange: false })) throw declined;
                 // Saved event graphs can already have multiple branches on an outlet.
                 const first = origin.connect(link.origin_slot, node, input, { keepEventLinks: true });
                 const second = first && node.connect(output, target, link.target_slot);
@@ -9018,7 +9292,7 @@ export class LGraphCanvas {
     }
 
     /** Menu entries for a link: insert, reroutes, its two ends and delete. */
-    getLinkMenuOptions(link) {
+    getLinkMenuOptions(link, at = null) {
         const graph = this.graph;
         const origin = graph.getNodeById(link.origin_id);
         const target = graph.getNodeById(link.target_id);
@@ -9035,6 +9309,9 @@ export class LGraphCanvas {
                 graph.addReroute(link._pos ? [link._pos[0], link._pos[1]] : this.graph_mouse.slice(0, 2), link);
             } },
         ];
+        if (at?.pos) {
+            options.splice(2, 0, { content: "Add reroute here", tooltip: "Add a reroute where you clicked the wire", callback: () => this.insertRerouteOnWire(link, at.segment, at.pos) });
+        }
         if (link.parentId !== undefined) {
             options.push({ content: "Remove reroutes", callback: () => graph.transact("removeReroutes", () => {
                 for (const reroute of graph.getRerouteChain(link)) graph.removeReroute(reroute.id);
@@ -9053,9 +9330,9 @@ export class LGraphCanvas {
         return options;
     }
 
-    showLinkMenu(link, e) {
+    showLinkMenu(link, e, at = null) {
         const type = link.type === LiteGraph.EVENT || link.type === LiteGraph.ACTION ? "event" : String(link.type || "*");
-        LiteGraph.ContextMenu(this.getLinkMenuOptions(link), {
+        LiteGraph.ContextMenu(this.getLinkMenuOptions(link, at), {
             event: e,
             title: `Link · ${LGraphCanvas.escapeHTML(type)}`,
         }, this.getCanvasWindow());
@@ -10888,6 +11165,9 @@ export class LGraphCanvas {
         // a right click on a link's centre marker opens the same menu as a left click
         const link = !node && !this.read_only && Number.isFinite(event?.canvasX) ? this.getLinkCenterOnPos(event.canvasX, event.canvasY, 6) : null;
         if (link) return this.showLinkMenu(link, event);
+        // and on the wire itself, with "Add reroute here"
+        const wire = !node && !this.read_only && Number.isFinite(event?.canvasX) ? this.hitTest(event.canvasX, event.canvasY) : null;
+        if (wire?.kind === "wire") return this.showLinkMenu(wire.link, event, { segment: wire.segment, pos: wire.pos });
 
         var menu_info = null;
         var options = {
