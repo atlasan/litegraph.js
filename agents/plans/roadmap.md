@@ -350,6 +350,7 @@ Follow-ups: movable, dockable and configurable panels (X-13), multi-node editing
 - `lg.sh` / `lg.bat` → `tools/lg/lg.mjs` on Bun or Node: start, stop, restart, status, open, logs, info, menu; state in `.lg/`.
 - The apps run on Bun (`bun run editor:bun`, `graphrunner:bun`); `"node"` runtime declarations match Bun.
 - **Bun-first toolchain (2026-12-19):** Bun is the default for scripts, apps, docs and agent guidance; npm and Node 22 remain the supported fallback. Chained scripts keep the invoking package manager (`tools/run-scripts.mjs`); local CI runs `bun run check` when Bun is installed; `package-lock.json` stays the only lockfile. [Decision 0013](../memories/decisions/0013-bun-first-toolchain.md), [record](../executions/2026-12-19-bun-first-toolchain.md)
+- **Bun track (2026-12-19):** [plan](2026-12-19-bun-track.md). Phase 1 done ([record](../executions/2026-12-19-bun-track-phase-1.md)): `lg setup` / `doctor` checks and fixes the setup (Bun, Node against `.nvmrc`, dependencies against the lock, build, Firefox), `bun --watch` server scripts, measured Bun gains. Next: portable app roots (BUN-23), then the compiled launcher and runner (LCH-06, BUN-15) and release executables (BUN-24).
 - The editor server serves `/docs`.
 - The [editor script](../../docs/getting-started.md#the-apps-in-this-repository) polls only the server and its build path helper for automatic restarts.
 

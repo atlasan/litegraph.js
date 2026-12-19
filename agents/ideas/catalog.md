@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-12-02 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-19 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -272,7 +272,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | BUN-12 | Capability grants replacing the denylist | P8 P10 | core | M | — | sketched |
 | BUN-13 | Versioned sub-process call | P8 | node | M | — | seed |
 | BUN-14 | Gateways, error boundary and compensation | P8 | node | M | ref | sketched |
-| BUN-15 | Single-binary runner (`bun build --compile`) | P8 | app | M | — | sketched |
+| BUN-15 | Single-binary runner (`bun build --compile`): runner and worker entry points, embedded bundle and pages, a data root ([card](cards/BUN-15-single-executables.md), [Bun track](../plans/2026-12-19-bun-track.md#single-executables-bun-build---compile) phase 4) | P8 | app | M | — | investigated |
 | BUN-16 | Runtime adapter interface (Node and Bun) | P8 P10 | runtime | M | — | sketched |
 | BUN-17 | `sql/*` family on `Bun.SQL` | P6 P8 | node | M | — | seed |
 | BUN-18 | Redis and S3 nodes | P8 | node | S | — | seed |
@@ -280,6 +280,11 @@ These ideas recur across several areas, so each one also absorbs related area id
 | BUN-20 | Browser automation nodes | P8 | node | M | — | seed |
 | BUN-21 | Export to Actions-style YAML or an OS schedule | P8 | io | M | — | seed |
 | BUN-22 | BPMN XML import and export | P8 | io | XL | ref | seed |
+| BUN-23 | Portable app roots: `LG_HOME`, else beside a compiled binary, else the repository; run-directly guards that accept `/$bunfs` entries ([Bun track](../plans/2026-12-19-bun-track.md) phase 2) | P10 P8 | runtime | S | — | sketched |
+| BUN-24 | Release executables: per-target `bun build --compile` in local CI `--compile`, SHA-256 sums, size limit, license notices ([card](cards/BUN-15-single-executables.md), phase 5) | P8 P10 | app | M | — | sketched |
+| BUN-25 | Gate suites on `bun test` when Bun runs the gate, `node --test` under npm, same counts; measured slower as a whole (22.9 s vs 13 s, [Bun track](../plans/2026-12-19-bun-track.md) phase 6) | P10 | runtime | S | — | parked |
+| BUN-26 | `Bun.serve` path for the editor server on Bun (static files, WebSocket), Express on Node; `bun --hot` for page code (phase 7) | P10 | app | M | — | seed |
+| BUN-27 | `bun:sqlite` workflow store for the runner (saved runs, history) with a JSON-file fallback on Node | P8 | runtime | M | — | seed |
 
 ## Execution flows (`FLW`)
 
@@ -340,12 +345,15 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | LCH-01 | Cross-OS launcher: `lg.sh` / `lg.bat` → one JS helper on Bun or Node; start, stop, restart, status, info, open, logs and a menu ([card](cards/LCH-01-cross-os-launcher.md)) | P10 P9 | app | M | — | promoted |
 | LCH-02 | Process state: pid and port records, HTTP health checks, a log per app, in a git-ignored state folder | P10 | app | S | — | promoted |
 | LCH-03 | Bun as an optional runtime for the apps (`--runtime`, `LG_RUNTIME`); npm scripts stay on Node | P10 P8 | runtime | S | — | promoted |
-| LCH-04 | `lg doctor`: runtimes, `node_modules`, free ports, build freshness, runner opt-ins in effect | P10 | app | S | — | seed |
+| LCH-04 | `lg setup` / `lg doctor`: Bun, Node against `.nvmrc`, npm, Python, git, dependencies against the lock, local build, Firefox; guided fixes, `--check`, `--json`, `--yes`, `--install-bun` ([Bun track](../plans/2026-12-19-bun-track.md) phase 1); free ports and runner opt-ins still open | P10 P9 | app | S | — | promoted |
 | LCH-05 | `lg logs <app>` (follow mode later) | P10 | app | S | — | promoted |
-| LCH-06 | The launcher as a single executable (`bun build --compile`) | P10 | app | S | — | seed |
+| LCH-06 | The launcher as a single executable (`bun build --compile`); prototype: 161 MB, needs BUN-23 first ([card](cards/BUN-15-single-executables.md), phase 3) | P10 | app | S | — | investigated |
 | LCH-07 | Launcher profiles: apps, ports and runner opt-ins per named profile | P10 P8 | app | S | — | seed |
 | LCH-08 | Shell completions (bash, zsh, fish, PowerShell) | P10 | app | S | — | seed |
-| LCH-09 | Watch mode in the launcher (`node --watch` / `bun --watch`) replacing nodemon | P10 | app | S | — | seed |
+| LCH-09 | Watch mode in the launcher (`node --watch` / `bun --watch`) replacing nodemon; `editor:bun:watch` and `graphrunner:bun:watch` scripts exist ([Bun track](../plans/2026-12-19-bun-track.md)) | P10 | app | S | — | sketched |
+| LCH-10 | First-run hints: the menu and `lg start` point to `lg setup` when dependencies or Bun are missing ([Bun track](../plans/2026-12-19-bun-track.md) phase 1) | P10 P9 | app | S | — | promoted |
+| LCH-11 | `lg setup --fix-node`: install and select the `.nvmrc` Node through nvm or fnm, after a yes | P10 P9 | app | S | — | seed |
+| LCH-12 | Bun install cache for local CI clones, `npm ci` staying the reference install | P10 | app | S | — | seed |
 
 ## Groups, notes and reroutes (`GRP`)
 

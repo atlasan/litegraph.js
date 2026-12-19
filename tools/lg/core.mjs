@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 export const repositoryRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
-export const COMMANDS = ['start', 'stop', 'restart', 'status', 'info', 'open', 'logs', 'help', 'menu', 'version'];
-const ALIASES = { up: 'start', down: 'stop', st: 'status', ls: 'status', log: 'logs', '-h': 'help', '--help': 'help', '-v': 'version', '--version': 'version' };
+export const COMMANDS = ['setup', 'start', 'stop', 'restart', 'status', 'info', 'open', 'logs', 'help', 'menu', 'version'];
+const ALIASES = { doctor: 'setup', init: 'setup', up: 'start', down: 'stop', st: 'status', ls: 'status', log: 'logs', '-h': 'help', '--help': 'help', '-v': 'version', '--version': 'version' };
 export const RUNTIMES = ['bun', 'node'];
 
 /**
@@ -30,7 +30,7 @@ export class UsageError extends Error {}
  * @returns {{command: string, target: string|null, options: object}}
  */
 export function parseArgs(argv) {
-  const options = { json: false, color: null, browser: true, runtime: null, lines: 40, yes: false };
+  const options = { json: false, color: null, browser: true, runtime: null, lines: 40, yes: false, check: false, installBun: false };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -46,6 +46,9 @@ export function parseArgs(argv) {
       case '--color': options.color = true; break;
       case '--no-browser': options.browser = false; break;
       case '--runtime': options.runtime = value(); break;
+      case '--yes': case '-y': options.yes = true; break;
+      case '--check': options.check = true; break;
+      case '--install-bun': options.installBun = true; break;
       case '--lines': case '-n': {
         const n = Number(value());
         if (!Number.isInteger(n) || n < 1) throw new UsageError(`${flag} expects a positive whole number`);

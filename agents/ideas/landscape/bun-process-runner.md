@@ -2,7 +2,7 @@
 
 > **Updated** 2026-11-19 · **Kind** idea area · **Status** living
 
-Ideas `BUN-01`–`BUN-22`. The concept design is in [card BUN-01](../cards/BUN-01-process-runner-on-bun.md).
+Ideas `BUN-01`–`BUN-27`; BUN-23 to BUN-27 come from the [Bun track](../../plans/2026-12-19-bun-track.md). The concept design is in [card BUN-01](../cards/BUN-01-process-runner-on-bun.md).
 
 **Question:** litegraph already designs graphs in the browser and runs them headless on Node (`headless/graphrunner`). What would it take to turn that into a **process designer and runner**? Such a runner has triggers, durable steps, retries, waits and human approvals. Which parts does Bun make cheap?
 
@@ -88,7 +88,7 @@ These facts are from reading the code on `LG/dev`.
 | BUN-12 | **Capability grants** replace the denylist: graphs declare what they need (`declareCapabilities`), and the operator grants it per graph | core | M | Related to open decision D1 in the roadmap |
 | BUN-13 | **Versioned sub-process call**: call a graph by id and pinned version | node | M | Version drift; relates to Wave 3 definitions |
 | BUN-14 | **Gateways, error boundary and compensation**: if/switch, parallel fork, join (all or any), catch group, saga undo links | node | M | Semantic complexity |
-| BUN-15 | **Single-binary runner**: `bun build --compile` with the editor as an asset | app | M | Worker entrypoints, binary size |
+| BUN-15 | **Single-binary runner**: `bun build --compile` with the editor as an asset ([card](../cards/BUN-15-single-executables.md): prototype compiled, stops on `/$bunfs` paths) | app | M | Worker entrypoints, binary size (162 MB), data root |
 | BUN-16 | **Runtime adapter interface** (serve/ws, worker, kv/sql, cron) so the process engine runs on Node and Bun | runtime | M | Keep Node as the reference and CI baseline |
 | BUN-17 | **`sql/*` family on `Bun.SQL`** (Postgres, MySQL, SQLite), superseding `mysql/*`; a `"bun"` capability | node | M | Needs a Node fallback |
 | BUN-18 | **Redis and S3 nodes** for queues, pub/sub and artifacts | node | S | No Redis cluster or streams |
@@ -96,6 +96,11 @@ These facts are from reading the code on `LG/dev`.
 | BUN-20 | **Browser automation nodes** on `Bun.WebView` | node | M | Abuse potential; needs Chrome |
 | BUN-21 | **Export a process**: to GitHub-Actions-style YAML, or as an OS schedule (`Bun.cron` OS form) | io | M | Lossy mapping |
 | BUN-22 | **BPMN XML import and export** for interop with process tooling | io | XL | Lossy; do not ship bpmn-js |
+| BUN-23 | **Portable app roots**: `LG_HOME`, beside a compiled binary, or the repository | runtime | S | Every `import.meta.url` root |
+| BUN-24 | **Release executables** per target from local CI, with sums and notices | app | M | 160 MB each; JavaScriptCore notice |
+| BUN-25 | **Gate suites on `bun test`** when Bun runs the gate | runtime | S | Same counts on both runners |
+| BUN-26 | **`Bun.serve` editor server** on Bun, Express on Node; `bun --hot` | app | M | Two server paths to keep equal |
+| BUN-27 | **`bun:sqlite` workflow store** with a JSON fallback on Node | runtime | M | Schema migrations |
 
 Related ideas in other areas: MCP tools as nodes and graphs as MCP servers (`JS-01`, `JS-02`), LLM steps (`JS-03`), MQTT and serial triggers (`JS-08`).
 

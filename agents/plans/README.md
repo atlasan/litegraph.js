@@ -14,6 +14,8 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 - 2026-12-18: [Node families and class hierarchy](2026-12-18-node-class-hierarchy.md) — proposed, to work on later; operator tables, search variants and documented base classes, without changing saved types.
 
+- 2026-12-19: [Bun track: setup, dev loop, single executables](2026-12-19-bun-track.md) — accepted, phase 1 done; `lg setup`, Bun watch scripts, measurements, a `bun build --compile` prototype and phases 2–7.
+
 ## Lifecycle
 
 **Idea → proposal → plan → done**, or deferred, rejected, superseded.

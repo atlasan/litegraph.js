@@ -49,7 +49,7 @@ function lg(args, env) {
 
 test('parseArgs: commands, aliases, targets and options', () => {
   assert.deepEqual(parseArgs([]).command, 'menu');
-  assert.deepEqual(parseArgs(['start']), { command: 'start', target: 'all', options: { json: false, color: null, browser: true, runtime: null, lines: 40, yes: false } });
+  assert.deepEqual(parseArgs(['start']), { command: 'start', target: 'all', options: { json: false, color: null, browser: true, runtime: null, lines: 40, yes: false, check: false, installBun: false } });
   assert.equal(parseArgs(['up', 'editor']).command, 'start');
   assert.equal(parseArgs(['down']).target, 'all');
   assert.equal(parseArgs(['--help']).command, 'help');

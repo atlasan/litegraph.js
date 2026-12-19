@@ -113,7 +113,7 @@ Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 
 ## The launcher
 
-`lg.sh` (Linux, macOS, WSL, Git Bash) and `lg.bat` (Windows) start, stop and open the apps from one place. They run `tools/lg/lg.mjs` on Bun when it is installed, else on Node.js; `LG_RUNTIME=bun` or `LG_RUNTIME=node` picks one. Without either, they print where to get them. Install the dependencies first (`bun install --frozen-lockfile --ignore-scripts` or `npm ci --ignore-scripts`).
+`lg.sh` (Linux, macOS, WSL, Git Bash) and `lg.bat` (Windows) start, stop and open the apps from one place. They run `tools/lg/lg.mjs` on Bun when it is installed, else on Node.js; `LG_RUNTIME=bun` or `LG_RUNTIME=node` picks one. Without either, they print where to get them. On a fresh clone run `./lg.sh setup` first (`lg setup` on Windows): it checks Bun, Node, Python and the dependencies and offers to install what is missing ([setup command](development.md#the-setup-command)).
 
 ```sh
 ./lg.sh               # a menu (on a terminal): start, stop, open, status, logs, info
@@ -127,6 +127,7 @@ On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `bun r
 
 | Command | What it does |
 |---|---|
+| `setup [--check\|--yes\|--json]` | Checks and fixes the setup; alias `doctor` |
 | `start [app\|all]`, `stop [app\|all]`, `restart [app\|all]` | Servers run in the background; `stop` only stops what `lg` started |
 | `status [--json]` | `running`, `starting`, `stopped`, or `other process` when something lg did not start holds the port |
 | `open <editor\|tester\|runner\|docs>` | Opens the page; `tester` and `docs` are served by the editor server (`/apps/tester/`, `/docs/`) |

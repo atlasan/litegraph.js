@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-19 | [Bun track, phase 1](2026-12-19-bun-track-phase-1.md) | `lg setup` / `doctor` with guided fixes, `bun --watch` server scripts, Bun measurements, `bun build --compile` prototype; plan, ideas and card |
 | 2026-12-19 | [Editor feedback: menus, custom outputs, colour picker, link menu and Jump](2026-12-19-editor-menus-custom-outputs.md) | Wheel-scrolled menus, custom outputs off by default with event buttons, `widget/color`, link menu on right click, Jump ranking |
 | 2026-12-19 | [Bun-first toolchain](2026-12-19-bun-first-toolchain.md) | Bun runs scripts, apps and local CI by default, npm/Node 22 the fallback; `tools/run-scripts.mjs`; one lockfile (decision 0013) |
 | 2026-12-19 | [Demos deep pass](2026-12-19-demos-deep-pass.md) | 26 demos rebuilt in code with guides, three new; demo builder and headless runner; `demos.js` refactor |

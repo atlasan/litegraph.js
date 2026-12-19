@@ -6,6 +6,8 @@ Setup, the validation gate and the package contracts. The full stabilization rec
 
 Requires Bun (preferred), Node.js 22 (pinned in `.nvmrc`) and Python 3. npm and Node alone remain a fully supported fallback: every `bun run <script>` below also works as `npm run <script>`.
 
+**Start with `./lg.sh setup`** (`lg setup` on Windows, or `bun run setup` / `npm run setup`). It checks everything below and offers the fixes; see [Bun](#bun).
+
 - **Bun runs the scripts and the apps:** `bun run <script>` runs the package scripts, `bun run editor:bun` and `bun run graphrunner:bun` run the servers on Bun, and `./lg.sh` / `lg` prefer Bun. Scripts that chain other scripts (`check`, `check:all`, `start`, ...) go through `tools/run-scripts.mjs`, which keeps using the package manager that started them: `bun run check` stays on Bun, `npm run check` on npm (`LG_PM=bun` or `LG_PM=npm` overrides).
 - **Node is still required for the gate:** Jest (`--experimental-vm-modules`), the `node:test` integration tests, the package check (Node's `--check`, `--input-type` and `npm pack`) and the browser checks run on Node, also under `bun run`. Bun's own integration run is `bun run check:bun`. Install Node through nvm: `nvm install` once, then `nvm use` in each shell (both read `.nvmrc`).
 - **One lockfile:** `package-lock.json` is the only lockfile ([decision 0013](../agents/memories/decisions/0013-bun-first-toolchain.md)). `bun install --frozen-lockfile --ignore-scripts` reads it and installs the same versions; `npm ci --ignore-scripts` is the reference install (local CI and the GitHub workflow use it). A `bun.lock` is git-ignored: don't commit one. Add or upgrade dependencies with `npm install`, which updates `package-lock.json`.
@@ -13,6 +15,7 @@ Requires Bun (preferred), Node.js 22 (pinned in `.nvmrc`) and Python 3. npm and 
 - **Script arguments:** Bun passes them on as they are (`bun run lint --fix`); npm needs `--` first (`npm run lint -- --fix`).
 
 ```sh
+./lg.sh setup            # check and fix the setup (lg setup on Windows; npm run setup)
 bun install --frozen-lockfile --ignore-scripts   # or: npm ci --ignore-scripts
 nvm use                  # Node 22 from .nvmrc (Jest, node:test and the package check)
 bun run check            # the gate (or npm run check): run before every commit that touches code
@@ -41,6 +44,8 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/; npm run graphrunner on Node
 | `bun run check:types` | Strict ESM and CJS consumers against `src/litegraph.d.cts`, plus export parity with the built modules |
 | `bun run lint` | ESLint, with warnings (the gate fails on errors only) |
 | `bun run docs` | JSDoc from `src/` into [docs/api](api/index.html); the plugin `docs/jsdoc-ts-types.cjs` turns TypeScript-style types JSDoc cannot parse into `function` / `Object` / `*` and keeps the original in the description |
+| `bun run setup` | [`lg setup`](#the-setup-command): checks Bun, Node, Python, dependencies, the local build and Firefox, and offers the fixes |
+| `bun run editor:bun:watch` / `graphrunner:bun:watch` | The servers on Bun with `bun --watch`: restart on any change to a module they import |
 | `bun run examples:build` | Rebuilds the editor demos in `apps/editor/examples/` from `tools/examples/demos/` |
 
 The [Basics compatibility corpus](../test/fixtures/node-base-compatibility/README.md) contains pre-node-base saved workflows and explicit older Watch alias shapes. Run `bun run test --runInBand test/node-base-compatibility.test.js test/shared-edit-compatibility.test.js` (or `npm test -- --runInBand ...`) for saved ports/geometry, effective inputs and fallbacks, resource ownership, Script permissions, Watch migration and accepted editor/history behavior. Regenerate fixtures only from their documented source revision, never automatically from the runtime under test.
@@ -50,6 +55,51 @@ The [Basics compatibility corpus](../test/fixtures/node-base-compatibility/READM
 Runtime dependency security checks use `npm audit --omit=dev` with the npm lockfile. The direct `ws` dependency is pinned to 8.23.0, and the `ws: "$ws"` override makes nested Socket.IO/Engine.IO copies use the same reviewed version. Engine.IO is overridden to 6.6.12 for its invalid-upgrade error fix. Check both Socket.IO polling and WebSocket transport behavior on Bun and Node when changing these overrides. The [Engine.IO security verification](../agents/executions/2026-12-02-engineio-security-verification.md) records the completed fixes and clean runtime audit, following the [WebSocket update](../agents/executions/2026-12-02-websocket-dependency-security.md).
 
 Assess security fixes promptly and verify confirmed patches on Bun and Node. For routine modernization, review the benefit, license, dependency tree and migration impact and allow 14 days for the release to settle. Prefer supported stable or LTS lines. See [dependency maintenance](../agents/memories/decisions/0010-dependency-free-core.md#dependency-maintenance).
+
+## Bun
+
+Bun is the default toolchain and npm with Node 22 the supported fallback ([decision 0013](../agents/memories/decisions/0013-bun-first-toolchain.md)). The [Bun track plan](../agents/plans/2026-12-19-bun-track.md) holds the phases, the measurements and what comes next.
+
+### The setup command
+
+`./lg.sh setup` (`lg setup` on Windows; `bun run setup`, `npm run setup`; alias `doctor`) is the one place to see, check and fix the development setup. It runs on Bun or Node with no installed packages, so it works on a fresh clone.
+
+| Check | ok | Otherwise |
+|---|---|---|
+| Bun | the version | ▲ to improve: npm and Node do everything; offers the official installer (`curl -fsSL https://bun.sh/install \| bash`, PowerShell `irm bun.sh/install.ps1 \| iex`) |
+| Node.js | the version against `.nvmrc` | ✖ missing (the gate needs it), ▲ another major: `nvm install && nvm use` |
+| npm | the version | ● optional when Bun is there |
+| Python 3 | the version | ✖ missing: `build.py` needs it |
+| git | the version | ▲ local CI needs it |
+| dependencies | every direct dependency matches `package-lock.json` | ✖ missing, ▲ differing: offers `bun install --frozen-lockfile --ignore-scripts` (or `npm ci --ignore-scripts`) |
+| local build | `.lg/local-build` exists | ● offers `bun run build` |
+| Firefox | the executable | ● the browser checks are skipped (`LG_FIREFOX` points to one) |
+
+- **On a terminal** it asks before each fix (`[Y/n]`); the Bun installer downloads and runs a script, so it is never run without a yes. After fixing, it checks again and prints the next commands.
+- **`--check`** reports only and exits 1 when the gate cannot run (any ✖); **`--json`** prints the checks for tools; **`--yes`** runs the automatic fixes (install, build) without asking, and **`--install-bun`** adds the Bun installer to them.
+- Colours follow `NO_COLOR`, `FORCE_COLOR` and `--no-color`; without a TTY it prints the fixes as commands. The menu's **Setup check** (`u`) shows the report. `lg start` and the menu point to `lg setup` when the dependencies are missing or Bun is not installed.
+
+### What Bun brings here
+
+Measured on Linux x64, Bun 1.5.0 and Node 22.23.4 ([plan](../agents/plans/2026-12-19-bun-track.md#measurements)):
+
+| | Bun | Node / npm |
+|---|---|---|
+| Launcher start (`lg version`) | 25–50 ms | 80–110 ms |
+| Script dispatch (`bun run` vs `npm run`) | 80–105 ms | 220–255 ms |
+| Editor server to first response | 170–300 ms | 270–310 ms |
+| Editor server with watch (`bun --watch` vs `node --watch`) | 170–230 ms | 365–590 ms |
+| Install from `package-lock.json`, warm cache (879 packages) | 0.8 s (`bun install --frozen-lockfile`) | 7.0 s (`npm ci --prefer-offline`) |
+
+- **Dev servers:** `bun run editor:bun:watch` and `bun run graphrunner:bun:watch` restart on changes to any imported module, without nodemon. `bun run editor` / `npm run editor` keep nodemon on Node, which polls only `server.js` and `tools/local-build.mjs` and so survives Linux watch limits (`ENOSPC`).
+- **Tests:** `bun run check:bun` runs the `tools/tests` suites under `bun test --isolate`, beside the Node gate. It proves Bun compatibility, not speed: the suite takes 22.9 s there and 13 s under `node --test`, so the gate keeps `node --test`.
+- **Single executables:** `bun build --compile` is planned, not shipped; the [plan](../agents/plans/2026-12-19-bun-track.md#single-executables-bun-build---compile) records the prototype and what must change first.
+
+### Keeping npm and Node working
+
+- Every package script works with `npm run`; chained scripts go through `tools/run-scripts.mjs`.
+- Jest, `node:test`, the package check, the browser checks and the classic-script check stay on Node. Code under `tools/` and `apps/` runs on both runtimes and the integration suites run on both (`test:integration`, `test:integration:bun`).
+- No Bun-only API (`Bun.serve`, `Bun.file`, `bun:sqlite`) in the library, the apps or the gate without a Node path; the [Bun track](../agents/plans/2026-12-19-bun-track.md#rules) lists the rules.
 
 ## Browser smoke test
 

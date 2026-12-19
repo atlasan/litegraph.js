@@ -30,6 +30,7 @@ Each entry works with ESM and CommonJS. In the browser, the bundles are ES modul
 To run locally with Bun (preferred):
 
 ```sh
+./lg.sh setup             # checks Bun, Node, Python and dependencies, offers the fixes (lg setup on Windows)
 bun install --frozen-lockfile --ignore-scripts
 bun run editor:bun        # http://127.0.0.1:8000/editor/editor_build.html (apps/editor)
 bun run graphrunner:bun   # http://127.0.0.1:3000/
