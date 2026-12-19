@@ -136,16 +136,45 @@ LiteGraph.registerNodeType("basic/boolean", ConstantBoolean);
 class ConstantString {
 
     static title = "Const String";
-    static keywords = ["text"];
+    static search_aliases = ["Const Text"];
+    static tags = ["text"];
+    static keywords = ["text", "multiline"];
     static desc = "A string value editable in the node.";
     static usage = "Edit value, expose its widget as an input, or drop a text file to replace the saved string.";
 
     constructor() {
         this.addOutput("string", "string");
         this.addProperty("value", "", "string");
+        this.addProperty("multiline", false, "boolean", { tooltip: "Edit the value in a text box (Enter adds a line) and show several lines of it on the node." });
         this.widget = this.addWidget("text", "value", "", "value", { readsInput: true }); // link to property value
         this.widgets_up = true;
         this.size = [180, 30];
+    }
+
+    /** Lines a multi-line Const String shows on the node. */
+    static multilineRows = 4;
+
+    _applyMultiline() {
+        const on = !!this.properties.multiline;
+        if (!this.widget) return;
+        this.widget.options.multiline = on;
+        if (on) this.widget.options.lines = ConstantString.multilineRows;
+        else delete this.widget.options.lines;
+        const min = this.computeSize();
+        this.setSize([Math.max(this.size[0], min[0]), on ? Math.max(this.size[1], min[1]) : min[1]]);
+    }
+
+    onPropertyChanged(name) {
+        if (name === "multiline") this._applyMultiline();
+    }
+
+    onConfigure() {
+        if (this.properties.multiline) this._applyMultiline();
+    }
+
+    // saved only when on, so documents without it keep their exact form
+    onSerialize(o) {
+        if (o.properties && !o.properties.multiline) delete o.properties.multiline;
     }
 
     onExecute() {

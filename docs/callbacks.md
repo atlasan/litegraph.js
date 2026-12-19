@@ -255,6 +255,7 @@ The tables below are generated from those maps by `npm run docs:callbacks` (`too
 |  | `onOpenSubgraph` | `graph: LGraph, previous: LGraph` |
 |  | `onCloseSubgraph` | `graph: LGraph, previous: LGraph, node: LGraphNode \| undefined` |
 |  | `onShowNodePanel` | `node: LGraphNode` |
+|  | `onShowGroupPanel` | `group: LGraphGroup` |
 |  | `onSearchBoxSelection` | `type: string, event: Event, canvas: LGraphCanvas` |
 | Drawing | `onRender` | `element: HTMLCanvasElement, ctx: CanvasRenderingContext2D` |
 |  | `onRenderBackground` | `element: HTMLCanvasElement, ctx: CanvasRenderingContext2D` |

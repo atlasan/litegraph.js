@@ -1544,6 +1544,8 @@ export type SerializedLGraphGroup = {
     bounding: LGraphGroup["_bounding"];
     color: LGraphGroup["color"];
     font: LGraphGroup["font"];
+    /** only when the group has properties */
+    properties?: Record<string, unknown>;
 };
 export declare class LGraphGroup {
     /** numeric id assigned by the graph */
@@ -1565,6 +1567,12 @@ export declare class LGraphGroup {
     /** sets the execution mode of every node inside; returns the nodes changed */
     /** nodes whose type refuses the mode keep theirs and are listed in the result's (non-enumerable) skipped */
     setNodesMode(mode: number): LGraphNode[] & { readonly skipped: LGraphNode[] };
+    /** free key/value data; serialized only when it has entries */
+    properties: Record<string, unknown>;
+    /** `onPropertyChanged(name, value, previous)` may return false to refuse; true when the value changed */
+    setProperty(name: string, value: unknown): boolean;
+    removeProperty(name: string): boolean;
+    onPropertyChanged?(name: string, value: unknown, previous: unknown): boolean | void;
 }
 
 /** An event delivered by LGraphEventTarget. */
@@ -2014,6 +2022,8 @@ export declare class LGraphCanvas {
     onNodeDeselected: ((node: LGraphNode) => void) | null;
     /** Called by `LGraphCanvas.processNodeDblClicked` */
     onShowNodePanel: ((node: LGraphNode) => void) | null;
+    /** Called by `LGraphCanvas.openGroupPanel` ("Edit group…"); a handled result skips the built-in panel */
+    onShowGroupPanel?: ((group: LGraphGroup) => unknown) | null;
     /** Called by `LGraphCanvas.processNodeDblClicked` */
     onNodeDblClicked: ((node: LGraphNode) => void) | null;
     /** Called by `LGraphCanvas.selectNodes` */
@@ -2317,6 +2327,14 @@ export declare class LGraphCanvas {
     clickNodeTitleButton(node: LGraphNode, button: NodeTitleButton, e: any): void;
     /** the group's header toggle rectangle [x, y, w, h] (setting LiteGraph.Group.HeaderToggle), or null */
     getGroupToggleRect(group: LGraphGroup): number[] | null;
+    /** the group a left press moves when zoomed out (big overlaid title, or the body with LiteGraph.Group.FarBodyDrag), else null */
+    getGroupFarDragTarget(x: number, y: number, node?: LGraphNode | null): LGraphGroup | null;
+    /** LiteGraph.Group.TitleMaxLines; 0 means no limit */
+    getGroupTitleMaxLines(): number;
+    /** whether this node's or group's title is edited on several lines (LiteGraph.Node/Group.MultilineTitle) */
+    isMultilineTitle(item: LGraphNode | LGraphGroup): boolean;
+    /** opens the group panel unless onShowGroupPanel handles it */
+    openGroupPanel(group: LGraphGroup): HTMLElement | null;
     isGroupMuted(group: LGraphGroup): boolean;
     /** mute or restore recorded node modes in one undo step, returning the first member mode */
     toggleGroupMuted(group: LGraphGroup): number;
@@ -2544,6 +2562,7 @@ export interface LGraphCanvasHooks {
     onOpenSubgraph: [graph: LGraph, previous: LGraph];
     onCloseSubgraph: [graph: LGraph, previous: LGraph, node: LGraphNode | undefined];
     onShowNodePanel: [node: LGraphNode];
+    onShowGroupPanel: [group: LGraphGroup];
     onSearchBoxSelection: [type: string, event: Event, canvas: LGraphCanvas];
     // drawing
     onRender: [element: HTMLCanvasElement, ctx: CanvasRenderingContext2D];
@@ -3414,7 +3433,10 @@ export declare class NumberWidget extends BaseWidget<number> {
 export declare class ComboWidget extends BaseWidget {
     resolveValues(node: LGraphNode): any[] | Record<string, any>;
 }
-export declare class TextWidget extends BaseWidget<string> {}
+/** A string value; with options.multiline it is edited in a text box and shows options.lines rows (default LiteGraph.Widget.TextLines). */
+export declare class TextWidget extends BaseWidget<string, { multiline?: boolean; lines?: number }> {
+    getTextRows(): number;
+}
 /** A colour value: a swatch (click: the browser colour picker, alpha kept) and its text (click the label to type it). */
 export declare class ColorWidget extends BaseWidget<string> {
     static lastPicker: HTMLInputElement | null;
@@ -3904,6 +3926,12 @@ export interface NodeSearchResult {
     favorite: boolean;
 }
 export declare class NodeSearch {
+    /** how much a synonym match counts against a direct match (0.6) */
+    static SYNONYM_FACTOR: number;
+    /** adds a group of words that mean the same in a search (merged with groups sharing a word) */
+    static registerSynonyms(words: string[]): void;
+    /** the other words of a word's synonym group, normalized */
+    static synonymsOf(word: string): string[];
     /** the 0.18 prefixes; QUERY_PREFIXES lists every built-in */
     static FILTER_PREFIXES: string[];
     static readonly QUERY_PREFIXES: Readonly<Record<string, { describe: string; empty?: boolean; values?(): string[]; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean }>>;

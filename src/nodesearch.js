@@ -240,7 +240,63 @@ const INITIALS_FIELDS = new Set(["title", "type", "aliases"]);
 const OPERATOR_RUN = /[=!<>&|+\-*/%^]+/g;
 const OPERATOR_ONLY = /^[=!<>&|+\-*/%^]+$/;
 
+/**
+ * Words that mean the same thing in a node search. A query word with no direct match is also
+ * tried as each word of its group, scored at NodeSearch.SYNONYM_FACTOR. Add groups with
+ * NodeSearch.registerSynonyms; LiteGraph.Search.Synonyms switches the expansion off.
+ */
+const NODE_SEARCH_SYNONYMS = [
+    ["string", "text", "str", "multiline", "textarea"],
+    ["number", "float", "int", "integer", "num", "numeric", "double"],
+    ["boolean", "bool", "toggle", "flag", "checkbox", "switch"],
+    ["array", "list", "sequence", "vector"],
+    ["object", "dict", "dictionary", "record", "struct"],
+    ["concatenate", "concat", "join", "append"],
+    ["remove", "delete", "erase"],
+    ["print", "log", "console"],
+    ["watch", "inspect", "preview", "monitor"],
+    ["compare", "equal", "equals"],
+    ["image", "picture", "texture"],
+    ["random", "rand", "noise"],
+];
+
 export class NodeSearch {
+
+    /** how much a synonym match counts against a direct match of the same strength */
+    static SYNONYM_FACTOR = 0.6;
+    static _synonyms = null;
+
+    /**
+     * Adds a group of words that mean the same thing (merged with the groups they share a word with).
+     * @param {string[]} words
+     */
+    static registerSynonyms(words) {
+        const table = NodeSearch._synonymTable();
+        const group = new Set();
+        for (const word of words ?? []) {
+            const key = NodeSearch.normalize(word);
+            if (!key) continue;
+            group.add(key);
+            for (const other of table.get(key) ?? []) group.add(other);
+        }
+        for (const word of group) table.set(word, group);
+        NodeSearch._prepared = new WeakMap(); // prepared queries hold their synonyms
+    }
+
+    /** the other words of a word's synonym group (normalized), or [] */
+    static synonymsOf(word) {
+        const key = NodeSearch.normalize(word);
+        const group = NodeSearch._synonymTable().get(key);
+        return group ? [...group].filter((other) => other !== key) : [];
+    }
+
+    static _synonymTable() {
+        if (!NodeSearch._synonyms) {
+            NodeSearch._synonyms = new Map();
+            for (const group of NODE_SEARCH_SYNONYMS) NodeSearch.registerSynonyms(group);
+        }
+        return NodeSearch._synonyms;
+    }
 
     /** the 0.18 prefixes (kept for compatibility; see QUERY_PREFIXES for all built-ins) */
     static FILTER_PREFIXES = ["i", "o", "c", "s"];
@@ -1042,6 +1098,20 @@ export class NodeSearch {
                     if (match) consider(field, i, match, weight);
                 }
             }
+            // no direct match: the word's synonyms ("text" finds string nodes), whole words only
+            if (!best && item.synonyms?.length) {
+                for (const field in entry.fields) {
+                    const weight = (weights[field] ?? 0) * NodeSearch.SYNONYM_FACTOR;
+                    if (!weight || field === "description") continue;
+                    const values = entry.fields[field];
+                    for (let i = 0; i < values.length; i++) {
+                        for (const synonym of item.synonyms) {
+                            const match = NodeSearch._matchStrict(synonym, values[i], false);
+                            if (match && values[i].tokens?.includes(synonym)) consider(field, i, match, weight);
+                        }
+                    }
+                }
+            }
             if (!phrase && (!best || best.score < fuzzyCeiling) && term.length >= 3) {
                 for (const field of FUZZY_FIELDS) {
                     const weight = weights[field] ?? 0;
@@ -1151,7 +1221,10 @@ export class NodeSearch {
                     // any other word with operator characters ("ease-in", "data->tex") is searched as text, as before
                     if (NodeSearch._setting("LiteGraph.Search.Operators") !== false && (OPERATOR_ONLY.test(term) || /^[a-z]?(?:[=!<>&|+\-*/%^]+[a-z]?)+$/.test(term))) {
                         for (const op of NodeSearch.operatorTokens(term)) terms.push({ term: op, mask: 0, phrase: null, operator: true });
-                    } else terms.push({ term, mask: NodeSearch.letterMask(term), phrase: null });
+                    } else {
+                        const synonyms = NodeSearch._setting("LiteGraph.Search.Synonyms") !== false ? NodeSearch.synonymsOf(term) : [];
+                        terms.push({ term, mask: NodeSearch.letterMask(term), phrase: null, synonyms });
+                    }
                 }
             }
             prepared = { source, terms0: query.terms, terms };

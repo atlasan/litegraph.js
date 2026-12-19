@@ -24,6 +24,30 @@ export class LGraphGroup {
         this._nodes = [];
         this._groups = [];
         this.graph = null;
+        /** free key/value data of the group; serialized only when it has entries */
+        this.properties = {};
+    }
+
+    /**
+     * Sets a group property. `onPropertyChanged(name, value, previous)` may return false to refuse it.
+     * @returns {boolean} true when the value changed
+     */
+    setProperty(name, value) {
+        if (!name) return false;
+        this.properties ??= {};
+        const previous = this.properties[name];
+        if (Object.is(previous, value)) return false;
+        if (this.onPropertyChanged?.(name, value, previous) === false) return false;
+        if (value === undefined) delete this.properties[name];
+        else this.properties[name] = value;
+        this.setDirtyCanvas?.(true, true);
+        return true;
+    }
+
+    /** removes a group property; true when there was one */
+    removeProperty(name) {
+        if (!this.properties || !(name in this.properties)) return false;
+        return this.setProperty(name, undefined);
     }
 
     set pos(v) {
@@ -65,10 +89,12 @@ export class LGraphGroup {
         this.color = o.color;
         if(o.font_size)
             this.font_size = o.font_size;
+        this.properties = o.properties && typeof o.properties === "object" && !Array.isArray(o.properties)
+            ? LiteGraph.cloneObject(o.properties) : {};
         // keep fields this runtime does not model (e.g. another editor's id/flags/locked) for serialize
         this.extra_fields = {};
         for (const key in o) {
-            if (!["id", "title", "bounding", "color", "font_size"].includes(key)) {
+            if (!["id", "title", "bounding", "color", "font_size", "properties"].includes(key)) {
                 this.extra_fields[key] = LiteGraph.cloneObject(o[key]);
             }
         }
@@ -81,6 +107,7 @@ export class LGraphGroup {
      * - bounding: Array<number> - The bounding box coordinates [x, y, width, height].
      * - color: string - The color of the group.
      * - font_size: number - The font size of the group.
+     * - properties: Object - the group's properties, only when it has some.
      */
     serialize() {
         var b = this._bounding;
@@ -91,6 +118,8 @@ export class LGraphGroup {
             bounding: Array.from(b, (value) => Math.round(value)), // plain array, not a typed array (JSON tuple)
             color: this.color,
             font_size: this.font_size,
+            // only when set, so documents without group properties keep their exact form
+            ...(this.properties && Object.keys(this.properties).length ? { properties: LiteGraph.cloneObject(this.properties) } : {}),
         };
     }
 
@@ -143,7 +172,9 @@ export class LGraphGroup {
             box[3] = Math.max(box[3], bounding[1] + bounding[3]);
         }
         if (!Number.isFinite(box[0])) return false;
-        const title = (this.font_size ?? LiteGraph.DEFAULT_GROUP_FONT_SIZE ?? 24) * 1.4;
+        // room for every title line (a title with line breaks has several)
+        const lines = String(this.title ?? "").split("\n").length;
+        const title = (this.font_size ?? LiteGraph.DEFAULT_GROUP_FONT_SIZE ?? 24) * (0.4 + lines);
         this._bounding[0] = box[0] - padding;
         this._bounding[1] = box[1] - padding - title;
         this._bounding[2] = box[2] - box[0] + padding * 2;

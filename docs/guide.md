@@ -562,7 +562,7 @@ LiteGraph.registerValueType("percent", {
 | `int` | `integer`, `INT` | number (`step: 1`, rounded) | number field |
 | `slider` | | slider | range and number |
 | `string` | `str`, `STRING` | text | text field |
-| `text` | `multiline`, `textarea` | text | growing text area (Ctrl+Enter applies) |
+| `text` | `multiline`, `textarea` | text | growing text area (Ctrl+Enter applies); on the node, `options.lines` rows (default `LiteGraph.Widget.TextLines`) |
 | `enum` | `combo`, `COMBO`, `select` | combo | select (with a filter above 12 choices) |
 | `color` | `colour`, `COLOR` | color | swatch, picker, text, presets |
 | `vec2`, `vec3`, `vec4` | `VEC3`, … | vector | X / Y / Z / W fields |
@@ -723,7 +723,15 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.Reroute.WireDrag` | `reroute` | dragging a wire adds a reroute and bends it; `move-input` moves the link's target end (the old marker drag); `off` leaves the wire body to panning and selection |
 | `LiteGraph.Canvas.Reroute.NodeOnWire` | `off` | `insert`: a single unlinked node dropped on a wire is inserted into that link |
 | `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
-| `LiteGraph.Group.TitleOverlay` | off | between `TitleOverlayMinZoom` (0.2) and `TitleOverlayMaxZoom` (0.6), draw each group's title over its nodes. Display only |
+| `LiteGraph.Group.TitleOverlay` | off | between `TitleOverlayMinZoom` (0.2) and `TitleOverlayMaxZoom` (0.6), draw each group's title over its nodes |
+| `LiteGraph.Group.TitleOverlayDrag` | on | a press on a drawn overlay title moves its group, even over a node. Off: the overlay is display only |
+| `LiteGraph.Group.FarBodyDrag` | off | below the zoom `LiteGraph.Group.FarZoom` (0.5), a press on a group's empty body moves the group, whatever `BodyDrag` says |
+| `LiteGraph.Group.MenuPosition` | `top` | right-clicking a group's body puts **Edit Group** and **Select nodes** first; `bottom`: after the canvas entries, as before |
+| `LiteGraph.Group.MultilineTitle` | on | group titles are edited in a text box (Enter adds a line, Ctrl+Enter applies) and each line is drawn; the title band grows with the lines |
+| `LiteGraph.Group.TitleMaxLines` | 0 | most title lines drawn (0: all); the band never grows beyond it |
+| `LiteGraph.Node.MultilineTitle` | off | node titles are edited in a text box too (still drawn on one line) |
+| `LiteGraph.Widget.TextLines` | 1 | rows shown by a multi-line text widget that sets no `lines` of its own; 1 keeps the one-line look |
+| `LiteGraph.Search.Synonyms` | on | a word with no direct match is also tried as its synonyms (*text* / *string*, *list* / *array*, *float* / *number*, *bool* / *toggle*, …), ranked below direct matches |
 | `LiteGraph.Canvas.LiveClassDefaults` | on | node types with `static live = true` (Watch) are drawn whole in Live mode |
 | `LiteGraph.Search.Operators` | on | `>`, `<=`, `a>b` match whole operators (titles, slot names, presets, enum values such as Condition's OP), and words such as *greater* or *not equal* find them; `->` no longer matches `>` |
 | `LiteGraph.Search.TypeWords` | on | *gives boolean* / *returns number* filter outputs (like `o:`), *takes string* inputs (like `i:`) |
@@ -797,6 +805,10 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
   - the corner handle resizes.
 
   The setting `LiteGraph.Group.BodyDrag` is `pan` (default) or `move`, where a body drag moves the group as in older LiteGraph.
+- **Zoomed out:** three separate settings. `LiteGraph.Group.TitleOverlay` shows the big titles over the nodes; `TitleOverlayDrag` (on) lets a press on a big title move the group; `FarBodyDrag` (off) lets a press on the body move it below the zoom `FarZoom`. `canvas.getGroupFarDragTarget(x, y, node)` says which group such a press moves.
+- **Edit group:** right-clicking a group's body lists **Edit Group** and **Select nodes** first (`LiteGraph.Group.MenuPosition`). **Edit group…** opens the group panel: title (multi-line), colour, font size and the group's properties; `canvas.openGroupPanel(group)` opens it, and the `onShowGroupPanel` callback can replace it. **Title** edits the title in place.
+- **Multi-line titles:** a title with line breaks draws each line (`LiteGraph.Group.MultilineTitle`, `TitleMaxLines`); the title band and `fitToContents` make room for them. The title stays a plain string, so other editors read it unchanged.
+- **Properties:** `group.properties` holds free data; `group.setProperty(name, value)` (with `onPropertyChanged`, which may refuse) and `removeProperty(name)`. Saved as `properties` only when there are some.
 - **Title size:** with `LiteGraph.Group.TitleScale` (on by default) the title stays between `LiteGraph.Group.TitleMinPx` (12) and `TitleMaxPx` (48) pixels on screen: readable when zoomed out, not huge when zoomed in. Off, it scales with the canvas as before. The title band (selection and title drag) follows the drawn size: `canvas.getGroupTitleFontSize(group)`, `getGroupTitleHeight`, `isOverGroupTitle`.
 - **Group actions** open from the title ellipsis or **Edit Group** in the context menu. **Mode for all nodes** records each member’s original mode. **Restore previous node modes** works across successive mode changes and saving and reopening. It leaves individually edited nodes and nodes outside the group alone. Hide the ellipsis with `LiteGraph.Group.HeaderToggle`.
 - **Alignment** shows dashed guides when a dragged node or group comes within five screen pixels of a matching edge or centre. A guide takes priority over grid rounding along its axis. Group resizing can align the right and bottom edges. Hold Shift to ignore item guides or disable `LiteGraph.Canvas.SnapToItems`. Only nodes and groups within `LiteGraph.Canvas.SnapRange` screen pixels (300) are compared, and of those the `LiteGraph.Canvas.SnapMaxItems` nearest (12; 0 for no limit). A grid built at the start of the drag finds them, so large graphs stay smooth.
@@ -828,6 +840,8 @@ Use its X, press Esc, or click outside to dismiss it. Moving the pointer away ke
 - initials: `tuc` finds *toUpperCase*, `mtn` finds `math/to_number`;
 - typos: one wrong, missing, extra or swapped letter from 4 letters (`clmap` → *Clamp*), two from 8;
 - letters in order: `mltpy` → *Multiply*.
+
+A word that matches nothing directly also tries its synonyms, ranked below direct matches: *text* finds the string nodes and *string* the Text widget (`LiteGraph.Search.Synonyms`; `NodeSearch.registerSynonyms(["gizmo", "widget"])` adds a group).
 
 Exact titles rank first, then words, prefixes, initials, substrings, typos and letters in order. Words in query order rank higher (`xyz to vec3` puts *XYZ->Vec3* first). The setting `LiteGraph.Search.Fuzzy` (`typo`, `subsequence` or `off`) turns the forgiving tiers down; `LiteGraph.nodeSearch.configure({fuzzy, weights})` does the same from code and changes the field weights. Phrases and filters can be added to the words:
 

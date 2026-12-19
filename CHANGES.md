@@ -3,6 +3,14 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Groups when zoomed out, Edit group, multi-line text, search synonyms.** [Plan](agents/plans/2026-12-19-groups-text-and-search.md)
+  * Zoomed out, a press on a group's big overlay title moves the group (`LiteGraph.Group.TitleOverlayDrag`, on), and optionally a press on its body (`LiteGraph.Group.FarBodyDrag` below `LiteGraph.Group.FarZoom`, off).
+  * Right-clicking a group lists **Edit Group** and **Select nodes** first (`LiteGraph.Group.MenuPosition`). The group menu starts with **Edit group…**, a group panel with a multi-line title, colour, font size and properties.
+  * Group titles can have several lines (`LiteGraph.Group.MultilineTitle`, `TitleMaxLines`); `LiteGraph.canvasFillTextMultiline` keeps line breaks. Groups have `properties`, saved only when set.
+  * One title editor: node and group titles use the canvas prompt, in one undo step; a multi-line prompt adds lines with Enter and applies with Ctrl+Enter. `LiteGraph.Node.MultilineTitle` (off) makes node titles multi-line too.
+  * Multi-line text widgets can show several rows on the node (`options.lines`, `LiteGraph.Widget.TextLines`, default 1). Const String has a `multiline` property.
+  * Search tries synonyms for words with no direct match: *text* and *string*, *list* and *array*, *float* and *number*, *bool* and *toggle* (`LiteGraph.Search.Synonyms`, `NodeSearch.registerSynonyms`). A test keeps every core node described and tagged.
+
 * **`lg setup`: one place to check and fix the setup.** `./lg.sh setup` (`lg setup` on Windows, `bun run setup`, `npm run setup`; alias `doctor`) checks Bun, Node against `.nvmrc`, npm, Python, git, the dependencies against `package-lock.json`, the local build and Firefox, then offers each fix: the dependency install (Bun from the npm lockfile, else `npm ci`), the build, and the official Bun installer, which runs only after a yes. `--check` exits 1 when the gate cannot run, `--json` is for tools, `--yes` runs the automatic fixes and `--install-bun` adds the installer. The menu has a **Setup check**, and `lg start` and the menu point to `lg setup` when dependencies or Bun are missing. New scripts `editor:bun:watch` and `graphrunner:bun:watch` restart the servers with `bun --watch`. [Bun track](agents/plans/2026-12-19-bun-track.md)
 
 * **Custom outputs off by default.** **Create output**, **Expose as output** and output widgets need `LiteGraph.Node.CustomOutputs` (*Allow custom outputs and output widgets*) or `static allowCustomOutputs = true` on the node type; disabled entries name the setting. A computed output never offers a widget; one found in an older document is read-only and shows the output's value instead of replacing it. A custom event output gets a button that fires it, also after reloading. The node API (`exposeSlotValue`, `attachSlotWidget`) is unchanged.

@@ -872,6 +872,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Search.ShowDeprecated", name: "Show deprecated nodes in search", default: false });
             this.settings.define({ id: "LiteGraph.Search.ShowExperimental", name: "Show experimental nodes in search", default: true });
             this.settings.define({ id: "LiteGraph.Search.Fuzzy", name: "Forgiving node search", type: "combo", options: ["typo", "subsequence", "off"], default: "typo", tooltip: "typo: also match one or two wrong letters and letters in order; subsequence: letters in order only; off: prefixes, words, initials and substrings only." });
+            this.settings.define({ id: "LiteGraph.Search.Synonyms", name: "Search with synonyms", default: true, tooltip: "A word that matches nothing directly is also tried as its synonyms (text and string, list and array, float and number, bool and toggle, ...), ranked below direct matches. NodeSearch.registerSynonyms adds groups. Off: only the words typed." });
             this.settings.define({ id: "LiteGraph.Search.Operators", name: "Search operators as symbols", default: true, tooltip: "\">\", \"<=\", \"a>b\" find comparisons and other nodes with that operator (not \"->\"); words such as greater, less and not equal find them too. Off: symbols are plain text, as before." });
             this.settings.define({ id: "LiteGraph.Search.TypeWords", name: "Understand \"gives\" and \"takes\" in search", default: true, tooltip: "\"gives boolean\" and \"returns number\" filter by output type (like o:), \"takes string\" by input type (like i:)." });
             this.settings.define({ id: "LiteGraph.Search.Weights", name: "Node search ranking", type: "combo", options: Object.keys(NodeSearch.PRESETS), default: "balanced", tooltip: "balanced: text first, then favourites, recents and frequency; strict: text only, no typo or subsequence matching; habit: favourites, recents and frequency weigh more." });
@@ -907,13 +908,29 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Group.BodyDrag", name: "Dragging a group's empty body", type: "combo", options: ["pan", "move"], default: "pan", tooltip: "pan: moves the view; the title bar or Alt+drag moves the group. move: moves the group (legacy LiteGraph)." });
             this.settings.define({ id: "LiteGraph.Group.TitleScale", name: "Keep group titles readable at every zoom", default: true, tooltip: "The title's on-screen size stays between the min and max px below. Off: the title scales with the canvas (legacy)." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverflow", name: "Allow group titles to extend past their bounds", default: false });
+            this.settings.define({ id: "LiteGraph.Group.MenuPosition", name: "Group entries in the canvas menu", type: "combo", options: ["top", "bottom"], default: "top",
+                tooltip: "Right-clicking a group's body: top puts Edit Group and Select nodes first; bottom puts them after the canvas entries (as before)." });
+            this.settings.define({ id: "LiteGraph.Group.MultilineTitle", name: "Edit group titles on several lines", default: true,
+                tooltip: "On: the group title editor is a text box where Enter adds a line and Ctrl+Enter accepts; each line is drawn on its own line and the title band grows with it. Off: a one-line field (Enter accepts)." });
+            this.settings.define({ id: "LiteGraph.Group.TitleMaxLines", name: "Most group title lines drawn", type: "number", default: 0, min: 0, max: 20, step: 1,
+                tooltip: "0: all lines (wrapped titles as before). A number: lines past it are not drawn, and the title band never grows beyond it." });
+            this.settings.define({ id: "LiteGraph.Node.MultilineTitle", name: "Edit node titles on several lines", default: false,
+                tooltip: "On: the node title editor is a text box where Enter adds a line and Ctrl+Enter accepts. Off: a one-line field (legacy). Node titles are still drawn on one line." });
+            this.settings.define({ id: "LiteGraph.Widget.TextLines", name: "Lines shown by multi-line text widgets", type: "number", default: 1, min: 1, max: 20, step: 1,
+                tooltip: "For text widgets marked multi-line (such as the 'text' and 'code' value types) that don't set their own line count. 1: one line, as before; the full text opens in a text box when clicked. More: the label on the first row and the wrapped text below. Nodes saved with a smaller size may need resizing." });
             this.settings.define({ id: "LiteGraph.Group.TitleTooltip", name: "Show full group title on hover", default: true });
             this.settings.define({ id: "LiteGraph.Group.TitleMinPx", name: "Smallest group title on screen (px)", type: "number", default: 12 });
             this.settings.define({ id: "LiteGraph.Group.TitleMaxPx", name: "Largest group title on screen (px)", type: "number", default: 48 });
             this.settings.define({ id: "LiteGraph.Canvas.LiveClassDefaults", name: "Show display nodes in Live mode", default: true,
                 tooltip: "Node types that declare it (such as Watch) are drawn whole in Live mode. A node's own Show in Live mode choice always wins. Off: only the node's choice and the legacy rule (nodes that draw content)." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverlay", name: "Draw group titles over their nodes when zoomed out", default: false,
-                tooltip: "Between the two zoom levels below, each group's title is drawn centred over the nodes it contains. Display only: clicks go to what is underneath." });
+                tooltip: "Between the two zoom levels below, each group's title is drawn centred over the nodes it contains. Whether a press on it moves the group is the next setting." });
+            this.settings.define({ id: "LiteGraph.Group.TitleOverlayDrag", name: "Drag a group by its zoomed-out title", default: true,
+                tooltip: "On: pressing a big group title drawn over the nodes moves the group with its contents (Ctrl is box selection as usual). Off: the title is display only and presses go to what is underneath." });
+            this.settings.define({ id: "LiteGraph.Group.FarBodyDrag", name: "Drag groups by their body when zoomed out", default: false,
+                tooltip: "On: below the zoom level of the next setting, pressing a group's empty body (not a node) moves the group, as its title does, whatever 'Dragging a group's empty body' says. Off: the body behaves as at every zoom." });
+            this.settings.define({ id: "LiteGraph.Group.FarZoom", name: "Zoomed out means below zoom", type: "number", default: 0.5, min: 0.05, max: 4, step: 0.05,
+                tooltip: "Used by 'Drag groups by their body when zoomed out'. 1 is 100%; 0.5 is half size." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverlayMinZoom", name: "Group title overlay from zoom", type: "number", default: 0.2, min: 0, max: 4, step: 0.05 });
             this.settings.define({ id: "LiteGraph.Group.TitleOverlayMaxZoom", name: "Group title overlay up to zoom", type: "number", default: 0.6, min: 0, max: 4, step: 0.05 });
             this.settings.define({ id: "LiteGraph.Subgraph.PasteLinked", name: "Pasted or duplicated subgraphs share their definition", default: true });
@@ -1912,32 +1929,42 @@ export class LiteGraphClass {
      * @param {*} y 
      * @param {*} maxWidth 
      * @param {*} lineHeight 
+     * @param {number} [maxLines] - draw at most this many lines (default: all)
      * @returns {Object} `{lines, height}`: the lines drawn and the total height (`max`: the width of the last wrapped line)
+     * Line breaks ("\n") start a new line; each paragraph then wraps on spaces at maxWidth.
      */
-    canvasFillTextMultiline(context, text, x, y, maxWidth, lineHeight) {
-        var words = (text+"").trim().split(' ');
-        var line = '';
+    canvasFillTextMultiline(context, text, x, y, maxWidth, lineHeight, maxLines = Infinity) {
         var ret = {lines: [], maxW: 0, height: 0};
-        if (words.length>1) {
-            for(var n = 0; n < words.length; n++) {
-                var testLine = line + words[n] + ' ';
-                var metrics = context.measureText(testLine);
-                var testWidth = metrics.width;
-                if (testWidth > maxWidth && n > 0) {
-                    context.fillText(line, x, y+(lineHeight*ret.lines.length));
-                    line = words[n] + ' ';
-                    // y += lineHeight;
-                    ret.max = testWidth;
-                    ret.lines.push(line);
-                }else{
-                    line = testLine;
+        const limit = maxLines > 0 ? maxLines : Infinity;
+        const emit = (line) => {
+            if (ret.lines.length >= limit) return false;
+            context.fillText(line, x, y + (lineHeight * ret.lines.length));
+            ret.lines.push(line);
+            return true;
+        };
+        const paragraphs = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+        // legacy: a single paragraph is trimmed
+        if (paragraphs.length === 1) paragraphs[0] = paragraphs[0].trim();
+        for (const paragraph of paragraphs) {
+            var words = paragraph.split(' ');
+            var line = '';
+            if (words.length > 1) {
+                for (var n = 0; n < words.length; n++) {
+                    var testLine = line + words[n] + ' ';
+                    var testWidth = context.measureText(testLine).width;
+                    if (testWidth > maxWidth && n > 0) {
+                        ret.max = testWidth;
+                        if (!emit(line)) break;
+                        line = words[n] + ' ';
+                    } else {
+                        line = testLine;
+                    }
                 }
+            } else {
+                line = words[0];
             }
-        } else {
-            line = words[0];
+            if (!emit(line)) break;
         }
-        context.fillText(line, x, y+(lineHeight*ret.lines.length));
-        ret.lines.push(line);
         ret.height = lineHeight*ret.lines.length || lineHeight;
         return ret;
     }

@@ -1231,10 +1231,18 @@ export class LGraphCanvas {
             return;
         }
 
+        // zoomed out: a big overlaid group title, or a group's body (see getGroupFarDragTarget)
+        const farGroup = e.which == 1 && !this.userInput_isNotPrimary && !this._space_pan && !e.ctrlKey && !this.read_only
+            ? this.getGroupFarDragTarget(e.canvasX, e.canvasY, node) : null;
+
         // space held: a press pans the view, whatever is under the pointer
         if (e.which == 1 && !this.userInput_isNotPrimary && this._space_pan && this.allow_dragcanvas) {
             this.canvas.style.cursor = "grabbing";
             this._dragCanvasGesture(e, false);
+        } else if (farGroup) {
+            LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "zoomed-out group drag", farGroup);
+            this.selectItem(farGroup, e.shiftKey);
+            this._dragGroupGesture(farGroup, false);
         } else
 
         // left button mouse / single finger
@@ -8120,10 +8128,11 @@ export class LGraphCanvas {
             }
             ctx.font = font_size + "px "+this.options.groups_title_font;
             ctx.textAlign = this.options.groups_title_alignment;
+            const maxLines = this.getGroupTitleMaxLines();
             if (this.options.groups_title_wrap && !overflow) {
-                LiteGraph.canvasFillTextMultiline(ctx, group.title, pos[0] + 4, pos[1] + font_size, textWidth, font_size);
-            }else{
-                ctx.fillText(group.title, pos[0] + 4, pos[1] + font_size);
+                LiteGraph.canvasFillTextMultiline(ctx, group.title, pos[0] + 4, pos[1] + font_size, textWidth, font_size, maxLines);
+            } else {
+                LiteGraph.canvasFillTextMultiline(ctx, group.title, pos[0] + 4, pos[1] + font_size, Infinity, font_size, maxLines);
             }
             ctx.restore();
             this.drawGroupToggle(group, ctx, toggleRect);
@@ -8171,10 +8180,12 @@ export class LGraphCanvas {
     /**
      * Group titles drawn over their member nodes (setting `LiteGraph.Group.TitleOverlay`), only
      * between `TitleOverlayMinZoom` and `TitleOverlayMaxZoom`, so a zoomed-out graph stays readable.
-     * Sized by the group title settings (getGroupTitleFontSize), twice as large. Display only.
+     * Sized by the group title settings (getGroupTitleFontSize), twice as large. With
+     * LiteGraph.Group.TitleOverlayDrag a press on one moves its group (getGroupFarDragTarget).
      * @returns {number} how many titles were drawn
      */
     drawGroupTitleOverlays(ctx) {
+        this._groupOverlayRects = null;
         if (this._groupSetting("TitleOverlay", false) !== true || !this.graph?._groups?.length) return 0;
         const scale = this.ds.scale;
         const min = Number(this._groupSetting("TitleOverlayMinZoom", 0.2)) || 0;
@@ -8182,11 +8193,13 @@ export class LGraphCanvas {
         if (scale < min || !(scale <= max)) return 0;
         const [vx, vy, vw, vh] = this.visible_area;
         let drawn = 0;
+        const rects = this._groupOverlayRects = [];
         ctx.save();
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         for (const group of this.graph._groups) {
-            const title = String(group.title ?? "").trim();
+            // the first line of a multi-line title
+            const title = String(group.title ?? "").trim().split("\n")[0].trim();
             if (!title) continue;
             // the members' bounds, else the group's body
             let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -8212,15 +8225,58 @@ export class LGraphCanvas {
             ctx.globalAlpha = this.editor_alpha;
             ctx.fillStyle = "#FFF";
             ctx.fillText(text, cx, cy);
+            rects.push({ group, rect: [cx - width / 2, cy - size * 0.75, width, size * 1.5] });
             drawn++;
         }
         ctx.restore();
         return drawn;
     }
 
-    /** height of a group's title band in graph units (first title line) */
+    /**
+     * The group a left press moves when zoomed out, or null for the usual handling:
+     * - a big title drawn by LiteGraph.Group.TitleOverlay, when LiteGraph.Group.TitleOverlayDrag is on
+     *   (default), even over a node;
+     * - a group's body (not a node, its header toggle or resize corner) below the zoom
+     *   LiteGraph.Group.FarZoom, when LiteGraph.Group.FarBodyDrag is on (default off).
+     * @param {number} x graph space
+     * @param {number} y graph space
+     * @param {object} [node] the node under the pointer, if any
+     */
+    getGroupFarDragTarget(x, y, node = null) {
+        if (!this.graph) return null;
+        if (this._groupOverlayRects?.length && this._groupSetting("TitleOverlayDrag", true) && this._groupSetting("TitleOverlay", false) === true) {
+            for (let i = this._groupOverlayRects.length - 1; i >= 0; i--) {
+                const { group, rect } = this._groupOverlayRects[i];
+                if (group.graph === this.graph && LiteGraph.isInsideRectangle(x, y, ...rect)) return group;
+            }
+        }
+        if (node || this._groupSetting("FarBodyDrag", false) !== true) return null;
+        const farZoom = Number(this._groupSetting("FarZoom", 0.5));
+        if (!(this.ds.scale < farZoom)) return null;
+        const group = this.graph.getGroupOnPos(x, y);
+        if (!group) return null;
+        const toggleRect = this.getGroupToggleRect(group);
+        if (toggleRect && LiteGraph.isInsideRectangle(x, y, ...toggleRect)) return null;
+        const corner = LiteGraph.distance([x, y], [group.pos[0] + group.size[0], group.pos[1] + group.size[1]]);
+        if (corner * this.ds.scale < (this.options.groups_triangle_handler_size ?? 15)) return null;
+        return group;
+    }
+
+    /**
+     * Height of a group's title band in graph units: one line per line break in the title
+     * (at most getGroupTitleMaxLines), each 1.4 font sizes. A one-line title is one line.
+     */
     getGroupTitleHeight(group) {
-        return this.getGroupTitleFontSize(group) * 1.4;
+        const font = this.getGroupTitleFontSize(group);
+        const breaks = String(group?.title ?? "").split("\n").length;
+        const lines = Math.max(1, Math.min(breaks, this.getGroupTitleMaxLines() || Infinity));
+        return font * (0.4 + lines);
+    }
+
+    /** LiteGraph.Group.TitleMaxLines: how many title lines are drawn; 0 means no limit */
+    getGroupTitleMaxLines() {
+        const value = Number(this._groupSetting("TitleMaxLines", 0));
+        return value > 0 ? Math.floor(value) : 0;
     }
 
     /** true when a graph-space position is on the group's title band */
@@ -9630,8 +9686,8 @@ export class LGraphCanvas {
                 graph.onGraphChanged({ action: "rename" });
             });
             this.setDirty(true, true);
-        }, event);
-        dialog?.querySelector("input")?.select();
+        }, event, nodes.length === 1 && this.isMultilineTitle(nodes[0]));
+        dialog?.querySelector(".value")?.select?.();
         return true;
     }
 
@@ -9640,102 +9696,43 @@ export class LGraphCanvas {
     }
 
     // TODO refactor :: this is used fot title but not for properties!
+    /**
+     * Edits one field of a node or group (item.property, default "title") in the canvas prompt.
+     * Group titles are multi-line when LiteGraph.Group.MultilineTitle is on (default), node titles
+     * when LiteGraph.Node.MultilineTitle is on (default off). One undo step.
+     */
     static onShowNodeInfoEditor(item, options, e, menu, node) {
-        var property = item.property || "title";
-        var value = node[property];
+        const canvas = LGraphCanvas.active_canvas;
+        if (!canvas || !node) return null;
+        const property = item?.property || "title";
+        const type = item?.type;
+        const isGroup = node instanceof LiteGraph.LGraphGroup;
+        const multiline = !type && property === "title" && canvas.isMultilineTitle(node);
+        const dialog = canvas.prompt(property, node[property] ?? "", (text) => {
+            let value = text;
+            if (type === "Number") value = Number(text);
+            else if (type === "Boolean") value = Boolean(text);
+            if (Object.is(node[property], value)) return;
+            const apply = () => {
+                node[property] = value;
+                node.graph?.onGraphChanged?.({ action: isGroup ? "groupEdit" : "nodeEdit" });
+            };
+            if (node.graph?.transact) node.graph.transact(isGroup ? "groupEdit" : "nodeEdit", apply);
+            else apply();
+            node.setDirtyCanvas?.(true, true);
+        }, e, multiline);
+        dialog?.querySelector(".value")?.select?.();
+        return dialog;
+    }
 
-        // TODO refactor :: use createDialog ?
-
-        var dialog = document.createElement("div");
-        dialog.is_modified = false;
-        dialog.className = "graphdialog";
-        dialog.innerHTML =
-            "<span class='name'></span><input autofocus type='text' class='value'/><button>OK</button>";
-        dialog.close = () => {
-            dialog.parentNode?.removeChild(dialog);
-        };
-        var title = dialog.querySelector(".name");
-        title.innerText = property;
-        var input = dialog.querySelector(".value");
-
-        const inner = () => {
-            if (input) {
-                setValue(input.value);
-            }
-        };
-
-        if (input) {
-            input.value = value;
-            input.addEventListener("blur", function(_event) {
-                this.focus();
-            });
-            input.addEventListener("keydown", function(e) {
-                dialog.is_modified = true;
-                if (e.keyCode == 27) {
-                    // ESC
-                    dialog.close();
-                } else if (e.keyCode == 13) {
-                    inner(); // save
-                } else if (e.keyCode != 13 && e.target.localName != "textarea") {
-                    return;
-                }
-                e.preventDefault();
-                e.stopPropagation();
-            });
+    /** whether titles of this node or group are edited (and drawn) on several lines */
+    isMultilineTitle(item) {
+        if (item instanceof LiteGraph.LGraphGroup) return this._groupSetting("MultilineTitle", true) === true;
+        try {
+            return LiteGraph.settings?.get?.("LiteGraph.Node.MultilineTitle") === true;
+        } catch {
+            return false;
         }
-
-        var graphcanvas = LGraphCanvas.active_canvas;
-        var canvas = graphcanvas.canvas;
-
-        var rect = canvas.getBoundingClientRect();
-        var offsetx = -20;
-        var offsety = -20;
-        if (rect) {
-            offsetx -= rect.left;
-            offsety -= rect.top;
-        }
-
-        if (event) {
-            dialog.style.left = event.clientX + offsetx + "px";
-            dialog.style.top = event.clientY + offsety + "px";
-        } else {
-            dialog.style.left = (canvas.clientWidth || canvas.width) * 0.5 + offsetx + "px";
-            dialog.style.top = (canvas.clientHeight || canvas.height) * 0.5 + offsety + "px";
-        }
-
-        var button = dialog.querySelector("button");
-        button.addEventListener("click", inner);
-        canvas.parentNode.appendChild(dialog);
-
-        if(input) input.focus();
-
-        let dialogCloseTimer = null;
-
-        dialog.addEventListener("pointerleave", (_event) => {
-            if (LiteGraph.dialog_close_on_mouse_leave && !dialog.is_modified) {
-                dialogCloseTimer = setTimeout(dialog.close, LiteGraph.dialog_close_on_mouse_leave_delay);
-            }
-        });
-
-        dialog.addEventListener("pointerenter", (_event) => {
-            if (LiteGraph.dialog_close_on_mouse_leave && dialogCloseTimer) {
-                clearTimeout(dialogCloseTimer);
-            }
-        });
-
-        const setValue = (value) => {
-            switch (item.type) {
-                case "Number":
-                    value = Number(value);
-                    break;
-                case "Boolean":
-                    value = Boolean(value);
-                    break;
-            }
-            node[property] = value;
-            dialog.parentNode?.removeChild(dialog);
-            node.setDirtyCanvas(true, true);
-        };
     }
 
     // refactor: there are different dialogs, some uses createDialog some dont
@@ -9803,6 +9800,10 @@ export class LGraphCanvas {
         name_element.innerText = title;
         var value_element = dialog.querySelector(".value");
         value_element.value = value;
+        if (multiline) {
+            value_element.title = "Enter: new line. Ctrl+Enter: OK. Esc: cancel.";
+            value_element.rows = Math.min(8, Math.max(2, String(value ?? "").split("\n").length + 1));
+        }
 
         const input = value_element;
         input.addEventListener("keydown", (e) => {
@@ -9812,8 +9813,9 @@ export class LGraphCanvas {
                 case 27: // ESC key
                     dialog.close();
                     break;
-                case 13: // Enter key
-                    if (e.target.localName !== "textarea" && typeof(callback)=="function") {
+                case 13: // Enter key; in a textarea it adds a line, Ctrl/Cmd+Enter accepts
+                    if (e.target.localName === "textarea" && !(e.ctrlKey || e.metaKey)) return;
+                    if (typeof(callback)=="function") {
                         callback(input.value);
                         this.setDirty(true); // CHECK should probably call graphChanged instead
                     }
@@ -10240,6 +10242,18 @@ export class LGraphCanvas {
         return false;
     }
 
+    /**
+     * Opens the group panel (title, colour, font size, properties) unless the onShowGroupPanel
+     * callback handles the request.
+     * @returns {HTMLElement|null} the panel, or null when a callback handled it
+     */
+    openGroupPanel(group) {
+        if (!group) return null;
+        const r = this.processCallbackHandlers("onShowGroupPanel", { def_cb: this.onShowGroupPanel }, group);
+        if (CallbackHandler.handledAt("onShowGroupPanel", r, CallbackHandler.valueOf)) return null;
+        return PanelBuilder.showGroup(this, group);
+    }
+
     showSubgraphPropertiesDialog(node) {
         LiteGraph.log_debug("lgraphcanvas", "showSubgraphPropertiesDialog", "showing subgraph properties dialog");
 
@@ -10369,6 +10383,7 @@ export class LGraphCanvas {
         this.node_panel?.close?.();
         this.options_panel?.close?.();
         this.shortcuts_panel?.close?.();
+        this.group_panel?.close?.();
         const doc = this.canvas?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
         doc?.querySelector("#node-panel")?.close?.();
         doc?.querySelector("#option-panel")?.close?.();
@@ -11108,6 +11123,7 @@ export class LGraphCanvas {
         const modes = LiteGraph.NODE_MODES.map((name, mode) => ({ content: name, mode }))
             .filter((entry) => entry.content);
         var o = [
+            { content: "Edit group…", callback: (item, options, e) => canvas.openGroupPanel(group) },
             { content: "Title", callback: LGraphCanvas.onShowNodeInfoEditor },
             {
                 content: "Fit to contents",
@@ -11256,25 +11272,27 @@ export class LGraphCanvas {
                     event.canvasY,
                 );
                 if (group) {
-                    // on group
-                    menu_info.push(null, {
-                        content: "Edit Group",
-                        has_submenu: true,
-                        submenu: {
-                            title: "Group",
-                            extra: group,
-                            options: this.getGroupMenuOptions(group),
+                    // on group: its entries first (LiteGraph.Group.MenuPosition "top"), or after the canvas entries
+                    const groupEntries = [
+                        {
+                            content: "Edit Group",
+                            has_submenu: true,
+                            submenu: {
+                                title: "Group",
+                                extra: group,
+                                options: this.getGroupMenuOptions(group),
+                            },
                         },
-                    });
-                    menu_info.push(null, {
-                        content: "Select nodes",
-                        canvas: this,
-                        group: group,
-                        callback: function(this_mi, options, e, menu){
-                            console.warn(this_mi);
-                            this_mi.canvas.selectNodes(this_mi.group._nodes);
-                        }
-                    });
+                        {
+                            content: "Select nodes",
+                            callback: () => {
+                                group.recomputeInsideNodes();
+                                this.selectNodes(group._nodes);
+                            },
+                        },
+                    ];
+                    if (this._groupSetting("MenuPosition", "top") === "bottom") menu_info.push(null, ...groupEntries);
+                    else menu_info.unshift(...groupEntries, null);
                 }
             }
         }

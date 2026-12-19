@@ -314,19 +314,81 @@ export class ComboWidget extends BaseWidget {
     }
 }
 
+/**
+ * A string value. One line by default. With `options.multiline` it is edited in a text box, and it
+ * shows `options.lines` rows (default: setting LiteGraph.Widget.TextLines, 1): the label on the
+ * first row and the wrapped text below, line breaks kept.
+ */
 export class TextWidget extends BaseWidget {
+
+    /** rows shown: 1 unless the widget is multi-line */
+    getTextRows() {
+        if (!this.options?.multiline) return 1;
+        let rows = Number(this.options.lines);
+        if (!(rows > 0)) {
+            try { rows = Number(LiteGraph.settings?.get?.("LiteGraph.Widget.TextLines") ?? 1); } catch { rows = 1; }
+        }
+        return Math.max(1, Math.min(40, Math.floor(rows) || 1));
+    }
+
+    // a multi-line widget reports its height; a one-line one has no computeSize, as before
+    get computeSize() {
+        if (this._ownComputeSize) return this._ownComputeSize;
+        return this.getTextRows() > 1 ? this._computeTextSize : undefined;
+    }
+    set computeSize(fn) {
+        Object.defineProperty(this, "_ownComputeSize", { value: fn, writable: true, configurable: true, enumerable: false });
+    }
+    _computeTextSize(width) {
+        const H = LiteGraph.NODE_WIDGET_HEIGHT;
+        return [Math.max(width || 0, LiteGraph.NODE_WIDTH ?? 140), this.getTextRows() * H];
+    }
+
     draw(ctx, node, widget_width, y, H, env) {
         const margin = env.margin;
+        const rows = this.getTextRows();
+        if (rows > 1) return this._drawRows(ctx, widget_width, y, H, rows, env);
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (!env.show_text) return;
         if (!this.disabled) ctx.stroke();
         drawWidgetText(this, ctx, env, margin + 6, widget_width - margin - 6, y + H * 0.7, this.value);
     }
 
+    _drawRows(ctx, widget_width, y, H, rows, env) {
+        const margin = env.margin;
+        const height = rows * H;
+        const left = margin + 6, right = widget_width - margin - 6;
+        ctx.textAlign = "left";
+        ctx.strokeStyle = env.colors.outline;
+        ctx.fillStyle = env.colors.background;
+        ctx.beginPath();
+        if (env.show_text && ctx.roundRect) ctx.roundRect(margin, y, widget_width - margin * 2, height, [Math.min(8, H * 0.5)]);
+        else ctx.rect(margin, y, widget_width - margin * 2, height);
+        ctx.fill();
+        if (!env.show_text) return;
+        if (!this.disabled) ctx.stroke();
+        let top = y + H * 0.7;
+        let room = rows;
+        const label = env.show_label ? String(this.label || this.name || "") : "";
+        if (label) {
+            ctx.fillStyle = env.colors.secondary;
+            ctx.fillText(LGraphCanvas.fitText(ctx, label, right - left), left, top);
+            top += H;
+            room -= 1;
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(margin, y, widget_width - margin * 2, height);
+        ctx.clip();
+        ctx.fillStyle = env.colors.text;
+        LiteGraph.canvasFillTextMultiline(ctx, String(this.value ?? ""), left, top, right - left, H, Math.max(1, room));
+        ctx.restore();
+    }
+
     onPointer(event, env) {
         if (event.type != "pointerdown") return;
         const old_value = this.value;
-        env.canvas.prompt("Value", this.value, (typed) => env.changed(this, typed, old_value), event, this.options ? this.options.multiline : false);
+        env.canvas.prompt(this.label || this.name || "Value", this.value, (typed) => env.changed(this, typed, old_value), event, this.options ? !!this.options.multiline : false);
     }
 }
 

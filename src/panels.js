@@ -230,7 +230,8 @@ export function defaultPanelEditors() {
                 if (ctx.options.placeholder) input.placeholder = ctx.options.placeholder;
                 const grow = () => { input.style.height = "auto"; if (input.scrollHeight) input.style.height = Math.min(input.scrollHeight + 2, 240) + "px"; };
                 let current = ctx.value;
-                const set = (value) => { current = value; input.value = value == null ? "" : String(value); grow(); };
+                // rows from the line count: grow() measures nothing until the panel is on the page
+                const set = (value) => { current = value; input.value = value == null ? "" : String(value); input.rows = Math.min(8, Math.max(1, input.value.split("\n").length)); grow(); };
                 set(ctx.value);
                 input.addEventListener("input", grow);
                 input.title ||= "Ctrl+Enter to apply";
@@ -2074,6 +2075,120 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         else panel.addDisposer(events.on("execution-state", () => soon()));
     }
 
+    PanelHost.place(panel, graphcanvas.canvas.parentNode);
+    return panel;
+};
+
+/**
+ * Builds the group panel: title (multi-line when LiteGraph.Group.MultilineTitle is on), colour,
+ * font size and the group's properties (add, edit, remove). One undo step per edit.
+ * @param {LGraphCanvas} graphcanvas
+ * @param {LGraphGroup} group
+ * @returns {HTMLElement} the panel
+ */
+PanelBuilder.showGroup = function(graphcanvas, group) {
+    graphcanvas.closePanels();
+    const ref_window = graphcanvas.getCanvasWindow();
+    const firstLine = () => String(group.title ?? "").split("\n")[0];
+    const panel = graphcanvas.createPanel(firstLine(), {
+        closable: true,
+        window: ref_window,
+        id: "group",
+        onClose() { graphcanvas.group_panel = null; },
+    });
+    graphcanvas.group_panel = panel;
+    panel.id = "group-panel";
+    panel.group = group;
+    panel.classList.add("settings", "lg-group-panel");
+    const readonly = !!graphcanvas.read_only;
+
+    const edit = (label, fn) => {
+        const g = group.graph;
+        let changed;
+        const run = () => {
+            changed = fn();
+            if (changed !== false) g?.onGraphChanged?.({ action: label, doSave: true });
+        };
+        if (g?.transact) g.transact(label, run); else run();
+        group.setDirtyCanvas?.(true, true);
+        graphcanvas.setDirty?.(true, true);
+        return changed;
+    };
+    const valueInfo = (value) => {
+        if (typeof value === "boolean") return { type: "boolean" };
+        if (typeof value === "number") return { type: "number" };
+        if (typeof value === "string") return { type: value.includes("\n") ? "text" : "string" };
+        return { type: "json" };
+    };
+    const colorNames = Object.entries(graphcanvas.constructor.node_colors ?? {})
+        .filter(([, c]) => c?.groupcolor).map(([name]) => name);
+    const colorName = () => colorNames.find((name) => graphcanvas.constructor.node_colors[name].groupcolor === group.color) ?? group.color ?? "";
+
+    const render = () => {
+        panel.clear();
+        panel.title_element.textContent = firstLine();
+        panel.addSection("General", { id: "general" });
+        const multiline = graphcanvas.isMultilineTitle?.(group) ?? true;
+        panel.addRow({
+            name: "Title", value: group.title ?? "", readonly,
+            info: { type: multiline ? "text" : "string", tooltip: multiline ? "The group's title. Each line is drawn on its own line (Ctrl+Enter applies)." : "The group's title" },
+            commit: (v) => { edit("groupEdit", () => { if (group.title === v) return false; group.title = v; }); panel.title_element.textContent = firstLine(); },
+        });
+        panel.addRow({
+            name: "Color", value: group.color ?? "", readonly,
+            info: { type: "color", tooltip: "The group's colour. Palette names: " + colorNames.join(", ") },
+            commit: (v) => edit("groupEdit", () => {
+                const named = graphcanvas.constructor.node_colors?.[v]?.groupcolor;
+                const color = named ?? v;
+                if (group.color === color) return false;
+                group.color = color;
+            }),
+        });
+        panel.addRow({
+            name: "Font size", value: group.font_size, readonly,
+            info: { type: "number", min: 4, max: 256, step: 1, precision: 0, tooltip: "Title size in graph units (see the group title settings for the on-screen limits)" },
+            commit: (v) => edit("groupEdit", () => { const n = Number(v); if (!(n > 0) || group.font_size === n) return false; group.font_size = n; }),
+        });
+
+        panel.addSection("Properties", { id: "properties" });
+        const names = Object.keys(group.properties ?? {});
+        if (!names.length) panel.addNote("No properties. Add one below.", "lg-note");
+        for (const name of names) {
+            const row = panel.addRow({
+                name, value: group.properties[name], readonly, info: valueInfo(group.properties[name]),
+                commit: (v) => edit("groupProperty", () => group.setProperty(name, v)),
+            });
+            if (!readonly && row) {
+                const remove = panelEl(panel._doc, "button", "lg-icon-btn", "✕");
+                remove.type = "button";
+                remove.title = `Remove the property "${name}"`;
+                remove.addEventListener("click", () => { edit("groupProperty", () => group.removeProperty(name)); render(); });
+                (row.querySelector(".lg-row-tail") ?? row).append(remove);
+            }
+        }
+        if (!readonly) {
+            const add = panelEl(panel._doc, "button", "lg-btn", "Add property…");
+            add.type = "button";
+            add.addEventListener("click", (e) => {
+                graphcanvas.prompt("Property name", "", (name) => {
+                    name = String(name ?? "").trim();
+                    if (!name || name in (group.properties ?? {})) return;
+                    edit("groupProperty", () => group.setProperty(name, ""));
+                    render();
+                }, e);
+            });
+            panel._target.appendChild(add);
+        }
+        panel.addSection("Contents", { id: "contents", collapsed: true });
+        group.recomputeInsideNodes?.();
+        panel.addRow({ name: "Nodes", value: group._nodes?.length ?? 0, readonly: true, info: { type: "number" } });
+        panel.addRow({ name: "Groups", value: group._groups?.length ?? 0, readonly: true, info: { type: "number" } });
+    };
+    render();
+    const events = group.graph?.events;
+    if (events?.on) {
+        panel.addDisposer(events.on("group-removed", (e) => { if (e.detail?.group === group) panel.close(); }));
+    }
     PanelHost.place(panel, graphcanvas.canvas.parentNode);
     return panel;
 };
