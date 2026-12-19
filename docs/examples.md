@@ -33,20 +33,41 @@ Start the editor server with `npm run editor`. Open **Legacy editor** from the c
 
 The minimal legacy page at `/editor/editor_legacy_minimal.html` opens and downloads upstream workflow files and provides **Play** and **Step**. The embed example at `/editor/editor_embed.html` shows an editable graph inside a host page. Change the **Number** and press **Step** to update **Watch**. [Editor launch commands](getting-started.md#the-apps-in-this-repository)
 
-## Basics and flow categories
+## Basics, flows and showcases
 
-Every listed example states its execution model (`config.execution`) and carries a note, a group whose title says what it shows and what to click. Under **Basics**: Widgets to Watch, Button counter and watch, Sequence and branch, FOR loop, WHILE loop, Strings, Objects and JSON. Each flow category has a small example:
+Every listed example states its execution model (`config.execution`) and opens with a header note that says what it shows and what to press. Its nodes sit in titled, colored sections that read left to right: controls (green), sources (cyan), logic (blue), events (purple), state (brown), outside world (red) and results (yellow). Each demo has a guide with steps and an expected result.
 
-| Category | Example | Model | What to try |
+| Category | Demo | Model | What to try |
 |---|---|---|---|
-| Event scripting | Timer, random and branch; Event chain reads fresh values | `ancestors` | Play; click the button |
-| Dataflow | Numbers and math | `ancestors` | Play, then drag the numbers |
-| Realtime | Realtime wave | `ancestors` | Play; Step for one frame |
-| Stepped | Stepped accumulate | `strict` | Step: each step adds once |
-| Reactive | Reactive form | `event` | Change the combo or the toggle, no Play |
-| Mixed | What is LiteGraph; Node execution modes | `ancestors` | One box per node mode |
+| Basics | Counter panel | `ancestors` | Click +1, then change Factor and Goal |
+| Basics | Coin flip: sequence and branch | `ancestors` | Flip; turn on “Always heads” |
+| Basics | FOR loop: times table | `ancestors` | Print table; the console shows every row |
+| Basics | WHILE loop: count up to a limit | `ancestors` | Run with different limits |
+| Basics | Text toolkit; Objects and JSON | `ancestors` | Edit the texts; click Parse |
+| Event scripting | Turnstile; Lucky draw | `ancestors` | Tap the card; Play and move the threshold |
+| Dataflow | Calculator board | `ancestors` | Play, then drag A, B and the °C knob |
+| Realtime | Signal lab; Street lights at dusk | `ancestors` | Play; turn the knobs |
+| Stepped | Savings plan, one month per step | `strict` | Step: each step is one month |
+| Reactive | Order form: only on change | `event` | Change the form, no Play |
+| Mixed | Welcome: a tour of LiteGraph; Node execution modes | `ancestors` | Five live islands; one box per node mode |
+| Audio and MIDI | Sound lab; Echo; Reverb hall; Synth voice with LFO; Generative melody | `ancestors` | Play, then ▶ Play (a click starts browser audio) |
+| Graphics | Day and night crossfade; Canvas drawing | `ancestors` | Play |
+| Editor and widgets | Node features gallery; Stress test; Page builder | `ancestors` | Try every widget; watch FPS; build a card on the page |
+| Network | WebSocket messenger; Load a library from a CDN | `ancestors` | Needs a server or the internet |
 
-In the editor an event output links to one input (`allow_multi_output_for_events` is off in `js/defaults.js`); the examples fan events out with a Sequence.
+In the editor an event output links to one input (`allow_multi_output_for_events` is off in `js/defaults.js`); the demos fan events out with a Sequence.
+
+### Authoring demos
+
+The demos above are authored in code under `tools/examples/demos/` with a small builder (`tools/examples/builder.mjs`) that places nodes in columns, sizes them for their titles, draws the sections and the header note, and refuses an event output with two links. Build them and check how they behave:
+
+```bash
+npm run examples:build
+node tools/examples/run-demo.mjs basics/button_counter.json
+UPDATE_EXAMPLE_SNAPSHOTS=1 node --test tools/tests/examples.test.mjs
+```
+
+`examples:build` rewrites the demo files and their entries in `apps/editor/examples/index.json`, and reports overlapping nodes or sections and layouts too large to frame at a readable zoom. `run-demo.mjs` steps a demo headless, presses its buttons and prints what the result nodes show. The editor lessons, essentials and subgraph examples are saved workflows and are edited in the editor. The hidden **Historical** category keeps four older example files byte-identical, because `test/compatibility-policy.test.js` uses them as legacy-profile compatibility fixtures. Their rebuilt demos have their own files and keep the original menu ids.
 
 ## Essentials lessons
 

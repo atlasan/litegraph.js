@@ -658,3 +658,52 @@ describe('matching details (search polish)', () => {
         expect(search.listSearchProviders()).toEqual([{ id: 'broken', kind: 'broken', title: 'broken', detachable: true }]);
     });
 });
+
+describe('operator symbols (editor feedback plan, item 2)', () => {
+    beforeAll(() => {
+        class Cmp { static def = { display_name: 'A>B', outputs: [{ name: 'A>B', type: 'boolean' }] }; constructor() { this.addOutput('A>B', 'boolean'); } }
+        class Cond { static def = { display_name: 'Condition', outputs: [{ name: 'true', type: 'boolean' }] }; static '@OP' = { type: 'enum', values: ['>', '<', '==', '!=', '<=', '>=', '&&', '||'] }; constructor() { this.addOutput('true', 'boolean'); } }
+        class Conv { static def = { display_name: 'Data->Tex' }; }
+        class Ease { static def = { display_name: 'Ease-In' }; }
+        LiteGraph.registerNodeType('qo/cmp', Cmp);
+        LiteGraph.registerNodeType('qo/cond', Cond);
+        LiteGraph.registerNodeType('qo/data_to_tex', Conv);
+        LiteGraph.registerNodeType('qo/ease', Ease);
+    });
+    const ops = (q) => LiteGraph.nodeSearch.search(q, { types: Object.keys(LiteGraph.registered_node_types).filter((t) => t.startsWith('qo/')) }).map((r) => r.type);
+
+    test('operators match whole: ">" finds comparisons, not "->"', () => {
+        expect(ops('>')).toEqual(['qo/cmp', 'qo/cond']);
+        expect(ops('<=')).toEqual(['qo/cond']);
+        expect(ops('a>b')).toEqual(['qo/cmp', 'qo/cond']);
+        expect(ops('->')).toEqual(['qo/data_to_tex']);
+        expect(NodeSearch.operatorTokens('A>=B')).toEqual(['>=']);
+        expect(NodeSearch.operatorTokens('Ease-In', { free: true })).toEqual([]);
+    });
+
+    test('words find operators, and "gives <type>" filters outputs', () => {
+        expect(ops('greater')).toEqual(expect.arrayContaining(['qo/cmp', 'qo/cond']));
+        expect(ops('not equal')).toEqual(['qo/cond']);
+        expect(ops('and')).toEqual(['qo/cond']);
+        const q = NodeSearch.parseQuery('gives boolean >');
+        expect(q.filters.o).toEqual(['boolean']);
+        expect(q.terms).toEqual(['>']);
+        expect(ops('gives boolean >')).toEqual(['qo/cmp', 'qo/cond']);
+        // a hyphenated word is still a text search
+        expect(ops('ease')).toEqual(['qo/ease']);
+        expect(NodeSearch.parseQuery('gives').terms).toEqual(['gives']);
+    });
+
+    test('both are settings: LiteGraph.Search.Operators and LiteGraph.Search.TypeWords', () => {
+        LiteGraph.settings.set('LiteGraph.Search.Operators', false);
+        LiteGraph.settings.set('LiteGraph.Search.TypeWords', false);
+        try {
+            expect(ops('->')).toEqual(['qo/data_to_tex']); // plain text again
+            expect(ops('<=')).toEqual([]);
+            expect(NodeSearch.parseQuery('gives boolean').terms).toEqual(['gives', 'boolean']);
+        } finally {
+            LiteGraph.settings.reset('LiteGraph.Search.Operators');
+            LiteGraph.settings.reset('LiteGraph.Search.TypeWords');
+        }
+    });
+});

@@ -1,0 +1,1106 @@
+{
+ "id": "b4ccb80d-668f-5fd2-a029-b8f51ecdf3d9",
+ "revision": 0,
+ "last_node_id": 20,
+ "last_link_id": 22,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "basic/time",
+   "pos": [
+    54,
+    210
+   ],
+   "size": [
+    86,
+    50
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "in ms",
+     "type": "number",
+     "links": null
+    },
+    {
+     "name": "in sec",
+     "type": "number",
+     "links": [
+      1,
+      4
+     ]
+    }
+   ],
+   "properties": {},
+   "color": "#233",
+   "bgcolor": "#355"
+  },
+  {
+   "id": 2,
+   "type": "widget/hslider",
+   "pos": [
+    54,
+    340
+   ],
+   "size": [
+    170,
+    40
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      2
+     ]
+    }
+   ],
+   "title": "Day speed",
+   "properties": {
+    "color": "#7AF",
+    "min": 0.2,
+    "max": 3,
+    "value": 0.8
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "widget/knob",
+   "pos": [
+    54,
+    440
+   ],
+   "size": [
+    115,
+    110
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      9,
+      21
+     ]
+    }
+   ],
+   "title": "Threshold",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0.35,
+    "color": "#7AF",
+    "precision": 2
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 4,
+   "type": "math/operation",
+   "pos": [
+    294,
+    230
+   ],
+   "size": [
+    137,
+    50
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 1
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      3
+     ]
+    }
+   ],
+   "title": "time × speed",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "*"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 5,
+   "type": "math/trigonometry",
+   "pos": [
+    501,
+    230
+   ],
+   "size": [
+    111.06400299072266,
+    30
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "v",
+     "type": "number",
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "name": "sin",
+     "type": "number",
+     "links": [
+      6,
+      19
+     ]
+    }
+   ],
+   "title": "Sun 0…1",
+   "properties": {
+    "amplitude": 0.5,
+    "offset": 0.5
+   },
+   "color": "#233",
+   "bgcolor": "#355"
+  },
+  {
+   "id": 6,
+   "type": "math/noise",
+   "pos": [
+    294,
+    370
+   ],
+   "size": [
+    93,
+    30
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "number",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "Clouds",
+   "properties": {
+    "min": 0,
+    "max": 0.6,
+    "smooth": true,
+    "seed": 0,
+    "octaves": 2,
+    "persistence": 0.8,
+    "speed": 0.7
+   },
+   "color": "#233",
+   "bgcolor": "#355"
+  },
+  {
+   "id": 7,
+   "type": "math/operation",
+   "pos": [
+    501,
+    370
+   ],
+   "size": [
+    122,
+    50
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": null
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "1 − clouds",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "-"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 8,
+   "type": "math/operation",
+   "pos": [
+    693,
+    290
+   ],
+   "size": [
+    130,
+    50
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 6
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      8,
+      20
+     ]
+    }
+   ],
+   "title": "Light level",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "*"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 9,
+   "type": "math/condition",
+   "pos": [
+    973,
+    290
+   ],
+   "size": [
+    211,
+    82
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number",
+     "link": 8
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 9
+    }
+   ],
+   "outputs": [
+    {
+     "name": "true",
+     "type": "boolean",
+     "links": [
+      10,
+      15
+     ]
+    },
+    {
+     "name": "false",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Darker than threshold?",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "<"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 10,
+   "type": "events/trigger",
+   "pos": [
+    501,
+    710
+   ],
+   "size": [
+    115,
+    70
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "if",
+     "type": "boolean",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "true",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "change",
+     "type": -1,
+     "links": [
+      11
+     ]
+    },
+    {
+     "name": "false",
+     "type": -1,
+     "links": null
+    }
+   ],
+   "title": "On switch",
+   "properties": {
+    "only_on_change": true,
+    "tooltip": "Triggers event if input evaluates to true"
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 11,
+   "type": "events/sequence",
+   "pos": [
+    693,
+    730
+   ],
+   "size": [
+    48,
+    42
+   ],
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": -1,
+     "link": 11,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      12
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      13
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 12,
+   "type": "events/counter",
+   "pos": [
+    973,
+    670
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 12
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": [
+      22
+     ]
+    }
+   ],
+   "title": "Switches",
+   "properties": {
+    "doCountExecution": false
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 13,
+   "type": "basic/string",
+   "pos": [
+    693,
+    830
+   ],
+   "size": [
+    210,
+    60
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "title": "log text",
+   "properties": {
+    "value": "Street lights switched"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 14,
+   "type": "basic/console",
+   "pos": [
+    973,
+    820
+   ],
+   "size": [
+    81.4540023803711,
+    50
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 1,
+   "inputs": [
+    {
+     "name": "log",
+     "type": -1,
+     "link": 13
+    },
+    {
+     "name": "msg",
+     "type": 0,
+     "link": 14
+    }
+   ],
+   "outputs": [],
+   "title": "Log",
+   "properties": {
+    "msg": "",
+    "include_payload": false
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 15,
+   "type": "basic/string",
+   "pos": [
+    54,
+    730
+   ],
+   "size": [
+    160,
+    60
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "title": "on text",
+   "properties": {
+    "value": "🌙 Lights ON"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 16,
+   "type": "basic/string",
+   "pos": [
+    54,
+    830
+   ],
+   "size": [
+    160,
+    60
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      17
+     ]
+    }
+   ],
+   "title": "off text",
+   "properties": {
+    "value": "☀️ Lights OFF"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 17,
+   "type": "math/gate",
+   "pos": [
+    294,
+    780
+   ],
+   "size": [
+    93,
+    70
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "v",
+     "type": "boolean",
+     "link": 15
+    },
+    {
+     "name": "A",
+     "link": 16
+    },
+    {
+     "name": "B",
+     "link": 17
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "links": [
+      18
+     ]
+    }
+   ],
+   "title": "Status",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 18,
+   "type": "widget/text",
+   "pos": [
+    1254,
+    770
+   ],
+   "size": [
+    220,
+    70
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": 0,
+     "link": 18
+    }
+   ],
+   "outputs": [],
+   "title": "Street",
+   "properties": {
+    "value": "...",
+    "font": "Arial",
+    "fontsize": 24,
+    "color": "#FE9",
+    "align": "left",
+    "glowSize": 0,
+    "decimals": 1
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 19,
+   "type": "graphics/plot",
+   "pos": [
+    1254,
+    210
+   ],
+   "size": [
+    300,
+    150
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "Number",
+     "link": 19
+    },
+    {
+     "name": "B",
+     "type": "Number",
+     "link": 20
+    },
+    {
+     "name": "C",
+     "type": "Number",
+     "link": 21
+    },
+    {
+     "name": "D",
+     "type": "Number",
+     "link": null
+    }
+   ],
+   "outputs": [],
+   "title": "A sun · B light · C threshold",
+   "properties": {
+    "scale": 1
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 20,
+   "type": "basic/watch",
+   "pos": [
+    1254,
+    430
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 22,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Switches",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   1,
+   4,
+   0,
+   "number,array,object"
+  ],
+  [
+   2,
+   2,
+   0,
+   4,
+   1,
+   "number"
+  ],
+  [
+   3,
+   4,
+   0,
+   5,
+   0,
+   "number"
+  ],
+  [
+   4,
+   1,
+   1,
+   6,
+   0,
+   "number"
+  ],
+  [
+   5,
+   6,
+   0,
+   7,
+   1,
+   "number"
+  ],
+  [
+   6,
+   5,
+   0,
+   8,
+   0,
+   "number,array,object"
+  ],
+  [
+   7,
+   7,
+   0,
+   8,
+   1,
+   "number"
+  ],
+  [
+   8,
+   8,
+   0,
+   9,
+   0,
+   "number"
+  ],
+  [
+   9,
+   3,
+   0,
+   9,
+   1,
+   "number"
+  ],
+  [
+   10,
+   9,
+   0,
+   10,
+   0,
+   "boolean"
+  ],
+  [
+   11,
+   10,
+   1,
+   11,
+   0,
+   -1
+  ],
+  [
+   12,
+   11,
+   0,
+   12,
+   0,
+   -1
+  ],
+  [
+   13,
+   11,
+   1,
+   14,
+   0,
+   -1
+  ],
+  [
+   14,
+   13,
+   0,
+   14,
+   1,
+   "string"
+  ],
+  [
+   15,
+   9,
+   0,
+   17,
+   0,
+   "boolean"
+  ],
+  [
+   16,
+   15,
+   0,
+   17,
+   1,
+   "string"
+  ],
+  [
+   17,
+   16,
+   0,
+   17,
+   2,
+   "string"
+  ],
+  [
+   18,
+   17,
+   0,
+   18,
+   0,
+   null
+  ],
+  [
+   19,
+   5,
+   0,
+   19,
+   0,
+   "Number"
+  ],
+  [
+   20,
+   8,
+   0,
+   19,
+   1,
+   "Number"
+  ],
+  [
+   21,
+   3,
+   0,
+   19,
+   2,
+   "Number"
+  ],
+  [
+   22,
+   12,
+   1,
+   20,
+   0,
+   "number"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Street lights at dusk. Realtime data (sun, clouds) runs every frame; the Trigger node turns a change of the “dark?” condition into an event, so the counter and the log run only at the moment the lights switch. Press Play and watch the plot.",
+   "bounding": [
+    40,
+    40,
+    1528,
+    66
+   ],
+   "color": "#3f789e",
+   "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Clock and settings",
+   "bounding": [
+    40,
+    136,
+    198,
+    428
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Sky",
+   "bounding": [
+    280,
+    156,
+    918,
+    278
+   ],
+   "color": "#8AA",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Switch events",
+   "bounding": [
+    487,
+    596,
+    640,
+    308
+   ],
+   "color": "#a1309b",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Status text",
+   "bounding": [
+    40,
+    656,
+    361,
+    248
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 6,
+   "title": "Look",
+   "bounding": [
+    1240,
+    136,
+    328,
+    718
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
+  }
+ ],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
+ },
+ "extra": {
+  "workflowName": "Street lights at dusk"
+ },
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.3",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 20,
+  "lastLinkId": 22,
+  "lastGroupId": 6,
+  "lastRerouteId": 0
+ }
+}

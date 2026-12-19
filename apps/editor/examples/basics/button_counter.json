@@ -1,19 +1,19 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 57,
- "last_node_id": 7,
- "last_link_id": 7,
+ "id": "c26ce19a-7a9b-5cb9-a0cc-0eedabe4ce66",
+ "revision": 0,
+ "last_node_id": 16,
+ "last_link_id": 17,
  "nodes": [
   {
    "id": 1,
    "type": "widget/button",
    "pos": [
-    40,
-    170
+    54,
+    210
    ],
    "size": [
-    110,
-    50
+    124,
+    56
    ],
    "flags": {},
    "order": 0,
@@ -36,20 +36,22 @@
    "title": "Add",
    "properties": {
     "text": "+1",
-    "font_size": 24,
+    "font_size": 22,
     "message": ""
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 2,
    "type": "widget/button",
    "pos": [
-    40,
-    270
+    54,
+    306
    ],
    "size": [
-    110,
-    50
+    124,
+    56
    ],
    "flags": {},
    "order": 1,
@@ -71,21 +73,23 @@
    ],
    "title": "Remove",
    "properties": {
-    "text": "-1",
-    "font_size": 24,
+    "text": "−1",
+    "font_size": 22,
     "message": ""
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 3,
    "type": "widget/button",
    "pos": [
-    40,
-    370
+    54,
+    402
    ],
    "size": [
-    110,
-    50
+    124,
+    56
    ],
    "flags": {},
    "order": 2,
@@ -108,23 +112,25 @@
    "title": "Reset",
    "properties": {
     "text": "Reset",
-    "font_size": 20,
+    "font_size": 18,
     "message": ""
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 4,
    "type": "events/counter",
    "pos": [
-    260,
-    210
+    248,
+    280
    ],
    "size": [
-    146,
+    140,
     102
    ],
    "flags": {},
-   "order": 4,
+   "order": 7,
    "mode": 0,
    "inputs": [
     {
@@ -148,7 +154,7 @@
      "name": "change",
      "type": -1,
      "links": [
-      6
+      14
      ]
     },
     {
@@ -159,20 +165,23 @@
      ]
     }
    ],
+   "title": "Clicks",
    "properties": {
     "doCountExecution": false
-   }
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
   },
   {
    "id": 5,
    "type": "widget/number",
    "pos": [
-    260,
-    400
+    248,
+    460
    ],
    "size": [
-    86,
-    60
+    130,
+    50
    ],
    "flags": {},
    "order": 3,
@@ -189,25 +198,62 @@
    ],
    "title": "Factor",
    "properties": {
-    "min": -1000,
-    "max": 1000,
-    "value": 10,
+    "min": 1,
+    "max": 100,
+    "value": 5,
     "step": 1
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 6,
-   "type": "math/operation",
+   "type": "widget/number",
    "pos": [
-    480,
-    330
+    248,
+    570
    ],
    "size": [
-    78,
+    130,
     50
    ],
    "flags": {},
-   "order": 5,
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      7,
+      10
+     ]
+    }
+   ],
+   "title": "Goal",
+   "properties": {
+    "min": 1,
+    "max": 1000,
+    "value": 50,
+    "step": 5
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 7,
+   "type": "math/operation",
+   "pos": [
+    458,
+    280
+   ],
+   "size": [
+    219,
+    50
+   ],
+   "flags": {},
+   "order": 8,
    "mode": 5,
    "inputs": [
     {
@@ -224,54 +270,362 @@
    "outputs": [
     {
      "name": "=",
-     "type": "number",
+     "type": "number,array,object",
      "links": [
-      7
+      6,
+      9,
+      15
      ]
     }
    ],
-   "title": "Count × Factor",
+   "title": "Score = clicks × factor",
    "properties": {
     "A": 1,
-    "B": 10,
+    "B": 1,
     "OP": "*"
-   }
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 7,
-   "type": "basic/watch",
+   "id": 8,
+   "type": "math/operation",
    "pos": [
-    700,
-    210
+    458,
+    410
    ],
    "size": [
-    139,
+    137,
     50
    ],
    "flags": {},
+   "order": 9,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 6
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "Score ÷ goal",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "/"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 9,
+   "type": "math/clamp",
+   "pos": [
+    458,
+    530
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "number",
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "title": "Keep 0…1",
+   "properties": {
+    "min": 0,
+    "max": 1
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 10,
+   "type": "math/condition",
+   "pos": [
+    458,
+    630
+   ],
+   "size": [
+    145,
+    82
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number",
+     "link": 9
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "true",
+     "type": "boolean",
+     "links": [
+      11
+     ]
+    },
+    {
+     "name": "false",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Score ≥ goal?",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": ">="
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 11,
+   "type": "basic/string",
+   "pos": [
+    747,
+    590
+   ],
+   "size": [
+    190,
+    60
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      12
+     ]
+    }
+   ],
+   "title": "When reached",
+   "properties": {
+    "value": "Goal reached! 🎉"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 12,
+   "type": "basic/string",
+   "pos": [
+    747,
+    690
+   ],
+   "size": [
+    190,
+    60
+   ],
+   "flags": {},
    "order": 6,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "title": "Otherwise",
+   "properties": {
+    "value": "Keep clicking…"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 13,
+   "type": "math/gate",
+   "pos": [
+    1007,
+    630
+   ],
+   "size": [
+    137,
+    70
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "v",
+     "type": "boolean",
+     "link": 11
+    },
+    {
+     "name": "A",
+     "link": 12
+    },
+    {
+     "name": "B",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "links": [
+      17
+     ]
+    }
+   ],
+   "title": "Pick message",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 14,
+   "type": "basic/watch",
+   "pos": [
+    1214,
+    270
+   ],
+   "size": [
+    170,
+    40
+   ],
+   "flags": {},
+   "order": 11,
    "mode": 3,
    "inputs": [
     {
      "name": "value",
      "type": 0,
-     "link": 7,
+     "link": 15,
      "label": ""
     },
     {
      "name": "onTrigger",
      "type": -1,
-     "link": 6,
+     "link": 14,
      "removable": true,
      "nameLocked": true,
      "exec": "trigger"
     }
    ],
    "outputs": [],
-   "title": "Count × Factor",
+   "title": "Score",
    "properties": {
     "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 15,
+   "type": "widget/progress",
+   "pos": [
+    1214,
+    390
+   ],
+   "size": [
+    230,
+    40
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": "number",
+     "link": 16
+    }
+   ],
+   "outputs": [],
+   "title": "Progress to goal",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0,
+    "color": "#AAF"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 16,
+   "type": "widget/text",
+   "pos": [
+    1214,
+    610
+   ],
+   "size": [
+    240,
+    70
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": 0,
+     "link": 17
+    }
+   ],
+   "outputs": [],
+   "title": "Message",
+   "properties": {
+    "value": "...",
+    "font": "Arial",
+    "fontsize": 20,
+    "color": "#FDA",
+    "align": "left",
+    "glowSize": 0,
+    "decimals": 1
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
@@ -303,7 +657,7 @@
    4,
    4,
    1,
-   6,
+   7,
    0,
    "number,array,object"
   ],
@@ -311,54 +665,188 @@
    5,
    5,
    0,
-   6,
+   7,
    1,
    "number"
   ],
   [
    6,
+   7,
+   0,
+   8,
+   0,
+   "number,array,object"
+  ],
+  [
+   7,
+   6,
+   0,
+   8,
+   1,
+   "number"
+  ],
+  [
+   8,
+   8,
+   0,
+   9,
+   0,
+   "number"
+  ],
+  [
+   9,
+   7,
+   0,
+   10,
+   0,
+   "number"
+  ],
+  [
+   10,
+   6,
+   0,
+   10,
+   1,
+   "number"
+  ],
+  [
+   11,
+   10,
+   0,
+   13,
+   0,
+   "boolean"
+  ],
+  [
+   12,
+   11,
+   0,
+   13,
+   1,
+   "string"
+  ],
+  [
+   13,
+   12,
+   0,
+   13,
+   2,
+   "string"
+  ],
+  [
+   14,
    4,
    0,
-   7,
+   14,
    1,
    -1
   ],
   [
+   15,
    7,
-   6,
    0,
-   7,
+   14,
+   0,
+   "number,array,object"
+  ],
+  [
+   16,
+   9,
+   0,
+   15,
    0,
    "number"
+  ],
+  [
+   17,
+   13,
+   0,
+   16,
+   0,
+   null
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Click the buttons: no Play needed. Each click sends an event to the Counter. On every change the Counter fires \"change\", which triggers the Watch; the Watch then pulls its value through \"× 10\" (pure, ON_REQUEST), so the result is fresh at once.",
+   "title": "Counter panel. Buttons send events to a Counter; everything else follows its count. Press Play, click +1 a few times, then try Factor and Goal. Event links are the dashed ones; the Score Watch refreshes on each “change” event, the bar and the message on every frame.",
    "bounding": [
     40,
-    20,
-    700,
-    80
+    40,
+    1428,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "1 · Buttons",
+   "bounding": [
+    40,
+    136,
+    152,
+    336
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "2 · State and settings",
+   "bounding": [
+    234,
+    188,
+    198,
+    446
+   ],
+   "color": "#b06634",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "3 · Logic",
+   "bounding": [
+    444,
+    206,
+    714,
+    558
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "4 · Results",
+   "bounding": [
+    1200,
+    196,
+    268,
+    498
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "ancestors"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Counter panel"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 7,
-  "lastLinkId": 7,
-  "lastGroupId": 1,
+  "lastNodeId": 16,
+  "lastLinkId": 17,
+  "lastGroupId": 5,
   "lastRerouteId": 0
  }
 }

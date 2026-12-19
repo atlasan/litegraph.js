@@ -560,3 +560,118 @@ test('Remove group leaves selected nodes in place', () => {
     expect(graph._groups).toHaveLength(0);
     expect(graph._nodes).toEqual([src, dst]);
 });
+
+describe('link drop choices (editor feedback plan, item 5)', () => {
+    afterEach(() => { LiteGraph.settings.reset?.('LiteGraph.Canvas.LinkDropChoices'); LiteGraph.settings.reset?.('LiteGraph.Canvas.ReconnectChoice'); });
+
+    test('a link dropped from a connected output offers a new node or an insert, with a target preview', async () => {
+        const { canvas, src, dst } = setup();
+        src.connect(0, dst, 1);
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
+        const search = jest.spyOn(canvas, 'showSearchBox').mockImplementation(() => {});
+        const connection = jest.spyOn(canvas, 'showConnectionMenu').mockImplementation(() => {});
+        const e = ev(300, 300);
+        expect(canvas.showLinkReleaseAction('context-menu', { node: src, output: src.outputs[0] }, e)).toBe(true);
+        const [items, options] = menu.mock.calls[0];
+        expect(options.title).toBe('Link dropped');
+        expect(items[0].content).toMatch(/^New node/);
+        const insert = items[2];
+        expect(insert.content).toContain(dst.title);
+        insert.onHover(true);
+        expect(canvas._linkDropPreview.target_id).toBe(dst.id);
+        insert.onHover(false);
+        expect(canvas._linkDropPreview).toBeNull();
+        items[0].callback(null, null, { type: 'click' }); // the menu click: the new node still goes where the link was dropped
+        await new Promise((resolve) => setTimeout(resolve, 0)); // opens after the first menu closed
+        expect(connection).toHaveBeenCalledTimes(1);
+        expect(connection.mock.calls[0][0].e).toBe(e);
+        insert.callback(null, null, e);
+        expect(search.mock.calls.at(-1)[1].splice_link).toBeDefined();
+        // the earlier behaviour: straight to inserting into the only link
+        LiteGraph.settings.set('LiteGraph.Canvas.LinkDropChoices', 'insert');
+        search.mockClear();
+        canvas.showLinkReleaseAction('context-menu', { node: src, output: src.outputs[0] }, e);
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(menu).toHaveBeenCalledTimes(1);
+    });
+
+    test('shift-dragging a connected input asks: move, keep both or cancel', () => {
+        const { graph, canvas, src, dst } = setup();
+        const other = LiteGraph.createNode('pg/dst'); other.pos = [400, 300]; graph.add(other);
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
+        const pick = (label) => menu.mock.calls.at(-1)[0].find((item) => item?.content === label).callback();
+        const start = () => { src.connect(0, dst, 1); canvas.linkConnector.moveInputLink(dst, 1); canvas.linkConnector.askOnDrop = true; return canvas._askReconnect(other, 1, ev(450, 350)); };
+
+        expect(start()).toBe(true);
+        expect(canvas._linkDropPreview).toMatchObject({ target_id: other.id, target_slot: 1 });
+        canvas.cancelClickConnection(); // the drag gesture's end must not cancel the move the menu holds
+        expect(canvas.linkConnector.isConnecting).toBe(true);
+        canvas._dropLink(ev(450, 350)); // a second drop for the same release (pointer up) asks nothing more
+        expect(menu).toHaveBeenCalledTimes(1);
+        pick('Keep both links');
+        expect([dst.inputs[1].link, other.inputs[1].link].every((id) => graph.links[id]?.origin_id === src.id)).toBe(true);
+        expect(canvas._pendingReconnect).toBeNull();
+        expect(graph.isInTransaction).toBe(false);
+
+        other.disconnectInput(1);
+        expect(start()).toBe(true);
+        pick('Move the link here');
+        expect([dst.inputs[1].link, graph.links[other.inputs[1].link]?.origin_id]).toEqual([null, src.id]);
+
+        other.disconnectInput(1);
+        expect(start()).toBe(true);
+        canvas.processMouseDown(ev(900, 700)); // a click elsewhere cancels: the link is back
+        expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(other.inputs[1].link).toBeNull();
+
+        LiteGraph.settings.set('LiteGraph.Canvas.ReconnectChoice', 'move');
+        canvas.linkConnector.moveInputLink(dst, 1);
+        canvas.linkConnector.askOnDrop = true;
+        expect(canvas._askReconnect(other, 1, ev(450, 350))).toBe(false);
+        canvas.linkConnector.cancel();
+    });
+});
+
+describe('Live mode visibility (editor feedback plan, item 7)', () => {
+    test('legacy rule, class default and per-node flag; saved with the document; one undo step', () => {
+        const { graph, canvas, src, dst } = setup();
+        class Shown { static live = true; constructor() { this.addOutput('o', 'number'); } }
+        LiteGraph.registerNodeType('pg/shown', Shown);
+        const shown = LiteGraph.createNode('pg/shown'); shown.pos = [100, 300]; graph.add(shown);
+        dst.onDrawForeground = () => {};
+        canvas.visible_area.set([0, 0, 2000, 2000]);
+        expect([canvas.isNodeShownLive(src), canvas.isNodeShownLive(dst), canvas.isNodeShownLive(shown)]).toEqual([false, true, true]);
+        expect([canvas.liveDrawsWholeNode(dst), canvas.liveDrawsWholeNode(shown)]).toEqual([false, true]);
+        canvas.live_mode = true;
+        const visible = () => canvas.computeVisibleNodes().map((n) => n.id);
+        expect(visible()).toEqual([dst.id, shown.id]);
+
+        LiteGraph.actionHistory_enabled = true;
+        try {
+            graph.transact('baseline', () => { src.pos[0] += 1; graph.onGraphChanged({ action: 'baseline' }); });
+            const item = canvas.getNodeMenuOptions(src).find((o) => o?.content?.endsWith('Show in Live mode'));
+            expect(item.content).toBe('Show in Live mode');
+            item.callback();
+            expect(src.flags.live).toBe(true);
+            expect(visible()).toEqual([src.id, dst.id, shown.id]);
+            expect(canvas.getNodeMenuOptions(src).find((o) => o?.content?.endsWith('Show in Live mode')).content).toBe('✓ Show in Live mode');
+            const saved = graph.serialize();
+            expect(saved.nodes.find((n) => n.id === src.id).flags.live).toBe(true);
+            graph.actionHistoryBack();
+            expect(graph.getNodeById(src.id).flags.live).toBeUndefined();
+        } finally { LiteGraph.actionHistory_enabled = false; }
+
+        // in Live mode the canvas menu can show every node to toggle them
+        canvas.getCanvasMenuOptions().find((o) => o?.content === 'Edit Live visibility').callback();
+        expect(canvas.live_edit_visibility).toBe(true);
+        canvas.visible_area.set([0, 0, 2000, 2000]); // undo reloaded the graph
+        expect(visible().length).toBe(graph._nodes.length);
+        canvas.switchLiveMode();
+        expect(canvas.live_edit_visibility).toBe(false);
+        // class defaults can be switched off; the node's own choice still wins
+        const reloaded = graph.getNodeById(shown.id);
+        LiteGraph.settings.set('LiteGraph.Canvas.LiveClassDefaults', false);
+        try { expect(canvas.isNodeShownLive(reloaded)).toBe(false); } finally { LiteGraph.settings.reset('LiteGraph.Canvas.LiveClassDefaults'); }
+        expect(canvas.isNodeShownLive(reloaded)).toBe(true);
+    });
+});

@@ -33,6 +33,8 @@ import { SubgraphDefs } from "./subgraphdefs.js";
 const NODE_SEARCH_WEIGHTS = Object.freeze({
     // text: multipliers per field
     title: 1, type: 0.9, aliases: 0.85, tags: 0.8, keywords: 0.7, category: 0.5, pack: 0.4, description: 0.25,
+    // operator symbols (`>`, `<=`, `&&`…) and their word aliases ("greater", "not equal"): see NodeSearch.OPERATORS
+    operators: 0.8,
     // points per slot grade in a connection context (exact 3 × 8 = 24, wildcard 8)
     context: 8,
     // points from the source node of a connection: same category, same pack
@@ -234,11 +236,65 @@ const EVENT_TYPE_NAMES = new Set(["_event_", "event", "action", "-1"]);
 const FUZZY_FIELDS = new Set(["title", "type", "aliases", "keywords"]);
 /** fields whose initials are matched ("tuc" → toUpperCase, "mtn" → math/to_number) */
 const INITIALS_FIELDS = new Set(["title", "type", "aliases"]);
+/** characters an operator symbol is made of; a run of them is one operator token ("->" is not ">") */
+const OPERATOR_RUN = /[=!<>&|+\-*/%^]+/g;
+const OPERATOR_ONLY = /^[=!<>&|+\-*/%^]+$/;
 
 export class NodeSearch {
 
     /** the 0.18 prefixes (kept for compatibility; see QUERY_PREFIXES for all built-ins) */
     static FILTER_PREFIXES = ["i", "o", "c", "s"];
+    /**
+     * Operator symbols search knows, with the words that find them. A query made of operator
+     * characters matches whole operators only (`>` finds `A>B` and Condition's OP `>`, not `->`);
+     * the words are searchable on any node that carries the operator. Add entries to extend it.
+     */
+    static OPERATORS = {
+        "==": ["equal", "equals", "same"], "!=": ["not equal", "different", "unequal"],
+        ">": ["greater", "greater than", "more than", "bigger"], ">=": ["greater or equal", "greater equal", "at least"],
+        "<": ["less", "less than", "lower", "smaller"], "<=": ["less or equal", "less equal", "lower equal", "at most"],
+        "&&": ["and"], "||": ["or"], "!": ["not"],
+        "+": ["add", "plus", "sum"], "-": ["subtract", "minus"], "*": ["multiply", "times"], "/": ["divide"],
+        "%": ["modulo", "remainder"], "^": ["power"], "->": ["convert"],
+    };
+
+    /** the operator tokens in a text: whole runs of operator characters ("A>=B" → [">="], "Data->Tex" → ["->"]) */
+    static operatorTokens(text, { free = false } = {}) {
+        const out = [];
+        const source = String(text ?? "");
+        for (const match of source.matchAll(OPERATOR_RUN)) {
+            const run = match[0];
+            // in free text a lone "-" or "/" between word characters is a hyphen or a path ("Ease-In", "A/B" stays)
+            if (free && (run === "-" || run === "/")) {
+                const before = source[match.index - 1] ?? "", after = source[match.index + 1] ?? "";
+                if (/[a-z0-9]/i.test(before) && /[a-z0-9]/i.test(after) && !(/^[A-Z]$/.test(before) && /^[A-Z]$/.test(after))) continue;
+            }
+            out.push(run);
+        }
+        return out;
+    }
+
+    /** operators a definition carries: in its title, aliases, keywords and declared slots, and in its enum properties */
+    static _definitionOperators(def) {
+        const ops = new Set();
+        const titleOps = new Set(NodeSearch.operatorTokens(def.title ?? "", { free: true }));
+        const free = [...(def.search_aliases ?? []), ...(def.keywords ?? [])];
+        if (def.type?.includes("/")) free.push(def.type.slice(def.type.lastIndexOf("/") + 1));
+        for (const text of free) for (const op of NodeSearch.operatorTokens(text, { free: true })) ops.add(op);
+        for (const slot of [...(def.inputs ?? []), ...(def.outputs ?? [])]) for (const op of NodeSearch.operatorTokens(slot?.label ?? slot?.name)) ops.add(op);
+        for (const pair of [...(def.data?.inputs ?? []), ...(def.data?.outputs ?? [])]) for (const op of NodeSearch.operatorTokens(pair?.[0])) ops.add(op);
+        const ctor = LiteGraph.registered_node_types?.[def.type];
+        if (ctor && !def._searchKey) {
+            for (const key of Object.getOwnPropertyNames(ctor)) {
+                if (key[0] !== "@") continue;
+                const values = ctor[key]?.values;
+                const list = Array.isArray(values) ? values : (values && typeof values === "object" ? Object.keys(values) : []);
+                for (const value of list) if (typeof value === "string" && OPERATOR_ONLY.test(value.trim())) ops.add(value.trim());
+            }
+        }
+        for (const op of titleOps) ops.delete(op);
+        return { titleOps, ops };
+    }
     static WEIGHTS = NODE_SEARCH_WEIGHTS;
     static TIERS = NODE_SEARCH_TIERS;
     /** capabilities whose nodes a "safe" probe may construct (see mayProbe) */
@@ -285,6 +341,8 @@ export class NodeSearch {
         all: () => true,
     });
 
+    /** words that turn the next query word into a slot type filter: "gives boolean" is o:boolean, "takes number" is i:number */
+    static QUERY_ROLE_WORDS = Object.freeze({ gives: "o", returns: "o", outputs: "o", takes: "i", accepts: "i" });
     static QUERY_FLAG_ALIASES = Object.freeze({ favourite: "favorite", favorites: "favorite", favourites: "favorite", fav: "favorite", recents: "recent" });
 
     /** sorted distinct values `pick(def)` gives over the registered, visible definitions (prefix completion) */
@@ -749,11 +807,19 @@ export class NodeSearch {
                 category: def.category ? [value(def.category)] : [],
                 pack: def.pack?.id ? [value(def.pack.id)] : [],
                 description: def.description ? [value(def.description)] : [],
+                operators: [],
             },
+            titleOps: null, ops: null,
             slots: null, // {version, registries, inputs, outputs}: see _entrySlots
             // tokens of the full type that belong to its path ("string" in string/toFixed): they score as the category
             typePathTokens: lastSegment ? NodeSearch.tokenize(def.type.slice(0, def.type.lastIndexOf("/"))).length : 0,
         };
+        const { titleOps, ops } = NodeSearch._definitionOperators(def);
+        entry.titleOps = titleOps;
+        entry.ops = ops;
+        const words = new Set();
+        for (const op of [...titleOps, ...ops]) for (const word of NodeSearch.OPERATORS[op] ?? []) words.add(word);
+        entry.fields.operators = [...words].map(value);
         this._entries.set(key, entry);
         return entry;
     }
@@ -943,6 +1009,17 @@ export class NodeSearch {
         for (const item of terms) {
             const { term, mask, phrase } = item;
             let best = null;
+            if (item.operator) {
+                // operator symbols match whole operators only: the title's, then the others (enum values, slots, presets)
+                const title = entry.fields.title[0];
+                if (entry.titleOps.has(term)) {
+                    const at = NodeSearch.operatorTokens(title.text).indexOf(term) >= 0 ? title.text.indexOf(term) : -1;
+                    total += NODE_SEARCH_TIERS.word * (weights.title ?? 0);
+                    if (at >= 0) ranges.push([at, at + term.length]);
+                } else if (entry.ops.has(term)) total += NODE_SEARCH_TIERS.word * (weights.operators ?? 0);
+                else return null;
+                continue;
+            }
             const consider = (field, valueIndex, match, weight) => {
                 // a word on the type's path ("string" in string/toFixed) counts as the category
                 const onPath = field === "type" && valueIndex === 0 && match.token < entry.typePathTokens;
@@ -1069,7 +1146,12 @@ export class NodeSearch {
                     if (phrase) terms.push({ term: phrase.text, mask: 0, phrase });
                 } else {
                     const term = NodeSearch.normalize(piece.value);
-                    if (term) terms.push({ term, mask: NodeSearch.letterMask(term), phrase: null });
+                    if (!term) continue;
+                    // an operator ("<=") or a formula of one-letter operands ("a>b") matches whole operators;
+                    // any other word with operator characters ("ease-in", "data->tex") is searched as text, as before
+                    if (NodeSearch._setting("LiteGraph.Search.Operators") !== false && (OPERATOR_ONLY.test(term) || /^[a-z]?(?:[=!<>&|+\-*/%^]+[a-z]?)+$/.test(term))) {
+                        for (const op of NodeSearch.operatorTokens(term)) terms.push({ term: op, mask: 0, phrase: null, operator: true });
+                    } else terms.push({ term, mask: NodeSearch.letterMask(term), phrase: null });
                 }
             }
             prepared = { source, terms0: query.terms, terms };
@@ -1186,7 +1268,15 @@ export class NodeSearch {
                 token = { kind: "filter", prefix: prefixed[1].toLowerCase(), value: value.toLowerCase().trim(), end };
             } else {
                 const end = word(body);
-                token = { kind: "term", value: source.slice(body, end).toLowerCase(), end };
+                const value = source.slice(body, end).toLowerCase();
+                // "gives boolean", "returns number", "takes string": the next word is an output (o:) or input (i:) type
+                const role = negate || NodeSearch._setting("LiteGraph.Search.TypeWords") === false ? null : NodeSearch.QUERY_ROLE_WORDS[value];
+                let next = end;
+                while (next < source.length && isSpace(source[next])) next++;
+                const typeEnd = role && next < source.length && /[\p{L}_*]/u.test(source[next]) ? word(next) : -1;
+                if (typeEnd > 0 && known(role)) {
+                    token = { kind: "filter", prefix: role, value: source.slice(next, typeEnd).toLowerCase(), end: typeEnd };
+                } else token = { kind: "term", value, end };
             }
             pos = token.end;
             if (token.kind === "phrase" && !token.value) continue; // "" while typing

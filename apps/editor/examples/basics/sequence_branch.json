@@ -1,19 +1,19 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 75,
- "last_node_id": 9,
- "last_link_id": 8,
+ "id": "15021881-c217-5e58-aa64-f291a0e2c095",
+ "revision": 0,
+ "last_node_id": 17,
+ "last_link_id": 17,
  "nodes": [
   {
    "id": 1,
    "type": "widget/button",
    "pos": [
-    40,
-    230
+    54,
+    290
    ],
    "size": [
-    110,
-    50
+    145,
+    56
    ],
    "flags": {},
    "order": 0,
@@ -33,93 +33,24 @@
      "links": null
     }
    ],
-   "title": "Go",
+   "title": "Flip the coin",
    "properties": {
-    "text": "Go",
-    "font_size": 24,
+    "text": "Flip",
+    "font_size": 22,
     "message": ""
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 2,
-   "type": "events/sequence",
-   "pos": [
-    240,
-    210
-   ],
-   "size": [
-    146,
-    102
-   ],
-   "flags": {
-    "horizontal": true,
-    "render_box": false
-   },
-   "order": 3,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "",
-     "type": -1,
-     "link": 1,
-     "removable": true,
-     "nameLocked": false
-    },
-    {
-     "name": "",
-     "type": -1,
-     "link": null,
-     "removable": true,
-     "nameLocked": false
-    },
-    {
-     "name": "",
-     "type": -1,
-     "link": null,
-     "removable": true,
-     "nameLocked": false
-    }
-   ],
-   "outputs": [
-    {
-     "name": "",
-     "type": -1,
-     "links": [
-      2
-     ],
-     "removable": true,
-     "nameLocked": false
-    },
-    {
-     "name": "",
-     "type": -1,
-     "links": [
-      3
-     ],
-     "removable": true,
-     "nameLocked": false
-    },
-    {
-     "name": "",
-     "type": -1,
-     "links": [
-      4
-     ],
-     "removable": true,
-     "nameLocked": false
-    }
-   ],
-   "properties": {}
-  },
-  {
-   "id": 3,
    "type": "widget/toggle",
    "pos": [
-    240,
-    390
+    54,
+    650
    ],
    "size": [
-    180,
+    150,
     50
    ],
    "flags": {},
@@ -151,25 +82,116 @@
      "links": null
     }
    ],
-   "title": "Condition",
+   "title": "Always heads",
    "properties": {
     "font": "",
-    "value": true
-   }
+    "value": false
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "events/sequence",
+   "pos": [
+    274,
+    310
+   ],
+   "size": [
+    48,
+    56
+   ],
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": -1,
+     "link": 1,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      2
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      6
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      10
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "title": "Then, in order",
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
   },
   {
    "id": 4,
    "type": "events/counter",
    "pos": [
-    480,
-    150
+    514,
+    210
    ],
    "size": [
-    146,
+    140,
     102
    ],
    "flags": {},
-   "order": 4,
+   "order": 6,
    "mode": 0,
    "inputs": [
     {
@@ -197,69 +219,29 @@
     {
      "name": "num",
      "type": "number",
-     "links": null
+     "links": [
+      13,
+      14
+     ]
     }
    ],
-   "title": "1. Clicks",
+   "title": "Flips",
    "properties": {
     "doCountExecution": false
-   }
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
   },
   {
    "id": 5,
-   "type": "logic/IF",
+   "type": "math/rand",
    "pos": [
-    480,
-    320
+    274,
+    650
    ],
    "size": [
-    133,
-    50
-   ],
-   "flags": {},
-   "order": 5,
-   "mode": 3,
-   "inputs": [
-    {
-     "name": "onTrigger",
-     "type": -1,
-     "link": 3
-    },
-    {
-     "name": "condition",
-     "type": "boolean",
-     "link": 5
-    }
-   ],
-   "outputs": [
-    {
-     "name": "true",
-     "type": -1,
-     "links": [
-      6
-     ]
-    },
-    {
-     "name": "false",
-     "type": -1,
-     "links": [
-      7
-     ]
-    }
-   ],
-   "title": "2. Branch",
-   "properties": {}
-  },
-  {
-   "id": 6,
-   "type": "basic/string",
-   "pos": [
-    480,
-    460
-   ],
-   "size": [
-    220,
-    32
+    108,
+    30
    ],
    "flags": {},
    "order": 2,
@@ -267,117 +249,176 @@
    "inputs": [],
    "outputs": [
     {
-     "name": "string",
-     "type": "string",
+     "name": "value",
+     "type": "number",
      "links": [
-      8
+      3
      ]
     }
    ],
-   "title": "Message",
+   "title": "Coin 0…1",
    "properties": {
-    "value": "step 3 of the sequence"
-   }
+    "min": 0,
+    "max": 1
+   },
+   "color": "#233",
+   "bgcolor": "#355"
   },
   {
-   "id": 7,
-   "type": "basic/console",
+   "id": 6,
+   "type": "math/condition",
    "pos": [
-    760,
-    480
+    514,
+    650
    ],
    "size": [
-    113,
-    50
+    140,
+    82
    ],
    "flags": {},
-   "order": 6,
-   "mode": 1,
+   "order": 5,
+   "mode": 5,
    "inputs": [
     {
-     "name": "log",
-     "type": -1,
-     "link": 4
+     "name": "A",
+     "type": "number",
+     "link": 3
     },
     {
-     "name": "msg",
-     "type": 0,
-     "link": 8
-    }
-   ],
-   "outputs": [],
-   "title": "3. Console",
-   "properties": {
-    "msg": ""
-   }
-  },
-  {
-   "id": 8,
-   "type": "events/counter",
-   "pos": [
-    720,
-    150
-   ],
-   "size": [
-    146,
-    102
-   ],
-   "flags": {},
-   "order": 7,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "inc",
-     "type": -1,
-     "link": 6
-    },
-    {
-     "name": "dec",
-     "type": -1,
-     "link": null
-    },
-    {
-     "name": "reset",
-     "type": -1,
+     "name": "B",
+     "type": "number",
      "link": null
     }
    ],
    "outputs": [
     {
-     "name": "change",
-     "type": -1,
-     "links": null
+     "name": "true",
+     "type": "boolean",
+     "links": [
+      4
+     ]
     },
     {
-     "name": "num",
-     "type": "number",
+     "name": "false",
+     "type": "boolean",
      "links": null
     }
    ],
-   "title": "true",
+   "title": "Coin > 0.5?",
    "properties": {
-    "doCountExecution": false
-   }
+    "A": 1,
+    "B": 0.5,
+    "OP": ">"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 7,
+   "type": "logic/OR",
+   "pos": [
+    743,
+    650
+   ],
+   "size": [
+    159,
+    50
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "boolean",
+     "link": 4
+    },
+    {
+     "name": "b",
+     "type": "boolean",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "boolean",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "Heads if either",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 8,
+   "type": "events/branch",
+   "pos": [
+    514,
+    400
+   ],
+   "size": [
+    159,
+    60
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "in",
+     "type": -1,
+     "link": 6
+    },
+    {
+     "name": "cond",
+     "type": "boolean",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "true",
+     "type": -1,
+     "links": [
+      8
+     ]
+    },
+    {
+     "name": "false",
+     "type": -1,
+     "links": [
+      9
+     ]
+    }
+   ],
+   "title": "Heads or tails?",
+   "properties": {},
+   "color": "#323",
+   "bgcolor": "#535"
   },
   {
    "id": 9,
    "type": "events/counter",
    "pos": [
-    720,
-    300
+    743,
+    250
    ],
    "size": [
-    146,
+    140,
     102
    ],
    "flags": {},
-   "order": 8,
+   "order": 11,
    "mode": 0,
    "inputs": [
     {
      "name": "inc",
      "type": -1,
-     "link": 7
+     "link": 8
     },
     {
      "name": "dec",
@@ -399,13 +440,301 @@
     {
      "name": "num",
      "type": "number",
-     "links": null
+     "links": [
+      12,
+      15
+     ]
     }
    ],
-   "title": "false",
+   "title": "Heads",
    "properties": {
     "doCountExecution": false
-   }
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 10,
+   "type": "events/counter",
+   "pos": [
+    743,
+    400
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 9
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "title": "Tails",
+   "properties": {
+    "doCountExecution": false
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 11,
+   "type": "basic/string",
+   "pos": [
+    274,
+    820
+   ],
+   "size": [
+    170,
+    60
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      11
+     ]
+    }
+   ],
+   "title": "Log text",
+   "properties": {
+    "value": "Coin flipped"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 12,
+   "type": "basic/console",
+   "pos": [
+    514,
+    820
+   ],
+   "size": [
+    100,
+    50
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 1,
+   "inputs": [
+    {
+     "name": "log",
+     "type": -1,
+     "link": 10
+    },
+    {
+     "name": "msg",
+     "type": 0,
+     "link": 11
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "msg": "",
+    "include_payload": false
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 13,
+   "type": "math/operation",
+   "pos": [
+    972,
+    550
+   ],
+   "size": [
+    145,
+    50
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 12
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      17
+     ]
+    }
+   ],
+   "title": "Heads ÷ flips",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "/"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 14,
+   "type": "basic/watch",
+   "pos": [
+    972,
+    230
+   ],
+   "size": [
+    85,
+    30
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 14,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Flips",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 15,
+   "type": "basic/watch",
+   "pos": [
+    972,
+    330
+   ],
+   "size": [
+    85,
+    30
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 15,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Heads",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 16,
+   "type": "basic/watch",
+   "pos": [
+    972,
+    430
+   ],
+   "size": [
+    85,
+    30
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 16,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Tails",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 17,
+   "type": "widget/progress",
+   "pos": [
+    972,
+    660
+   ],
+   "size": [
+    200,
+    40
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": "number",
+     "link": 17
+    }
+   ],
+   "outputs": [],
+   "title": "Heads ratio",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0,
+    "color": "#AAF"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
@@ -413,13 +742,13 @@
    1,
    1,
    0,
-   2,
+   3,
    0,
    -1
   ],
   [
    2,
-   2,
+   3,
    0,
    4,
    0,
@@ -427,80 +756,218 @@
   ],
   [
    3,
-   2,
-   1,
    5,
    0,
-   -1
+   6,
+   0,
+   "number"
   ],
   [
    4,
-   2,
-   2,
+   6,
+   0,
    7,
    0,
-   -1
+   "boolean"
   ],
   [
    5,
-   3,
+   2,
    0,
-   5,
+   7,
    1,
    "boolean"
   ],
   [
    6,
-   5,
-   0,
+   3,
+   1,
    8,
    0,
    -1
   ],
   [
    7,
-   5,
+   7,
+   0,
+   8,
    1,
+   "boolean"
+  ],
+  [
+   8,
+   8,
+   0,
    9,
    0,
    -1
   ],
   [
+   9,
    8,
-   6,
+   1,
+   10,
    0,
-   7,
+   -1
+  ],
+  [
+   10,
+   3,
+   2,
+   12,
+   0,
+   -1
+  ],
+  [
+   11,
+   11,
+   0,
+   12,
    1,
    "string"
+  ],
+  [
+   12,
+   9,
+   1,
+   13,
+   0,
+   "number,array,object"
+  ],
+  [
+   13,
+   4,
+   1,
+   13,
+   1,
+   "number"
+  ],
+  [
+   14,
+   4,
+   1,
+   14,
+   0,
+   "number"
+  ],
+  [
+   15,
+   9,
+   1,
+   15,
+   0,
+   "number"
+  ],
+  [
+   16,
+   10,
+   1,
+   16,
+   0,
+   "number"
+  ],
+  [
+   17,
+   13,
+   0,
+   17,
+   0,
+   "number"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Sequence and Branch. A click on Go fires the Sequence, which sends its outputs in order, one after the other: 1 counts the clicks, 2 asks the Branch, 3 logs to the browser console. The Branch follows the toggle: it counts into \"true\" or \"false\". Flip the toggle and click again; no Play needed.",
+   "title": "Coin flip. A Sequence runs its outputs one after another, top to bottom, before the next event: here count → branch → log. The Branch reads its condition when the event arrives, so the coin is tossed fresh on every flip. Press Play and click Flip.",
    "bounding": [
     40,
-    20,
-    720,
-    80
+    40,
+    1146,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Controls",
+   "bounding": [
+    40,
+    216,
+    178,
+    498
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Events",
+   "bounding": [
+    260,
+    136,
+    637,
+    380
+   ],
+   "color": "#a1309b",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "The coin",
+   "bounding": [
+    260,
+    576,
+    656,
+    170
+   ],
+   "color": "#8AA",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Log",
+   "bounding": [
+    260,
+    746,
+    368,
+    148
+   ],
+   "color": "#A88",
+   "font_size": 18
+  },
+  {
+   "id": 6,
+   "title": "Totals",
+   "bounding": [
+    958,
+    156,
+    228,
+    558
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "ancestors"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Coin flip: sequence and branch"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 9,
-  "lastLinkId": 8,
-  "lastGroupId": 1,
+  "lastNodeId": 17,
+  "lastLinkId": 17,
+  "lastGroupId": 6,
   "lastRerouteId": 0
  }
 }

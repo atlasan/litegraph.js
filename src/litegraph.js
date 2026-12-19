@@ -872,6 +872,8 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Search.ShowDeprecated", name: "Show deprecated nodes in search", default: false });
             this.settings.define({ id: "LiteGraph.Search.ShowExperimental", name: "Show experimental nodes in search", default: true });
             this.settings.define({ id: "LiteGraph.Search.Fuzzy", name: "Forgiving node search", type: "combo", options: ["typo", "subsequence", "off"], default: "typo", tooltip: "typo: also match one or two wrong letters and letters in order; subsequence: letters in order only; off: prefixes, words, initials and substrings only." });
+            this.settings.define({ id: "LiteGraph.Search.Operators", name: "Search operators as symbols", default: true, tooltip: "\">\", \"<=\", \"a>b\" find comparisons and other nodes with that operator (not \"->\"); words such as greater, less and not equal find them too. Off: symbols are plain text, as before." });
+            this.settings.define({ id: "LiteGraph.Search.TypeWords", name: "Understand \"gives\" and \"takes\" in search", default: true, tooltip: "\"gives boolean\" and \"returns number\" filter by output type (like o:), \"takes string\" by input type (like i:)." });
             this.settings.define({ id: "LiteGraph.Search.Weights", name: "Node search ranking", type: "combo", options: Object.keys(NodeSearch.PRESETS), default: "balanced", tooltip: "balanced: text first, then favourites, recents and frequency; strict: text only, no typo or subsequence matching; habit: favourites, recents and frequency weigh more." });
             this.settings.define({ id: "LiteGraph.Search.Sort", name: "Node search order", type: "combo", options: [...NodeSearch.SORT_MODES], default: "relevance", tooltip: "relevance: best match first; az: by title; category: by category, then relevance; recent: recently inserted first; frequent: most inserted first." });
             this.settings.define({ id: "LiteGraph.Search.RememberUsage", name: "Remember inserted nodes for search ranking", default: true, tooltip: "Off: inserted types are not recorded, and recents and frequency no longer rank. Favourites still do." });
@@ -898,12 +900,22 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Node.LifecycleBadge", name: "Show deprecated and experimental badges", default: true });
             this.settings.define({ id: "LiteGraph.Group.HeaderToggle", name: "Show group actions in headers", default: true, tooltip: "Open the group menu from the ellipsis in its title." });
             this.settings.define({ id: "LiteGraph.Canvas.SnapToItems", name: "Snap to nodes and groups", default: true, tooltip: "Align nearby edges and centres during a drag. Hold Shift to move freely." });
+            this.settings.define({ id: "LiteGraph.Canvas.SnapRange", name: "Snap only to items within (px)", type: "number", default: 300, min: 20, max: 4000, step: 10, unit: "px",
+                tooltip: "Screen distance from the dragged item; farther nodes and groups are not aligned to." });
+            this.settings.define({ id: "LiteGraph.Canvas.SnapMaxItems", name: "Snap to at most the nearest", type: "number", default: 12, min: 0, max: 200, step: 1,
+                tooltip: "When more items are within range, only the nearest are compared. 0: no limit." });
             this.settings.define({ id: "LiteGraph.Group.BodyDrag", name: "Dragging a group's empty body", type: "combo", options: ["pan", "move"], default: "pan", tooltip: "pan: moves the view; the title bar or Alt+drag moves the group. move: moves the group (legacy LiteGraph)." });
             this.settings.define({ id: "LiteGraph.Group.TitleScale", name: "Keep group titles readable at every zoom", default: true, tooltip: "The title's on-screen size stays between the min and max px below. Off: the title scales with the canvas (legacy)." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverflow", name: "Allow group titles to extend past their bounds", default: false });
             this.settings.define({ id: "LiteGraph.Group.TitleTooltip", name: "Show full group title on hover", default: true });
             this.settings.define({ id: "LiteGraph.Group.TitleMinPx", name: "Smallest group title on screen (px)", type: "number", default: 12 });
             this.settings.define({ id: "LiteGraph.Group.TitleMaxPx", name: "Largest group title on screen (px)", type: "number", default: 48 });
+            this.settings.define({ id: "LiteGraph.Canvas.LiveClassDefaults", name: "Show display nodes in Live mode", default: true,
+                tooltip: "Node types that declare it (such as Watch) are drawn whole in Live mode. A node's own Show in Live mode choice always wins. Off: only the node's choice and the legacy rule (nodes that draw content)." });
+            this.settings.define({ id: "LiteGraph.Group.TitleOverlay", name: "Draw group titles over their nodes when zoomed out", default: false,
+                tooltip: "Between the two zoom levels below, each group's title is drawn centred over the nodes it contains. Display only: clicks go to what is underneath." });
+            this.settings.define({ id: "LiteGraph.Group.TitleOverlayMinZoom", name: "Group title overlay from zoom", type: "number", default: 0.2, min: 0, max: 4, step: 0.05 });
+            this.settings.define({ id: "LiteGraph.Group.TitleOverlayMaxZoom", name: "Group title overlay up to zoom", type: "number", default: 0.6, min: 0, max: 4, step: 0.05 });
             this.settings.define({ id: "LiteGraph.Subgraph.PasteLinked", name: "Pasted or duplicated subgraphs share their definition", default: true });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventDepth", name: "Deepest nesting of actions and executions in one event chain", default: 256 });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventPasses", name: "Passes that deliver queued inner events at a subgraph or function boundary", default: 64 });
@@ -992,13 +1004,47 @@ export class LiteGraphClass {
                 tooltip: "Offers Create output, Expose as output and widgets on your own outputs. A widget on a computed output only shows its value." });
         }
         if (!this.settings.has("LiteGraph.Node.TooltipMode")) {
-            this.settings.define({ id: "LiteGraph.Node.TooltipMode", name: "Node, widget and socket tooltips", type: "combo", options: ["hover", "selected", "off"], default: "hover" });
+            this.settings.define({ id: "LiteGraph.Node.TooltipMode", name: "Node tooltip shows on", type: "combo", default: "hover", options: [
+                { text: "Node hover", value: "hover" }, { text: "Title hover", value: "title" }, { text: "Selected node hover", value: "selected" },
+                { text: "Selected node title hover", value: "selected-title" }, { text: "Off", value: "off" },
+            ], tooltip: "Widget and socket tooltips follow this unless set on their own." });
+            this.settings.define({ id: "LiteGraph.Node.TooltipWidgets", name: "Widget tooltips", type: "combo", default: "node", options: [
+                { text: "Like the node tooltip", value: "node" }, { text: "On hover", value: "hover" }, { text: "Off", value: "off" },
+            ] });
+            this.settings.define({ id: "LiteGraph.Node.TooltipSockets", name: "Socket tooltips", type: "combo", default: "node", options: [
+                { text: "Like the node tooltip", value: "node" }, { text: "On hover", value: "hover" }, { text: "Off", value: "off" },
+            ] });
+            this.settings.define({ id: "LiteGraph.Node.TooltipContent", name: "Node tooltip content", type: "combo", default: "full", options: [
+                { text: "Description and usage", value: "full" }, { text: "Short: title and type", value: "short" }, { text: "Short, then description", value: "short-full" },
+            ] });
+            this.settings.define({ id: "LiteGraph.Node.TooltipInteractive", name: "Interactive node tooltip", default: false,
+                tooltip: "The node card can be hovered into, its text selected, and its title and description edited." });
+            this.settings.define({ id: "LiteGraph.Node.TooltipShowMode", name: "Show the node mode in short tooltips", default: false });
+            this.settings.define({ id: "LiteGraph.Node.TooltipHelpButton", name: "Show a ? in node titles for the description", default: false,
+                tooltip: "Hovering the ? shows the full description, whatever the tooltip settings." });
+            this.settings.define({ id: "LiteGraph.Node.SocketCard", name: "Socket hover card", type: "combo", default: "value", options: [
+                { text: "Value card, like the link centre", value: "value" }, { text: "Plain tooltip", value: "tooltip" },
+            ], tooltip: "The card shown on socket hover: name, type tag and the coloured value (\"no value yet\" before a run), or the plain text tooltip." });
+            this.settings.define({ id: "LiteGraph.Canvas.LinkTooltip", name: "Link tooltips", type: "combo", default: "hover", options: [
+                { text: "On link centre hover", value: "hover" }, { text: "Off", value: "off" },
+            ] });
+            this.settings.define({ id: "LiteGraph.Canvas.LinkTooltipStyle", name: "Link tooltip style", type: "combo", default: "card", options: [
+                { text: "Value card", value: "card" }, { text: "Like node tooltips", value: "shared" },
+            ] });
             this.settings.define({ id: "LiteGraph.Node.TooltipUsage", name: "Include usage in node tooltips", default: true });
             this.settings.define({ id: "LiteGraph.Node.TooltipFontSize", name: "Tooltip font size", type: "number", default: 12, min: 9, max: 18, step: 1, unit: "px" });
             this.settings.define({ id: "LiteGraph.Node.TooltipStyle", name: "Tooltip style", type: "combo", default: "classic", options: [
                 { text: "Classic", value: "classic" }, { text: "Neutral", value: "neutral" }, { text: "High contrast", value: "high-contrast" },
             ] });
             this.settings.define({ id: "LiteGraph.Node.TooltipMaxWidth", name: "Tooltip maximum width", type: "number", default: 310, min: 140, max: 480, step: 10, unit: "px" });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.LinkDropChoices")) {
+            this.settings.define({ id: "LiteGraph.Canvas.LinkDropChoices", name: "Link dropped from a connected slot", type: "combo", default: "ask", options: [
+                { text: "Ask: new node or insert into a link", value: "ask" }, { text: "Insert into its link", value: "insert" },
+            ], tooltip: "While choosing, hovering a link entry highlights the node it would connect to." });
+            this.settings.define({ id: "LiteGraph.Canvas.ReconnectChoice", name: "Shift-drag of a connected input", type: "combo", default: "ask", options: [
+                { text: "Ask: move, keep both or cancel", value: "ask" }, { text: "Move the link", value: "move" },
+            ] });
         }
         if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
             this.settings.define({ id: "LiteGraph.Canvas.ClickToConnect", name: "Click to connect", default: true,

@@ -375,8 +375,11 @@ describe('hover cards and socket labels before a run', () => {
         expect(canvas.getSlotTooltipText({ node, output: node.outputs[0], slot: 0 })).toBe('out · number\nnull');
     });
 
+    afterEach(() => LiteGraph.settings.reset?.('LiteGraph.Node.SocketCard'));
+
     test('a socket card sits beside the socket, outside the node, and off its row', () => {
         const { canvas, node, target } = linked();
+        LiteGraph.settings.set('LiteGraph.Node.SocketCard', 'tooltip');
         for (const [owner, hit, outward] of [[node, { node, output: node.outputs[0], slot: 0 }, 1], [target, { node: target, input: target.inputs[0], slot: 0, link_pos: [0, 0] }, -1]]) {
             canvas.over_slot = hit;
             const [sx, sy] = owner.getConnectionPos(!!hit.input, 0);
@@ -393,6 +396,7 @@ describe('hover cards and socket labels before a run', () => {
 
     test('a card without room beside the socket goes above or below the socket row', () => {
         const { canvas, node } = linked();
+        LiteGraph.settings.set('LiteGraph.Node.SocketCard', 'tooltip');
         canvas.visible_area.set([100, 0, 260, 800]);
         canvas.over_slot = { node, output: node.outputs[0], slot: 0 };
         const [sx, sy] = node.getConnectionPos(false, 0);
@@ -403,6 +407,26 @@ describe('hover cards and socket labels before a run', () => {
         expect(y + h <= sy - half || y >= sy + half).toBe(true);
         expect(canvas._tooltipBand(node, canvas.over_slot, null)).toEqual([sy - half, sy + half]);
         expect(canvas._tooltipBand(node, null, null)).toBeNull();
+    });
+
+    test('by default a socket shows the link centre value card beside it (LiteGraph.Node.SocketCard)', () => {
+        const { canvas, node, target } = linked();
+        const card = (owner, hit) => {
+            canvas.over_slot = hit;
+            calls.length = 0;
+            canvas.drawNodeTooltip(canvas.ctx, owner);
+            return { rect: calls.find(([name]) => name === 'roundRect'), text: calls.filter(([op]) => op === 'fillText').map(([, t]) => t) };
+        };
+        const before = card(node, { node, output: node.outputs[0], slot: 0 });
+        expect(before.text).toEqual(expect.arrayContaining(['out', 'number', 'no value yet']));
+        const [sx] = node.getConnectionPos(false, 0);
+        expect(before.rect[1]).toBeGreaterThan(sx); // beside the output, outside the node
+        node.setOutputData(0, 4);
+        expect(card(node, { node, output: node.outputs[0], slot: 0 }).text).toEqual(expect.arrayContaining(['out', '4']));
+        const input = card(target, { node: target, input: target.inputs[0], slot: 0 });
+        expect(input.rect[1] + input.rect[3]).toBeLessThan(target.getConnectionPos(true, 0)[0]); // left of the input
+        LiteGraph.settings.set('LiteGraph.Node.SocketCard', 'tooltip');
+        expect(card(node, { node, output: node.outputs[0], slot: 0 }).text.join(' ')).toContain('out · number');
     });
 
     test('no hover card while a context menu (the link insertion menu) is open', () => {
@@ -472,4 +496,156 @@ test('a long context menu fits below its top edge and scrolls with the wheel wit
     expect(wheel.defaultPrevented).toBe(true);
     expect(outside).not.toHaveBeenCalled();
     menu.close();
+});
+
+describe('tooltip profiles (editor feedback plan, item 3)', () => {
+    const KEYS = ['Node.TooltipMode', 'Node.TooltipWidgets', 'Node.TooltipSockets', 'Node.TooltipContent', 'Node.TooltipShowMode', 'Node.TooltipHelpButton', 'Canvas.LinkTooltip', 'Canvas.LinkTooltipStyle'];
+    const set = (key, value) => LiteGraph.settings.set('LiteGraph.' + key, value);
+    afterEach(() => { for (const key of KEYS) LiteGraph.settings.reset?.('LiteGraph.' + key); });
+
+    test('triggers: hover (default), title, selected, selected-title, off; widgets and sockets on their own', () => {
+        const { canvas, node } = setup();
+        node.tooltip = 'Help';
+        const onBody = [150, 130], onTitle = [150, 120 - LiteGraph.NODE_TITLE_HEIGHT / 2];
+        const wanted = (mouse) => { canvas.graph_mouse = mouse; return canvas.tooltipWanted(node); };
+        expect([wanted(onBody), wanted(onTitle)]).toEqual([true, true]);
+        set('Node.TooltipMode', 'title');
+        expect([wanted(onBody), wanted(onTitle)]).toEqual([false, true]);
+        set('Node.TooltipMode', 'selected-title');
+        expect(wanted(onTitle)).toBe(false);
+        node.is_selected = true;
+        expect([wanted(onBody), wanted(onTitle)]).toEqual([false, true]);
+        set('Node.TooltipMode', 'off');
+        expect(wanted(onTitle)).toBe(false);
+        // a socket set to "hover" shows even with the node card off; "off" hides it with the node card on
+        canvas.over_slot = { node, output: node.outputs[0], slot: 0 };
+        expect(wanted(onBody)).toBe(false);
+        set('Node.TooltipSockets', 'hover');
+        expect(wanted(onBody)).toBe(true);
+        set('Node.TooltipMode', 'hover'); set('Node.TooltipSockets', 'off');
+        expect(wanted(onBody)).toBe(false);
+    });
+
+    test('content: full (default), short with the mode, short-full', () => {
+        const { canvas, node } = setup();
+        node.tooltip = 'Long help';
+        expect(canvas.getNodeCardText(node)).toBe('Long help');
+        set('Node.TooltipContent', 'short');
+        expect(canvas.getNodeCardText(node)).toBe(`${node.title}\ngux/box`);
+        set('Node.TooltipShowMode', true);
+        node.mode = LiteGraph.NEVER;
+        expect(canvas.getNodeCardText(node)).toBe(`${node.title}\ngux/box\nmode: Never`);
+        set('Node.TooltipContent', 'short-full');
+        expect(canvas.getNodeCardText(node).split('\n').at(-1)).toBe('Long help');
+        expect(canvas.getNodeCardText(node, { full: true })).toBe('Long help');
+    });
+
+    test('the ? in the title shows the full description, whatever the triggers', () => {
+        const { canvas, node } = setup();
+        node.tooltip = 'Long help';
+        expect(canvas.getNodeTitleDecorations(node, canvas.ctx).help).toBeNull();
+        set('Node.TooltipHelpButton', true);
+        set('Node.TooltipMode', 'off');
+        set('Node.TooltipContent', 'short');
+        const layout = node._title_decorations = canvas.getNodeTitleDecorations(node, canvas.ctx);
+        const [x, y, w, h] = layout.help;
+        canvas.graph_mouse = [node.pos[0] + x + w / 2, node.pos[1] + y + h / 2];
+        canvas.visible_area.set([0, 0, 1000, 800]);
+        expect(canvas.tooltipWanted(node)).toBe(true);
+        calls.length = 0;
+        canvas.drawNodeTooltip(canvas.ctx, node);
+        expect(calls.some(([op, text]) => op === 'fillText' && text === 'Long help')).toBe(true);
+        node.tooltip = '';
+        expect(canvas.nodeHelpButtonShown(node)).toBe(false); // nothing to explain, no ?
+    });
+
+    test('link cards can be switched off or take the shared style', () => {
+        const { canvas } = setup();
+        canvas.visible_area.set([0, 0, 800, 600]);
+        set('Canvas.LinkTooltipStyle', 'shared');
+        set('Node.TooltipStyle', 'high-contrast');
+        canvas.drawLinkTooltip(canvas.ctx, { _pos: [300, 240], data: 5, type: 'number' });
+        expect(calls.some(([op]) => op === 'stroke')).toBe(false);
+        LiteGraph.settings.reset?.('LiteGraph.Node.TooltipStyle');
+    });
+});
+
+describe('interactive node tooltip (editor feedback plan, item 4)', () => {
+    afterEach(() => { LiteGraph.settings.reset?.('LiteGraph.Node.TooltipInteractive'); LiteGraph.actionHistory_enabled = false; });
+
+    test('off by default; a DOM card that edits title and description, one undo step each; Escape closes', () => {
+        const { graph, canvas, node } = setup();
+        expect(LiteGraph.settings.get('LiteGraph.Node.TooltipInteractive')).toBe(false);
+        node.tooltip = 'Old help';
+        LiteGraph.actionHistory_enabled = true;
+        graph.transact('baseline', () => { node.pos[0] += 1; graph.onGraphChanged({ action: 'baseline' }); });
+        const card = canvas.showInteractiveTooltip(node);
+        expect(card.querySelector('.lg-tooltip-body').textContent).toBe('Old help');
+        expect(canvas.showInteractiveTooltip(node)).toBe(card); // the same node keeps its card
+        // the pointer inside the card keeps it while the canvas hides tooltips
+        card.dispatchEvent(new window.Event('pointerenter'));
+        canvas.hideInteractiveTooltip();
+        expect(card.isConnected).toBe(true);
+        card.querySelector('.lg-tooltip-edit').click();
+        const [title, text] = card.querySelectorAll('.lg-tooltip-input');
+        title.value = 'Renamed'; text.value = 'New help';
+        [...card.querySelectorAll('button')].find((b) => b.textContent === 'Save').click();
+        expect([node.title, node.tooltip]).toEqual(['Renamed', 'New help']);
+        expect(card.querySelector('.lg-tooltip-title').textContent).toBe('Renamed');
+        graph.actionHistoryBack();
+        expect(graph.getNodeById(node.id).tooltip).toBe('Old help');
+        graph.actionHistoryBack();
+        expect(graph.getNodeById(node.id).title).not.toBe('Renamed');
+        card.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(card.isConnected).toBe(false);
+        expect(canvas._tipCard).toBeNull();
+    });
+});
+
+describe('group title overlay (editor feedback plan, item 6)', () => {
+    afterEach(() => { for (const name of ['TitleOverlay', 'TitleOverlayMinZoom', 'TitleOverlayMaxZoom']) LiteGraph.settings.reset?.('LiteGraph.Group.' + name); });
+
+    test('off by default; between the zoom levels the title is drawn over the members, without changing hit tests', () => {
+        const { canvas, group } = setup();
+        group.recomputeInsideNodes();
+        canvas.visible_area.set([0, 0, 2000, 1600]);
+        canvas.ds.scale = 0.4;
+        const titles = () => { calls.length = 0; canvas.drawGroupTitleOverlays(canvas.ctx); return calls.filter(([op, text]) => op === 'fillText' && text === group.title); };
+        expect(titles()).toEqual([]);
+        setGroup('TitleOverlay', true);
+        const [[, , x, y]] = titles();
+        // centred on the member node (box at [120,120], 100×40, title band above)
+        expect(x).toBe(170);
+        expect(y).toBe((120 - LiteGraph.NODE_TITLE_HEIGHT + 160) / 2);
+        canvas.ds.scale = 1;
+        expect(titles()).toEqual([]);
+        canvas.ds.scale = 0.1;
+        expect(titles()).toEqual([]);
+        canvas.ds.scale = 0.4;
+        expect(canvas.graph.getGroupOnPos(170, 140)).toBe(group); // hit testing unchanged
+        expect(canvas.graph.getNodeOnPos(170, 140)).toBeTruthy();
+    });
+});
+
+describe('snapping looks only nearby (SnapRange, SnapMaxItems)', () => {
+    afterEach(() => { for (const key of ['SnapRange', 'SnapMaxItems']) LiteGraph.settings.reset?.('LiteGraph.Canvas.' + key); });
+
+    test('a far node with the same edge is ignored; within range only the nearest are compared', () => {
+        const { graph, canvas, node } = setup();
+        canvas.visible_area.set([0, 0, 0, 0]); // no viewport filter
+        const add = (x, y) => { const other = LiteGraph.createNode('gux/box'); other.pos = [x, y]; other.size = [100, 40]; graph.add(other); return other; };
+        add(1500, 1000); // same left edge as the dragged node after a 1380 px move: out of range
+        let targets = canvas._alignmentTargets(new Set([node]));
+        // moving the node near x=1500 far away from its row: snaps (the far node is in range there)
+        expect(canvas._alignDrag(node, targets, { shiftKey: false }, 1382, 870)[0]).toBe(1380);
+        // the same edge, 1000 px below: out of range, no snap
+        expect(canvas._alignDrag(node, targets, { shiftKey: false }, 1382, 0)[0]).toBe(1382);
+        // a crowd: only the nearest SnapMaxItems are compared
+        for (let i = 0; i < 40; i++) add(400 + i * 3, 200 + i * 2);
+        targets = canvas._alignmentTargets(new Set([node]));
+        LiteGraph.settings.set('LiteGraph.Canvas.SnapMaxItems', 5);
+        expect(canvas._nearbyTargets(targets, [300, 200, 100, 40]).length).toBe(5);
+        LiteGraph.settings.set('LiteGraph.Canvas.SnapMaxItems', 0);
+        expect(canvas._nearbyTargets(targets, [300, 200, 100, 40]).length).toBe(41); // the crowd and the setup's group
+    });
 });

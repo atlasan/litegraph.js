@@ -1,0 +1,572 @@
+{
+ "id": "9bb15daf-8af6-54a1-afa3-8a3c6001b9fe",
+ "revision": 0,
+ "last_node_id": 9,
+ "last_link_id": 9,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "widget/button",
+   "pos": [
+    54,
+    270
+   ],
+   "size": [
+    150,
+    50
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      2
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Send hello",
+   "properties": {
+    "text": "Send hello",
+    "font_size": 18,
+    "message": "hello from LiteGraph"
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 2,
+   "type": "basic/time",
+   "pos": [
+    54,
+    410
+   ],
+   "size": [
+    86,
+    50
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "in ms",
+     "type": "number",
+     "links": null
+    },
+    {
+     "name": "in sec",
+     "type": "number",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "properties": {},
+   "color": "#233",
+   "bgcolor": "#355"
+  },
+  {
+   "id": 3,
+   "type": "math/floor",
+   "pos": [
+    274,
+    420
+   ],
+   "size": [
+    145,
+    30
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "number",
+     "link": 1
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      3,
+      9
+     ]
+    }
+   ],
+   "title": "whole seconds",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 4,
+   "type": "network/websocket",
+   "pos": [
+    489,
+    290
+   ],
+   "size": [
+    169,
+    90
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "litegraph_compatibility": {
+    "version": 1,
+    "profile": "current"
+   },
+   "inputs": [
+    {
+     "name": "msg_w_data",
+     "type": -1,
+     "link": 2,
+     "nameLocked": true,
+     "removable": false
+    },
+    {
+     "name": "DATA_1",
+     "type": 0,
+     "link": 3,
+     "nameLocked": false,
+     "removable": true
+    },
+    {
+     "name": "EV_1",
+     "type": -1,
+     "link": null,
+     "nameLocked": false,
+     "removable": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "onReceived",
+     "type": -1,
+     "links": [
+      4
+     ]
+    },
+    {
+     "name": "dataRec",
+     "type": 0,
+     "links": [
+      7
+     ],
+     "nameLocked": true,
+     "removable": false
+    },
+    {
+     "name": "DATA_1",
+     "type": 0,
+     "links": null,
+     "nameLocked": false,
+     "removable": true
+    },
+    {
+     "name": "EV_1",
+     "type": -1,
+     "links": null,
+     "nameLocked": false,
+     "removable": true
+    }
+   ],
+   "properties": {
+    "url": "ws://127.0.0.1:8080",
+    "room": null,
+    "auto_send_input": true,
+    "only_send_changes": true,
+    "runOnServerToo": false,
+    "auto_reconnect": true,
+    "reconnectInterval": 3000
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 5,
+   "type": "events/sequence",
+   "pos": [
+    728,
+    290
+   ],
+   "size": [
+    48,
+    42
+   ],
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": -1,
+     "link": 4,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      5
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      6
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 6,
+   "type": "events/counter",
+   "pos": [
+    846,
+    210
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 5
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "Received",
+   "properties": {
+    "doCountExecution": false
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 7,
+   "type": "basic/watch",
+   "pos": [
+    846,
+    370
+   ],
+   "size": [
+    240,
+    50
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 3,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 7,
+     "label": "value"
+    },
+    {
+     "name": "onTrigger",
+     "type": -1,
+     "link": 6,
+     "removable": true,
+     "nameLocked": true,
+     "exec": "trigger"
+    }
+   ],
+   "outputs": [],
+   "title": "Last message",
+   "properties": {
+    "display": "auto"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 8,
+   "type": "basic/watch",
+   "pos": [
+    1156,
+    210
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 8,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Received",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 9,
+   "type": "basic/watch",
+   "pos": [
+    274,
+    550
+   ],
+   "size": [
+    137,
+    30
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 9,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Seconds sent",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   1,
+   3,
+   0,
+   "number"
+  ],
+  [
+   2,
+   1,
+   0,
+   4,
+   0,
+   -1
+  ],
+  [
+   3,
+   3,
+   0,
+   4,
+   1,
+   "number"
+  ],
+  [
+   4,
+   4,
+   0,
+   5,
+   0,
+   -1
+  ],
+  [
+   5,
+   5,
+   0,
+   6,
+   0,
+   -1
+  ],
+  [
+   6,
+   5,
+   1,
+   7,
+   1,
+   -1
+  ],
+  [
+   7,
+   4,
+   1,
+   7,
+   0,
+   0
+  ],
+  [
+   8,
+   6,
+   1,
+   8,
+   0,
+   "number"
+  ],
+  [
+   9,
+   3,
+   0,
+   9,
+   0,
+   "number"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "WebSocket messenger. The client connects to the url in its properties when the graph runs. Data inputs are sent when they change (auto_send_input); the action input sends the event’s message. Needs a WebSocket server: an echo server on ws://127.0.0.1:8080 works.",
+   "bounding": [
+    40,
+    40,
+    1238,
+    66
+   ],
+   "color": "#3f789e",
+   "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Send",
+   "bounding": [
+    40,
+    196,
+    393,
+    398
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Client",
+   "bounding": [
+    475,
+    216,
+    197,
+    178
+   ],
+   "color": "#A88",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Receive",
+   "bounding": [
+    714,
+    136,
+    564,
+    298
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
+  }
+ ],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
+ },
+ "extra": {
+  "workflowName": "WebSocket messenger"
+ },
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.3",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 9,
+  "lastLinkId": 9,
+  "lastGroupId": 4,
+  "lastRerouteId": 0
+ }
+}

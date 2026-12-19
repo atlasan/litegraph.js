@@ -837,6 +837,8 @@ class Watch {
 
     static title = "Watch";
     static tags = ["debug"];
+    // a display node: drawn whole in Live mode unless the node says otherwise (flags.live)
+    static live = true;
     static keywords = ["inspect", "show", "preview"];
     static desc = "Inspect any input value using a value, text or tree display.";
     static usage = "Connect value and choose display in properties. Watch observes the value without modifying it.";
