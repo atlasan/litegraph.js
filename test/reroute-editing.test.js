@@ -205,25 +205,12 @@ describe('R0 audit: canvas behaviour today (pinned until its step changes it)', 
         expect(other.inputs[1].link).toBeNull();
     });
 
-    test('a plain drag on a reroute moves it; it does not start a link (R2 makes this a setting)', () => {
+    test('a plain drag on a reroute moves it by default; it does not start a link', () => {
         const { graph, canvas, src, dst } = setup();
         const reroute = graph.addReroute([300, 300], src.connect(0, dst, 1));
         drag(canvas, [[300, 300], [320, 310], [340, 330]]);
         expect(Array.from(reroute.pos)).toEqual([340, 330]);
         expect(Object.keys(graph.links)).toHaveLength(1);
-    });
-
-    test('a double click on a reroute removes it (R2 changes the default to select its chain)', () => {
-        const { graph, canvas, src, dst } = setup();
-        const link = src.connect(0, dst, 1);
-        const reroute = graph.addReroute([300, 300], link);
-        canvas.pointer.lastClick = null;
-        canvas.processMouseDown(ev(300, 300));
-        canvas.processMouseUp(ev(300, 300, { buttons: 0 }));
-        canvas.processMouseDown(ev(300, 300));
-        canvas.processMouseUp(ev(300, 300, { buttons: 0 }));
-        expect(graph.reroutes.has(reroute.id)).toBe(false);
-        expect(link.parentId).toBeUndefined();
     });
 
     test('a held move that is put back keeps its reroutes (LinkConnector.holdMove / _restoreLinks)', () => {
@@ -247,7 +234,6 @@ describe('R0 audit: canvas behaviour today (pinned until its step changes it)', 
     test.todo('P1: the wire marker and a reroute are drawn differently (R6)');
     test.todo('P2: a link dropped on a reroute connects through it (R3)');
     test.todo('P3: a double click anywhere on a wire inserts a reroute in that segment (R4)');
-    test.todo('P4: a double click on a reroute selects its chain instead of removing it (R2)');
     test.todo('P5: a floating chain accepts a dropped link (R3)');
     test.todo('P6: wire segments follow the direction to the next point (R6)');
 });
@@ -386,5 +372,109 @@ describe('R1 hit testing: canvas.hitTest', () => {
         const start = performance.now();
         for (let i = 0; i < runs; i++) hover(i);
         expect((performance.now() - start) / runs).toBeLessThan(1); // about 0.3 ms in plain Node
+    });
+});
+
+describe('R2 reroute gestures', () => {
+    const history = (graph) => graph.history.actionHistoryVersions.length;
+    let historyWas;
+    beforeEach(() => { historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true; });
+    afterEach(() => {
+        LiteGraph.actionHistory_enabled = historyWas;
+        for (const id of ['LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.DoubleClick']) LiteGraph.settings.reset(id);
+    });
+    const click = (canvas, x, y, extra = {}) => {
+        canvas.processMouseDown(ev(x, y, extra));
+        canvas.processMouseUp(ev(x, y, { ...extra, buttons: 0 }));
+    };
+    const doubleClick = (canvas, x, y) => { canvas.pointer.lastClick = null; click(canvas, x, y); click(canvas, x, y); };
+    /** src feeds dst and a second input through a shared reroute (r1), then each link its own (r2, r3) */
+    function fanOut() {
+        const env = setup();
+        const { graph, src, dst } = env;
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; other.size = [160, 60]; graph.add(other);
+        env.canvas.visible_nodes = graph._nodes.slice();
+        const ab = src.connect(0, dst, 1);
+        const ac = src.connect(0, other, 1);
+        const r1 = graph.addReroute([300, 250], ab);
+        graph.routeLink(ac, r1.id);
+        const r2 = graph.addReroute([420, 200], ab);
+        const r3 = graph.addReroute([420, 420], ac);
+        graph.onGraphChanged({ action: 'seed', doSave: true }); // history has no empty baseline
+        return { ...env, other, ab, ac, r1, r2, r3 };
+    }
+
+    test('a double click selects the chain through the reroute; the setting can make it remove it', () => {
+        const { canvas, graph, r1, r2, r3 } = fanOut();
+        doubleClick(canvas, ...r2.pos);
+        expect(new Set(canvas.selectedItems)).toEqual(new Set([r1, r2]));
+        expect(graph.reroutes.size).toBe(3);
+        doubleClick(canvas, ...r1.pos); // the shared reroute: both links' chains
+        expect(new Set(canvas.selectedItems)).toEqual(new Set([r1, r2, r3]));
+
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DoubleClick', 'remove');
+        const before = history(graph);
+        doubleClick(canvas, ...r3.pos);
+        expect(graph.reroutes.has(r3.id)).toBe(false);
+        expect(history(graph) - before).toBe(1);
+    });
+
+    test('the Drag setting swaps move and new link; Shift picks the other one', () => {
+        const { canvas, graph, src, r2 } = fanOut();
+        const extra = LiteGraph.createNode('re/dst'); extra.pos = [700, 600]; extra.size = [160, 60]; graph.add(extra);
+        canvas.visible_nodes = graph._nodes.slice();
+        const target = extra.getConnectionPos(true, 1);
+
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Drag', 'link');
+        drag(canvas, [[...r2.pos], [440, 220], target]);
+        const created = graph.links[extra.inputs[1].link];
+        expect(created.origin_id).toBe(src.id);
+        expect(created.parentId).toBe(r2.id);
+        expect(Array.from(r2.pos)).toEqual([420, 200]);
+
+        drag(canvas, [[420, 200], [430, 210], [450, 230]], { shiftKey: true }); // Shift: move
+        expect(Array.from(r2.pos)).toEqual([450, 230]);
+    });
+
+    test('Alt+click removes one reroute and keeps its links, as one undo step', () => {
+        const { canvas, graph, ab, r1, r2 } = fanOut();
+        const before = history(graph);
+        canvas.pointer.lastClick = null;
+        click(canvas, ...r2.pos, { altKey: true });
+        expect(graph.reroutes.has(r2.id)).toBe(false);
+        expect(graph.getRerouteChain(graph.links[ab.id]).map((r) => r.id)).toEqual([r1.id]);
+        expect(history(graph) - before).toBe(1);
+        graph.actionHistoryBack();
+        expect(graph.reroutes.has(r2.id)).toBe(true);
+    });
+
+    test('Delete removes selected reroutes and keeps links; Shift+Delete removes the links through them too', () => {
+        const { canvas, graph, dst, other, ab, ac, r1, r2, r3 } = fanOut();
+        canvas.selectItem(r2);
+        LiteGraph.commands.execute('litegraph.edit.delete', LiteGraph.commands.contextFor(canvas));
+        expect(graph.reroutes.has(r2.id)).toBe(false);
+        expect(graph.links[ab.id]).toBeTruthy();
+
+        canvas.selectItem(graph.reroutes.get(r3.id));
+        const before = history(graph);
+        LiteGraph.commands.execute('litegraph.edit.deleteWithLinks', LiteGraph.commands.contextFor(canvas));
+        expect(graph.links[ac.id]).toBeUndefined();
+        expect(other.inputs[1].link).toBeNull();
+        expect(graph.reroutes.has(r3.id)).toBe(false);
+        expect(graph.reroutes.has(r1.id)).toBe(true); // still used by the other link
+        expect(dst.inputs[1].link).toBe(ab.id);
+        expect(graph.floating_links.size).toBe(0);
+        expect(history(graph) - before).toBe(1);
+        expect(LiteGraph.keybindings?.list?.().some?.((b) => b.combo === 'shift+delete' && b.commandId === 'litegraph.edit.deleteWithLinks') ?? true).toBe(true);
+    });
+
+    test('the settings are structured options in the Canvas / Reroute group', () => {
+        const defs = LiteGraph.settings.list('LiteGraph.Canvas.Reroute.');
+        expect(defs.map((d) => d.id)).toEqual([
+            'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius',
+            'LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.DoubleClick',
+        ]);
+        expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.Drag')).toMatchObject({ type: 'combo', default: 'move' });
+        expect(() => LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Drag', 'fly')).toThrow(RangeError);
     });
 });

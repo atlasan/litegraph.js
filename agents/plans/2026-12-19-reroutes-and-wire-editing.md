@@ -104,7 +104,7 @@ A reroute has one upstream source, which is the origin of the links through it. 
 | R8 | **Legacy `Reroute` nodes** (ComfyUI's frontend-only `Reroute` node, and old LiteGraph documents). A built-in pass-through `Reroute` node type (one `*` input, one fan-out output, typed by what is connected) loads and runs them unchanged. A command converts reroute nodes to native reroutes and back, as one undo step | Loading a ComfyUI document with `Reroute` nodes then saving it is byte-identical; convert there and back restores the links; the runner executes through the node |
 | R9 | **Docs and records.** Guide section "Wires and reroutes" with the gesture table, `CHANGES.md`, roadmap track, codebase map, GRP-07 status | `npm run check`; the docs link check |
 
-R0 and R1 are done ([record](../executions/2026-12-19-reroutes-r0-r1.md)). R1 had to land first. R2–R5 depend on it, but are independent of each other. R6–R8 can run in parallel with them (each touches different files: drawing, commands, interop / nodes).
+R0 and R1 are done ([record](../executions/2026-12-19-reroutes-r0-r1.md)), and R2 ([record](../executions/2026-12-19-reroutes-r2.md)). R1 had to land first. R2–R5 depend on it, but are independent of each other. R6–R8 can run in parallel with them (each touches different files: drawing, commands, interop / nodes).
 
 ## Decisions
 
@@ -154,4 +154,5 @@ Settings are saved through the registry's storage adapter, which is the browser'
 
 - 2026-12-19: proposed.
 - 2026-12-19: accepted with the recommended defaults; behaviours become structured settings. R0–R1 started on `LG/dev_reroutes`.
+- 2026-12-19: R2 done ([record](../executions/2026-12-19-reroutes-r2.md)); Shift+Delete is `litegraph.edit.deleteWithLinks`. The flow-side nub that starts a link moves to R6, with the new reroute drawing.
 - 2026-12-19: R0 and R1 done ([record](../executions/2026-12-19-reroutes-r0-r1.md)). Hit order corrected: nodes before reroutes and wires.

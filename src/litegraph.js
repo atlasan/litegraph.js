@@ -1057,6 +1057,12 @@ export class LiteGraphClass {
                 tooltip: "How close to a wire, in screen pixels, the pointer counts as on it, at any zoom." });
             this.settings.define({ id: "LiteGraph.Canvas.Reroute.HitRadius", name: "Reroute grab distance", type: "number", default: 9, min: 4, max: 24, step: 1, unit: "px",
                 tooltip: "How close to a reroute, in screen pixels, the pointer counts as on it. Zoomed in, the reroute's drawn size is the minimum." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.Drag", name: "Dragging a reroute", type: "combo", default: "move", options: [
+                { text: "Moves it (Shift-drag starts a link)", value: "move" }, { text: "Starts a link from it (Shift-drag moves it)", value: "link" },
+            ], tooltip: "A link started from a reroute leaves the output that feeds it and is routed through it." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.DoubleClick", name: "Double click on a reroute", type: "combo", default: "select-chain", options: [
+                { text: "Selects its chain", value: "select-chain" }, { text: "Removes it", value: "remove" },
+            ], tooltip: "The chain is every reroute on the links that pass through it. Delete removes selected reroutes; Alt+click removes one; Shift+Delete also removes their links." });
         }
         if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
             this.settings.define({ id: "LiteGraph.Canvas.ClickToConnect", name: "Click to connect", default: true,

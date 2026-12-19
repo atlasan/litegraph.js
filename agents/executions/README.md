@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-19 | [Reroutes R2: reroute gestures](2026-12-19-reroutes-r2.md) | Drag and double-click settings, chain selection, Alt+click removal, Shift+Delete with links |
 | 2026-12-19 | [Reroutes R0–R1: audit and hit testing](2026-12-19-reroutes-r0-r1.md) | Reroute audit tests and ComfyUI round trips, version 1 subgraph-definition export fix, `canvas.hitTest` with screen-pixel grab sizes |
 | 2026-12-19 | [Editor feedback: menus, custom outputs, colour picker, link menu and Jump](2026-12-19-editor-menus-custom-outputs.md) | Wheel-scrolled menus, custom outputs off by default with event buttons, `widget/color`, link menu on right click, Jump ranking |
 | 2026-12-19 | [Bun-first toolchain](2026-12-19-bun-first-toolchain.md) | Bun runs scripts, apps and local CI by default, npm/Node 22 the fallback; `tools/run-scripts.mjs`; one lockfile (decision 0013) |

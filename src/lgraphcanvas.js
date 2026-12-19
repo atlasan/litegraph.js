@@ -1581,19 +1581,29 @@ export class LGraphCanvas {
                 // reroutes: drag them, double click removes
                 const reroute = !skip_action && !this.read_only ? this.graph.getRerouteOnPos?.(e.canvasX, e.canvasY) : null;
                 if (reroute) {
+                    // settings LiteGraph.Canvas.Reroute.Drag and DoubleClick
+                    const dragMode = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.Drag") ?? "move";
+                    const doubleClick = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.DoubleClick") ?? "select-chain";
+                    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
                     if (is_double_click) {
-                        this.graph.removeReroute(reroute.id);
-                    } else if (e.shiftKey && LinkConnector.rerouteEnd(reroute, this.graph)) {
-                        // shift: a click adds the reroute to the selection, a drag starts a new link from it
-                        this.pointer.onClick = () => this.selectItem(reroute, true);
+                        // on the click, so the release does not count as a click on empty canvas
+                        this.pointer.onDoubleClick = doubleClick === "remove"
+                            ? () => this.graph.transact("removeReroute", () => this.graph.removeReroute(reroute.id))
+                            : () => this.selectRerouteChain(reroute, additive);
+                    } else if (e.altKey) {
+                        // Alt+click removes the reroute; its links stay, routed through the rest of the chain
+                        this.pointer.onClick = () => this.graph.transact("removeReroute", () => this.graph.removeReroute(reroute.id));
+                    } else if ((dragMode === "link") !== !!e.shiftKey && LinkConnector.rerouteEnd(reroute, this.graph)) {
+                        // a click selects (Shift adds), a drag starts a new link from it
+                        this.pointer.onClick = () => this.selectItem(reroute, additive);
                         this.pointer.onDragStart = () => this._startLinkDrag(() => this.linkConnector.startFromReroute(reroute, this.graph));
                     } else {
                         // a press on a selected reroute keeps the selection, so a drag moves all of it;
                         // a click then applies the usual selection change
                         const keepSelection = !!reroute.selected;
-                        if (!keepSelection) this.selectItem(reroute, e.shiftKey || e.ctrlKey);
+                        if (!keepSelection) this.selectItem(reroute, additive);
                         this._dragRerouteGesture(reroute);
-                        if (keepSelection) this.pointer.onClick = () => this.selectItem(reroute, e.shiftKey || e.ctrlKey);
+                        if (keepSelection) this.pointer.onClick = () => this.selectItem(reroute, additive);
                     }
                     skip_action = true;
                 }
@@ -3293,13 +3303,26 @@ export class LGraphCanvas {
         this.setDirty(true, true);
     }
 
-    /** Deletes the selected nodes, groups and reroutes as one undo step. */
-    deleteSelected() {
+    /**
+     * Deletes the selected nodes, groups and reroutes as one undo step.
+     * @param {{withLinks?: boolean}} [options] - withLinks: also remove the links (and floating
+     *   chains) that pass through the selected reroutes; otherwise they stay, rerouted around them
+     */
+    deleteSelected({ withLinks = false } = {}) {
         const graph = this.graph;
         if (!graph) return;
         const others = [...this._selected_items];
         if (!others.length) return this.deleteSelectedNodes();
         graph.transact("deleteSelected", () => {
+            if (withLinks) {
+                const ids = new Set(others.filter((item) => graph.reroutes?.get?.(item.id) === item).map((item) => item.id));
+                const through = (link) => graph.getRerouteChain(link).some((r) => ids.has(r.id));
+                // the removed links leave no floating chains behind
+                graph._withoutFloatingLinks(() => {
+                    for (const link of Object.values(graph.links ?? {})) if (link && through(link)) graph.removeLink(link.id);
+                });
+                for (const [id, floating] of graph.floating_links ?? []) if (through(floating)) graph.floating_links.delete(id);
+            }
             for (const item of others) {
                 if (item instanceof LiteGraph.LGraphGroup) graph.remove(item);
                 else if (graph.reroutes?.get?.(item.id) === item) graph.removeReroute(item.id);
@@ -4069,6 +4092,29 @@ export class LGraphCanvas {
         const group = graph.getGroupOnPos?.(x, y);
         if (group) return { kind: "group", group };
         return { kind: "canvas" };
+    }
+
+    /**
+     * Selects a reroute's chain: every reroute on the links (and floating links) that pass through it.
+     * @param {Reroute} reroute
+     * @param {boolean} [additive] - keep the current selection
+     * @returns {Reroute[]} the chain, origin side first
+     */
+    selectRerouteChain(reroute, additive = false) {
+        const graph = this.graph;
+        if (!graph || !reroute) return [];
+        const chain = new Set();
+        const linkIds = graph.getRerouteLinkIds().get(reroute.id) ?? [];
+        for (const id of linkIds) for (const r of graph.getRerouteChain(graph.links[id])) chain.add(r);
+        for (const floating of graph.getFloatingLinksThrough(reroute.id)) for (const r of graph.getRerouteChain(floating)) chain.add(r);
+        chain.add(reroute);
+        let first = !additive;
+        for (const r of chain) {
+            this.selectItem(r, !first);
+            first = false;
+        }
+        this.setDirty(true, true);
+        return [...chain];
     }
 
     /** the reroutes a drag moves: the selected ones, plus `extra` */

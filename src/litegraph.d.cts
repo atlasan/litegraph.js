@@ -1853,6 +1853,8 @@ export declare class LGraphCanvas {
     dragging_reroute: Reroute | null;
     /** draw a link through intermediate points (reroutes) */
     renderLinkPath(ctx: CanvasRenderingContext2D, points: ArrayLike<number>[], link: LLink | null, skip_border?: boolean, flow?: number, color?: string | null, start_dir?: number, end_dir?: number): void;
+    /** Selects every reroute on the links that pass through a reroute; returns them, origin side first. */
+    selectRerouteChain(reroute: Reroute, additive?: boolean): Reroute[];
     /** What is at a graph-space point: slot, node, reroute, wire marker, wire body, group or empty canvas (in that order). */
     hitTest(x: number, y: number):
         | { kind: "slot"; node: LGraphNode; slot: number; isInput: boolean }
@@ -2157,7 +2159,8 @@ export declare class LGraphCanvas {
     /** moves the selection (group children are carried once), one undo step */
     moveSelected(dx: number, dy: number): void;
     /** deletes selected nodes, groups and reroutes, one undo step */
-    deleteSelected(): void;
+    /** Deletes the selected nodes, groups and reroutes (one undo step); withLinks also removes the links through selected reroutes. */
+    deleteSelected(options?: { withLinks?: boolean }): void;
     /** the selection as a portable fragment (nodes, links incl. incoming ones, reroute chains, groups) */
     serializeSelection(): { litegraph_fragment: number; nodes: object[]; links: any[]; groups: object[] };
     /** inserts a fragment with fresh ids at pos (graph coordinates), one undo step */
