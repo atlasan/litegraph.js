@@ -11,6 +11,8 @@ export class ContextMenu {
     * - ignore_item_callbacks: ignores the callback inside the item, it just calls the options.callback
     * - event: you can pass a MouseEvent, this way the ContextMenu appears in that position
     * - isCustomEvent: added to allow not default events
+    * - onClose: called once when the menu closes (chosen, dismissed or closeAll)
+    * An entry may have `onHover(over, value)`, called when the pointer enters and leaves it.
     *
     *   Rendering notes: This is only relevant to rendered graphs, and is rendered using HTML+CSS+JS.
     */
@@ -39,6 +41,7 @@ export class ContextMenu {
             root.className = this.options.className;
         }
         root.classList.add("litegraph","litecontextmenu","litemenubar-panel");
+        root.close = () => this.close(); // closeAll closes through close(), so options.onClose runs
         root.style.minWidth = "80px";
         root.style.minHeight = "10px";
         return root;
@@ -348,6 +351,11 @@ export class ContextMenu {
                 handleMenuItemClick.call(thisItem, event, ignore_parent_menu);
             };
         }
+        // value.onHover(over, value): an entry can preview what it would do (the canvas highlights a link target)
+        if (!disabled && typeof value?.onHover === "function") {
+            element.addEventListener("pointerenter", () => value.onHover(true, value));
+            element.addEventListener("pointerleave", () => value.onHover(false, value));
+        }
         if (!disabled && options.autoopen) {
             element.addEventListener("pointerenter",(event) => {
                 const value = this.value;
@@ -439,6 +447,10 @@ export class ContextMenu {
      * @param {boolean} [ignore_parent_menu=false] - Whether to ignore the parent menu when closing.
      */
     close(e, ignore_parent_menu) {
+        if (!this._closed) {
+            this._closed = true;
+            try { this.options.onClose?.(this); } catch (error) { LiteGraph.log_error("contextmenu", "onClose failed", error); }
+        }
         if (this.parentMenu) {
             this.parentMenu.lock = false;
             this.parentMenu.current_submenu = null;

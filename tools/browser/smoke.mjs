@@ -859,7 +859,9 @@ async function main() {
                     graphcanvas.over_slot = null;
                     ${node}.tooltip = 'Node help';
                     const nodeCard = drawCard();
-                    const shared = JSON.stringify(socketCard) === JSON.stringify(nodeCard) && socketCard.width === 200 &&
+                    // cards fit their text (at most the maximum width) and share the style and font
+                    const look = ({ width: _w, ...rest }) => JSON.stringify(rest);
+                    const shared = look(socketCard) === look(nodeCard) && socketCard.width <= 200 && nodeCard.width <= 200 &&
                         socketCard.font.startsWith('15px') && socketCard.background === '#101010' && socketCard.foreground === '#fff';
                     return { hover, tooltipOnly, always, hidden, shared };
                 } finally {
@@ -1326,6 +1328,14 @@ async function main() {
             await pause();
             await shiftClick(target);
             await click(other);
+            // the second click asks (LiteGraph.Canvas.ReconnectChoice): move, keep both or cancel
+            await click(await waitFor(`(() => {
+                const item = [...document.querySelectorAll('.litecontextmenu .litemenu-entry')].find((e) => e.textContent.trim() === 'Move the link here');
+                if (!item) return null;
+                const r = item.getBoundingClientRect();
+                const at = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+                return item.contains(document.elementFromPoint(at[0], at[1])) ? at : null;
+            })()`, 'the reconnect menu after the second click'));
             expect(await json(`!${linked} && wireFixture.other.inputs[0].link != null && !${connecting}`), 'a second click should move the link');
             await ctrl('z');
             expect(await json(`graph.getNodeById(wireFixture.to.id).inputs[0]?.link != null && graph.getNodeById(wireFixture.other.id).inputs[0]?.link == null`), 'reconnect should undo in one step');

@@ -145,7 +145,14 @@ function drawHoverCard(canvas, ctx, anchor, info) {
     ctx.shadowColor = "rgba(0,0,0,0.42)";
     ctx.shadowOffsetY = 3;
     ctx.shadowBlur = 9;
-    ctx.fillStyle = "#191e27";
+    // LiteGraph.Canvas.LinkTooltipStyle "shared": the node tooltip style preset's background and opacity
+    const shared = LiteGraph.settings?.get("LiteGraph.Canvas.LinkTooltipStyle") === "shared";
+    if (shared) {
+        const styles = LGraphCanvas.tooltipStyles, style = LiteGraph.settings?.get("LiteGraph.Node.TooltipStyle");
+        const [background, , opacity] = styles[Object.hasOwn(styles, style) ? style : "classic"];
+        ctx.fillStyle = background;
+        ctx.globalAlpha = opacity * canvas.editor_alpha;
+    } else ctx.fillStyle = "#191e27";
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x, y, w, h, 7);
     else ctx.rect(x, y, w, h);
@@ -153,7 +160,8 @@ function drawHoverCard(canvas, ctx, anchor, info) {
     ctx.shadowColor = "transparent";
     ctx.strokeStyle = "#485260";
     ctx.lineWidth = 1;
-    ctx.stroke();
+    if (!shared) ctx.stroke();
+    ctx.globalAlpha = canvas.editor_alpha;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.font = headerFont;
@@ -260,6 +268,8 @@ export class LGraphCanvas {
         this.read_only = false; // if set to true users cannot modify the graph
         //  this.render_only_selected = true; // @TODO Atlasan figures this isn't used
         this.live_mode = false;
+        /** in Live mode, show every node (hidden ones faint) so their Live visibility can be toggled */
+        this.live_edit_visibility = false;
         this.show_info = true;
         this.allow_dragcanvas = true;
         this.allow_dragnodes = true;
@@ -758,6 +768,7 @@ export class LGraphCanvas {
      **/
     unbindEvents() {
         this._closeJump?.();
+        this.hideInteractiveTooltip?.(true);
         this.setGroupHoverTitle(null);
         if (!this._events_binded) {
             LiteGraph.log_warn("LGraphCanvas: no events binded");
@@ -1112,6 +1123,8 @@ export class LGraphCanvas {
     }
 
     processMouseDown(e) {
+        // a pointer down on the canvas while the reconnect menu is open abandons the move
+        this._pendingReconnect?.cancel();
 
         if( this.set_canvas_dirty_on_mouse_event )
             this.dirty_canvas = true;
@@ -1412,7 +1425,8 @@ export class LGraphCanvas {
                                         ) {
                                             if (!breakOnClick) {
                                                 // detach and drag it from its origin; cancelling restores it
-                                                this.linkConnector.moveInputLink(node, i, this._canClickConnect(e));
+                                                // a Shift move asks what to do when dropped (LiteGraph.Canvas.ReconnectChoice)
+                                                if (this.linkConnector.moveInputLink(node, i, this._canClickConnect(e))) this.linkConnector.askOnDrop = true;
                                             } else if (this.graph._nodes_by_id[link_info.origin_id]) {
                                                 this.linkConnector.startFromOutput(this.graph._nodes_by_id[link_info.origin_id], link_info.origin_slot);
                                             }
@@ -3305,7 +3319,44 @@ export class LGraphCanvas {
     showLinkReleaseAction(action, dropped, e) {
         if (!dropped?.node || (!dropped.output && !dropped.input)) return false;
         if (action === "search-box" && !this.allow_searchbox) return false;
-        if (action !== "none" && this._showSlotInsertion(this._slotInsertionLinks(dropped), e)) return true;
+        if (action !== "none") {
+            const links = this._slotInsertionLinks(dropped);
+            if (links.length && LiteGraph.settings?.get("LiteGraph.Canvas.LinkDropChoices") !== "insert") return this._showLinkDropChoices(links, action, dropped, e);
+            if (this._showSlotInsertion(links, e)) return true;
+        }
+        return this._showNewNodeForLink(action, dropped, e);
+    }
+
+    /**
+     * The menu for a link dropped from a slot that already has links: a new node for the dragged link,
+     * or a node inserted into one of the existing links. Hovering an insert entry highlights the node
+     * that link goes to (see drawLinkDropPreview).
+     */
+    _showLinkDropChoices(links, action, dropped, e) {
+        const escape = (text) => String(text).replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]);
+        const preview = (link) => (over) => { this._linkDropPreview = over ? link : null; this.setDirty(true, false); };
+        // the new node goes where the link was dropped: pass the drop event (it has canvasX/Y), not the
+        // menu click, and open the next menu after this one has closed (it would close it too)
+        const entries = [{ content: "New node for this link…", callback: () => {
+            this._linkDropPreview = null;
+            setTimeout(() => this._showNewNodeForLink(action, dropped, e), 0);
+        } }, null];
+        for (const link of links) {
+            const node = this.graph.getNodeById(link.target_id);
+            const slot = node?.inputs?.[link.target_slot];
+            entries.push({
+                // the slot's name: a display node (Watch) shows its value in the label
+                content: "Insert into link to " + escape([node?.title || node?.type, slot?.name || slot?.label].filter(Boolean).join(" · ")),
+                onHover: preview(link),
+                callback: (_v, _o, click) => { this._linkDropPreview = null; this._showLinkInsertionSearch(link, click ?? e); },
+            });
+        }
+        LiteGraph.ContextMenu(entries, { event: e, title: "Link dropped", onClose: () => { this._linkDropPreview = null; this.setDirty(true, false); } });
+        return true;
+    }
+
+    /** the release action for a new node (search box or connection menu) */
+    _showNewNodeForLink(action, dropped, e) {
         if (action === "search-box") {
             if (dropped.output) this.showSearchBox(e, { node_from: dropped.node, slot_from: dropped.output, type_filter_in: dropped.output.type });
             else this.showSearchBox(e, { node_to: dropped.node, slot_from: dropped.input, type_filter_out: dropped.input.type });
@@ -3375,7 +3426,8 @@ export class LGraphCanvas {
 
     cancelClickConnection() {
         this._clearClickConnection();
-        this.linkConnector?.cancel();
+        // the reconnect menu owns the open move until a choice (or its own cancel)
+        if (!this._pendingReconnect) this.linkConnector?.cancel();
         this.clearSlotHighlights();
         this.setDirty(true, true);
     }
@@ -3512,6 +3564,7 @@ export class LGraphCanvas {
      * body picks), or on empty space (link-dropped-on-empty, then the release action).
      */
     _dropLink(e) {
+        if (this._pendingReconnect) return; // the reconnect menu already took this drop
         if (this._clickConnection && !this._canCompleteClickConnection()) return this.cancelClickConnection();
         this._clearClickConnection();
         this.dirty_canvas = true;
@@ -3525,6 +3578,7 @@ export class LGraphCanvas {
                 ? this.isOverNodeInput(node, e.canvasX, e.canvasY)
                 : this.isOverNodeOutput(node, e.canvasX, e.canvasY);
             LiteGraph.log_debug("lgraphcanvas", "_dropLink", "drop link on node", node, slot);
+            if (this._askReconnect(node, slot, e)) return; // the menu finishes (or cancels) the move
             this.linkConnector.dropOnNode(node, slot);
         } else {
             const dropped = this.linkConnector.dropOnEmpty();
@@ -3537,6 +3591,67 @@ export class LGraphCanvas {
         }
         this.linkConnector.reset();
         this.clearSlotHighlights();
+    }
+
+    /**
+     * Shift-drag of a connected input dropped on another input (setting `LiteGraph.Canvas.ReconnectChoice`
+     * "ask"): asks to move the link, keep both links or cancel. The move stays open (one undo step)
+     * until a choice; closing the menu cancels it and restores the link.
+     * @returns {boolean} true when the menu took over the drop
+     */
+    _askReconnect(node, slot, e) {
+        const connector = this.linkConnector;
+        if (!connector.askOnDrop || LiteGraph.settings?.get("LiteGraph.Canvas.ReconnectChoice") === "move" || !connector.isMovingInputLink) return false;
+        const original = connector.detached?.[0] ?? (connector.pendingMove && { target_id: connector.pendingMove.node.id, target_slot: connector.pendingMove.slot });
+        const targetSlot = slot !== -1 ? slot : connector.findTargetSlot(node);
+        if (targetSlot < 0 || (original && original.target_id === node.id && original.target_slot === targetSlot)) return false;
+        if (!connector.activateMove()) return false;
+        let settled = false;
+        const finish = (how) => {
+            if (settled) return;
+            settled = true;
+            this._pendingReconnect = null;
+            this._linkDropPreview = null;
+            if (how === "cancel") connector.cancel();
+            else connector.dropOnNode(node, targetSlot, { keepOriginal: how === "keep" });
+            connector.reset();
+            this.clearSlotHighlights();
+            this.setDirty(true, true);
+        };
+        this._pendingReconnect = { node, slot: targetSlot, cancel: () => finish("cancel") };
+        this._linkDropPreview = { target_id: node.id, target_slot: targetSlot };
+        const input = node.inputs?.[targetSlot];
+        LiteGraph.ContextMenu([
+            { content: "Move the link here", callback: () => finish("move") },
+            { content: "Keep both links", callback: () => finish("keep") },
+            null,
+            { content: "Cancel", callback: () => finish("cancel") },
+        ], { event: e, title: "Reconnect to " + String(input?.label || input?.name || "input").replace(/[&<>]/g, ""), onClose: () => setTimeout(() => finish("cancel"), 0) });
+        return true;
+    }
+
+    /** highlights the node (and input) a link choice would connect to, while a choice menu is open */
+    drawLinkDropPreview(ctx) {
+        const link = this._linkDropPreview;
+        const node = link && this._contextMenuOpen() && this.graph?.getNodeById(link.target_id);
+        if (!node) return;
+        const title = node.flags?.collapsed ? 0 : LiteGraph.NODE_TITLE_HEIGHT;
+        const width = node.flags?.collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0];
+        const height = node.flags?.collapsed ? LiteGraph.NODE_TITLE_HEIGHT : node.size[1] + title;
+        ctx.save();
+        ctx.strokeStyle = "#7FD5FF";
+        ctx.lineWidth = 2 / Math.max(this.ds.scale, 0.25);
+        ctx.setLineDash?.([6, 4]);
+        ctx.strokeRect(node.pos[0] - 4, node.pos[1] - (node.flags?.collapsed ? LiteGraph.NODE_TITLE_HEIGHT : title) - 4, width + 8, height + 8);
+        ctx.setLineDash?.([]);
+        if (!node.flags?.collapsed && link.target_slot != null && node.inputs?.[link.target_slot]) {
+            const [x, y] = node.getConnectionPos(true, link.target_slot);
+            ctx.fillStyle = "#7FD5FF";
+            ctx.beginPath();
+            ctx.arc(x, y, 6, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
     }
 
     /**
@@ -3577,8 +3692,8 @@ export class LGraphCanvas {
         };
     }
 
-    // Collect stationary bounds once per drag. Compare the unsnapped pointer
-    // position on every move, so even slow movement can leave a guide.
+    // Collect stationary bounds once per drag, in a uniform grid so each move only looks at nearby
+    // items. Compare the unsnapped pointer position on every move, so even slow movement can leave a guide.
     _alignmentTargets(excluded) {
         if (LiteGraph.settings?.get("LiteGraph.Canvas.SnapToItems") === false) return [];
         const targets = [];
@@ -3586,9 +3701,59 @@ export class LGraphCanvas {
             if (excluded.has(item)) continue;
             const box = item.getBounding();
             if (this.visible_area?.[2] && !LiteGraph.overlapBounding(this.visible_area, box)) continue;
-            targets.push(box);
+            targets.push(Array.from(box));
         }
+        // the grid: cells of the snap range, each listing the boxes that overlap it
+        const range = this._snapRange();
+        const cell = Math.max(range, 64);
+        const grid = new Map();
+        for (const box of targets) {
+            for (let cx = Math.floor(box[0] / cell); cx <= Math.floor((box[0] + box[2]) / cell); cx++) {
+                for (let cy = Math.floor(box[1] / cell); cy <= Math.floor((box[1] + box[3]) / cell); cy++) {
+                    const key = cx + "," + cy;
+                    if (!grid.has(key)) grid.set(key, []);
+                    grid.get(key).push(box);
+                }
+            }
+        }
+        targets.grid = grid;
+        targets.cell = cell;
         return targets;
+    }
+
+    /** the snap range in graph units: `LiteGraph.Canvas.SnapRange` screen px at the current zoom */
+    _snapRange() {
+        const px = Number(LiteGraph.settings?.get("LiteGraph.Canvas.SnapRange") ?? 300);
+        return (Number.isFinite(px) && px > 0 ? px : 300) / (this.ds?.scale || 1);
+    }
+
+    /**
+     * The targets worth comparing for a dragged box: those within the snap range (from the grid),
+     * and of those only the `LiteGraph.Canvas.SnapMaxItems` nearest (0: no cap).
+     */
+    _nearbyTargets(targets, bounds) {
+        if (!targets.grid) return targets;
+        const range = this._snapRange();
+        const { grid, cell } = targets;
+        const x0 = bounds[0] - range, y0 = bounds[1] - range, x1 = bounds[0] + bounds[2] + range, y1 = bounds[1] + bounds[3] + range;
+        const found = new Set();
+        for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) {
+            for (let cy = Math.floor(y0 / cell); cy <= Math.floor(y1 / cell); cy++) {
+                for (const box of grid.get(cx + "," + cy) ?? []) found.add(box);
+            }
+        }
+        // the gap between two boxes (0 when they overlap); far boxes are dropped
+        const gap = (box) => Math.hypot(
+            Math.max(0, box[0] - (bounds[0] + bounds[2]), bounds[0] - (box[0] + box[2])),
+            Math.max(0, box[1] - (bounds[1] + bounds[3]), bounds[1] - (box[1] + box[3])));
+        const near = [];
+        for (const box of found) {
+            const distance = gap(box);
+            if (distance <= range) near.push({ box, distance });
+        }
+        const cap = Number(LiteGraph.settings?.get("LiteGraph.Canvas.SnapMaxItems") ?? 12);
+        if (cap > 0 && near.length > cap) near.sort((a, b) => a.distance - b.distance).length = cap;
+        return near.map((entry) => entry.box);
     }
 
     _alignDrag(item, targets, e, dx, dy, resize = false) {
@@ -3598,6 +3763,8 @@ export class LGraphCanvas {
         const bounds = item.getBounding();
         const tolerance = 5 / this.ds.scale;
         const guides = [];
+        // where the item would be without snapping: compare only the targets near that
+        targets = this._nearbyTargets(targets, [bounds[0] + dx, bounds[1] + dy, bounds[2], bounds[3]]);
         for (let axis = 0; axis < 2; axis++) {
             let best = tolerance, guide;
             const length = bounds[axis + 2];
@@ -4323,8 +4490,8 @@ export class LGraphCanvas {
         for (var i = 0, l = nodes.length; i < l; ++i) {
             var n = nodes[i];
 
-            // skip rendering nodes in live mode
-            if (this.live_mode && !n.onDrawBackground && !n.onDrawForeground) {
+            // skip rendering nodes in live mode (all show while editing Live visibility)
+            if (this.live_mode && !this.live_edit_visibility && !this.isNodeShownLive(n)) {
                 continue;
             }
 
@@ -4495,6 +4662,7 @@ export class LGraphCanvas {
             }
 
             if (this._guides) this._drawAlignmentGuides(ctx);
+            this.drawGroupTitleOverlays(ctx);
 
             // on top (debug)
             if (this.render_execution_order) {
@@ -4508,14 +4676,18 @@ export class LGraphCanvas {
                 }
             }
 
-            const tooltipMode = LiteGraph.settings?.get("LiteGraph.Node.TooltipMode") ?? (LiteGraph.show_node_tooltip ? "selected" : "off");
-            if (tooltipMode !== "off" && !this._space_pan && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode && !this._contextMenuOpen()) {
-                const hovered = this.node_over;
-                if (hovered && (tooltipMode === "hover" || hovered.is_selected)) this.drawNodeTooltip(ctx, hovered);
+            const tipNode = this.node_over && !this._space_pan && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode && !this._contextMenuOpen()
+                && this.tooltipWanted(this.node_over) ? this.node_over : null;
+            // the interactive card (LiteGraph.Node.TooltipInteractive) replaces the drawn node card; sockets and widgets stay drawn
+            const interactive = tipNode && LiteGraph.settings?.get("LiteGraph.Node.TooltipInteractive") === true && !(this.over_slot?.node === tipNode) && !this.over_widget;
+            if (interactive) this.showInteractiveTooltip(tipNode);
+            else {
+                if (this._tipCard) this.hideInteractiveTooltip();
+                if (tipNode) this.drawNodeTooltip(ctx, tipNode);
             }
 
-            // current connection (the one being dragged by the mouse)
-            if (this.connecting_pos != null) {
+            // current connection (the one being dragged by the mouse); not while the reconnect menu asks
+            if (this.connecting_pos != null && !this._pendingReconnect) {
                 ctx.lineWidth = this.connections_width;
                 var link_color = null;
 
@@ -4648,8 +4820,10 @@ export class LGraphCanvas {
                 );
             }
 
+            this.drawLinkDropPreview(ctx);
+
             // on top of link center
-            if(this.over_link_center && this.render_link_tooltip && !this._contextMenuOpen()){
+            if(this.over_link_center && this.render_link_tooltip && LiteGraph.settings?.get("LiteGraph.Canvas.LinkTooltip") !== "off" && !this._contextMenuOpen()){
                 this.drawLinkTooltip( ctx, this.over_link_center );
             }else{
                 // are we sure to call this here (?) should check for over_link
@@ -5094,8 +5268,10 @@ export class LGraphCanvas {
         var bgcolor = node.bgcolor || node.constructor.bgcolor || LiteGraph.NODE_DEFAULT_BGCOLOR;
         var low_quality = this.ds.scale < 0.6; // zoomed out
 
-        // only render if it forces it to do it
-        if (this.live_mode) {
+        // only render if it forces it to do it; a node shown on purpose (flags.live or the class's
+        // `live`) is drawn whole, and a hidden one is drawn faint while editing Live visibility
+        const fullLive = this.live_mode && (this.liveDrawsWholeNode(node) || (this.live_edit_visibility && !this.isNodeShownLive(node)));
+        if (this.live_mode && !fullLive) {
             if (!node.flags.collapsed) {
                 ctx.shadowColor = "transparent";
                 node.processCallbackHandlers("onDrawForeground",{
@@ -5105,7 +5281,7 @@ export class LGraphCanvas {
             return;
         }
 
-        var editor_alpha = this.editor_alpha;
+        var editor_alpha = fullLive ? (this.isNodeShownLive(node) ? 1 : 0.3) : this.editor_alpha;
         ctx.globalAlpha = editor_alpha;
 
         if (this.render_shadows && !low_quality) {
@@ -5585,6 +5761,187 @@ export class LGraphCanvas {
         return String(node.getTitle?.() ?? node.title ?? "");
     }
 
+    /**
+     * Whether the hovered node shows a card now, by kind: the help "?" always does; a socket or a
+     * widget follows `LiteGraph.Node.TooltipSockets` / `TooltipWidgets` ("node": like the node card);
+     * the node card follows `LiteGraph.Node.TooltipMode` (hover, title, selected, selected-title, off).
+     */
+    tooltipWanted(node) {
+        const settings = LiteGraph.settings;
+        if (this._overNodeHelp(node)) return true;
+        const mode = settings?.get("LiteGraph.Node.TooltipMode") ?? (LiteGraph.show_node_tooltip ? "selected" : "off");
+        const socket = this.over_slot?.node === node;
+        const kind = socket ? settings?.get("LiteGraph.Node.TooltipSockets") : this.over_widget ? settings?.get("LiteGraph.Node.TooltipWidgets") : null;
+        if (kind === "off") return false;
+        if (kind === "hover") return true;
+        if (mode === "off") return false;
+        const selectedOnly = mode === "selected" || mode === "selected-title";
+        if (selectedOnly && !node.is_selected) return false;
+        // a socket or widget under the pointer is not the title: title modes act as hover for them
+        if ((mode === "title" || mode === "selected-title") && !socket && !this.over_widget) return this._overNodeTitle(node);
+        return true;
+    }
+
+    /**
+     * The interactive node card (setting `LiteGraph.Node.TooltipInteractive`): a DOM card beside the
+     * node that the pointer can move into, with selectable text, and **Edit** for the title and the
+     * description (`node.tooltip`), each saved as one undo step. Escape, blur or leaving it closes it.
+     */
+    showInteractiveTooltip(node) {
+        const doc = this.canvas?.ownerDocument;
+        if (!doc?.body) return null;
+        let card = this._tipCard;
+        if (card?._node === node && card.isConnected) {
+            this._placeInteractiveTooltip(card, node);
+            return card;
+        }
+        if (card?._editing || card?._pinned) return card; // being used: do not swap it for another node
+        this.hideInteractiveTooltip();
+        card = this._tipCard = doc.createElement("div");
+        card.className = "litegraph lg-tooltip-card";
+        card.tabIndex = -1;
+        card._node = node;
+        const render = () => {
+            card.textContent = "";
+            const title = doc.createElement("div");
+            title.className = "lg-tooltip-title";
+            title.textContent = String(node.getTitle?.() ?? node.title ?? "");
+            const type = doc.createElement("div");
+            type.className = "lg-tooltip-type";
+            type.textContent = [node.type, LiteGraph.settings?.get("LiteGraph.Node.TooltipShowMode") === true ? LiteGraph.NODE_MODES?.[node.mode ?? 0] : ""].filter(Boolean).join(" · ");
+            const body = doc.createElement("div");
+            body.className = "lg-tooltip-body";
+            body.textContent = this.getNodeTooltipText(node) || "No description.";
+            const edit = doc.createElement("button");
+            edit.type = "button";
+            edit.className = "lg-tooltip-edit";
+            edit.textContent = "Edit";
+            edit.addEventListener("click", () => editMode());
+            card.append(title, type, body, edit);
+        };
+        const editMode = () => {
+            card._editing = true;
+            card.textContent = "";
+            const title = doc.createElement("input");
+            title.className = "lg-tooltip-input";
+            title.value = String(node.title ?? "");
+            title.setAttribute("aria-label", "Title");
+            const text = doc.createElement("textarea");
+            text.className = "lg-tooltip-input";
+            text.rows = 4;
+            text.value = String(node.tooltip ?? node.properties?.tooltip ?? "");
+            text.placeholder = this.getNodeTooltipText(node) || "Description";
+            text.setAttribute("aria-label", "Description");
+            const save = doc.createElement("button");
+            save.type = "button";
+            save.textContent = "Save";
+            save.addEventListener("click", () => {
+                const graph = node.graph;
+                const newTitle = title.value.trim(), newText = text.value.trim();
+                const oldText = String(node.tooltip ?? node.properties?.tooltip ?? "").trim();
+                if (graph && newTitle && newTitle !== node.title) graph.transact("Rename node", () => { node.title = newTitle; graph.onGraphChanged?.({ action: "nodeTitle" }); });
+                if (graph && newText !== oldText) graph.transact("Edit node tooltip", () => { node.tooltip = newText; graph.onGraphChanged?.({ action: "nodeTooltip" }); });
+                card._editing = false;
+                node.setDirtyCanvas?.(true, true);
+                render();
+            });
+            const cancel = doc.createElement("button");
+            cancel.type = "button";
+            cancel.textContent = "Cancel";
+            cancel.addEventListener("click", () => { card._editing = false; render(); });
+            card.append(title, text, save, cancel);
+            title.focus();
+        };
+        card.addEventListener("pointerenter", () => { card._pinned = true; });
+        card.addEventListener("pointerleave", () => { card._pinned = false; if (!card._editing) this._scheduleTooltipHide(); });
+        card.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") { e.stopPropagation(); this.hideInteractiveTooltip(true); }
+            else e.stopPropagation(); // typing in the card is not a canvas shortcut
+        });
+        card.addEventListener("focusout", (e) => { if (!card.contains(e.relatedTarget) && !card.matches(":hover")) this.hideInteractiveTooltip(true); });
+        render();
+        doc.body.appendChild(card);
+        this._placeInteractiveTooltip(card, node);
+        return card;
+    }
+
+    _placeInteractiveTooltip(card, node) {
+        clearTimeout(this._tipHideTimer);
+        card._hideAsked = false;
+        const rect = this.canvas.getBoundingClientRect?.() ?? { left: 0, top: 0, right: 0 };
+        const [x, y] = this.ds.convertCanvasToOffset([node.pos[0] + node.size[0], node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT]);
+        const view = this.canvas.ownerDocument.defaultView;
+        const width = card.offsetWidth || 260;
+        let left = rect.left + x + 10;
+        if (left + width > (view?.innerWidth ?? Infinity) - 8) {
+            const [nodeLeft] = this.ds.convertCanvasToOffset([node.pos[0], 0]);
+            left = Math.max(8, rect.left + nodeLeft - 10 - width);
+        }
+        card.style.left = Math.round(left) + "px";
+        card.style.top = Math.round(Math.max(8, rect.top + y)) + "px";
+    }
+
+    _scheduleTooltipHide() {
+        clearTimeout(this._tipHideTimer);
+        this._tipHideTimer = setTimeout(() => {
+            const card = this._tipCard;
+            if (card && !card._pinned && !card._editing && card._node !== this.node_over) this.hideInteractiveTooltip(true);
+        }, 250);
+    }
+
+    /** hides the interactive card; without `force` a card in use (hovered or editing) stays, and closes shortly after */
+    hideInteractiveTooltip(force = false) {
+        const card = this._tipCard;
+        if (!card) return;
+        if (!force && (card._pinned || card._editing)) return;
+        if (!force) {
+            if (!card._hideAsked) { card._hideAsked = true; this._scheduleTooltipHide(); }
+            return;
+        }
+        clearTimeout(this._tipHideTimer);
+        this._tipHideTimer = null;
+        card.remove();
+        this._tipCard = null;
+    }
+
+    /** true when the pointer is on the node's title bar */
+    _overNodeTitle(node) {
+        if (!node || node.flags?.collapsed) return !!node;
+        const [x, y] = this.graph_mouse;
+        return x >= node.pos[0] && x <= node.pos[0] + node.size[0] && y >= node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT && y < node.pos[1];
+    }
+
+    /** true when the pointer is on the node's "?" (setting `LiteGraph.Node.TooltipHelpButton`) */
+    _overNodeHelp(node) {
+        const rect = node?._title_decorations?.help;
+        if (!rect || !this.nodeHelpButtonShown(node)) return false;
+        const x = this.graph_mouse[0] - node.pos[0], y = this.graph_mouse[1] - node.pos[1];
+        return LiteGraph.isInsideRectangle(x, y, rect[0], rect[1], rect[2], rect[3]);
+    }
+
+    /** the "?" shows on titles when the setting is on and the node has a description or usage */
+    nodeHelpButtonShown(node) {
+        return LiteGraph.settings?.get("LiteGraph.Node.TooltipHelpButton") === true && !node.flags?.collapsed && !!this.getNodeTooltipText(node);
+    }
+
+    /**
+     * The node card's text by `LiteGraph.Node.TooltipContent`: "full" (the description and usage, or
+     * the node's own tooltip), "short" (title, type and category, and the mode with
+     * `TooltipShowMode`), or "short-full". `full: true` forces the description (the "?" hover).
+     */
+    getNodeCardText(node, { full = false } = {}) {
+        const settings = LiteGraph.settings;
+        const content = full ? "full" : settings?.get("LiteGraph.Node.TooltipContent") ?? "full";
+        const long = this.getNodeTooltipText(node);
+        if (content === "full") return long;
+        const definition = LiteGraph.getNodeDefinition(node.type);
+        const category = definition?.category || (node.type?.includes("/") ? node.type.slice(0, node.type.lastIndexOf("/")) : "");
+        const lines = [String(node.getTitle?.() ?? node.title ?? ""), [node.type, category && !node.type?.startsWith(category + "/") ? category : ""].filter(Boolean).join(" · ")];
+        if (settings?.get("LiteGraph.Node.TooltipShowMode") === true) lines.push("mode: " + (LiteGraph.NODE_MODES?.[node.mode ?? 0] ?? node.mode));
+        if (content === "short-full" && long) lines.push(long);
+        return lines.filter(Boolean).join("\n");
+    }
+
     getNodeTooltipText(node) {
         const definition = LiteGraph.getNodeDefinition(node.type);
         const custom = String(node.tooltip ?? node.properties?.tooltip ?? "").trim();
@@ -5631,15 +5988,16 @@ export class LGraphCanvas {
         const socket = this.over_slot?.node === node ? this.over_slot : null;
         const widget = this.over_widget;
         const slotText = socket ? this.getSlotTooltipText(socket) : null;
-        const text = slotText ?? (widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") :
-            [this.widgetDetail() === "overview" ? node.type : "", this.getNodeTooltipText(node)].filter(Boolean).join("\n"));
+        const help = this._overNodeHelp(node);
+        const text = help ? this.getNodeCardText(node, { full: true }) : slotText ?? (widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") :
+            [this.widgetDetail() === "overview" && (LiteGraph.settings?.get("LiteGraph.Node.TooltipContent") ?? "full") === "full" ? node.type : "", this.getNodeCardText(node)].filter(Boolean).join("\n"));
         if (!text) return;
         const scale = this.ds.scale;
         const [left, top, width, viewportHeight] = Array.from(this.visible_area, v => v * scale);
         const nodeWidth = (node.flags?.collapsed ? (node._collapsed_width || LiteGraph.NODE_COLLAPSED_WIDTH) : node.size[0]) * scale;
         const settings = LiteGraph.settings;
         const maxWidth = settings?.get("LiteGraph.Node.TooltipMaxWidth") ?? 310;
-        const cardWidth = Math.min(maxWidth, width - 16);
+        let cardWidth = Math.min(maxWidth, width - 16);
         if (!(cardWidth > 64)) return;
         const padding = 10;
         const fontSize = settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
@@ -5660,6 +6018,9 @@ export class LGraphCanvas {
             if (line) lines.push(line);
         }
         if (lines.length > 9) lines.splice(8, lines.length - 8, "…");
+        // short text gets a narrower card (lines were wrapped at the full width, so they still fit)
+        const widest = Math.max(...lines.map((line) => Number(ctx.measureText(line)?.width) || 0));
+        if (widest > 0) cardWidth = Math.min(cardWidth, Math.max(120, Math.ceil(widest) + padding * 2 + 4));
         const height = lines.length * lineHeight + padding * 2;
         const atPointer = socket || widget || this.widgetDetail() === "overview";
         const nodeCenter = atPointer ? this.graph_mouse[0] * scale : node.pos[0] * scale + nodeWidth / 2;
@@ -6588,6 +6949,8 @@ export class LGraphCanvas {
             right -= 4;
             return rect;
         };
+        // the "?" (LiteGraph.Node.TooltipHelpButton) sits rightmost, before the title buttons
+        const help = this.nodeHelpButtonShown(node) ? place("?") : null;
         const buttons = (node.title_buttons ?? []).map((button) => ({ button, rect: place(button.text ?? button.name) }));
         // badges only where they do not cover the title text
         let titleEnd = title_height;
@@ -6608,7 +6971,7 @@ export class LGraphCanvas {
             if (rect[0] < titleEnd) break;
             badges.push({ badge, rect });
         }
-        return { buttons, badges, font };
+        return { buttons, badges, font, help };
     }
 
     /** Draws a node's badges and title buttons (see getNodeTitleDecorations). */
@@ -6712,7 +7075,7 @@ export class LGraphCanvas {
     drawNodeTitleDecorations(node, ctx, title_height) {
         const layout = this.getNodeTitleDecorations(node, ctx);
         node._title_decorations = layout; // used for hit testing until the next draw
-        if (!layout.buttons.length && !layout.badges.length) return;
+        if (!layout.buttons.length && !layout.badges.length && !layout.help) return;
         ctx.save();
         ctx.font = layout.font;
         ctx.textAlign = "center";
@@ -6731,6 +7094,12 @@ export class LGraphCanvas {
         for (const { badge, rect } of layout.badges) {
             box(rect, badge.bgColor ?? "rgba(0,0,0,0.35)");
             label(badge.text, rect, badge.fgColor ?? "#CCC");
+        }
+        if (layout.help) {
+            const rect = layout.help;
+            const over = LiteGraph.isInsideRectangle(mouse[0], mouse[1], rect[0], rect[1], rect[2], rect[3]);
+            box(rect, over ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.3)");
+            label("?", rect, over ? "#FFF" : "#BBB");
         }
         for (const { button, rect } of layout.buttons) {
             const over = LiteGraph.isInsideRectangle(mouse[0], mouse[1], rect[0], rect[1], rect[2], rect[3]);
@@ -7412,6 +7781,56 @@ export class LGraphCanvas {
         return px / scale;
     }
 
+    /**
+     * Group titles drawn over their member nodes (setting `LiteGraph.Group.TitleOverlay`), only
+     * between `TitleOverlayMinZoom` and `TitleOverlayMaxZoom`, so a zoomed-out graph stays readable.
+     * Sized by the group title settings (getGroupTitleFontSize), twice as large. Display only.
+     * @returns {number} how many titles were drawn
+     */
+    drawGroupTitleOverlays(ctx) {
+        if (this._groupSetting("TitleOverlay", false) !== true || !this.graph?._groups?.length) return 0;
+        const scale = this.ds.scale;
+        const min = Number(this._groupSetting("TitleOverlayMinZoom", 0.2)) || 0;
+        const max = Number(this._groupSetting("TitleOverlayMaxZoom", 0.6));
+        if (scale < min || !(scale <= max)) return 0;
+        const [vx, vy, vw, vh] = this.visible_area;
+        let drawn = 0;
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (const group of this.graph._groups) {
+            const title = String(group.title ?? "").trim();
+            if (!title) continue;
+            // the members' bounds, else the group's body
+            let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+            for (const node of group._nodes ?? []) {
+                if (!node?.pos || node.graph !== this.graph) continue;
+                x0 = Math.min(x0, node.pos[0]); y0 = Math.min(y0, node.pos[1] - LiteGraph.NODE_TITLE_HEIGHT);
+                x1 = Math.max(x1, node.pos[0] + node.size[0]); y1 = Math.max(y1, node.pos[1] + node.size[1]);
+            }
+            if (!(x1 > x0)) [x0, y0, x1, y1] = [group.pos[0], group.pos[1], group.pos[0] + group.size[0], group.pos[1] + group.size[1]];
+            if (x1 < vx || y1 < vy || x0 > vx + vw || y0 > vy + vh) continue;
+            const size = this.getGroupTitleFontSize(group) * 2;
+            ctx.font = `600 ${size}px ${this.options?.groups_title_font_family ?? "Arial"}`;
+            const text = LGraphCanvas.fitText(ctx, title, Math.max(x1 - x0, size * 4));
+            if (!text) continue;
+            const width = (ctx.measureText(text)?.width || text.length * size * 0.6) + size;
+            const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+            ctx.globalAlpha = 0.75 * this.editor_alpha;
+            ctx.fillStyle = group.color || "#335";
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(cx - width / 2, cy - size * 0.75, width, size * 1.5, size * 0.3);
+            else ctx.rect(cx - width / 2, cy - size * 0.75, width, size * 1.5);
+            ctx.fill();
+            ctx.globalAlpha = this.editor_alpha;
+            ctx.fillStyle = "#FFF";
+            ctx.fillText(text, cx, cy);
+            drawn++;
+        }
+        ctx.restore();
+        return drawn;
+    }
+
     /** height of a group's title band in graph units (first title line) */
     getGroupTitleHeight(group) {
         return this.getGroupTitleFontSize(group) * 1.4;
@@ -7572,6 +7991,7 @@ export class LGraphCanvas {
      **/
     switchLiveMode(transition) {
         if (this._clickConnection) this.cancelClickConnection();
+        this.live_edit_visibility = false;
         if (!transition) {
             this.live_mode = !this.live_mode;
             this.dirty_canvas = true;
@@ -9855,6 +10275,13 @@ export class LGraphCanvas {
                 options.push({ content: "Options", callback: () => this.showShowGraphOptionsPanel() });
             }
 
+            if (this.live_mode) {
+                options.push({ content: (this.live_edit_visibility ? "✓ " : "") + "Edit Live visibility", callback: () => {
+                    this.live_edit_visibility = !this.live_edit_visibility;
+                    this.setDirty(true, true);
+                } });
+            }
+
             options.push({ content: "Keyboard Shortcuts", callback: () =>
                 LiteGraph.commands.execute("litegraph.canvas.shortcuts", LiteGraph.commands.contextFor(this, { source: "menu" })) });
 
@@ -9901,6 +10328,41 @@ export class LGraphCanvas {
     }
 
     // called by processContextMenu to extract the menu list
+    /**
+     * Whether a node is drawn in Live mode: its own choice (`node.flags.live`, saved with the
+     * document), else its class's `static live`, else the legacy rule (it draws content:
+     * onDrawForeground or onDrawBackground).
+     */
+    isNodeShownLive(node) {
+        if (typeof node?.flags?.live === "boolean") return node.flags.live;
+        if (typeof node?.constructor?.live === "boolean" && this._liveClassDefaults()) return node.constructor.live;
+        return !!(node?.onDrawBackground || node?.onDrawForeground);
+    }
+
+    /** setting `LiteGraph.Canvas.LiveClassDefaults`: node types' `static live` applies */
+    _liveClassDefaults() {
+        return LiteGraph.settings?.get("LiteGraph.Canvas.LiveClassDefaults") !== false;
+    }
+
+    /** a node shown on purpose is drawn whole in Live mode (title, widgets); legacy content nodes draw only their content */
+    liveDrawsWholeNode(node) {
+        return this.isNodeShownLive(node) && (node.flags?.live === true || (node.constructor?.live === true && node.flags?.live !== false && this._liveClassDefaults()));
+    }
+
+    /** shows or hides nodes in Live mode (one undo step); `shown` defaults to the opposite of the first node */
+    setNodesShownLive(nodes, shown = !this.isNodeShownLive(nodes[0])) {
+        const graph = this.graph;
+        if (!graph || !nodes?.length) return;
+        graph.transact(shown ? "Show in Live mode" : "Hide in Live mode", () => {
+            for (const node of nodes) {
+                node.flags ??= {};
+                node.flags.live = shown;
+            }
+            graph.onGraphChanged?.({ action: "nodeLive" });
+        });
+        this.setDirty(true, true);
+    }
+
     getNodeMenuOptions(node) {
         var options = null;
 
@@ -9917,6 +10379,10 @@ export class LGraphCanvas {
                 { content: node.flags?.collapsed ? "Expand" : "Collapse", callback: LGraphCanvas.onMenuNodeCollapse },
                 { content: "Properties", has_submenu: true, callback: LGraphCanvas.onShowMenuNodeProperties },
                 { content: "Mode", has_submenu: true, callback: LGraphCanvas.onMenuNodeMode },
+                { content: (this.isNodeShownLive(node) ? "✓ " : "") + "Show in Live mode", callback: () => {
+                    const nodes = node.is_selected ? Object.values(this.selected_nodes ?? {}) : [node];
+                    this.setNodesShownLive(nodes.length ? nodes : [node], !this.isNodeShownLive(node));
+                } },
                 null,
             ];
             slotActions.push(

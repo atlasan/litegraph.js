@@ -1481,3 +1481,24 @@
 .lg-jump small { display: block; color: #a7bdd3; }
 .lg-jump button.active { background: #334e6b; }
 .lg-jump button:hover { background: #405b75; }
+
+/* Interactive node tooltip (setting LiteGraph.Node.TooltipInteractive) */
+.lg-tooltip-card {
+    position: fixed;
+    z-index: 30;
+    max-width: 300px;
+    min-width: 180px;
+    padding: 8px 10px;
+    border: 1px solid #485260;
+    border-radius: 6px;
+    background: #191e27;
+    color: #e0e5ed;
+    font: 12px system-ui, sans-serif;
+    box-shadow: 0 3px 9px rgba(0, 0, 0, 0.42);
+    user-select: text;
+}
+.lg-tooltip-card .lg-tooltip-title { font-weight: 600; margin-bottom: 2px; }
+.lg-tooltip-card .lg-tooltip-type { color: #9aa6b6; font-size: 11px; margin-bottom: 6px; }
+.lg-tooltip-card .lg-tooltip-body { white-space: pre-wrap; margin-bottom: 6px; }
+.lg-tooltip-card .lg-tooltip-input { display: block; box-sizing: border-box; width: 100%; margin-bottom: 6px; font: inherit; }
+.lg-tooltip-card button { margin-right: 6px; font: inherit; }

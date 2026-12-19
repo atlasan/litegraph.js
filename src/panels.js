@@ -1712,6 +1712,8 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         });
         panel.addRow({ name: "Collapsed", value: !!node.flags?.collapsed, info: { type: "boolean", tooltip: "Show only the title bar" }, commit: (v) => edit("Collapse", () => { if (!!node.flags.collapsed !== v) node.collapse(true); }) });
         panel.addRow({ name: "Pinned", value: !!node.flags?.pinned, info: { type: "boolean", tooltip: "Pinned nodes cannot be moved or resized" }, commit: (v) => edit("Pin", () => node.pin(v)) });
+        panel.addRow({ name: "Show in Live mode", value: graphcanvas.isNodeShownLive?.(node) ?? true, info: { type: "boolean", tooltip: "Draw this node in Live mode. Unset, nodes that draw content show." },
+            commit: (v) => graphcanvas.setNodesShownLive?.([node], !!v) });
 
         const bindingButtons = (row, actions) => {
             if (!actions.length) return;
@@ -2046,6 +2048,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 rowFor("Color")?.setValue(panelNodeColorName(node));
                 rowFor("Collapsed")?.setValue(!!node.flags?.collapsed);
                 rowFor("Pinned")?.setValue(!!node.flags?.pinned);
+                rowFor("Show in Live mode")?.setValue(graphcanvas.isNodeShownLive?.(node) ?? true);
                 rowFor("pos")?.setValue([...node.pos]);
                 rowFor("size")?.setValue([...node.size]);
                 for (const w of node.widgets ?? []) panel._rows.find((r) => r.dataset.widget && r.dataset.property === w?.name)?.setValue(node.getSlotWidgetValue(w));

@@ -42,6 +42,8 @@ export class LinkConnector {
         this._routeId = undefined;
         this._graph = null;
         this.pendingMove = null;
+        /** set by the canvas for a Shift move of an input link: the drop asks move / keep both / cancel */
+        this.askOnDrop = false;
     }
 
     get isConnecting() {
@@ -192,7 +194,7 @@ export class LinkConnector {
      *   vice versa), or -1 to pick the first compatible slot
      * @returns {*} the connection result (falsy when nothing connected)
      */
-    dropOnNode(target, targetSlot = -1) {
+    dropOnNode(target, targetSlot = -1, { keepOriginal = false } = {}) {
         if (!this.isConnecting || !target || !this.activateMove()) return this.cancel();
         const graph = this._graph ?? target.graph ?? this.node.graph;
         if (targetSlot === -1) targetSlot = this.findTargetSlot(target);
@@ -203,6 +205,8 @@ export class LinkConnector {
                     : this.node.connectByType(this.slot, target, this.type);
                 this._keepRoute(link, (d) => d.origin_id === this.node.id && d.origin_slot === this.slot);
                 this._routeThroughReroute(graph, link);
+                // keep both: a moved input link is connected again where it was (same transaction, one undo step)
+                if (link && keepOriginal) this._restoreDetached(graph);
                 return link;
             }
             const inputs = this.movingInputs ?? [{ node: this.node, slot: this.slot }];
@@ -243,20 +247,27 @@ export class LinkConnector {
         return dropped;
     }
 
+    /** reconnects the links a move detached, keeping their reroutes */
+    _restoreDetached(graph = this._graph) {
+        for (const link of this.detached ?? []) {
+            const origin = graph?.getNodeById(link.origin_id);
+            const target = graph?.getNodeById(link.target_id);
+            if (!origin || !target) continue;
+            const restored = origin.connect(link.origin_slot, target, link.target_slot);
+            if (restored && link.parentId !== undefined) LinkConnector._route(graph, restored, link.parentId);
+        }
+    }
+
+    /** true while one input's link is being moved (dragged from its origin output) */
+    get isMovingInputLink() {
+        const move = this.pendingMove;
+        return !!(this.output && (move ? move.input : this.detached?.length === 1 && !this.movingInputs));
+    }
+
     /** abandon the drag; moved links are reconnected as they were */
     cancel() {
         const ended = this.isConnecting ? this._snapshot() : null;
-        if (this.detached) {
-            for (const link of this.detached) {
-                const graph = this._graph;
-                const origin = graph?.getNodeById(link.origin_id);
-                const target = graph?.getNodeById(link.target_id);
-                if (origin && target) {
-                    const restored = origin.connect(link.origin_slot, target, link.target_slot);
-                    if (restored && link.parentId !== undefined) LinkConnector._route(graph, restored, link.parentId);
-                }
-            }
-        }
+        if (this.detached) this._restoreDetached();
         this._finishTransaction();
         this.reset();
         if (ended) this._emit("link-drag-end", { ...ended, outcome: "cancelled", link: null });

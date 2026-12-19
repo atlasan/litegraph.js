@@ -682,6 +682,30 @@ Badges that would cover the title text are left out; buttons are always drawn.
 | `LiteGraph.Group.HeaderToggle` | on | an ellipsis that opens the group menu |
 | `LiteGraph.Canvas.SnapToItems` | on | align nearby nodes and groups with visible guides |
 
+### Tooltips, link drops, group titles and Live mode
+
+Every behaviour below is a setting in `LiteGraph.settings` and appears in the editor's **Options**. The defaults keep the earlier behaviour unless the table says otherwise.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `LiteGraph.Node.TooltipMode` | `hover` | when the node card shows: `hover`, `title` (title bar hover), `selected`, `selected-title`, `off` |
+| `LiteGraph.Node.TooltipWidgets`, `TooltipSockets` | `node` | widget and socket cards: like the node card, always on `hover`, or `off` |
+| `LiteGraph.Node.TooltipContent` | `full` | `full` (description and usage), `short` (title, type and category), `short-full` |
+| `LiteGraph.Node.TooltipShowMode` | off | add the node mode to short cards |
+| `LiteGraph.Node.TooltipHelpButton` | off | a **?** in node titles; hovering it shows the full description whatever the other settings |
+| `LiteGraph.Node.TooltipInteractive` | off | the node card is a DOM card you can hover into, select text in and **Edit** (title, description; one undo step each). Escape, blur or leaving closes it |
+| `LiteGraph.Node.TooltipStyle`, `TooltipFontSize`, `TooltipMaxWidth` | `classic`, 12, 310 | look of node, widget and socket cards; a card is as narrow as its text allows |
+| `LiteGraph.Canvas.LinkTooltip` | `hover` | the card on a link centre, or `off` |
+| `LiteGraph.Canvas.LinkTooltipStyle` | `card` | the link card's own look, or `shared` (the `TooltipStyle` preset) |
+| `LiteGraph.Canvas.LinkDropChoices` | `ask` | a link dropped in empty space from a slot that already has links asks: **New node for this link…** or **Insert into link to …** (hovering an insert entry outlines the node it goes to). `insert`: straight into the link, as before |
+| `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
+| `LiteGraph.Group.TitleOverlay` | off | between `TitleOverlayMinZoom` (0.2) and `TitleOverlayMaxZoom` (0.6), draw each group's title over its nodes. Display only |
+| `LiteGraph.Canvas.LiveClassDefaults` | on | node types with `static live = true` (Watch) are drawn whole in Live mode |
+| `LiteGraph.Search.Operators` | on | `>`, `<=`, `a>b` match whole operators (titles, slot names, presets, enum values such as Condition's OP), and words such as *greater* or *not equal* find them; `->` no longer matches `>` |
+| `LiteGraph.Search.TypeWords` | on | *gives boolean* / *returns number* filter outputs (like `o:`), *takes string* inputs (like `i:`) |
+
+**Live mode visibility.** A node is drawn in Live mode by its own choice (`node.flags.live`, saved with the document), else its class's `static live`, else the earlier rule (it draws content with `onDrawForeground` or `onDrawBackground`). A node shown by choice or class is drawn whole, with its title and widgets. **Show in Live mode** in the node menu and the Details switch toggle it (one undo step). In Live mode, **Edit Live visibility** in the canvas menu shows hidden nodes faintly so they can be toggled. Canvas methods: `isNodeShownLive(node)`, `setNodesShownLive(nodes, shown)`.
+
 **The node pin** is the box at the left of the title. A click there collapses the node.
 - **Look:** the setting `LiteGraph.Node.PinStyle` picks a style.
   - `classic` is the default and the look of before: the execution status, the node's `boxcolor`, or a mode colour with `LiteGraph.node_box_coloured_by_mode`, and a flash on runs with `node_box_coloured_when_on`.
@@ -751,7 +775,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
   The setting `LiteGraph.Group.BodyDrag` is `pan` (default) or `move`, where a body drag moves the group as in older LiteGraph.
 - **Title size:** with `LiteGraph.Group.TitleScale` (on by default) the title stays between `LiteGraph.Group.TitleMinPx` (12) and `TitleMaxPx` (48) pixels on screen: readable when zoomed out, not huge when zoomed in. Off, it scales with the canvas as before. The title band (selection and title drag) follows the drawn size: `canvas.getGroupTitleFontSize(group)`, `getGroupTitleHeight`, `isOverGroupTitle`.
 - **Group actions** open from the title ellipsis or **Edit Group** in the context menu. **Mode for all nodes** records each member’s original mode. **Restore previous node modes** works across successive mode changes and saving and reopening. It leaves individually edited nodes and nodes outside the group alone. Hide the ellipsis with `LiteGraph.Group.HeaderToggle`.
-- **Alignment** shows dashed guides when a dragged node or group comes within five screen pixels of a matching edge or centre. A guide takes priority over grid rounding along its axis. Group resizing can align the right and bottom edges. Hold Shift to ignore item guides or disable `LiteGraph.Canvas.SnapToItems`.
+- **Alignment** shows dashed guides when a dragged node or group comes within five screen pixels of a matching edge or centre. A guide takes priority over grid rounding along its axis. Group resizing can align the right and bottom edges. Hold Shift to ignore item guides or disable `LiteGraph.Canvas.SnapToItems`. Only nodes and groups within `LiteGraph.Canvas.SnapRange` screen pixels (300) are compared, and of those the `LiteGraph.Canvas.SnapMaxItems` nearest (12; 0 for no limit). A grid built at the start of the drag finds them, so large graphs stay smooth.
 
 **Jump** opens a searchable list of groups, annotations and nodes in the current graph. Press Alt+J with canvas focus, type a title, type name, node ID or note text, then use Up, Down and Enter to select and frame a match. Escape closes the list. View Tools exposes the command `litegraph.canvas.jump`.
 
