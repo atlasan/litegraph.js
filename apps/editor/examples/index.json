@@ -63,6 +63,11 @@
       "title": "From packs"
     },
     {
+      "id": "historical",
+      "title": "Historical (compatibility fixtures)",
+      "hidden": true
+    },
+    {
       "id": "wip",
       "title": "Work in progress",
       "hidden": true
@@ -100,8 +105,8 @@
     {
       "id": "button-counter",
       "file": "basics/button_counter.json",
-      "title": "Button, counter and watch",
-      "description": "Buttons add, remove and reset a Counter; each change triggers a Watch that pulls Count × Factor. No Play needed.",
+      "title": "Counter panel",
+      "description": "Buttons drive a Counter; the score, a progress bar toward a goal and a message follow it. Click the buttons, then change Factor and Goal.",
       "category": "basics",
       "profile": "blueprint",
       "flow": "blueprint",
@@ -109,7 +114,8 @@
         "events",
         "button",
         "counter",
-        "watch"
+        "watch",
+        "progress"
       ],
       "packs": [
         "interface",
@@ -117,55 +123,84 @@
         "math",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play, then click +1 a few times. The Counter fires “change”, which refreshes the Score Watch at once.",
+          "Raise Factor or lower Goal: the progress bar and the message follow while the graph plays.",
+          "Click Reset, then −1: the counter can go below zero, and the bar stays clamped at empty."
+        ],
+        "expected": "Score = count × Factor. When Score reaches Goal the message switches to “Goal reached!” and the bar is full."
+      }
     },
     {
       "id": "sequence-branch",
       "file": "basics/sequence_branch.json",
-      "title": "Sequence and branch",
-      "description": "A button fires a Sequence: count the clicks, branch on a toggle into a true or false counter, then log to the console.",
+      "title": "Coin flip: sequence and branch",
+      "description": "Each Flip runs a Sequence: count the flip, branch on a random coin (or the cheat toggle) into Heads or Tails, then log it. Watches show the totals and the heads ratio.",
       "category": "basics",
       "profile": "blueprint",
       "flow": "blueprint",
       "tags": [
         "events",
         "sequence",
-        "branch"
+        "branch",
+        "random"
       ],
       "packs": [
         "interface",
         "events",
         "logic",
+        "math",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play and click Flip a few times. The Sequence fires its outputs top to bottom: count, branch, log.",
+          "Turn on “Always heads”: the OR makes the condition true, so only Heads grows.",
+          "Open the browser console to see one log line per flip."
+        ],
+        "expected": "Flips = Heads + Tails. Without the cheat the heads ratio drifts toward 0.5."
+      }
     },
     {
       "id": "for-loop",
       "file": "basics/for_loop.json",
-      "title": "FOR loop",
-      "description": "Run fires the loop body once per index from From to From + Count - 1: a Sequence counts, shows and logs each index; \"completed\" shows the rounds.",
+      "title": "FOR loop: times table",
+      "description": "Print a times table: FOR runs its body once per row, building “7 × 3 = 21” from the loop index, logging each row and showing the last one. “completed” counts the tables printed.",
       "category": "basics",
       "profile": "blueprint",
       "flow": "blueprint",
       "tags": [
         "loops",
         "for",
-        "events"
+        "events",
+        "strings"
       ],
       "packs": [
         "interface",
         "logic",
         "events",
+        "strings",
+        "math",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Click Print table. Open the browser console: ten rows appear, one per loop round.",
+          "Change “Table of” and “Rows”, then print again.",
+          "Follow the index output: every node that reads it is refreshed for each round before the body runs."
+        ],
+        "expected": "The console shows N × 1 … N × Rows; the Watch holds the last row and “Tables printed” goes up by one."
+      }
     },
     {
       "id": "while-console",
       "file": "conditionals/while_console_test.JSON",
-      "title": "WHILE loop",
-      "description": "Run adds one to a Counter while it is below the limit; the condition is pulled fresh each round, and \"completed\" shows the rounds in a Watch.",
+      "title": "WHILE loop: count up to a limit",
+      "description": "Run resets a Counter and loops WHILE it is below the limit: each round adds one and logs “Round N”. The condition is pulled fresh each round; “completed” shows how many rounds ran.",
       "category": "basics",
       "profile": "blueprint",
       "flow": "blueprint",
@@ -179,39 +214,59 @@
         "logic",
         "events",
         "math",
+        "strings",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Click Run. The console shows Round 1 … Round 5 and the Watch shows 5.",
+          "Change Limit and click Run again: Reset runs first, so every run starts from zero.",
+          "Set Limit to 0: the condition is false at the start, so the body never runs."
+        ],
+        "expected": "The loop stops as soon as count < limit becomes false; WHILE caps a runaway loop at cycleLimit rounds."
+      }
     },
     {
       "id": "strings",
       "file": "basics/strings.json",
-      "title": "Strings",
-      "description": "Join two texts, then upper case, split at a comma and look for a word; each result in a Watch.",
+      "title": "Text toolkit",
+      "description": "Build a greeting from first and last name, shout it in upper case, split a tag list and search it, and format a price. Edit any text and press Step.",
       "category": "basics",
       "profile": "dataflow",
       "flow": "dataflow",
       "tags": [
         "strings",
-        "text"
+        "text",
+        "format"
       ],
       "packs": [
         "strings",
+        "interface",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play (or Step) to fill every Watch.",
+          "Edit First name or Last name: the greeting and the shout follow.",
+          "Change Search to “music”: “Has the tag?” turns false. Add “music” to the tag list and it turns true."
+        ],
+        "expected": "Each Watch shows the result of the text operation to its left; nothing needs events."
+      }
     },
     {
       "id": "objects-json",
-      "file": "basics/objects_json.json",
+      "file": "basics/objects_profile.json",
       "title": "Objects and JSON",
-      "description": "Parse a JSON text, read a property, list the keys and set a property on a copy; Parse updates the Watches.",
+      "description": "Parse a JSON profile with a button, read properties and an array element, list the keys, and merge in an update without touching the original.",
       "category": "basics",
       "profile": "blueprint",
       "flow": "blueprint",
       "tags": [
         "objects",
-        "json"
+        "json",
+        "arrays"
       ],
       "packs": [
         "basic",
@@ -219,19 +274,28 @@
         "events",
         "interface"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play, then click Parse. The Watches fill from the parsed object.",
+          "Edit the JSON text (for example change the city) and click Parse again.",
+          "Compare “Original” and “Merged copy”: Merge returns a new object, the parsed one keeps its city."
+        ],
+        "expected": "Name, born year, second skill, key list and the merged copy all come from one parse."
+      }
     },
     {
       "id": "check-frame-value",
       "file": "ancestors/check_frame_value.JSON",
-      "title": "Event chain reads fresh values",
-      "description": "A Sequence sets a variable, a Branch reads it, then it is reset: under \"ancestors\" the Branch pulls the fresh value, so every click counts as true.",
+      "title": "Turnstile: an event chain reads fresh values",
+      "description": "Tap card runs a Sequence: store whether the card is valid, let the Branch read it, then clear it. Under “ancestors” the Branch pulls the stored value when its turn comes, so it always sees the value set one step earlier.",
       "category": "flows/blueprint",
       "profile": "blueprint",
       "flow": "blueprint",
       "tags": [
         "events",
         "sequence",
+        "variables",
         "ancestors"
       ],
       "packs": [
@@ -240,13 +304,21 @@
         "logic",
         "interface"
       ],
-      "level": "intermediate"
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Leave “Card is valid” on and click Tap card a few times: Passed grows.",
+          "Turn the toggle off and tap again: Refused grows instead.",
+          "Look at “allowed, after the chain”: it is always false, because step 3 clears the variable once the Branch has read it."
+        ],
+        "expected": "Taps = Passed + Refused. The Branch decides from the value written in step 1 of the same click."
+      }
     },
     {
       "id": "random-console",
       "file": "tests/randomConsole.JSON",
-      "title": "Timer, random and branch",
-      "description": "Every second the Timer asks a Branch whether Rand is above a threshold; on true a Sequence logs the value, shows it in a Watch and counts the hit. Rand is Always, so Watch and log see the value that was compared.",
+      "title": "Lucky draw: timer, random and branch",
+      "description": "Every half second the Timer draws a random number; a Branch compares it with the threshold. Hits are logged, shown and counted, misses counted; a plot shows the draws against the threshold.",
       "category": "flows/blueprint",
       "profile": "blueprint",
       "flow": "blueprint",
@@ -254,49 +326,70 @@
         "timer",
         "random",
         "branch",
-        "sequence"
+        "sequence",
+        "plot"
       ],
       "packs": [
         "math",
         "interface",
         "events",
         "logic",
+        "graphics",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play. Every 0.5 s the Timer fires and the Branch checks Draw > Threshold.",
+          "Drag the Threshold knob: higher means fewer hits; the hit rate bar follows.",
+          "Open the browser console to see each hit value."
+        ],
+        "expected": "Hits + Misses = Draws, and the hit rate approaches 1 − Threshold."
+      }
     },
     {
       "id": "values-math",
       "file": "basics/values_math.json",
-      "title": "Numbers and math",
-      "description": "Two Number widgets into +, ×, ^ and sin, each shown in a Watch; the pure math nodes run only when a Watch asks for them.",
+      "title": "Calculator board",
+      "description": "Two numbers into a board of operations (sum, difference, product, quotient, power, min, max, hypotenuse), and a temperature converter from a knob to a formatted label and a thermometer bar.",
       "category": "flows/dataflow",
       "profile": "dataflow",
       "flow": "dataflow",
       "tags": [
         "math",
         "numbers",
-        "watch"
+        "watch",
+        "format"
       ],
       "packs": [
         "interface",
         "math",
+        "strings",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play. Drag A or B up and down (or double-click to type): every result follows.",
+          "Set B to 0: A ÷ B shows Infinity, the other results stay valid.",
+          "Turn the °C knob: the °F label and the thermometer bar follow."
+        ],
+        "expected": "With A = 3 and B = 4 the hypotenuse is 5. 25 °C reads “77.0 °F”."
+      }
     },
     {
       "id": "realtime-wave",
       "file": "flows/realtime_wave.json",
-      "title": "Realtime wave",
-      "description": "Every frame: time × speed into sin, shown in a plot, a progress bar and a Watch. Play runs it, Step advances one frame.",
+      "title": "Signal lab",
+      "description": "Every frame, time drives a sine and a cosine; noise and spikes add texture, a mixer blends them and a smoother follows the result. A four-trace plot, a bar and Watches show it live.",
       "category": "flows/realtime",
       "profile": "realtime",
       "flow": "realtime",
       "tags": [
         "realtime",
         "time",
-        "plot"
+        "plot",
+        "noise"
       ],
       "packs": [
         "basic",
@@ -304,67 +397,137 @@
         "math",
         "graphics"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play and watch the plot: sine (A), noise (B), the mix (C) and the smoothed mix (D).",
+          "Turn Speed to change the wave frequency; turn Mix toward 1 for more noise.",
+          "Lower Smoothing for a slower, softer trace D. Press Step to advance one frame at a time."
+        ],
+        "expected": "Trace D lags behind C and is smoother the lower the Smoothing value."
+      }
+    },
+    {
+      "id": "street-lights",
+      "file": "flows/street_lights.json",
+      "title": "Street lights at dusk",
+      "description": "A day–night cycle and passing clouds set the light level; below the threshold the street lights switch on. Each switch fires an event that is counted and logged — realtime data driving events.",
+      "category": "flows/realtime",
+      "profile": "realtime",
+      "flow": "realtime",
+      "tags": [
+        "realtime",
+        "events",
+        "trigger",
+        "plot"
+      ],
+      "packs": [
+        "basic",
+        "interface",
+        "math",
+        "events",
+        "graphics"
+      ],
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Press Play. The sun rises and sets every few seconds; clouds dim it now and then.",
+          "When the light level drops below Threshold the status turns to “Lights ON” and Switches goes up by one.",
+          "Raise Threshold: the lights stay on longer each night."
+        ],
+        "expected": "Each crossing of the threshold, in either direction, fires one “change” event; the console logs it."
+      }
     },
     {
       "id": "stepped-accumulate",
       "file": "flows/stepped_accumulate.json",
-      "title": "Stepped accumulate",
-      "description": "The \"strict\" model: every node runs at most once per frame, so each Step adds the increment exactly once and the result after N steps is always the same.",
+      "title": "Savings plan, one month per step",
+      "description": "Under the “strict” model each Step is one month: the deposit is added once, months and years advance, and a bar shows the way to the goal. The result after N steps is always the same.",
       "category": "flows/stepped",
       "profile": "stepped",
       "flow": "stepped",
       "tags": [
         "strict",
         "step",
-        "deterministic"
+        "deterministic",
+        "accumulate"
       ],
       "packs": [
         "interface",
         "math",
+        "strings",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Step a few times: each step adds the monthly deposit once and advances the month.",
+          "Change Monthly deposit, then keep stepping: only later months use the new amount.",
+          "Press Play to fast-forward; Stop, then reload the demo and step again: the numbers repeat exactly."
+        ],
+        "expected": "After 12 steps with a deposit of 50: Saved 600, Year 1, month 12 of 12."
+      }
     },
     {
       "id": "reactive-form",
       "file": "flows/reactive_form.json",
-      "title": "Reactive form",
-      "description": "The \"event\" model: nothing runs per frame; a combo and a toggle fire change events that update the Watches at once.",
+      "title": "Order form: only on change",
+      "description": "Under the “event” model nothing runs per frame. Pick a size and a color, flip gift wrap, then Submit: each change fires an event that updates its Watch and the change count; Submit logs the order.",
       "category": "flows/reactive",
       "profile": "reactive",
       "flow": "reactive",
       "tags": [
         "event",
         "reactive",
-        "widgets"
+        "widgets",
+        "form"
       ],
       "packs": [
         "interface",
         "events",
         "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Do not press Play. Pick a size: its Watch and Changes update at once.",
+          "Pick a color and flip Gift wrap: the same happens.",
+          "Click Submit: the order is logged to the browser console and Orders goes up."
+        ],
+        "expected": "Changes counts every edit; Orders counts submits. The CPU stays idle between clicks."
+      }
     },
     {
       "id": "lg-docs",
       "file": "doc/LG_docs.JSON",
-      "title": "What is LiteGraph",
-      "description": "Notes about the library around a first graph: a button that counts and two numbers added into a Watch.",
+      "title": "Welcome: a tour of LiteGraph",
+      "description": "A guided first look: five small live islands show nodes and links, widgets, events, realtime data and text, each with a note on what to try.",
       "category": "flows/mixed",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
         "intro",
-        "widgets"
+        "tour",
+        "widgets",
+        "events"
       ],
       "packs": [
         "math",
         "interface",
         "basic",
-        "events"
+        "events",
+        "strings",
+        "graphics"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play. Each island is independent; read its title, then try what it suggests.",
+          "Drag from an output dot to an input dot to make a link; drag a link end away to remove it.",
+          "Double-click empty canvas to search for a node and add it."
+        ],
+        "expected": "Every island reacts on its own: numbers flow along links, buttons fire events, the plot moves while playing."
+      }
     },
     {
       "id": "node-execution-modes",
@@ -494,46 +657,60 @@
     {
       "id": "features",
       "file": "features.json",
-      "title": "Node features",
-      "description": "The demo nodes: slot shapes and colours, a custom shape, flat slots, a knob, a gamepad reader and every canvas widget type.",
+      "title": "Node features gallery",
+      "description": "What a node can be: every widget type, custom drawing, flat slots, property editors, one slot of each type, twenty linked slots, and the node states (collapsed, pinned, bypassed, muted).",
       "category": "ui",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
         "widgets",
         "slots",
-        "shapes"
+        "shapes",
+        "states"
       ],
       "packs": [
         "math",
-        "input",
-        "events",
-        "interface"
+        "interface",
+        "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Try each widget on “Widgets”; the disabled toggle refuses clicks.",
+          "Click the two tabs at the top right of “Custom Shapes”, and hover it for its hint.",
+          "Double-click “Properties” to edit text, number, boolean, list and object properties in Details.",
+          "Drag one of the twenty links between the large nodes to another slot."
+        ],
+        "expected": "Each section shows one feature; nothing here needs Play except the bypass example."
+      }
     },
     {
       "id": "benchmark",
       "file": "benchmark.json",
-      "title": "Benchmark",
-      "description": "Four copies of the node features demo, timers, a plot and a subgraph: press Play and watch the frame rate.",
+      "title": "Stress test: 300 live nodes",
+      "description": "One clock drives a hundred waves, each at its own speed into a bar: 301 nodes and 300 links updating every frame. Watch the FPS counter while you zoom and pan.",
       "category": "ui",
-      "profile": "mixed",
-      "flow": "mixed",
+      "profile": "realtime",
+      "flow": "realtime",
       "tags": [
         "benchmark",
-        "performance"
+        "performance",
+        "realtime"
       ],
       "packs": [
-        "input",
         "math",
-        "events",
         "interface",
-        "graphics",
-        "core",
         "basic"
       ],
-      "level": "advanced"
+      "level": "advanced",
+      "guide": {
+        "steps": [
+          "Press Play and read FPS at the bottom left.",
+          "Zoom out: below 60 % the canvas switches to overview shapes and gets faster.",
+          "Select everything (Ctrl+A) and drag: all 300 nodes move together."
+        ],
+        "expected": "The waves ripple across the grid; the FPS stays smooth on a typical laptop."
+      }
     },
     {
       "id": "copypaste",
@@ -592,34 +769,44 @@
     {
       "id": "html-nodes",
       "file": "html_nodes_simple.JSON",
-      "title": "HTML nodes",
-      "description": "Each button runs one part: create and append a div, set the content of #main, give it a CSS background, remove elements by id or class.",
+      "title": "Page builder: HTML nodes",
+      "description": "Nodes that change the page around the editor: create a floating card and add it to the page, paint it with a color from a list, and remove it again.",
       "category": "ui",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
         "html",
-        "dom"
+        "dom",
+        "css"
       ],
       "packs": [
         "basic",
         "html",
-        "strings",
+        "events",
         "interface"
       ],
-      "level": "intermediate"
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Press Play, then click Create card: a card appears at the bottom left of the page.",
+          "Pick a color and click Paint: the card’s background changes.",
+          "Click Remove card to take it off the page again."
+        ],
+        "expected": "The Watches show what each step returned: the element, true for a successful paint or removal."
+      }
     },
     {
       "id": "audio",
       "file": "audio.json",
-      "title": "Audio",
-      "description": "A Web Audio graph: a source with Play and Stop, a filter and gain on knobs, an analyser feeding a spectrum view, a level and Watches.",
+      "title": "Sound lab: filter and spectrum",
+      "description": "A looping sample through a low-pass filter, with knobs for speed, volume, cutoff and resonance. An analyser feeds a live spectrum, a band meter and a level bar.",
       "category": "audio",
       "profile": "realtime",
       "flow": "realtime",
       "tags": [
         "audio",
-        "synth"
+        "filter",
+        "spectrum"
       ],
       "packs": [
         "interface",
@@ -629,19 +816,32 @@
       "level": "intermediate",
       "needs": [
         "audio"
-      ]
+      ],
+      "guide": {
+        "steps": [
+          "Press Play in the toolbar (the analyser runs per frame), then click ▶ Play on the left: a browser plays sound only after a click.",
+          "Turn Cutoff down to muffle the sound; raise Resonance for a sharper peak at the cutoff.",
+          "Turn Band to move the marker on the spectrum; the meter shows the level at that frequency."
+        ],
+        "expected": "The spectrum dims above the cutoff; the level bar follows the band you mark.",
+        "settings": [
+          "Source → loop, playbackRate",
+          "BiquadFilter → type (lowpass, highpass, bandpass …)"
+        ]
+      }
     },
     {
       "id": "audio-delay",
       "file": "audio_delay.json",
-      "title": "Audio delay",
-      "description": "A source mixed dry and through a delay line; knobs set the delay time and the two gains.",
+      "title": "Echo: dry and wet mix",
+      "description": "The sample goes straight to a mixer (dry) and through a delay line (wet). Knobs set the echo time and both levels; a spectrum shows the result.",
       "category": "audio",
       "profile": "realtime",
       "flow": "realtime",
       "tags": [
         "audio",
-        "delay"
+        "delay",
+        "mixer"
       ],
       "packs": [
         "interface",
@@ -650,19 +850,28 @@
       "level": "basic",
       "needs": [
         "audio"
-      ]
+      ],
+      "guide": {
+        "steps": [
+          "Press Play in the toolbar, then ▶ Play.",
+          "Turn Echo time between 0.05 s (slap-back) and 1 s (canyon).",
+          "Turn Dry down to hear only the echo."
+        ],
+        "expected": "Each sound repeats once after the echo time; the mixer blends the two paths."
+      }
     },
     {
       "id": "audio-reverb",
       "file": "audio_reverb.json",
-      "title": "Audio reverb",
-      "description": "A source mixed dry and through a convolver reverb; knobs set the two gains.",
+      "title": "Reverb hall",
+      "description": "A convolver applies a recorded hall response (an impulse file) to the sample; dry and wet knobs balance the room against the original.",
       "category": "audio",
       "profile": "realtime",
       "flow": "realtime",
       "tags": [
         "audio",
-        "reverb"
+        "reverb",
+        "convolver"
       ],
       "packs": [
         "interface",
@@ -671,65 +880,161 @@
       "level": "basic",
       "needs": [
         "audio"
-      ]
+      ],
+      "guide": {
+        "steps": [
+          "Press Play in the toolbar, then ▶ Play.",
+          "Turn Wet up and Dry down to stand at the back of the hall.",
+          "Drop another impulse file on the Convolver to try a different room."
+        ],
+        "expected": "More wet signal sounds farther away and longer; the dry signal stays close."
+      }
     },
     {
       "id": "midi-generation",
-      "file": "midi_generation.json",
-      "title": "MIDI generation",
-      "description": "Timers and math pick notes of a scale and send them to a keyboard view and a MIDI output; a plot shows the notes.",
+      "file": "midi/generative_melody.json",
+      "title": "Generative melody (MIDI)",
+      "description": "A Timer at the chosen tempo asks a generator for notes from a scale; a random transpose and a quantizer keep them in key; an on-screen keyboard shows them and a synth plays them.",
       "category": "audio",
       "profile": "realtime",
       "flow": "realtime",
       "tags": [
         "midi",
-        "generative"
+        "generative",
+        "events",
+        "music"
       ],
       "packs": [
         "midi",
         "basic",
         "events",
-        "logic",
         "math",
-        "graphics",
         "interface"
       ],
       "level": "advanced",
       "needs": [
         "midi"
-      ]
+      ],
+      "guide": {
+        "steps": [
+          "Press Play. Every beat the generator picks the next note of the scale; the keyboard lights it up.",
+          "Choose another scale and Mode (sequence walks the scale, random jumps).",
+          "Turn Wander to let the random transpose move notes further; the quantizer snaps them back into the scale."
+        ],
+        "expected": "A melody that stays in the chosen scale; the MIDI Show node describes each note.",
+        "settings": [
+          "MIDI Play needs the AudioSynth helper for sound",
+          "Click keys on the keyboard to play notes yourself"
+        ]
+      }
+    },
+    {
+      "id": "synth-voice",
+      "file": "audio/synth_voice.json",
+      "title": "Synth voice with LFO",
+      "description": "An oscillator with a waveform picker runs through a filter whose cutoff swings with a slow LFO, then an envelope gated by a toggle. A spectrum and a plot show the sound and the LFO.",
+      "category": "audio",
+      "profile": "realtime",
+      "flow": "realtime",
+      "tags": [
+        "audio",
+        "synth",
+        "oscillator",
+        "lfo",
+        "envelope"
+      ],
+      "packs": [
+        "interface",
+        "basic",
+        "math",
+        "audio",
+        "graphics"
+      ],
+      "level": "intermediate",
+      "needs": [
+        "audio"
+      ],
+      "guide": {
+        "steps": [
+          "Press Play in the toolbar, then switch “Hold note” on: the envelope opens and you hear the tone.",
+          "Pick another waveform (square and sawtooth are brighter); change Pitch.",
+          "Turn LFO rate and depth: the filter sweeps up and down; the plot shows the cutoff."
+        ],
+        "expected": "Switching Hold note off lets the sound fade over the release time."
+      }
     },
     {
       "id": "image-fade",
-      "file": "graphics/image_fade.JSON",
-      "title": "Image fade",
-      "description": "Time and a sine fade between two images; a Frame node shows the result.",
+      "file": "graphics/day_night_fade.json",
+      "title": "Day and night crossfade",
+      "description": "Two pictures, day and night, blend into one; the fade follows a slow sine over time or the manual slider. Frames show both inputs and the result.",
       "category": "graphics",
       "profile": "realtime",
       "flow": "realtime",
       "tags": [
         "images",
-        "canvas"
+        "canvas",
+        "fade",
+        "time"
       ],
       "packs": [
         "graphics",
         "interface",
         "math",
-        "basic",
-        "events"
+        "basic"
       ],
-      "level": "basic"
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play: the scene turns from day to night and back.",
+          "Switch Auto off and drag the Manual slider to set the fade yourself.",
+          "Drop your own images on the Image nodes to fade between them."
+        ],
+        "expected": "At fade 0 the day picture shows, at 1 the night picture."
+      }
+    },
+    {
+      "id": "canvas-drawing",
+      "file": "graphics/canvas_drawing.json",
+      "title": "Canvas drawing: bouncing blocks",
+      "description": "A canvas cleared every frame, with three rectangles whose positions follow sines and noise over time, shown in a Frame. Sliders set the speed and block size.",
+      "category": "graphics",
+      "profile": "realtime",
+      "flow": "realtime",
+      "tags": [
+        "canvas",
+        "drawing",
+        "animation",
+        "time"
+      ],
+      "packs": [
+        "graphics",
+        "interface",
+        "math",
+        "basic"
+      ],
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Press Play: three blocks move over the canvas.",
+          "Drag Speed and Size; the animation follows at once.",
+          "Open a Draw Rectangle node’s properties to change its color."
+        ],
+        "expected": "The canvas is cleared each frame (autoclear), so the blocks leave no trail. Turn autoclear off to paint trails."
+      }
     },
     {
       "id": "websocket-client",
-      "file": "websocket/client.JSON",
-      "title": "WebSocket client",
-      "description": "Sends and receives values through a WebSocket server at ws://127.0.0.1:8080; counters and Watches show what arrives.",
+      "file": "websocket/messenger.json",
+      "title": "WebSocket messenger",
+      "description": "A WebSocket client that sends a message on click and the elapsed seconds whenever they change, and counts and shows what the server sends back.",
       "category": "network",
       "profile": "reactive",
       "flow": "reactive",
       "tags": [
-        "websocket"
+        "websocket",
+        "network",
+        "events"
       ],
       "packs": [
         "events",
@@ -741,31 +1046,50 @@
       "level": "intermediate",
       "needs": [
         "network"
-      ]
+      ],
+      "guide": {
+        "steps": [
+          "Start a WebSocket echo server on ws://127.0.0.1:8080 (or change the url property of WS Client).",
+          "Press Play: the client connects and sends the whole seconds whenever they change.",
+          "Click Send hello: the message goes out; an echo server sends it back and Received goes up."
+        ],
+        "expected": "Without a server the client logs a connection error every few seconds and retries.",
+        "settings": [
+          "WS Client → url, auto_send_input, only_send_changes, auto_reconnect"
+        ]
+      }
     },
     {
       "id": "cdn-libraries",
       "file": "cdn_libraries/test_load.JSON",
       "title": "Load a library from a CDN",
-      "description": "Searches cdnjs and loads a JavaScript library from it; counters show \"ready\" and \"error\".",
+      "description": "Search cdnjs for a library by name and look at the results, then load its module into the page; counters show whether loading succeeded.",
       "category": "network",
       "profile": "mixed",
       "flow": "mixed",
       "tags": [
         "libraries",
-        "cdn"
+        "cdn",
+        "network"
       ],
       "packs": [
         "events",
         "libraries",
         "basic",
-        "html",
         "interface"
       ],
       "level": "intermediate",
       "needs": [
         "network"
-      ]
+      ],
+      "guide": {
+        "steps": [
+          "Click Search: cdnjs is asked for “three.js”; the Watches show the first result and all results.",
+          "Click Load: the module is imported from the CDN; Ready or Errors goes up.",
+          "Change the name property of CDN Search to look for another library."
+        ],
+        "expected": "Needs the internet. Loaded libraries are listed by the Library Manager."
+      }
     },
     {
       "id": "three-moving-cube",
@@ -1312,6 +1636,96 @@
           "litegraph.subgraph_tools"
         ]
       }
+    },
+    {
+      "id": "objects-json-historical",
+      "file": "basics/objects_json.json",
+      "title": "Objects and JSON",
+      "description": "Kept byte-identical as a legacy-profile compatibility fixture (test/compatibility-policy.test.js). Parse a JSON text, read a property, list the keys and set a property on a copy; Parse updates the Watches.",
+      "category": "historical",
+      "profile": "blueprint",
+      "flow": "blueprint",
+      "tags": [
+        "objects",
+        "json"
+      ],
+      "packs": [
+        "basic",
+        "objects",
+        "events",
+        "interface"
+      ],
+      "level": "basic"
+    },
+    {
+      "id": "midi-generation-historical",
+      "file": "midi_generation.json",
+      "title": "MIDI generation",
+      "description": "Kept byte-identical as a legacy-profile compatibility fixture (test/compatibility-policy.test.js). Timers and math pick notes of a scale and send them to a keyboard view and a MIDI output; a plot shows the notes.",
+      "category": "historical",
+      "profile": "realtime",
+      "flow": "realtime",
+      "tags": [
+        "midi",
+        "generative"
+      ],
+      "packs": [
+        "midi",
+        "basic",
+        "events",
+        "logic",
+        "math",
+        "graphics",
+        "interface"
+      ],
+      "level": "advanced",
+      "needs": [
+        "midi"
+      ]
+    },
+    {
+      "id": "image-fade-historical",
+      "file": "graphics/image_fade.JSON",
+      "title": "Image fade",
+      "description": "Kept byte-identical as a legacy-profile compatibility fixture (test/compatibility-policy.test.js). Time and a sine fade between two images; a Frame node shows the result.",
+      "category": "historical",
+      "profile": "realtime",
+      "flow": "realtime",
+      "tags": [
+        "images",
+        "canvas"
+      ],
+      "packs": [
+        "graphics",
+        "interface",
+        "math",
+        "basic",
+        "events"
+      ],
+      "level": "basic"
+    },
+    {
+      "id": "websocket-client-historical",
+      "file": "websocket/client.JSON",
+      "title": "WebSocket client",
+      "description": "Kept byte-identical as a legacy-profile compatibility fixture (test/compatibility-policy.test.js). Sends and receives values through a WebSocket server at ws://127.0.0.1:8080; counters and Watches show what arrives.",
+      "category": "historical",
+      "profile": "reactive",
+      "flow": "reactive",
+      "tags": [
+        "websocket"
+      ],
+      "packs": [
+        "events",
+        "basic",
+        "math",
+        "network",
+        "interface"
+      ],
+      "level": "intermediate",
+      "needs": [
+        "network"
+      ]
     }
   ]
 }

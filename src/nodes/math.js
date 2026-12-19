@@ -691,6 +691,8 @@ class MathOperation {
     }
 
     getTitle() {
+        // a renamed node keeps its own title; the default title shows the operator
+        if (this.title && this.title !== this.constructor.title) return this.title;
         if (this.properties.OP == "max" || this.properties.OP == "min")
             return this.properties.OP + "(A,B)";
         return "A " + this.properties.OP + " B";
@@ -919,6 +921,7 @@ class MathCondition {
     }
 
     getTitle() {
+        if (this.title && this.title !== this.constructor.title) return this.title;
         return "A " + this.properties.OP + " B";
     }
 

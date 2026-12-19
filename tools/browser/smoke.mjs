@@ -449,9 +449,9 @@ async function main() {
             if (!await json('document.querySelector("[data-folder=demos]").open')) await click(await demoControl('.lg-demo-list > details > summary', 'Demos'));
             await click(await demoControl('.lg-demo-list details details > summary', 'Flows'));
             await click(await demoControl('.lg-demo-list details details > summary', 'Dataflow'));
-            await click(await demoControl('[data-example=values-math]', 'Numbers and math'));
-            await waitFor(`graph._nodes.length === 10 && graphcanvas.visible_nodes.length === 10 &&
-                document.querySelector('.lg-example-help summary')?.textContent === 'Numbers and math'`,
+            await click(await demoControl('[data-example=values-math]', 'Calculator board'));
+            await waitFor(`graph._nodes.length === 30 && graphcanvas.visible_nodes.length === 30 &&
+                document.querySelector('.lg-example-help summary')?.textContent === 'Calculator board'`,
             'the replacement math demo and guide');
         });
 
@@ -588,6 +588,15 @@ async function main() {
             } finally {
                 await keys([{ type: 'keyUp', value: shift }]);
             }
+            // a Shift move asks (LiteGraph.Canvas.ReconnectChoice): move, keep both or cancel
+            const moveEntry = await waitFor(`(() => {
+                const item = [...document.querySelectorAll('.litecontextmenu .litemenu-entry')].find((e) => e.textContent.trim() === 'Move the link here');
+                if (!item) return null;
+                const r = item.getBoundingClientRect();
+                const at = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+                return item.contains(document.elementFromPoint(at[0], at[1])) ? at : null;
+            })()`, 'the reconnect menu with "Move the link here"');
+            await click(moveEntry);
             const moved = await snapshot();
             const movedBranch = moved.links.find((link) => link.to[0] === fixture.newTarget);
             expect(moved.links.length === 2 && movedBranch &&

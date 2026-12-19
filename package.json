@@ -33,6 +33,7 @@
         "check:browser": "node tools/browser/smoke.mjs",
         "check:shaders": "node tools/browser/shader-authoring-probe.mjs",
         "capture:examples": "node tools/browser/examples.mjs",
+        "examples:build": "node tools/examples/build-examples.mjs",
         "check:execution-parity": "node tools/execution-parity/check.mjs",
         "check:all": "npm run check && node tools/check-build.mjs --snapshot",
         "check:fresh": "npm run build && node tools/check-build.mjs --snapshot",

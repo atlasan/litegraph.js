@@ -1,19 +1,19 @@
 {
- "id": "f445a535-1557-467b-add7-f9ea8de79368",
- "revision": 1,
- "last_node_id": 7,
- "last_link_id": 7,
+ "id": "09c3276a-7028-5768-a92e-6df021399275",
+ "revision": 0,
+ "last_node_id": 11,
+ "last_link_id": 11,
  "nodes": [
   {
-   "id": 6,
-   "type": "widget/knob",
+   "id": 1,
+   "type": "widget/button",
    "pos": [
-    199,
-    296
+    54,
+    210
    ],
    "size": [
-    86,
-    100
+    110,
+    50
    ],
    "flags": {},
    "order": 0,
@@ -22,43 +22,93 @@
    "outputs": [
     {
      "name": "",
-     "type": "number",
+     "type": -1,
      "links": [
-      6
+      1
      ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
     }
    ],
-   "title": "Delay time",
+   "title": "Start",
    "properties": {
-    "min": 0,
-    "max": 2,
-    "value": 0.8799999999999999,
-    "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "text": "▶ Play",
+    "font_size": 20,
+    "message": ""
    },
-   "boxcolor": "rgba(112,112,112,1.0)"
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 0,
-   "type": "audio/source",
+   "id": 2,
+   "type": "widget/button",
    "pos": [
-    195,
-    187
+    54,
+    300
    ],
    "size": [
-    137,
-    33
+    110,
+    50
    ],
    "flags": {},
    "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      2
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Stop",
+   "properties": {
+    "text": "■ Stop",
+    "font_size": 20,
+    "message": ""
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "audio/source",
+   "pos": [
+    234,
+    230
+   ],
+   "size": [
+    145,
+    70
+   ],
+   "flags": {},
+   "order": 5,
    "mode": 0,
    "inputs": [
     {
      "name": "gain",
      "type": "number",
      "link": null
+    },
+    {
+     "name": "Play",
+     "type": -1,
+     "link": 1
+    },
+    {
+     "name": "Stop",
+     "type": -1,
+     "link": 2
     }
    ],
    "outputs": [
@@ -66,30 +116,33 @@
      "name": "out",
      "type": "audio",
      "links": [
-      0,
-      1
+      3,
+      5
      ]
     }
    ],
+   "title": "Sample (loop)",
    "properties": {
     "src": "demodata/audio.wav",
     "gain": 0.5,
     "loop": true,
-    "autoplay": true,
+    "autoplay": false,
     "playbackRate": 1
    },
-   "boxcolor": "#666"
+   "color": "#322",
+   "bgcolor": "#533",
+   "boxcolor": "#AA4"
   },
   {
    "id": 4,
    "type": "widget/knob",
    "pos": [
-    408,
-    59
+    234,
+    410
    ],
    "size": [
-    86,
-    100
+    130,
+    110
    ],
    "flags": {},
    "order": 2,
@@ -104,42 +157,41 @@
      ]
     }
    ],
-   "title": "Dry gain",
+   "title": "Echo time s",
    "properties": {
-    "min": 0,
+    "min": 0.05,
     "max": 1,
-    "value": 0.24000000000000007,
+    "value": 0.35,
     "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "precision": 2
    },
-   "boxcolor": "rgba(128,128,128,1.0)"
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 2,
+   "id": 5,
    "type": "audio/delay",
    "pos": [
-    385,
-    255
+    449,
+    390
    ],
    "size": [
-    143,
+    122,
     50
    ],
    "flags": {},
-   "order": 4,
+   "order": 6,
    "mode": 0,
    "inputs": [
     {
      "name": "in",
      "type": "audio",
-     "link": 1
+     "link": 3
     },
     {
      "name": "time",
      "type": "number",
-     "link": 6
+     "link": 4
     }
    ],
    "outputs": [
@@ -147,25 +199,27 @@
      "name": "out",
      "type": "audio",
      "links": [
-      2
+      7
      ]
     }
    ],
+   "title": "Delay line",
    "properties": {
-    "delayTime": 0.5,
-    "time": 1
-   }
+    "delayTime": 0.5
+   },
+   "color": "#322",
+   "bgcolor": "#533"
   },
   {
-   "id": 5,
+   "id": 6,
    "type": "widget/knob",
    "pos": [
-    433,
-    371
+    449,
+    520
    ],
    "size": [
-    86,
-    100
+    90,
+    110
    ],
    "flags": {},
    "order": 3,
@@ -176,56 +230,90 @@
      "name": "",
      "type": "number",
      "links": [
-      5
+      6
      ]
     }
    ],
-   "title": "Echo gain",
+   "title": "Dry",
    "properties": {
     "min": 0,
     "max": 1,
-    "value": 0.5199999999999996,
+    "value": 0.7,
     "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "precision": 2
    },
-   "boxcolor": "rgba(128,128,128,1.0)"
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 1,
-   "type": "audio/mixer",
+   "id": 7,
+   "type": "widget/knob",
    "pos": [
-    657,
-    180
+    449,
+    670
    ],
    "size": [
-    147,
-    91
+    90,
+    110
    ],
    "flags": {},
-   "order": 5,
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "Wet",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0.5,
+    "color": "#7AF",
+    "precision": 2
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 8,
+   "type": "audio/mixer",
+   "pos": [
+    641,
+    310
+   ],
+   "size": [
+    116,
+    90
+   ],
+   "flags": {},
+   "order": 7,
    "mode": 0,
    "inputs": [
     {
      "name": "in1",
      "type": "audio",
-     "link": 0
+     "link": 5
     },
     {
      "name": "in1 gain",
      "type": "number",
-     "link": 4
+     "link": 6
     },
     {
      "name": "in2",
      "type": "audio",
-     "link": 2
+     "link": 7
     },
     {
      "name": "in2 gain",
      "type": "number",
-     "link": 5
+     "link": 8
     }
    ],
    "outputs": [
@@ -233,123 +321,284 @@
      "name": "out",
      "type": "audio",
      "links": [
-      3
+      9,
+      10
      ]
     }
    ],
    "properties": {
     "gain1": 0.5,
-    "gain2": 0.8
-   }
+    "gain2": 0.5
+   },
+   "color": "#322",
+   "bgcolor": "#533"
   },
   {
-   "id": 3,
-   "type": "audio/destination",
+   "id": 9,
+   "type": "audio/analyser",
    "pos": [
-    911,
-    180
+    827,
+    310
    ],
    "size": [
-    145,
-    30
+    108,
+    50
    ],
    "flags": {},
-   "order": 6,
+   "order": 8,
    "mode": 0,
    "inputs": [
     {
      "name": "in",
      "type": "audio",
-     "link": 3
+     "link": 9
+    }
+   ],
+   "outputs": [
+    {
+     "name": "freqs",
+     "type": "array",
+     "links": [
+      11
+     ]
+    },
+    {
+     "name": "samples",
+     "type": "array",
+     "links": null
+    }
+   ],
+   "properties": {
+    "fftSize": 2048,
+    "minDecibels": -100,
+    "maxDecibels": -10,
+    "smoothingTimeConstant": 0.5
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 10,
+   "type": "audio/destination",
+   "pos": [
+    827,
+    210
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "audio",
+     "link": 10
     }
    ],
    "outputs": [],
-   "properties": {}
+   "title": "Speakers",
+   "properties": {},
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 11,
+   "type": "audio/visualization",
+   "pos": [
+    827,
+    470
+   ],
+   "size": [
+    300,
+    130
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "data",
+     "type": "array",
+     "link": 11
+    },
+    {
+     "name": "mark",
+     "type": "number",
+     "link": null
+    }
+   ],
+   "outputs": [],
+   "title": "Spectrum",
+   "properties": {
+    "continuous": true,
+    "mark": -1
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
   [
-   0,
-   0,
-   0,
    1,
-   0,
-   null
-  ],
-  [
-   1,
-   0,
-   0,
-   2,
-   0,
-   null
-  ],
-  [
-   2,
-   2,
-   0,
-   1,
-   2,
-   null
-  ],
-  [
-   3,
    1,
    0,
    3,
+   1,
+   -1
+  ],
+  [
+   2,
+   2,
    0,
-   null
+   3,
+   2,
+   -1
+  ],
+  [
+   3,
+   3,
+   0,
+   5,
+   0,
+   "audio"
   ],
   [
    4,
    4,
    0,
+   5,
    1,
-   1,
-   null
+   "number"
   ],
   [
    5,
-   5,
-   0,
-   1,
    3,
-   null
+   0,
+   8,
+   0,
+   "audio"
   ],
   [
    6,
    6,
    0,
-   2,
+   8,
    1,
-   null
+   "number"
+  ],
+  [
+   7,
+   5,
+   0,
+   8,
+   2,
+   "audio"
+  ],
+  [
+   8,
+   7,
+   0,
+   8,
+   3,
+   "number"
+  ],
+  [
+   9,
+   8,
+   0,
+   9,
+   0,
+   "audio"
+  ],
+  [
+   10,
+   8,
+   0,
+   10,
+   0,
+   "audio"
+  ],
+  [
+   11,
+   9,
+   0,
+   11,
+   0,
+   "array"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Audio delay: the source goes to the mixer twice, once dry and once through the Delay. The knobs set the delay time and the two gains. Press Play to start.",
+   "title": "Echo. One source, two paths: dry goes straight to the mixer, wet passes a delay line first. Press Play in the toolbar, then ▶ Play.",
    "bounding": [
-    195,
-    -81,
-    640,
-    80
+    40,
+    40,
+    1101,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Transport",
+   "bounding": [
+    40,
+    136,
+    138,
+    228
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Two paths into one mixer",
+   "bounding": [
+    220,
+    156,
+    551,
+    638
+   ],
+   "color": "#A88",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Out",
+   "bounding": [
+    813,
+    136,
+    328,
+    478
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
-  "execution": "ancestors"
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Echo: dry and wet mix"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 7,
-  "lastLinkId": 7,
-  "lastGroupId": 1,
+  "lastNodeId": 11,
+  "lastLinkId": 11,
+  "lastGroupId": 4,
   "lastRerouteId": 0
  }
 }
