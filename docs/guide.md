@@ -699,6 +699,7 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.LinkTooltip` | `hover` | the card on a link centre, or `off` |
 | `LiteGraph.Canvas.LinkTooltipStyle` | `card` | the link card's own look, or `shared` (the `TooltipStyle` preset) |
 | `LiteGraph.Canvas.LinkDropChoices` | `ask` | a link dropped in empty space from a slot that already has links asks: **New node for this link…** or **Insert into link to …** (hovering an insert entry outlines the node it goes to). `insert`: straight into the link, as before |
+| `LiteGraph.Canvas.MovedLinkOnDismiss` | `restore` | a link moved by its centre (or detached from a socket) and released in empty space opens the new-node menu. Closing the menu, or clicking the canvas, without connecting a node puts the link back with no undo step; a connected node makes the move one undo step. `remove`: the link stays removed, as before |
 | `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
 | `LiteGraph.Group.TitleOverlay` | off | between `TitleOverlayMinZoom` (0.2) and `TitleOverlayMaxZoom` (0.6), draw each group's title over its nodes. Display only |
 | `LiteGraph.Canvas.LiveClassDefaults` | on | node types with `static live = true` (Watch) are drawn whole in Live mode |

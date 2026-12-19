@@ -53,3 +53,7 @@ The rest of the 2026-12-18 editor feedback plan (item 1 landed in `82d3eb0e`), p
 - A link-centre drag into empty space deletes the link even when the menu is dismissed. Restoring it, or asking, needs a decision.
 - On narrow nodes the **?** overlaps the end of the title.
 - This work ran next to the demos deep pass in the same checkout. Its commit `aed080a2` carried this record's `CHANGES.md`, roadmap, codebase map, executions index and smoke-step hunks; the code, tests, guide and catalog follow in the next commit.
+
+## Follow-up: a dismissed menu puts a moved link back
+
+Decided after the first left-open item above. A link moved by its centre and released in empty space keeps its move transaction open while the release menu (or the search box it leads to) is up; `LinkConnector.dropOnEmpty({hold})` returns a `held` move. When every release menu has closed (two quiet 100 ms checks, so a menu that hands over to the search box does not end it), or on the next canvas pointer down, the canvas settles it: a new link on the dropped slot keeps the move as one undo step; otherwise the link is reconnected with its reroutes and no undo step is recorded. The hold also follows a menu opened by a listener (the quick connect extension claims `link-dropped-on-empty`). Setting `LiteGraph.Canvas.MovedLinkOnDismiss` (`restore`, or `remove` for the earlier behaviour). Tests in `test/pointer-gestures.test.js`.

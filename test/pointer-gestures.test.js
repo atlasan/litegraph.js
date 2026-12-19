@@ -675,3 +675,79 @@ describe('Live mode visibility (editor feedback plan, item 7)', () => {
         expect(canvas.isNodeShownLive(reloaded)).toBe(true);
     });
 });
+
+describe('a moved link dropped on empty space (setting MovedLinkOnDismiss)', () => {
+    const quiet = () => new Promise((resolve) => setTimeout(resolve, 350));
+    let was, history;
+    beforeEach(() => {
+        was = LiteGraph.release_link_on_empty_shows_menu; LiteGraph.release_link_on_empty_shows_menu = true;
+        history = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true;
+    });
+    afterEach(() => {
+        LiteGraph.release_link_on_empty_shows_menu = was; LiteGraph.actionHistory_enabled = history;
+        LiteGraph.settings.reset('LiteGraph.Canvas.MovedLinkOnDismiss');
+    });
+
+    /** drags the link to dst's input b by its centre into empty space; the release "menu" is a bare element */
+    function dropCentre(canvas, src, dst) {
+        const link = src.graph.links[dst.inputs[1].link];
+        link._pos = [330, 200];
+        canvas.visible_links = [link];
+        const menu = document.createElement('div');
+        menu.className = 'litecontextmenu';
+        jest.spyOn(canvas, 'showLinkReleaseAction').mockImplementation(() => { document.body.appendChild(menu); return true; });
+        drag(canvas, [[330, 200], [360, 260], [700, 600]]);
+        return menu;
+    }
+    const steps = (graph) => graph.history.actionHistoryVersions.length;
+
+    test('dismissing the menu puts the link back and leaves no undo step', async () => {
+        const { canvas, graph, src, dst } = setup();
+        graph.transact('connect', () => { src.connect(0, dst, 1); graph.onGraphChanged({ action: 'connect' }); });
+        const before = steps(graph);
+        const menu = dropCentre(canvas, src, dst);
+        expect(dst.inputs[1].link).toBeNull(); // detached while the menu is open
+        expect(graph.isInTransaction).toBe(true);
+        menu.remove();
+        await quiet();
+        expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(graph.isInTransaction).toBe(false);
+        expect(steps(graph)).toBe(before);
+    });
+
+    test('a node connected to the dropped end keeps the move, one undo step', async () => {
+        const { canvas, graph, src, dst } = setup();
+        graph.transact('connect', () => { src.connect(0, dst, 1); graph.onGraphChanged({ action: 'connect' }); });
+        const before = steps(graph);
+        const menu = dropCentre(canvas, src, dst);
+        const added = LiteGraph.createNode('pg/dst'); added.pos = [700, 600]; graph.add(added);
+        src.connect(0, added, 1);
+        menu.remove();
+        await quiet();
+        expect(dst.inputs[1].link).toBeNull();
+        expect(graph.links[added.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(steps(graph)).toBe(before + 1);
+        graph.actionHistoryBack();
+        const node = graph.getNodeById(dst.id);
+        expect(graph.links[node.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(graph.getNodeById(added.id)).toBeFalsy();
+    });
+
+    test('a pointer down on the canvas settles at once; "remove" keeps the earlier behaviour', () => {
+        const { canvas, graph, src, dst } = setup();
+        src.connect(0, dst, 1);
+        dropCentre(canvas, src, dst);
+        canvas.processMouseDown(ev(900, 700));
+        canvas.processMouseUp(ev(900, 700, { buttons: 0 }));
+        expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(graph.isInTransaction).toBe(false);
+        jest.restoreAllMocks();
+        for (const level of ['info', 'debug', 'log', 'warn']) jest.spyOn(console, level).mockImplementation(() => {});
+
+        LiteGraph.settings.set('LiteGraph.Canvas.MovedLinkOnDismiss', 'remove');
+        dropCentre(canvas, src, dst);
+        expect(dst.inputs[1].link).toBeNull();
+        expect(graph.isInTransaction).toBe(false);
+        expect(canvas._heldMove).toBeFalsy();
+    });
+});
