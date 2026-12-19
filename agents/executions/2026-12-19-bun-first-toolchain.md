@@ -27,6 +27,6 @@ Bun becomes the default for running scripts, apps, docs and agent guidance; npm 
 
 ## Left open
 
-- `AGENTS.md` still says "install with `npm ci --ignore-scripts`" and leads with `npm run` in its Workflow section. Proposed: Bun-first commands with the npm form beside them, `bun install --frozen-lockfile --ignore-scripts`, "don't write `npm run` inside `package.json` scripts", `bun run test` vs `bun test`, a link to decision 0013. Needs the user's go-ahead.
+- `AGENTS.md` was updated afterwards in a follow-up commit with the proposed wording.
 - `concurrently` is now unused; removing it changes `package-lock.json` (a separate dependency change).
 - The GitHub workflow still runs only npm; a Bun job would be a new workflow decision (D10).
