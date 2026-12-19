@@ -25,7 +25,7 @@ The launcher gained `lg setup` (alias `doctor`), the one entry point that shows 
 | Fresh-clone view: `package.json`, lock and `.nvmrc` in a scratch folder, Bun removed from `PATH`, Node | Bun ▲ with the installer command, dependencies ✖ with `npm ci --ignore-scripts`, build ● with `npm run build`, "1 to fix before the gate can run" |
 | Measurements (plan) | launcher start 24–48 ms vs 79–110 ms; dispatch 77–104 ms vs 218–255 ms; warm install 0.84 s vs 6.95 s; editor first response 170–297 vs 268–309 ms; watch start 167–228 vs 365–589 ms; integration suite 22.9 s (`bun test --isolate`) vs 13 s (`node --test`), 243/243 each |
 | `bun build --compile` prototype (scratch) | launcher 161 MB in 0.31 s, runs but its `/$bunfs` guard skips `main`; runner 162 MB in 0.14 s, `EROFS` on `/$bunfs/workflows`; both need BUN-23 |
-| Local CI | CI_SUMMARY |
+| Local CI (`bun run ci:local b207e7fd`: `npm ci`, then `bun run check` in a clean clone) | `Local-CI: pass b207e7f node22.23.4 jest 1715/1715 int 243/243 browser 44/44 execution parity 5/5 snapshot ok` |
 
 ## Left open
 
