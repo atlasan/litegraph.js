@@ -1,6 +1,6 @@
 // The Node full bundle also exports the optional browser editor and extensions.
 export * from './litegraph.full.cjs';
-import { LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition } from './litegraph.cjs';
+import { LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition, SettingDefinition } from './litegraph.cjs';
 export declare class Editor {
     constructor(containerId: string, options?: { skip_livemode?: boolean; skip_maximize?: boolean; miniwindow?: boolean; skip_persistence?: boolean; skip_autosave?: boolean; draft_storage?: DraftStorage; skip_palette?: boolean });
     autosave?: DraftAutosave;
@@ -62,6 +62,9 @@ export declare function registerExtension_nodePacks(canvas?: LGraphCanvas): void
 export declare function registerExtension_viewTools(canvas?: LGraphCanvas): void;
 export declare function registerExtension_nodePin(canvas?: LGraphCanvas): void;
 export declare function registerExtension_graphStatus(canvas?: LGraphCanvas): void;
+export declare function registerExtension_reroutes(canvas?: LGraphCanvas): void;
+/** the reroute editing extension's settings (LiteGraph.Canvas.Reroute.*), in Settings tab order */
+export declare const REROUTE_SETTINGS: SettingDefinition[];
 /** how each mode looks in the "modes" pin style */
 export declare const NODE_PIN_MODE_LOOKS: Record<number, { shape: string; color: string; fill: boolean; mark?: string }>;
 /** how long the pin glows after a run (ms) */
@@ -91,6 +94,7 @@ export declare const nodePacksExtension: ExtensionDefinition;
 export declare const viewToolsExtension: ExtensionDefinition;
 export declare const nodePinExtension: ExtensionDefinition;
 export declare const graphStatusExtension: ExtensionDefinition;
+export declare const reroutesExtension: ExtensionDefinition;
 /** Shows the missing-nodes report of a graph in a canvas panel; null without DOM or when nothing is missing. */
 export declare function showMissingNodesPanel(canvas: LGraphCanvas, graph?: LGraph, report?: object[]): HTMLElement | null;
 /** Connects nodes in order (each to the next through its first output with a compatible free input), one undo step; returns the links created. */

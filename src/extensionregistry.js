@@ -183,7 +183,8 @@ export class ExtensionRegistry {
             if (!settingId || this.host.settings.get(settingId) !== false) this._setActive(entry, true);
             if (settingId) {
                 entry.removeSetting = this.host.settings.define({
-                    id: settingId, category: ["Extensions"], name: def.label ?? def.name, default: true,
+                    id: settingId, category: ["Extensions"], name: def.label ?? def.name, default: true, type: "boolean",
+                    tooltip: def.description ?? `Turns the ${def.label ?? def.name} extension on or off.`,
                     onChange: (value) => {
                         try {
                             if (this._setActive(entry, value !== false)) this._notify(def.name);

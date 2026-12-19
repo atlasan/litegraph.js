@@ -99,16 +99,18 @@ A reroute has one upstream source, which is the origin of the links through it. 
 | R3 | **Drop on a reroute** in `LinkConnector.dropOnReroute(reroute, graph)`, with the three cases above, the type checks and the reason for a refusal | `test/link-connector.test.js` cases: from an input, from an output (replace), floating, incompatible |
 | R4 | **Wire insertion.** `graph.addReroute(pos, link, { after })` inserts into the correct segment. Double click or drag on the wire body adds a reroute; Shift/Ctrl+drag keeps the old moves | Segment-order tests; a drag-insert is one undo step |
 | R5 | **Waypoints while dragging.** R, or a click while click-connecting, drops a reroute. The release menu gets "Add reroute here" | The chain order after three waypoints; cancelling with Esc removes the waypoints from that drag |
+| R5b | **Extension split (R-F).** Canvas hooks; move the R2–R5 gestures, menus, ring and settings into `src/extensions/reroutes.js`; the core keeps the basic gestures. Load it in `apps/editor/index.html` | Each R2–R5 test runs with the extension on; with it off, the basic gestures work, documents round-trip unchanged, and no advanced gesture fires |
+| R5c | **Settings files.** `SettingsRegistry.toJSON` / `load` with validation messages; editor Export / Import; a check of every setting's name, tooltip, type and default | Round trip of a settings file; refused entries named with their allowed values; the settings-quality test over all registered settings |
 | R6 | **Drawing.** Ring with arrow, diamond markers per segment, neighbour tangents, chain hover, floating hints. Behind the existing link render styles | Snapshot of path points in `test/link-view.test.js`; a browser check in `editor_build.html` |
 | R7 | **Commands and keys.** "Straighten reroute" (align to the source y, UE Q), "Select chain", "Remove reroutes on link", "Insert reroute" — registered in `commands.js` / `keybindings.js` | The command tests; the key binding list in the docs |
 | R8 | **Legacy `Reroute` nodes** (ComfyUI's frontend-only `Reroute` node, and old LiteGraph documents). A built-in pass-through `Reroute` node type (one `*` input, one fan-out output, typed by what is connected) loads and runs them unchanged. A command converts reroute nodes to native reroutes and back, as one undo step | Loading a ComfyUI document with `Reroute` nodes then saving it is byte-identical; convert there and back restores the links; the runner executes through the node |
 | R9 | **Docs and records.** Guide section "Wires and reroutes" with the gesture table, `CHANGES.md`, roadmap track, codebase map, GRP-07 status | `npm run check`; the docs link check |
 
-R0 and R1 are done ([record](../executions/2026-12-19-reroutes-r0-r1.md)), R2 ([record](../executions/2026-12-19-reroutes-r2.md)) R3 ([record](../executions/2026-12-19-reroutes-r3.md)) and R4 ([record](../executions/2026-12-19-reroutes-r4.md)). R1 had to land first. R2–R5 depend on it, but are independent of each other. R6–R8 can run in parallel with them (each touches different files: drawing, commands, interop / nodes).
+R0 and R1 are done ([record](../executions/2026-12-19-reroutes-r0-r1.md)), R2 ([record](../executions/2026-12-19-reroutes-r2.md)) R3 ([record](../executions/2026-12-19-reroutes-r3.md)), R4 ([record](../executions/2026-12-19-reroutes-r4.md)) and R5 ([record](../executions/2026-12-19-reroutes-r5.md)). R1 had to land first. R2–R5 depend on it, but are independent of each other. R6–R8 can run in parallel with them (each touches different files: drawing, commands, interop / nodes).
 
 ## Decisions
 
-Accepted 2026-12-19: the recommended answers for R-A to R-E.
+Accepted 2026-12-19: the recommended answers for R-A to R-E, and R-F.
 
 | ID | Decision | Default |
 |---|---|---|
@@ -117,6 +119,47 @@ Accepted 2026-12-19: the recommended answers for R-A to R-E.
 | R-C | Double click on a reroute selects its chain | removing stays on Delete and Alt+click |
 | R-D | Legacy `Reroute` nodes stay nodes on load | a command converts them; automatic conversion is opt-in |
 | R-E | A node dropped on a wire inserts itself | off |
+
+### R-F: basic reroutes in the core, advanced editing in an extension
+
+Accepted 2026-12-19, in the user's words: "should support basic native and compatible reroutes and safe off, and have advanced and customization in dedicated extension". And for the settings: "nice and structured and complete and tooltip-usage filled and usable nicely in editor settings and by config files".
+
+**The core: basic, native and compatible, and safe with the extension off.**
+- **Data and API:**
+  - reroutes and floating chains in `LGraph` (`addReroute` with `{segment}`, `removeReroute`, `routeLink`, `addFloatingLink`, `getRerouteChain`);
+  - ComfyUI 0.4 and version 1 load and save;
+  - `hitTest` / `wireAt`;
+  - the `LinkConnector` route and waypoint methods (`planRerouteDrop`, `dropOnReroute`, `addWaypoint`, `fixedRoute`, `addRerouteToDropped`);
+  - plain reroute drawing and the `reroute-added` / `reroute-removed` events.
+- **Basic gestures,** as before R2:
+  - drag moves a reroute and Shift-drag starts a link from it;
+  - the link's centre marker opens its menu (**Add reroute**, **Remove reroutes**);
+  - Delete removes selected reroutes;
+  - a moved link keeps its reroutes.
+- Documents, execution and the runner never need the extension. With it off, nothing breaks and nothing is lost on save.
+
+**The `reroutes` extension** (`src/extensions/reroutes.js`, on by default in the editor) holds the advanced editing and all its customization:
+- the R2 drag and double-click modes, Alt+click and chain selection;
+- R3 drops on a reroute and the drop-target ring;
+- R4 wire drag, double click and right-click menu, and node on wire;
+- the R5 waypoint key and click, **Add reroute here**, and the route a menu node takes;
+- R6 drawing extras and R7 commands;
+- every `LiteGraph.Canvas.Reroute.*` setting except the core's hit radii.
+
+**Canvas hooks the core adds,** small and documented, for any extension:
+- a press handler per hit kind (`reroute`, `wire`, `marker`) that may claim the pointer gesture;
+- a key handler while a link is dragged;
+- context-menu and link-release menu entry providers;
+- a link-drag target provider;
+- an overlay draw hook.
+
+`apps/editor/index.html` loads the extension too, so the plain editor keeps the gestures.
+
+**The extension's settings: complete, structured and usable.**
+- **Complete:** every behaviour the extension adds is a setting with a safe default, including the keys (a key setting, empty for none) and automatic follow-ups.
+- **Structured:** each definition has an id under its group, a type (boolean, combo with labelled options, number with min/max/step/unit, or text), a name, and a tooltip that says what each value does and how to use it. A test checks every registered setting for name, tooltip, type and a valid default.
+- **In the editor:** the Settings tab shows them grouped, with the tooltips, and a reset per setting.
+- **In config files:** the registry gains `toJSON({prefix, changed})` and `load(values, {strict})`. `load` validates each entry and reports unknown ids or values outside a combo's options, naming the setting and its allowed values. The editor gets Export / Import buttons, and an app or host can pass a settings file at startup. This replaces the "no settings file" open point under Risks.
 
 ### Settings
 
@@ -148,12 +191,14 @@ Settings are saved through the registry's storage adapter, which is the browser'
 - The exact meaning of ComfyUI 1.0 `floating.slotType` for chains attached to an input needs a round-trip fixture from a current ComfyUI export (R0).
 - Before R8, check ComfyUI's legacy `Reroute` node: its output `type` is changed at runtime. Saved files carry the resolved type; check that loading respects it.
 
-- Settings file: the registry has no file export/import. A JSON export and import of `LiteGraph.settings` (editor button + `SettingsRegistry.toJSON` / `load`) would make these options portable. It is separate from this plan.
+- Settings file: covered by R5c (R-F).
 
 ## History
 
 - 2026-12-19: proposed.
 - 2026-12-19: accepted with the recommended defaults; behaviours become structured settings. R0–R1 started on `LG/dev_reroutes`.
+- 2026-12-19: R-F accepted: basic native and compatible reroutes in the core, safe with the extension off; advanced editing and its customization in a `reroutes` extension. Its settings must be complete, structured, tooltip-documented, and usable in the editor and from config files. Steps R5b (extension split) and R5c (settings files) come before R6; detailed in [their plan](2026-12-19-reroutes-extension-and-settings-files.md).
+- 2026-12-19: R5 done ([record](../executions/2026-12-19-reroutes-r5.md)). In click-to-connect a click on empty canvas drops a waypoint, so a double click ends the link on empty space. Waypoints dropped on empty space stay as a floating chain.
 - 2026-12-19: R4 done ([record](../executions/2026-12-19-reroutes-r4.md)). `addReroute` takes `{segment}` instead of `{after}`; Shift is the only move key; the right-click menu on a wire offers "Add reroute here".
 - 2026-12-19: R3 done ([record](../executions/2026-12-19-reroutes-r3.md)). A moved link needs no held move: a refused drop restores it through `_restoreLinks`, an accepted one is part of the move's transaction.
 - 2026-12-19: R2 done ([record](../executions/2026-12-19-reroutes-r2.md)); Shift+Delete is `litegraph.edit.deleteWithLinks`. The flow-side nub that starts a link moves to R6, with the new reroute drawing.

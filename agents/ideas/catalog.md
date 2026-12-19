@@ -27,7 +27,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-09 | Touch and mobile gestures on `CanvasPointer` (pinch zoom, long-press menu, touch-sized hit areas) | P10 P9 | core | M | — | seed | Retires `editor_mobile.html` defaults |
 | X-10 | Runner health and metrics endpoint (runs, step time, worker memory) | P8 | proto | S | — | seed | Fold into X-01 `/features` |
 | X-11 | Node property presets: named value sets per node type, stored as a setting | P10 | ext | S | — | seed | 2025 improvements ledger |
-| X-12 | Settings export, import and profiles on `LiteGraph.settings` | P10 | ext | S | — | seed | 2025 improvements ledger |
+| X-12 | Settings files and profiles on `LiteGraph.settings`: validated export / import, startup files, named profiles ([card](cards/X-12-settings-files-and-profiles.md)) | P10 | ext | S | — | investigated: files planned as R5c ([plan](../plans/2026-12-19-reroutes-extension-and-settings-files.md)) | 2025 improvements ledger; FLW-08 |
 | X-13 | Movable, dockable and configurable panels: floating and docked panels, stacks and tabs, saved layouts, built on `PanelHost` | P10 | core | M | ref | seed | Follow-up of the [panels and widgets plan](../plans/2026-11-22-panels-options-node-details.md); CFY-47 |
 | X-14 | Mixed-value inspector for nodes, groups and reroutes with one edit transaction | P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-15 | Graph document tabs with independent draft, dirty state and resource ownership | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
@@ -37,6 +37,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-19 | Editor conversion between widget and input slot with link and fallback preservation | P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-20 | Virtual links with explicit scope, diagnostics and serialization | P10 | core | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-21 | Remote pack discovery with provenance and explicit install boundaries | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
+| X-22 | Canvas interaction hooks for extensions: press handlers per hit kind, link-drag keys, drop targets, menu providers, overlays ([card](cards/X-22-canvas-interaction-hooks.md)) | P10 | core | M | — | done (experimental) in R5b ([record](../executions/2026-12-19-reroutes-r5b.md)) | Reroute decision R-F; X-09 |
 
 ## Census of litegraph users (`USE`)
 
@@ -367,7 +368,7 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | GRP-04 | Group styling: palette colour, title font and size, alignment, kind (frame, note, region) | P10 | core | S | — | seed |
 | GRP-05 | Groups as comments: multiline text or sanitized markdown body, a mode that captures no nodes | P10 P9 | ext | S | — | seed |
 | GRP-06 | Better drag and resize: handles on every edge and corner, snapping, fit to nodes, locked groups | P10 | core | M | ref | seed |
-| GRP-07 | Reroute audit: ComfyUI 0.4 and 1.0 round trips, legacy `Reroute` nodes, reroutes in subgraphs, tests | P10 | core | S | adapt | investigated: [plan](../plans/2026-12-19-reroutes-and-wire-editing.md) |
+| GRP-07 | Reroute audit: ComfyUI 0.4 and 1.0 round trips, legacy `Reroute` nodes, reroutes in subgraphs, tests | P10 | core | S | adapt | promoted: [plan](../plans/2026-12-19-reroutes-and-wire-editing.md), R0–R5 done; [extension split](../plans/2026-12-19-reroutes-extension-and-settings-files.md) |
 | GRP-08 | Group actions: collapse, select contents, convert to subgraph, align contents | P10 | ext | M | ref | seed |
 
 ## Human feedback: examples, nodes and authoring (`HMD`)

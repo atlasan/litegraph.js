@@ -44,10 +44,17 @@ export class LinkConnector {
         /** reroute the drag started from: a new link is routed through it */
         this.reroute = null;
         this._routeId = undefined;
+        this._startReroute = null;
+        this._startRouteId = undefined;
         this._graph = null;
         this.pendingMove = null;
         /** set by the canvas for a Shift move of an input link: the drop asks move / keep both / cancel */
         this.askOnDrop = false;
+        /** waypoint reroutes placed during this drag (addWaypoint), in the order they were placed */
+        this.waypoints = [];
+        /** where the fixed end was before the first waypoint (graph space), for the preview */
+        this.anchor = null;
+        this._ownTransaction = false;
     }
 
     get isConnecting() {
@@ -95,9 +102,99 @@ export class LinkConnector {
         else this._attachInput(end.node, end.slot);
         this.reroute = reroute;
         this._routeId = end.parentId;
+        this._startReroute = reroute;
+        this._startRouteId = end.parentId;
         this.pos = [reroute.pos[0], reroute.pos[1]];
         this._started();
         return true;
+    }
+
+    /**
+     * The route the fixed end already has: a reroute the drag started from, the waypoints placed, or
+     * the reroutes of a single input link being moved (kept when it connects).
+     * @returns {number|undefined} reroute id nearest the dragged end
+     */
+    fixedRoute() {
+        if (this._routeId !== undefined) return this._routeId;
+        if (this.output && this.isMovingInputLink) return (this.detached?.[0] ?? this.pendingMove?.links?.[0])?.parentId;
+        return undefined;
+    }
+
+    /**
+     * Why a waypoint can't be placed now, or null when it can.
+     * @returns {string|null}
+     */
+    waypointRefusal(graph = this._graph ?? this.node?.graph) {
+        if (!this.isConnecting || !graph?.reroutes) return "No link is being dragged";
+        if (this.movingInputs) return "Waypoints need a single link";
+        if (!this.output && this.waypoints.length === 0 && this._routeId !== undefined) {
+            const tail = graph.getRerouteChain({ parentId: this._routeId })[0];
+            if (tail && graph.getRerouteLinkIds().has(tail.id)) return "That reroute is shared by other links";
+        }
+        return null;
+    }
+
+    /**
+     * Drops a waypoint reroute at `pos` and goes on dragging from it: the link that connects is
+     * routed through every waypoint, in order. The first waypoint opens a transaction (a move's is
+     * reused), so the waypoints and the connection are one undo step; cancelling removes them.
+     * @param {number[]} pos - graph space
+     * @returns {Reroute|null}
+     */
+    addWaypoint(pos, graph = this._graph ?? this.node?.graph) {
+        if (this.waypointRefusal(graph) || !this.activateMove()) return null;
+        if (!this._graph && graph.beginTransaction) {
+            graph.beginTransaction("linkWaypoints");
+            this._graph = graph;
+            this._ownTransaction = true;
+        }
+        if (!this.waypoints.length) this.anchor = [this.pos[0], this.pos[1]];
+        const reroute = graph.addReroute([Math.round(pos[0]), Math.round(pos[1])]);
+        if (this.output) {
+            // origin side: the new reroute continues the route toward the dragged (target) end
+            const parentId = this.fixedRoute();
+            if (parentId !== undefined && graph.reroutes.has(parentId)) reroute.parentId = parentId;
+            this._routeId = reroute.id;
+        } else {
+            // target side: the route starts at the input; the new reroute goes beyond its far end
+            const tail = this._routeId !== undefined ? graph.getRerouteChain({ parentId: this._routeId })[0] : null;
+            if (tail) tail.parentId = reroute.id;
+            else this._routeId = reroute.id;
+        }
+        this.reroute = reroute;
+        this.pos = [reroute.pos[0], reroute.pos[1]];
+        this.waypoints.push(reroute);
+        return reroute;
+    }
+
+    /** takes back the last waypoint (the drag goes on from the one before, or from the slot) */
+    removeLastWaypoint(graph = this._graph ?? this.node?.graph) {
+        const last = this.waypoints.pop();
+        if (!last) return false;
+        graph?.removeReroute(last.id);
+        if (this.output) this._routeId = last.parentId;
+        else if (!this.waypoints.length) this._routeId = this._startRouteId;
+        const previous = this.waypoints.at(-1);
+        this.reroute = previous ?? this._startReroute ?? null;
+        this.pos = previous ? [previous.pos[0], previous.pos[1]] : this.anchor;
+        if (!this.waypoints.length) this.anchor = null;
+        return true;
+    }
+
+    /** removes every waypoint of this drag */
+    _removeWaypoints(graph = this._graph ?? this.node?.graph) {
+        while (this.waypoints.length) this.removeLastWaypoint(graph);
+    }
+
+    /**
+     * Joins the waypoints (target-side drag) to the route beyond them.
+     * @returns {number|undefined} the route of the link to make
+     */
+    _joinWaypointsUpstream(graph, upstreamId) {
+        if (this.output || !this.waypoints.length) return upstreamId;
+        const tail = this.waypoints.at(-1);
+        if (upstreamId !== undefined && graph.reroutes.has(upstreamId)) tail.parentId = upstreamId;
+        return this._routeId;
     }
 
     /**
@@ -264,9 +361,10 @@ export class LinkConnector {
                 reason: inputs.length > 1 ? `Connect ${inputs.length} inputs through this reroute` : "Connect through this reroute",
                 apply: () => {
                     let result = null;
+                    const route = this._joinWaypointsUpstream(graph, end.parentId);
                     for (const { node, slot } of inputs) {
                         result = end.node.connect(end.slot, node, slot);
-                        if (result && typeof result === "object") LinkConnector._route(graph, result, end.parentId);
+                        if (result && typeof result === "object") LinkConnector._route(graph, result, route);
                     }
                     return result;
                 },
@@ -283,6 +381,9 @@ export class LinkConnector {
             return {
                 ok: true, count: 1, reason: "Connect through this reroute",
                 apply: () => {
+                    // waypoints from the output lead to the far end of the floating chain
+                    const head = this.waypoints.length ? graph.getRerouteChain({ parentId: end.parentId })[0] : null;
+                    if (head) head.parentId = this._routeId;
                     const result = this.node.connect(this.slot, end.node, end.slot);
                     if (result && typeof result === "object") LinkConnector._route(graph, result, end.parentId);
                     return result;
@@ -302,6 +403,8 @@ export class LinkConnector {
             reason: targets.length > 1 ? `Rewire ${targets.length} links to this output` : "Rewire the link to this output",
             apply: () => graph._withoutFloatingLinks(() => {
                 let result = null;
+                // waypoints from the output lead into the reroute
+                if (this.waypoints.length) reroute.parentId = this._routeId;
                 for (const { node, slot, parentId } of targets) {
                     result = this.node.connect(this.slot, node, slot);
                     if (result && typeof result === "object") LinkConnector._route(graph, result, parentId);
@@ -329,7 +432,9 @@ export class LinkConnector {
         const ended = this._snapshot();
         if (!plan.ok) {
             this.lastRefusal = plan.reason;
+            this._removeWaypoints(graph);
             if (this.detached) this._restoreDetached();
+            this._quietOwnTransaction();
             this._finishTransaction();
             this.reset();
             this._emit("link-drag-end", { ...ended, outcome: "rejected", link: null, target: reroute, reason: plan.reason });
@@ -360,9 +465,15 @@ export class LinkConnector {
         if (!this.isConnecting || !this.activateMove()) return this.cancel();
         const dropped = { node: this.node, slot: this.slot, output: this.output, input: this.input, type: this.type };
         const ended = this._snapshot();
-        if (hold && this.detached?.length && this._graph?.isInTransaction) {
+        dropped.route = this.fixedRoute();
+        if (this.waypoints.length) {
+            // the waypoints stay as a floating chain on the fixed end, to finish later
+            dropped.waypoints = [...this.waypoints];
+            dropped.floating = this._graph?.addFloatingLink?.({ node: this.node, slot: this.slot, isOutput: !!this.output }, this._routeId) ?? null;
+        }
+        if (hold && (this.detached?.length || this.waypoints.length) && this._graph?.isInTransaction) {
             // the move stays one open undo step until the caller settles it (see LinkConnector.holdMove)
-            dropped.held = LinkConnector.holdMove(this._graph, this.detached);
+            dropped.held = LinkConnector.holdMove(this._graph, this.detached ?? [], { waypoints: dropped.waypoints, route: dropped.route });
             this._graph = null;
         } else {
             this._finishTransaction();
@@ -382,17 +493,23 @@ export class LinkConnector {
      * `hold`). `settle(restore)` ends it: restore reconnects the detached links; when nothing else
      * changed meanwhile the move then leaves no undo step. Otherwise the move is one undo step with
      * whatever was done while it was held (a new node connected to the dropped slot).
-     * @returns {{graph, detached: object[], settled: boolean, settle: (restore: boolean) => void}}
+     * Waypoints placed during the drag (`waypoints`, `route`): restore removes them; links made
+     * meanwhile from the dropped slot (`links`) are routed through them.
+     * @returns {{graph, detached: object[], settled: boolean, settle: (restore: boolean, links?: object[]) => void}}
      */
-    static holdMove(graph, detached) {
+    static holdMove(graph, detached, { waypoints = [], route } = {}) {
         const version = graph._version;
         const held = {
             graph, detached, settled: false,
-            settle(restore) {
+            settle(restore, links = []) {
                 if (held.settled) return;
                 held.settled = true;
+                if (!restore && route !== undefined && graph.reroutes?.has(route)) {
+                    for (const link of links) if (link && link.parentId === undefined) LinkConnector._route(graph, link, route);
+                }
                 if (restore) {
                     const quiet = graph._version === version;
+                    for (const reroute of [...waypoints].reverse()) graph.removeReroute(reroute.id);
                     LinkConnector._restoreLinks(graph, detached);
                     const transaction = graph._transaction;
                     if (quiet && transaction?.depth === 1) transaction.changed = false;
@@ -401,6 +518,36 @@ export class LinkConnector {
             },
         };
         return held;
+    }
+
+    /**
+     * "Add reroute here" for a link dropped on empty space: a reroute at `pos` at the end of the
+     * dropped slot's route, kept as a floating chain to finish later (`dropped.keep` is set).
+     * @param {LGraph} graph
+     * @param {object} dropped - from dropOnEmpty
+     * @param {number[]} pos - graph space
+     * @returns {Reroute|null}
+     */
+    static addRerouteToDropped(graph, dropped, pos) {
+        if (!graph?.addReroute || !dropped?.node || dropped.node.graph !== graph) return null;
+        const isOutput = !!dropped.output;
+        const route = dropped.route !== undefined && graph.reroutes.has(dropped.route) ? dropped.route : undefined;
+        const reroute = graph.addReroute([Math.round(pos[0]), Math.round(pos[1])]);
+        let parentId;
+        if (isOutput) {
+            if (route !== undefined) reroute.parentId = route;
+            parentId = reroute.id;
+        } else {
+            const tail = route !== undefined ? graph.getRerouteChain({ parentId: route })[0] : null;
+            if (tail) tail.parentId = reroute.id;
+            parentId = route ?? reroute.id;
+        }
+        if (dropped.floating && graph.floating_links?.get(dropped.floating.id) === dropped.floating) dropped.floating.parentId = parentId;
+        else dropped.floating = graph.addFloatingLink({ node: dropped.node, slot: dropped.slot, isOutput }, parentId);
+        dropped.route = parentId;
+        dropped.keep = true;
+        graph.onGraphChanged?.({ action: "rerouteAdd" });
+        return reroute;
     }
 
     static _restoreLinks(graph, detached) {
@@ -422,7 +569,9 @@ export class LinkConnector {
     /** abandon the drag; moved links are reconnected as they were */
     cancel() {
         const ended = this.isConnecting ? this._snapshot() : null;
+        this._removeWaypoints();
         if (this.detached) this._restoreDetached();
+        this._quietOwnTransaction();
         this._finishTransaction();
         this.reset();
         if (ended) this._emit("link-drag-end", { ...ended, outcome: "cancelled", link: null });
@@ -439,7 +588,7 @@ export class LinkConnector {
     _snapshot() {
         return {
             node: this.node, slot: this.slot, output: this.output, input: this.input, type: this.type,
-            moving: this.isMoving, reroute: this.reroute,
+            moving: this.isMoving, reroute: this.reroute, waypoints: [...this.waypoints],
         };
     }
 
@@ -501,9 +650,16 @@ export class LinkConnector {
         else link.parentId = parentId;
     }
 
+    /** a transaction opened only for waypoints that were all removed again records nothing */
+    _quietOwnTransaction() {
+        const transaction = this._graph?._transaction;
+        if (this._ownTransaction && !this.waypoints.length && transaction?.depth === 1) transaction.changed = false;
+    }
+
     _finishTransaction() {
         const graph = this._graph;
         this._graph = null;
+        this._ownTransaction = false;
         if (graph?.isInTransaction) graph.commitTransaction();
     }
 }

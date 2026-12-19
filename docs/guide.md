@@ -663,6 +663,8 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 
 **What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
 
+**Basic reroutes and the Reroute editing extension:** the core loads, saves and draws reroutes (ComfyUI 0.4 and version 1), keeps floating ones, and has the basic gestures: a drag moves a reroute, Shift-drag starts a link from it, a double click selects it, and a link's centre marker opens the link menu (a drag on it moves the target end). Everything else below (drag and double-click modes, Alt+click, drops on reroutes, reroutes added along a wire, waypoints, **Add reroute here**, node on wire, Shift+Delete with links) comes from the **Reroute editing** extension (`litegraph.reroutes`, `src/extensions/reroutes.js`). It is on in the bundles and the editor; switch it off in **Options → Settings → Extensions** or with `LiteGraph.extensions.setEnabled("litegraph.reroutes", false)` for the basic, compatible behaviour. Its settings are the `LiteGraph.Canvas.Reroute.*` rows below, except the two hit radii, which the core owns.
+
 **Reroutes:**
 - Dragging a reroute moves it; Shift-drag starts a new link from the output that feeds it, routed through it. `LiteGraph.Canvas.Reroute.Drag` `link` swaps the two.
 - A double click selects its chain: every reroute on the links through it (`canvas.selectRerouteChain`). `LiteGraph.Canvas.Reroute.DoubleClick` `remove` removes it instead.
@@ -676,6 +678,14 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 - `LiteGraph.Canvas.Reroute.WireDrag`: `reroute` (default), `move-input` (a drag moves the target end), `off` (the wire body pans and selects like empty canvas; the marker still moves the link).
 - `LiteGraph.Canvas.Reroute.NodeOnWire` `insert`: a single node with no links, dragged onto a wire, is inserted into that link where it was dropped, in the move's undo step. Off by default.
 - In code: `graph.addReroute(pos, link, {segment})` (segment 0 is next to the origin), `canvas.insertRerouteOnWire(link, segment, pos)`, `canvas.wireAt(x, y)`.
+
+**Waypoints while dragging a link:** lay out the route as you draw the link.
+- While dragging a link, press **R**: a reroute is dropped at the pointer and the link goes on from it. In click-to-connect, a click on empty canvas does the same, and a double click ends the link there.
+- The link that connects runs through the waypoints in the order you placed them, from either end. Dropped on a reroute, the waypoints join its route. The waypoints and the connection are one undo step.
+- **Escape** removes the waypoints of that drag and leaves no undo step.
+- Released on empty space, the waypoints stay as a floating chain on the slot, to finish later. A node picked from the release menu is connected through them.
+- The release menu has **Add reroute here**: it leaves a reroute at the drop point, at the end of the slot's route, as a floating chain.
+- Each part is a setting (table below): `Waypoints`, `WaypointKey` (R by default), `ClickToConnectClick`, `ReleaseMenuReroute`, `MenuNodeRoute`. In code: `canvas.addLinkWaypoint(pos)`, `LinkConnector.addWaypoint` / `removeLastWaypoint`, `graph.addFloatingLink(end, parentId)`.
 
 **Dragging nodes and reroutes:** pressing a selected node or reroute keeps the selection, so the drag moves all of it, selected reroutes included. A click without a drag selects just that item. Each drag is one undo step.
 
@@ -719,9 +729,18 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.Reroute.WireHitRadius` | 6 | how close, in screen pixels, the pointer must be to a wire to be on it, at any zoom (`canvas.hitTest`) |
 | `LiteGraph.Canvas.Reroute.HitRadius` | 9 | the same for a reroute; zoomed in, the drawn reroute is the minimum |
 | `LiteGraph.Canvas.Reroute.Drag` | `move` | a drag moves a reroute and Shift-drag starts a link from it; `link` swaps them |
-| `LiteGraph.Canvas.Reroute.DoubleClick` | `select-chain` | a double click selects every reroute on the links through it; `remove` removes it (the old behaviour) |
+| `LiteGraph.Canvas.Reroute.DoubleClick` | `select-chain` | a double click selects every reroute on the links through it; `remove` removes it (the old behaviour); `none` does nothing |
 | `LiteGraph.Canvas.Reroute.WireDrag` | `reroute` | dragging a wire adds a reroute and bends it; `move-input` moves the link's target end (the old marker drag); `off` leaves the wire body to panning and selection |
 | `LiteGraph.Canvas.Reroute.NodeOnWire` | `off` | `insert`: a single unlinked node dropped on a wire is inserted into that link |
+| `LiteGraph.Canvas.Reroute.Waypoints` | `true` | waypoints while dragging a link; `false` turns the key and the click below off |
+| `LiteGraph.Canvas.Reroute.WaypointKey` | `r` | the key that drops a waypoint while a link is dragged (`Insert`, `w`…); empty for none |
+| `LiteGraph.Canvas.Reroute.ClickToConnectClick` | `waypoint` | a click on empty canvas while click-connecting drops a waypoint (a double click ends the link); `end` ends the link there, as before |
+| `LiteGraph.Canvas.Reroute.WireDoubleClick` | `true` | a double click on a wire adds a reroute; `false` leaves it to the canvas |
+| `LiteGraph.Canvas.Reroute.WireMenu` | `true` | a right click on a wire opens the link menu with **Add reroute here**; `false` opens the canvas menu |
+| `LiteGraph.Canvas.Reroute.AltClick` | `true` | Alt+click removes a reroute (its links stay) or deletes a wire's link |
+| `LiteGraph.Canvas.Reroute.DropOnReroute` | `true` | a link dropped on a reroute connects through it; `false`: the reroute is empty canvas for a drop |
+| `LiteGraph.Canvas.Reroute.ReleaseMenuReroute` | `true` | **Add reroute here** in the menu of a link released on empty space |
+| `LiteGraph.Canvas.Reroute.MenuNodeRoute` | `true` | a node picked from that menu is connected through the waypoints, or the moved link's reroutes; `false`: a direct link |
 | `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
 | `LiteGraph.Group.TitleOverlay` | off | between `TitleOverlayMinZoom` (0.2) and `TitleOverlayMaxZoom` (0.6), draw each group's title over its nodes |
 | `LiteGraph.Group.TitleOverlayDrag` | on | a press on a drawn overlay title moves its group, even over a node. Off: the overlay is display only |
@@ -917,7 +936,7 @@ Native editing keys (select all, copy, paste, delete, undo and redo) use the cor
 
 ## Extensions
 
-In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, or View Tools on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
+In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, View Tools or Reroute editing on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
 
 If a saved shortcut points to an inactive extension command, the shortcut uses an applicable default while the extension is off. **Keyboard Shortcuts** shows the inactive assignment and the current fallback. Re-enabling the extension restores the saved assignment. An explicitly unbound key stays unbound.
 
@@ -946,6 +965,13 @@ LiteGraph.registerExtension({
 - **Ownership.** The top-level context owns shared commands, menus, panel sections, value types, and listeners. `onCanvas` and `onGraph` each supply an owner-specific context with `on`, `onEvent`, and `addDisposer`. Use that context for listeners and resources belonging to its target. A setup function can also return its cleanup. Cleanup runs in reverse registration order and also runs on partial setup failure.
 - **Graphs and views.** A graph shared by two canvases has one graph contribution per extension. A canvas graph switch updates its graph associations and emits `canvas-graph-changed`. A host can retain graph contributions without a view by calling `const release = LiteGraph.extensions.retainGraph(graph)` and calling `release()` when the owner retires the graph.
 - **Settings and undo.** `ctx.settings.define({ id, default, bind })` declares a user setting. `LiteGraph.persistPlatformState()` keeps settings and the user shortcut layer across reloads. When a setting writes an extension-owned host flag, register a disposer for that live effect as well. A command with `mutatesGraph: true` groups edits into one undo step.
+- **Canvas interaction hooks** (experimental). An extension can take part in what the pointer and keys do, before the core's basic behaviour. Each `canvas.add…` call returns a disposer (pass it to `scope.addDisposer`); handlers run by `{order}` (default 0), then registration, and a throwing handler is logged and skipped. The Reroute editing extension is built only on these.
+  - `addPressHandler(kind, handler)`: a press on a `reroute`, a `wire` or a link's `marker` (the `hitTest` result with `pos`); return true after setting `canvas.pointer` handlers (`onClick`, `onDoubleClick`, `onDragStart`, `finally`) to claim it.
+  - `addLinkDragKeyHandler(handler)`: a key while a link is dragged (keybindings are paused then). `addClickConnectHandler(handler)`: a click while click-to-connect holds a wire.
+  - `addLinkDropTarget({hover, drop, draw})`: something other than a node that a dragged link can be dropped on; `canvas._linkDropTarget` holds the hovered one.
+  - `addContextMenuHandler(handler)`: a right click outside nodes, before the canvas menu. `addOverlay(draw)`: draws over the links and reroutes, in graph space.
+  - `addReleaseSettler(handler)`: routes the links made from the menus of a link released on empty space. `addNodeDragEndHandler(handler)`: the end of a node drag, inside its undo step.
+  - Menu locations `link` (the link menu; `ctx.at` is the clicked point and segment) and `link-release` (the menu of a link released on empty space; `ctx.dropped`) take menu contributions like `canvas` and `node`.
 - **Link release.** A `link-dropped-on-empty` listener can use `canvas.tryLinkReleaseAction(event, action)`. A priority-ordered listener can claim the drop by offering an available action or choosing `"none"`. An unavailable action leaves the drop open for later listeners or the canvas fallback. Other listeners still receive the event. [Callback order](callbacks.md#hooks-and-typed-events-at-the-same-point)
 
 ## Changes, saved state and execution state
@@ -976,7 +1002,7 @@ For nodes using automatic status, `runStep` sends one `done` per node and report
 
 ## Links and the view
 
-Click an input or output socket to pick up a wire, then click a compatible socket or node to connect. Escape cancels the pending wire. Shift-click a connected socket to reconnect it; the original stays in the graph until you drop the wire. The same sockets also support click and drag. Turn off **Click to connect** in **Options → Settings** (`LiteGraph.Canvas.ClickToConnect`) if you prefer drag only.
+Click an input or output socket to pick up a wire, then click a compatible socket or node to connect. Escape cancels the pending wire. A click on empty canvas drops a waypoint reroute and the wire goes on from it; a double click ends the wire there, as a drop on empty space (see waypoints under Reroutes; `LiteGraph.Canvas.Reroute.Waypoints`). Shift-click a connected socket to reconnect it; the original stays in the graph until you drop the wire. The same sockets also support click and drag. Turn off **Click to connect** in **Options → Settings** (`LiteGraph.Canvas.ClickToConnect`) if you prefer drag only.
 
 Dropping a fresh wire on empty space can open a connection menu. With the default menu keyboard settings, start typing to open node search with the text already entered. Search keeps the original socket, its type filter, and the drop position. An occupied socket can offer to insert a node on its existing link; when several outgoing links exist, choose the link to insert on first. The Quick Connect settings also let you open search directly or skip the menu entirely.
 

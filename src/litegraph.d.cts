@@ -662,6 +662,8 @@ export declare class LGraph {
     /** routes a link through a reroute chain; floating links whose reroutes it now uses are dropped */
     routeLink(link: LLink, parentId: number | undefined): void;
     getFloatingLinkEnd(floating: FloatingLink): { node: LGraphNode; slot: number; isOutput: boolean } | null;
+    /** attaches a reroute chain to one slot as a floating link; floating links within the chain are replaced */
+    addFloatingLink(end: { node: LGraphNode; slot: number; isOutput: boolean }, parentId: number): FloatingLink | null;
     getFloatingLinksThrough(rerouteId: number): FloatingLink[];
     /** start (or nest) a transaction: saved changes until the outermost commit make one history entry */
     beginTransaction(label?: string): number;
@@ -1719,15 +1721,45 @@ export declare class LinkConnector {
     /** the slot a drop on the node body would connect to (a free compatible slot first), or -1 */
     findTargetSlot(target: LGraphNode): number;
     dropOnNode(target: LGraphNode, targetSlot?: number): unknown;
-    /** `hold`: a moved link keeps its move transaction open; the result's `held.settle(restore)` ends it */
+    /** waypoint reroutes placed during this drag, in the order placed */
+    waypoints: Reroute[];
+    /** the fixed end's position before the first waypoint */
+    anchor: Vector2 | null;
+    /** the route the fixed end already has (start reroute, waypoints, or a moved link's reroutes) */
+    fixedRoute(): number | undefined;
+    /** why a waypoint can't be placed now, or null */
+    waypointRefusal(graph?: LGraph): string | null;
+    /** drops a waypoint reroute at pos and drags on from it; the connection is routed through the waypoints, one undo step */
+    addWaypoint(pos: ArrayLike<number>, graph?: LGraph): Reroute | null;
+    /** takes back the last waypoint */
+    removeLastWaypoint(graph?: LGraph): boolean;
+    /** "Add reroute here" for a link dropped on empty space: a reroute at the end of its route, kept as a floating chain */
+    static addRerouteToDropped(graph: LGraph, dropped: LinkDroppedOnEmpty, pos: ArrayLike<number>): Reroute | null;
     /** What dropping the dragged link on a reroute would do: tap its source (from an input) or rewire the links through it (from an output). */
     planRerouteDrop(reroute: Reroute, graph: LGraph): { ok: boolean; reason: string; count: number; apply?: () => unknown };
     /** Drops the dragged link on a reroute as one transaction; refused drops cancel and set lastRefusal. */
     dropOnReroute(reroute: Reroute, graph?: LGraph): LLink | null | false | undefined;
     /** Why the last dropOnReroute was refused, or null. */
     lastRefusal: string | null;
-    dropOnEmpty(options?: { hold?: boolean }): { node: LGraphNode; slot: number; output: INodeOutputSlot | null; input: INodeInputSlot | null; type: string | number | undefined; held?: { graph: LGraph; detached: object[]; settled: boolean; settle(restore: boolean): void } } | null;
+    /** `hold`: a moved link (or one with waypoints) keeps its transaction open; the result's `held.settle(restore, links)` ends it */
+    dropOnEmpty(options?: { hold?: boolean }): LinkDroppedOnEmpty | null;
     cancel(): null;
+}
+
+/** What LinkConnector.dropOnEmpty returns: the dragged end, its route, and the waypoints left as a floating chain. */
+export interface LinkDroppedOnEmpty {
+    node: LGraphNode;
+    slot: number;
+    output: INodeOutputSlot | null;
+    input: INodeInputSlot | null;
+    type: string | number | undefined;
+    /** reroute nearest the open end of the fixed end's route */
+    route?: number;
+    waypoints?: Reroute[];
+    floating?: FloatingLink | null;
+    /** set by "Add reroute here": the chain stays when the menu is dismissed */
+    keep?: boolean;
+    held?: { graph: LGraph; detached: object[]; settled: boolean; settle(restore: boolean, links?: LLink[]): void };
 }
 
 /** A reroute chain attached to one end: target_id/target_slot are -1 when attached to an output, origin_* when attached to an input. */
@@ -1870,6 +1902,29 @@ export declare class LGraphCanvas {
     renderLinkPath(ctx: CanvasRenderingContext2D, points: ArrayLike<number>[], link: LLink | null, skip_border?: boolean, flow?: number, color?: string | null, start_dir?: number, end_dir?: number): void;
     /** Adds a reroute to a link at pos, in a segment of its path (0 = from the origin), as one undo step, and selects it. */
     insertRerouteOnWire(link: LLink, segment: number, pos: ArrayLike<number>): Reroute | null;
+    /** while a link is dragged: a waypoint reroute at pos (the pointer by default); the reroute extension calls it for its key and click */
+    addLinkWaypoint(pos?: ArrayLike<number>): Reroute | null;
+    /**
+     * Canvas interaction hooks (experimental): extensions take part in presses, link drags, drops and
+     * menus. Each returns a disposer; handlers run by `order` (default 0), then registration; a
+     * throwing handler is logged and skipped.
+     */
+    /** a press on what hitTest found, before the basic gesture; return true after setting `pointer` handlers to claim it */
+    addPressHandler(kind: "reroute" | "wire" | "marker", handler: (hit: CanvasHit, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
+    /** a key while a link is dragged (keybindings are paused then); return true to consume it */
+    addLinkDragKeyHandler(handler: (e: KeyboardEvent, connector: LinkConnector) => boolean, options?: { order?: number }): () => void;
+    /** a click (or double click) while click-to-connect holds a wire; return true to claim it */
+    addClickConnectHandler(handler: (e: PointerEvent, hit: CanvasHit, connector: LinkConnector, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
+    /** something other than a node that a dragged link can be dropped on */
+    addLinkDropTarget(target: { hover(hit: CanvasHit, connector: LinkConnector, canvas: LGraphCanvas): object | null; drop(hit: CanvasHit, connector: LinkConnector, e: PointerEvent, canvas: LGraphCanvas): boolean; draw?(ctx: CanvasRenderingContext2D, state: object, canvas: LGraphCanvas): void }, options?: { order?: number }): () => void;
+    /** a right click outside nodes, before the canvas menu; return true when it opened its own menu */
+    addContextMenuHandler(handler: (hit: CanvasHit, event: MouseEvent) => boolean, options?: { order?: number }): () => void;
+    /** draws over the links and reroutes, in graph space */
+    addOverlay(draw: (ctx: CanvasRenderingContext2D, canvas: LGraphCanvas) => void, options?: { order?: number }): () => void;
+    /** when the menus of a link released on empty space close: return the added links to route through `dropped.route` */
+    addReleaseSettler(handler: (dropped: LinkDroppedOnEmpty, addedLinks: LLink[]) => LLink[] | void, options?: { order?: number }): () => void;
+    /** at the end of a node drag, inside its undo step; return true to stop later handlers */
+    addNodeDragEndHandler(handler: (node: LGraphNode, e: PointerEvent) => boolean | void, options?: { order?: number }): () => void;
     /** The wire nearest a graph-space point within the grab distance, whatever is drawn over it. */
     wireAt(x: number, y: number): { kind: "wire"; link: LLink; segment: number; pos: [number, number]; t: number; distance: number } | null;
     /** Selects every reroute on the links that pass through a reroute; returns them, origin side first. */
@@ -3374,7 +3429,9 @@ export declare class NodePalette {
     insert(canvas: LGraphCanvas, type: string, pos: ArrayLike<number>): LGraphNode | null;
 }
 
-export type MenuLocation = 'canvas' | 'node' | 'node-pin';
+export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'link' | 'link-release';
+/** what LGraphCanvas.hitTest returns; press handlers also get `pos`, the graph-space press point */
+export type CanvasHit = ReturnType<LGraphCanvas["hitTest"]> & { pos?: [number, number] };
 /** A ContextMenu item, `{command: id}` (runs a registered command), or null for a separator. */
 export type MenuItem = { command: string; content?: string; [key: string]: any } | { content: string; callback?: (...args: any[]) => any; [key: string]: any } | null;
 export type MenuProvider = (ctx: CommandContext & { node?: LGraphNode }) => MenuItem[] | null | undefined;

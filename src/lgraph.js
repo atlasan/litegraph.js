@@ -2478,6 +2478,30 @@ export class LGraph {
         return floating;
     }
 
+    /**
+     * Attaches a reroute chain to one slot as a floating link (a route to finish later). Floating
+     * links whose chain is part of this one are replaced.
+     * @param {{node: LGraphNode, slot: number, isOutput: boolean}} end
+     * @param {number} parentId - the reroute nearest the open end
+     * @returns {object|null} the floating link
+     */
+    addFloatingLink({ node, slot, isOutput }, parentId) {
+        if (!node || this.getNodeById(node.id) !== node || !this.reroutes.has(parentId)) return null;
+        const chain = new Set(this.getRerouteChain({ parentId }).map((reroute) => reroute.id));
+        for (const [floatingId, floating] of this.floating_links) {
+            if (chain.has(floating.parentId)) this.floating_links.delete(floatingId);
+        }
+        const id = Math.max(0, ...this.floating_links.keys()) + 1;
+        const type = (isOutput ? node.outputs : node.inputs)?.[slot]?.type;
+        const floating = isOutput
+            ? { id, origin_id: node.id, origin_slot: slot, target_id: -1, target_slot: -1, type, parentId }
+            : { id, origin_id: -1, origin_slot: -1, target_id: node.id, target_slot: slot, type, parentId };
+        this.floating_links.set(id, floating);
+        this._markChange("reroute");
+        this.onGraphChanged({ action: "floatingLink" });
+        return floating;
+    }
+
     /** drops the floating links attached to a node */
     _removeFloatingLinksOf(nodeId) {
         for (const [id, floating] of this.floating_links) {
