@@ -1702,7 +1702,8 @@ export declare class LinkConnector {
     /** the slot a drop on the node body would connect to (a free compatible slot first), or -1 */
     findTargetSlot(target: LGraphNode): number;
     dropOnNode(target: LGraphNode, targetSlot?: number): unknown;
-    dropOnEmpty(): { node: LGraphNode; slot: number; output: INodeOutputSlot | null; input: INodeInputSlot | null; type: string | number | undefined } | null;
+    /** `hold`: a moved link keeps its move transaction open; the result's `held.settle(restore)` ends it */
+    dropOnEmpty(options?: { hold?: boolean }): { node: LGraphNode; slot: number; output: INodeOutputSlot | null; input: INodeInputSlot | null; type: string | number | undefined; held?: { graph: LGraph; detached: object[]; settled: boolean; settle(restore: boolean): void } } | null;
     cancel(): null;
 }
 

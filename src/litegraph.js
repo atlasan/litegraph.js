@@ -1042,6 +1042,11 @@ export class LiteGraphClass {
                 { text: "Ask: move, keep both or cancel", value: "ask" }, { text: "Move the link", value: "move" },
             ] });
         }
+        if (!this.settings.has("LiteGraph.Canvas.MovedLinkOnDismiss")) {
+            this.settings.define({ id: "LiteGraph.Canvas.MovedLinkOnDismiss", name: "Moved link dropped on empty space, menu dismissed", type: "combo", default: "restore", options: [
+                { text: "Put the link back", value: "restore" }, { text: "Remove the link", value: "remove" },
+            ], tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it." });
+        }
         if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
             this.settings.define({ id: "LiteGraph.Canvas.ClickToConnect", name: "Click to connect", default: true,
                 tooltip: "Click a socket to pick up a wire, then click to connect or press Escape to cancel. Dragging still works." });

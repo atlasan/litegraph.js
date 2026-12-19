@@ -237,11 +237,17 @@ export class LinkConnector {
      * the canvas can offer a menu or search to create a node for it.
      * @returns {{node, slot: number, output: object|null, input: object|null, type: *}|null}
      */
-    dropOnEmpty() {
+    dropOnEmpty({ hold = false } = {}) {
         if (!this.isConnecting || !this.activateMove()) return this.cancel();
         const dropped = { node: this.node, slot: this.slot, output: this.output, input: this.input, type: this.type };
         const ended = this._snapshot();
-        this._finishTransaction();
+        if (hold && this.detached?.length && this._graph?.isInTransaction) {
+            // the move stays one open undo step until the caller settles it (see LinkConnector.holdMove)
+            dropped.held = LinkConnector.holdMove(this._graph, this.detached);
+            this._graph = null;
+        } else {
+            this._finishTransaction();
+        }
         this.reset();
         this._emit("link-drag-end", { ...ended, outcome: "dropped", link: null });
         return dropped;
@@ -249,10 +255,40 @@ export class LinkConnector {
 
     /** reconnects the links a move detached, keeping their reroutes */
     _restoreDetached(graph = this._graph) {
-        for (const link of this.detached ?? []) {
+        LinkConnector._restoreLinks(graph, this.detached);
+    }
+
+    /**
+     * A moved link dropped on empty space whose move transaction is still open (dropOnEmpty with
+     * `hold`). `settle(restore)` ends it: restore reconnects the detached links; when nothing else
+     * changed meanwhile the move then leaves no undo step. Otherwise the move is one undo step with
+     * whatever was done while it was held (a new node connected to the dropped slot).
+     * @returns {{graph, detached: object[], settled: boolean, settle: (restore: boolean) => void}}
+     */
+    static holdMove(graph, detached) {
+        const version = graph._version;
+        const held = {
+            graph, detached, settled: false,
+            settle(restore) {
+                if (held.settled) return;
+                held.settled = true;
+                if (restore) {
+                    const quiet = graph._version === version;
+                    LinkConnector._restoreLinks(graph, detached);
+                    const transaction = graph._transaction;
+                    if (quiet && transaction?.depth === 1) transaction.changed = false;
+                }
+                if (graph.isInTransaction) graph.commitTransaction();
+            },
+        };
+        return held;
+    }
+
+    static _restoreLinks(graph, detached) {
+        for (const link of detached ?? []) {
             const origin = graph?.getNodeById(link.origin_id);
             const target = graph?.getNodeById(link.target_id);
-            if (!origin || !target) continue;
+            if (!origin || !target || target.inputs?.[link.target_slot]?.link != null) continue;
             const restored = origin.connect(link.origin_slot, target, link.target_slot);
             if (restored && link.parentId !== undefined) LinkConnector._route(graph, restored, link.parentId);
         }

@@ -459,6 +459,7 @@ export class LGraphCanvas {
         }
 
         if (this._clickConnection) this.cancelClickConnection();
+        this._heldMove?.finish();
         if (!skip_clear) {
             this.clear();
         }
@@ -776,6 +777,7 @@ export class LGraphCanvas {
      **/
     unbindEvents() {
         this._closeJump?.();
+        this._heldMove?.finish();
         this.hideInteractiveTooltip?.(true);
         this.setGroupHoverTitle(null);
         if (!this._events_binded) {
@@ -1133,6 +1135,8 @@ export class LGraphCanvas {
     processMouseDown(e) {
         // a pointer down on the canvas while the reconnect menu is open abandons the move
         this._pendingReconnect?.cancel();
+        // and ends a moved link held while its release menu was open
+        this._heldMove?.finish();
 
         if( this.set_canvas_dirty_on_mouse_event )
             this.dirty_canvas = true;
@@ -3325,6 +3329,12 @@ export class LGraphCanvas {
      * @returns {boolean} true when something was shown
      */
     showLinkReleaseAction(action, dropped, e) {
+        const shown = this._showLinkReleaseAction(action, dropped, e);
+        if (shown) this._linkReleaseShown = true; // a held move waits for it (see _dropLink)
+        return shown;
+    }
+
+    _showLinkReleaseAction(action, dropped, e) {
         if (!dropped?.node || (!dropped.output && !dropped.input)) return false;
         if (action === "search-box" && !this.allow_searchbox) return false;
         if (action !== "none") {
@@ -3589,16 +3599,68 @@ export class LGraphCanvas {
             if (this._askReconnect(node, slot, e)) return; // the menu finishes (or cancels) the move
             this.linkConnector.dropOnNode(node, slot);
         } else {
-            const dropped = this.linkConnector.dropOnEmpty();
+            // a moved link stays one open move while the menu is up: dismissed, it goes back (setting)
+            const menu = LiteGraph.release_link_on_empty_shows_menu;
+            const hold = menu && LiteGraph.settings?.get("LiteGraph.Canvas.MovedLinkOnDismiss") !== "remove";
+            const menusBefore = hold ? this._openMenus() : null;
+            const dropped = this.linkConnector.dropOnEmpty({ hold });
+            this._linkReleaseShown = false;
             const dropEvent = dropped && this._emit("link-dropped-on-empty",
                 { ...dropped, canvasX: e.canvasX, canvasY: e.canvasY, event: e }, { cancelable: true });
             // add menu when releasing link in empty space (unless a listener handled it)
-            if (dropped && !dropEvent?.defaultPrevented && LiteGraph.release_link_on_empty_shows_menu) {
+            if (dropped && !dropEvent?.defaultPrevented && menu) {
                 this.showLinkReleaseAction(e.shiftKey ? "search-box" : "context-menu", dropped, e);
             }
+            if (dropped?.held) {
+                // a release menu is up (ours, or one a listener such as quick connect opened)
+                if (this._linkReleaseShown || this._releaseUiOpen(menusBefore)) this._holdMovedLink(dropped, menusBefore);
+                else dropped.held.settle(false);
+            }
+            this._linkReleaseShown = false;
         }
         this.linkConnector.reset();
         this.clearSlotHighlights();
+    }
+
+    /** the context menus open in the canvas's document */
+    _openMenus() {
+        const doc = this.canvas?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+        return new Set(doc?.querySelectorAll?.(".litecontextmenu") ?? []);
+    }
+
+    /** true while the search box or a context menu opened since `menusBefore` is up */
+    _releaseUiOpen(menusBefore) {
+        return !!this.search_box?.isConnected || [...this._openMenus()].some((menu) => !menusBefore?.has(menu));
+    }
+
+    /**
+     * Waits for the release menu (and the search box or menu it leads to) of a moved link dropped on
+     * empty space. When they are all closed (or on the next pointer down on the canvas) the move ends:
+     * kept when the dropped slot got a new link, otherwise the link is put back
+     * (`LiteGraph.Canvas.MovedLinkOnDismiss` "restore").
+     */
+    _holdMovedLink(dropped, menusBefore) {
+        this._heldMove?.finish();
+        const slotLinks = () => (dropped.output
+            ? [...(dropped.node.outputs?.[dropped.slot]?.links ?? [])]
+            : [dropped.node.inputs?.[dropped.slot]?.link].filter((id) => id != null));
+        const before = slotLinks();
+        let closedTicks = 0;
+        const finish = () => {
+            if (this._heldMove !== held) return;
+            clearInterval(timer);
+            this._heldMove = null;
+            const connected = slotLinks().some((id) => !before.includes(id));
+            dropped.held.settle(!connected);
+            this.setDirty(true, true);
+        };
+        // two quiet ticks: a menu entry may open the next menu or search box a moment later
+        const timer = setInterval(() => {
+            closedTicks = this._releaseUiOpen(menusBefore) ? 0 : closedTicks + 1;
+            if (closedTicks >= 2) finish();
+        }, 100);
+        const held = { dropped, finish };
+        this._heldMove = held;
     }
 
     /**
