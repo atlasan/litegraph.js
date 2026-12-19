@@ -27,6 +27,7 @@ Template: [decision](../_templates/decision.md).
 | [0010 Dependency-free core](decisions/0010-dependency-free-core.md) | **accepted** 2026-12-02 |
 | [0011 Session lifetime compatibility](decisions/0011-session-lifetime-compatibility.md) | **accepted** 2026-12-11 (NBC-4: graph-owned new default, explicit historical persistence, versioned import choice) |
 | [0012 Output retention compatibility](decisions/0012-output-retention-compatibility.md) | **accepted** 2026-12-11 (NBC-5: per-node current defaults, historical hold/timing profiles, no automatic rewiring) |
+| [0013 Bun-first toolchain](decisions/0013-bun-first-toolchain.md) | **accepted** 2026-12-19 (Bun runs scripts and apps, npm/Node 22 the fallback; `package-lock.json` the only lockfile; `tools/run-scripts.mjs` keeps the invoking package manager; no `packageManager`/`engines`) |
 
 ## Research
 

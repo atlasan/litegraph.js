@@ -23,9 +23,27 @@ export const CORE_STEPS = [
   { name: 'snapshot', title: 'Verify the build left the milestone snapshot untouched', command: ['git', 'diff', 'HEAD', '--exit-code', '--stat', '--', 'build', 'build_node'] },
 ];
 
+/**
+ * The check step for a package manager. The install stays `npm ci`: package-lock.json is the only lockfile (decision 0013).
+ * `bun run check` is the default when Bun is installed; the GitHub workflow runs `npm run check`.
+ */
+export function checkStep(pm = 'npm') {
+  return { name: 'check', title: `${pm} run check`, command: [pm, 'run', 'check'] };
+}
+
+/** The package manager for the check step: LG_CI_PM (bun or npm), else Bun when it is installed, else npm. */
+export function ciPackageManager(env = {}, versions = {}) {
+  const chosen = env.LG_CI_PM;
+  if (chosen) {
+    if (!['bun', 'npm'].includes(chosen)) throw new UsageError(`LG_CI_PM must be bun or npm (got "${chosen}")`);
+    return chosen;
+  }
+  return versions.bun ? 'bun' : 'npm';
+}
+
 export class UsageError extends Error {}
 
-export const HELP = `Usage: node tools/ci/ci.mjs [command] [refs...] [options]   (npm run ci:local -- ..., lg ci ...)
+export const HELP = `Usage: bun run ci:local [command] [refs...] [options]   (npm run ci:local -- ..., node tools/ci/ci.mjs ..., lg ci ...)
 
 Commands:
   run [refs...]          check out each ref (default HEAD) into a clean clone under .lg/ci/work/ and
@@ -54,7 +72,8 @@ Other options:
   --repo OWNER/NAME      github, comment: the repository (default: gh's, from the git remote)
   --keep N               clean: runs to keep; --all removes every run
 
-Settings (environment): LG_CI_DIR (.lg/ci), LG_CI_GH (the gh executable), LG_CI_JOBS.
+Settings (environment): LG_CI_DIR (.lg/ci), LG_CI_GH (the gh executable), LG_CI_JOBS,
+  LG_CI_PM (bun or npm: runs the check step; default bun when installed, else npm; the install is always npm ci).
 Reports: .lg/ci/runs/<sha>-<time>/ with report.json, report.md, summary.txt and logs/.`;
 
 /** Parses `ci.mjs [command] [args] [options]`. */
@@ -312,6 +331,7 @@ export function renderMarkdown(report) {
   lines.push(`- **Subject** ${report.subject}`);
   lines.push(`- **Host** ${report.host.platform} ${report.host.release} ${report.host.arch}, ${report.host.cpus} CPUs`);
   lines.push(`- **Runtimes** Node ${v.node}, npm ${v.npm}, Python ${v.python ?? 'n/a'}, git ${v.git ?? 'n/a'}, Bun ${v.bun ?? 'n/a'}`);
+  if (report.packageManager) lines.push(`- **Package manager** \`${report.packageManager} run check\` after \`npm ci --ignore-scripts\``);
   lines.push(`- **Run** \`${report.id}\`, ${report.startedAt} to ${report.finishedAt ?? '…'} (${seconds(report.durationMs)}), runner \`${report.runner.commit.slice(0, 12)}\`${report.runner.changed ? ' with uncommitted tools/ci changes' : ''} (\`tools/ci/ci.mjs\` sha256 \`${report.runner.sha256.slice(0, 16)}\`)`);
   lines.push(`- **Logs** (sha256): ${report.steps.filter((s) => s.logSha256).map((s) => `\`${s.log}\` \`${s.logSha256.slice(0, 16)}\``).join(', ')}`);
   lines.push('');

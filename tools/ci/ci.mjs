@@ -2,7 +2,7 @@
 // Local CI: runs the GitHub workflow's steps (and optional extra steps) on any ref in a clean
 // throwaway clone under .lg/ci/work/, several refs in parallel, and writes a proof report to
 // .lg/ci/runs/<sha>-<time>/. Never touches the working tree it is started from.
-// Usage: npm run ci:local -- [refs...] [options]; node tools/ci/ci.mjs help; lg ci ...
+// Usage: bun run ci:local [refs...] [options] (or npm run ci:local -- ...); node tools/ci/ci.mjs help; lg ci ...
 // Plan: agents/plans/2026-11-24-local-ci.md. Docs: docs/development.md#local-ci.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  HELP, CORE_STEPS, EXTRA_STEPS, REPORT_SCHEMA, UsageError, parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest,
+  HELP, CORE_STEPS, EXTRA_STEPS, checkStep, ciPackageManager, REPORT_SCHEMA, UsageError, parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest,
   parseAudit, parseComfy, parseFresh, runId, summaryLine, overallResult, renderMarkdown, commentCommand,
   githubCommand, githubState, shellQuote, repositoryRoot,
 } from './core.mjs';
@@ -88,7 +88,8 @@ export function resolveRef(ref, root = repositoryRoot) {
  * Runs the CI for one ref. Returns the report.
  * @param {object} o  ref, extras, keep, root (repository), dir (ci dir), progress(line)
  */
-export async function runOne({ ref, extras = [], keep = null, root = repositoryRoot, dir = ciDir(), progress = () => {}, versions }) {
+export async function runOne({ ref, extras = [], keep = null, root = repositoryRoot, dir = ciDir(), progress = () => {}, versions, pm = 'npm' }) {
+  const check = checkStep(pm);
   const target = resolveRef(ref, root);
   // Historical refs built into the tracked directories and still get their original freshness check.
   const localBuild = spawnSync('git', ['cat-file', '-e', `${target.commit}:tools/local-build.mjs`], { cwd: root }).status === 0;
@@ -107,11 +108,11 @@ export async function runOne({ ref, extras = [], keep = null, root = repositoryR
     schema: REPORT_SCHEMA, id, ref, ...target, dirty: null,
     startedAt: new Date(started).toISOString(), finishedAt: null, durationMs: null,
     host: { platform: os.platform(), release: os.release(), arch: os.arch(), cpus: os.cpus().length, hostname: os.hostname() },
-    versions, runner: { commit: git(['rev-parse', 'HEAD'], root), changed: git(['status', '--porcelain', '--', 'tools/ci'], root) !== '', sha256: sha256(SELF), pid: process.pid },
+    versions, packageManager: pm, runner: { commit: git(['rev-parse', 'HEAD'], root), changed: git(['status', '--porcelain', '--', 'tools/ci'], root) !== '', sha256: sha256(SELF), pid: process.pid },
     workDir: path.relative(root, work), counts: { jest: null, integration: null, browser: null, executionParity: null },
     steps: [
       { name: 'clone', title: 'git clone --local, checkout --detach', advisory: false },
-      ...CORE_STEPS.slice(0, 2).concat(bundleStep).map(({ name, title }) => ({ name, title, advisory: false })),
+      ...[CORE_STEPS[0], check, bundleStep].map(({ name, title }) => ({ name, title, advisory: false })),
       ...extras.map((name) => ({ name, title: EXTRA_STEPS[name].title, advisory: EXTRA_STEPS[name].advisory })),
     ].map((step) => ({ ...step, status: 'pending', exitCode: null, durationMs: null, log: `logs/${step.name}.log`, logSha256: null, counts: null })),
     result: 'running', summary: '',
@@ -162,7 +163,7 @@ export async function runOne({ ref, extras = [], keep = null, root = repositoryR
   await runStep('install', async (log) => ({ exitCode: await exec(CORE_STEPS[0].command, { cwd: checkout, env, log }) }));
 
   await runStep('check', async (log) => {
-    const exitCode = await exec(CORE_STEPS[1].command, { cwd: checkout, env, log });
+    const exitCode = await exec(check.command, { cwd: checkout, env, log });
     const text = fs.readFileSync(log, 'utf8');
     report.counts.jest = parseJest(text);
     report.counts.integration = parseNodeTest(text);
@@ -441,9 +442,12 @@ export async function main(argv = process.argv.slice(2), env = process.env, out 
         catch { out.error(`ci: unknown ref ${ref}`); return 2; }
       }
       const versions = collectVersions();
+      let pm;
+      try { pm = ciPackageManager(env, versions); }
+      catch (error) { out.error(`ci: ${error.message}`); return 2; }
       const progress = options.quiet || options.json ? () => {} : (line) => out.log(`[ci] ${line}`);
-      progress(`${refs.length} run(s), ${Math.min(options.jobs, refs.length)} at a time, steps: clone, ${CORE_STEPS.map((s) => s.name).join(', ')}${options.extras.length ? ', ' + options.extras.join(', ') : ''}; reports in ${path.relative(process.cwd(), path.join(dir, 'runs')) || '.'}`);
-      const results = await runMany(refs, { jobs: options.jobs, extras: options.extras, keep: options.keep, dir, progress, versions });
+      progress(`${refs.length} run(s), ${Math.min(options.jobs, refs.length)} at a time, steps: clone, install (npm ci), check (${pm} run check), ${CORE_STEPS[2].name}${options.extras.length ? ', ' + options.extras.join(', ') : ''}; reports in ${path.relative(process.cwd(), path.join(dir, 'runs')) || '.'}`);
+      const results = await runMany(refs, { jobs: options.jobs, extras: options.extras, keep: options.keep, dir, progress, versions, pm });
       let code = 0;
       const summaries = [];
       for (const result of results) {

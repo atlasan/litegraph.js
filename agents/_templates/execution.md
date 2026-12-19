@@ -13,7 +13,7 @@ What was done, in one paragraph.
 
 | Check | Result |
 |---|---|
-| `npm run check` | N Jest, N integration, 12 builds |
+| `bun run check` (or `npm run check`) | N Jest, N integration, 12 builds |
 | Browser: `<page>`, `<steps>` | pass / fail; screenshot only if it proves something, in `evidence/YYYY-MM-DD-topic/` |
 
 ## Left open

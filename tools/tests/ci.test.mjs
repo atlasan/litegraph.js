@@ -8,13 +8,23 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest, parseAudit, parseComfy, parseFresh, runId, summaryLine,
-  overallResult, renderMarkdown, commentCommand, githubCommand, githubState, shellQuote, UsageError, EXTRA_STEPS,
+  overallResult, renderMarkdown, commentCommand, githubCommand, githubState, shellQuote, UsageError, EXTRA_STEPS, checkStep, ciPackageManager,
 } from '../ci/core.mjs';
 import { main, runMany, listRuns, findRun } from '../ci/ci.mjs';
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'litegraph-ci-'));
 test.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
 const posix = process.platform !== 'win32';
+
+test('check step: Bun when installed, npm otherwise, LG_CI_PM decides', () => {
+  assert.equal(ciPackageManager({}, { bun: '1.5.0' }), 'bun');
+  assert.equal(ciPackageManager({}, { bun: null }), 'npm');
+  assert.equal(ciPackageManager({ LG_CI_PM: 'npm' }, { bun: '1.5.0' }), 'npm');
+  assert.equal(ciPackageManager({ LG_CI_PM: 'bun' }, {}), 'bun');
+  assert.throws(() => ciPackageManager({ LG_CI_PM: 'yarn' }, {}), UsageError);
+  assert.deepEqual(checkStep('bun'), { name: 'check', title: 'bun run check', command: ['bun', 'run', 'check'] });
+  assert.deepEqual(checkStep().command, ['npm', 'run', 'check']);
+});
 
 /** Captures main()'s output. */
 function capture() {

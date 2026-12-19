@@ -91,18 +91,20 @@ To run a saved document, call `graph.configure(JSON.parse(text))`, then `await g
 ## The apps in this repository
 
 ```sh
-npm ci --ignore-scripts
-npm run build         # optional for the snapshot, required to run the current source bundles
-npm run editor        # editor:  http://127.0.0.1:8000/editor/editor_build.html (also /apps/editor/...)
-npm run graphrunner   # runner:  http://127.0.0.1:3000/
-npm start             # both
+bun install --frozen-lockfile --ignore-scripts   # or: npm ci --ignore-scripts
+bun run build             # optional for the snapshot, required to run the current source bundles
+bun run editor:bun        # editor:  http://127.0.0.1:8000/editor/editor_build.html (also /apps/editor/...)
+bun run graphrunner:bun   # runner:  http://127.0.0.1:3000/
+bun run start             # both, with restarts on Node (nodemon)
 ```
+
+With npm and Node 22: `npm ci --ignore-scripts`, `npm run build`, `npm run editor`, `npm run graphrunner`, `npm start`. Every `bun run <script>` works as `npm run <script>`; see [development](development.md#setup).
 
 Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 
 - **Apps:** the editor, tester and runner live in `apps/editor`, `apps/tester` and `apps/runner`; their old URLs and the old `headless/graphrunner/server/index.js` path keep working.
 - **Editor:** `/` and `/editor/editor_build.html` open the full editor with extensions, undo and redo, and property bindings. Choose **Legacy editor** for the restored original editor, upstream runtime and 0.4 workflow format. `/editor/index.html` loads `src/` directly.
-- **Editor restarts.** `bun run editor` and `npm run editor` poll only `apps/editor/server.js` and `tools/local-build.mjs`, so they work even when Linux runs out of file watches (`ENOSPC`). Refresh the page after editing static files. For bundled source changes, run `npm run build` first.
+- **Editor restarts.** `bun run editor` and `npm run editor` poll only `apps/editor/server.js` and `tools/local-build.mjs`, so they work even when Linux runs out of file watches (`ENOSPC`). Refresh the page after editing static files. For bundled source changes, run `bun run build` (or `npm run build`) first.
 - **Minimal editors:** open `/editor/editor_legacy_minimal.html` to open, edit and run an upstream workflow with a small toolbar. Open `/editor/editor_embed.html` for a host page with an editable canvas and manual Step control.
 - **Runner:** runs each graph in its own worker.
   - It only accepts its own page (Origin and Host checks).
@@ -111,7 +113,7 @@ Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 
 ## The launcher
 
-`lg.sh` (Linux, macOS, WSL, Git Bash) and `lg.bat` (Windows) start, stop and open the apps from one place. They run `tools/lg/lg.mjs` on Bun when it is installed, else on Node.js; `LG_RUNTIME=bun` or `LG_RUNTIME=node` picks one. Without either, they print where to get them. Install the dependencies first (`npm ci --ignore-scripts` or `bun install`).
+`lg.sh` (Linux, macOS, WSL, Git Bash) and `lg.bat` (Windows) start, stop and open the apps from one place. They run `tools/lg/lg.mjs` on Bun when it is installed, else on Node.js; `LG_RUNTIME=bun` or `LG_RUNTIME=node` picks one. Without either, they print where to get them. Install the dependencies first (`bun install --frozen-lockfile --ignore-scripts` or `npm ci --ignore-scripts`).
 
 ```sh
 ./lg.sh               # a menu (on a terminal): start, stop, open, status, logs, info
@@ -121,7 +123,7 @@ Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 ./lg.sh stop          # stops what lg started
 ```
 
-On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `npm run lg -- <command>` works everywhere with Node.
+On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `bun run lg <command>` (or `npm run lg -- <command>`) works everywhere.
 
 | Command | What it does |
 |---|---|
@@ -131,17 +133,17 @@ On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `npm r
 | `logs <app> [-n N]` | The last lines of a server's log |
 | `info [--json]` | Versions, runtimes found, the runtime the apps use, ports, URLs, runner opt-ins |
 
-- **Runtime of the apps:** the launcher's own (Bun under `lg.sh` when Bun is installed); `--runtime node|bun` or `LG_RUNTIME` overrides it. `npm run editor`, `npm run graphrunner` and `npm start` stay on Node; `npm run editor:bun` and `npm run graphrunner:bun` run the servers on Bun in the foreground.
+- **Runtime of the apps:** the launcher's own (Bun under `lg.sh` when Bun is installed); `--runtime node|bun` or `LG_RUNTIME` overrides it. `bun run editor:bun` and `bun run graphrunner:bun` run the servers on Bun in the foreground. `editor`, `graphrunner` and `start` run them on Node under nodemon, with either `bun run` or `npm run`.
 - **Ports:** 8000 (editor) and 3000 (runner); change them with `LG_EDITOR_PORT` / `LG_RUNNER_PORT` or `.lg/config.json` (`{"ports": {"editor": 8001}}`). A busy port is refused with the setting that changes it.
 - **State:** `.lg/` (git-ignored) holds `run/<app>.json` (pid, port, runtime) and `logs/<app>.log`; `LG_STATE_DIR` moves it.
 - **Terminals:** colours follow `NO_COLOR`, `FORCE_COLOR` and `--no-color`, and switch off without a TTY. Without a TTY the menu prints help and status instead of waiting for input. `--no-browser` (or `LG_NO_BROWSER=1`) prints URLs instead of opening a browser.
-- **Runner security** is unchanged on both runtimes: the Origin and Host checks, the node-type denylist (`RUNNER_ALLOW_TYPES`) and the script lockdown apply as with `npm run graphrunner`; the launcher adds no opt-in. Bun has no permission model of its own.
+- **Runner security** is unchanged on both runtimes: the Origin and Host checks, the node-type denylist (`RUNNER_ALLOW_TYPES`) and the script lockdown apply as with `bun run graphrunner:bun` or `npm run graphrunner`; the launcher adds no opt-in. Bun has no permission model of its own.
 - **Node-only node types** (`runtime = "node"`) also run on Bun; a type that declares `"bun"` runs only on Bun (`LGraphNode.runtimeMatches`).
 
 ## Next steps
 
 - **Building nodes:** the [guide](guide.md) covers widgets, events and callbacks, subgraphs and function nodes, components, packs and extensions.
 - **Callbacks:** [callbacks](callbacks.md) lists the hooks and their priorities.
-- **Contributing:** [development](development.md) covers the setup and the `npm run check` gate.
+- **Contributing:** [development](development.md) covers the setup and the `bun run check` gate (or `npm run check`).
 
 The editor includes [explained essentials examples and a starter workflow tool](examples.md) for exploring whole node sections and packs.

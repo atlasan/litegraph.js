@@ -27,13 +27,15 @@ Each entry works with ESM and CommonJS. In the browser, the bundles are ES modul
 
 **Version:** This checkout builds LiteGraph `0.18.1`. See [changes and upgrade notes](CHANGES.md). Start with [getting started](docs/getting-started.md).
 
-To run locally:
+To run locally with Bun (preferred):
 
 ```sh
-npm ci --ignore-scripts
-npm run editor        # http://127.0.0.1:8000/editor/editor_build.html (apps/editor)
-npm run graphrunner   # http://127.0.0.1:3000/
+bun install --frozen-lockfile --ignore-scripts
+bun run editor:bun        # http://127.0.0.1:8000/editor/editor_build.html (apps/editor)
+bun run graphrunner:bun   # http://127.0.0.1:3000/
 ```
+
+With npm and Node 22 instead: `npm ci --ignore-scripts`, then `npm run editor` and `npm run graphrunner`.
 
 Or with the launcher (Bun when installed, else Node): `./lg.sh` for a menu, `./lg.sh start`, `./lg.sh open editor`, `./lg.sh status`, `./lg.sh stop`; `lg` on Windows. See [the launcher](docs/getting-started.md#the-launcher).
 
@@ -64,7 +66,7 @@ Or with the launcher (Bun when installed, else Node): `./lg.sh` for a menu, `./l
   - `graph/function` calls a definition, and components register definitions as node types.
 - **Ecosystem:** packs with provenance, a missing-nodes report and replacement mappings; a shared execution-state protocol for the editor and the runner.
 - **Interop:** ComfyUI workflow JSON import and export, subgraphs included (`src/extensions/comfy_interop.js`).
-- **Quality gate:** `npm run check` runs lint, 12 builds, strict type consumers, over 500 Jest and integration tests, and a package check; the local CI (`npm run ci:local`) runs it in a clean clone of a commit, checks that the milestone bundles were left untouched, and writes a proof report; the GitHub workflow is kept but off by default.
+- **Quality gate:** `bun run check` (or `npm run check`) runs lint, 12 builds, strict type consumers, over 500 Jest and integration tests, and a package check; the local CI (`bun run ci:local`) runs it in a clean clone of a commit, checks that the milestone bundles were left untouched, and writes a proof report; the GitHub workflow is kept but off by default.
 
 ## Documentation
 

@@ -4,43 +4,46 @@ Setup, the validation gate and the package contracts. The full stabilization rec
 
 ## Setup
 
-Requires Node.js 22 (pinned in `.nvmrc`), Python 3, and preferably Bun.
+Requires Bun (preferred), Node.js 22 (pinned in `.nvmrc`) and Python 3. npm and Node alone remain a fully supported fallback: every `bun run <script>` below also works as `npm run <script>`.
 
-- **Node through nvm:** `nvm install` once, then `nvm use` in each shell (both read `.nvmrc`). Jest and the integration tests run on Node, so the gate always needs it.
-- **Bun as the preferred runner:** `bun run <script>` runs the package scripts (they still call Node where they say `node`), and the apps and the launcher run on Bun (`bun run editor:bun`, `bun run graphrunner:bun`, `./lg.sh`). Node remains fully supported. Validate both runtimes with `bun run check` followed by `bun run check:bun`; requested local CI Bun checks (`--bun`, also in `--full`) fail the run on errors.
-- **Install with npm:** `package-lock.json` is the lock file, so install with `npm ci`; don't commit a `bun.lock`.
+- **Bun runs the scripts and the apps:** `bun run <script>` runs the package scripts, `bun run editor:bun` and `bun run graphrunner:bun` run the servers on Bun, and `./lg.sh` / `lg` prefer Bun. Scripts that chain other scripts (`check`, `check:all`, `start`, ...) go through `tools/run-scripts.mjs`, which keeps using the package manager that started them: `bun run check` stays on Bun, `npm run check` on npm (`LG_PM=bun` or `LG_PM=npm` overrides).
+- **Node is still required for the gate:** Jest (`--experimental-vm-modules`), the `node:test` integration tests, the package check (Node's `--check`, `--input-type` and `npm pack`) and the browser checks run on Node, also under `bun run`. Bun's own integration run is `bun run check:bun`. Install Node through nvm: `nvm install` once, then `nvm use` in each shell (both read `.nvmrc`).
+- **One lockfile:** `package-lock.json` is the only lockfile ([decision 0013](../agents/memories/decisions/0013-bun-first-toolchain.md)). `bun install --frozen-lockfile --ignore-scripts` reads it and installs the same versions; `npm ci --ignore-scripts` is the reference install (local CI and the GitHub workflow use it). A `bun.lock` is git-ignored: don't commit one. Add or upgrade dependencies with `npm install`, which updates `package-lock.json`.
+- **`bun run test`, not `bun test`:** `bun run test` runs the Jest script; `bun test` is Bun's built-in test runner, which the repository uses only for `tools/tests` through `bun run test:integration:bun`.
+- **Script arguments:** Bun passes them on as they are (`bun run lint --fix`); npm needs `--` first (`npm run lint -- --fix`).
 
 ```sh
-nvm use                  # Node 22 from .nvmrc
-npm ci --ignore-scripts
+bun install --frozen-lockfile --ignore-scripts   # or: npm ci --ignore-scripts
+nvm use                  # Node 22 from .nvmrc (Jest, node:test and the package check)
 bun run check            # the gate (or npm run check): run before every commit that touches code
 bun run check:bun        # native Bun integration tests and launcher, after the build in check
-bun run editor:bun       # http://127.0.0.1:8000/  (editor_build.html loads the extensions)
-bun run graphrunner:bun  # http://127.0.0.1:3000/
+bun run editor:bun       # http://127.0.0.1:8000/  (editor_build.html loads the extensions); npm run editor on Node
+bun run graphrunner:bun  # http://127.0.0.1:3000/; npm run graphrunner on Node
 ```
 
-| Command | What it does |
+| Command (or `npm run ...`) | What it does |
 |---|---|
-| `npm run check` | Lint, builds, type checks, Jest, integration, package, browser smoke, and execution parity |
+| `bun run check` | Lint, builds, type checks, Jest, integration, package, browser smoke, and execution parity |
 | `bun run check:bun` | Native Bun integration tests with per-file isolation, then the Bun launcher; requires a current local build (`bun run build` or `bun run check`) |
 | `bun run test:integration:bun` | `bun test --isolate tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
-| `npm run capture:examples` | Local Firefox screenshots and one-step workability audit of the visible examples; [options and limits](examples.md#local-screenshots-and-workability-audit) |
-| `npm run check:browser` | The [browser smoke test](#browser-smoke-test): `editor_build.html` in a headless Firefox, driven by pointer and key input. Skipped (exit 0) when no Firefox is found |
-| `npm run check:execution-parity` | [Browser and Node execution parity](#browser-and-node-execution-parity) across the built editor and Node runner. Requires Firefox. |
-| `npm run build` | Builds the current source into the ignored package at `.lg/local-build/` |
-| `npm run build:classic` | Builds the separate [classic browser script](#classic-browser-script) |
-| `npm run check:classic` | Builds that script and checks the globals and a running graph. Included in `npm run check` |
-| `npm run build:milestone` | Regenerates the tracked compatibility snapshot at an agreed milestone |
-| `npm test` / `npm run test:integration` | Jest (`test/`) / node:test (`tools/tests/`) |
-| `npm run check:fresh` | Rebuilds locally and compares the tracked bundle paths against the local build |
-| `npm run check:all` | `check` plus the milestone snapshot comparison |
-| `npm run ci:local` | The [local CI](#local-ci): the workflow's steps in a clean clone of a commit, with a proof report. Run it before a merge into `LG/dev` or a PR to `master` |
-| `npm run ci:github` | The switch for the GitHub workflow (off by default): `-- status`, `-- on`, `-- off` |
-| `npm run check:types` | Strict ESM and CJS consumers against `src/litegraph.d.cts`, plus export parity with the built modules |
-| `npm run lint` | ESLint, with warnings (the gate fails on errors only) |
-| `npm run docs` | JSDoc from `src/` into [docs/api](api/index.html); the plugin `docs/jsdoc-ts-types.cjs` turns TypeScript-style types JSDoc cannot parse into `function` / `Object` / `*` and keeps the original in the description |
+| `bun run capture:examples` | Local Firefox screenshots and one-step workability audit of the visible examples; [options and limits](examples.md#local-screenshots-and-workability-audit) |
+| `bun run check:browser` | The [browser smoke test](#browser-smoke-test): `editor_build.html` in a headless Firefox, driven by pointer and key input. Skipped (exit 0) when no Firefox is found |
+| `bun run check:execution-parity` | [Browser and Node execution parity](#browser-and-node-execution-parity) across the built editor and Node runner. Requires Firefox. |
+| `bun run build` | Builds the current source into the ignored package at `.lg/local-build/` |
+| `bun run build:classic` | Builds the separate [classic browser script](#classic-browser-script) |
+| `bun run check:classic` | Builds that script and checks the globals and a running graph. Included in `check` |
+| `bun run build:milestone` | Regenerates the tracked compatibility snapshot at an agreed milestone |
+| `bun run test` / `bun run test:integration` | Jest (`test/`) / node:test (`tools/tests/`), both on Node; `npm test` works too |
+| `bun run check:fresh` | Rebuilds locally and compares the tracked bundle paths against the local build |
+| `bun run check:all` | `check` plus the milestone snapshot comparison |
+| `bun run ci:local` | The [local CI](#local-ci): the workflow's steps in a clean clone of a commit, with a proof report. Run it before a merge into `LG/dev` or a PR to `master` |
+| `bun run ci:github` | The switch for the GitHub workflow (off by default): `status`, `on`, `off` |
+| `bun run check:types` | Strict ESM and CJS consumers against `src/litegraph.d.cts`, plus export parity with the built modules |
+| `bun run lint` | ESLint, with warnings (the gate fails on errors only) |
+| `bun run docs` | JSDoc from `src/` into [docs/api](api/index.html); the plugin `docs/jsdoc-ts-types.cjs` turns TypeScript-style types JSDoc cannot parse into `function` / `Object` / `*` and keeps the original in the description |
+| `bun run examples:build` | Rebuilds the editor demos in `apps/editor/examples/` from `tools/examples/demos/` |
 
-The [Basics compatibility corpus](../test/fixtures/node-base-compatibility/README.md) contains pre-node-base saved workflows and explicit older Watch alias shapes. Run `npm test -- --runInBand test/node-base-compatibility.test.js test/shared-edit-compatibility.test.js` for saved ports/geometry, effective inputs and fallbacks, resource ownership, Script permissions, Watch migration and accepted editor/history behavior. Regenerate fixtures only from their documented source revision, never automatically from the runtime under test.
+The [Basics compatibility corpus](../test/fixtures/node-base-compatibility/README.md) contains pre-node-base saved workflows and explicit older Watch alias shapes. Run `bun run test --runInBand test/node-base-compatibility.test.js test/shared-edit-compatibility.test.js` (or `npm test -- --runInBand ...`) for saved ports/geometry, effective inputs and fallbacks, resource ownership, Script permissions, Watch migration and accepted editor/history behavior. Regenerate fixtures only from their documented source revision, never automatically from the runtime under test.
 
 `--ignore-scripts` skips native integration bindings. Browser GPU, audio and MIDI nodes, and external services, are outside the gate.
 
@@ -50,7 +53,7 @@ Assess security fixes promptly and verify confirmed patches on Bun and Node. For
 
 ## Browser smoke test
 
-`tools/browser/smoke.mjs` (`npm run check:browser`) serves the editor in-process on a free port and opens `/editor/editor_build.html` in a headless Firefox through WebDriver BiDi (`tools/browser/firefox-bidi.mjs`: Node's built-in `WebSocket`, no npm dependency, nothing downloaded). Each step checks the graph and fails on any uncaught page error, `console.error` or failed request:
+`tools/browser/smoke.mjs` (`bun run check:browser`) serves the editor in-process on a free port and opens `/editor/editor_build.html` in a headless Firefox through WebDriver BiDi (`tools/browser/firefox-bidi.mjs`: Node's built-in `WebSocket`, no npm dependency, nothing downloaded). Each step checks the graph and fails on any uncaught page error, `console.error` or failed request:
 
 1. the page loads with an empty graph;
 2. `build/litegraph.js` and `build/litegraph.full.js` load as modules in a blank tab and run a two-node graph;
@@ -75,9 +78,9 @@ A snap Firefox (Ubuntu) gets its throwaway profile under `~/snap/firefox/common/
 With Node 22 and Firefox available, run:
 
 ```sh
-npm run build
-npm run check:execution-parity
-npm run check:execution-parity -- --json ../execution-parity-report.json
+bun run build
+bun run check:execution-parity
+bun run check:execution-parity --json ../execution-parity-report.json   # npm: npm run check:execution-parity -- --json ...
 ```
 
 Use `LG_FIREFOX` to select the executable. Choose a new report path outside the worktree. The JSON report (schema 2) contains the traces and stopped checkpoints for each fixture by host.
@@ -90,27 +93,28 @@ The cases check paused inspection when the saved model is unavailable. The brows
 
 ## Local CI
 
-GitHub CI is kept but switched off (roadmap D10); the local CI is the proof for merges and releases. `tools/ci/ci.mjs` (`npm run ci:local -- ...`, or `./lg.sh ci ...`) checks out a commit into a clean clone under the git-ignored `.lg/ci/work/`, runs the steps of `.github/workflows/validate.yml` there, and writes a report. It never touches the working tree it is started from, so uncommitted changes are not tested: commit first.
+GitHub CI is kept but switched off (roadmap D10); the local CI is the proof for merges and releases. `tools/ci/ci.mjs` (`bun run ci:local ...`, `npm run ci:local -- ...`, or `./lg.sh ci ...`) checks out a commit into a clean clone under the git-ignored `.lg/ci/work/`, runs the steps of `.github/workflows/validate.yml` there, and writes a report. It never touches the working tree it is started from, so uncommitted changes are not tested: commit first.
 
 ```sh
-npm run ci:local                          # HEAD: npm ci --ignore-scripts, npm run check, snapshot guard
-npm run ci:local -- LG/dev my-branch -j 2 # several refs at once, each in its own clone
-npm run ci:local -- --full                # plus npm audit, the packed install, the ComfyUI probes, Bun
-npm run ci:local -- list                  # recent runs; show [run] --md|--json|--summary; clean
+bun run ci:local                       # HEAD: npm ci --ignore-scripts, bun run check, snapshot guard
+bun run ci:local LG/dev my-branch -j 2  # several refs at once, each in its own clone
+bun run ci:local --full                 # plus npm audit, the packed install, the ComfyUI probes, Bun
+bun run ci:local list                   # recent runs; show [run] --md|--json|--summary; clean
+npm run ci:local -- --full              # the same with npm: arguments after --
 ```
 
 | Step | What it runs | Flag |
 |---|---|---|
 | `clone` | `git clone --local`, `checkout --detach <commit>`; the checkout must be clean | always |
-| `install` | `npm ci --ignore-scripts --prefer-offline` (the shared npm cache) | always |
-| `check` | `npm run check`; the Jest, node:test and browser smoke counts are read from the log | always |
+| `install` | `npm ci --ignore-scripts --prefer-offline` (the shared npm cache), also when the check runs on Bun: `package-lock.json` is the reference install | always |
+| `check` | `bun run check` when Bun is installed, else `npm run check` (`LG_CI_PM=bun` or `LG_CI_PM=npm` picks one; the report names it). The Jest, node:test and browser smoke counts are read from the log | always |
 | `snapshot` | Verifies that validation left the tracked bundle directories untouched. Older refs keep their original `fresh` check. | always |
 | `audit` | `npm audit --omit=dev` (needs the network) | `--audit` |
 | `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
 | `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
 
-Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
+Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run` or `bun run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
 
 **Report:** `.lg/ci/runs/<sha>-<time>/` holds `report.json` (commit and tree, ref, branches, clean flag, host, Node, npm, Python, git and Bun versions, each step's exit code, duration, counts and log sha256, the runner's own commit and hash), `report.md` (paste it into a PR body, an issue or a comment), `summary.txt` and `logs/`. The summary is one line, usable as a commit trailer:
 
@@ -128,16 +132,16 @@ Local-CI: pass 1a2b3c4 node22.23.4 jest 1016/1016 int 151/151 browser 9/9 snapsh
 `.github/workflows/validate.yml` runs its job only when the repository variable `LG_GITHUB_CI` is `on`. Unset (the default), pushes and pull requests show the check as skipped and use no runner minutes. A manual run (`workflow_dispatch`: the Actions tab's "Run workflow", or `gh workflow run validate.yml`) always runs, whatever the switch.
 
 ```sh
-npm run ci:github -- status    # gh variable list
-npm run ci:github -- on        # gh variable set LG_GITHUB_CI --body on
-npm run ci:github -- off       # gh variable delete LG_GITHUB_CI
+bun run ci:github status    # gh variable list (npm run ci:github -- status)
+bun run ci:github on        # gh variable set LG_GITHUB_CI --body on
+bun run ci:github off       # gh variable delete LG_GITHUB_CI
 ```
 
-`on` and `off` change a repository setting (they need `gh auth` with admin rights on the repository); `--dry-run` prints the command, `--repo OWNER/NAME` picks another repository, `LG_CI_GH` another `gh`. Only the repository owner switches it; agents never do. Keep the workflow's steps and the runner's core steps the same.
+`on` and `off` change a repository setting (they need `gh auth` with admin rights on the repository); `--dry-run` prints the command, `--repo OWNER/NAME` picks another repository, `LG_CI_GH` another `gh`. Only the repository owner switches it; agents never do. Keep the workflow's steps and the runner's core steps the same. The one difference is the runner: the workflow runs `npm run check`, while the local CI runs the same `check` script with `bun run` when Bun is installed (`LG_CI_PM=npm` matches the workflow exactly).
 
 ## Classic browser script
 
-Run `npm run build:classic` to generate `.lg/classic-build/litegraph.classic.js` from the same sources and standard node catalog as the browser ESM build. The classic artifact has a separate output directory from the package and tracked milestone builds. Serve it as a regular script before a host that reads LiteGraph from the browser global.
+Run `bun run build:classic` (or `npm run build:classic`) to generate `.lg/classic-build/litegraph.classic.js` from the same sources and standard node catalog as the browser ESM build. The classic artifact has a separate output directory from the package and tracked milestone builds. Serve it as a regular script before a host that reads LiteGraph from the browser global.
 
 The script exposes `LiteGraph`, `LGraph`, `LGraphNode`, `LGraphCanvas`, `LGraphGroup`, `LLink`, `LGraphTexture`, `ContextMenu`, `CurveEditor`, and `DragAndScale`. Load one LiteGraph build per page. Where host scripts provide gl-matrix or LiteGL, load those first. WebGLStudio provides both. Script evaluation stays disabled by default.
 
@@ -145,18 +149,18 @@ For WebGLStudio, test the bundled runtime and the generated script as separate d
 
 ## Milestone builds
 
-`npm run build` creates a packable copy of the package at `.lg/local-build/`. The editor and Node runner use it when present and retain their existing browser URLs. A clean checkout can still use the checked-in snapshot. Direct imports from the repository root, git installs, and plain `npm pack` at the root use the snapshot. To pack current sources, use `npm pack ./.lg/local-build --ignore-scripts --pack-destination <artifact-directory>` after building.
+`bun run build` (or `npm run build`) creates a packable copy of the package at `.lg/local-build/`. The editor and Node runner use it when present and retain their existing browser URLs. A clean checkout can still use the checked-in snapshot. Direct imports from the repository root, git installs, and plain `npm pack` at the root use the snapshot. To pack current sources, use `npm pack ./.lg/local-build --ignore-scripts --pack-destination <artifact-directory>` after building.
 
 Refresh the compatibility snapshot at an agreed milestone after the full validation pass. Make the version decision first so the package manifest, lockfile, and runtime version agree.
 
 ```sh
-npm run check
-npm run build:milestone
-npm run check:fresh
+bun run check            # or the npm run equivalents
+bun run build:milestone
+bun run check:fresh
 git diff --stat -- build build_node
 ```
 
-Review the snapshot changes with the milestone. After the milestone commit exists, run `npm run ci:local -- --full` on that exact commit. A release can use the tarball from a clean build of the approved tag, with its checksum and versioned release notes.
+Review the snapshot changes with the milestone. After the milestone commit exists, run `bun run ci:local --full` (or `npm run ci:local -- --full`) on that exact commit. A release can use the tarball from a clean build of the approved tag, with its checksum and versioned release notes.
 
 ## Entry points
 
@@ -268,10 +272,10 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 
 ### Shader acceptance
 
-For `glshaders.js`, native LiteGL resource changes or a host shader migration, run `npm run check:shaders` in addition to the required `npm run check`. It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.
+For `glshaders.js`, native LiteGL resource changes or a host shader migration, run `bun run check:shaders` in addition to the required `bun run check` (or their `npm run` forms). It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.
 
 ### Session and retention compatibility acceptance
 
-Run `npm test -- --runInBand test/compatibility-policy.test.js test/session-policy.test.js test/output-retention-policy.test.js` and `node --test tools/tests/compatibility-migration.test.mjs`, then the required gate. Historical fixtures and their source fingerprints are documented in `test/fixtures/node-base-compatibility/README.md`. Host imports must forward a deliberate profile/resolver; never make a test pass by globally guessing semantics for unmarked user graphs.
+Run `bun run test --runInBand test/compatibility-policy.test.js test/session-policy.test.js test/output-retention-policy.test.js` (or `npm test -- --runInBand ...`) and `node --test tools/tests/compatibility-migration.test.mjs`, then the required gate. Historical fixtures and their source fingerprints are documented in `test/fixtures/node-base-compatibility/README.md`. Host imports must forward a deliberate profile/resolver; never make a test pass by globally guessing semantics for unmarked user graphs.
 
 RC0 optional Socket.IO server validation includes Engine.IO 6.6.13, the unchanged ws 8.23.0 override, real network lifecycle tests and a clean production audit; see the [security verification record](../agents/executions/2026-12-11-rc0-engineio-security.md).

@@ -348,7 +348,8 @@ Follow-ups: movable, dockable and configurable panels (X-13), multi-node editing
 
 [Plan](2026-11-23-launcher-and-bun.md) accepted 2026-11-23 from the user's findings of that day; parallel work on `LG/dev_HMD_launcher_intake` (records) and `LG/dev_HMD_launcher` (code), both merged into `LG/dev` ([record](../executions/2026-11-23-launcher-and-bun.md)):
 - `lg.sh` / `lg.bat` → `tools/lg/lg.mjs` on Bun or Node: start, stop, restart, status, open, logs, info, menu; state in `.lg/`.
-- The apps run on Bun (`npm run editor:bun`, `graphrunner:bun`); `"node"` runtime declarations match Bun.
+- The apps run on Bun (`bun run editor:bun`, `graphrunner:bun`); `"node"` runtime declarations match Bun.
+- **Bun-first toolchain (2026-12-19):** Bun is the default for scripts, apps, docs and agent guidance; npm and Node 22 remain the supported fallback. Chained scripts keep the invoking package manager (`tools/run-scripts.mjs`); local CI runs `bun run check` when Bun is installed; `package-lock.json` stays the only lockfile. [Decision 0013](../memories/decisions/0013-bun-first-toolchain.md), [record](../executions/2026-12-19-bun-first-toolchain.md)
 - The editor server serves `/docs`.
 - The [editor script](../../docs/getting-started.md#the-apps-in-this-repository) polls only the server and its build path helper for automatic restarts.
 
@@ -418,7 +419,7 @@ Virtual/broadcast links, link routing as default, app mode / published parameter
 | D11 | DEC-4: when to remove the `legacy` execution paths and deprecated flags ([decision 0002](../memories/decisions/0002-execution-models.md) says no earlier than 0.20) | **Keep for now (user, 2026-11-25)**, no removal date; old-API scope = the old global names in a classic-script bundle plus the `legacy` model, stated in a compatibility charter ([decision 0008](../memories/decisions/0008-legacy-compatibility-scope.md)). Tier 5 of the [next priorities](2026-11-25-next-priorities-after-0.18.0-dev.2.md) is on hold |
 | D12 | Release distribution (RD-4) | **Decided (2026-11-27):** Git tag and release artifacts. Keep the packed-install check as a local compatibility test. |
 | D13 | The C# port in `csharp/`: archive, or keep as a check against a shared saved-graph JSON Schema | **Open** |
-| D10 | Continuous integration: GitHub Actions or local | **Decided (user, 2026-11-24): local CI; GitHub CI kept but gated off.** The local CI (`npm run ci:local`, `tools/ci/`, [plan](2026-11-24-local-ci.md)) runs the workflow's steps in clean clones, in parallel, with proof reports (`Local-CI: pass <sha> ...`), before merges into `LG/dev` and PRs to `master`. `.github/workflows/validate.yml` stays, its job gated on the repository variable `LG_GITHUB_CI` = `on` (unset by default); only the user switches it (`npm run ci:github -- on|off`); a manual run (`workflow_dispatch`) always runs. No PR Auto-fix |
+| D10 | Continuous integration: GitHub Actions or local | **Decided (user, 2026-11-24): local CI; GitHub CI kept but gated off.** The local CI (`bun run ci:local` or `npm run ci:local`, `tools/ci/`, [plan](2026-11-24-local-ci.md)) runs the workflow's steps in clean clones, in parallel, with proof reports (`Local-CI: pass <sha> ...`), before merges into `LG/dev` and PRs to `master`. `.github/workflows/validate.yml` stays, its job gated on the repository variable `LG_GITHUB_CI` = `on` (unset by default); only the user switches it (`bun run ci:github on|off`); a manual run (`workflow_dispatch`) always runs. No PR Auto-fix |
 
 Small node presentation: title reveal, content thresholds and widget bounds are configurable per canvas; resize retains a default minimum with an explicit zero-size opt-in. See [guide](../../docs/guide.md#small-node-presentation).
 
