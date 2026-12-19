@@ -1063,6 +1063,13 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Canvas.Reroute.DoubleClick", name: "Double click on a reroute", type: "combo", default: "select-chain", options: [
                 { text: "Selects its chain", value: "select-chain" }, { text: "Removes it", value: "remove" },
             ], tooltip: "The chain is every reroute on the links that pass through it. Delete removes selected reroutes; Alt+click removes one; Shift+Delete also removes their links." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.WireDrag", name: "Dragging a wire", type: "combo", default: "reroute", options: [
+                { text: "Adds a reroute and bends the wire", value: "reroute" }, { text: "Moves the link's target end", value: "move-input" },
+                { text: "Nothing: pan and select as on empty canvas", value: "off" },
+            ], tooltip: "Shift-drag always moves the target end. A double click on a wire adds a reroute; Alt+click deletes the link." });
+            this.settings.define({ id: "LiteGraph.Canvas.Reroute.NodeOnWire", name: "Node dropped on a wire", type: "combo", default: "off", options: [
+                { text: "Stays where it is dropped", value: "off" }, { text: "Is inserted into that link", value: "insert" },
+            ], tooltip: "Only a single node with no links of its own is inserted." });
         }
         if (!this.settings.has("LiteGraph.Canvas.ClickToConnect")) {
             this.settings.define({ id: "LiteGraph.Canvas.ClickToConnect", name: "Click to connect", default: true,

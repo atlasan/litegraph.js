@@ -651,7 +651,8 @@ LiteGraph.registerPanelSection({
 **Dragging links:**
 - Dropping a link on a node body connects it to the slot that is highlighted while you hover: a compatible free slot first. `LiteGraph.snap_link_to_slot = false` turns this off.
 - Shift-drag from an output moves all its links. Shift-drag from a linked input moves that link.
-- Dragging a link's center marker moves the link; a left or right click on the marker opens the link menu: **Insert node…**, **Add reroute**, **Remove reroutes**, **Go to source** and **Go to target** (select and frame that node) and **Delete link**.
+- A left or right click on a link's center marker opens the link menu: **Insert node…**, **Add reroute**, **Remove reroutes**, **Go to source** and **Go to target** (select and frame that node) and **Delete link**. A right click on the wire itself opens the same menu with **Add reroute here** at that point.
+- Shift-drag on a wire or its marker moves the link's target end, as a plain drag did before (`LiteGraph.Canvas.Reroute.WireDrag` `move-input` brings that back without Shift).
 - The canvas emits `link-drag-start` and `link-drag-end` (`outcome`: `connected`, `rejected`, `dropped` or `cancelled`), and `link-dropped-on-empty`, which is cancelable.
 
 ```js
@@ -667,6 +668,14 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 - A double click selects its chain: every reroute on the links through it (`canvas.selectRerouteChain`). `LiteGraph.Canvas.Reroute.DoubleClick` `remove` removes it instead.
 - Drop a dragged link on a reroute: from an input, the input is fed by the reroute's source, routed through it; from an output, every link through the reroute takes that output as its source and keeps its route, and a floating chain left on an input becomes a link again. While dragging, the reroute shows a ring and what the drop would do ("Rewire 2 links to this output"), or a dashed ring and why not; a refused drop shows the reason and puts a moved link back. `LinkConnector.planRerouteDrop` / `dropOnReroute`.
 - Alt+click removes one reroute; its links stay. Delete removes the selected reroutes the same way; Shift+Delete also removes the links through them.
+
+**Adding reroutes on a wire:** wires can be grabbed along their whole length, not only at the marker.
+- Dragging a wire, or its marker, adds a reroute there and moves it with the pointer: one undo step. The reroute goes into the segment you grabbed, so a link that already has reroutes keeps their order.
+- A double click on a wire adds a reroute there and selects it.
+- Alt+click on a wire deletes the link.
+- `LiteGraph.Canvas.Reroute.WireDrag`: `reroute` (default), `move-input` (a drag moves the target end), `off` (the wire body pans and selects like empty canvas; the marker still moves the link).
+- `LiteGraph.Canvas.Reroute.NodeOnWire` `insert`: a single node with no links, dragged onto a wire, is inserted into that link where it was dropped, in the move's undo step. Off by default.
+- In code: `graph.addReroute(pos, link, {segment})` (segment 0 is next to the origin), `canvas.insertRerouteOnWire(link, segment, pos)`, `canvas.wireAt(x, y)`.
 
 **Dragging nodes and reroutes:** pressing a selected node or reroute keeps the selection, so the drag moves all of it, selected reroutes included. A click without a drag selects just that item. Each drag is one undo step.
 
@@ -711,6 +720,8 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.Reroute.HitRadius` | 9 | the same for a reroute; zoomed in, the drawn reroute is the minimum |
 | `LiteGraph.Canvas.Reroute.Drag` | `move` | a drag moves a reroute and Shift-drag starts a link from it; `link` swaps them |
 | `LiteGraph.Canvas.Reroute.DoubleClick` | `select-chain` | a double click selects every reroute on the links through it; `remove` removes it (the old behaviour) |
+| `LiteGraph.Canvas.Reroute.WireDrag` | `reroute` | dragging a wire adds a reroute and bends it; `move-input` moves the link's target end (the old marker drag); `off` leaves the wire body to panning and selection |
+| `LiteGraph.Canvas.Reroute.NodeOnWire` | `off` | `insert`: a single unlinked node dropped on a wire is inserted into that link |
 | `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
 | `LiteGraph.Group.TitleOverlay` | off | between `TitleOverlayMinZoom` (0.2) and `TitleOverlayMaxZoom` (0.6), draw each group's title over its nodes. Display only |
 | `LiteGraph.Canvas.LiveClassDefaults` | on | node types with `static live = true` (Watch) are drawn whole in Live mode |

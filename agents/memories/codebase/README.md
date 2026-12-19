@@ -71,7 +71,7 @@ Listed in build order (`build.py` `lib_js_files`):
 - **LGraph**
   - **Contents:** `_nodes`, `_groups`, `links` (an object keyed by id), `reroutes` (a Map), `floating_links` (a Map), `state.last*Id`, `revision`.
   - **Serialization:** `serialize()` writes `version: 0.4` and keeps unknown top-level fields. Reroutes go to `extra.reroutes`, in ComfyUI form; floating links go to `floatingLinks`, and the reroutes only they use carry `floating: {slotType}`.
-  - **Hit testing:** `LGraphCanvas.hitTest(x, y)` resolves slot → node → reroute → link marker → wire → group. `renderLink` records each drawn piece in `_wireHits` (`{link, segment, rl, router}`, reset with `visible_links` each frame); samples and boxes are made on first use.
+  - **Hit testing:** `LGraphCanvas.hitTest(x, y)` resolves slot → node → reroute → link marker → wire (`wireAt`) → group; a press on a marker or wire goes to `_wireGesture` (insert a reroute, move the input, menu, delete). `renderLink` records each drawn piece in `_wireHits` (`{link, segment, rl, router}`, reset with `visible_links` each frame); samples and boxes are made on first use.
   - **Floating links:** `LGraphNode._disconnectLinks` keeps a removed link's reroute chain on the remaining end (`_keepFloatingLink`); `routeLink(link, parentId)` re-attaches it. Conversion and unpack suspend this (`_withoutFloatingLinks`).
   - **Transactions:** `transact(label, fn, {rollback})` records one history entry. Undo history (`actionHistory*`) records only when `LiteGraph.actionHistory_enabled` is set; it is off in the core and on in the editor defaults.
   - **Repair:** `validateLinks({repair})` repairs dangling links and back-pointers, for the current graph only.

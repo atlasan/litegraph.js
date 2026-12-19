@@ -49,7 +49,7 @@ function setup() {
 /** draws links once so `visible_links`, link centers and the hit cache are filled */
 function drawLinks(canvas) {
     const ctx = canvas.canvas.getContext('2d');
-    canvas.visible_area = [-10000, -10000, 20000, 20000];
+    canvas.visible_area.set([-10000, -10000, 20000, 20000]);
     canvas.drawConnections(ctx);
 }
 
@@ -180,16 +180,6 @@ describe('R0 audit: canvas behaviour today (pinned until its step changes it)', 
         expect(link._pos[0]).toBeLessThan(end[0]);
     });
 
-    test('dragging the link marker unplugs the input end (R4 moves this to Shift+drag)', () => {
-        const { graph, canvas, src, dst } = setup();
-        const link = src.connect(0, dst, 1);
-        drawLinks(canvas);
-        const [x, y] = link._pos;
-        drag(canvas, [[x, y], [x + 30, y + 40], [x + 60, y + 300]]);
-        expect(dst.inputs[1].link).toBeNull();
-        expect(graph.links[link.id]).toBeUndefined();
-    });
-
     test('a plain drag on a reroute moves it by default; it does not start a link', () => {
         const { graph, canvas, src, dst } = setup();
         const reroute = graph.addReroute([300, 300], src.connect(0, dst, 1));
@@ -217,7 +207,6 @@ describe('R0 audit: canvas behaviour today (pinned until its step changes it)', 
 
     // Problems P1–P7 of the plan, open until their step lands.
     test.todo('P1: the wire marker and a reroute are drawn differently (R6)');
-    test.todo('P3: a double click anywhere on a wire inserts a reroute in that segment (R4)');
     test.todo('P6: wire segments follow the direction to the next point (R6)');
 });
 
@@ -456,6 +445,7 @@ describe('R2 reroute gestures', () => {
         expect(defs.map((d) => d.id)).toEqual([
             'LiteGraph.Canvas.Reroute.WireHitRadius', 'LiteGraph.Canvas.Reroute.HitRadius',
             'LiteGraph.Canvas.Reroute.Drag', 'LiteGraph.Canvas.Reroute.DoubleClick',
+            'LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.NodeOnWire',
         ]);
         expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.Drag')).toMatchObject({ type: 'combo', default: 'move' });
         expect(() => LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Drag', 'fly')).toThrow(RangeError);
@@ -585,5 +575,166 @@ describe('R3 dropping a link on a reroute', () => {
         canvas.processMouseMove(ev(800, 50));
         expect(canvas._reroute_drop).toBeNull();
         canvas.processMouseUp(ev(800, 50, { buttons: 0 }));
+    });
+});
+
+describe('R4 adding reroutes on a wire', () => {
+    const history = (graph) => graph.history.actionHistoryVersions.length;
+    let historyWas;
+    beforeEach(() => { historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true; });
+    afterEach(() => {
+        LiteGraph.actionHistory_enabled = historyWas;
+        for (const id of ['LiteGraph.Canvas.Reroute.WireDrag', 'LiteGraph.Canvas.Reroute.NodeOnWire']) LiteGraph.settings.reset(id);
+    });
+    const ids = (graph, link) => graph.getRerouteChain(link).map((r) => r.id);
+    const wirePoint = (canvas, link, segment, t) => {
+        const hit = canvas._wireHits.find((h) => h.link === link && h.segment === segment);
+        return hit.router.point(hit.rl, t);
+    };
+    const click = (canvas, x, y, extra = {}) => {
+        canvas.processMouseDown(ev(x, y, extra));
+        canvas.processMouseUp(ev(x, y, { ...extra, buttons: 0 }));
+    };
+    /** src -> dst through r1, r2 */
+    function routed() {
+        const env = setup();
+        const link = env.src.connect(0, env.dst, 1);
+        const r1 = env.graph.addReroute([300, 300], link);
+        const r2 = env.graph.addReroute([420, 260], link);
+        env.graph.onGraphChanged({ action: 'seed', doSave: true });
+        drawLinks(env.canvas);
+        return { ...env, link, r1, r2 };
+    }
+
+    test('addReroute puts the new reroute in the asked segment; a shared one carries it to its other links', () => {
+        const { graph, src, dst, link, r1, r2 } = routed();
+        const a = graph.addReroute([200, 300], link, { segment: 0 });
+        expect(ids(graph, link)).toEqual([a.id, r1.id, r2.id]);
+        const b = graph.addReroute([360, 280], link, { segment: 2 });
+        expect(ids(graph, link)).toEqual([a.id, r1.id, b.id, r2.id]);
+        const c = graph.addReroute([480, 200], link);
+        expect(ids(graph, link)).toEqual([a.id, r1.id, b.id, r2.id, c.id]);
+        const other = LiteGraph.createNode('re/dst'); graph.add(other);
+        const second = src.connect(0, other, 1);
+        graph.routeLink(second, r1.id); // shares a and r1
+        const d = graph.addReroute([150, 300], link, { segment: 0 });
+        expect(ids(graph, second)).toEqual([d.id, a.id, r1.id]);
+        expect(dst.inputs[1].link).toBe(link.id);
+    });
+
+    test('a double click on a wire adds a reroute in that segment, selected, as one undo step', () => {
+        const { graph, canvas, link, r1, r2 } = routed();
+        const [x, y] = wirePoint(canvas, link, 1, 0.5); // between r1 and r2
+        const before = history(graph);
+        canvas.pointer.lastClick = null;
+        click(canvas, x, y);
+        click(canvas, x, y);
+        const chain = ids(graph, link);
+        expect(chain).toHaveLength(3);
+        expect([chain[0], chain[2]]).toEqual([r1.id, r2.id]);
+        const added = graph.reroutes.get(chain[1]);
+        expect(added.pos[0]).toBeCloseTo(x, -1);
+        expect(canvas.selectedItems).toEqual([added]);
+        expect(history(graph) - before).toBe(1);
+        graph.actionHistoryBack();
+        expect(graph.reroutes.size).toBe(2);
+    });
+
+    test('dragging a wire adds a reroute and drags it: one undo step', () => {
+        const { graph, canvas, link, r1 } = routed();
+        const [x, y] = wirePoint(canvas, link, 0, 0.5); // origin -> r1
+        const before = history(graph);
+        drag(canvas, [[x, y], [x + 10, y + 20], [x + 30, y + 80]]);
+        const chain = ids(graph, link);
+        expect(chain).toHaveLength(3);
+        expect(chain[1]).toBe(r1.id);
+        const added = graph.reroutes.get(chain[0]);
+        expect(added.pos[0]).toBeCloseTo(Math.round(x) + 30, -1);
+        expect(added.pos[1]).toBeCloseTo(Math.round(y) + 80, -1);
+        expect(history(graph) - before).toBe(1);
+        expect(graph.isInTransaction).toBeFalsy();
+        graph.actionHistoryBack();
+        expect(graph.reroutes.size).toBe(2);
+    });
+
+    test('the centre marker: a drag adds a reroute in the last segment; Shift-drag moves the input end', () => {
+        const { graph, canvas, dst, link, r2 } = routed();
+        const [mx, my] = link._pos;
+        drag(canvas, [[mx, my], [mx + 10, my + 10], [mx + 20, my + 40]]);
+        const chain = ids(graph, link);
+        expect(chain[1]).toBe(r2.id);
+        expect(chain).toHaveLength(3);
+        drawLinks(canvas);
+        const was = LiteGraph.release_link_on_empty_shows_menu;
+        LiteGraph.release_link_on_empty_shows_menu = false;
+        try {
+            const [sx, sy] = graph.links[link.id]._pos;
+            drag(canvas, [[sx, sy], [sx + 30, sy + 40], [sx + 60, sy + 300]], { shiftKey: true });
+        } finally { LiteGraph.release_link_on_empty_shows_menu = was; }
+        expect(dst.inputs[1].link).toBeNull();
+    });
+
+    test('WireDrag move-input moves the input end; off leaves the wire body to the canvas', () => {
+        const { graph, canvas, dst, link } = routed();
+        const [x, y] = wirePoint(canvas, link, 0, 0.5);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireDrag', 'off');
+        drag(canvas, [[x, y], [x + 10, y + 20], [x + 30, y + 80]]);
+        expect(graph.reroutes.size).toBe(2);
+        expect(dst.inputs[1].link).toBe(link.id);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireDrag', 'move-input');
+        canvas.ds.offset[0] = 0; canvas.ds.offset[1] = 0; // the drag above panned
+        const was = LiteGraph.release_link_on_empty_shows_menu;
+        LiteGraph.release_link_on_empty_shows_menu = false;
+        try {
+            drawLinks(canvas);
+            drag(canvas, [[x, y], [x + 10, y + 20], [x + 30, y + 400]]);
+        } finally { LiteGraph.release_link_on_empty_shows_menu = was; }
+        expect(dst.inputs[1].link).toBeNull();
+    });
+
+    test('Alt+click on a wire deletes the link as one undo step', () => {
+        const { graph, canvas, dst, link } = routed();
+        const [x, y] = wirePoint(canvas, link, 0, 0.5);
+        const before = history(graph);
+        canvas.pointer.lastClick = null;
+        click(canvas, x, y, { altKey: true });
+        expect(dst.inputs[1].link).toBeNull();
+        expect(history(graph) - before).toBe(1);
+    });
+
+    test('a right click on a wire opens the link menu with "Add reroute here" for that segment', () => {
+        const { graph, canvas, link, r1, r2 } = routed();
+        const [x, y] = wirePoint(canvas, link, 1, 0.5);
+        const menu = jest.spyOn(canvas, 'showLinkMenu').mockImplementation(() => false);
+        canvas.processContextMenu(null, { canvasX: x, canvasY: y, clientX: x, clientY: y, preventDefault() {} });
+        expect(menu).toHaveBeenCalledWith(link, expect.anything(), expect.objectContaining({ segment: 1 }));
+        const at = menu.mock.calls[0][2];
+        const options = canvas.getLinkMenuOptions(link, at);
+        expect(options.map((o) => o?.content).slice(0, 3)).toEqual(['Insert node…', 'Add reroute', 'Add reroute here']);
+        options[2].callback();
+        expect(ids(graph, link)).toEqual([r1.id, expect.any(Number), r2.id]);
+        expect(canvas.getLinkMenuOptions(link).map((o) => o?.content)).not.toContain('Add reroute here');
+    });
+
+    test('NodeOnWire insert: a single unlinked node dropped on a wire goes into that link, where it was dropped', () => {
+        const { graph, canvas, src, dst, link } = routed();
+        const mid = LiteGraph.createNode('re/dst'); mid.pos = [200, 500]; mid.size = [120, 50]; graph.add(mid);
+        canvas.visible_nodes = graph._nodes.slice();
+        const [x, y] = wirePoint(canvas, link, 0, 0.5);
+        const press = [mid.pos[0] + 60, mid.pos[1] + 30];
+        drag(canvas, [press, [press[0] + 5, press[1] - 5], [x, y]]); // off by default: nothing
+        expect(dst.inputs[1].link).toBe(link.id);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.NodeOnWire', 'insert');
+        mid.pos = [200, 500];
+        canvas.deselectAllNodes();
+        drawLinks(canvas);
+        drag(canvas, [press, [press[0] + 5, press[1] - 5], [x, y]]);
+        const into = graph.links[mid.inputs[1].link];
+        const out = graph.links[dst.inputs[1].link];
+        expect(into.origin_id).toBe(src.id);
+        expect(out.origin_id).toBe(mid.id);
+        // where it was dropped (alignment may snap it a few pixels), not moved to the link's middle
+        expect(Math.abs(mid.pos[0] - (x - 60))).toBeLessThan(10);
+        expect(Math.abs(mid.pos[1] - (y - 30))).toBeLessThan(10);
     });
 });
