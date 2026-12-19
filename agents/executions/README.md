@@ -7,6 +7,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | Date | Record | Status |
 |---|---|---|
 | 2026-12-19 | [Editor feedback: menus, custom outputs, colour picker, link menu and Jump](2026-12-19-editor-menus-custom-outputs.md) | Wheel-scrolled menus, custom outputs off by default with event buttons, `widget/color`, link menu on right click, Jump ranking |
+| 2026-12-19 | [Bun-first toolchain](2026-12-19-bun-first-toolchain.md) | Bun runs scripts, apps and local CI by default, npm/Node 22 the fallback; `tools/run-scripts.mjs`; one lockfile (decision 0013) |
 | 2026-12-19 | [Demos deep pass](2026-12-19-demos-deep-pass.md) | 26 demos rebuilt in code with guides, three new; demo builder and headless runner; `demos.js` refactor |
 | 2026-12-18 | [Recovery of unmerged worktree work](2026-12-18-worktree-recovery.md) | Six sources checked; four recovered, two already landed; editor recovery 1,677 Jest / 224 integration / 44 Firefox / five parity |
 | 2026-12-19 | [Editor feedback items 2–7](2026-12-19-editor-feedback-items-2-7.md) | Operator search, tooltip profiles and interactive card, link drop and reconnect choices, group title overlay, Live mode visibility, nearby-only snapping |
