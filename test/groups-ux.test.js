@@ -375,8 +375,11 @@ describe('hover cards and socket labels before a run', () => {
         expect(canvas.getSlotTooltipText({ node, output: node.outputs[0], slot: 0 })).toBe('out · number\nnull');
     });
 
+    afterEach(() => LiteGraph.settings.reset?.('LiteGraph.Node.SocketCard'));
+
     test('a socket card sits beside the socket, outside the node, and off its row', () => {
         const { canvas, node, target } = linked();
+        LiteGraph.settings.set('LiteGraph.Node.SocketCard', 'tooltip');
         for (const [owner, hit, outward] of [[node, { node, output: node.outputs[0], slot: 0 }, 1], [target, { node: target, input: target.inputs[0], slot: 0, link_pos: [0, 0] }, -1]]) {
             canvas.over_slot = hit;
             const [sx, sy] = owner.getConnectionPos(!!hit.input, 0);
@@ -393,6 +396,7 @@ describe('hover cards and socket labels before a run', () => {
 
     test('a card without room beside the socket goes above or below the socket row', () => {
         const { canvas, node } = linked();
+        LiteGraph.settings.set('LiteGraph.Node.SocketCard', 'tooltip');
         canvas.visible_area.set([100, 0, 260, 800]);
         canvas.over_slot = { node, output: node.outputs[0], slot: 0 };
         const [sx, sy] = node.getConnectionPos(false, 0);
@@ -403,6 +407,26 @@ describe('hover cards and socket labels before a run', () => {
         expect(y + h <= sy - half || y >= sy + half).toBe(true);
         expect(canvas._tooltipBand(node, canvas.over_slot, null)).toEqual([sy - half, sy + half]);
         expect(canvas._tooltipBand(node, null, null)).toBeNull();
+    });
+
+    test('by default a socket shows the link centre value card beside it (LiteGraph.Node.SocketCard)', () => {
+        const { canvas, node, target } = linked();
+        const card = (owner, hit) => {
+            canvas.over_slot = hit;
+            calls.length = 0;
+            canvas.drawNodeTooltip(canvas.ctx, owner);
+            return { rect: calls.find(([name]) => name === 'roundRect'), text: calls.filter(([op]) => op === 'fillText').map(([, t]) => t) };
+        };
+        const before = card(node, { node, output: node.outputs[0], slot: 0 });
+        expect(before.text).toEqual(expect.arrayContaining(['out', 'number', 'no value yet']));
+        const [sx] = node.getConnectionPos(false, 0);
+        expect(before.rect[1]).toBeGreaterThan(sx); // beside the output, outside the node
+        node.setOutputData(0, 4);
+        expect(card(node, { node, output: node.outputs[0], slot: 0 }).text).toEqual(expect.arrayContaining(['out', '4']));
+        const input = card(target, { node: target, input: target.inputs[0], slot: 0 });
+        expect(input.rect[1] + input.rect[3]).toBeLessThan(target.getConnectionPos(true, 0)[0]); // left of the input
+        LiteGraph.settings.set('LiteGraph.Node.SocketCard', 'tooltip');
+        expect(card(node, { node, output: node.outputs[0], slot: 0 }).text.join(' ')).toContain('out · number');
     });
 
     test('no hover card while a context menu (the link insertion menu) is open', () => {

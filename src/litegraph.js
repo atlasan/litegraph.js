@@ -1018,6 +1018,9 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Node.TooltipShowMode", name: "Show the node mode in short tooltips", default: false });
             this.settings.define({ id: "LiteGraph.Node.TooltipHelpButton", name: "Show a ? in node titles for the description", default: false,
                 tooltip: "Hovering the ? shows the full description, whatever the tooltip settings." });
+            this.settings.define({ id: "LiteGraph.Node.SocketCard", name: "Socket hover card", type: "combo", default: "value", options: [
+                { text: "Value card, like the link centre", value: "value" }, { text: "Plain tooltip", value: "tooltip" },
+            ], tooltip: "The card shown on socket hover: name, type tag and the coloured value (\"no value yet\" before a run), or the plain text tooltip." });
             this.settings.define({ id: "LiteGraph.Canvas.LinkTooltip", name: "Link tooltips", type: "combo", default: "hover", options: [
                 { text: "On link centre hover", value: "hover" }, { text: "Off", value: "off" },
             ] });

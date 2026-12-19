@@ -852,6 +852,7 @@ async function main() {
                 const oldTooltip = ${node}.tooltip;
                 const oldSocket = graphcanvas.over_slot;
                 try {
+                    settings.set('LiteGraph.Node.SocketCard', 'tooltip'); // the plain card shares the node card's style
                     settings.set(style, 'high-contrast');
                     settings.set(width, 200);
                     settings.set(font, 15);
@@ -865,6 +866,7 @@ async function main() {
                         socketCard.font.startsWith('15px') && socketCard.background === '#101010' && socketCard.foreground === '#fff';
                     return { hover, tooltipOnly, always, hidden, shared };
                 } finally {
+                    settings.set('LiteGraph.Node.SocketCard', 'value');
                     settings.set(style, 'classic');
                     settings.set(width, 310);
                     settings.set(font, 12);

@@ -691,6 +691,7 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Node.TooltipMode` | `hover` | when the node card shows: `hover`, `title` (title bar hover), `selected`, `selected-title`, `off` |
 | `LiteGraph.Node.TooltipWidgets`, `TooltipSockets` | `node` | widget and socket cards: like the node card, always on `hover`, or `off` |
 | `LiteGraph.Node.TooltipContent` | `full` | `full` (description and usage), `short` (title, type and category), `short-full` |
+| `LiteGraph.Node.SocketCard` | `value` | the card on socket hover: the link centre's value card (name, type tag, coloured value, *no value yet* before a run), beside the socket; `tooltip`: the plain text card |
 | `LiteGraph.Node.TooltipShowMode` | off | add the node mode to short cards |
 | `LiteGraph.Node.TooltipHelpButton` | off | a **?** in node titles; hovering it shows the full description whatever the other settings |
 | `LiteGraph.Node.TooltipInteractive` | off | the node card is a DOM card you can hover into, select text in and **Edit** (title, description; one undo step each). Escape, blur or leaving closes it |

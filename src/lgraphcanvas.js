@@ -138,9 +138,17 @@ function drawHoverCard(canvas, ctx, anchor, info) {
 
     const w = Math.ceil(contentWidth) + pad * 2;
     const h = pad * 2 + small + (lines.length ? 7 + row * lines.length : 0);
-    const x = Math.max(left + 8, Math.min(cx - w / 2, right - w));
+    let x = Math.max(left + 8, Math.min(cx - w / 2, right - w));
     const above = cy - 16 - h;
-    const y = above >= top + 36 || cy + 16 + h > bottom ? Math.max(top + 8, above) : cy + 16;
+    let y = above >= top + 36 || cy + 16 + h > bottom ? Math.max(top + 8, above) : cy + 16;
+    // info.side "left" / "right": beside the anchor (a socket), vertically centred, when there is room
+    if (info.side) {
+        const sideX = info.side === "left" ? cx - 14 - w : cx + 14;
+        if (sideX >= left + 8 && sideX + w <= right) {
+            x = sideX;
+            y = Math.max(top + 8, Math.min(cy - h / 2, bottom - h));
+        }
+    }
     ctx.globalAlpha = canvas.editor_alpha;
     ctx.shadowColor = "rgba(0,0,0,0.42)";
     ctx.shadowOffsetY = 3;
@@ -5984,8 +5992,34 @@ export class LGraphCanvas {
         return !!this.canvas?.ownerDocument?.querySelector(".litecontextmenu");
     }
 
+    /**
+     * The value card for a hovered socket (setting `LiteGraph.Node.SocketCard` "value", the default):
+     * the link centre's card, beside the socket. Returns false when the plain tooltip should draw.
+     */
+    drawSocketValueCard(ctx, node, socket) {
+        if (LiteGraph.settings?.get("LiteGraph.Node.SocketCard") === "tooltip" || node.flags?.collapsed) return false;
+        const slot = socket.input ?? socket.output;
+        if (!slot) return false;
+        const index = socket.slot;
+        // a label that shows the value (Watch's value display) is not a name: use the slot's name
+        const valueLabel = node._valueLabel !== undefined && slot.label === node._valueLabel;
+        const title = (!valueLabel && slot.label) || slot.localized_name || slot.name || (socket.input ? "Input" : "Output");
+        const anchor = node.getConnectionPos(!!socket.input, index);
+        const info = { title, type: slot.type, side: socket.input ? "left" : "right" };
+        if (slot.type !== LiteGraph.EVENT && this.socketValueDisplay() !== "off") {
+            const widget = socket.input && node.getWidgetFromSlot(slot);
+            const connected = socket.input ? slot.link != null : !!slot.links?.length;
+            const value = socket.input ? (slot.link != null ? node.getInputData(index) : widget ? node.getSlotWidgetValue(widget) : undefined) : node.getOutputData(index);
+            if (value !== undefined) info.value = value;
+            else if (connected || !socket.input) info.help = "no value yet";
+        }
+        drawHoverCard(this, ctx, anchor, info);
+        return true;
+    }
+
     drawNodeTooltip(ctx, node) {
         const socket = this.over_slot?.node === node ? this.over_slot : null;
+        if (socket && !this._overNodeHelp(node) && this.drawSocketValueCard(ctx, node, socket)) return;
         const widget = this.over_widget;
         const slotText = socket ? this.getSlotTooltipText(socket) : null;
         const help = this._overNodeHelp(node);
