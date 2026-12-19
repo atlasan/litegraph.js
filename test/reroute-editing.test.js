@@ -190,21 +190,6 @@ describe('R0 audit: canvas behaviour today (pinned until its step changes it)', 
         expect(graph.links[link.id]).toBeUndefined();
     });
 
-    test('a link dropped on a reroute does not connect through it (P2; R3 adds the drop)', () => {
-        const { graph, canvas, src, dst } = setup();
-        const link = src.connect(0, dst, 1);
-        const reroute = graph.addReroute([300, 300], link);
-        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; other.size = [160, 60]; graph.add(other);
-        canvas.visible_nodes = graph._nodes.slice();
-        const was = LiteGraph.release_link_on_empty_shows_menu;
-        LiteGraph.release_link_on_empty_shows_menu = false;
-        try {
-            const inp = other.getConnectionPos(true, 1);
-            drag(canvas, [inp, [inp[0] - 40, inp[1]], [...reroute.pos]]);
-        } finally { LiteGraph.release_link_on_empty_shows_menu = was; }
-        expect(other.inputs[1].link).toBeNull();
-    });
-
     test('a plain drag on a reroute moves it by default; it does not start a link', () => {
         const { graph, canvas, src, dst } = setup();
         const reroute = graph.addReroute([300, 300], src.connect(0, dst, 1));
@@ -232,9 +217,7 @@ describe('R0 audit: canvas behaviour today (pinned until its step changes it)', 
 
     // Problems P1–P7 of the plan, open until their step lands.
     test.todo('P1: the wire marker and a reroute are drawn differently (R6)');
-    test.todo('P2: a link dropped on a reroute connects through it (R3)');
     test.todo('P3: a double click anywhere on a wire inserts a reroute in that segment (R4)');
-    test.todo('P5: a floating chain accepts a dropped link (R3)');
     test.todo('P6: wire segments follow the direction to the next point (R6)');
 });
 
@@ -476,5 +459,131 @@ describe('R2 reroute gestures', () => {
         ]);
         expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.Drag')).toMatchObject({ type: 'combo', default: 'move' });
         expect(() => LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Drag', 'fly')).toThrow(RangeError);
+    });
+});
+
+describe('R3 dropping a link on a reroute', () => {
+    const history = (graph) => graph.history.actionHistoryVersions.length;
+    let historyWas;
+    beforeAll(() => {
+        class Str { constructor() { this.addOutput('s', 'string'); } }
+        LiteGraph.registerNodeType('re/str', Str);
+    });
+    beforeEach(() => { historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true; });
+    afterEach(() => { LiteGraph.actionHistory_enabled = historyWas; });
+    const add = (graph, canvas, type, x, y) => {
+        const n = LiteGraph.createNode(type); n.pos = [x, y]; n.size = [160, 60]; graph.add(n);
+        canvas.visible_nodes = graph._nodes.slice();
+        return n;
+    };
+    /** src -> dst through r1 (shared) and r2; src -> other through r1 */
+    function routed() {
+        const env = setup();
+        const { graph, canvas, src, dst } = env;
+        const other = add(graph, canvas, 're/dst', 500, 400);
+        const ab = src.connect(0, dst, 1);
+        const ac = src.connect(0, other, 1);
+        const r1 = graph.addReroute([300, 250], ab);
+        graph.routeLink(ac, r1.id);
+        const r2 = graph.addReroute([420, 200], ab);
+        graph.onGraphChanged({ action: 'seed', doSave: true });
+        const events = [];
+        canvas.events?.on?.('link-drag-end', (e) => events.push(e.detail));
+        return { ...env, other, ab, ac, r1, r2, events };
+    }
+    const chainIds = (graph, link) => graph.getRerouteChain(link).map((r) => r.id);
+
+    test('from a free input: it is fed by the reroute\'s source, routed through it, in one undo step', () => {
+        const { graph, canvas, src, r1, r2 } = routed();
+        const third = add(graph, canvas, 're/dst', 700, 600);
+        const before = history(graph);
+        const inp = third.getConnectionPos(true, 1);
+        drag(canvas, [inp, [inp[0] - 40, inp[1]], [...r2.pos]]);
+        const made = graph.links[third.inputs[1].link];
+        expect(made.origin_id).toBe(src.id);
+        expect(chainIds(graph, made)).toEqual([r1.id, r2.id]);
+        expect(history(graph) - before).toBe(1);
+        graph.actionHistoryBack();
+        expect(graph.getNodeById(third.id).inputs[1].link).toBeNull();
+    });
+
+    test('from another output: every link through the reroute is rewired, keeping its route', () => {
+        const { graph, canvas, dst, other, ab, ac, r1, r2, events } = routed();
+        const src2 = add(graph, canvas, 're/src', 100, 600);
+        const out = src2.getConnectionPos(false, 0);
+        const before = history(graph);
+        drag(canvas, [out, [out[0] + 40, out[1]], [...r1.pos]]);
+        const toDst = graph.links[dst.inputs[1].link];
+        const toOther = graph.links[other.inputs[1].link];
+        expect([toDst.origin_id, toOther.origin_id]).toEqual([src2.id, src2.id]);
+        expect(chainIds(graph, toDst)).toEqual([r1.id, r2.id]);
+        expect(chainIds(graph, toOther)).toEqual([r1.id]);
+        expect(graph.links[ab.id]).toBeUndefined();
+        expect(graph.links[ac.id]).toBeUndefined();
+        expect(graph.floating_links.size).toBe(0);
+        expect(history(graph) - before).toBe(1);
+        expect(events.at(-1)).toMatchObject({ outcome: 'connected', target: graph.reroutes.get(r1.id) });
+    });
+
+    test('a type that does not fit is refused with a reason, and nothing changes', () => {
+        const { graph, canvas, ab, r1, events } = routed();
+        const str = add(graph, canvas, 're/str', 100, 600);
+        const plan = canvas.linkConnector.startFromOutput(str, 0).planRerouteDrop(r1, graph);
+        expect(plan).toMatchObject({ ok: false, count: 0 });
+        expect(plan.reason).toMatch(/string/);
+        canvas.linkConnector.cancel();
+        const notices = jest.spyOn(canvas, 'showExecutionNotice').mockImplementation(() => {});
+        const out = str.getConnectionPos(false, 0);
+        const before = history(graph);
+        drag(canvas, [out, [out[0] + 40, out[1]], [...r1.pos]]);
+        expect(graph.links[ab.id]).toBeTruthy();
+        expect(history(graph)).toBe(before);
+        expect(notices).toHaveBeenCalledWith(expect.stringMatching(/string/), 2500);
+        expect(events.at(-1)).toMatchObject({ outcome: 'rejected', reason: expect.stringMatching(/string/) });
+    });
+
+    test('a floating chain left on an input becomes a link again when an output is dropped on it', () => {
+        const { graph, canvas, src, dst, other, r2 } = routed();
+        other.disconnectInput(1);
+        src.disconnectOutput(0); // the dst link goes from the output side: its chain stays on dst
+        const [floating] = graph.floating_links.values();
+        expect(floating).toMatchObject({ origin_id: -1, target_id: dst.id });
+        const src2 = add(graph, canvas, 're/src', 100, 600);
+        const out = src2.getConnectionPos(false, 0);
+        drag(canvas, [out, [out[0] + 40, out[1]], [...r2.pos]]);
+        const made = graph.links[dst.inputs[1].link];
+        expect(made.origin_id).toBe(src2.id);
+        expect(made.parentId).toBe(floating.parentId);
+        expect(graph.floating_links.size).toBe(0);
+    });
+
+    test('a moved link dropped on a reroute its own output feeds is refused and goes back with its route', () => {
+        const { graph, canvas, src, dst, ab, r1, r2 } = routed();
+        canvas.showExecutionNotice = () => {};
+        const inp = dst.getConnectionPos(true, 1);
+        drag(canvas, [inp, [inp[0] - 40, inp[1]], [...r1.pos]], { shiftKey: true });
+        const back = graph.links[dst.inputs[1].link];
+        expect(back.origin_id).toBe(src.id);
+        expect(chainIds(graph, back)).toEqual([r1.id, r2.id]);
+        expect(canvas.linkConnector.lastRefusal).toMatch(/already feeds/);
+        expect(graph.isInTransaction).toBeFalsy();
+        expect(ab.id).toBeDefined();
+    });
+
+    test('while dragging over a reroute the canvas knows what a drop would do', () => {
+        const { graph, canvas, r1 } = routed();
+        const src2 = add(graph, canvas, 're/src', 100, 600);
+        const out = src2.getConnectionPos(false, 0);
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(out[0], out[1]));
+        canvas.processMouseMove(ev(out[0] + 40, out[1]));
+        canvas.processMouseMove(ev(...r1.pos));
+        expect(canvas._reroute_drop).toMatchObject({ reroute: r1, ok: true, count: 2, reason: 'Rewire 2 links to this output' });
+        const ctx = { save() {}, restore() {}, beginPath() {}, arc: jest.fn(), fill() {}, stroke() {}, setLineDash() {}, fillText: jest.fn() };
+        canvas.drawReroutes(ctx);
+        expect(ctx.fillText).toHaveBeenCalledWith('Rewire 2 links to this output', r1.pos[0], r1.pos[1] - 17);
+        canvas.processMouseMove(ev(800, 50));
+        expect(canvas._reroute_drop).toBeNull();
+        canvas.processMouseUp(ev(800, 50, { buttons: 0 }));
     });
 });

@@ -3508,6 +3508,7 @@ export class LGraphCanvas {
             const node = this.graph?.getNodeOnPos(x, y);
             if (node && !this._space_pan) this._updateLinkDragHighlight(node, x, y);
             else this.clearSlotHighlights();
+            if (!node && !this._space_pan) this._updateRerouteDropTarget(x, y);
             this.dirty_canvas = true;
         };
 
@@ -3602,6 +3603,15 @@ export class LGraphCanvas {
         this.dirty_bgcanvas = true;
         if (!this.linkConnector?.isConnecting) return;
         if (this.read_only || this.live_mode) return this.cancelClickConnection();
+        const hit = this.hitTest(e.canvasX, e.canvasY);
+        if (hit.kind === "reroute") {
+            // through a reroute: tap its source, or rewire what goes through it (planRerouteDrop)
+            const result = this.linkConnector.dropOnReroute(hit.reroute, this.graph);
+            if (!result && this.linkConnector.lastRefusal) this.showExecutionNotice?.(this.linkConnector.lastRefusal, 2500);
+            this.linkConnector.reset();
+            this.clearSlotHighlights();
+            return;
+        }
         const node = this.graph.getNodeOnPos(e.canvasX, e.canvasY);
         if (node) {
             // slot below the pointer, or -1 to pick the first compatible one
@@ -6787,6 +6797,25 @@ export class LGraphCanvas {
             draw(this.graph.reroutes.get(id), link?.color || LGraphCanvas.link_type_colors[link?.type] || this.default_link_color, 1);
         }
         for (const id of floating.keys()) draw(this.graph.reroutes.get(id), this.default_link_color, 0.6); // floating: dimmed
+        // a dragged link over a reroute: a ring and what a drop would do
+        const drop = this._reroute_drop;
+        if (drop && this.linkConnector?.isConnecting && this.graph.reroutes.get(drop.reroute.id) === drop.reroute) {
+            const [x, y] = drop.reroute.pos;
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.arc(x, y, 11, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = drop.ok ? "#FFF" : "#E66";
+            ctx.setLineDash?.(drop.ok ? [] : [3, 3]);
+            ctx.stroke();
+            ctx.setLineDash?.([]);
+            if (drop.reason) {
+                ctx.font = "12px Arial";
+                ctx.textAlign = "center";
+                ctx.fillStyle = drop.ok ? "#EEE" : "#E88";
+                ctx.fillText(drop.reason, x, y - 17);
+            }
+        }
         ctx.restore();
     }
 
@@ -7372,6 +7401,22 @@ export class LGraphCanvas {
         this._highlight_input_slot = null;
         this._highlight_output = null;
         this._highlight_output_slot = null;
+        this._reroute_drop = null;
+    }
+
+    /**
+     * While a link is dragged over a reroute: what a drop would do (LinkConnector.planRerouteDrop),
+     * drawn by drawReroutes as a ring and a hint.
+     */
+    _updateRerouteDropTarget(x, y) {
+        const hit = this.hitTest(x, y);
+        if (hit.kind !== "reroute" || !this.linkConnector?.isConnecting) {
+            this._reroute_drop = null;
+            return;
+        }
+        if (this._reroute_drop?.reroute === hit.reroute) return;
+        const { ok, reason, count } = this.linkConnector.planRerouteDrop(hit.reroute, this.graph);
+        this._reroute_drop = { reroute: hit.reroute, ok, reason, count };
     }
 
     // corner points of a LINEAR_LINK / STRAIGHT_LINK path, as drawn by renderLink

@@ -1711,6 +1711,12 @@ export declare class LinkConnector {
     findTargetSlot(target: LGraphNode): number;
     dropOnNode(target: LGraphNode, targetSlot?: number): unknown;
     /** `hold`: a moved link keeps its move transaction open; the result's `held.settle(restore)` ends it */
+    /** What dropping the dragged link on a reroute would do: tap its source (from an input) or rewire the links through it (from an output). */
+    planRerouteDrop(reroute: Reroute, graph: LGraph): { ok: boolean; reason: string; count: number; apply?: () => unknown };
+    /** Drops the dragged link on a reroute as one transaction; refused drops cancel and set lastRefusal. */
+    dropOnReroute(reroute: Reroute, graph?: LGraph): LLink | null | false | undefined;
+    /** Why the last dropOnReroute was refused, or null. */
+    lastRefusal: string | null;
     dropOnEmpty(options?: { hold?: boolean }): { node: LGraphNode; slot: number; output: INodeOutputSlot | null; input: INodeInputSlot | null; type: string | number | undefined; held?: { graph: LGraph; detached: object[]; settled: boolean; settle(restore: boolean): void } } | null;
     cancel(): null;
 }

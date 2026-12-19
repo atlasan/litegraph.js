@@ -658,13 +658,14 @@ LiteGraph.registerPanelSection({
 canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.link));
 ```
 
-**Floating reroutes:** when a link that runs through reroutes is removed, its reroutes stay, attached to the end that remains. They are drawn dashed, saved as ComfyUI `floatingLinks`, and you can Shift-drag from them to connect again. Set `LiteGraph.keep_floating_reroutes = false` to drop them with the link.
+**Floating reroutes:** when a link that runs through reroutes is removed, its reroutes stay, attached to the end that remains. They are drawn dashed, saved as ComfyUI `floatingLinks`, and you can Shift-drag from them, or drop a link on them, to connect again. Set `LiteGraph.keep_floating_reroutes = false` to drop them with the link.
 
 **What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
 
 **Reroutes:**
 - Dragging a reroute moves it; Shift-drag starts a new link from the output that feeds it, routed through it. `LiteGraph.Canvas.Reroute.Drag` `link` swaps the two.
 - A double click selects its chain: every reroute on the links through it (`canvas.selectRerouteChain`). `LiteGraph.Canvas.Reroute.DoubleClick` `remove` removes it instead.
+- Drop a dragged link on a reroute: from an input, the input is fed by the reroute's source, routed through it; from an output, every link through the reroute takes that output as its source and keeps its route, and a floating chain left on an input becomes a link again. While dragging, the reroute shows a ring and what the drop would do ("Rewire 2 links to this output"), or a dashed ring and why not; a refused drop shows the reason and puts a moved link back. `LinkConnector.planRerouteDrop` / `dropOnReroute`.
 - Alt+click removes one reroute; its links stay. Delete removes the selected reroutes the same way; Shift+Delete also removes the links through them.
 
 **Dragging nodes and reroutes:** pressing a selected node or reroute keeps the selection, so the drag moves all of it, selected reroutes included. A click without a drag selects just that item. Each drag is one undo step.
