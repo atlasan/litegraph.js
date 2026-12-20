@@ -880,6 +880,10 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Selection:** `canvas.selectedItems` covers nodes, groups, reroutes and wires. Selection itself belongs to the canvas. Moving, grouping or deleting a selection is one undo step. Only positionable items move or form a group.
 
+**Selection reason:** `onSelectionChange(selected, {reason})` and the `selection-changed` event say what changed the selection: `"pointer"`, `"keyboard"`, `"context-menu"` (a node selected to open its menu) or `"api"` (code). A host that mirrors the selection elsewhere can skip `"context-menu"` changes. Code can label its own changes with `canvas.withSelectionReason(reason, fn)`.
+
+**Highlight without selection:** `canvas.setHighlight(owner, nodes, {color})` outlines nodes (objects, or ids in the graph shown) without selecting them, for example the nodes bound to an object selected in a host's scene. Each owner holds one highlight, replaced when set again; `clearHighlight(owner)` or the returned function removes it. Highlights are not saved. `canvas.revealNodes(nodes)` frames those of them in the graph shown.
+
 **Subgraphs:** `graph.convertToSubgraph(nodes)` turns nodes into a subgraph node. It creates one input per outside source and one output per inside source, and event links become event ports. `graph.unpackSubgraph(node)` reverses it. Both are one undo step, and both are in the node menu ("Convert to subgraph", "Unpack subgraph").
 
 **Subgraph definitions:** every subgraph node uses a *definition* (`node.properties.subgraph_id`), kept in the root graph's registry `graph.subgraphs`. Copies of a subgraph node in one document share their definition:
@@ -1019,7 +1023,7 @@ With the bundled extensions (full builds, or `editor_build.html`), these keys ar
 | `=` / `-` | Zoom in or out around the viewport center |
 | `?` | Open Keyboard Shortcuts |
 | Ctrl+G | Group the selection. Nothing selected: an empty group at the pointer (`LiteGraph.Canvas.GroupWithoutSelection`) |
-| Hold a key and click empty canvas or a group's body | Place the node mapped to that key and select it, as one undo step. Defaults: `1` number, `2` string, `3` boolean, `4` watch, `5` console. Change the map in `LiteGraph.Canvas.QuickNodes` (`{"key": "node/type"}`); turn it off with `LiteGraph.Canvas.QuickNodes.Enabled` |
+| Hold a key and click empty canvas or a group's body | Place the node mapped to that key and select it, as one undo step. Defaults: `1` number, `2` string, `3` boolean, `4` watch, `5` console. Change the map in `LiteGraph.Canvas.QuickNodes` (`{"key": "node/type"}`); turn it off with `LiteGraph.Canvas.QuickNodes.Enabled`. A key places a node only where the graph accepts its type (the node filter, as in the canvas menu); graphs with a filter take a map under the filter's name, such as `{"shader": {"1": "shader/const"}}` |
 | `Q` | Straighten the selected reroutes, or the hovered one (Reroute editing) |
 | `R` | Insert a reroute on the wire under the pointer (Reroute editing); while dragging a link, drop a waypoint |
 
@@ -1038,6 +1042,15 @@ Native editing keys (select all, copy, paste, delete, undo and redo) use the cor
 In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, View Tools, Reroute editing or Link tools on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
 
 If a saved shortcut points to an inactive extension command, the shortcut uses an applicable default while the extension is off. **Keyboard Shortcuts** shows the inactive assignment and the current fallback. Re-enabling the extension restores the saved assignment. An explicitly unbound key stays unbound.
+
+**Bundled extensions as a module.** The `full` bundles register every bundled extension when loaded. A host that loads the core bundle (`litegraph.js` or `litegraph.mini.js`) and keeps the extensions out of its runtime can load `build/litegraph.extensions.js` (or `.mini.js`, which imports `litegraph.mini.js`; the package export is `@litegraph/litegraph/extensions`). The module registers nothing until asked:
+
+```js
+import { registerBundledExtensions } from "@litegraph/litegraph/extensions";
+registerBundledExtensions({ except: ["litegraph.graph_status", "litegraph.subgraph_tools"] });
+```
+
+`only` keeps just the named extensions; unknown names throw. `BUNDLED_EXTENSIONS` lists the definitions.
 
 ```js
 LiteGraph.registerExtension({

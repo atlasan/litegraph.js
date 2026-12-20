@@ -271,3 +271,102 @@ describe('clipboard fragments', () => {
         canvas.dispose();
     });
 });
+
+describe('selection changes carry their reason', () => {
+    const pointer = (x, y, extra = {}) => ({ clientX: x, clientY: y, which: 1, button: 0, buttons: 1, isPrimary: true, pointerId: 1,
+        shiftKey: false, ctrlKey: false, altKey: false, metaKey: false,
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...extra });
+    // one operation can change the selection several times (deselect, then select): keep runs once
+    const push = (list, reason) => { if (list.at(-1) !== reason) list.push(reason); };
+    function reasons(canvas) {
+        const seen = { hook: [], event: [] };
+        canvas.onSelectionChange = (_nodes, info) => push(seen.hook, info.reason);
+        canvas.events.on('selection-changed', (event) => push(seen.event, event.detail.reason));
+        return seen;
+    }
+
+    test('code selects with "api"; withSelectionReason labels and restores, innermost first', () => {
+        const { canvas, node, inner } = setup();
+        const seen = reasons(canvas);
+        canvas.selectNodes([node]);
+        canvas.withSelectionReason('keyboard', () => {
+            canvas.selectNodes([inner]);
+            canvas.withSelectionReason('context-menu', () => canvas.selectNodes([node]));
+            canvas.deselectAllNodes();
+        });
+        canvas.selectNodes([inner]);
+        expect(seen.hook).toEqual(['api', 'keyboard', 'context-menu', 'keyboard', 'api']);
+        expect(seen.event).toEqual(seen.hook);
+    });
+
+    test('a click on a node is "pointer"; selecting it to open its menu is "context-menu"', () => {
+        const { canvas, node, inner } = setup();
+        canvas.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800 });
+        canvas.visible_nodes = canvas.graph._nodes.slice();
+        const seen = reasons(canvas);
+        canvas.pointer.lastClick = null;
+        node.size = [160, 60]; // a click in the body, away from the slots
+        canvas._mousedown_callback(pointer(380, 345));
+        canvas._mouseup_callback(pointer(380, 345, { buttons: 0 }));
+        expect(canvas.selected_nodes[node.id]).toBe(node);
+        expect(seen.hook.at(-1)).toBe('pointer');
+        jest.spyOn(canvas, 'processContextMenu').mockImplementation(() => null);
+        canvas._openPointerContextMenu(inner, pointer(60, 100));
+        expect(canvas.selected_nodes[inner.id]).toBe(inner);
+        expect(seen.hook.at(-1)).toBe('context-menu');
+        expect(seen.event.at(-1)).toBe('context-menu');
+        canvas.selectNodes([node]);
+        expect(seen.hook.at(-1)).toBe('api');
+    });
+
+    test('a key handled by the canvas is "keyboard"', () => {
+        const { canvas, node } = setup();
+        const seen = reasons(canvas);
+        canvas.withSelectionReason('keyboard', () => canvas.selectNodes([node])); // what a bound command does inside the key handler
+        const spy = jest.spyOn(canvas, 'processKey').mockImplementation(() => canvas.deselectAllNodes());
+        canvas.canvas.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(spy).toHaveBeenCalled();
+        expect(seen.hook).toEqual(['keyboard']);
+        canvas.selectNodes([node]);
+        expect(seen.hook).toEqual(['keyboard', 'api']);
+    });
+});
+
+describe('highlight without selection', () => {
+    test('owners highlight nodes independently; the selection and the saved graph are untouched', () => {
+        const { canvas, graph, node, inner } = setup();
+        canvas.selectNodes([inner]);
+        const clear = canvas.setHighlight('scene', [node, inner.id], { color: '#f80' });
+        canvas.setHighlight('search', [node]);
+        expect(canvas.getNodeHighlights(node)).toEqual(['#f80', LGraphCanvas.HIGHLIGHT_COLOR]);
+        expect(canvas.getNodeHighlights(inner)).toEqual(['#f80']);
+        expect(Object.keys(canvas.selected_nodes)).toEqual([String(inner.id)]);
+        expect(JSON.stringify(graph.serialize())).not.toContain('#f80');
+        canvas.setHighlight('scene', [inner]); // replaces the owner's highlight
+        expect(canvas.getNodeHighlights(node)).toEqual([LGraphCanvas.HIGHLIGHT_COLOR]);
+        clear();
+        expect(canvas.getNodeHighlights(inner)).toEqual([]);
+        canvas.clearHighlight('search');
+        expect(canvas.getNodeHighlights(node)).toEqual([]);
+        canvas.setHighlight('scene', [12345]); // unknown ids highlight nothing
+        expect(canvas._highlights.has('scene')).toBe(false);
+    });
+
+    test('a highlighted node draws its outline; revealNodes frames shown nodes only', () => {
+        const { canvas, graph, node } = setup();
+        const strokes = [];
+        const ctx = new Proxy({}, {
+            get: (target, k) => k in target ? target[k] : k === 'stroke' ? () => strokes.push(target.strokeStyle) : () => ({ width: 0 }),
+            set: (target, k, v) => { target[k] = v; return true; },
+        });
+        canvas.setHighlight('scene', [node], { color: '#f80' });
+        canvas.drawNodeShape(node, ctx, node.size, '#fff', '#333', false, false);
+        expect(strokes).toContain('#f80');
+        canvas.viewport = [0, 0, 1000, 800];
+        expect(canvas.revealNodes([node.id])).toBe(true);
+        const other = new LGraph();
+        const stranger = LiteGraph.createNode('sel/box'); other.add(stranger);
+        expect(canvas.revealNodes([stranger])).toBe(false);
+        expect(graph).toBe(canvas.graph);
+    });
+});

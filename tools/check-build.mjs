@@ -28,7 +28,11 @@ for (const dir of ['build', 'build_node']) {
     assert.ok(fs.statSync(target).size > 1000, `${file} is empty`);
     const syntax = spawnSync(process.execPath, ['--check', target], { encoding: 'utf8' });
     assert.equal(syntax.status, 0, syntax.stderr);
-    const code = `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const lg=m.LiteGraph || m.default?.LiteGraph; if(!lg?.LGraph || !lg.registered_node_types['graph/subgraph']) throw Error('Missing initialized exports'); const g=new lg.LGraph(); g.runStep(); g.clear();`;
+    // the extensions module imports its core bundle and registers nothing until asked
+    const extensions = file.startsWith('litegraph.extensions.');
+    const code = extensions
+      ? `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const core = await import(${JSON.stringify(pathToFileURL(path.join(root, dir, file.replace('extensions.', ''))).href)}); const lg = core.LiteGraph; if (m.BUNDLED_EXTENSIONS.some((def) => lg.extensions.has(def.name))) throw Error('registered on load'); const names = m.registerBundledExtensions({ except: ['litegraph.graph_status'] }); if (!names.includes('litegraph.reroutes') || names.includes('litegraph.graph_status') || !lg.extensions.has('litegraph.link_tools')) throw Error('registerBundledExtensions');`
+      : `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const lg=m.LiteGraph || m.default?.LiteGraph; if(!lg?.LGraph || !lg.registered_node_types['graph/subgraph']) throw Error('Missing initialized exports'); const g=new lg.LGraph(); g.runStep(); g.clear();`;
     const smoke = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, encoding: 'utf8', timeout: 20000 });
     assert.equal(smoke.status, 0, `${file}: ${smoke.stderr}\n${smoke.stdout}`);
     if (file.includes('.mini.')) {

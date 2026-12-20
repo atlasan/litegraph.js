@@ -99,12 +99,18 @@ export declare function registerExtension_linkTools(canvas?: LGraphCanvas): void
 export declare const reroutesExtension: ExtensionDefinition;
 /** Shows the missing-nodes report of a graph in a canvas panel; null without DOM or when nothing is missing. */
 export declare function showMissingNodesPanel(canvas: LGraphCanvas, graph?: LGraph, report?: object[]): HTMLElement | null;
+/** The quick node keys for a canvas (setting LiteGraph.Canvas.QuickNodes): key → node type, only types the canvas's graph accepts; a map under the graph's node filter comes first. */
+export declare function quickNodeKeys(canvas?: LGraphCanvas | null): Record<string, string>;
 /** Connects nodes in order (each to the next through its first output with a compatible free input), one undo step; returns the links created. */
 export declare function chainNodes(graph: LGraph, nodes: LGraphNode[]): number;
 /** Ids of subgraph definitions in the root registry that no instance uses (directly or through another definition). */
 export declare function unusedDefinitionIds(rootGraph: LGraph): string[];
 /** Removes the unused subgraph definitions (one undo step); returns their ids. */
 export declare function removeUnusedDefinitions(graph: LGraph): string[];
+/** The bundled editor extensions, in registration order. */
+export declare const BUNDLED_EXTENSIONS: ExtensionDefinition[];
+/** Registers the bundled extensions not registered yet (all, `only` some, or all `except` some, by name) and attaches a canvas if given; returns the names it registered. Unknown names throw. */
+export declare function registerBundledExtensions(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];
 
 /** Optional ComfyUI workflow interoperability (schema 0.4 and 1). */
 export declare const ComfyInterop: {

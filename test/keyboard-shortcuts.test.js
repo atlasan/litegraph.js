@@ -142,3 +142,45 @@ test('the shortcut settings load from a settings file', () => {
     expect(result.refused).toEqual([]);
     expect(LiteGraph.settings.get('LiteGraph.Canvas.QuickNodes')).toEqual({ 9: 'ks/num' });
 });
+
+describe('quick nodes honour the node filter', () => {
+    beforeAll(() => {
+        class Shade { constructor() { this.addOutput('out', 'vec4'); } }
+        Shade.filter = 'shader';
+        LiteGraph.registerNodeType('ks/shade', Shade);
+    });
+
+    test('a filtered graph skips plain keys whose type it does not accept', () => {
+        const { canvas, graph } = setup();
+        graph.filter = 'shader';
+        canvas.canvas.dispatchEvent(keyEvent('keydown', '1'));
+        click(canvas, 300, 200);
+        expect(graph._nodes).toHaveLength(0);
+    });
+
+    test('a map under the filter name places its types there, and only there', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.QuickNodes', { 1: 'ks/num', 2: 'ks/shade', shader: { 1: 'ks/shade' } });
+        const { canvas, graph } = setup();
+        graph.filter = 'shader';
+        canvas.canvas.dispatchEvent(keyEvent('keydown', '1'));
+        click(canvas, 300, 200);
+        expect(graph._nodes.map((node) => node.type)).toEqual(['ks/shade']);
+
+        const plain = setup();
+        plain.canvas.canvas.dispatchEvent(keyEvent('keydown', '2'));
+        click(plain.canvas, 300, 200);
+        expect(plain.graph._nodes).toHaveLength(0); // a shader type in an ordinary graph
+        document.dispatchEvent(keyEvent('keyup', '2'));
+        plain.canvas.canvas.dispatchEvent(keyEvent('keydown', '1'));
+        click(plain.canvas, 300, 200);
+        expect(plain.graph._nodes.map((node) => node.type)).toEqual(['ks/num']);
+    });
+
+    test('a canvas filter wins over its graph', () => {
+        const { canvas, graph } = setup();
+        canvas.filter = 'shader';
+        canvas.canvas.dispatchEvent(keyEvent('keydown', '1'));
+        click(canvas, 300, 200);
+        expect(graph._nodes).toHaveLength(0);
+    });
+});

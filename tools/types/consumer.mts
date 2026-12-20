@@ -5,6 +5,7 @@ import DefaultLibraryManager, {
     type WebRTCNode, type WebSocketClientNode, type RemoteObjectDecoder, type GamepadInputConstructor,
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
+import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 
 class Scale extends LGraphNode {
     constructor() {
@@ -155,3 +156,9 @@ const semanticCopy = LGraph.prepareCompatibility({nodes: [], links: []}, {compat
 void semanticProfile; void semanticCopy;
 // @ts-expect-error Unknown compatibility profiles must not compile.
 semanticGraph.configure({}, false, {compatibilityProfile: 'automatic'});
+
+// the extensions module: pick extensions, read the quick node keys
+const extensionNames: string[] = registerBundledExtensions({ except: ['litegraph.graph_status'] });
+const firstExtension: string = BUNDLED_EXTENSIONS[0].name;
+const quickKeys: Record<string, string> = quickNodeKeys(null);
+void extensionNames; void firstExtension; void quickKeys;
