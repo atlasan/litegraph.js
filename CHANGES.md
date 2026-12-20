@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Host customization seams.** [Plan](agents/plans/2026-12-20-host-customization-seams.md)
+  * Hold-a-key-and-click quick nodes honour the node filter, as the canvas menu does: a key places nothing where the graph does not accept its type. `LiteGraph.Canvas.QuickNodes` can hold a map per filter (`{"shader": {"1": "shader/const"}}`). `quickNodeKeys(canvas)` returns the map that applies.
+  * `build/litegraph.extensions.js` and `.mini.js`: the bundled editor extensions as an ES module over the core bundle, registering nothing on load. `registerBundledExtensions({only, except, canvas})` picks them; package export `@litegraph/litegraph/extensions`.
+  * Selection changes carry a reason: `onSelectionChange(selected, {reason})` and `selection-changed {reason}` (`pointer`, `keyboard`, `context-menu`, `api`); `canvas.withSelectionReason(reason, fn)`.
+  * `canvas.setHighlight(owner, nodes, {color})`, `clearHighlight(owner)`, `getNodeHighlights(node)` and `revealNodes(nodes)`: outline nodes without selecting them, per owner, not saved.
+
 * **Link tools** adds [named outputs](docs/guide.md#named-outputs). Connect an input by name, rebind a wire, or move a name and all its links to another output. Ctrl-click toggles a wire and Ctrl+Alt-drag selects wires for hide, show, delete and endpoint navigation.
 
 * **More keyboard shortcuts.** Ctrl+G with nothing selected adds an empty group at the pointer (`LiteGraph.Canvas.GroupWithoutSelection`). Holding a key and clicking empty canvas places a node mapped to it, `1` to `5` by default (`LiteGraph.Canvas.QuickNodes`, editable, and `.Enabled`). Extensions can take presses on empty canvas with `canvas.addPressHandler("canvas", …)`.

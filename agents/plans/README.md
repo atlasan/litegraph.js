@@ -18,6 +18,7 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 - 2026-12-19: [Reroute editing extension and settings files](2026-12-19-reroutes-extension-and-settings-files.md) — accepted, R5b and R5c done; decision R-F in detail: basic reroutes in the core (safe with extensions off), the `litegraph.reroutes` extension, canvas interaction hooks (X-22), settings quality and settings files (X-12).
 - 2026-12-19: [Reroutes and wire editing](2026-12-19-reroutes-and-wire-editing.md) — done (R0–R9); one hit-test order and gesture table for wires and reroutes, drop on reroutes, waypoints while dragging, legacy `Reroute` nodes, ComfyUI-compatible documents.
 - 2026-12-19: [Groups, multi-line text and tag search](2026-12-19-groups-text-and-search.md) — accepted; zoomed-out group drag, "Edit group" entry, multi-line group titles and group properties, one shared multi-line text editor and widget, search synonyms and tags on core nodes.
+- 2026-12-20: [Host customization seams](2026-12-20-host-customization-seams.md) — done (H1–H4, `LG/dev_host_customization`); quick nodes honour the node filter, an ESM extensions module, a selection-change reason, and node highlight without selection, found by the nunuStudio editor refresh.
 
 ## Lifecycle
 

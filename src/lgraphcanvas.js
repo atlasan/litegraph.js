@@ -15,12 +15,15 @@ import { KeybindingRegistry } from "./keybindings.js";
 import { LGraphEventTarget } from "./eventtarget.js";
 
 /**
- * onSelectionChange (with `selected_nodes`, as before), then `selection-changed {nodes, items}`.
+ * onSelectionChange (with `selected_nodes`, as before, then `{reason}`), then
+ * `selection-changed {nodes, items, reason}`. The reason says what changed the selection:
+ * "pointer", "keyboard", "context-menu" (a node selected to open its menu) or "api" (code).
  * A function, not a method: the selection methods also run on canvas-like objects (`deselectNode.call(obj, node)`).
  */
 function selectionChanged(canvas) {
-    CallbackHandler.fireHookThenEvent(canvas, "onSelectionChange", [canvas.selected_nodes], canvas, "selection-changed",
-        () => ({ nodes: Object.values(canvas.selected_nodes), items: canvas.selectedItems }));
+    const reason = canvas._selectionReason ?? "api";
+    CallbackHandler.fireHookThenEvent(canvas, "onSelectionChange", [canvas.selected_nodes, { reason }], canvas, "selection-changed",
+        () => ({ nodes: Object.values(canvas.selected_nodes), items: canvas.selectedItems, reason }));
 }
 
 // Clip the segment parameter to both axes. Bounding boxes alone overselect diagonal wires.
@@ -770,9 +773,11 @@ export class LGraphCanvas {
         LiteGraph.log_info("[lgraphcanvas]", "BINDing events", canvas, document);
 
         // Pointer
-        this._mousedown_callback = this.processMouseDown.bind(this);
+        // pointer and key handlers label the selection changes they cause (selection-changed reason)
+        this._mousedown_callback = (e) => this.withSelectionReason("pointer", () => this.processMouseDown(e));
         this._mousemove_callback = this.processMouseMove.bind(this);
-        this._mouseup_callback = this.processMouseUp.bind(this);
+        this._mouseup_callback = (e) => this.withSelectionReason("pointer", () => this.processMouseUp(e));
+        this._key_callback = (e) => this.withSelectionReason("keyboard", () => this.processKey(e));
         canvas.addEventListener("pointerdown", this._mousedown_callback); //, true);
         canvas.addEventListener("pointermove", this._mousemove_callback);
         canvas.addEventListener("pointerleave", this._forgetKeyboardPointer);
@@ -785,8 +790,8 @@ export class LGraphCanvas {
         canvas.addEventListener("wheel", this.processMouseWheel);
 
         // Keyboard
-        canvas.addEventListener("keydown", this.processKey);
-        document.addEventListener("keyup", this.processKey); // in document, otherwise it doesn't fire keyup
+        canvas.addEventListener("keydown", this._key_callback);
+        document.addEventListener("keyup", this._key_callback); // in document, otherwise it doesn't fire keyup
         canvas.addEventListener("blur", this._endSpacePan); // a space released elsewhere does not keep panning
         ref_window.addEventListener("blur", this._endSpacePan);
 
@@ -830,8 +835,8 @@ export class LGraphCanvas {
         canvas.removeEventListener("wheel", this.processMouseWheel);
 
         // Keyboard
-        canvas.removeEventListener("keydown", this.processKey);
-        document.removeEventListener("keyup", this.processKey);
+        canvas.removeEventListener("keydown", this._key_callback);
+        document.removeEventListener("keyup", this._key_callback);
         canvas.removeEventListener("blur", this._endSpacePan);
         ref_window.removeEventListener("blur", this._endSpacePan);
         if (this._space_pan) this._endSpacePan();
@@ -4778,11 +4783,26 @@ export class LGraphCanvas {
 
     _openPointerContextMenu(node, event) {
         if (node) {
-            if (Object.keys(this.selected_nodes).length && (this.selected_nodes[node.id] || event.shiftKey || event.ctrlKey || event.metaKey)) {
-                if (!this.selected_nodes[node.id]) this.selectNodes([node], true);
-            } else this.selectNodes([node]);
+            this.withSelectionReason("context-menu", () => {
+                if (Object.keys(this.selected_nodes).length && (this.selected_nodes[node.id] || event.shiftKey || event.ctrlKey || event.metaKey)) {
+                    if (!this.selected_nodes[node.id]) this.selectNodes([node], true);
+                } else this.selectNodes([node]);
+            });
         }
         return this.processContextMenu(node, event);
+    }
+
+    /**
+     * Runs fn with selection changes labelled by reason (the `reason` of selection-changed and the
+     * second argument of onSelectionChange). Nested calls use the innermost reason.
+     * @param {"pointer"|"keyboard"|"context-menu"|"api"} reason
+     * @param {Function} fn
+     * @returns {*} what fn returns
+     */
+    withSelectionReason(reason, fn) {
+        const previous = this._selectionReason;
+        this._selectionReason = reason;
+        try { return fn(); } finally { this._selectionReason = previous; }
     }
 
     openContextMenuAtPointer() {
@@ -4846,6 +4866,55 @@ export class LGraphCanvas {
         ds.offset[0] = (vx + width / 2) / ds.scale - (left + right) / 2;
         ds.offset[1] = (vy + height / 2) / ds.scale - (top + bottom) / 2;
         this.setDirty(true, true);
+    }
+
+    /**
+     * Highlights nodes without selecting them, for a host or an extension (for example: the
+     * nodes bound to the object selected elsewhere). Each owner holds one highlight; setting it
+     * again replaces it. Highlights are drawn as an outline around the node, are not saved, and
+     * leave the selection alone.
+     * @param {*} owner any key, such as a string or the caller itself
+     * @param {Array<LGraphNode|number|string>} nodes nodes, or ids in the graph shown now
+     * @param {{color?: string}} [style]
+     * @returns {Function} clears this highlight (same as clearHighlight(owner))
+     */
+    setHighlight(owner, nodes, { color = LGraphCanvas.HIGHLIGHT_COLOR } = {}) {
+        this._highlights ??= new Map();
+        const resolved = new Set();
+        for (const entry of nodes ?? []) {
+            const node = typeof entry === "object" ? entry : this.graph?.getNodeById(entry);
+            if (node) resolved.add(node);
+        }
+        if (resolved.size) this._highlights.set(owner, { nodes: resolved, color });
+        else this._highlights.delete(owner);
+        this.setDirty(true, false);
+        return () => this.clearHighlight(owner);
+    }
+
+    /** Removes an owner's highlight (setHighlight); other owners keep theirs. */
+    clearHighlight(owner) {
+        if (this._highlights?.delete(owner)) this.setDirty(true, false);
+    }
+
+    /** The highlight colours of a node, one per owner that highlights it, in the order they were set. */
+    getNodeHighlights(node) {
+        if (!this._highlights?.size) return [];
+        const colors = [];
+        for (const { nodes, color } of this._highlights.values()) if (nodes.has(node)) colors.push(color);
+        return colors;
+    }
+
+    /**
+     * Brings nodes into view: frames them (as Jump does) when they are in the graph shown now.
+     * @param {Array<LGraphNode|number|string>} nodes nodes or ids
+     * @returns {boolean} whether any node was in the shown graph
+     */
+    revealNodes(nodes) {
+        const shown = (nodes ?? []).map((entry) => typeof entry === "object" ? entry : this.graph?.getNodeById(entry))
+            .filter((node) => node && node.graph === this.graph);
+        if (!shown.length) return false;
+        this.frameItems(shown);
+        return true;
     }
 
     /** Search the displayed graph, prioritizing groups and annotations over other nodes. */
@@ -7033,6 +7102,22 @@ export class LGraphCanvas {
             }, ctx);
         }
 
+        // highlights set by hosts and extensions (setHighlight), outside the selection marker
+        const highlights = this.getNodeHighlights(node);
+        if (highlights.length) {
+            ctx.save();
+            ctx.lineWidth = 2.5;
+            highlights.slice(0, 3).forEach((color, index) => {
+                const pad = 10 + index * 4;
+                ctx.beginPath();
+                ctx.roundRect(area[0] - pad, area[1] - pad, area[2] + pad * 2, area[3] + pad * 2, [this.round_radius + pad / 2]);
+                ctx.strokeStyle = color;
+                ctx.globalAlpha = 0.9;
+                ctx.stroke();
+            });
+            ctx.restore();
+        }
+
         // render selection marker
         if (selected) {
             node.processCallbackHandlers("onBounding",{
@@ -7871,6 +7956,8 @@ export class LGraphCanvas {
 
     /** title-box colours for execution states (setting LiteGraph.Canvas.ExecutionOverlays) */
     static EXECUTION_STATUS_COLORS = { queued: "#888", running: "#FC3", done: "#5C5", error: "#E44", skipped: "#666" };
+    /** default colour of setHighlight outlines */
+    static HIGHLIGHT_COLOR = "#4CF";
 
     /** true when execution overlays are drawn (setting `LiteGraph.Canvas.ExecutionOverlays`) */
     executionOverlaysEnabled() {

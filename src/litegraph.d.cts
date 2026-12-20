@@ -1681,7 +1681,7 @@ export interface LGraphCanvasEventMap {
     "subgraph-closed": { graph: LGraph; subgraph: LGraph; node: LGraphNode | null };
     /** the viewport attached to, switched to, or detached from a graph */
     "canvas-graph-changed": { graph: LGraph | null; previous: LGraph | null };
-    "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute | LLink> };
+    "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute | LLink>; reason: SelectionChangeReason };
     disposed: { canvas: LGraphCanvas };
     /** a registered command ran on this canvas; source identifies the keyboard, menu, panel or API */
     "command-executed": { canvas: LGraphCanvas; commandId: string; source: string };
@@ -2130,7 +2130,18 @@ export declare class LGraphCanvas {
     /** Called by `LGraphCanvas.processNodeDblClicked` */
     onNodeDblClicked: ((node: LGraphNode) => void) | null;
     /** Called by `LGraphCanvas.selectNodes` */
-    onSelectionChange: ((nodes: Record<GraphId, LGraphNode>) => void) | null;
+    /** Called when the selection changes; `info.reason` says what changed it. */
+    onSelectionChange: ((nodes: Record<GraphId, LGraphNode>, info: { reason: SelectionChangeReason }) => void) | null;
+    /** Runs fn with selection changes labelled by reason (selection-changed `reason`); nested calls use the innermost. */
+    withSelectionReason<T>(reason: SelectionChangeReason, fn: () => T): T;
+    /** Highlights nodes without selecting them; one highlight per owner, replaced when set again, not saved. Returns a function that clears it. */
+    setHighlight(owner: unknown, nodes: Array<LGraphNode | GraphId>, style?: { color?: string }): () => void;
+    /** Removes an owner's highlight; other owners keep theirs. */
+    clearHighlight(owner: unknown): void;
+    /** The highlight colours of a node, one per owner that highlights it. */
+    getNodeHighlights(node: LGraphNode): string[];
+    /** Frames the given nodes that are in the graph shown now; false when none is. */
+    revealNodes(nodes: Array<LGraphNode | GraphId>): boolean;
     /** Called by `LGraphCanvas.showSearchBox` */
     onSearchBox:
         | ((
@@ -2424,6 +2435,8 @@ export declare class LGraphCanvas {
     getNodeTitleDecorations(node: LGraphNode, ctx?: CanvasRenderingContext2D | null): { buttons: Array<{ button: NodeTitleButton; rect: number[] }>; badges: Array<{ badge: NodeBadge; rect: number[] }>; font: string };
     drawNodeTitleDecorations(node: LGraphNode, ctx: CanvasRenderingContext2D, title_height: number): void;
     static EXECUTION_STATUS_COLORS: Record<ExecutionStatus, string>;
+    /** default colour of setHighlight outlines */
+    static HIGHLIGHT_COLOR: string;
     /** drag data type for a node type dropped on the canvas (inserted through LiteGraph.palette) */
     static NODE_DRAG_MIME: string;
     /** The notice shown while custom outputs are off. */
@@ -2688,7 +2701,7 @@ export interface LGraphCanvasHooks {
     // selection and moves
     onNodeSelected: [node: LGraphNode];
     onNodeDeselected: [node: LGraphNode];
-    onSelectionChange: [selected: Record<string, LGraphNode>];
+    onSelectionChange: [selected: Record<string, LGraphNode>, info: { reason: SelectionChangeReason }];
     onNodeMoved: [node: LGraphNode, selected: Record<string, LGraphNode>];
     onNodeDblClicked: [node: LGraphNode];
     onGroupMoving: [group: LGraphGroup, dx: number, dy: number];
@@ -3058,6 +3071,9 @@ export interface ExtensionContext {
     listen(target: CallbackHost<any> | { events: LGraphEventTarget<any, any> }, name: string, listener: (...args: any[]) => any, options?: CallbackOptions & ListenerOptions): () => void;
     addDisposer(dispose: () => void): () => void;
 }
+/** What changed a canvas selection: a pointer gesture, a key or command, a node selected to open its menu, or code. */
+export type SelectionChangeReason = "pointer" | "keyboard" | "context-menu" | "api";
+
 export interface ExtensionDefinition {
     name: string;
     label?: string;

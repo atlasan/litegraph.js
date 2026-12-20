@@ -269,7 +269,7 @@ The tables below are generated from those maps by `npm run docs:callbacks` (`too
 |  | `onDropItem` | `event: DragEvent` |
 | Selection and moves | `onNodeSelected` | `node: LGraphNode` |
 |  | `onNodeDeselected` | `node: LGraphNode` |
-|  | `onSelectionChange` | `selected: Record<string, LGraphNode>` |
+|  | `onSelectionChange` | `selected: Record<string, LGraphNode>, info: { reason: SelectionChangeReason }` |
 |  | `onNodeMoved` | `node: LGraphNode, selected: Record<string, LGraphNode>` |
 |  | `onNodeDblClicked` | `node: LGraphNode` |
 |  | `onGroupMoving` | `group: LGraphGroup, dx: number, dy: number` |
@@ -348,7 +348,7 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `subgraph-opened` | `{ graph: LGraph; parent: LGraph \| null }` |  |
 | `subgraph-closed` | `{ graph: LGraph; subgraph: LGraph; node: LGraphNode \| null }` |  |
 | `canvas-graph-changed` | `{ graph: LGraph \| null; previous: LGraph \| null }` | the viewport attached to, switched to, or detached from a graph |
-| `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute \| LLink> }` |  |
+| `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute \| LLink>; reason: SelectionChangeReason }` |  |
 | `disposed` | `{ canvas: LGraphCanvas }` |  |
 | `command-executed` | `{ canvas: LGraphCanvas; commandId: string; source: string }` | a registered command ran on this canvas; source identifies the keyboard, menu, panel or API |
 | `viewport-changed` | `{ offset: [number, number]; scale: number; visible_area: number[] }` | the view moved or zoomed (checked once per drawn frame) |

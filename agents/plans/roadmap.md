@@ -426,6 +426,14 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
 - [Feature map](../memories/research/ecosystem-study/2026-12-20-comfyui-litegraph-feature-map.md#links-and-routing) L4, L5 and L8. Core owns undoable label and visibility edits, persistence and transfer. ComfyInterop translates object fields. The optional [Link tools extension](../../src/extensions/link_tools.js) owns menus, badge stacks and temporary reveal. See [model tests](../../test/link-presentation.test.js) and [canvas tests](../../test/link-tools.test.js).
 - L6 and L7 implemented in Link tools. Graph-local output aliases support typed input rebinding and moving an entire fan-out. Ctrl-click and Ctrl+Alt-drag select wires for batch actions and endpoint navigation. Core exposes socket menu contributions, box selection handlers and rectangle hit testing. [Guide](../../docs/guide.md#named-outputs) · [Firefox scenario](../../tools/browser/smoke.mjs).
 
+## Host customization seams track
+
+- [Plan](2026-12-20-host-customization-seams.md), done on `LG/dev_host_customization` (2026-12-20). These seams came up when nunuStudio moved to LG/dev:
+  - H1: quick nodes honour the node filter.
+  - H2: the `litegraph.extensions(.mini).js` module and `registerBundledExtensions`.
+  - H3: a selection-change reason.
+  - H4: `setHighlight` / `revealNodes`.
+
 ## Deferred (each needs its own proposal)
 
 Virtual/broadcast links, link routing as default, app mode / published parameters, graph tabs, remote pack registry, TypeScript migration, renderer change, async workflow scheduler.

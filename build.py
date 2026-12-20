@@ -149,6 +149,7 @@ lib_extensions_files = [
     "./src/extensions/link_tools.js",
     "./src/extensions/graph_status.js",
     "./src/extensions/comfy_interop.js",
+    "./src/extensions/bundled.js",
 ]
 
 static_inclusions = [
@@ -179,8 +180,34 @@ js_files_lists = [
     {
         "output_filename": "litegraph.core.js",
         "js_files": lib_js_files
-    }
+    },
+    # The editor extensions as an ES module over a core bundle, for hosts that load the core
+    # bundle themselves and keep the extensions out of their runtime. Registers nothing when
+    # loaded: call registerBundledExtensions. Browser ESM only.
+    {
+        "output_filename": "litegraph.extensions.js",
+        "js_files": lib_extensions_files,
+        "esm_core": "./litegraph.js",
+    },
+    {
+        "output_filename": "litegraph.extensions.mini.js",
+        "js_files": lib_extensions_files,
+        "esm_core": "./litegraph.mini.js",
+    },
 ]
+
+# Core exports the extension sources import from other modules.
+EXTENSION_CORE_IMPORTS = ["LiteGraph", "LinkConnector", "SubgraphDefs"]
+
+
+def make_extensions_module(path, core):
+    """Imports the core bundle instead of the core modules and drops the side-effect registrations."""
+    with open(path, "r", encoding="utf-8") as f:
+        data = f.read()
+    data = re.sub(r'^registerExtension_\w+\(\);\s*$', '', data, flags=re.MULTILINE)
+    header = f'import {{ {", ".join(EXTENSION_CORE_IMPORTS)} }} from "{core}";\n'
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(header + data)
 
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"
@@ -369,6 +396,10 @@ def build(output):
         filename = entry["output_filename"]
         minify = options["minify"] and ".mini." in filename
         concatenate_js_files(entry["js_files"], filename, build_folder, remove_imports=True)
+        if "esm_core" in entry:
+            make_extensions_module(build_folder / filename, entry["esm_core"])
+            pack_js_files(build_folder / filename, filename, build_folder, minify=minify)
+            continue
         pack_js_files(build_folder / filename, filename, build_folder, minify=minify)
 
         node_filename = filename.replace(".js", ".cjs")

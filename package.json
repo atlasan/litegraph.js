@@ -58,7 +58,8 @@
         "src/litegraph.d.cts",
         "src/litegraph.core.d.ts",
         "src/litegraph.full.d.cts",
-        "src/litegraph.node.d.cts"
+        "src/litegraph.node.d.cts",
+        "src/litegraph.extensions.d.ts"
     ],
     "bugs": {
         "url": "https://github.com/atlasan/litegraph.js/issues"
@@ -111,7 +112,13 @@
             "types": "./src/litegraph.node.d.cts",
             "default": "./build_node/litegraph_nodejs.full.cjs"
         },
+        "./extensions": {
+            "types": "./src/litegraph.extensions.d.ts",
+            "default": "./build/litegraph.extensions.js"
+        },
         "./build/litegraph.core.js": "./build/litegraph.core.js",
+        "./build/litegraph.extensions.js": "./build/litegraph.extensions.js",
+        "./build/litegraph.extensions.mini.js": "./build/litegraph.extensions.mini.js",
         "./build/litegraph.full.js": "./build/litegraph.full.js",
         "./build/litegraph.full.mini.js": "./build/litegraph.full.mini.js",
         "./build/litegraph.js": "./build/litegraph.js",

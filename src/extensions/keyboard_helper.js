@@ -12,7 +12,7 @@ import { LiteGraph } from "../litegraph.js";
  * | tab / shift+tab       | select the next/previous connected node   |
  * | f                     | center on the selection (or recenter)     |
  * | ctrl+g                | group the selection; nothing selected: an empty group at the pointer |
- * | hold a key + click    | place a node of the type mapped to that key (`LiteGraph.Canvas.QuickNodes`) |
+ * | hold a key + click    | place a node of the type mapped to that key (`LiteGraph.Canvas.QuickNodes`), if the graph accepts it |
  *
  * Moves are undoable: holding an arrow key is one undo step per key press.
  */
@@ -28,18 +28,41 @@ const KEYBOARD_HELPER_SETTINGS = [
         tooltip: "Hold a key from Quick node keys and click empty canvas or a group's body: a node of the mapped type is placed there and selected, as one undo step. Off: such clicks act as usual." },
     { id: QUICK, name: "Quick node keys (key → node type)", type: "json",
         default: () => ({ 1: "basic/const", 2: "basic/string", 3: "basic/boolean", 4: "basic/watch", 5: "basic/console" }),
-        tooltip: "Which node each key places, as {\"key\": \"node/type\"}, for example {\"1\": \"basic/const\", \"w\": \"basic/watch\"}. Keys are single characters or key names (lower case); avoid keys that already run a command, such as f, a or d. Unknown types are skipped." },
+        tooltip: "Which node each key places, as {\"key\": \"node/type\"}, for example {\"1\": \"basic/const\", \"w\": \"basic/watch\"}. Keys are single characters or key names (lower case); avoid keys that already run a command, such as f, a or d. A key places a node only where the graph accepts its type (the node filter, as in the canvas menu). For graphs with a node filter, add a map under the filter's name, for example {\"shader\": {\"1\": \"shader/const\"}}; it comes before the plain keys. Unknown types are skipped." },
 ];
 
-const quickNodeKeys = () => {
-    const map = LiteGraph.settings?.get(QUICK);
-    return map && typeof map === "object" && !Array.isArray(map) ? map : {};
-};
+/** the node filter a canvas applies: its own, else its graph's; null for ordinary graphs */
+const canvasFilter = (canvas) => canvas?.filter || canvas?.graph?.filter || null;
+
+/**
+ * The key → node type map for a canvas (setting `LiteGraph.Canvas.QuickNodes`): string entries
+ * apply to every graph, an object entry named after a node filter applies to graphs with that
+ * filter and comes first. Only types the graph accepts are kept (the canvas menu's rule:
+ * `LiteGraph.palette.acceptsInGraph`).
+ */
+export function quickNodeKeys(canvas = null) {
+    const setting = LiteGraph.settings?.get(QUICK);
+    if (!setting || typeof setting !== "object" || Array.isArray(setting)) return {};
+    const filter = canvasFilter(canvas);
+    const scoped = filter && setting[filter] && typeof setting[filter] === "object" && !Array.isArray(setting[filter]) ? setting[filter] : {};
+    const accepts = (type) => {
+        if (typeof type !== "string") return false;
+        if (LiteGraph.palette?.acceptsInGraph) return LiteGraph.palette.acceptsInGraph(type, { filter });
+        const ctor = LiteGraph.registered_node_types?.[type];
+        return !!ctor && (ctor.filter ?? null) === filter;
+    };
+    const map = {};
+    for (const [key, type] of [...Object.entries(setting), ...Object.entries(scoped)]) {
+        if (accepts(type)) map[key.toLowerCase()] = type;
+        else delete map[key.toLowerCase()];
+    }
+    return map;
+}
 
 /** a node of the type mapped to a held key, placed at a graph position; null when none */
 function placeQuickNode(canvas, key, pos) {
-    const type = quickNodeKeys()[String(key).toLowerCase()];
-    if (typeof type !== "string" || !LiteGraph.registered_node_types?.[type] || !canvas.graph) return null;
+    const type = quickNodeKeys(canvas)[String(key).toLowerCase()];
+    if (typeof type !== "string" || !canvas.graph) return null;
     let node = null;
     canvas.graph.transact("quickNode", () => {
         node = LiteGraph.createNode(type);
@@ -242,8 +265,8 @@ export const keyboardHelperExtension = {
             scope.addDisposer(canvas.addPressHandler("canvas", ({ pos }, e) => {
                 if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || canvas.live_mode) return false;
                 if (LiteGraph.settings?.get(QUICK + ".Enabled") === false || !held.size) return false;
-                const map = quickNodeKeys();
-                const key = [...held].reverse().find((k) => typeof map[k] === "string" && LiteGraph.registered_node_types?.[map[k]]);
+                const map = quickNodeKeys(canvas);
+                const key = [...held].reverse().find((k) => typeof map[k] === "string");
                 if (!key) return false;
                 canvas.pointer.onClick = () => placeQuickNode(canvas, key, pos);
                 return true;
