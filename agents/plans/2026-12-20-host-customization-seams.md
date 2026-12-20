@@ -42,6 +42,8 @@ Once each step lands in `LG/dev`, the host makes these changes:
 3. Drop the `openingMenu` capture in `LiteGraphEditor.js` (H3).
 4. Build scene → graph highlighting on H4.
 
+All four are done in nunuStudio [`6c5dec05b`](https://github.com/atlasan/nunuStudio_LiteGraph/commit/6c5dec05b89111af3b8e5812594527c29bd81043) and aligned with `LG/dev` in [`af3de9adb`](https://github.com/atlasan/nunuStudio_LiteGraph/commit/af3de9adb8999f37d2cca8120b1a3b4344df218f). The host checks are listed in the History entry for the merge, below.
+
 ## Risks and open questions
 
 - H2: should `registerBundledExtensions` keep the current side-effect registration for the `full` bundles? Recommended: yes, the full bundles call it themselves.
@@ -54,3 +56,4 @@ Once each step lands in `LG/dev`, the host makes these changes:
   - `registerBundledExtensions` is exported from the extensions module, not set on `LiteGraph`.
   - There is no `"undo"` reason: undo changes the graph, and selection changes that follow are labelled `"api"`.
   - The extensions module is browser ESM only, with no CommonJS output.
+- 2026-12-20: merged into `LG/dev` as `78c9ac6c` (`npm run check` passed on the same tree at `3132ba32`: Jest 1907, integration 247, build artifacts 14, browser smoke 46/46, execution parity 5/5). The host vendors that build, with byte-identical bundles, at [`af3de9adb`](https://github.com/atlasan/nunuStudio_LiteGraph/blob/af3de9adb8999f37d2cca8120b1a3b4344df218f/source/lib/litegraph/README.md). There, the LiteGraph and Shader Graph e2e specs pass (100/100), and the editor was checked by hand. The paired `host-seams-2026-12-20` tags cross-link both repositories.
