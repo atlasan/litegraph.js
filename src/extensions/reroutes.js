@@ -15,7 +15,8 @@ import { LinkConnector } from "../linkconnector.js";
  *   link menu with "Add reroute here", a node dropped on a wire inserted into it;
  * - waypoints while dragging a link (a key, or a click in click-to-connect), "Add reroute here" in
  *   the release menus, and the route a node picked from that menu takes;
- * - the command "Delete selection, with the links through selected reroutes" (Shift+Delete);
+ * - commands: "Delete selection, with the links through selected reroutes" (Shift+Delete),
+ *   Straighten reroutes (Q), Select chains, Remove the reroutes on links, Insert a reroute (R);
  * - drawing: reroutes as rings with a flow arrow and a link handle, curves that pass smoothly
  *   through reroutes, the hovered route highlighted, a hint on unconnected reroutes.
  *
@@ -76,6 +77,10 @@ export const REROUTE_SETTINGS = [
         tooltip: "The menu of a link released on empty space offers a reroute at that point, kept as a floating chain on the slot to finish later." },
     { id: ID + "MenuNodeRoute", name: "A node picked from the release menu takes the route", type: "boolean", default: true,
         tooltip: "Its link runs through the waypoints of the drag, or the reroutes of a moved link. Off: the new link is direct, and the waypoints stay as a floating chain." },
+    { id: ID + "StraightenTo", name: "Straighten reroutes (Q) lines them up with", type: "combo", default: "source", options: [
+        { text: "The source side: the output, or the reroute before", value: "source" },
+        { text: "The target side: the input, or the reroute after", value: "target" },
+    ], tooltip: "The command Straighten reroutes (key Q) moves the selected reroutes, or the hovered one, to the height of the point before them on their route, as Unreal's Q does; selected neighbours end up on one line. A floating chain uses the end it has." },
     { id: ID + "Shape", name: "Reroute look", type: "combo", default: "ring", options: [
         { text: "A ring with an arrow showing the flow", value: "ring" }, { text: "A dot (classic)", value: "dot" },
     ], tooltip: "The ring points from the output toward the input, so a reroute does not look like a link's centre marker. Zoomed out below half size it is drawn as a plain dot. With this extension off, the classic dot." },
@@ -90,6 +95,90 @@ export const REROUTE_SETTINGS = [
         tooltip: "Hovering a reroute that hangs from one slot only shows what can be done with it: drag it to connect, or drop a link on it." },
     { id: ID + "Nub", name: "Link handle on a hovered reroute", type: "boolean", default: true,
         tooltip: "A small handle on the flow side of a hovered or selected ring: dragging it starts a new link from the reroute's source, routed through it (as Shift-drag does). Needs the ring look." },
+];
+
+/** the selected reroutes, or the hovered one */
+function targetReroutes(canvas) {
+    const graph = canvas?.graph;
+    if (!graph) return [];
+    const selected = (canvas.selectedItems ?? []).filter((item) => graph.reroutes.get(item?.id) === item);
+    if (selected.length) return selected;
+    const hovered = canvas.over_reroute;
+    return hovered && graph.reroutes.get(hovered.id) === hovered ? [hovered] : [];
+}
+
+/** the links through the selected reroutes and of the selected nodes, else the hovered link */
+function targetLinks(canvas) {
+    const graph = canvas?.graph;
+    if (!graph) return [];
+    const links = new Set();
+    const used = graph.getRerouteLinkIds();
+    for (const reroute of targetReroutes(canvas)) for (const id of used.get(reroute.id) ?? []) links.add(graph.links[id]);
+    for (const node of Object.values(canvas.selected_nodes ?? {})) {
+        for (const input of node.inputs ?? []) if (input.link != null) links.add(graph.links[input.link]);
+        for (const output of node.outputs ?? []) for (const id of output.links ?? []) links.add(graph.links[id]);
+    }
+    if (!links.size && canvas.over_link_center && graph.links[canvas.over_link_center.id] === canvas.over_link_center) links.add(canvas.over_link_center);
+    return [...links].filter((link) => link && link.parentId !== undefined);
+}
+
+/** the wire under the pointer (keyboard commands), or the hovered link's centre */
+function wireUnderPointer(canvas) {
+    const [x, y] = canvas.graph_mouse ?? [NaN, NaN];
+    const hit = Number.isFinite(x) ? canvas.wireAt(x, y) : null;
+    if (hit) return { link: hit.link, segment: hit.segment, pos: [hit.pos[0], hit.pos[1]] };
+    const link = canvas.over_link_center;
+    if (link?._pos && !link._markerHidden && canvas.graph?.links[link.id] === link) {
+        return { link, segment: canvas.graph.getRerouteChain(link).length, pos: [link._pos[0], link._pos[1]] };
+    }
+    return null;
+}
+
+const editable = (ctx) => !!ctx.canvas?.graph && !ctx.canvas.read_only;
+
+/** the reroute commands (category "reroute") */
+const REROUTE_COMMANDS = [
+    {
+        id: "litegraph.reroute.straighten",
+        label: "Straighten reroutes (line up with their source)",
+        category: "reroute",
+        mutatesGraph: true,
+        when: (ctx) => editable(ctx) && targetReroutes(ctx.canvas).length > 0,
+        run: ({ canvas }) => canvas.graph.straightenReroutes(targetReroutes(canvas).map((r) => r.id), { to: rerouteSetting("StraightenTo", "source") }),
+    },
+    {
+        id: "litegraph.reroute.selectChain",
+        label: "Select the chains of the selected reroutes",
+        category: "reroute",
+        when: (ctx) => !!ctx.canvas?.graph && targetReroutes(ctx.canvas).length > 0,
+        run: ({ canvas }) => {
+            const reroutes = targetReroutes(canvas);
+            reroutes.forEach((reroute, i) => canvas.selectRerouteChain(reroute, i > 0));
+            return canvas.selectedItems?.length ?? 0;
+        },
+    },
+    {
+        id: "litegraph.reroute.removeOnLinks",
+        label: "Remove the reroutes on the selected links (links stay)",
+        category: "reroute",
+        mutatesGraph: true,
+        when: (ctx) => editable(ctx) && targetLinks(ctx.canvas).length > 0,
+        run: ({ canvas }) => canvas.graph.unrouteLinks(targetLinks(canvas)),
+    },
+    {
+        id: "litegraph.reroute.insert",
+        label: "Insert a reroute on the wire under the pointer",
+        category: "reroute",
+        when: (ctx) => editable(ctx) && !ctx.canvas.linkConnector?.isConnecting,
+        run: ({ canvas }) => {
+            const wire = wireUnderPointer(canvas);
+            if (!wire) {
+                canvas.showExecutionNotice?.("Point at a wire to insert a reroute", 2000);
+                return null;
+            }
+            return canvas.insertRerouteOnWire(wire.link, wire.segment, wire.pos);
+        },
+    },
 ];
 
 /** the ring radius, in graph units */
@@ -443,14 +532,29 @@ export const reroutesExtension = {
         category: "edit",
         when: (ctx) => !!ctx.canvas?.graph && !ctx.canvas.read_only,
         run: ({ canvas }) => canvas.deleteSelected({ withLinks: true }),
-    }],
-    keybindings: [{ combo: "shift+delete", commandId: "litegraph.edit.deleteWithLinks" }],
+    }, ...REROUTE_COMMANDS],
+    keybindings: [
+        { combo: "shift+delete", commandId: "litegraph.edit.deleteWithLinks" },
+        { combo: "q", commandId: "litegraph.reroute.straighten" },
+        { combo: "r", commandId: "litegraph.reroute.insert" },
+    ],
     menus: {
         // the link menu opened at a point of the wire
-        link: (ctx) => (ctx.at?.pos && !ctx.at.reroute && ctx.link && rerouteSetting("WireMenu", true) ? [{
-            content: "Add reroute here",
-            callback: () => ctx.canvas.insertRerouteOnWire(ctx.link, ctx.at.segment, ctx.at.pos),
-        }] : []),
+        link: (ctx) => {
+            // the menu of a reroute (right click on it): straighten it
+            if (ctx.at?.reroute) {
+                const graph = ctx.canvas?.graph;
+                return graph && !ctx.canvas.read_only ? [{
+                    content: "Straighten reroute (Q)",
+                    callback: () => graph.transact("litegraph.reroute.straighten", () =>
+                        graph.straightenReroutes([ctx.at.reroute.id], { to: rerouteSetting("StraightenTo", "source") })),
+                }] : [];
+            }
+            return ctx.at?.pos && ctx.link && rerouteSetting("WireMenu", true) ? [{
+                content: "Add reroute here",
+                callback: () => ctx.canvas.insertRerouteOnWire(ctx.link, ctx.at.segment, ctx.at.pos),
+            }] : [];
+        },
         // the menus of a link released on empty space
         "link-release": (ctx) => (ctx.dropped && rerouteSetting("ReleaseMenuReroute", true) ? [{
             content: "Add reroute here",

@@ -677,7 +677,7 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 
 **What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
 
-**Basic reroutes and the Reroute editing extension:** the core loads, saves and draws reroutes (ComfyUI 0.4 and version 1), keeps floating ones, and has the basic gestures: a drag moves a reroute, Shift-drag starts a link from it, a double click selects it, and a link's centre marker opens the link menu (a drag on it moves the target end). Everything else below (drag and double-click modes, Alt+click, drops on reroutes, reroutes added along a wire, waypoints, **Add reroute here**, node on wire, Shift+Delete with links) comes from the **Reroute editing** extension (`litegraph.reroutes`, `src/extensions/reroutes.js`). It is on in the bundles and the editor; switch it off in **Options → Settings → Extensions** or with `LiteGraph.extensions.setEnabled("litegraph.reroutes", false)` for the basic, compatible behaviour. Its settings are the `LiteGraph.Canvas.Reroute.*` rows below, except the two hit radii, which the core owns.
+**Basic reroutes and the Reroute editing extension:** the core loads, saves and draws reroutes (ComfyUI 0.4 and version 1), keeps floating ones, and has the basic gestures: a drag moves a reroute, Shift-drag starts a link from it, a double click selects it, and a link's centre marker opens the link menu (a drag on it moves the target end). Everything else below (drag and double-click modes, Alt+click, drops on reroutes, reroutes added along a wire, waypoints, **Add reroute here**, node on wire, Shift+Delete with links, the reroute commands and the ring drawing) comes from the **Reroute editing** extension (`litegraph.reroutes`, `src/extensions/reroutes.js`). It is on in the bundles and the editor; switch it off in **Options → Settings → Extensions** or with `LiteGraph.extensions.setEnabled("litegraph.reroutes", false)` for the basic, compatible behaviour. Its settings are the `LiteGraph.Canvas.Reroute.*` rows below, except the two hit radii, which the core owns.
 
 **Reroutes:**
 - Dragging a reroute moves it; Shift-drag starts a new link from the output that feeds it, routed through it. `LiteGraph.Canvas.Reroute.Drag` `link` swaps the two.
@@ -703,6 +703,13 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 - Hovering an unconnected reroute shows what it can do: "Unconnected route: drag to connect, or drop a link here" (`FloatingHint`).
 - `Shape` `dot` and `RingSize` change the look. With the extension off, reroutes are the classic dots.
 - In code: `canvas.addRerouteRenderer(draw)` draws reroutes another way, `canvas.addLinkPathDirections(fn)` sets the directions segments leave and enter with (the spline router takes vectors, `vectorDirs`), `LGraphCanvas.pathTangents(points)`, `canvas.getRerouteFlow(reroute)`, `canvas.over_reroute`.
+
+**Reroute commands** (Reroute editing, category `reroute`; keys can be changed in **Keyboard Shortcuts**):
+- **Straighten reroutes** (`Q`, `litegraph.reroute.straighten`): the selected reroutes, or the hovered one, take the height of the point before them on their route, as Unreal's Q does; selected neighbours end up on one line, as one undo step. `LiteGraph.Canvas.Reroute.StraightenTo` `target` lines them up with the input side instead. Also **Straighten reroute (Q)** in a reroute's right-click menu.
+- **Select the chains** (`litegraph.reroute.selectChain`): every reroute on the links through the selected reroutes.
+- **Remove the reroutes on links** (`litegraph.reroute.removeOnLinks`): the links through the selected reroutes and of the selected nodes (or the hovered link) become direct; reroutes that no other link uses are removed, shared ones stay.
+- **Insert a reroute** (`R`, `litegraph.reroute.insert`): on the wire under the pointer, in that segment; elsewhere a notice says to point at a wire.
+- In code: `graph.straightenReroutes(ids, {to})`, `graph.unrouteLinks(links)`.
 
 **Waypoints while dragging a link:** lay out the route as you draw the link.
 - While dragging a link, press **R**: a reroute is dropped at the pointer and the link goes on from it. In click-to-connect, a click on empty canvas does the same, and a double click ends the link there.
@@ -770,6 +777,7 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.Reroute.AltClick` | `true` | Alt+click removes a reroute (its links stay) or deletes a wire's link |
 | `LiteGraph.Canvas.Reroute.DropOnReroute` | `true` | a link dropped on a reroute connects through it; `false`: the reroute is empty canvas for a drop |
 | `LiteGraph.Canvas.Reroute.ReleaseMenuReroute` | `true` | **Add reroute here** in the menu of a link released on empty space |
+| `LiteGraph.Canvas.Reroute.StraightenTo` | `source` | **Straighten reroutes** (`Q`) lines reroutes up with the point before them; `target`: with the point after them |
 | `LiteGraph.Canvas.Reroute.Shape` | `ring` | a ring with an arrow showing the flow; `dot`: the classic dot |
 | `LiteGraph.Canvas.Reroute.RingSize` | 6 | the ring's radius in graph units (3–20); it can be grabbed at least that far out |
 | `LiteGraph.Canvas.Reroute.Tangents` | `smooth` | spline curves pass through reroutes along their neighbours; `horizontal`: each segment leaves rightwards and arrives leftwards |
@@ -961,6 +969,8 @@ With the bundled extensions (full builds, or `editor_build.html`), these keys ar
 | `=` / `-` | Zoom in or out around the viewport center |
 | `?` | Open Keyboard Shortcuts |
 | Ctrl+G | Group the selection |
+| `Q` | Straighten the selected reroutes, or the hovered one (Reroute editing) |
+| `R` | Insert a reroute on the wire under the pointer (Reroute editing); while dragging a link, drop a waypoint |
 
 The `quick_connect` extension adds:
 - The settings `LiteGraph.LinkRelease.Action` and `LiteGraph.LinkRelease.ShiftAction` (`context-menu`, `search-box` or `none`). They choose what a link released on empty space opens, where `LiteGraph.release_link_on_empty_shows_menu` is on.

@@ -661,6 +661,10 @@ export declare class LGraph {
     floating_links: Map<number, FloatingLink>;
     /** routes a link through a reroute chain; floating links whose reroutes it now uses are dropped */
     routeLink(link: LLink, parentId: number | undefined): void;
+    /** lines reroutes up with the point before them (to "source") or after them ("target"); returns the moved ids */
+    straightenReroutes(ids: Iterable<number>, options?: { to?: 'source' | 'target' }): number[];
+    /** makes links direct again; removes reroutes nothing else uses; returns their ids */
+    unrouteLinks(links: Iterable<LLink>): number[];
     getFloatingLinkEnd(floating: FloatingLink): { node: LGraphNode; slot: number; isOutput: boolean } | null;
     /** attaches a reroute chain to one slot as a floating link; floating links within the chain are replaced */
     addFloatingLink(end: { node: LGraphNode; slot: number; isOutput: boolean }, parentId: number): FloatingLink | null;

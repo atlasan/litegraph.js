@@ -458,7 +458,7 @@ describe('R2 reroute gestures', () => {
             'LiteGraph.Canvas.Reroute.WireMenu', 'LiteGraph.Canvas.Reroute.NodeOnWire', 'LiteGraph.Canvas.Reroute.Waypoints',
             'LiteGraph.Canvas.Reroute.WaypointKey', 'LiteGraph.Canvas.Reroute.ClickToConnectClick',
             'LiteGraph.Canvas.Reroute.ReleaseMenuReroute', 'LiteGraph.Canvas.Reroute.MenuNodeRoute',
-            'LiteGraph.Canvas.Reroute.Shape', 'LiteGraph.Canvas.Reroute.RingSize', 'LiteGraph.Canvas.Reroute.Tangents',
+            'LiteGraph.Canvas.Reroute.StraightenTo', 'LiteGraph.Canvas.Reroute.Shape', 'LiteGraph.Canvas.Reroute.RingSize', 'LiteGraph.Canvas.Reroute.Tangents',
             'LiteGraph.Canvas.Reroute.ChainHover', 'LiteGraph.Canvas.Reroute.FloatingHint', 'LiteGraph.Canvas.Reroute.Nub',
         ]);
         expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.Drag')).toMatchObject({ type: 'combo', default: 'move' });
@@ -1136,7 +1136,7 @@ describe('R5b the reroute extension switched off: the core keeps basic, compatib
         LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DoubleClick', 'none');
         LiteGraph.extensions.setEnabled(NAME, false);
         LiteGraph.extensions.setEnabled(NAME, true);
-        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')).toHaveLength(26);
+        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')).toHaveLength(27);
         expect(LiteGraph.settings.get('LiteGraph.Canvas.Reroute.DoubleClick')).toBe('none');
         LiteGraph.extensions.setEnabled(NAME, false);
     });
@@ -1629,6 +1629,142 @@ describe('R6 drawing: rings with a flow arrow, smooth curves, the hovered route,
             const overlay = recorder();
             canvas._drawOverlays(overlay.ctx);
             expect(overlay.calls).toEqual([]);
+        } finally {
+            LiteGraph.extensions.setEnabled(NAME, true);
+        }
+    });
+});
+
+describe('R7 reroute commands and keys', () => {
+    const NAME = 'litegraph.reroutes';
+    const history = (graph) => graph.history.actionHistoryVersions.length;
+    let historyWas;
+    beforeEach(() => { historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true; });
+    afterEach(() => { LiteGraph.actionHistory_enabled = historyWas; });
+    /** src -> dst.b through r1, r2 */
+    function routed() {
+        const env = setup();
+        const link = env.src.connect(0, env.dst, 1);
+        const r1 = env.graph.addReroute([300, 300], link);
+        const r2 = env.graph.addReroute([420, 260], link);
+        env.canvas._wireHits = [];
+        drawLinks(env.canvas);
+        return { ...env, link, r1, r2 };
+    }
+    const run = (canvas, id) => LiteGraph.commands.execute(id, LiteGraph.commands.contextFor(canvas, { source: 'test' }));
+    const key = (canvas, k) => canvas.processKey({ type: 'keydown', key: k, code: 'Key' + k.toUpperCase(), target: canvas.canvas, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
+    const select = (canvas, items) => items.forEach((item, i) => canvas.selectItem(item, i > 0));
+
+    test('the commands are registered with their keys', () => {
+        const ids = LiteGraph.commands.list({ category: 'reroute' }).map((c) => c.id).sort();
+        expect(ids).toEqual(['litegraph.reroute.insert', 'litegraph.reroute.removeOnLinks', 'litegraph.reroute.selectChain', 'litegraph.reroute.straighten']);
+        expect(LiteGraph.keybindings.combosFor('litegraph.reroute.straighten')).toEqual(['q']);
+        expect(LiteGraph.keybindings.combosFor('litegraph.reroute.insert')).toEqual(['r']);
+        expect(LiteGraph.keybindings.combosFor('litegraph.reroute.selectChain')).toEqual([]);
+    });
+
+    test('Straighten (Q) lines the selected reroutes up with their source, as one undo step', () => {
+        const { graph, canvas, src, r1, r2 } = routed();
+        const y = Math.round(src.getConnectionPos(false, 0)[1]);
+        graph.addReroute([0, 0]); // an earlier history entry (the first change has no baseline)
+        select(canvas, [r1, r2]);
+        const before = history(graph);
+        expect(run(canvas, 'litegraph.reroute.straighten').executed).toBe(true);
+        expect(r1.pos).toEqual([300, y]);
+        expect(r2.pos).toEqual([420, y]);
+        expect(history(graph) - before).toBe(1);
+        graph.actionHistoryBack();
+        expect(graph.reroutes.get(r1.id).pos).toEqual([300, 300]);
+    });
+
+    test('Straighten to the target side; a single reroute takes its neighbour, not the slot', () => {
+        const { graph, canvas, dst, r1, r2 } = routed();
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.StraightenTo', 'target');
+        select(canvas, [r2]);
+        run(canvas, 'litegraph.reroute.straighten');
+        expect(r2.pos[1]).toBe(Math.round(dst.getConnectionPos(true, 1)[1]));
+        expect(r1.pos).toEqual([300, 300]);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.StraightenTo', 'source');
+        select(canvas, [r2]);
+        expect(graph.straightenReroutes([r2.id])).toEqual([r2.id]);
+        expect(r2.pos[1]).toBe(300); // the point before it is r1
+    });
+
+    test('the key Q straightens the hovered reroute when nothing is selected', () => {
+        const { canvas, src, r1 } = routed();
+        canvas.deselectAll?.();
+        canvas.processMouseMove(ev(...r1.pos, { buttons: 0 }));
+        expect(canvas.over_reroute).toBe(r1);
+        key(canvas, 'q');
+        expect(r1.pos[1]).toBe(Math.round(src.getConnectionPos(false, 0)[1]));
+    });
+
+    test('a floating chain straightens from the end it has', () => {
+        const { graph, dst, r1, r2 } = routed();
+        dst.disconnectInput(1);
+        expect(graph.floating_links.size).toBe(1);
+        expect(graph.straightenReroutes([r1.id, r2.id], { to: 'target' }).sort()).toEqual([r1.id, r2.id].sort());
+        expect(r1.pos[1]).toBe(r2.pos[1]);
+    });
+
+    test('Select chain selects every reroute on the links through the selected one', () => {
+        const { canvas, r1, r2 } = routed();
+        select(canvas, [r1]);
+        run(canvas, 'litegraph.reroute.selectChain');
+        expect(canvas.selectedItems).toEqual(expect.arrayContaining([r1, r2]));
+    });
+
+    test('Remove the reroutes on links: the link is direct again; shared reroutes stay for the others', () => {
+        const { graph, canvas, src, link, r1, r2 } = routed();
+        const other = LiteGraph.createNode('re/dst'); other.pos = [500, 400]; graph.add(other);
+        const second = src.connect(0, other, 1);
+        graph.routeLink(second, r1.id); // r1 is shared, r2 only on the first link
+        select(canvas, [r2]);
+        const result = run(canvas, 'litegraph.reroute.removeOnLinks');
+        expect(result.result).toEqual([r2.id]);
+        expect(link.parentId).toBeUndefined();
+        expect(graph.reroutes.has(r1.id)).toBe(true);
+        expect(graph.getRerouteChain(second).map((r) => r.id)).toEqual([r1.id]);
+        expect(graph.links[link.id]).toBe(link);
+        // a selected node: all its links
+        canvas.selectNode(other);
+        run(canvas, 'litegraph.reroute.removeOnLinks');
+        expect(second.parentId).toBeUndefined();
+        expect(graph.reroutes.size).toBe(0);
+    });
+
+    test('Insert (R) adds a reroute on the wire under the pointer; elsewhere it says so', () => {
+        const { graph, canvas, link } = routed();
+        const hit = canvas._wireHits.find((h) => h.link === link && h.segment === 2);
+        const [x, y] = hit.router.point(hit.rl, 0.5);
+        canvas.graph_mouse = [x, y];
+        key(canvas, 'r');
+        expect(graph.reroutes.size).toBe(3);
+        expect(graph.getRerouteChain(link)).toHaveLength(3);
+        canvas.graph_mouse = [-500, -500];
+        canvas.showExecutionNotice = jest.fn();
+        run(canvas, 'litegraph.reroute.insert');
+        expect(canvas.showExecutionNotice).toHaveBeenCalledWith('Point at a wire to insert a reroute', 2000);
+        expect(graph.reroutes.size).toBe(3);
+    });
+
+    test('the reroute menu offers Straighten', () => {
+        const { canvas, src, r1 } = routed();
+        const items = canvas.getRerouteMenuOptions(r1).filter(Boolean);
+        const entry = items.find((i) => i.content === 'Straighten reroute (Q)');
+        expect(entry).toBeTruthy();
+        entry.callback();
+        expect(r1.pos[1]).toBe(Math.round(src.getConnectionPos(false, 0)[1]));
+    });
+
+    test('with the extension off, the commands and keys are inactive', () => {
+        const { canvas, r1 } = routed();
+        expect(LiteGraph.extensions.setEnabled(NAME, false)).toBe(true);
+        try {
+            select(canvas, [r1]);
+            expect(LiteGraph.extensions.isCommandInactive('litegraph.reroute.straighten')).toBe(true);
+            key(canvas, 'q');
+            expect(r1.pos).toEqual([300, 300]);
         } finally {
             LiteGraph.extensions.setEnabled(NAME, true);
         }

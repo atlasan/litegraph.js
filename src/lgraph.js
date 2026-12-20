@@ -2442,6 +2442,86 @@ export class LGraph {
     }
 
     /**
+     * Lines reroutes up on their route (the "straighten" of Unreal's Q): each one takes the height
+     * of the point before it, from the source (`to: "source"`), or of the point after it, from the
+     * target (`to: "target"`). Along a chain the height carries on, so selected neighbours end up
+     * on one line. A floating chain uses the end it has. Shared reroutes follow their first link.
+     * @param {Iterable<number>} ids - reroute ids
+     * @param {{to?: "source"|"target"}} [options]
+     * @returns {number[]} the ids of the reroutes that moved
+     */
+    straightenReroutes(ids, { to = "source" } = {}) {
+        const wanted = new Set(ids);
+        const done = new Set();
+        const moved = [];
+        const slotPos = (nodeId, slot, isInput) => this.getNodeById(nodeId)?.getConnectionPos?.(isInput, slot) ?? null;
+        const routes = [];
+        for (const link of Object.values(this.links)) {
+            if (!link || link.parentId === undefined) continue;
+            routes.push({ chain: this.getRerouteChain(link), start: slotPos(link.origin_id, link.origin_slot, false), end: slotPos(link.target_id, link.target_slot, true) });
+        }
+        for (const floating of this.floating_links.values()) {
+            const slot = this.getFloatingLinkEnd(floating);
+            const pos = slot ? slot.node.getConnectionPos(!slot.isOutput, slot.slot) : null;
+            routes.push({ chain: this.getRerouteChain(floating), start: slot?.isOutput ? pos : null, end: slot && !slot.isOutput ? pos : null });
+        }
+        for (const { chain, start, end } of routes) {
+            if (!chain.some((reroute) => wanted.has(reroute.id) && !done.has(reroute.id))) continue;
+            let fromSource = to !== "target";
+            if (fromSource ? !start : !end) fromSource = !fromSource; // use the end the route has
+            const anchor = fromSource ? start : end;
+            if (!anchor) continue;
+            let y = anchor[1];
+            for (const reroute of fromSource ? chain : [...chain].reverse()) {
+                if (wanted.has(reroute.id) && !done.has(reroute.id)) {
+                    done.add(reroute.id);
+                    if (reroute.pos[1] !== Math.round(y)) {
+                        reroute.pos[1] = Math.round(y);
+                        moved.push(reroute.id);
+                    }
+                }
+                y = reroute.pos[1];
+            }
+        }
+        if (moved.length) {
+            this._markChange("reroute");
+            this.onGraphChanged({ action: "rerouteMove" });
+            this.setDirtyCanvas(true, true);
+        }
+        return moved;
+    }
+
+    /**
+     * Makes links direct again: they no longer run through reroutes. Reroutes that no other link
+     * or floating chain uses are removed; shared ones stay for the links that still use them.
+     * @param {Iterable<LLink>} links
+     * @returns {number[]} the ids of the removed reroutes
+     */
+    unrouteLinks(links) {
+        const candidates = new Set();
+        let changed = false;
+        for (const link of links) {
+            if (!link || link.parentId === undefined) continue;
+            for (const reroute of this.getRerouteChain(link)) candidates.add(reroute.id);
+            delete link.parentId;
+            changed = true;
+        }
+        if (!changed) return [];
+        const used = this.getRerouteLinkIds();
+        const floating = new Set();
+        for (const fl of this.floating_links.values()) for (const reroute of this.getRerouteChain(fl)) floating.add(reroute.id);
+        const removed = [];
+        for (const id of candidates) {
+            if (used.has(id) || floating.has(id)) continue;
+            if (this.removeReroute(id)) removed.push(id);
+        }
+        this._markChange("reroute");
+        this.onGraphChanged({ action: "rerouteRemove" });
+        this.setDirtyCanvas(true, true);
+        return removed;
+    }
+
+    /**
      * Routes a link through a reroute chain (`parentId`, the reroute nearest the target). Floating
      * links whose reroutes the link now uses are dropped: the chain is attached again.
      * @param {LLink} link
