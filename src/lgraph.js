@@ -3,6 +3,7 @@ import { CallbackHandler, installHooks } from "./callbackhandler.js";
 import { LGraphCanvas } from "./lgraphcanvas.js";
 import { LLink } from "./llink.js";
 import { Reroute } from "./reroute.js";
+import { isRerouteNode } from "./reroutenode.js";
 import { LGraphEventTarget } from "./eventtarget.js";
 import { SubgraphDefs } from "./subgraphdefs.js";
 import { PackRegistry } from "./packs.js";
@@ -2492,6 +2493,107 @@ export class LGraph {
     }
 
     /**
+     * Turns legacy `Reroute` nodes into native reroutes, keeping every route: the node's input
+     * link and its output links become direct links from the source through a reroute where the
+     * node was (and through the reroutes they already had). A node with only an input, or only
+     * output links, leaves a floating chain. Chains of Reroute nodes convert in any order.
+     * Run inside `transact` for one undo step (the command does).
+     * @param {Iterable<LGraphNode>} [nodes] - default: every Reroute node of the graph
+     * @returns {number[]} the ids of the reroutes made
+     */
+    convertRerouteNodes(nodes = this._nodes.filter(isRerouteNode)) {
+        const made = [];
+        for (const node of [...nodes]) {
+            if (!isRerouteNode(node) || this.getNodeById(node.id) !== node) continue;
+            const inLink = this.links[node.inputs?.[0]?.link] ?? null;
+            const outLinks = (node.outputs?.[0]?.links ?? []).map((id) => this.links[id]).filter(Boolean);
+            if (!inLink && !outLinks.length) {
+                this.remove(node);
+                continue;
+            }
+            const pos = [Math.round(node.pos[0] + node.size[0] / 2), Math.round(node.pos[1] + node.size[1] / 2)];
+            const reroute = new Reroute(++this.state.lastRerouteId, pos, inLink?.parentId);
+            this.reroutes.set(reroute.id, reroute);
+            made.push(reroute.id);
+            const origin = inLink ? this.getNodeById(inLink.origin_id) : null;
+            const originSlot = inLink?.origin_slot;
+            // each output link: its own reroutes now hang from the new one
+            const routes = outLinks.map((link) => {
+                const chain = this.getRerouteChain(link);
+                if (chain.length) chain[0].parentId = reroute.id;
+                return { target: this.getNodeById(link.target_id), slot: link.target_slot, parentId: link.parentId ?? reroute.id };
+            });
+            this._withoutFloatingLinks(() => {
+                this.remove(node);
+                for (const { target, slot, parentId } of routes) {
+                    if (!target) continue;
+                    if (origin) {
+                        const link = origin.connect(originSlot, target, slot);
+                        if (link) this.routeLink(link, parentId);
+                    }
+                }
+            });
+            if (!origin) {
+                for (const { target, slot, parentId } of routes) if (target) this.addFloatingLink({ node: target, slot, isOutput: false }, parentId);
+            } else if (!routes.length) {
+                this.addFloatingLink({ node: origin, slot: originSlot, isOutput: true }, reroute.id);
+            }
+            this._emit("reroute-added", { reroute, link: null }, { recorded: true });
+        }
+        if (made.length) {
+            this._markChange("reroute");
+            this.onGraphChanged({ action: "rerouteNodesConvert" });
+            this.setDirtyCanvas(true, true);
+        }
+        return made;
+    }
+
+    /**
+     * Turns native reroutes into legacy `Reroute` nodes (the opposite of convertRerouteNodes): the
+     * links through a reroute go from their source into a Reroute node where it was, and from the
+     * node on to their targets, keeping the reroutes before and after it. Reroutes that carry
+     * only a floating chain, or links from more than one source, are left as they are.
+     * Run inside `transact` for one undo step.
+     * @param {Iterable<Reroute|number>} reroutes - reroutes or their ids
+     * @returns {LGraphNode[]} the nodes made
+     */
+    convertReroutesToNodes(reroutes) {
+        const made = [];
+        for (const item of [...reroutes]) {
+            const reroute = this.reroutes.get(typeof item === "number" ? item : item?.id);
+            if (!reroute) continue;
+            const links = (this.getRerouteLinkIds().get(reroute.id) ?? []).map((id) => this.links[id]).filter(Boolean);
+            if (!links.length) continue;
+            const origins = new Set(links.map((link) => `${link.origin_id}:${link.origin_slot}`));
+            if (origins.size !== 1) continue;
+            const origin = this.getNodeById(links[0].origin_id);
+            const node = LiteGraph.createNode("Reroute");
+            if (!origin || !node) continue;
+            node.pos = [Math.round(reroute.pos[0] - node.size[0] / 2), Math.round(reroute.pos[1] - node.size[1] / 2)];
+            this.add(node);
+            const routes = links.map((link) => {
+                const chain = this.getRerouteChain(link);
+                const after = chain[chain.findIndex((r) => r.id === reroute.id) + 1];
+                return { target: this.getNodeById(link.target_id), slot: link.target_slot, after, parentId: link.parentId === reroute.id ? undefined : link.parentId };
+            });
+            this._withoutFloatingLinks(() => {
+                const inLink = origin.connect(links[0].origin_slot, node, 0);
+                if (inLink) this.routeLink(inLink, reroute.parentId);
+                for (const { target, slot, after, parentId } of routes) {
+                    if (after) delete after.parentId; // the route after the node starts at the node
+                    const link = target ? node.connect(0, target, slot) : null;
+                    if (link) this.routeLink(link, parentId);
+                }
+            });
+            this.removeReroute(reroute.id);
+            node.updateRerouteType?.();
+            made.push(node);
+        }
+        if (made.length) this.setDirtyCanvas(true, true);
+        return made;
+    }
+
+    /**
      * Makes links direct again: they no longer run through reroutes. Reroutes that no other link
      * or floating chain uses are removed; shared ones stay for the links that still use them.
      * @param {Iterable<LLink>} links
@@ -3089,11 +3191,18 @@ export class LGraph {
         });
         if (retainedConfig) data.config = { ...retainedConfig, ...data.config };
         this._configuring = (this._configuring ?? 0) + 1;
+        let result;
         try {
-            return this._configure(data, keep_old);
+            result = this._configure(data, keep_old);
         } finally {
             this._configuring--;
         }
+        // legacy Reroute nodes become native reroutes on load (opt-in: LiteGraph.Compat.RerouteNodesOnLoad)
+        if (!this._configuring && result !== null && result !== undefined && LiteGraph.settings?.get?.("LiteGraph.Compat.RerouteNodesOnLoad") === "convert" &&
+            this._nodes.some(isRerouteNode)) {
+            this.convertRerouteNodes();
+        }
+        return result;
     }
 
     /**

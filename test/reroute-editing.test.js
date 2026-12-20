@@ -1657,7 +1657,7 @@ describe('R7 reroute commands and keys', () => {
 
     test('the commands are registered with their keys', () => {
         const ids = LiteGraph.commands.list({ category: 'reroute' }).map((c) => c.id).sort();
-        expect(ids).toEqual(['litegraph.reroute.insert', 'litegraph.reroute.removeOnLinks', 'litegraph.reroute.selectChain', 'litegraph.reroute.straighten']);
+        expect(ids).toEqual(['litegraph.reroute.convertNodes', 'litegraph.reroute.convertToNodes', 'litegraph.reroute.insert', 'litegraph.reroute.removeOnLinks', 'litegraph.reroute.selectChain', 'litegraph.reroute.straighten']);
         expect(LiteGraph.keybindings.combosFor('litegraph.reroute.straighten')).toEqual(['q']);
         expect(LiteGraph.keybindings.combosFor('litegraph.reroute.insert')).toEqual(['r']);
         expect(LiteGraph.keybindings.combosFor('litegraph.reroute.selectChain')).toEqual([]);
@@ -1768,5 +1768,153 @@ describe('R7 reroute commands and keys', () => {
         } finally {
             LiteGraph.extensions.setEnabled(NAME, true);
         }
+    });
+});
+
+describe('R8 legacy Reroute nodes: load, run, convert to native reroutes and back', () => {
+    const history = (graph) => graph.history.actionHistoryVersions.length;
+    let historyWas;
+    beforeAll(() => {
+        class Num { constructor() { this.addOutput('n', 'number'); } onExecute() { this.setOutputData(0, 42); } }
+        class Take { constructor() { this.addInput('n', 'number'); this.value = null; } onExecute() { this.value = this.getInputData(0); } }
+        LiteGraph.registerNodeType('re8/num', Num);
+        LiteGraph.registerNodeType('re8/take', Take);
+    });
+    beforeEach(() => { historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true; });
+    afterEach(() => { LiteGraph.actionHistory_enabled = historyWas; LiteGraph.settings.reset('LiteGraph.Compat.RerouteNodesOnLoad'); });
+
+    const add = (graph, type, pos) => { const node = LiteGraph.createNode(type); node.pos = pos; graph.add(node); return node; };
+    /** num -> RN1 -> RN2 -> take1, and RN2 -> take2 through a native reroute */
+    function legacy() {
+        const graph = new LGraph();
+        const num = add(graph, 're8/num', [0, 0]);
+        const rn1 = add(graph, 'Reroute', [200, 40]);
+        const rn2 = add(graph, 'Reroute', [400, 40]);
+        const take1 = add(graph, 're8/take', [600, 0]);
+        const take2 = add(graph, 're8/take', [600, 200]);
+        num.connect(0, rn1, 0);
+        rn1.connect(0, rn2, 0);
+        rn2.connect(0, take1, 0);
+        const toTake2 = rn2.connect(0, take2, 0);
+        const native = graph.addReroute([520, 180], toTake2);
+        return { graph, num, rn1, rn2, take1, take2, native };
+    }
+    const routeOf = (graph, node) => {
+        const link = graph.links[node.inputs[0].link];
+        return { origin: graph.getNodeById(link.origin_id).type, chain: graph.getRerouteChain(link).map((r) => r.pos) };
+    };
+
+    test('"Reroute" is a built-in, hidden pass-through node type', () => {
+        const ctor = LiteGraph.registered_node_types.Reroute;
+        expect(ctor).toBeTruthy();
+        expect(ctor.skip_list).toBe(true);
+        const node = LiteGraph.createNode('Reroute');
+        expect(node.inputs.map((i) => i.type)).toEqual(['*']);
+        expect(node.outputs.map((o) => o.type)).toEqual(['*']);
+        expect(node.size).toEqual([75, 26]);
+        expect(node.properties).toEqual({ showOutputText: false, horizontal: false });
+    });
+
+    test('it takes the type of its source, through other Reroute nodes', () => {
+        const { graph, rn1, rn2 } = legacy();
+        expect(rn1.outputs[0].type).toBe('number');
+        expect(rn2.outputs[0].type).toBe('number');
+        for (const id of rn2.outputs[0].links) expect(graph.links[id].type).toBe('number');
+    });
+
+    test('a graph runs through Reroute nodes', () => {
+        const { graph, take1, take2 } = legacy();
+        graph.runStep(1);
+        expect(take1.value).toBe(42);
+        expect(take2.value).toBe(42);
+    });
+
+    test('on load the saved type is kept, and the document saves unchanged', () => {
+        const { graph, rn2 } = legacy();
+        rn2.outputs[0].type = 'SAVED';
+        const data = json(graph.serialize());
+        const loaded = new LGraph();
+        loaded.configure(json(data));
+        expect(loaded.getNodeById(rn2.id).outputs[0].type).toBe('SAVED');
+        expect(json(loaded.serialize())).toEqual(data);
+    });
+
+    test('Convert Reroute nodes to native reroutes: every route kept, as one undo step', () => {
+        const { graph, rn1, rn2, take1, take2, native } = legacy();
+        add(graph, 're8/num', [0, 400]); // an earlier history entry
+        const canvas = new LGraphCanvas(document.createElement('canvas'), graph, { skip_render: true });
+        const centre = (n) => [Math.round(n.pos[0] + n.size[0] / 2), Math.round(n.pos[1] + n.size[1] / 2)];
+        const [c1, c2] = [centre(rn1), centre(rn2)];
+        const before = history(graph);
+        const result = LiteGraph.commands.execute('litegraph.reroute.convertNodes', LiteGraph.commands.contextFor(canvas));
+        expect(result.result).toHaveLength(2);
+        expect(history(graph) - before).toBe(1);
+        expect(graph._nodes.some((n) => n.type === 'Reroute')).toBe(false);
+        expect(routeOf(graph, take1)).toEqual({ origin: 're8/num', chain: [c1, c2] });
+        expect(routeOf(graph, take2)).toEqual({ origin: 're8/num', chain: [c1, c2, native.pos] });
+        expect(graph.getRerouteLinkIds().get(graph.getRerouteChain(graph.links[take1.inputs[0].link])[1].id)).toHaveLength(2); // shared
+        graph.runStep(1);
+        expect(take2.value).toBe(42);
+        graph.actionHistoryBack();
+        expect(graph._nodes.filter((n) => n.type === 'Reroute')).toHaveLength(2);
+    });
+
+    test('and back: native reroutes become Reroute nodes on the same routes', () => {
+        const { graph, take1, take2, native } = legacy();
+        graph.convertRerouteNodes();
+        const chain = graph.getRerouteChain(graph.links[take1.inputs[0].link]);
+        const made = graph.convertReroutesToNodes(chain);
+        expect(made).toHaveLength(2);
+        expect(made.every((n) => n.type === 'Reroute')).toBe(true);
+        const feed = (node) => graph.getNodeById(graph.links[node.inputs[0].link].origin_id);
+        expect(feed(take1)).toBe(made[1]);
+        expect(feed(take2)).toBe(made[1]);
+        expect(feed(made[1])).toBe(made[0]);
+        expect(feed(made[0]).type).toBe('re8/num');
+        expect(graph.getRerouteChain(graph.links[take2.inputs[0].link])).toEqual([native]);
+        expect(graph.reroutes.size).toBe(1);
+        expect(made[0].outputs[0].type).toBe('number');
+        graph.runStep(1);
+        expect(take1.value).toBe(42);
+    });
+
+    test('a Reroute node connected on one side becomes a floating chain', () => {
+        const graph = new LGraph();
+        const num = add(graph, 're8/num', [0, 0]);
+        const take = add(graph, 're8/take', [600, 0]);
+        const a = add(graph, 'Reroute', [200, 0]);
+        const b = add(graph, 'Reroute', [400, 0]);
+        num.connect(0, a, 0);
+        b.connect(0, take, 0);
+        graph.convertRerouteNodes();
+        expect(graph._nodes).toHaveLength(2);
+        const ends = [...graph.floating_links.values()].map((f) => graph.getFloatingLinkEnd(f)).map((e) => [e.node.type, e.isOutput]);
+        expect(ends.sort()).toEqual([['re8/num', true], ['re8/take', false]]);
+        expect(graph.reroutes.size).toBe(2);
+    });
+
+    test('LiteGraph.Compat.RerouteNodesOnLoad convert: they load as native reroutes', () => {
+        const { graph } = legacy();
+        const data = json(graph.serialize());
+        const kept = new LGraph();
+        kept.configure(json(data));
+        expect(kept._nodes.filter((n) => n.type === 'Reroute')).toHaveLength(2);
+        LiteGraph.settings.set('LiteGraph.Compat.RerouteNodesOnLoad', 'convert');
+        const converted = new LGraph();
+        converted.configure(json(data));
+        expect(converted._nodes.some((n) => n.type === 'Reroute')).toBe(false);
+        expect(converted.reroutes.size).toBe(3);
+    });
+
+    test('menus: the node offers Convert to a native reroute, a reroute Convert to a Reroute node', () => {
+        const { graph, rn2, take1 } = legacy();
+        const canvas = new LGraphCanvas(document.createElement('canvas'), graph, { skip_render: true });
+        const entry = rn2.getExtraMenuOptions(canvas).find((o) => o.content === 'Convert to a native reroute');
+        entry.callback();
+        expect(graph.getNodeById(rn2.id)).toBeFalsy();
+        const reroute = graph.getRerouteChain(graph.links[take1.inputs[0].link])[0];
+        const back = canvas.getRerouteMenuOptions(reroute).filter(Boolean).find((o) => o.content === 'Convert to a Reroute node');
+        back.callback();
+        expect(graph._nodes.filter((n) => n.type === 'Reroute')).toHaveLength(2);
     });
 });

@@ -133,6 +133,28 @@ test('a workflow with subgraph definitions opens, runs and syncs back in the def
   } finally { manager.setExecutionStateCallback(null); await manager.unloadAllGraphs(logger); }
 });
 
+test('the runner executes through legacy Reroute nodes: values and events (reroutes R8)', { timeout: 10000 }, async () => {
+  const node = (id, type, extra) => ({ id, type, pos: [id * 150, 0], size: [140, 60], flags: {}, mode: 0, ...extra });
+  const doc = { ...workflow, nodes: [
+    node(1, 'basic/const', { properties: { value: 7 }, outputs: [{ name: 'value', type: 'number', links: [1] }] }),
+    node(2, 'Reroute', { size: [75, 26], properties: { showOutputText: false, horizontal: false }, inputs: [{ name: '', type: '*', link: 1 }], outputs: [{ name: '', type: 'number', links: [2] }] }),
+    node(3, 'events/timer', { properties: { interval: 10, event: 'tick' }, outputs: [{ name: 'on_tick', type: -1, links: [3] }] }),
+    node(4, 'Reroute', { size: [75, 26], properties: { showOutputText: false, horizontal: false }, inputs: [{ name: '', type: '*', link: 3 }], outputs: [{ name: '', type: -1, links: [4] }] }),
+    node(5, 'basic/data_store', { title: 'Stored', properties: { data: null, serialize: true },
+      inputs: [{ name: 'data', type: 0, link: 2 }, { name: 'assign', type: -1, link: 4 }], outputs: [{ name: 'data', type: 0, links: null }] }),
+  ], links: [[1, 1, 0, 2, 0, 'number'], [2, 2, 0, 5, 0, 'number'], [3, 3, 0, 4, 0, -1], [4, 4, 0, 5, 1, -1]] };
+  fs.writeFileSync(path.join(process.env.WORKFLOWS_DIR, 'reroute-nodes.json'), JSON.stringify(doc));
+  try {
+    const opened = await manager.openGraph('reroute-nodes.json', logger);
+    assert.equal(opened.status, 'stopped', opened.error);
+    assert.equal((await manager.controlGraph('reroute-nodes.json', 'start', logger)).status, 'running');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const synced = (await manager.requestSync('reroute-nodes.json', logger)).serializedGraph;
+    assert.equal(synced.nodes.find((n) => n.title === 'Stored').properties.data, 7);
+    assert.deepEqual(synced.nodes.filter((n) => n.type === 'Reroute').map((n) => n.outputs[0].type), ['number', -1]);
+  } finally { await manager.unloadAllGraphs(logger); }
+});
+
 test('runner parity (Wave 6): ancestors and legacy workflows give the in-process results and stream statuses', { timeout: 10000 }, async () => {
   const fixtures = new URL('../../test/fixtures/', import.meta.url);
   const expected = JSON.parse(fs.readFileSync(new URL('runner-parity.expected.json', fixtures), 'utf8'));

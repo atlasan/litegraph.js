@@ -67,6 +67,7 @@ lib_js_files = [
     "./src/canvaspointer.js",
     "./src/linkconnector.js",
     "./src/reroute.js",
+    "./src/reroutenode.js",
     "./src/lgraph.js",
     "./src/lgraphcanvas.js",
     "./src/lgraphgroup.js",

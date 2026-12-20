@@ -142,6 +142,8 @@ A host that already has a frame loop can call `graph.start(0, { manual: true })`
 - a document with `litegraph_version` but no `litegraph_modes` was written by this library before the change, so its 4 becomes 5;
 - a document with neither (ComfyUI, upstream litegraph) keeps 4 as BYPASS. For files saved by builds older than 2026-11-18, set `LiteGraph.Compat.UnmarkedMode4` to `"on_request"`, or rewrite them with `node tools/migrate-modes.mjs --unmarked=on_request file.json`.
 
+ComfyUI's legacy `Reroute` nodes load as pass-through nodes and save unchanged; `LiteGraph.Compat.RerouteNodesOnLoad` `convert` turns them into native reroutes on load (see Legacy Reroute nodes).
+
 ### Execution models
 
 How events are delivered and when ON_REQUEST nodes run is chosen **per document**, in the root graph's `config.execution` (it applies to all subgraphs):
@@ -709,7 +711,14 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 - **Select the chains** (`litegraph.reroute.selectChain`): every reroute on the links through the selected reroutes.
 - **Remove the reroutes on links** (`litegraph.reroute.removeOnLinks`): the links through the selected reroutes and of the selected nodes (or the hovered link) become direct; reroutes that no other link uses are removed, shared ones stay.
 - **Insert a reroute** (`R`, `litegraph.reroute.insert`): on the wire under the pointer, in that segment; elsewhere a notice says to point at a wire.
+- **Convert Reroute nodes to native reroutes** and **Convert the selected reroutes to Reroute nodes**: see Legacy Reroute nodes below.
 - In code: `graph.straightenReroutes(ids, {to})`, `graph.unrouteLinks(links)`.
+
+**Legacy Reroute nodes:** documents made with ComfyUI's `Reroute` node load with a built-in pass-through `Reroute` node type (core pack `litegraph/core`, hidden from the add-node lists). It has one `*` input and one output that fans out; the output takes the type of what feeds it (through other Reroute nodes), and the type a document saved is kept on load. Values and events pass through it, in the editor and in the runner, and the document saves unchanged.
+- **Convert to native reroutes:** right click a Reroute node → **Convert to a native reroute** (the selected Reroute nodes, or this one), or the command `litegraph.reroute.convertNodes` (the selected ones, or every one in the graph). Each node becomes a reroute where it was, on the same routes, as one undo step; a node connected on one side leaves a floating chain.
+- **And back:** a reroute's right-click menu → **Convert to a Reroute node**, or `litegraph.reroute.convertToNodes` for the selected reroutes. Reroutes with only a floating chain, or with links from more than one source, stay.
+- `LiteGraph.Compat.RerouteNodesOnLoad` `convert` converts them when a document loads (default `keep`).
+- In code: `graph.convertRerouteNodes(nodes?)`, `graph.convertReroutesToNodes(reroutes)`, `isRerouteNode(node)`. A host that registers its own `Reroute` type keeps it: the built-in one is registered only when the type is free.
 
 **Waypoints while dragging a link:** lay out the route as you draw the link.
 - While dragging a link, press **R**: a reroute is dropped at the pointer and the link goes on from it. In click-to-connect, a click on empty canvas does the same, and a double click ends the link there.
@@ -1019,7 +1028,7 @@ LiteGraph.registerExtension({
   - `addLinkDropTarget({hover, drop, draw})`: something other than a node that a dragged link can be dropped on; `canvas._linkDropTarget` holds the hovered one.
   - `addContextMenuHandler(handler)`: a right click outside nodes, before the canvas menu. `addOverlay(draw)`: draws over the links and reroutes, in graph space.
   - `addReleaseSettler(handler)`: routes the links made from the menus of a link released on empty space. `addNodeDragEndHandler(handler)`: the end of a node drag, inside its undo step.
-  - Menu locations `link` (the link menu; `ctx.at` is the clicked point and segment) and `link-release` (the menu of a link released on empty space; `ctx.dropped`) take menu contributions like `canvas` and `node`.
+  - Menu locations `link` (the link menu; `ctx.at` is the clicked point and segment) `link-release` (the menu of a link released on empty space; `ctx.dropped`) and `reroute` (the menu of a reroute; `ctx.reroute`, `ctx.links`; once, even when the reroute is shared) take menu contributions like `canvas` and `node`.
 - **Link release.** A `link-dropped-on-empty` listener can use `canvas.tryLinkReleaseAction(event, action)`. A priority-ordered listener can claim the drop by offering an available action or choosing `"none"`. An unavailable action leaves the drop open for later listeners or the canvas fallback. Other listeners still receive the event. [Callback order](callbacks.md#hooks-and-typed-events-at-the-same-point)
 
 ## Changes, saved state and execution state

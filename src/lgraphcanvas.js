@@ -9690,6 +9690,8 @@ export class LGraphCanvas {
         const own = [
             { content: "Select chain", tooltip: "Every reroute on the links through this one", callback: () => this.selectRerouteChain(reroute) },
             { content: "Remove reroute", tooltip: "Its links stay, routed through the rest of the chain", callback: () => graph.transact("removeReroute", () => graph.removeReroute(reroute.id)) },
+            // entries for the reroute itself (menu location "reroute"), once even when it is shared
+            ...(LiteGraph.menus?.collect("reroute", LiteGraph.commands.contextFor(this, { reroute, links })) ?? []),
         ];
         if (links.length === 1) return [...this.getLinkMenuOptions(links[0], at), null, ...own];
         const perLink = links.map((link) => {

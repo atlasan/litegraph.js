@@ -4,6 +4,7 @@ import { LGraphNode } from "./lgraphnode.js";
 import { LGraphGroup } from "./lgraphgroup.js";
 import { LGraphCanvas } from "./lgraphcanvas.js";
 import { Subgraph, GraphInput, GraphOutput, NodeFunction } from "./subgraph.js";
+import { RerouteNode } from "./reroutenode.js";
 import { SubgraphDefs } from "./subgraphdefs.js";
 import { GraphLoader } from "./graphloader.js";
 import { DragAndScale } from "./dragandscale.js";
@@ -356,12 +357,14 @@ export class LiteGraphClass {
     }
 
     includeBasicNodes(){
-        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call.", tags: ["subgraph"], builtin: true });
+        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call; also the legacy Reroute node of ComfyUI documents.", tags: ["subgraph"], builtin: true });
         try {
             this.registerNodeType("graph/subgraph", Subgraph);
             this.registerNodeType("graph/input", GraphInput);
             this.registerNodeType("graph/output", GraphOutput);
             this.registerNodeType("graph/function", NodeFunction);
+            // legacy Reroute nodes (ComfyUI documents); a host may register its own under the same type
+            if (!this.registered_node_types?.Reroute) this.registerNodeType("Reroute", RerouteNode);
         } finally {
             this.packs.close("litegraph/core");
         }
@@ -941,6 +944,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Node.ExecSlots", name: "Create onTrigger / onExecuted slots when an event link is dropped on a node", type: "combo", options: [{ text: "As the execution model says", value: "auto" }, { text: "Always", value: "on" }, { text: "Never", value: "off" }], default: "auto", tooltip: "auto: as the document's execution model says (on under ancestors), unless code assigned LiteGraph.do_add_triggers_slots." });
             this.settings.define({ id: "LiteGraph.Node.ExecSlotLayout", name: "Where the onTrigger / onExecuted slots sit", type: "combo", options: [{ text: "High on the node, by the title", value: "title" }, { text: "In the slot rows", value: "rows" }, { text: "At the upper and lower edges", value: "edges" }], default: "title", tooltip: "Title: high on the node. Rows: alongside the data slots. Edges: at the upper and lower edges of the body." });
             this.settings.define({ id: "LiteGraph.Compat.UnmarkedMode4", name: "Mode 4 in documents without a LiteGraph version means", type: "combo", options: [{ text: "Bypass (ComfyUI, current LiteGraph)", value: "bypass" }, { text: "On Request (LiteGraph before 2026-11-18)", value: "on_request" }], default: "bypass", tooltip: "bypass: as in ComfyUI and current LiteGraph. on_request: for files saved by LiteGraph builds older than 2026-11-18, where mode 4 was On Request (tools/migrate-modes.mjs rewrites such files)." });
+            this.settings.define({ id: "LiteGraph.Compat.RerouteNodesOnLoad", name: "Legacy Reroute nodes in loaded documents", type: "combo", options: [{ text: "Stay nodes (as saved)", value: "keep" }, { text: "Become native reroutes", value: "convert" }], default: "keep", tooltip: "ComfyUI documents made with Reroute nodes. keep: they load and run as pass-through nodes and save unchanged; convert them later with the command Convert Reroute nodes to native reroutes. convert: on load, each becomes a native reroute on the same route (saving then writes native reroutes)." });
             this.settings.define({ id: "LiteGraph.Node.ExecutionBadge", name: "Show execution problems (graph.checkExecution) as node badges", default: false, tooltip: "Nodes that graph.checkExecution reports (a mode or a link the execution model cannot run) get a warning badge with the reason." });
             // execution problems (graph.checkExecution), refreshed at most twice a second per document
             this.nodeBadges.register((node) => {

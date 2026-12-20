@@ -665,6 +665,10 @@ export declare class LGraph {
     straightenReroutes(ids: Iterable<number>, options?: { to?: 'source' | 'target' }): number[];
     /** makes links direct again; removes reroutes nothing else uses; returns their ids */
     unrouteLinks(links: Iterable<LLink>): number[];
+    /** turns legacy Reroute nodes (default: all) into native reroutes on the same routes; returns the new reroute ids */
+    convertRerouteNodes(nodes?: Iterable<LGraphNode>): number[];
+    /** turns native reroutes into legacy Reroute nodes; returns the nodes made */
+    convertReroutesToNodes(reroutes: Iterable<Reroute | number>): LGraphNode[];
     getFloatingLinkEnd(floating: FloatingLink): { node: LGraphNode; slot: number; isOutput: boolean } | null;
     /** attaches a reroute chain to one slot as a floating link; floating links within the chain are replaced */
     addFloatingLink(end: { node: LGraphNode; slot: number; isOutput: boolean }, parentId: number): FloatingLink | null;
@@ -1685,6 +1689,19 @@ export interface LGraphCanvasEventMap {
 }
 
 /** A point links are routed through; chains via parentId towards the origin. */
+/** true for a legacy Reroute node (node.type === "Reroute") */
+export declare function isRerouteNode(node: unknown): boolean;
+/** The legacy pass-through `Reroute` node type (ComfyUI documents), registered as "Reroute" in the core pack. */
+export declare class RerouteNode {
+    static title: string;
+    static skip_list: boolean;
+    static title_mode: number;
+    /** the type a Reroute node passes: its source's, else its first target's, else "*" */
+    static resolveType(node: LGraphNode, seen?: Set<number>): string;
+    properties: { showOutputText: boolean; horizontal: boolean };
+    onExecute(): void;
+    updateRerouteType(seen?: Set<number>): string;
+}
 export declare class Reroute {
     static radius: number;
     constructor(id: number, pos?: ArrayLike<number>, parentId?: number);
@@ -3485,7 +3502,7 @@ export declare class NodePalette {
     insert(canvas: LGraphCanvas, type: string, pos: ArrayLike<number>): LGraphNode | null;
 }
 
-export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'link' | 'link-release';
+export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'link' | 'link-release' | 'reroute';
 /** what LGraphCanvas.hitTest returns; press handlers also get `pos`, the graph-space press point */
 export type CanvasHit = ReturnType<LGraphCanvas["hitTest"]> & { pos?: [number, number] };
 /** A ContextMenu item, `{command: id}` (runs a registered command), or null for a separator. */

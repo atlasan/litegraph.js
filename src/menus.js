@@ -14,13 +14,15 @@
  * "node-pin", the quick menu of a node's title box (same ctx; shown only when something is contributed),
  * "link", the link menu (ctx adds `link` and `at`: `{segment, pos}` when opened on a point of the wire;
  * items go after "Add reroute"), and "link-release", the menus of a link released on empty space
- * (ctx adds `dropped`, from LinkConnector.dropOnEmpty, and `event`; items go after the first entry).
+ * (ctx adds `dropped`, from LinkConnector.dropOnEmpty, and `event`; items go after the first entry),
+ * and "reroute", the menu of a reroute (ctx adds `reroute` and `links`, the links through it; items
+ * go after "Remove reroute", once even when the reroute is shared).
  * Contributions are appended after the built-in items, in registration order. A failing provider
  * is skipped (and logged) so one extension cannot break the menu.
  */
 export class MenuRegistry {
 
-    static LOCATIONS = ["canvas", "node", "node-pin", "link", "link-release"];
+    static LOCATIONS = ["canvas", "node", "node-pin", "link", "link-release", "reroute"];
 
     /** @param {import("./commands.js").CommandRegistry} commands */
     constructor(commands) {
@@ -30,7 +32,7 @@ export class MenuRegistry {
     }
 
     /**
-     * @param {"canvas"|"node"|"node-pin"|"link"|"link-release"} location
+     * @param {"canvas"|"node"|"node-pin"|"link"|"link-release"|"reroute"} location
      * @param {(ctx: object) => Array<object|null>|null|undefined} provider
      * @returns {() => void} disposer
      */

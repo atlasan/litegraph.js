@@ -16,7 +16,8 @@ import { LinkConnector } from "../linkconnector.js";
  * - waypoints while dragging a link (a key, or a click in click-to-connect), "Add reroute here" in
  *   the release menus, and the route a node picked from that menu takes;
  * - commands: "Delete selection, with the links through selected reroutes" (Shift+Delete),
- *   Straighten reroutes (Q), Select chains, Remove the reroutes on links, Insert a reroute (R);
+ *   Straighten reroutes (Q), Select chains, Remove the reroutes on links, Insert a reroute (R),
+ *   Convert Reroute nodes to native reroutes and back;
  * - drawing: reroutes as rings with a flow arrow and a link handle, curves that pass smoothly
  *   through reroutes, the hovered route highlighted, a hint on unconnected reroutes.
  *
@@ -164,6 +165,25 @@ const REROUTE_COMMANDS = [
         mutatesGraph: true,
         when: (ctx) => editable(ctx) && targetLinks(ctx.canvas).length > 0,
         run: ({ canvas }) => canvas.graph.unrouteLinks(targetLinks(canvas)),
+    },
+    {
+        id: "litegraph.reroute.convertNodes",
+        label: "Convert Reroute nodes to native reroutes (the selected ones, or all)",
+        category: "reroute",
+        mutatesGraph: true,
+        when: (ctx) => editable(ctx) && ctx.canvas.graph._nodes.some((node) => node?.type === "Reroute"),
+        run: ({ canvas }) => {
+            const selected = Object.values(canvas.selected_nodes ?? {}).filter((node) => node?.type === "Reroute");
+            return canvas.graph.convertRerouteNodes(selected.length ? selected : undefined);
+        },
+    },
+    {
+        id: "litegraph.reroute.convertToNodes",
+        label: "Convert the selected reroutes to Reroute nodes",
+        category: "reroute",
+        mutatesGraph: true,
+        when: (ctx) => editable(ctx) && !!LiteGraph.registered_node_types?.Reroute && targetReroutes(ctx.canvas).length > 0,
+        run: ({ canvas }) => canvas.graph.convertReroutesToNodes(targetReroutes(canvas)),
     },
     {
         id: "litegraph.reroute.insert",
@@ -541,18 +561,24 @@ export const reroutesExtension = {
     menus: {
         // the link menu opened at a point of the wire
         link: (ctx) => {
-            // the menu of a reroute (right click on it): straighten it
-            if (ctx.at?.reroute) {
-                const graph = ctx.canvas?.graph;
-                return graph && !ctx.canvas.read_only ? [{
-                    content: "Straighten reroute (Q)",
-                    callback: () => graph.transact("litegraph.reroute.straighten", () =>
-                        graph.straightenReroutes([ctx.at.reroute.id], { to: rerouteSetting("StraightenTo", "source") })),
-                }] : [];
-            }
+            if (ctx.at?.reroute) return []; // reroute entries: the "reroute" location below
             return ctx.at?.pos && ctx.link && rerouteSetting("WireMenu", true) ? [{
                 content: "Add reroute here",
                 callback: () => ctx.canvas.insertRerouteOnWire(ctx.link, ctx.at.segment, ctx.at.pos),
+            }] : [];
+        },
+        // the menu of a reroute (right click on it), once even when several links share it
+        reroute: (ctx) => {
+            const graph = ctx.canvas?.graph;
+            return graph && ctx.reroute && !ctx.canvas.read_only ? [{
+                content: "Straighten reroute (Q)",
+                callback: () => graph.transact("litegraph.reroute.straighten", () =>
+                    graph.straightenReroutes([ctx.reroute.id], { to: rerouteSetting("StraightenTo", "source") })),
+            }, {
+                content: "Convert to a Reroute node",
+                tooltip: "A legacy pass-through node, as ComfyUI's Reroute node",
+                disabled: !LiteGraph.registered_node_types?.Reroute,
+                callback: () => graph.transact("litegraph.reroute.convertToNodes", () => graph.convertReroutesToNodes([ctx.reroute])),
             }] : [];
         },
         // the menus of a link released on empty space
