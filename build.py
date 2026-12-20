@@ -146,6 +146,7 @@ lib_extensions_files = [
     "./src/extensions/view_tools.js",
     "./src/extensions/node_pin.js",
     "./src/extensions/reroutes.js",
+    "./src/extensions/link_tools.js",
     "./src/extensions/graph_status.js",
     "./src/extensions/comfy_interop.js",
 ]

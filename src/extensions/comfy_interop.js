@@ -248,6 +248,16 @@ export const ComfyInterop = {
             delete defExtra.linkExtensions;
             if (!Object.keys(defExtra).length) delete definition.extra;
         }
+        // Each definition owns an independent link ID space.
+        for (const holder of [data, ...definitions]) {
+            const table = holder.extra?.linkPresentation;
+            if (!table) continue;
+            for (const link of holder.links ?? []) {
+                if (!link || Array.isArray(link)) continue;
+                Object.assign(link, LiteGraph.LLink.presentation(table[link.id]), LiteGraph.LLink.presentation(link));
+            }
+            delete holder.extra.linkPresentation;
+        }
         delete data.last_node_id;
         delete data.last_link_id;
         data.version = 1;

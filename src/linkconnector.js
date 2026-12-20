@@ -374,6 +374,7 @@ export class LinkConnector {
                     const route = this._joinWaypointsUpstream(graph, end.parentId);
                     for (const { node, slot } of inputs) {
                         result = end.node.connect(end.slot, node, slot);
+                        this._keepRoute(result, d => d.target_id === node.id && d.target_slot === slot);
                         if (result && typeof result === "object") LinkConnector._route(graph, result, route);
                     }
                     return result;
@@ -404,7 +405,7 @@ export class LinkConnector {
         const targets = (graph.getRerouteLinkIds().get(reroute.id) ?? [])
             .map((id) => graph.links[id])
             .filter((link) => link && graph.getNodeById(link.target_id))
-            .map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot, parentId: link.parentId }));
+            .map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot, parentId: link.parentId, style: LiteGraph.LLink.presentation(link) }));
         const bad = targets.find(({ node, slot }) => node === this.node || !valid(outType, node.inputs?.[slot]?.type));
         if (bad) return no(bad.node === this.node ? "A node can't feed itself through a reroute" : `Type ${outType} doesn't fit input ${bad.node.inputs?.[bad.slot]?.name ?? bad.slot}`);
         const floating = graph.getFloatingLinksThrough(reroute.id).filter((f) => f.origin_id !== -1);
@@ -415,9 +416,9 @@ export class LinkConnector {
                 let result = null;
                 // waypoints from the output lead into the reroute
                 if (this.waypoints.length) reroute.parentId = this._routeId;
-                for (const { node, slot, parentId } of targets) {
+                for (const { node, slot, parentId, style } of targets) {
                     result = this.node.connect(this.slot, node, slot);
-                    if (result && typeof result === "object") LinkConnector._route(graph, result, parentId);
+                    if (result && typeof result === "object") LinkConnector._route(graph, Object.assign(result, style), parentId);
                 }
                 for (const f of floating) {
                     f.origin_id = this.node.id;
@@ -514,6 +515,13 @@ export class LinkConnector {
             settle(restore, links = []) {
                 if (held.settled) return;
                 held.settled = true;
+                if (!restore) {
+                    for (const link of links) {
+                        const original = detached.length === 1 ? detached[0] :
+                            detached.find(d => d.target_id === link.target_id && d.target_slot === link.target_slot);
+                        if (original && link) Object.assign(link, LiteGraph.LLink.presentation(original));
+                    }
+                }
                 if (!restore && route !== undefined && graph.reroutes?.has(route)) {
                     for (const link of links) if (link && link.parentId === undefined) LinkConnector._route(graph, link, route);
                 }
@@ -566,6 +574,7 @@ export class LinkConnector {
             const target = graph?.getNodeById(link.target_id);
             if (!origin || !target || target.inputs?.[link.target_slot]?.link != null) continue;
             const restored = origin.connect(link.origin_slot, target, link.target_slot);
+            if (restored) Object.assign(restored, LiteGraph.LLink.presentation(link));
             if (restored && link.parentId !== undefined) LinkConnector._route(graph, restored, link.parentId);
         }
     }
@@ -631,8 +640,10 @@ export class LinkConnector {
 
     _beginMove(graph, links) {
         // parentId: the reroute chain the link was routed through, kept when it is reconnected
-        this.detached = links.map(({ origin_id, origin_slot, target_id, target_slot, parentId }) =>
-            ({ origin_id, origin_slot, target_id, target_slot, ...(parentId !== undefined ? { parentId } : {}) }));
+        this.detached = links.map((link) => {
+            const { origin_id, origin_slot, target_id, target_slot, parentId } = link;
+            return { origin_id, origin_slot, target_id, target_slot, ...(parentId !== undefined ? { parentId } : {}), ...LiteGraph.LLink.presentation(link) };
+        });
         if (graph?.beginTransaction) {
             graph.beginTransaction("moveLink");
             this._graph = graph;
@@ -643,6 +654,7 @@ export class LinkConnector {
     _keepRoute(link, matches) {
         if (!link || typeof link !== "object" || !this.detached) return;
         const original = this.detached.find(matches);
+        if (original) Object.assign(link, LiteGraph.LLink.presentation(original));
         if (original?.parentId !== undefined && link.parentId === undefined) LinkConnector._route(this._graph ?? this.node?.graph, link, original.parentId);
     }
 

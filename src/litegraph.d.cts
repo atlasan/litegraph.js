@@ -649,10 +649,11 @@ export declare class LGraph {
     reroutes: Map<number, Reroute>;
     /** add a reroute to a link (nearest the target) */
     /** segment: which piece of the link's path, from the origin (default: the last, nearest the target). */
+    setLinkPresentation(link: LLink, patch: { label?: string | null; hidden?: boolean | null }): boolean;
     addReroute(pos: ArrayLike<number>, link?: LLink, options?: { segment?: number }): Reroute;
     /** remove a reroute; links and reroutes through it reconnect to its parent */
     removeReroute(id: number): boolean;
-    getRerouteOnPos(x: number, y: number, radius?: number): Reroute | null;
+    getRerouteOnPos(x: number, y: number, radius?: number, excluded?: ReadonlySet<Reroute>): Reroute | null;
     /** reroutes of a link, origin to target */
     getRerouteChain(link: LLink): Reroute[];
     /** reroute id -> link ids, for reroutes in use */
@@ -974,6 +975,9 @@ export interface ConfigureValidatedResult {
 
 export type SerializedLLink = [GraphId, GraphId, number, GraphId, number, SlotType];
 export declare class LLink {
+    label?: string;
+    hidden?: boolean;
+    static presentation(link: unknown): { label?: string; hidden?: boolean } | undefined;
     id: GraphId;
     type: SlotType;
     origin_id: GraphId;
@@ -1932,6 +1936,9 @@ export declare class LGraphCanvas {
      * throwing handler is logged and skipped.
      */
     /** a press on what hitTest found, before the basic gesture; return true after setting `pointer` handlers to claim it */
+    revealHiddenLinks?: boolean;
+    addLinkStyle(handler: LinkStyleResolver, options?: { order?: number }): () => void;
+    addPressHandler(kind: "overlay", handler: (hit: { kind: "overlay"; pos: [number, number] }, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     addPressHandler(kind: "reroute" | "wire" | "marker", handler: (hit: CanvasHit, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     /** a key while a link is dragged (keybindings are paused then); return true to consume it */
     addLinkDragKeyHandler(handler: (e: KeyboardEvent, connector: LinkConnector) => boolean, options?: { order?: number }): () => void;
@@ -3423,6 +3430,7 @@ export interface LinkStyle { visible?: boolean; alpha?: number; color?: string; 
 export interface LinkStyleContext { canvas: LGraphCanvas; selectedIds: Set<GraphId>; focusType: string | number | null; hiddenTypes: string[] }
 export type LinkStyleResolver = (renderLink: RenderLink, ctx: LinkStyleContext) => LinkStyle | null | undefined;
 export declare class LinkStyleRegistry {
+    static compose(style: LinkStyle | null, part: LinkStyle): LinkStyle;
     register(name: string, resolver: LinkStyleResolver): () => void;
     get(name: string): LinkStyleResolver | null;
     list(): string[];

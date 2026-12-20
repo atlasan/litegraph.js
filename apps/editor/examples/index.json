@@ -1495,17 +1495,20 @@
           "Press Step and check that Watch reads 42.",
           "Drag either dot along the wire. Click a link midpoint and choose Add Reroute to insert another.",
           "Double-click the wire to add a reroute there. While dragging a new link, press R to leave a waypoint.",
+          "Name a wire in its link menu and choose Hide link. Press Alt+L twice, then click an endpoint badge and choose Show link.",
           "Right-click empty canvas and toggle Link labels. Undo a reroute edit with Ctrl+Z."
         ],
         "expected": "The wire path changes and Watch still reads 42.",
         "settings": [
           "Canvas menu → Link labels",
           "Options → Settings → Canvas / Reroute",
-          "Options → Settings → Extensions → Reroute editing"
+          "Options → Settings → Extensions → Reroute editing",
+          "Options → Settings → Extensions → Link tools"
         ],
         "extensions": [
           "litegraph.view_tools",
-          "litegraph.reroutes"
+          "litegraph.reroutes",
+          "litegraph.link_tools"
         ]
       }
     },

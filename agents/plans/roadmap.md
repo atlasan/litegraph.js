@@ -418,6 +418,11 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
 - **Done:** R8 legacy `Reroute` nodes: a built-in pass-through node type loads, runs and saves them unchanged; convert to native reroutes and back; `LiteGraph.Compat.RerouteNodesOnLoad` ([record](../executions/2026-12-20-reroutes-r8.md)).
 - **Next:** R9 docs (reroute guide pages, the generated settings table `tools/docs-settings.mjs`).
 
+## Link presentation and Link tools track
+
+- [Feature map](../memories/research/ecosystem-study/2026-12-20-comfyui-litegraph-feature-map.md#links-and-routing) L4, L5 and L8. Core owns undoable label and visibility edits, persistence and transfer. ComfyInterop translates object fields. The optional [Link tools extension](../../src/extensions/link_tools.js) owns menus, badge stacks and temporary reveal. See [model tests](../../test/link-presentation.test.js) and [canvas tests](../../test/link-tools.test.js).
+- Named output rebinding and multi-wire selection remain separate proposals.
+
 ## Deferred (each needs its own proposal)
 
 Virtual/broadcast links, link routing as default, app mode / published parameters, graph tabs, remote pack registry, TypeScript migration, renderer change, async workflow scheduler.

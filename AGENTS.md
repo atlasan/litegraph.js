@@ -76,7 +76,7 @@ The full conventions are in [agents/README.md](agents/README.md).
 
 ## Gotchas
 
-- `apps/editor/index.html` loads `src/` modules **without** the extensions, except `src/extensions/reroutes.js` (Reroute editing). Use `apps/editor/editor_build.html` (served at `/editor/...`) to exercise the extensions, commands and key bindings in a browser (`bun run editor`, port 8000).
+- `apps/editor/index.html` loads `src/` modules **without** the extensions, except Reroute editing and Link tools. Use `apps/editor/editor_build.html` (served at `/editor/...`) to exercise the extensions, commands and key bindings in a browser (`bun run editor`, port 8000).
 - **Undo history:** the first saved change on a fresh graph becomes the first history entry; there is no empty baseline. Tests that check "one undo step" need an earlier change first.
 - **Edit paths:** use `graph.transact(label, fn)` for anything a user should undo in one step. `beforeChange`/`afterChange` are hooks only; the pointer paths call them asymmetrically.
 - **`LGraphCanvas.active_canvas`** is set by pointer down and by keydown. Prefer `this` (the canvas instance) in new code.

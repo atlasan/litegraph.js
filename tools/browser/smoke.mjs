@@ -487,7 +487,7 @@ async function main() {
                 const covered = [...new Set(manifest.examples.flatMap(example => example.guide?.extensions ?? []))].sort();
                 return { registered, covered };
             })()`);
-            expect(coverage.registered.length === 10 && same(coverage.registered, coverage.covered),
+            expect(coverage.registered.length === 11 && same(coverage.registered, coverage.covered),
                 `extension guide coverage: ${JSON.stringify(coverage)}`);
             await chooseDemo('reroutes');
             await waitFor(`graph.reroutes.size === 2 && graphcanvas.visible_nodes.length === 2 &&

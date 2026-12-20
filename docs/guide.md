@@ -993,7 +993,7 @@ Native editing keys (select all, copy, paste, delete, undo and redo) use the cor
 
 ## Extensions
 
-In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, View Tools or Reroute editing on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
+In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, View Tools, Reroute editing or Link tools on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
 
 If a saved shortcut points to an inactive extension command, the shortcut uses an applicable default while the extension is off. **Keyboard Shortcuts** shows the inactive assignment and the current fallback. Re-enabling the extension restores the saved assignment. An explicitly unbound key stays unbound.
 
@@ -1058,6 +1058,14 @@ graph.applyExecutionState(messageFromRunner);
 For nodes using automatic status, `runStep` sends one `done` per node and reports errors with the failing node's path; `start()` sends a `reset`. A node run by an action, a trigger or a pull (not its own turn in the step) sends `running` then `done`, once per change. An error in an event chain outside a step (an action from a widget, the canvas or `trigger`) is reported the same way: `node-error {error, node, path}` on the root graph and an `error` state on the failing node; it is then rethrown to the caller. The runner broadcasts the same messages as `execution_state`. The canvas draws them: a coloured title box, an outline while running or failed, a progress bar, and the error text (setting `LiteGraph.Canvas.ExecutionOverlays`). A node or definition `icon` (a glyph or an image) is drawn before the title.
 
 ## Links and the view
+
+**Link tools** (`litegraph.link_tools`) adds **Name link…**, **Rename link…** and **Hide link** or **Show link** to a wire’s menu. Clear the name to restore automatic labels. Hiding a wire leaves execution unchanged. Click either endpoint badge to reopen the menu. A shared output lists its hidden wires by destination. The canvas menu also lists **Named and hidden links…**.
+
+Press **Alt+L** to reveal hidden wires in this view and again to restore them. Type filters still apply. Switching off Link tools removes its badges, shortcuts and visibility rule. Saved data stays intact. The independent `hidden` and `labelled` styles still apply when enabled.
+
+In core, `graph.setLinkPresentation(link, { label: "gain", hidden: true })` is one undoable edit. Pass `null` for either field to clear it. Native and ComfyUI 0.4 saves keep six-field tuples and store overrides in `extra.linkPresentation` by link ID. ComfyUI 1.0 exports use link fields. Explicit object fields win on import, including `false` and empty strings.
+
+Extensions can register a per-view style with `canvas.addLinkStyle(resolver)` and badge clicks with `canvas.addPressHandler("overlay", handler)`. Register both disposers with the canvas scope. Overlay handlers run outside nodes before wire and reroute presses.
 
 Click an input or output socket to pick up a wire, then click a compatible socket or node to connect. Escape cancels the pending wire. A click on empty canvas drops a waypoint reroute and the wire goes on from it; a double click ends the wire there, as a drop on empty space (see waypoints under Reroutes; `LiteGraph.Canvas.Reroute.Waypoints`). Shift-click a connected socket to reconnect it; the original stays in the graph until you drop the wire. The same sockets also support click and drag. Turn off **Click to connect** in **Options → Settings** (`LiteGraph.Canvas.ClickToConnect`) if you prefer drag only.
 

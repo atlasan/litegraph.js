@@ -94,6 +94,8 @@ export declare const nodePacksExtension: ExtensionDefinition;
 export declare const viewToolsExtension: ExtensionDefinition;
 export declare const nodePinExtension: ExtensionDefinition;
 export declare const graphStatusExtension: ExtensionDefinition;
+export declare const linkToolsExtension: ExtensionDefinition;
+export declare function registerExtension_linkTools(canvas?: LGraphCanvas): void;
 export declare const reroutesExtension: ExtensionDefinition;
 /** Shows the missing-nodes report of a graph in a canvas panel; null without DOM or when nothing is missing. */
 export declare function showMissingNodesPanel(canvas: LGraphCanvas, graph?: LGraph, report?: object[]): HTMLElement | null;

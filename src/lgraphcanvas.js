@@ -1,5 +1,5 @@
 import { LiteGraph } from "./litegraph.js";
-import { RenderLink, LinkRouterRegistry, linkWirePoints, linkWireBox, linkWireChunks, linkNearestOnPolyline } from "./linkrender.js";
+import { RenderLink, LinkRouterRegistry, LinkStyleRegistry, linkWirePoints, linkWireBox, linkWireChunks, linkNearestOnPolyline } from "./linkrender.js";
 import { Reroute } from "./reroute.js";
 import { MiniMap } from "./minimap.js";
 import { CallbackHandler, installHooks } from "./callbackhandler.js";
@@ -1599,8 +1599,13 @@ export class LGraphCanvas {
             } else { // clicked outside of nodes
                 LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked outside nodes");
 
+                // Overlays are drawn above wires, but behind nodes.
+                if (!skip_action && !this.read_only && this._hooks?.press?.some(h => h.kind === "overlay")) {
+                    skip_action = this._runPressHandlers({ kind: "overlay", pos: [e.canvasX, e.canvasY] }, e, is_double_click);
+                }
+
                 // reroutes: extensions first (addPressHandler "reroute"), then the basic gesture
-                const reroute = !skip_action && !this.read_only ? this.graph.getRerouteOnPos?.(e.canvasX, e.canvasY, this._rerouteHitRadius()) : null;
+                const reroute = !skip_action && !this.read_only ? this.graph.getRerouteOnPos?.(e.canvasX, e.canvasY, this._rerouteHitRadius(), this._hiddenReroutes) : null;
                 if (reroute) {
                     const hit = { kind: "reroute", reroute, pos: [e.canvasX, e.canvasY] };
                     if (!this._runPressHandlers(hit, e, is_double_click)) this._basicReroutePress(reroute, e, is_double_click);
@@ -2007,7 +2012,7 @@ export class LGraphCanvas {
                 }
                 // the reroute under the pointer (over_reroute: for renderers and overlays)
                 const hovered = !over_link && this.graph?.reroutes?.size && !this.linkConnector?.isConnecting
-                    ? this.graph.getRerouteOnPos(e.canvasX, e.canvasY, this._rerouteHitRadius()) : null;
+                    ? this.graph.getRerouteOnPos(e.canvasX, e.canvasY, this._rerouteHitRadius(), this._hiddenReroutes) : null;
                 if ((hovered || null) !== this.over_reroute) {
                     this.over_reroute = hovered || null;
                     this.dirty_canvas = true;
@@ -2835,6 +2840,7 @@ export class LGraphCanvas {
                     link.target_slot,
                     link.origin_id,
                     chain.map((reroute) => ({ id: reroute.id, pos: [reroute.pos[0], reroute.pos[1]] })),
+                    ...(LiteGraph.LLink.presentation(link) ? [LiteGraph.LLink.presentation(link)] : []),
                 ]);
             });
         }
@@ -2899,6 +2905,7 @@ export class LGraphCanvas {
                     continue;
                 }
                 const link = origin.connect(originSlot, target, targetSlot);
+                if (link) Object.assign(link, LiteGraph.LLink.presentation(entry[6]));
                 if (!link || !Array.isArray(chain)) continue;
                 for (const old of chain) { // origin -> target order
                     if (rerouteMap.has(old.id)) {
@@ -4209,13 +4216,13 @@ export class LGraphCanvas {
      * Lets an extension take a press on what `hitTest` found, before the core's basic gesture.
      * The handler claims the press by returning true, after setting `canvas.pointer` handlers
      * (onClick, onDoubleClick, onDragStart, …).
-     * @param {"reroute"|"wire"|"marker"} kind
+     * @param {"reroute"|"wire"|"marker"|"overlay"} kind
      * @param {(hit: object, e: PointerEvent, info: {isDoubleClick: boolean, canvas: LGraphCanvas}) => boolean} handler
      * @param {{order?: number}} [options] - lower runs first (default 0, then registration order)
      * @returns {() => void} disposer
      */
     addPressHandler(kind, handler, { order = 0 } = {}) {
-        if (!["reroute", "wire", "marker"].includes(kind)) throw new Error(`unknown press kind ${kind}`);
+        if (!["reroute", "wire", "marker", "overlay"].includes(kind)) throw new Error(`unknown press kind ${kind}`);
         return this._addHook("press", { kind, handler }, order);
     }
 
@@ -4378,7 +4385,7 @@ export class LGraphCanvas {
         const node = graph.getNodeOnPos(x, y, nodes);
         if (node) return { kind: "node", node };
 
-        const reroute = graph.getRerouteOnPos?.(x, y, this._rerouteHitRadius());
+        const reroute = graph.getRerouteOnPos?.(x, y, this._rerouteHitRadius(), this._hiddenReroutes);
         if (reroute) return { kind: "reroute", reroute };
 
         const wireRadius = px("LiteGraph.Canvas.Reroute.WireHitRadius", 6);
@@ -6969,6 +6976,8 @@ export class LGraphCanvas {
      * @method drawConnections
      **/
     drawConnections(ctx) {
+        this._hiddenRouteLinks?.clear();
+        this._hiddenReroutes?.clear();
         var now = LiteGraph.getTime();
         var visible_area = this.visible_area;
         margin_area[0] = visible_area[0] - 20;
@@ -7082,7 +7091,10 @@ export class LGraphCanvas {
     renderLinkPath(ctx, points, link, skip_border, flow, color, start_dir, end_dir) {
         // one style for the whole path (its segments are one link)
         const style = link ? this.resolveLinkStyle(new RenderLink({ a: points[0], b: points[points.length - 1], startDir: start_dir, endDir: end_dir, link })) : null;
-        if (style?.visible === false) return;
+        if (style?.visible === false) {
+            if (link?.parentId != null) (this._hiddenRouteLinks ??= new Set()).add(link.id);
+            return;
+        }
         // centre circles on a rerouted link or a floating chain (LiteGraph.Canvas.Reroute.LinkMarkers):
         // none by default, its reroutes take the marker's role; "last": the link's marker on its last
         // segment; "all": legacy, every segment
@@ -7228,7 +7240,13 @@ export class LGraphCanvas {
             ctx.stroke();
         };
         for (const [id, linkIds] of used) {
-            const link = this.graph.links[linkIds[0]];
+            // Keep a shared handle while any branch is visible.
+            const visible = linkIds.find(linkId => !this._hiddenRouteLinks?.has(linkId));
+            if (visible === undefined) {
+                (this._hiddenReroutes ??= new Set()).add(this.graph.reroutes.get(id));
+                continue;
+            }
+            const link = this.graph.links[visible];
             draw(this.graph.reroutes.get(id), link?.color || LGraphCanvas.link_type_colors[link?.type] || this.default_link_color, 1);
         }
         for (const id of floating.keys()) draw(this.graph.reroutes.get(id), this.default_link_color, 0.6, true); // floating: dimmed
@@ -7479,10 +7497,15 @@ export class LGraphCanvas {
         return Array.isArray(value) ? value : [];
     }
 
+    /** Add a view-local style after the user's styles without modifying saved preferences. */
+    addLinkStyle(handler, { order = 0 } = {}) {
+        return this._addHook("linkStyle", { handler }, order);
+    }
+
     /** Composes the active link styles for a RenderLink (null when none applies). */
     resolveLinkStyle(rl) {
         const active = this.getActiveLinkStyles();
-        if (!active.length || !LiteGraph.linkStyles) return null;
+        if (!active.length && !this._hooks?.linkStyle?.length) return null;
         // the context is computed once per frame
         if (this._link_style_ctx_frame !== this.frame || !this._link_style_ctx) {
             const settings = LiteGraph.settings;
@@ -7495,7 +7518,14 @@ export class LGraphCanvas {
             };
             this._link_style_ctx_frame = this.frame;
         }
-        return LiteGraph.linkStyles.resolve(rl, this._link_style_ctx, active);
+        let style = active.length ? LiteGraph.linkStyles?.resolve(rl, this._link_style_ctx, active) ?? null : null;
+        if (this._hooks?.linkStyle?.length) {
+            this._runHooks("linkStyle", ({ handler }) => {
+                const part = handler(rl, this._link_style_ctx);
+                if (part) style = LinkStyleRegistry.compose(style, part);
+            });
+        }
+        return style;
     }
 
     // returns the link center point based on curvature
@@ -11522,7 +11552,7 @@ export class LGraphCanvas {
         // a right click on a reroute opens the menu of the link through it (LiteGraph.Canvas.Reroute.Menu)
         const reroute = !node && !this.read_only && Number.isFinite(event?.canvasX) && this.graph?.reroutes?.size &&
             LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.Menu") !== false
-            ? this.graph.getRerouteOnPos(event.canvasX, event.canvasY, this._rerouteHitRadius()) : null;
+            ? this.graph.getRerouteOnPos(event.canvasX, event.canvasY, this._rerouteHitRadius(), this._hiddenReroutes) : null;
         if (reroute) return this.showRerouteMenu(reroute, event);
 
         var menu_info = null;

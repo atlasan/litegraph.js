@@ -9,6 +9,7 @@ import '../src/extensions/node_pin.js';
 import '../src/extensions/quick_connect.js';
 import '../src/extensions/renamer.js';
 import '../src/extensions/reroutes.js';
+import '../src/extensions/link_tools.js';
 import '../src/extensions/subgraph_tools.js';
 import '../src/extensions/view_tools.js';
 

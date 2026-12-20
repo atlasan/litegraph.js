@@ -1029,13 +1029,13 @@ export class Subgraph {
                 const key = `${link.origin_id}:${link.origin_slot}`;
                 const target = graph.getNodeById(link.target_id);
                 const entry = incoming.get(key) ?? { origin: link.origin_id, slot: link.origin_slot, type: linkType(link), name: target?.inputs?.[link.target_slot]?.name || "in", targets: [] };
-                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id });
+                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id, style: LiteGraph.LLink.presentation(link) });
                 incoming.set(key, entry);
             } else if (fromIn && !toIn) {
                 const key = `${link.origin_id}:${link.origin_slot}`;
                 const origin = graph.getNodeById(link.origin_id);
                 const entry = outgoing.get(key) ?? { origin: link.origin_id, slot: link.origin_slot, type: linkType(link), name: origin?.outputs?.[link.origin_slot]?.name || "out", targets: [] };
-                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id });
+                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id, style: LiteGraph.LLink.presentation(link) });
                 outgoing.set(key, entry);
             }
         }
@@ -1076,6 +1076,7 @@ export class Subgraph {
         const insideBox = (point) => point.pos[0] >= box[0] && point.pos[0] <= box[2] && point.pos[1] >= box[1] && point.pos[1] <= box[3];
         for (const link of internal) {
             const created = copies.get(link.origin_id).connect(link.origin_slot, copies.get(link.target_id), link.target_slot);
+            if (created) Object.assign(created, LiteGraph.LLink.presentation(link));
             const chain = chainOf.get(link.id);
             if (created && chain?.length) subgraphAppendReroutes(inner, created, chain.map((point) => point.pos));
         }
@@ -1100,6 +1101,7 @@ export class Subgraph {
             let outerPart = null;
             for (const target of entry.targets) {
                 const created = io.connect(0, copies.get(target.node), target.slot);
+                if (created) Object.assign(created, target.style);
                 const chain = chainOf.get(target.link) ?? [];
                 const split = chain.findIndex(insideBox);
                 const inside = split === -1 ? [] : chain.slice(split);
@@ -1137,6 +1139,7 @@ export class Subgraph {
                 const node = graph.getNodeById(target.node);
                 if (!node || slot === -1) continue;
                 const outer = this.connect(slot, node, target.slot);
+                if (outer) Object.assign(outer, target.style);
                 const outside = chain.slice(split);
                 if (outer && outside.length && graph.reroutes.has(outside[outside.length - 1].id)) {
                     const first = graph.reroutes.get(outside[0].id);
@@ -1169,12 +1172,12 @@ export class Subgraph {
         const outerSource = new Map(); // input name -> {node, slot}
         this.inputs?.forEach((input) => {
             const link = input.link != null ? graph.links[input.link] : null;
-            if (link) outerSource.set(input.name, { node: graph.getNodeById(link.origin_id), slot: link.origin_slot, parentId: link.parentId });
+            if (link) outerSource.set(input.name, { node: graph.getNodeById(link.origin_id), slot: link.origin_slot, parentId: link.parentId, style: LiteGraph.LLink.presentation(link) });
         });
         const outerTargets = new Map(); // output name -> [{node, slot}]
         this.outputs?.forEach((output) => {
             outerTargets.set(output.name, (output.links ?? []).map((id) => graph.links[id]).filter(Boolean)
-                .map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot, chain: graph.getRerouteChain(link).map((reroute) => reroute.id) })));
+                .map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot, style: LiteGraph.LLink.presentation(link), chain: graph.getRerouteChain(link).map((reroute) => reroute.id) })));
         });
 
         // copies in the parent graph, laid out where the subgraph node was
@@ -1207,7 +1210,7 @@ export class Subgraph {
             const target = inner.getNodeById(link.target_id);
             const source = sourceOf(link);
             if (!source?.node) continue;
-            const route = { before: source.parentId, points: innerPoints(link), innerLink: link.id };
+            const route = { style: LiteGraph.LLink.presentation(link), before: source.parentId, points: innerPoints(link), innerLink: link.id };
             if (isOutput(target)) {
                 for (const outer of outerTargets.get(target.properties.name) ?? []) {
                     if (outer.node) plan.push([source, outer, { ...route, after: outer.chain }]);
@@ -1223,6 +1226,8 @@ export class Subgraph {
         for (const [source, target, route] of plan) {
             const created = source.node.connect(source.slot, target.node, target.slot);
             if (!created) continue;
+            // At a collapsed boundary the most specific (downstream) override wins per field.
+            Object.assign(created, source.style, route.style, target.style);
             // the outside chain before the subgraph input (kept objects)
             if (route.before !== undefined && graph.reroutes.has(route.before)) created.parentId = route.before;
             // the inner chain, created once per inner link

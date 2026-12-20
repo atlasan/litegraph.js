@@ -3,6 +3,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Link tools** lets you name or hide a wire, open its menu from a badge and temporarily reveal hidden wires with Alt+L. Link names and visibility survive saving, pasting, reconnecting and ComfyUI 0.4 and 1.0 conversion.
+
 * **Groups when zoomed out, Edit group, multi-line text, search synonyms.** [Plan](agents/plans/2026-12-19-groups-text-and-search.md)
   * Zoomed out, a press on a group's big overlay title moves the group (`LiteGraph.Group.TitleOverlayDrag`, on), and optionally a press on its body (`LiteGraph.Group.FarBodyDrag` below `LiteGraph.Group.FarZoom`, off).
   * Right-clicking a group lists **Edit Group** and **Select nodes** first (`LiteGraph.Group.MenuPosition`). The group menu starts with **Edit group…**, a group panel with a multi-line title, colour, font size and properties.

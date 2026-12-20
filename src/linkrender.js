@@ -286,7 +286,7 @@ const LINK_BUILTIN_STYLES = {
     },
     /** links with `link.hidden`, or of a type listed in `LiteGraph.Canvas.HiddenLinkTypes`, are not drawn */
     hidden(rl, ctx) {
-        if (rl.link?.hidden) return { visible: false };
+        if (rl.link?.hidden && !ctx.canvas?.revealHiddenLinks) return { visible: false };
         const types = ctx.hiddenTypes;
         return types?.length && types.includes(String(rl.type)) ? { visible: false } : null;
     },
@@ -368,11 +368,16 @@ export class LinkStyleRegistry {
                 continue;
             }
             if (!part) continue;
-            style ??= { visible: true, alpha: 1 };
-            if (part.visible === false) style.visible = false;
-            if (Number.isFinite(part.alpha)) style.alpha *= part.alpha;
-            for (const key of ["color", "width", "dash", "label"]) if (part[key] !== undefined) style[key] = part[key];
+            style = LinkStyleRegistry.compose(style, part);
         }
+        return style;
+    }
+
+    static compose(style, part) {
+        style ??= { visible: true, alpha: 1 };
+        if (part.visible === false) style.visible = false;
+        if (Number.isFinite(part.alpha)) style.alpha *= part.alpha;
+        for (const key of ["color", "width", "dash", "label"]) if (part[key] !== undefined) style[key] = part[key];
         return style;
     }
 }
