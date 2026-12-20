@@ -3312,7 +3312,7 @@ export class LGraphCanvas {
 
     /**
      * Moves every selected item by (dx, dy) in graph units, as one undo step. A group moves the
-     * nodes inside it, so those nodes are not moved a second time.
+     * items inside it, so those items are not moved a second time.
      */
     moveSelected(dx, dy) {
         if (!this.graph || (!dx && !dy)) return;
@@ -3322,6 +3322,7 @@ export class LGraphCanvas {
             group.recomputeInsideNodes();
             group._nodes.forEach((node) => carried.add(node));
             group._groups.forEach((child) => carried.add(child));
+            group._reroutes.forEach((reroute) => carried.add(reroute));
         }
         this.graph.transact("moveSelected", () => {
             for (const item of this.selectedItems) {
@@ -3537,12 +3538,152 @@ export class LGraphCanvas {
         };
     }
 
-    _linkDragGesture({ latchOnClick = false } = {}) {
-        const pointer = this.pointer;
+    /**
+     * Edge auto-pan for a drag, shared by link drags (`LiteGraph.Canvas.LinkPan.*`) and item drags
+     * (`LiteGraph.Canvas.DragPan.*`, see _addDragPan). With the pointer within the edge distance
+     * of the canvas edge, or past the edge, the view pans that way on every animation frame: from
+     * nothing at the inner side of the margin to the speed setting at the edge, growing past the
+     * edge up to twice that one margin outside. The speed ramps up by the acceleration setting.
+     * @param {object} options
+     * @param {{enabled: string, distance: string, acceleration: string, speed: string}} options.keys - setting ids
+     * @param {() => boolean} options.active - the drag still wants panning
+     * @param {() => boolean} [options.suspended] - pause (the view is panned another way, Space)
+     * @param {(dx: number, dy: number) => void} options.onPan - the view moved by (dx, dy) graph units
+     * @returns {{track(clientX: number, clientY: number): void, stop(): void}}
+     */
+    _edgePan({ keys, active, suspended = () => false, onPan }) {
         const view = this.getCanvasWindow();
+        const setting = (id) => Number(LiteGraph.settings.get(id));
         let frame = null;
         let time = null;
         let velocity = [0, 0];
+        let client = null;
+
+        const target = () => {
+            if (!client || !this.allow_dragcanvas || !LiteGraph.settings?.get(keys.enabled)) return null;
+            const rect = this.canvas.getBoundingClientRect();
+            const [x, y, width, height] = this.viewport ?? [0, 0, rect.width, rect.height];
+            const distance = Math.min(setting(keys.distance), width / 2, height / 2);
+            const speed = setting(keys.speed);
+            if (!(distance > 0) || !(speed > 0)) return null;
+            // 0 at the inner side of the margin, 1 at the edge, up to 2 one margin past it
+            const depth = (position) => Math.min(2, Math.max(0, 1 - position / distance));
+            const pressure = (position, size) => depth(position) - depth(size - position);
+            const dx = pressure(client[0] - rect.left - x, width);
+            const dy = pressure(client[1] - rect.top - y, height);
+            if (!dx && !dy) return null;
+            const length = Math.hypot(dx, dy);
+            const factor = speed * Math.min(length, Math.max(1, Math.abs(dx), Math.abs(dy))) / length;
+            return [dx * factor, dy * factor];
+        };
+
+        const tick = (now) => {
+            frame = null;
+            const goal = active() && target();
+            if (!goal) {
+                time = null;
+                velocity = [0, 0];
+                return;
+            }
+            const paused = suspended();
+            if (paused) {
+                time = null;
+                velocity = [0, 0];
+            } else if (time != null) {
+                const dt = Math.min(0.05, (now - time) / 1000);
+                const dx = goal[0] - velocity[0];
+                const dy = goal[1] - velocity[1];
+                const acceleration = Math.max(0, setting(keys.acceleration) || 0);
+                const change = Math.hypot(dx, dy);
+                const fraction = change && acceleration ? Math.min(1, acceleration * dt / change) : 1;
+                velocity = [velocity[0] + dx * fraction, velocity[1] + dy * fraction];
+                const shift = [velocity[0] * dt / this.ds.scale, velocity[1] * dt / this.ds.scale];
+                this.ds.offset[0] += shift[0];
+                this.ds.offset[1] += shift[1];
+                this.dirty_canvas = true;
+                this.dirty_bgcanvas = true;
+                onPan(-shift[0], -shift[1]);
+            }
+            if (!paused) time = now;
+            frame = view.requestAnimationFrame(tick);
+        };
+
+        return {
+            track: (x, y) => {
+                client = [x, y];
+                if (frame == null && view?.requestAnimationFrame && active() && target()) frame = view.requestAnimationFrame(tick);
+            },
+            stop: () => {
+                if (frame != null) view?.cancelAnimationFrame?.(frame);
+                frame = time = null;
+                velocity = [0, 0];
+            },
+        };
+    }
+
+    /**
+     * Lets an item drag (nodes, reroutes, a group) move the view, with the dragged items kept under
+     * the pointer. Holding Space pans the view with the pointer (`LiteGraph.Canvas.DragPan.SpacePan`);
+     * the pointer near or past the canvas edge pans on its own (`LiteGraph.Canvas.DragPan.Enabled`,
+     * see _edgePan). Wraps the gesture's `onDrag` and `finally`: call it after assigning them.
+     * `onDrag` then gets the graph position under the pointer after the view moved; during the
+     * edge pan it is called on every frame with a copy of the last pointer event.
+     */
+    _addDragPan() {
+        const pointer = this.pointer;
+        const drag = pointer?.onDrag;
+        if (typeof drag !== "function") return;
+        const done = pointer.finally;
+        let previous = pointer.downEvent ? [pointer.downEvent.x, pointer.downEvent.y] : null;
+        let last = null;
+        const spacePans = () => !!this._space_pan && this.allow_dragcanvas &&
+            LiteGraph.settings?.get("LiteGraph.Canvas.DragPan.SpacePan") !== false;
+        const wrapped = (e) => {
+            if (previous && spacePans()) {
+                // the view follows the pointer: the graph point under it stays, so do the items
+                const dx = (e.clientX - previous[0]) / this.ds.scale;
+                const dy = (e.clientY - previous[1]) / this.ds.scale;
+                this.ds.offset[0] += dx;
+                this.ds.offset[1] += dy;
+                e.canvasX -= dx;
+                e.canvasY -= dy;
+                this.dirty_bgcanvas = true;
+            }
+            previous = [e.clientX, e.clientY];
+            last = {
+                type: "pointermove", clientX: e.clientX, clientY: e.clientY, canvasX: e.canvasX, canvasY: e.canvasY,
+                button: e.button, buttons: e.buttons, which: e.which, isPrimary: e.isPrimary, pointerId: e.pointerId,
+                pointerType: e.pointerType, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
+                preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {},
+            };
+            drag(e, pointer);
+            edge.track(e.clientX, e.clientY);
+        };
+        const edge = this._edgePan({
+            keys: {
+                enabled: "LiteGraph.Canvas.DragPan.Enabled", distance: "LiteGraph.Canvas.DragPan.Distance",
+                acceleration: "LiteGraph.Canvas.DragPan.Acceleration", speed: "LiteGraph.Canvas.DragPan.Speed",
+            },
+            active: () => pointer.isDown && pointer.dragged && pointer.onDrag === wrapped,
+            suspended: spacePans,
+            onPan: (dx, dy) => {
+                if (!last) return;
+                last.canvasX += dx;
+                last.canvasY += dy;
+                this.graph_mouse[0] = last.canvasX;
+                this.graph_mouse[1] = last.canvasY;
+                drag({ ...last }, pointer);
+            },
+        });
+        pointer.onDrag = wrapped;
+        pointer.finally = (e, p) => {
+            edge.stop();
+            done?.(e, p);
+        };
+    }
+
+    _linkDragGesture({ latchOnClick = false } = {}) {
+        const pointer = this.pointer;
         let client;
 
         const updatePreview = () => {
@@ -3559,60 +3700,21 @@ export class LGraphCanvas {
             this.dirty_canvas = true;
         };
 
-        const edgeTarget = () => {
-            if (!this.allow_dragcanvas || !LiteGraph.settings?.get("LiteGraph.Canvas.LinkPan.Enabled")) return null;
-            const rect = this.canvas.getBoundingClientRect();
-            const [x, y, width, height] = this.viewport ?? [0, 0, rect.width, rect.height];
-            const distance = Math.min(LiteGraph.settings.get("LiteGraph.Canvas.LinkPan.Distance"), width / 2, height / 2);
-            const speed = LiteGraph.settings.get("LiteGraph.Canvas.LinkPan.MaxSpeed");
-            if (!(distance > 0) || !(speed > 0)) return null;
-            const pressure = (position, size) => Math.min(1, Math.max(0, 1 - position / distance)) -
-                Math.min(1, Math.max(0, 1 - (size - position) / distance));
-            const dx = pressure(client[0] - rect.left - x, width);
-            const dy = pressure(client[1] - rect.top - y, height);
-            if (!dx && !dy) return null;
-            const factor = speed / Math.max(1, Math.hypot(dx, dy));
-            return [dx * factor, dy * factor];
-        };
-
-        const tick = (now) => {
-            frame = null;
-            const target = this.linkConnector?.isConnecting && edgeTarget();
-            if (!target) {
-                time = null;
-                velocity = [0, 0];
-                return;
-            }
-            if (this._space_pan) {
-                time = null;
-                velocity = [0, 0];
-            } else if (time != null) {
-                const dt = Math.min(0.05, (now - time) / 1000);
-                const dx = target[0] - velocity[0];
-                const dy = target[1] - velocity[1];
-                const acceleration = Math.max(0, LiteGraph.settings.get("LiteGraph.Canvas.LinkPan.Acceleration"));
-                const change = Math.hypot(dx, dy);
-                const fraction = change && acceleration ? Math.min(1, acceleration * dt / change) : 1;
-                velocity = [velocity[0] + dx * fraction, velocity[1] + dy * fraction];
-                this.ds.offset[0] += velocity[0] * dt / this.ds.scale;
-                this.ds.offset[1] += velocity[1] * dt / this.ds.scale;
-                this.dirty_bgcanvas = true;
-                updatePreview();
-            }
-            if (!this._space_pan) time = now;
-            frame = view.requestAnimationFrame(tick);
-        };
-
+        const edge = this._edgePan({
+            keys: {
+                enabled: "LiteGraph.Canvas.LinkPan.Enabled", distance: "LiteGraph.Canvas.LinkPan.Distance",
+                acceleration: "LiteGraph.Canvas.LinkPan.Acceleration", speed: "LiteGraph.Canvas.LinkPan.MaxSpeed",
+            },
+            active: () => !!this.linkConnector?.isConnecting,
+            suspended: () => !!this._space_pan,
+            onPan: updatePreview,
+        });
         const track = (event) => {
             client = [event.clientX, event.clientY];
             updatePreview();
-            if (frame == null && view?.requestAnimationFrame && edgeTarget()) frame = view.requestAnimationFrame(tick);
+            edge.track(event.clientX, event.clientY);
         };
-        const stop = () => {
-            if (frame != null) view.cancelAnimationFrame?.(frame);
-            frame = time = null;
-            velocity = [0, 0];
-        };
+        const stop = () => edge.stop();
         if (latchOnClick) pointer.onClick = () => this._holdClickConnection(track, stop);
         pointer.onDragStart = () => {
             if (!this.linkConnector.activateMove()) this.cancelClickConnection();
@@ -4060,6 +4162,7 @@ export class LGraphCanvas {
             this.dirty_canvas = true;
             this.dirty_bgcanvas = true;
         };
+        this._addDragPan(); // Space and the canvas edge pan the view during the drag
     }
 
     /**
@@ -4117,6 +4220,7 @@ export class LGraphCanvas {
             this.dirty_canvas = true;
             this.dirty_bgcanvas = true;
         };
+        this._addDragPan(); // Space and the canvas edge pan the view during the drag
     }
 
     /** Pointer gesture on a link's center marker: a click opens the link menu, a drag moves the link's target end. */
@@ -4509,6 +4613,7 @@ export class LGraphCanvas {
             this.dirty_canvas = true;
             this.dirty_bgcanvas = true;
         };
+        this._addDragPan(); // Space and the canvas edge pan the view during the drag
     }
 
     /**

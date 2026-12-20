@@ -308,6 +308,35 @@ describe('gestures on CanvasPointer (wave 2b)', () => {
         expect(canvas.selected_group).toBeNull();
     });
 
+    test('group drag moves a shared reroute once and leaves newly enclosed reroutes alone', () => {
+        const { canvas, graph, src, dst } = setup();
+        const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [220, 160]; graph.add(group);
+        const other = LiteGraph.createNode('pg/dst'); other.pos = [400, 300]; graph.add(other);
+        const link = src.connect(0, dst, 1);
+        const inside = graph.addReroute([290, 130], link);
+        src.connect(0, other, 1).parentId = inside.id;
+        const outside = graph.addReroute([305, 140], link);
+        graph.onGraphChanged({ action: 'seed', doSave: true });
+        const before = history(graph);
+        drag(canvas, [[90, 60], [100, 70], [120, 90]]);
+        expect(inside.pos).toEqual([320, 160]);
+        expect(outside.pos).toEqual([305, 140]);
+        expect(history(graph) - before).toBe(1);
+        graph.actionHistoryBack();
+        expect(graph.reroutes.get(inside.id).pos).toEqual([290, 130]);
+        graph.actionHistoryForward();
+        expect(graph.reroutes.get(inside.id).pos).toEqual([320, 160]);
+    });
+
+    test('Ctrl-dragging a group leaves its reroutes in place', () => {
+        const { canvas, graph, src, dst } = setup();
+        const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [220, 160]; graph.add(group);
+        const inside = graph.addReroute([290, 130], src.connect(0, dst, 1));
+        drag(canvas, [[90, 60], [100, 70], [120, 90]], { ctrlKey: true });
+        expect(Array.from(group.pos)).toEqual([110, 70]);
+        expect(inside.pos).toEqual([290, 130]);
+    });
+
     test('Ctrl-dragging a group title moves the group without its nodes; Ctrl on the body box-selects', () => {
         const { canvas, graph, src } = setup();
         const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [220, 160]; graph.add(group);

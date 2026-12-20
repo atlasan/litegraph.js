@@ -82,6 +82,16 @@ test('moveSelected moves every item once (group children are carried) as one und
     } finally { LiteGraph.actionHistory_enabled = prev; canvas.dispose(); }
 });
 
+test('moveSelected carries an enclosed reroute only once when it is also selected', () => {
+    const { canvas, group, reroute } = setup();
+    reroute.pos = [220, 150];
+    canvas.selectItem(group);
+    canvas.selectItem(reroute, true);
+    canvas.moveSelected(10, 20);
+    expect(reroute.pos).toEqual([230, 170]);
+    canvas.dispose();
+});
+
 test('deleteSelected removes nodes, groups and reroutes together', () => {
     const { graph, canvas, node, group, reroute } = setup();
     canvas.selectItem(node);

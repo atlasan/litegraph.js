@@ -23,6 +23,7 @@ export class LGraphGroup {
         this._size = this._bounding.subarray(2, 4);
         this._nodes = [];
         this._groups = [];
+        this._reroutes = [];
         this.graph = null;
         /** free key/value data of the group; serialized only when it has entries */
         this.properties = {};
@@ -124,10 +125,10 @@ export class LGraphGroup {
     }
 
     /**
-     * Moves the LGraphGroup instance by the specified deltas and optionally updates the positions of contained nodes.
+     * Moves the LGraphGroup instance by the specified deltas and optionally moves its nodes, reroutes and nested groups.
      * @param {number} deltax - The amount to move the group along the x-axis.
      * @param {number} deltay - The amount to move the group along the y-axis.
-     * @param {boolean} ignore_nodes - Flag to indicate whether to move contained nodes along with the group.
+     * @param {boolean} ignore_nodes - When true, move only the group frame.
      */
     move(deltax, deltay, ignore_nodes) {
         if(isNaN(deltax))
@@ -145,6 +146,7 @@ export class LGraphGroup {
             node.pos[0] += deltax;
             node.pos[1] += deltay;
         });
+        for (const reroute of this._reroutes) reroute.move(deltax, deltay);
         this._groups.forEach((group) => {
             group.pos[0] += deltax;
             group.pos[1] += deltay;
@@ -217,7 +219,7 @@ export class LGraphGroup {
     }
 
     /**
-     * Recomputes and updates the list of nodes inside the LGraphGroup based on their bounding boxes.
+     * Recomputes the nodes, reroutes and nested groups that move with this group.
      * This method checks for nodes that overlap with the group's bounding box and updates the internal nodes list accordingly.
      */
     recomputeInsideNodes() {
@@ -229,6 +231,11 @@ export class LGraphGroup {
             node.getBounding(node_bounding);
             return LiteGraph.overlapBounding(this._bounding, node_bounding, -LGraphGroup.opts.inclusion_distance);
         });
+        // Snapshot each point once at drag start, even when several links share it.
+        this._reroutes.length = 0;
+        for (const reroute of this.graph.reroutes.values()) {
+            if (LiteGraph.isInsideRectangle(...reroute.pos, ...this._bounding)) this._reroutes.push(reroute);
+        }
         this.recomputeInsideGroups();
     }
 

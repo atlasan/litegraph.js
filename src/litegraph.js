@@ -1095,7 +1095,19 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Canvas.LinkPan.Enabled", name: "Pan at the edge while dragging a link", default: true, tooltip: "While a link is dragged near the canvas edge, the view pans, so nodes off screen can be reached." });
             this.settings.define({ id: "LiteGraph.Canvas.LinkPan.Distance", name: "Link pan edge distance", type: "number", default: 48, min: 0, max: 240, step: 1, unit: "px", tooltip: "How close to the edge, in screen pixels, the pointer must be for the view to pan." });
             this.settings.define({ id: "LiteGraph.Canvas.LinkPan.Acceleration", name: "Link pan acceleration", type: "number", default: 1800, min: 0, max: 10000, step: 50, unit: "px/s²", tooltip: "Zero reaches the target speed immediately." });
-            this.settings.define({ id: "LiteGraph.Canvas.LinkPan.MaxSpeed", name: "Link pan maximum speed", type: "number", default: 640, min: 0, max: 3000, step: 10, unit: "px/s", tooltip: "The fastest the view pans at the edge while a link is dragged." });
+            this.settings.define({ id: "LiteGraph.Canvas.LinkPan.MaxSpeed", name: "Link pan maximum speed", type: "number", default: 640, min: 0, max: 3000, step: 10, unit: "px/s", tooltip: "How fast the view pans with the pointer at the edge while a link is dragged. Past the edge the speed grows, up to twice this one edge distance outside." });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.DragPan.Enabled")) {
+            this.settings.define({ id: "LiteGraph.Canvas.DragPan.Enabled", name: "Pan at the edge while dragging nodes", default: true,
+                tooltip: "While nodes, reroutes or a group are dragged near or past the canvas edge, the view pans that way and keeps panning while the pointer stays there. The dragged items stay under the pointer." });
+            this.settings.define({ id: "LiteGraph.Canvas.DragPan.Distance", name: "Drag pan edge distance", type: "number", default: 48, min: 0, max: 240, step: 1, unit: "px",
+                tooltip: "How close to the canvas edge, in screen pixels, the pointer must be while dragging items for the view to pan. Zero turns edge panning off." });
+            this.settings.define({ id: "LiteGraph.Canvas.DragPan.Acceleration", name: "Drag pan acceleration", type: "number", default: 1800, min: 0, max: 10000, step: 50, unit: "px/s²",
+                tooltip: "How quickly edge panning reaches its speed while dragging items. Zero reaches it immediately." });
+            this.settings.define({ id: "LiteGraph.Canvas.DragPan.Speed", name: "Drag pan speed at the edge", type: "number", default: 640, min: 0, max: 3000, step: 10, unit: "px/s",
+                tooltip: "How fast the view pans with the pointer at the canvas edge while dragging items. Closer in it is slower; past the edge it grows, up to twice this one edge distance outside." });
+            this.settings.define({ id: "LiteGraph.Canvas.DragPan.SpacePan", name: "Hold Space to pan while dragging nodes", default: true,
+                tooltip: "Holding Space during a drag of nodes, reroutes or a group pans the view with the pointer; the dragged items stay under the pointer. Release Space to move them again. Off: Space does nothing during the drag." });
         }
         if (!this.settings.has("LiteGraph.Canvas.LinkStyles")) {
             this.settings.define({ id: "LiteGraph.Canvas.LinkStyles", type: "json", name: "Active link styles, in order (spotlight, dim-by-type, hidden, labelled, or registered ones)", default: () => ["labelled"], tooltip: "The link styles in use, in order: spotlight, dim-by-type, hidden, labelled, or one an extension registers. The View Tools commands add and remove them." });

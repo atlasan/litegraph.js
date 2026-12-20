@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **The view moves while you drag nodes.** Dragging nodes, reroutes or a group near or past the canvas edge pans the view, and holding Space during the drag pans with the pointer. The dragged items stay under the pointer and the drag stays one undo step. Settings: `LiteGraph.Canvas.DragPan.Enabled`, `.Distance`, `.Speed`, `.Acceleration` and `.SpacePan`, all on by default. Link-drag edge panning shares the mechanism and now also speeds up past the edge, up to twice `LiteGraph.Canvas.LinkPan.MaxSpeed`; inside the canvas it behaves as before.
+
+* Dragging a group now moves the reroutes inside it, including shared points. Ctrl-drag still moves only the frame.
+
 * **Link tools** lets you name or hide a wire, open its menu from a badge and temporarily reveal hidden wires with Alt+L. Link names and visibility survive saving, pasting, reconnecting and ComfyUI 0.4 and 1.0 conversion.
 
 * **Groups when zoomed out, Edit group, multi-line text, search synonyms.** [Plan](agents/plans/2026-12-19-groups-text-and-search.md)

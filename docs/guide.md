@@ -911,7 +911,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Groups:** `group.resizeTo(items)` and `group.fitToContents()` change a group's size; `group.setNodesMode(mode)` sets the mode of every node inside. The group menu offers "Fit to contents" and "Mode for all nodes".
 - **Dragging:**
-  - the title bar moves the group with what is inside it (as in ComfyUI); Ctrl on the title moves the group alone;
+  - the title bar moves the group with its nodes, nested groups and reroutes whose centers were inside when the drag began. Ctrl on the title moves the group alone;
   - the empty body pans the view, like empty canvas; Alt+drag on the body moves the group; Ctrl+drag on the body box-selects;
   - the corner handle resizes.
 
@@ -1000,6 +1000,8 @@ To keep a helper node out of Search, Add Node and the Nodes palette, give its cl
 | Shift+Delete | Delete selection, with the links through the selected reroutes |
 | Alt+J | Jump to a group, annotation or node |
 | Hold Space and move or drag | Pan over the canvas, nodes or groups. A hand cursor marks pan mode. Clicking Play or Step returns keyboard focus to the canvas so Space keeps panning during playback. |
+| Hold Space while dragging nodes, reroutes or a group | Pan the view with the pointer; the dragged items stay under it. Release Space to move them again (`LiteGraph.Canvas.DragPan.SpacePan`) |
+| Drag nodes, reroutes or a group near or past the canvas edge | The view pans that way while the pointer stays there; the dragged items stay under the pointer (`LiteGraph.Canvas.DragPan.Enabled`) |
 | Drag on a group's body / title | Pan / move the group (Alt+drag on the body moves it) |
 | Ctrl/Shift + click | Add to selection |
 
@@ -1110,7 +1112,19 @@ Click an input or output socket to pick up a wire, then click a compatible socke
 
 Dropping a fresh wire on empty space can open a connection menu. With the default menu keyboard settings, start typing to open node search with the text already entered. Search keeps the original socket, its type filter, and the drop position. An occupied socket can offer to insert a node on its existing link; when several outgoing links exist, choose the link to insert on first. The Quick Connect settings also let you open search directly or skip the menu entirely.
 
-Hold a wire near the edge of the canvas to pan the view. Hold **Space** and move the pointer while a wire is active to pan manually. **Options → Settings → Canvas / LinkPan** controls edge panning, the distance from the edge, acceleration, and maximum speed.
+Hold a wire near the edge of the canvas to pan the view. Hold **Space** and move the pointer while a wire is active to pan manually. **Options → Settings → Canvas / LinkPan** controls edge panning, the distance from the edge, acceleration, and speed.
+
+Dragging nodes, reroutes or a group moves the view the same way. Near or past the canvas edge the view pans by itself and keeps panning while the pointer is held there. Holding **Space** during the drag pans the view with the pointer. Either way the dragged items stay under the pointer, and the drag stays one undo step. The settings are under **Canvas / DragPan**, separate from the link ones:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `LiteGraph.Canvas.DragPan.Enabled` | `true` | edge panning while dragging items |
+| `LiteGraph.Canvas.DragPan.Distance` | `48` px | how close to the edge, in screen pixels, panning starts; `0` turns it off |
+| `LiteGraph.Canvas.DragPan.Speed` | `640` px/s | the speed at the edge |
+| `LiteGraph.Canvas.DragPan.Acceleration` | `1800` px/s² | how fast it reaches that speed; `0`: at once |
+| `LiteGraph.Canvas.DragPan.SpacePan` | `true` | Space pans with the pointer during the drag |
+
+For links and items alike, the speed grows from nothing at the inner side of the margin to the speed setting at the edge. Past the edge it keeps growing, up to twice the setting one edge distance outside. Holding Space pauses edge panning.
 
 A menu taller than the space below where it opens fits the window and scrolls with the mouse wheel, the keyboard or its scrollbar; the wheel over a menu never zooms the canvas. Context menus support **↑/↓** to select, **→** to open a submenu, **←** or **Esc** to return, and **Enter** to activate. Each submenu has its own filter. Choose **Search** in the canvas menu to add a node at the position where you opened the menu, using either right-click or **A**. Change **Context menu keyboard controls** in **Options → Settings** to navigate without the filter or turn off keyboard handling.
 

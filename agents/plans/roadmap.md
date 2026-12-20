@@ -394,6 +394,8 @@ Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priori
 
 **Done** ([plan](2026-11-23-hmd-usability-first-pass.md), [execution](../executions/2026-11-24-hmd-usability-first-pass.md)), authorized 2026-11-23 and verified 2026-11-24. Feedback intake on `LG/dev_hmd_examples_nodes_icons`, then implementation on `LG/dev_hmd_usability`, merged into `LG/dev`: pack/section starter workflows in the existing editor, six explained examples, boolean and bounded auto-watch improvements, optional glyph/emoji slot labels. SVG asset management, schema validation, automatic wiring and generated-workflow reconciliation stay deferred. This is a named track, not a wave.
 
+**Drag panning (2026-12-20), done on `LG/dev`:** dragging nodes, reroutes or a group pans the view at the canvas edge and with Space held, with the items kept under the pointer (`LiteGraph.Canvas.DragPan.*`, on). `LGraphCanvas._edgePan` is now shared with link-drag edge panning. Covered by [test/drag-pan.test.js](../../test/drag-pan.test.js).
+
 **Next feedback (2026-12-18, proposed):** [editor feedback plan](2026-12-18-editor-feedback-tooltips-links-search.md) (HMD-09 to HMD-14) and [node families plan](2026-12-18-node-class-hierarchy.md) (HMD-15). Item 1 (the two bugs, HMD-14) done 2026-12-18 on `LG/dev`: sockets without a value keep their name, socket cards sit beside the socket, cards hide while a context menu is open; Jest covers it, no dedicated smoke step yet. Items 2–7 done 2026-12-19 ([record](../executions/2026-12-19-editor-feedback-items-2-7.md)), with nearby-only snapping and a setting for each behaviour; open: a link-centre drag into empty space deletes the link even if the menu is dismissed. HMD-15 (node families) is not yet authorized. **2026-12-19 feedback (HMD-16), done:** menus fit and wheel-scroll, custom outputs and output widgets behind `LiteGraph.Node.CustomOutputs` (off), event-output buttons fire, `widget/color`, the link menu on right click, Jump ranking ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)).
 
 ## Node search track
@@ -417,7 +419,7 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
 - **Done:** R7 reroute commands: Straighten (Q), Select the chains, Remove the reroutes on links, Insert a reroute (R); `graph.straightenReroutes`, `graph.unrouteLinks` ([record](../executions/2026-12-20-reroutes-r7.md)).
 - **Done:** R8 legacy `Reroute` nodes: a built-in pass-through node type loads, runs and saves them unchanged; convert to native reroutes and back; `LiteGraph.Compat.RerouteNodesOnLoad` ([record](../executions/2026-12-20-reroutes-r8.md)).
 - **Done:** R9 docs: the guide's "Wires and reroutes" section with one gesture table (core or extension, and the setting for each gesture) and its settings; the generated settings reference `docs/settings.md` (`npm run docs:settings`, `tools/settings-reference.mjs`, a freshness test) ([record](../executions/2026-12-20-reroutes-r9.md)).
-- **Next:** merge R9 into `LG/dev`. The plan is complete; follow-ups go to the ideas catalog.
+- Group dragging moves enclosed reroutes once per point, including shared branches. Ctrl-drag moves the frame alone. [Gesture and undo tests](../../test/pointer-gestures.test.js).
 
 ## Link presentation and Link tools track
 
