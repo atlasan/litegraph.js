@@ -1,6 +1,6 @@
 # Guide
 
-How to use the library. For the API reference, see [api/](api/index.html) (generated). For hooks, see [callbacks.md](callbacks.md). For setup and contracts, see [development.md](development.md).
+How to use the library. For the API reference, see [api/](api/index.html) (generated). For hooks, see [callbacks.md](callbacks.md). For every setting, with its values and tooltip, see [settings.md](settings.md) (generated). For setup and contracts, see [development.md](development.md).
 
 ## The pieces
 
@@ -675,16 +675,64 @@ LiteGraph.registerPanelSection({
 canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.link));
 ```
 
-**Floating reroutes:** when a link that runs through reroutes is removed, its reroutes stay, attached to the end that remains. They are drawn dashed, saved as ComfyUI `floatingLinks`, and you can drag from them, or drop a link on them, to connect again. Set `LiteGraph.keep_floating_reroutes = false` to drop them with the link.
+**Badges and title buttons:**
 
-**What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
+```js
+node.badges = [{ text: "v2" }];                                       // or functions of the node
+LiteGraph.nodeBadges.register((node) => node.mode === 2 ? { text: "muted" } : null);
+node.addTitleButton({ name: "run", text: "▶", onClick: (node, canvas) => node.trigger("run") });
+```
 
-**Basic reroutes and the Reroute editing extension:** the core loads, saves and draws reroutes (ComfyUI 0.4 and version 1), keeps floating ones, and has the basic gestures: a drag moves a reroute, Shift-drag starts a link from it, a double click selects it, and a link's centre marker opens the link menu (a drag on it moves the target end). Everything else below (drag and double-click modes, Alt+click, drops on reroutes, reroutes added along a wire, waypoints, **Add reroute here**, node on wire, Shift+Delete with links, the reroute commands and the ring drawing) comes from the **Reroute editing** extension (`litegraph.reroutes`, `src/extensions/reroutes.js`). It is on in the bundles and the editor; switch it off in **Options → Settings → Extensions** or with `LiteGraph.extensions.setEnabled("litegraph.reroutes", false)` for the basic, compatible behaviour. Its settings are the `LiteGraph.Canvas.Reroute.*` rows below, except the two hit radii, which the core owns.
+Badges that would cover the title text are left out; buttons are always drawn.
+
+| Setting | Default | Shows |
+|---|---|---|
+| `LiteGraph.Node.IdBadge` | off | the node id |
+| `LiteGraph.Node.SourceBadge` | off | the node source, when it is not core |
+| `LiteGraph.Node.LifecycleBadge` | on | "deprecated" / "experimental" |
+| `LiteGraph.Node.LibraryBadge` | on | "loading libraries" while a node waits for its libraries, "library error" (with the message) when they failed |
+| `LiteGraph.Group.HeaderToggle` | on | an ellipsis that opens the group menu |
+| `LiteGraph.Canvas.SnapToItems` | on | align nearby nodes and groups with visible guides |
+
+### Wires and reroutes
+
+Reroutes are points a link passes through. They belong to the graph, not to a node, and are saved the way ComfyUI saves them (0.4 `extra.reroutes` and version 1 `reroutes` / `floatingLinks`).
+
+**Basic reroutes and the Reroute editing extension:** the core loads, saves and draws reroutes (ComfyUI 0.4 and version 1), keeps floating ones, and has the basic gestures: a drag moves a reroute, Shift-drag starts a link from it, a double click selects it, and a link's centre marker opens the link menu (a drag on it moves the target end). Everything else below (drag and double-click modes, Alt+click, drops on reroutes, reroutes added along a wire, waypoints, **Add reroute here**, node on wire, Shift+Delete with links, the reroute commands and the ring drawing) comes from the **Reroute editing** extension (`litegraph.reroutes`, `src/extensions/reroutes.js`). It is on in the bundles and the editor; switch it off in **Options → Settings → Extensions** or with `LiteGraph.extensions.setEnabled("litegraph.reroutes", false)` for the basic, compatible behaviour. Its settings are the `LiteGraph.Canvas.Reroute.*` rows in the table at the end of this section, except the two hit radii, `LinkMarkers`, `Menu` and `HoverCard`, which the core owns.
+
+**Gestures:** the setting column names `LiteGraph.Canvas.Reroute.*` settings. **Core** gestures also work with the Reroute editing extension off.
+
+| Where | Gesture | What it does | Setting | From |
+|---|---|---|---|---|
+| Reroute | drag | moves it, with the rest of the selection | `Drag` | core |
+| Reroute | Shift-drag, or drag its nub | starts a link from its source, routed through it | `Drag`, `Nub` | core; the nub: extension |
+| Floating reroute | drag | starts a link through its chain | `FloatingDrag` | extension |
+| Reroute | double click | selects its chain (core: the reroute) | `DoubleClick` | extension |
+| Reroute | right click | its menu: the link's items, **Select chain**, **Remove reroute**, **Straighten reroute (Q)**, **Convert to a Reroute node** | `Menu` | core; Straighten and Convert: extension |
+| Reroute | hover | the link card; the links through it light up | `HoverCard`, `ChainHover` | core; the highlight: extension |
+| Reroute | Alt+click | removes it; its links stay | `AltClick` | extension |
+| Selected reroutes | Delete / Shift+Delete | removes them / also the links through them | | core / extension |
+| Selected or hovered reroutes | `Q` | straightens them | `StraightenTo` | extension |
+| Wire | double click | adds a reroute there | `WireDoubleClick` | extension |
+| Wire | right click | the link menu, with **Add reroute here** | `WireMenu` | extension |
+| Wire | Alt+click | deletes the link | `AltClick` | extension |
+| Wire | drag | pans and selects, like empty canvas | `WireDrag` | extension |
+| Wire or centre marker | Shift-drag | moves the link's target end | | extension |
+| Wire under the pointer | `R` | inserts a reroute in that segment | | extension |
+| Centre marker | click or right click | the link menu | `LinkMarkers` | core |
+| Centre marker | drag | adds a reroute and moves it (core: moves the target end) | `MarkerDrag` | extension |
+| Dragged link | `R`, or a click while click-connecting | drops a waypoint | `Waypoints`, `WaypointKey`, `ClickToConnectClick` | extension |
+| Dragged link | release on a reroute | connects through it | `DropOnReroute` | extension |
+| Dragged link | Escape | removes the waypoints of that drag | | extension |
+| Dragged link | release on empty space | the menu, with **Add reroute here** | `ReleaseMenuReroute`, `MenuNodeRoute` | extension |
+| Dragged node | drop on a wire | inserts the node into that link | `NodeOnWire` (off) | extension |
+
+Keys can be changed in **Keyboard Shortcuts**. A settings file (`.lgsettings.json`, see [Panels](#panels)) brings back older gestures: [classic-reroute-gestures.lgsettings.json](../apps/editor/settings/classic-reroute-gestures.lgsettings.json).
 
 **Reroutes:**
 - Dragging a reroute moves it; Shift-drag starts a new link from the output that feeds it, routed through it. `LiteGraph.Canvas.Reroute.Drag` `link` swaps the two.
 - Dragging a floating reroute (one connected on one side only) starts a link from the chain's free end: from an output, the new link connects through the whole chain; from an input, you drag toward an output and the input is fed through the chain. Shift-drag still moves it. `LiteGraph.Canvas.Reroute.FloatingDrag`: `connect` (default, the whole chain), `connect-here` (only the reroutes up to the one dragged), `move`.
-- A right click on a reroute opens the same menu as a link's centre marker, for the link through it (one submenu per link when it is shared), plus **Select chain** and **Remove reroute**. Hovering it shows the link card. `LiteGraph.Canvas.Reroute.Menu` and `HoverCard` turn these off.
+- A right click on a reroute opens the same menu as a link's centre marker, for the link through it (one submenu per link when it is shared), plus **Select chain** and **Remove reroute**, and the items for the reroute itself: **Straighten reroute (Q)** and **Convert to a Reroute node** (menu location `reroute`). Hovering it shows the link card. `LiteGraph.Canvas.Reroute.Menu` and `HoverCard` turn these off.
 - A double click selects its chain: every reroute on the links through it (`canvas.selectRerouteChain`). `LiteGraph.Canvas.Reroute.DoubleClick` `remove` removes it instead.
 - Drop a dragged link on a reroute: from an input, the input is fed by the reroute's source, routed through it; from an output, every link through the reroute takes that output as its source and keeps its route, and a floating chain left on an input becomes a link again. While dragging, the reroute shows a ring and what the drop would do ("Rewire 2 links to this output"), or a dashed ring and why not; a refused drop shows the reason and puts a moved link back. `LinkConnector.planRerouteDrop` / `dropOnReroute`.
 - Alt+click removes one reroute; its links stay. Delete removes the selected reroutes the same way; Shift+Delete also removes the links through them.
@@ -730,43 +778,14 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 
 **Dragging nodes and reroutes:** pressing a selected node or reroute keeps the selection, so the drag moves all of it, selected reroutes included. A click without a drag selects just that item. Each drag is one undo step.
 
-**Badges and title buttons:**
+**Floating reroutes:** when a link that runs through reroutes is removed, its reroutes stay, attached to the end that remains. They are drawn dashed, saved as ComfyUI `floatingLinks`, and you can drag from them, or drop a link on them, to connect again. Set `LiteGraph.keep_floating_reroutes = false` to drop them with the link.
 
-```js
-node.badges = [{ text: "v2" }];                                       // or functions of the node
-LiteGraph.nodeBadges.register((node) => node.mode === 2 ? { text: "muted" } : null);
-node.addTitleButton({ name: "run", text: "▶", onClick: (node, canvas) => node.trigger("run") });
-```
+**What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
 
-Badges that would cover the title text are left out; buttons are always drawn.
-
-| Setting | Default | Shows |
-|---|---|---|
-| `LiteGraph.Node.IdBadge` | off | the node id |
-| `LiteGraph.Node.SourceBadge` | off | the node source, when it is not core |
-| `LiteGraph.Node.LifecycleBadge` | on | "deprecated" / "experimental" |
-| `LiteGraph.Node.LibraryBadge` | on | "loading libraries" while a node waits for its libraries, "library error" (with the message) when they failed |
-| `LiteGraph.Group.HeaderToggle` | on | an ellipsis that opens the group menu |
-| `LiteGraph.Canvas.SnapToItems` | on | align nearby nodes and groups with visible guides |
-
-### Tooltips, link drops, group titles and Live mode
-
-Every behaviour below is a setting in `LiteGraph.settings` and appears in the editor's **Options**. The defaults keep the earlier behaviour unless the table says otherwise.
+**Settings:** the full list, with every value, is in [settings.md](settings.md#litegraph--canvas--reroute).
 
 | Setting | Default | What it does |
 |---|---|---|
-| `LiteGraph.Node.TooltipMode` | `hover` | when the node card shows: `hover`, `title` (title bar hover), `selected`, `selected-title`, `off` |
-| `LiteGraph.Node.TooltipWidgets`, `TooltipSockets` | `node` | widget and socket cards: like the node card, always on `hover`, or `off` |
-| `LiteGraph.Node.TooltipContent` | `full` | `full` (description and usage), `short` (title, type and category), `short-full` |
-| `LiteGraph.Node.SocketCard` | `value` | the card on socket hover: the link centre's value card (name, type tag, coloured value, *no value yet* before a run), beside the socket; `tooltip`: the plain text card |
-| `LiteGraph.Node.TooltipShowMode` | off | add the node mode to short cards |
-| `LiteGraph.Node.TooltipHelpButton` | off | a **?** in node titles; hovering it shows the full description whatever the other settings |
-| `LiteGraph.Node.TooltipInteractive` | off | the node card is a DOM card you can hover into, select text in and **Edit** (title, description; one undo step each). Escape, blur or leaving closes it |
-| `LiteGraph.Node.TooltipStyle`, `TooltipFontSize`, `TooltipMaxWidth` | `classic`, 12, 310 | look of node, widget and socket cards; a card is as narrow as its text allows |
-| `LiteGraph.Canvas.LinkTooltip` | `hover` | the card on a link centre, or `off` |
-| `LiteGraph.Canvas.LinkTooltipStyle` | `card` | the link card's own look, or `shared` (the `TooltipStyle` preset) |
-| `LiteGraph.Canvas.LinkDropChoices` | `ask` | a link dropped in empty space from a slot that already has links asks: **New node for this link…** or **Insert into link to …** (hovering an insert entry outlines the node it goes to). `insert`: straight into the link, as before |
-| `LiteGraph.Canvas.MovedLinkOnDismiss` | `restore` | a link moved by its centre (or detached from a socket) and released in empty space opens the new-node menu. Closing the menu, or clicking the canvas, without connecting a node puts the link back with no undo step; a connected node makes the move one undo step. `remove`: the link stays removed, as before |
 | `LiteGraph.Canvas.Reroute.WireHitRadius` | 6 | how close, in screen pixels, the pointer must be to a wire to be on it, at any zoom (`canvas.hitTest`) |
 | `LiteGraph.Canvas.Reroute.HitRadius` | 9 | the same for a reroute; zoomed in, the drawn reroute is the minimum |
 | `LiteGraph.Canvas.Reroute.LinkMarkers` | `reroutes` | a link with reroutes draws no centre marker, its reroutes are its handles; `last`: a marker on the last segment; `all`: on every segment (legacy) |
@@ -794,6 +813,26 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.Reroute.FloatingHint` | `true` | hovering an unconnected reroute shows what it can do |
 | `LiteGraph.Canvas.Reroute.Nub` | `true` | a handle on a hovered or selected ring; dragging it starts a link through the reroute |
 | `LiteGraph.Canvas.Reroute.MenuNodeRoute` | `true` | a node picked from that menu is connected through the waypoints, or the moved link's reroutes; `false`: a direct link |
+| `LiteGraph.Compat.RerouteNodesOnLoad` | `keep` | legacy `Reroute` nodes stay nodes when a document loads; `convert` turns them into native reroutes |
+
+### Tooltips, link drops, group titles and Live mode
+
+Every behaviour below is a setting in `LiteGraph.settings` and appears in the editor's **Options**. The defaults keep the earlier behaviour unless the table says otherwise. The reroute and wire settings are in [Wires and reroutes](#wires-and-reroutes).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `LiteGraph.Node.TooltipMode` | `hover` | when the node card shows: `hover`, `title` (title bar hover), `selected`, `selected-title`, `off` |
+| `LiteGraph.Node.TooltipWidgets`, `TooltipSockets` | `node` | widget and socket cards: like the node card, always on `hover`, or `off` |
+| `LiteGraph.Node.TooltipContent` | `full` | `full` (description and usage), `short` (title, type and category), `short-full` |
+| `LiteGraph.Node.SocketCard` | `value` | the card on socket hover: the link centre's value card (name, type tag, coloured value, *no value yet* before a run), beside the socket; `tooltip`: the plain text card |
+| `LiteGraph.Node.TooltipShowMode` | off | add the node mode to short cards |
+| `LiteGraph.Node.TooltipHelpButton` | off | a **?** in node titles; hovering it shows the full description whatever the other settings |
+| `LiteGraph.Node.TooltipInteractive` | off | the node card is a DOM card you can hover into, select text in and **Edit** (title, description; one undo step each). Escape, blur or leaving closes it |
+| `LiteGraph.Node.TooltipStyle`, `TooltipFontSize`, `TooltipMaxWidth` | `classic`, 12, 310 | look of node, widget and socket cards; a card is as narrow as its text allows |
+| `LiteGraph.Canvas.LinkTooltip` | `hover` | the card on a link centre, or `off` |
+| `LiteGraph.Canvas.LinkTooltipStyle` | `card` | the link card's own look, or `shared` (the `TooltipStyle` preset) |
+| `LiteGraph.Canvas.LinkDropChoices` | `ask` | a link dropped in empty space from a slot that already has links asks: **New node for this link…** or **Insert into link to …** (hovering an insert entry outlines the node it goes to). `insert`: straight into the link, as before |
+| `LiteGraph.Canvas.MovedLinkOnDismiss` | `restore` | a link moved by its centre (or detached from a socket) and released in empty space opens the new-node menu. Closing the menu, or clicking the canvas, without connecting a node puts the link back with no undo step; a connected node makes the move one undo step. `remove`: the link stays removed, as before |
 | `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
 | `LiteGraph.Group.TitleOverlay` | off | zoomed out from `TitleOverlayMaxZoom` (0.6) down to `TitleOverlayMinZoom` (0: however far), draw each group's title over its nodes |
 | `LiteGraph.Group.TitleOverlayDrag` | on | a press on a drawn overlay title moves its group, even over a node. Off: the overlay is display only |

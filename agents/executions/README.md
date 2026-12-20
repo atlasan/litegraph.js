@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-20 | [Reroutes R9: wires and reroutes docs, settings reference](2026-12-20-reroutes-r9.md) | The guide's "Wires and reroutes" section with one gesture table; generated `docs/settings.md` with a freshness test |
 | 2026-12-20 | [Reroutes R8: legacy Reroute nodes](2026-12-20-reroutes-r8.md) | Built-in pass-through `Reroute` node type; convert to native reroutes and back; `RerouteNodesOnLoad`; runner test |
 | 2026-12-20 | [Reroutes R7: reroute commands](2026-12-20-reroutes-r7.md) | Straighten (Q), Select the chains, Remove the reroutes on links, Insert a reroute (R); `straightenReroutes`, `unrouteLinks` |
 | 2026-12-20 | [Reroutes R6: reroute drawing](2026-12-20-reroutes-r6.md) | Rings with a flow arrow, smooth curves through reroutes, hovered route highlight, link handle, hint on unconnected reroutes; `addRerouteRenderer`, `addLinkPathDirections` |
