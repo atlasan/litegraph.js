@@ -74,7 +74,7 @@ Or with the launcher (Bun when installed, else Node): `./lg.sh` for a menu, `./l
 | For | Read |
 |---|---|
 | Starting out | [Getting started](docs/getting-started.md), [architecture](docs/architecture.md) |
-| Using the library | [Guide](docs/guide.md), [callbacks](docs/callbacks.md), [API](docs/api/index.html) (generated) |
+| Using the library | [Guide](docs/guide.md), [callbacks](docs/callbacks.md), [settings](docs/settings.md), [API](docs/api/index.html) (generated) |
 | Developing it | [Development](docs/development.md), [AGENTS.md](AGENTS.md), [CHANGES.md](CHANGES.md) |
 | Where it is going | [Roadmap](agents/plans/roadmap.md), [ideas](agents/ideas/README.md) |
 | How it works and what we learned | [Codebase map](agents/memories/codebase/README.md), [research](agents/memories/README.md), [audits](agents/audits/README.md) |

@@ -13,6 +13,7 @@
         "docs": "jsdoc -c ./docs/.jsdoc.config -d ./docs/api -r --verbose --debug",
         "docs:nodes": "node tools/node-reference.mjs",
         "docs:callbacks": "node tools/hook-docs.mjs",
+        "docs:settings": "node tools/settings-reference.mjs",
         "editor": "nodemon --legacy-watch --watch apps/editor/server.js --watch tools/local-build.mjs apps/editor/server.js",
         "graphrunner": "nodemon --exec node apps/runner/server/index.js",
         "editor:bun": "bun apps/editor/server.js",

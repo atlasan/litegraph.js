@@ -16,7 +16,7 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 - 2026-12-19: [Bun track: setup, dev loop, single executables](2026-12-19-bun-track.md) — accepted, phase 1 done; `lg setup`, Bun watch scripts, measurements, a `bun build --compile` prototype and phases 2–7.
 - 2026-12-19: [Reroute editing extension and settings files](2026-12-19-reroutes-extension-and-settings-files.md) — accepted, R5b and R5c done; decision R-F in detail: basic reroutes in the core (safe with extensions off), the `litegraph.reroutes` extension, canvas interaction hooks (X-22), settings quality and settings files (X-12).
-- 2026-12-19: [Reroutes and wire editing](2026-12-19-reroutes-and-wire-editing.md) — accepted, R0–R5 done; one hit-test order and gesture table for wires and reroutes, drop on reroutes, waypoints while dragging, legacy `Reroute` nodes, ComfyUI-compatible documents.
+- 2026-12-19: [Reroutes and wire editing](2026-12-19-reroutes-and-wire-editing.md) — done (R0–R9); one hit-test order and gesture table for wires and reroutes, drop on reroutes, waypoints while dragging, legacy `Reroute` nodes, ComfyUI-compatible documents.
 - 2026-12-19: [Groups, multi-line text and tag search](2026-12-19-groups-text-and-search.md) — accepted; zoomed-out group drag, "Edit group" entry, multi-line group titles and group properties, one shared multi-line text editor and widget, search synonyms and tags on core nodes.
 
 ## Lifecycle

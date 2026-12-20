@@ -145,6 +145,7 @@ On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `bun r
 
 - **Building nodes:** the [guide](guide.md) covers widgets, events and callbacks, subgraphs and function nodes, components, packs and extensions.
 - **Callbacks:** [callbacks](callbacks.md) lists the hooks and their priorities.
+- **Settings:** [settings](settings.md) lists every setting, its values and its tooltip.
 - **Contributing:** [development](development.md) covers the setup and the `bun run check` gate (or `npm run check`).
 
 The editor includes [explained essentials examples and a starter workflow tool](examples.md) for exploring whole node sections and packs.
