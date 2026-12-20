@@ -23,6 +23,23 @@ function selectionChanged(canvas) {
         () => ({ nodes: Object.values(canvas.selected_nodes), items: canvas.selectedItems }));
 }
 
+// Clip the segment parameter to both axes. Bounding boxes alone overselect diagonal wires.
+function wireSegmentInBox(a, b, rect) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 2; i++) {
+        const delta = b[i] - a[i];
+        const start = rect[i] - a[i], end = start + rect[i + 2];
+        if (!delta) {
+            if (start > 0 || end < 0) return false;
+            continue;
+        }
+        lo = Math.max(lo, (delta > 0 ? start : end) / delta);
+        hi = Math.min(hi, (delta > 0 ? end : start) / delta);
+        if (lo > hi) return false;
+    }
+    return true;
+}
+
 function isCanvasWidgetVisible(node, widget) {
     // GraphInput keeps the old value widget with a null type for events and unsupported
     // types. Its inherited draw method is not a legacy custom widget hook.
@@ -419,7 +436,7 @@ export class LGraphCanvas {
         this.dragging_reroute = null;
 
         this.selected_nodes = {};
-        /** selected groups and reroutes (nodes stay in selected_nodes; see selectedItems) */
+        /** selected groups, reroutes and wires (nodes stay in selected_nodes; see selectedItems) */
         this._selected_items = new Set();
         this.selected_group = null;
 
@@ -1624,6 +1641,12 @@ export class LGraphCanvas {
                     }
                 }
 
+                // empty canvas or a group body: extensions first (addPressHandler "canvas")
+                if (!skip_action && !this.read_only && this._hooks?.press?.some(h => h.kind === "canvas")) {
+                    const group = this.graph.getGroupOnPos(e.canvasX, e.canvasY) ?? null;
+                    skip_action = this._runPressHandlers({ kind: "canvas", pos: [e.canvasX, e.canvasY], group }, e, is_double_click);
+                }
+
                 if (!skip_action) {
 
                     // search for mouseDown on GROUPS
@@ -2221,8 +2244,8 @@ export class LGraphCanvas {
                     this.dragging_rectangle[2] = w;
                     this.dragging_rectangle[3] = h;
 
-                    // test dragging rect size, if minimun simulate a click
-                    if (!node || (w > 10 && h > 10 )) {
+                    const handled = this._runHooks("boxSelection", h => h.handler(this.dragging_rectangle, e));
+                    if (!handled && (!node || (w > 10 && h > 10 ))) {
                         LiteGraph.log_debug("lgraphcanvas", "processMouseUp", "computing box selection for nodes", this.dragging_rectangle);
                         // test against all nodes (not visible because the rectangle maybe start outside
                         var to_select = [];
@@ -2245,7 +2268,7 @@ export class LGraphCanvas {
                             this.selectNodes(to_select,e.shiftKey); // add to selection with shift
                             for (const item of other_items) this.selectItem(item, true);
                         }
-                    }else{
+                    } else if (!handled) {
                         // will select of update selection
                         this.selectNodes([node],e.shiftKey||e.ctrlKey); // add to selection add to selection with ctrlKey or shiftKey
                     }
@@ -2700,8 +2723,27 @@ export class LGraphCanvas {
         if (!(this.pointer?.isDown && this.pointer.hasHandlers)) this.dragging_canvas = false;
     };
 
+    /**
+     * Whether a key event is for a pan key (`LiteGraph.Canvas.PanKey`): Space, or a modifier it adds
+     * (ctrl, shift, alt). Space pans without modifiers; a modifier pans held on its own.
+     * @param {KeyboardEvent} e
+     * @param {boolean} [press] a keydown: also require no other modifier
+     */
+    _isPanKey(e, press = false) {
+        if (e.code === "Space" || e.key === " " || e.keyCode === 32) {
+            return !press || (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey);
+        }
+        const modifier = { Control: "ctrl", Shift: "shift", Alt: "alt" }[e.key];
+        if (!modifier) return false;
+        const keys = String(LiteGraph.settings?.get("LiteGraph.Canvas.PanKey") ?? "space").split(",");
+        if (!keys.includes(modifier)) return false;
+        if (!press) return true;
+        const others = { ctrl: e.shiftKey || e.altKey, shift: e.ctrlKey || e.altKey, alt: e.ctrlKey || e.shiftKey }[modifier];
+        return !others && !e.metaKey;
+    }
+
     processKey = (e) => {
-        const space = e.code === "Space" || e.key === " " || e.keyCode === 32;
+        const space = this._isPanKey(e, e.type === "keydown");
         if (space && e.type === "keyup") this._endSpacePan();
         if (!this.graph) {
             return;
@@ -2744,7 +2786,7 @@ export class LGraphCanvas {
 
         if (e.type == "keydown") {
             
-            if (space && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && this.allow_dragcanvas) {
+            if (space && !e.isComposing && this.allow_dragcanvas) {
                 // space: moving the pointer pans (legacy flag), a press pans as a gesture (processMouseDown)
                 if (!this._space_pan) this._cursorBeforePan = this.canvas.style.cursor;
                 this._space_pan = true;
@@ -3231,7 +3273,7 @@ export class LGraphCanvas {
         this.current_node = null;
         this.highlighted_links = {};
         // clicking empty canvas (or a fresh selection) also drops selected groups and reroutes
-        for (const item of this._selected_items ?? []) item.selected = false;
+        for (const item of this._selected_items ?? []) if (!(item instanceof LiteGraph.LLink)) item.selected = false;
         this._selected_items?.clear();
 
         selectionChanged(this);
@@ -3240,8 +3282,8 @@ export class LGraphCanvas {
 
 
     /**
-     * Everything selected on this canvas: nodes, groups and reroutes (positionable items).
-     * Nodes stay in `selected_nodes` for compatibility; groups and reroutes are kept alongside.
+     * Everything selected on this canvas: nodes, groups, reroutes and links.
+     * Nodes stay in `selected_nodes` for compatibility; other items are kept alongside.
      * @returns {Array<object>}
      */
     get selectedItems() {
@@ -3265,7 +3307,7 @@ export class LGraphCanvas {
     }
 
     /**
-     * Selects a node, group or reroute.
+     * Selects a node, group, reroute or link. Link selection is local to this canvas.
      * @param {object} item
      * @param {boolean} [add] - keep the current selection
      */
@@ -3278,7 +3320,7 @@ export class LGraphCanvas {
         if (!add) this.deselectAllNodes();
         if (!this._selected_items.has(item)) {
             this._selected_items.add(item);
-            item.selected = true;
+            if (!(item instanceof LiteGraph.LLink)) item.selected = true;
             selectionChanged(this);
         }
         this.setDirty(true, true);
@@ -3292,10 +3334,35 @@ export class LGraphCanvas {
             return;
         }
         if (this._selected_items.delete(item)) {
-            item.selected = false;
+            if (!(item instanceof LiteGraph.LLink)) item.selected = false;
             selectionChanged(this);
             this.setDirty(true, true);
         }
+    }
+
+    /** Allow an extension to claim a normalized Ctrl-drag rectangle before normal selection. */
+    addBoxSelectionHandler(handler, { order = 0 } = {}) {
+        return this._addHook("boxSelection", { handler }, order);
+    }
+
+    /** Visible links intersecting a graph-space rectangle, in drawing order, once per link. */
+    linksInRectangle(rect) {
+        const [x, y, w, h] = rect;
+        const found = new Set();
+        for (const hit of this._wireHits) {
+            if (found.has(hit.link) || this.graph?.links[hit.link.id] !== hit.link) continue;
+            hit.samples ??= linkWirePoints(hit.router, hit.rl);
+            hit.box ??= linkWireBox(hit.samples);
+            const [bx, by, bw, bh] = hit.box;
+            if (bx > x + w || bx + bw < x || by > y + h || by + bh < y) continue;
+            for (let i = 1; i < hit.samples.length; i++) {
+                if (wireSegmentInBox(hit.samples[i - 1], hit.samples[i], rect)) {
+                    found.add(hit.link);
+                    break;
+                }
+            }
+        }
+        return [...found];
     }
 
     /** reroutes inside a rectangle and groups fully inside it */
@@ -3315,7 +3382,7 @@ export class LGraphCanvas {
      * items inside it, so those items are not moved a second time.
      */
     moveSelected(dx, dy) {
-        if (!this.graph || (!dx && !dy)) return;
+        if (!this.graph || (!dx && !dy) || !this.selectedItems.some(item => !(item instanceof LiteGraph.LLink))) return;
         const groups = [...this._selected_items].filter((item) => item instanceof LiteGraph.LGraphGroup);
         const carried = new Set();
         for (const group of groups) {
@@ -3360,6 +3427,9 @@ export class LGraphCanvas {
                 });
                 for (const [id, floating] of graph.floating_links ?? []) if (through(floating)) graph.floating_links.delete(id);
             }
+            graph._withoutFloatingLinks(() => {
+                for (const item of others) if (graph.links[item.id] === item) graph.removeLink(item.id);
+            });
             for (const item of others) {
                 if (item instanceof LiteGraph.LGraphGroup) graph.remove(item);
                 else if (graph.reroutes?.get?.(item.id) === item) graph.removeReroute(item.id);
@@ -4320,13 +4390,15 @@ export class LGraphCanvas {
      * Lets an extension take a press on what `hitTest` found, before the core's basic gesture.
      * The handler claims the press by returning true, after setting `canvas.pointer` handlers
      * (onClick, onDoubleClick, onDragStart, …).
-     * @param {"reroute"|"wire"|"marker"|"overlay"} kind
+     * `"canvas"` is a press on empty canvas or a group's body, before the group and pan gestures;
+     * its hit carries `pos` and the `group` under it (or null).
+     * @param {"reroute"|"wire"|"marker"|"overlay"|"canvas"} kind
      * @param {(hit: object, e: PointerEvent, info: {isDoubleClick: boolean, canvas: LGraphCanvas}) => boolean} handler
      * @param {{order?: number}} [options] - lower runs first (default 0, then registration order)
      * @returns {() => void} disposer
      */
     addPressHandler(kind, handler, { order = 0 } = {}) {
-        if (!["reroute", "wire", "marker", "overlay"].includes(kind)) throw new Error(`unknown press kind ${kind}`);
+        if (!["reroute", "wire", "marker", "overlay", "canvas"].includes(kind)) throw new Error(`unknown press kind ${kind}`);
         return this._addHook("press", { kind, handler }, order);
     }
 
@@ -8990,7 +9062,7 @@ export class LGraphCanvas {
      * @returns {object|null} the group
      */
     groupSelected(title = "Group") {
-        const items = this.selectedItems;
+        const items = this.selectedItems.filter(item => !(item instanceof LiteGraph.LLink));
         if (!this.graph || !items.length) return null;
         const group = new LiteGraph.LGraphGroup(title);
         this.graph.transact("groupSelected", () => {
@@ -11180,7 +11252,7 @@ export class LGraphCanvas {
             options.push({ content: "Keyboard Shortcuts", callback: () =>
                 LiteGraph.commands.execute("litegraph.canvas.shortcuts", LiteGraph.commands.contextFor(this, { source: "menu" })) });
 
-            if (this.selectedItems.length) {
+            if (this.selectedItems.some(item => !(item instanceof LiteGraph.LLink))) {
                 options.push({ content: "Group selected", callback: () => this.groupSelected() });
             }
             const selected_nodes = Object.values(this.selected_nodes);
@@ -11704,6 +11776,8 @@ export class LGraphCanvas {
                 }
             }
             if (custom === undefined) {
+                const extras = LiteGraph.menus?.collect("slot", LiteGraph.commands.contextFor(this, { node, slot })) ?? [];
+                if (extras.length) menu_info.push(...extras);
                 const widgetOptions = this.getSlotWidgetMenu(node, !!slot.input, slot.slot);
                 if (widgetOptions.length) menu_info = [...menu_info, { content: "Slot widget", submenu: { options: widgetOptions } }];
                 const connected = this._slotInsertionLinks(slot);

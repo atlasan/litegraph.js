@@ -416,6 +416,55 @@ async function main() {
             await evaluate('document.getElementById("search-outside-target").remove()');
         });
 
+        await step('name an output, bind by name and select two wires across their paths', async () => {
+            const slot = async (id, input) => toClient(await json(`(() => {
+                const [x, y] = __lgSmoke.node(${id}).getConnectionPos(${input}, 0);
+                return [x + (${input} ? 2 : -2), y];
+            })()`));
+            const choose = async prefix => click(await waitFor(`(() => {
+                const entry = [...document.querySelectorAll('.litecontextmenu .litemenu-entry')]
+                    .find(el => el.textContent.trim().startsWith(${JSON.stringify(prefix)}));
+                if (!entry) return null;
+                const r = entry.getBoundingClientRect();
+                const at = [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+                return entry.contains(document.elementFromPoint(...at)) ? at : null;
+            })()`, prefix));
+            await rightClick(await slot(constId, false));
+            await choose('Name output');
+            await waitFor('graphcanvas.prompt_box?.querySelector("input") === document.activeElement', 'the output name field');
+            await type('gain');
+            await type(ENTER);
+            await rightClick(await slot(watchId, true));
+            await choose('Connect by name');
+            await choose('gain');
+            await waitFor('__lgSmoke.links().length === 1 && __lgSmoke.links()[0].hidden', 'a hidden named link');
+            await evaluate(`(() => {
+                const sink = __lgSmoke.LiteGraph.createNode('basic/watch');
+                sink.pos = [460, 360];
+                graph.add(sink);
+                __lgSmoke.node(${constId}).connect(0, sink, 0);
+                graphcanvas.canvas.focus();
+            })()`);
+            const alt = '\uE00A';
+            await keys([{ type: 'keyDown', value: alt }, { type: 'keyDown', value: 'l' },
+                { type: 'keyUp', value: 'l' }, { type: 'keyUp', value: alt }]);
+            await waitFor('graphcanvas.visible_links.length === 2', 'both wires after Alt+L');
+            await keys([{ type: 'keyDown', value: CONTROL }, { type: 'keyDown', value: alt }]);
+            try {
+                await drag(await toClient([300, 100]), await toClient([370, 440]));
+            } finally {
+                await keys([{ type: 'keyUp', value: alt }, { type: 'keyUp', value: CONTROL }]);
+            }
+            expect(await json('graphcanvas.selectedItems.length === 2 && __lgSmoke.links().every(l => graphcanvas.isItemSelected(l))'),
+                'the marquee should select exactly the two links');
+            await type('\uE017'); // Delete
+            expect((await snapshot()).links.length === 0, 'Delete should remove both wires');
+            await ctrl('z');
+            expect((await snapshot()).links.length === 2, 'one undo should restore both wires');
+            await keys([{ type: 'keyDown', value: alt }, { type: 'keyDown', value: 'l' },
+                { type: 'keyUp', value: 'l' }, { type: 'keyUp', value: alt }]);
+        });
+
         const chooseDemo = (id) => evaluate(`(() => {
             const button = document.querySelector('[data-example=${id}]');
             for (let section = button.closest('details'); section; section = section.parentElement.closest('details')) {

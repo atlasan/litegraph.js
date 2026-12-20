@@ -112,7 +112,7 @@ function targetReroutes(canvas) {
 function targetLinks(canvas) {
     const graph = canvas?.graph;
     if (!graph) return [];
-    const links = new Set();
+    const links = new Set((canvas.selectedItems ?? []).filter(item => graph.links[item.id] === item));
     const used = graph.getRerouteLinkIds();
     for (const reroute of targetReroutes(canvas)) for (const id of used.get(reroute.id) ?? []) links.add(graph.links[id]);
     for (const node of Object.values(canvas.selected_nodes ?? {})) {

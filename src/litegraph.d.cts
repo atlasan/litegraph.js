@@ -92,6 +92,8 @@ export interface INodeInputSlot extends INodeSlot {
     refresh?: boolean;
 }
 export interface INodeOutputSlot extends INodeSlot {
+    /** Optional graph-local alias used by Link tools. */
+    linkName?: string;
     links: LLink["id"][] | null;
     widget?: SlotWidgetBinding;
     property?: string;
@@ -1376,7 +1378,7 @@ export declare class LGraphNode {
         slot: number | string,
         targetNode: LGraphNode,
         targetSlot: number | string,
-        options?: { keepEventLinks?: boolean }
+        options?: { keepEventLinks?: boolean; fixedInput?: boolean }
     ): T | null;
     /**
      * disconnect one output to an specific node
@@ -1679,7 +1681,7 @@ export interface LGraphCanvasEventMap {
     "subgraph-closed": { graph: LGraph; subgraph: LGraph; node: LGraphNode | null };
     /** the viewport attached to, switched to, or detached from a graph */
     "canvas-graph-changed": { graph: LGraph | null; previous: LGraph | null };
-    "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute> };
+    "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute | LLink> };
     disposed: { canvas: LGraphCanvas };
     /** a registered command ran on this canvas; source identifies the keyboard, menu, panel or API */
     "command-executed": { canvas: LGraphCanvas; commandId: string; source: string };
@@ -1937,8 +1939,11 @@ export declare class LGraphCanvas {
      */
     /** a press on what hitTest found, before the basic gesture; return true after setting `pointer` handlers to claim it */
     revealHiddenLinks?: boolean;
+    addBoxSelectionHandler(handler: (rect: Float32Array, event: PointerEvent) => boolean, options?: { order?: number }): () => void;
+    linksInRectangle(rect: readonly number[] | Float32Array): LLink[];
     addLinkStyle(handler: LinkStyleResolver, options?: { order?: number }): () => void;
     addPressHandler(kind: "overlay", handler: (hit: { kind: "overlay"; pos: [number, number] }, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
+    addPressHandler(kind: "canvas", handler: (hit: { kind: "canvas"; pos: [number, number]; group: LGraphGroup | null }, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     addPressHandler(kind: "reroute" | "wire" | "marker", handler: (hit: CanvasHit, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     /** a key while a link is dragged (keybindings are paused then); return true to consume it */
     addLinkDragKeyHandler(handler: (e: KeyboardEvent, connector: LinkConnector) => boolean, options?: { order?: number }): () => void;
@@ -2270,14 +2275,14 @@ export declare class LGraphCanvas {
     deselectAllNodes(): void;
     /** deletes all nodes in the current selection from the graph */
     deleteSelectedNodes(): void;
-    /** everything selected: nodes, groups and reroutes */
-    readonly selectedItems: Array<LGraphNode | LGraphGroup | Reroute>;
-    isItemSelected(item: LGraphNode | LGraphGroup | Reroute): boolean;
-    selectItem(item: LGraphNode | LGraphGroup | Reroute, add?: boolean): void;
-    deselectItem(item: LGraphNode | LGraphGroup | Reroute): void;
+    /** everything selected: nodes, groups, reroutes and links */
+    readonly selectedItems: Array<LGraphNode | LGraphGroup | Reroute | LLink>;
+    isItemSelected(item: LGraphNode | LGraphGroup | Reroute | LLink): boolean;
+    selectItem(item: LGraphNode | LGraphGroup | Reroute | LLink, add?: boolean): void;
+    deselectItem(item: LGraphNode | LGraphGroup | Reroute | LLink): void;
     /** moves the selection (group children are carried once), one undo step */
     moveSelected(dx: number, dy: number): void;
-    /** deletes selected nodes, groups and reroutes, one undo step */
+    /** deletes selected nodes, groups, reroutes and links, one undo step */
     /** Deletes the selected nodes, groups and reroutes (one undo step); withLinks also removes the links through selected reroutes. */
     deleteSelected(options?: { withLinks?: boolean }): void;
     /** the selection as a portable fragment (nodes, links incl. incoming ones, reroute chains, groups) */
@@ -2914,7 +2919,7 @@ export interface CommandContext {
     canvas?: LGraphCanvas | null;
     graph?: LGraph | null;
     selectedNodes?: LGraphNode[];
-    selectedItems?: Array<LGraphNode | LGraphGroup | Reroute>;
+    selectedItems?: Array<LGraphNode | LGraphGroup | Reroute | LLink>;
     event?: Event;
     source?: string;
     [key: string]: any;
@@ -3510,7 +3515,7 @@ export declare class NodePalette {
     insert(canvas: LGraphCanvas, type: string, pos: ArrayLike<number>): LGraphNode | null;
 }
 
-export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'link' | 'link-release' | 'reroute';
+export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'link' | 'link-release' | 'reroute' | 'slot';
 /** what LGraphCanvas.hitTest returns; press handlers also get `pos`, the graph-space press point */
 export type CanvasHit = ReturnType<LGraphCanvas["hitTest"]> & { pos?: [number, number] };
 /** A ContextMenu item, `{command: id}` (runs a registered command), or null for a separator. */

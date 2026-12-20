@@ -1109,6 +1109,11 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Canvas.DragPan.SpacePan", name: "Hold Space to pan while dragging nodes", default: true,
                 tooltip: "Holding Space during a drag of nodes, reroutes or a group pans the view with the pointer; the dragged items stay under the pointer. Release Space to move them again. Off: Space does nothing during the drag." });
         }
+        if (!this.settings.has("LiteGraph.Canvas.PanKey")) {
+            this.settings.define({ id: "LiteGraph.Canvas.PanKey", name: "Hold to pan", type: "combo", default: "space",
+                options: [{ text: "Space", value: "space" }, { text: "Space or Ctrl", value: "space,ctrl" }, { text: "Space or Shift", value: "space,shift" }, { text: "Space or Alt", value: "space,alt" }],
+                tooltip: "The key that pans the view while held: move the pointer, drag, or drag nodes, reroutes or a group. A modifier also pans where the system turns the touchpad off while other keys are held (Linux \"disable while typing\"). While a modifier pans, its own clicks and drags (Ctrl or Shift to select, Alt to clone) pan instead." });
+        }
         if (!this.settings.has("LiteGraph.Canvas.LinkStyles")) {
             this.settings.define({ id: "LiteGraph.Canvas.LinkStyles", type: "json", name: "Active link styles, in order (spotlight, dim-by-type, hidden, labelled, or registered ones)", default: () => ["labelled"], tooltip: "The link styles in use, in order: spotlight, dim-by-type, hidden, labelled, or one an extension registers. The View Tools commands add and remove them." });
             this.settings.define({ id: "LiteGraph.Canvas.HiddenLinkTypes", type: "json", name: "Slot types whose links the \"hidden\" link style does not draw", default: () => [], tooltip: "With the hidden link style on, links of these slot types are not drawn, for example [\"number\"]. They still connect and run." });

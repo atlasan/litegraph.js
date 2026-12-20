@@ -424,7 +424,7 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
 ## Link presentation and Link tools track
 
 - [Feature map](../memories/research/ecosystem-study/2026-12-20-comfyui-litegraph-feature-map.md#links-and-routing) L4, L5 and L8. Core owns undoable label and visibility edits, persistence and transfer. ComfyInterop translates object fields. The optional [Link tools extension](../../src/extensions/link_tools.js) owns menus, badge stacks and temporary reveal. See [model tests](../../test/link-presentation.test.js) and [canvas tests](../../test/link-tools.test.js).
-- Named output rebinding and multi-wire selection remain separate proposals.
+- L6 and L7 implemented in Link tools. Graph-local output aliases support typed input rebinding and moving an entire fan-out. Ctrl-click and Ctrl+Alt-drag select wires for batch actions and endpoint navigation. Core exposes socket menu contributions, box selection handlers and rectangle hit testing. [Guide](../../docs/guide.md#named-outputs) · [Firefox scenario](../../tools/browser/smoke.mjs).
 
 ## Deferred (each needs its own proposal)
 

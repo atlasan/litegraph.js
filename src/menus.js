@@ -12,6 +12,7 @@
  *
  * Locations: "canvas" (ctx: {canvas, graph, selectedNodes}), "node" (ctx adds `node`) and
  * "node-pin", the quick menu of a node's title box (same ctx; shown only when something is contributed),
+ * "slot", the standard socket menu (ctx adds node and slot),
  * "link", the link menu (ctx adds `link` and `at`: `{segment, pos}` when opened on a point of the wire;
  * items go after "Add reroute"), and "link-release", the menus of a link released on empty space
  * (ctx adds `dropped`, from LinkConnector.dropOnEmpty, and `event`; items go after the first entry),
@@ -22,7 +23,7 @@
  */
 export class MenuRegistry {
 
-    static LOCATIONS = ["canvas", "node", "node-pin", "link", "link-release", "reroute"];
+    static LOCATIONS = ["canvas", "node", "node-pin", "link", "link-release", "reroute", "slot"];
 
     /** @param {import("./commands.js").CommandRegistry} commands */
     constructor(commands) {
@@ -32,7 +33,7 @@ export class MenuRegistry {
     }
 
     /**
-     * @param {"canvas"|"node"|"node-pin"|"link"|"link-release"|"reroute"} location
+     * @param {"canvas"|"node"|"node-pin"|"link"|"link-release"|"reroute"|"slot"} location
      * @param {(ctx: object) => Array<object|null>|null|undefined} provider
      * @returns {() => void} disposer
      */

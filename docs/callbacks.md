@@ -348,7 +348,7 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `subgraph-opened` | `{ graph: LGraph; parent: LGraph \| null }` |  |
 | `subgraph-closed` | `{ graph: LGraph; subgraph: LGraph; node: LGraphNode \| null }` |  |
 | `canvas-graph-changed` | `{ graph: LGraph \| null; previous: LGraph \| null }` | the viewport attached to, switched to, or detached from a graph |
-| `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute> }` |  |
+| `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute \| LLink> }` |  |
 | `disposed` | `{ canvas: LGraphCanvas }` |  |
 | `command-executed` | `{ canvas: LGraphCanvas; commandId: string; source: string }` | a registered command ran on this canvas; source identifies the keyboard, menu, panel or API |
 | `viewport-changed` | `{ offset: [number, number]; scale: number; visible_area: number[] }` | the view moved or zoomed (checked once per drawn frame) |

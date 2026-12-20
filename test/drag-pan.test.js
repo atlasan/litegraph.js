@@ -13,7 +13,7 @@ import { LGraphGroup } from '../src/lgraphgroup.js';
  */
 const SETTINGS = ['LiteGraph.Canvas.SnapToItems', 'LiteGraph.Canvas.DragPan.Enabled', 'LiteGraph.Canvas.DragPan.Distance',
     'LiteGraph.Canvas.DragPan.Acceleration', 'LiteGraph.Canvas.DragPan.Speed', 'LiteGraph.Canvas.DragPan.SpacePan',
-    'LiteGraph.Canvas.LinkPan.Acceleration'];
+    'LiteGraph.Canvas.LinkPan.Acceleration', 'LiteGraph.Canvas.PanKey'];
 
 let dom;
 let frames;
@@ -282,4 +282,110 @@ test('the drag pan settings load from a settings file', () => {
     expect(result.applied.sort()).toEqual(Object.keys(file.values).sort());
     expect(LiteGraph.settings.get('LiteGraph.Canvas.DragPan.Speed')).toBe(900);
     expect(LiteGraph.settings.load(JSON.stringify({ litegraph_settings: 1, values: { 'LiteGraph.Canvas.DragPan.Distance': 9999 } })).refused).toHaveLength(1);
+});
+
+describe('plain Space panning, with no item drag (regression)', () => {
+    for (const dragPan of [true, false]) {
+        test(`hold Space and move, or press and drag on empty canvas or a node, pans only the view (DragPan ${dragPan ? 'on' : 'off'})`, () => {
+            LiteGraph.settings.set('LiteGraph.Canvas.DragPan.Enabled', dragPan);
+            LiteGraph.settings.set('LiteGraph.Canvas.DragPan.SpacePan', dragPan);
+            const { canvas, src } = setup();
+            canvas.processMouseMove(ev(600, 400, { buttons: 0 }));
+            key(canvas, 'keydown');
+            expect(canvas.canvas.style.cursor).toBe('grab');
+            canvas.processMouseMove(ev(630, 410, { buttons: 0 })); // hover: pans
+            expect(Array.from(canvas.ds.offset)).toEqual([30, 10]);
+            press(canvas, 630, 410); // empty canvas
+            canvas.processMouseMove(ev(650, 430));
+            canvas.processMouseMove(ev(670, 450));
+            canvas.processMouseUp(ev(670, 450, { buttons: 0 }));
+            expect(Array.from(canvas.ds.offset)).toEqual([70, 50]);
+            const [x, y] = screen(canvas, [src.pos[0] + 50, src.pos[1] + 10]); // a press on the node
+            press(canvas, x, y);
+            canvas.processMouseMove(ev(x + 20, y + 20));
+            canvas.processMouseMove(ev(x + 40, y + 40));
+            canvas.processMouseUp(ev(x + 40, y + 40, { buttons: 0 }));
+            expect(Array.from(canvas.ds.offset)).toEqual([110, 90]);
+            expect(Array.from(src.pos)).toEqual([100, 100]); // the node did not move
+            canvas.processMouseMove(ev(x + 50, y + 50, { buttons: 0 })); // still held: hover keeps panning
+            expect(Array.from(canvas.ds.offset)).toEqual([120, 100]);
+            key(canvas, 'keyup');
+            canvas.processMouseMove(ev(x + 80, y + 80, { buttons: 0 }));
+            expect(Array.from(canvas.ds.offset)).toEqual([120, 100]);
+            expect(canvas.canvas.style.cursor.startsWith('grab')).toBe(false);
+            expect(frames.size).toBe(0);
+        });
+    }
+});
+
+describe('a modifier as the pan key (LiteGraph.Canvas.PanKey)', () => {
+    const ctrl = (canvas, type, extra = {}) => canvas.processKey({ ...ev(0, 0), type, code: 'ControlLeft', key: 'Control', keyCode: 17,
+        ctrlKey: type === 'keydown', target: canvas.canvas, ...extra });
+
+    test('off by default: holding Ctrl does not pan', () => {
+        const { canvas } = setup();
+        canvas.processMouseMove(ev(600, 400, { buttons: 0 }));
+        ctrl(canvas, 'keydown');
+        canvas.processMouseMove(ev(630, 410, { buttons: 0, ctrlKey: true }));
+        expect(Array.from(canvas.ds.offset)).toEqual([0, 0]);
+        expect(canvas._space_pan).toBeFalsy();
+    });
+
+    test('Space or Ctrl: holding Ctrl pans on hover and on a drag, Space still pans, release stops', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.PanKey', 'space,ctrl');
+        const { canvas, src } = setup();
+        canvas.processMouseMove(ev(600, 400, { buttons: 0 }));
+        ctrl(canvas, 'keydown');
+        ctrl(canvas, 'keydown', { repeat: true });
+        expect(canvas.canvas.style.cursor).toBe('grab');
+        canvas.processMouseMove(ev(630, 410, { buttons: 0, ctrlKey: true }));
+        expect(Array.from(canvas.ds.offset)).toEqual([30, 10]);
+        const [x, y] = screen(canvas, [src.pos[0] + 50, src.pos[1] + 10]); // a Ctrl press on a node pans too
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(x, y, { ctrlKey: true }));
+        canvas.processMouseMove(ev(x + 20, y + 20, { ctrlKey: true }));
+        canvas.processMouseUp(ev(x + 20, y + 20, { buttons: 0, ctrlKey: true }));
+        expect(Array.from(canvas.ds.offset)).toEqual([50, 30]);
+        expect(Array.from(src.pos)).toEqual([100, 100]);
+        ctrl(canvas, 'keyup');
+        expect(canvas._space_pan).toBe(false);
+        canvas.processMouseMove(ev(x + 60, y + 60, { buttons: 0 }));
+        expect(Array.from(canvas.ds.offset)).toEqual([50, 30]);
+        key(canvas, 'keydown'); // Space still pans
+        canvas.processMouseMove(ev(x + 70, y + 70, { buttons: 0 }));
+        expect(Array.from(canvas.ds.offset)).toEqual([60, 40]);
+        key(canvas, 'keyup');
+    });
+
+    test('Ctrl pressed during a node drag pans and the node stays under the pointer', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.PanKey', 'space,ctrl');
+        const { canvas, src } = setup();
+        press(canvas, 150, 110);
+        canvas.processMouseMove(ev(170, 120));
+        const pos = Array.from(src.pos);
+        ctrl(canvas, 'keydown');
+        canvas.processMouseMove(ev(230, 160, { ctrlKey: true }));
+        expect(Array.from(canvas.ds.offset)).toEqual([60, 40]);
+        expect(Array.from(src.pos)).toEqual(pos); // stays in the graph, so under the pointer on screen
+        ctrl(canvas, 'keyup');
+        canvas.processMouseMove(ev(260, 160));
+        canvas.processMouseUp(ev(260, 160, { buttons: 0 }));
+        expect(src.pos[0]).toBeCloseTo(pos[0] + 30, 0);
+    });
+
+    test('a combination does not pan: Ctrl with Shift, or Shift when only Ctrl is chosen', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.PanKey', 'space,ctrl');
+        const { canvas } = setup();
+        ctrl(canvas, 'keydown', { shiftKey: true });
+        expect(canvas._space_pan).toBeFalsy();
+        canvas.processKey({ ...ev(0, 0), type: 'keydown', code: 'ShiftLeft', key: 'Shift', keyCode: 16, shiftKey: true, target: canvas.canvas });
+        expect(canvas._space_pan).toBeFalsy();
+    });
+
+    test('the setting loads from a settings file and refuses unknown keys', () => {
+        const ok = LiteGraph.settings.load(JSON.stringify({ litegraph_settings: 1, values: { 'LiteGraph.Canvas.PanKey': 'space,shift' } }), { strict: true });
+        expect(ok.refused).toEqual([]);
+        expect(LiteGraph.settings.get('LiteGraph.Canvas.PanKey')).toBe('space,shift');
+        expect(LiteGraph.settings.load(JSON.stringify({ litegraph_settings: 1, values: { 'LiteGraph.Canvas.PanKey': 'f' } })).refused).toHaveLength(1);
+    });
 });

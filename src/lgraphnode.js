@@ -2863,7 +2863,7 @@ export class LGraphNode {
      * @param {number|string} target_slot the input slot of the target node (could be the number of the slot or the string with the name of the slot, or -1 to connect a trigger)
      * @return {Object} the link_info is created, otherwise null
      */
-    connect(slot, target_node, target_slot = 0, { keepEventLinks = false } = {}) {
+    connect(slot, target_node, target_slot = 0, { keepEventLinks = false, fixedInput = false } = {}) {
         if (!this.graph) {
             // could be connected before adding it to a graph
             LiteGraph.log_warn("lgraphnode","connect", "Error, node doesn't belong to any graph. Nodes must be added first to a graph before connecting them.", this); // due to link ids being associated with graphs
@@ -2966,6 +2966,7 @@ export class LGraphNode {
             return null;
         }
         if (typeof(redirect)=="number" && redirect !== target_slot) {
+            if (fixedInput) return null; // a rebind must never replace a different input
             LiteGraph.log_debug("lgraphnode","connect", "Node onBeforeConnectInput changing target_slot",target_slot,redirect);
             target_slot = redirect;
             input = target_node.inputs[target_slot];

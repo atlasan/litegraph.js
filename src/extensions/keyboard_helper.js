@@ -11,9 +11,59 @@ import { LiteGraph } from "../litegraph.js";
  * | ctrl(+shift)+arrowup/down | select (add) the previous/next sibling sharing its first input |
  * | tab / shift+tab       | select the next/previous connected node   |
  * | f                     | center on the selection (or recenter)     |
+ * | ctrl+g                | group the selection; nothing selected: an empty group at the pointer |
+ * | hold a key + click    | place a node of the type mapped to that key (`LiteGraph.Canvas.QuickNodes`) |
  *
  * Moves are undoable: holding an arrow key is one undo step per key press.
  */
+
+const QUICK = "LiteGraph.Canvas.QuickNodes";
+const EMPTY_GROUP = "LiteGraph.Canvas.GroupWithoutSelection";
+
+/** settings of the extension (Options → Settings and settings files) */
+const KEYBOARD_HELPER_SETTINGS = [
+    { id: EMPTY_GROUP, name: "Group key with nothing selected adds an empty group", type: "boolean", default: true,
+        tooltip: "Ctrl+G (Group selected) with nothing selected adds an empty group at the pointer. With a selection it always wraps the selection. Off: Ctrl+G does nothing without a selection." },
+    { id: QUICK + ".Enabled", name: "Hold a key and click to place a node", type: "boolean", default: true,
+        tooltip: "Hold a key from Quick node keys and click empty canvas or a group's body: a node of the mapped type is placed there and selected, as one undo step. Off: such clicks act as usual." },
+    { id: QUICK, name: "Quick node keys (key → node type)", type: "json",
+        default: () => ({ 1: "basic/const", 2: "basic/string", 3: "basic/boolean", 4: "basic/watch", 5: "basic/console" }),
+        tooltip: "Which node each key places, as {\"key\": \"node/type\"}, for example {\"1\": \"basic/const\", \"w\": \"basic/watch\"}. Keys are single characters or key names (lower case); avoid keys that already run a command, such as f, a or d. Unknown types are skipped." },
+];
+
+const quickNodeKeys = () => {
+    const map = LiteGraph.settings?.get(QUICK);
+    return map && typeof map === "object" && !Array.isArray(map) ? map : {};
+};
+
+/** a node of the type mapped to a held key, placed at a graph position; null when none */
+function placeQuickNode(canvas, key, pos) {
+    const type = quickNodeKeys()[String(key).toLowerCase()];
+    if (typeof type !== "string" || !LiteGraph.registered_node_types?.[type] || !canvas.graph) return null;
+    let node = null;
+    canvas.graph.transact("quickNode", () => {
+        node = LiteGraph.createNode(type);
+        if (!node) return;
+        node.pos = [pos[0], pos[1] + LiteGraph.NODE_TITLE_HEIGHT]; // the title bar starts at the click
+        if (canvas.graph.config?.align_to_grid || canvas.align_to_grid) node.alignToGrid?.();
+        canvas.graph.add(node);
+    });
+    if (node) canvas.selectNodes([node]);
+    canvas.setDirty(true, true);
+    return node;
+}
+
+/** an empty group at a graph position (Ctrl+G with nothing selected) */
+function addGroupAt(canvas, pos, title = "Group") {
+    if (!canvas.graph) return null;
+    const group = new LiteGraph.LGraphGroup(title);
+    group.pos = [pos[0], pos[1]];
+    group.size = [300, 200];
+    canvas.graph.transact("addGroup", () => canvas.graph.add(group));
+    canvas.selectItem?.(group);
+    canvas.setDirty(true, true);
+    return group;
+}
 
 const hasSelection = (ctx) => !!ctx.canvas?.graph && ctx.selectedNodes?.length > 0;
 const hasAnySelection = (ctx) => !!ctx.canvas?.graph && (ctx.selectedItems ?? ctx.selectedNodes)?.length > 0;
@@ -129,8 +179,10 @@ export const keyboardHelperExtension = {
             id: "litegraph.selection.group",
             label: "Group selected",
             category: "selection",
-            when: (ctx) => hasAnySelection(ctx) && typeof ctx.canvas.groupSelected === "function",
-            run: (ctx) => ctx.canvas.groupSelected(),
+            when: (ctx) => !!ctx.canvas?.graph && !ctx.canvas.read_only &&
+                (hasAnySelection(ctx) ? typeof ctx.canvas.groupSelected === "function" : LiteGraph.settings?.get(EMPTY_GROUP) !== false),
+            mutatesGraph: true,
+            run: (ctx) => hasAnySelection(ctx) ? ctx.canvas.groupSelected() : addGroupAt(ctx.canvas, ctx.canvas.graph_mouse),
         },
         {
             id: "litegraph.view.focus",
@@ -165,6 +217,39 @@ export const keyboardHelperExtension = {
         })),
         { combo: "ctrl+g", commandId: "litegraph.selection.group" },
     ],
+    settings: KEYBOARD_HELPER_SETTINGS,
+    setup(ctx) {
+        ctx.onCanvas((canvas, scope) => {
+            // keys held down on this canvas, for hold-a-key-and-click
+            const held = new Set();
+            const keyName = (e) => String(e.key ?? "").toLowerCase();
+            const down = (e) => {
+                if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+                held.add(keyName(e));
+            };
+            const up = (e) => held.delete(keyName(e));
+            const clear = () => held.clear();
+            const win = canvas.getCanvasWindow?.() ?? globalThis.window;
+            const doc = canvas.canvas?.ownerDocument;
+            canvas.canvas?.addEventListener("keydown", down, true);
+            doc?.addEventListener("keyup", up, true);
+            win?.addEventListener?.("blur", clear);
+            scope.addDisposer(() => {
+                canvas.canvas?.removeEventListener("keydown", down, true);
+                doc?.removeEventListener("keyup", up, true);
+                win?.removeEventListener?.("blur", clear);
+            });
+            scope.addDisposer(canvas.addPressHandler("canvas", ({ pos }, e) => {
+                if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || canvas.live_mode) return false;
+                if (LiteGraph.settings?.get(QUICK + ".Enabled") === false || !held.size) return false;
+                const map = quickNodeKeys();
+                const key = [...held].reverse().find((k) => typeof map[k] === "string" && LiteGraph.registered_node_types?.[map[k]]);
+                if (!key) return false;
+                canvas.pointer.onClick = () => placeQuickNode(canvas, key, pos);
+                return true;
+            }));
+        });
+    },
 };
 
 /** Registers the extension once (kept for code that called it per canvas). */

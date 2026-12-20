@@ -757,7 +757,7 @@ Keys can be changed in **Keyboard Shortcuts**. A settings file (`.lgsettings.jso
 **Reroute commands** (Reroute editing, category `reroute`; keys can be changed in **Keyboard Shortcuts**):
 - **Straighten reroutes** (`Q`, `litegraph.reroute.straighten`): the selected reroutes, or the hovered one, take the height of the point before them on their route, as Unreal's Q does; selected neighbours end up on one line, as one undo step. `LiteGraph.Canvas.Reroute.StraightenTo` `target` lines them up with the input side instead. Also **Straighten reroute (Q)** in a reroute's right-click menu.
 - **Select the chains** (`litegraph.reroute.selectChain`): every reroute on the links through the selected reroutes.
-- **Remove the reroutes on links** (`litegraph.reroute.removeOnLinks`): the links through the selected reroutes and of the selected nodes (or the hovered link) become direct; reroutes that no other link uses are removed, shared ones stay.
+- **Remove the reroutes on links** (`litegraph.reroute.removeOnLinks`): selected wires and the links through selected reroutes or attached to selected nodes (or the hovered link) become direct; reroutes that no other link uses are removed, shared ones stay.
 - **Insert a reroute** (`R`, `litegraph.reroute.insert`): on the wire under the pointer, in that segment; elsewhere a notice says to point at a wire.
 - **Convert Reroute nodes to native reroutes** and **Convert the selected reroutes to Reroute nodes**: see Legacy Reroute nodes below.
 - In code: `graph.straightenReroutes(ids, {to})`, `graph.unrouteLinks(links)`.
@@ -878,7 +878,7 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0); });
 ```
 
-**Selection:** `canvas.selectedItems` covers nodes, groups and reroutes. `selectItem`, `moveSelected`, `deleteSelected` and `groupSelected` are one undo step each.
+**Selection:** `canvas.selectedItems` covers nodes, groups, reroutes and wires. Selection itself belongs to the canvas. Moving, grouping or deleting a selection is one undo step. Only positionable items move or form a group.
 
 **Subgraphs:** `graph.convertToSubgraph(nodes)` turns nodes into a subgraph node. It creates one input per outside source and one output per inside source, and event links become event ports. `graph.unpackSubgraph(node)` reverses it. Both are one undo step, and both are in the node menu ("Convert to subgraph", "Unpack subgraph").
 
@@ -999,7 +999,7 @@ To keep a helper node out of Search, Add Node and the Nodes palette, give its cl
 | Delete | Delete selection |
 | Shift+Delete | Delete selection, with the links through the selected reroutes |
 | Alt+J | Jump to a group, annotation or node |
-| Hold Space and move or drag | Pan over the canvas, nodes or groups. A hand cursor marks pan mode. Clicking Play or Step returns keyboard focus to the canvas so Space keeps panning during playback. |
+| Hold Space and move or drag | Pan over the canvas, nodes or groups. A hand cursor marks pan mode. Clicking Play or Step returns keyboard focus to the canvas so Space keeps panning during playback. `LiteGraph.Canvas.PanKey` can add Ctrl, Shift or Alt as a pan key held on its own. |
 | Hold Space while dragging nodes, reroutes or a group | Pan the view with the pointer; the dragged items stay under it. Release Space to move them again (`LiteGraph.Canvas.DragPan.SpacePan`) |
 | Drag nodes, reroutes or a group near or past the canvas edge | The view pans that way while the pointer stays there; the dragged items stay under the pointer (`LiteGraph.Canvas.DragPan.Enabled`) |
 | Drag on a group's body / title | Pan / move the group (Alt+drag on the body moves it) |
@@ -1018,7 +1018,8 @@ With the bundled extensions (full builds, or `editor_build.html`), these keys ar
 | `F` / Shift+F | Focus the selection / fit the whole graph, including groups and reroutes |
 | `=` / `-` | Zoom in or out around the viewport center |
 | `?` | Open Keyboard Shortcuts |
-| Ctrl+G | Group the selection |
+| Ctrl+G | Group the selection. Nothing selected: an empty group at the pointer (`LiteGraph.Canvas.GroupWithoutSelection`) |
+| Hold a key and click empty canvas or a group's body | Place the node mapped to that key and select it, as one undo step. Defaults: `1` number, `2` string, `3` boolean, `4` watch, `5` console. Change the map in `LiteGraph.Canvas.QuickNodes` (`{"key": "node/type"}`); turn it off with `LiteGraph.Canvas.QuickNodes.Enabled` |
 | `Q` | Straighten the selected reroutes, or the hovered one (Reroute editing) |
 | `R` | Insert a reroute on the wire under the pointer (Reroute editing); while dragging a link, drop a waypoint |
 
@@ -1064,12 +1065,13 @@ LiteGraph.registerExtension({
 - **Graphs and views.** A graph shared by two canvases has one graph contribution per extension. A canvas graph switch updates its graph associations and emits `canvas-graph-changed`. A host can retain graph contributions without a view by calling `const release = LiteGraph.extensions.retainGraph(graph)` and calling `release()` when the owner retires the graph.
 - **Settings and undo.** `ctx.settings.define({ id, default, bind })` declares a user setting. `LiteGraph.persistPlatformState()` keeps settings and the user shortcut layer across reloads. When a setting writes an extension-owned host flag, register a disposer for that live effect as well. A command with `mutatesGraph: true` groups edits into one undo step.
 - **Canvas interaction hooks** (experimental). An extension can take part in what the pointer and keys do, before the core's basic behaviour. Each `canvas.add…` call returns a disposer (pass it to `scope.addDisposer`); handlers run by `{order}` (default 0), then registration, and a throwing handler is logged and skipped. The Reroute editing extension is built only on these.
-  - `addPressHandler(kind, handler)`: a press on a `reroute`, a `wire` or a link's `marker` (the `hitTest` result with `pos`); return true after setting `canvas.pointer` handlers (`onClick`, `onDoubleClick`, `onDragStart`, `finally`) to claim it.
+  - `addPressHandler(kind, handler)`: a press on a `reroute`, a `wire`, a link's `marker` (the `hitTest` result with `pos`) or empty `canvas` (with `pos` and the `group` whose body is under it, or null); return true after setting `canvas.pointer` handlers (`onClick`, `onDoubleClick`, `onDragStart`, `finally`) to claim it.
   - `addLinkDragKeyHandler(handler)`: a key while a link is dragged (keybindings are paused then). `addClickConnectHandler(handler)`: a click while click-to-connect holds a wire.
   - `addLinkDropTarget({hover, drop, draw})`: something other than a node that a dragged link can be dropped on; `canvas._linkDropTarget` holds the hovered one.
   - `addContextMenuHandler(handler)`: a right click outside nodes, before the canvas menu. `addOverlay(draw)`: draws over the links and reroutes, in graph space.
   - `addReleaseSettler(handler)`: routes the links made from the menus of a link released on empty space. `addNodeDragEndHandler(handler)`: the end of a node drag, inside its undo step.
-  - Menu locations `link` (the link menu; `ctx.at` is the clicked point and segment) `link-release` (the menu of a link released on empty space; `ctx.dropped`) and `reroute` (the menu of a reroute; `ctx.reroute`, `ctx.links`; once, even when the reroute is shared) take menu contributions like `canvas` and `node`.
+  - `addBoxSelectionHandler((rect, event) => boolean)` receives a normalized graph-space Ctrl-drag rectangle. Return true to claim it. `linksInRectangle(rect)` checks the same sampled routes as pointer hit testing and returns each visible link once.
+  - Menu locations `slot` (standard socket menu with `ctx.node` and `ctx.slot`), `link` (the link menu; `ctx.at` is the clicked point and segment) `link-release` (the menu of a link released on empty space; `ctx.dropped`) and `reroute` (the menu of a reroute; `ctx.reroute`, `ctx.links`; once, even when the reroute is shared) take menu contributions like `canvas` and `node`.
 - **Link release.** A `link-dropped-on-empty` listener can use `canvas.tryLinkReleaseAction(event, action)`. A priority-ordered listener can claim the drop by offering an available action or choosing `"none"`. An unavailable action leaves the drop open for later listeners or the canvas fallback. Other listeners still receive the event. [Callback order](callbacks.md#hooks-and-typed-events-at-the-same-point)
 
 ## Changes, saved state and execution state
@@ -1100,7 +1102,22 @@ For nodes using automatic status, `runStep` sends one `done` per node and report
 
 ## Links and the view
 
-**Link tools** (`litegraph.link_tools`) adds **Name link…**, **Rename link…** and **Hide link** or **Show link** to a wire’s menu. Clear the name to restore automatic labels. Hiding a wire leaves execution unchanged. Click either endpoint badge to reopen the menu. A shared output lists its hidden wires by destination. The canvas menu also lists **Named and hidden links…**.
+**Link tools** (`litegraph.link_tools`) adds **Name link…**, **Rename link…** and **Hide link** or **Show link** to a wire’s menu. Clear the wire name to use its output name or automatic label. Hiding a wire leaves execution unchanged. Click either endpoint badge to reopen the menu. A shared output lists its hidden wires by destination. The canvas menu also lists **Named and hidden links…**.
+
+### Named outputs
+
+1. Right-click an output socket and choose **Name output…**. Enter a name such as `gain`.
+2. Right-click an empty input and choose **Connect by name…**. The picker lists compatible outputs in this graph. Duplicate names show the node ID and slot index. The resulting wire is hidden and has endpoint badges.
+3. To change one connection, choose **Rebind to named output…** on the input or wire. Its visibility, explicit label and reroutes stay with it.
+4. To change the source for every consumer, right-click an unnamed replacement output and choose **Move name and all links here…**. Check the link count before choosing. This moves all outgoing links of the named output, including visible ones, in one undo step. Existing links of the replacement stay connected. If a node refuses the change, the graph rolls back.
+
+**Rename output binding…** updates the displayed name. Clear it to remove the alias. Explicit wire names still take precedence. The alias is stored on the output as `linkName` and survives copy and paste. Connections run by ordinary graph endpoints, so renaming, disabling Link tools or pasting another output with the same name cannot redirect execution. The picker stays inside the current graph, including when editing a subgraph.
+
+### Select and edit wires
+
+**Ctrl-click** a wire or its center marker to toggle it. **Ctrl+Alt-drag** a box across wires to select them, or add **Shift** to keep the current selection. Ordinary Ctrl-drag still selects nodes, groups and reroutes. A routed wire counts once even when several segments cross the box. Hidden wires become selectable after you reveal them.
+
+Right-click empty canvas and open **Selected links** to find a wire by its endpoints and jump to its source or target. **Hide selected links**, **Show selected links** and **Delete selected links** affect only wires, each in one undo step. Their command IDs are `litegraph.links.hide`, `litegraph.links.show` and `litegraph.links.delete`. The **Delete** key removes the entire selection, including any selected nodes. Switching off Link tools clears the wire selection and leaves other selected items alone.
 
 Press **Alt+L** to reveal hidden wires in this view and again to restore them. Type filters still apply. Switching off Link tools removes its badges, shortcuts and visibility rule. Saved data stays intact. The independent `hidden` and `labelled` styles still apply when enabled.
 
@@ -1123,6 +1140,8 @@ Dragging nodes, reroutes or a group moves the view the same way. Near or past th
 | `LiteGraph.Canvas.DragPan.Speed` | `640` px/s | the speed at the edge |
 | `LiteGraph.Canvas.DragPan.Acceleration` | `1800` px/s² | how fast it reaches that speed; `0`: at once |
 | `LiteGraph.Canvas.DragPan.SpacePan` | `true` | Space pans with the pointer during the drag |
+
+The pan key is Space. **Canvas / PanKey** (`LiteGraph.Canvas.PanKey`) can add a modifier: `space,ctrl`, `space,shift` or `space,alt` make that key, held on its own, pan like Space, in every case above. This helps where the system turns the touchpad off while other keys are held, such as Linux's "disable touchpad while typing". While the modifier pans, its own clicks and drags (Ctrl or Shift to select, Alt to clone) pan instead.
 
 For links and items alike, the speed grows from nothing at the inner side of the margin to the speed setting at the edge. Past the edge it keeps growing, up to twice the setting one edge distance outside. Holding Space pauses edge panning.
 

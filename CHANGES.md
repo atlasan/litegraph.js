@@ -3,7 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
-* **The view moves while you drag nodes.** Dragging nodes, reroutes or a group near or past the canvas edge pans the view, and holding Space during the drag pans with the pointer. The dragged items stay under the pointer and the drag stays one undo step. Settings: `LiteGraph.Canvas.DragPan.Enabled`, `.Distance`, `.Speed`, `.Acceleration` and `.SpacePan`, all on by default. Link-drag edge panning shares the mechanism and now also speeds up past the edge, up to twice `LiteGraph.Canvas.LinkPan.MaxSpeed`; inside the canvas it behaves as before.
+* **Link tools** adds [named outputs](docs/guide.md#named-outputs). Connect an input by name, rebind a wire, or move a name and all its links to another output. Ctrl-click toggles a wire and Ctrl+Alt-drag selects wires for hide, show, delete and endpoint navigation.
+
+* **More keyboard shortcuts.** Ctrl+G with nothing selected adds an empty group at the pointer (`LiteGraph.Canvas.GroupWithoutSelection`). Holding a key and clicking empty canvas places a node mapped to it, `1` to `5` by default (`LiteGraph.Canvas.QuickNodes`, editable, and `.Enabled`). Extensions can take presses on empty canvas with `canvas.addPressHandler("canvas", …)`.
+* **The view moves while you drag nodes.** Dragging nodes, reroutes or a group near or past the canvas edge pans the view, and holding Space during the drag pans with the pointer. The dragged items stay under the pointer and the drag stays one undo step. Settings: `LiteGraph.Canvas.DragPan.Enabled`, `.Distance`, `.Speed`, `.Acceleration` and `.SpacePan`, all on by default. `LiteGraph.Canvas.PanKey` (default `space`) can add Ctrl, Shift or Alt, held on its own, as a pan key, for touchpads the system turns off while a key is held. Link-drag edge panning shares the mechanism and now also speeds up past the edge, up to twice `LiteGraph.Canvas.LinkPan.MaxSpeed`; inside the canvas it behaves as before.
 
 * Dragging a group now moves the reroutes inside it, including shared points. Ctrl-drag still moves only the frame.
 
