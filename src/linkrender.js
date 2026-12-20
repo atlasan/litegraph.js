@@ -17,8 +17,8 @@ export class RenderLink {
      * @param {object} options
      * @param {number[]} options.a - start point (graph space)
      * @param {number[]} options.b - end point
-     * @param {number} [options.startDir] - LiteGraph.RIGHT, LEFT, UP, DOWN, CENTER
-     * @param {number} [options.endDir]
+     * @param {number|number[]} [options.startDir] - LiteGraph.RIGHT, LEFT, UP, DOWN, CENTER, or a vector [x, y] for routers with `vectorDirs`
+     * @param {number|number[]} [options.endDir]
      * @param {object|null} [options.link] - the LLink drawn (null for a drag preview or a floating link)
      * @param {string|null} [options.color]
      * @param {string|number} [options.type] - the slot type
@@ -40,10 +40,17 @@ export class RenderLink {
     }
 }
 
-const linkDirUnit = (dir) => [
-    dir == LiteGraph.LEFT ? -1 : dir == LiteGraph.RIGHT ? 1 : 0,
-    dir == LiteGraph.UP ? -1 : dir == LiteGraph.DOWN ? 1 : 0,
-];
+const linkDirUnit = (dir) => {
+    // a direction vector [x, y] (routers with `vectorDirs`, e.g. tangents through reroutes)
+    if (Array.isArray(dir)) {
+        const len = Math.hypot(dir[0], dir[1]);
+        return len ? [dir[0] / len, dir[1] / len] : [1, 0];
+    }
+    return [
+        dir == LiteGraph.LEFT ? -1 : dir == LiteGraph.RIGHT ? 1 : 0,
+        dir == LiteGraph.UP ? -1 : dir == LiteGraph.DOWN ? 1 : 0,
+    ];
+};
 
 /** point at fraction t (0..1) of the length of a polyline */
 function linkPointOnPolyline(points, t) {
@@ -165,6 +172,8 @@ const linkPolylineRouter = (polyline) => ({
 /** the built-in routers, as the classic render modes drew them */
 const LINK_BUILTIN_ROUTERS = {
     spline: {
+        /** startDir / endDir may be direction vectors [x, y] as well as LiteGraph.RIGHT… */
+        vectorDirs: true,
         controls(rl) {
             const dist = LiteGraph.distance(rl.a, rl.b);
             const s = linkDirUnit(rl.startDir);

@@ -458,6 +458,8 @@ describe('R2 reroute gestures', () => {
             'LiteGraph.Canvas.Reroute.WireMenu', 'LiteGraph.Canvas.Reroute.NodeOnWire', 'LiteGraph.Canvas.Reroute.Waypoints',
             'LiteGraph.Canvas.Reroute.WaypointKey', 'LiteGraph.Canvas.Reroute.ClickToConnectClick',
             'LiteGraph.Canvas.Reroute.ReleaseMenuReroute', 'LiteGraph.Canvas.Reroute.MenuNodeRoute',
+            'LiteGraph.Canvas.Reroute.Shape', 'LiteGraph.Canvas.Reroute.RingSize', 'LiteGraph.Canvas.Reroute.Tangents',
+            'LiteGraph.Canvas.Reroute.ChainHover', 'LiteGraph.Canvas.Reroute.FloatingHint', 'LiteGraph.Canvas.Reroute.Nub',
         ]);
         expect(LiteGraph.settings.getDefinition('LiteGraph.Canvas.Reroute.Drag')).toMatchObject({ type: 'combo', default: 'move' });
         expect(() => LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Drag', 'fly')).toThrow(RangeError);
@@ -662,8 +664,8 @@ describe('R4 adding reroutes on a wire', () => {
         expect(chain).toHaveLength(3);
         expect(chain[1]).toBe(r1.id);
         const added = graph.reroutes.get(chain[0]);
-        expect(added.pos[0]).toBeCloseTo(Math.round(x) + 30, -1);
-        expect(added.pos[1]).toBeCloseTo(Math.round(y) + 80, -1);
+        // placed at the nearest sampled point of the wire, then moved with the pointer
+        expect(Math.hypot(added.pos[0] - (x + 30), added.pos[1] - (y + 80))).toBeLessThan(8);
         expect(history(graph) - before).toBe(1);
         expect(graph.isInTransaction).toBeFalsy();
         graph.actionHistoryBack();
@@ -1134,7 +1136,7 @@ describe('R5b the reroute extension switched off: the core keeps basic, compatib
         LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DoubleClick', 'none');
         LiteGraph.extensions.setEnabled(NAME, false);
         LiteGraph.extensions.setEnabled(NAME, true);
-        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')).toHaveLength(20);
+        expect(LiteGraph.settings.list('LiteGraph.Canvas.Reroute.')).toHaveLength(26);
         expect(LiteGraph.settings.get('LiteGraph.Canvas.Reroute.DoubleClick')).toBe('none');
         LiteGraph.extensions.setEnabled(NAME, false);
     });
@@ -1434,5 +1436,201 @@ describe('autoconnect uses free inputs and never replaces a link', () => {
         graph.autoConnectNodes(keep, to); // legacy default: replaces
         expect(graph.links[to.inputs[0].link].origin_id).toBe(keep.id);
         expect(LiteGraph.settings.get('LiteGraph.AutoConnect.ReplaceLinks')).toBe(false);
+    });
+});
+
+describe('R6 drawing: rings with a flow arrow, smooth curves, the hovered route, hints and a link handle', () => {
+    const NAME = 'litegraph.reroutes';
+    /** src -> dst.b through r1, r2 */
+    function routed() {
+        const env = setup();
+        const link = env.src.connect(0, env.dst, 1);
+        const r1 = env.graph.addReroute([300, 300], link);
+        const r2 = env.graph.addReroute([420, 260], link);
+        env.canvas._wireHits = [];
+        drawLinks(env.canvas);
+        return { ...env, link, r1, r2 };
+    }
+    /** a 2D context that records calls */
+    function recorder() {
+        const calls = [];
+        const ctx = new Proxy({ globalAlpha: 1, lineWidth: 1 }, {
+            get: (t, k) => k in t ? t[k] : (...args) => { calls.push([k, ...args]); return { width: 40 }; },
+            set: (t, k, v) => { t[k] = v; return true; },
+        });
+        return { ctx, calls, arcs: () => calls.filter((c) => c[0] === 'arc').map(([, x, y, r]) => [Math.round(x), Math.round(y), r]) };
+    }
+    /** draws the links again, as a new frame (the wire hits are per frame) */
+    const redraw = (canvas) => { canvas._wireHits = []; drawLinks(canvas); };
+    const segmentDirs = (canvas, link) => canvas._wireHits.filter((h) => h.link === link).sort((a, b) => a.segment - b.segment).map((h) => [h.rl.startDir, h.rl.endDir]);
+
+    test('pathTangents: from the point before to the point after, [1, 0] where they coincide', () => {
+        expect(LGraphCanvas.pathTangents([[0, 0], [5, 5], [10, 0]])).toEqual([[1, 0]]);
+        const [t] = LGraphCanvas.pathTangents([[0, 0], [5, 5], [0, 10]]);
+        expect(t[0]).toBeCloseTo(0); expect(t[1]).toBeCloseTo(1);
+        expect(LGraphCanvas.pathTangents([[3, 3], [9, 9], [3, 3]])).toEqual([[1, 0]]);
+        expect(LGraphCanvas.pathTangents([[0, 0], [1, 1]])).toEqual([]);
+    });
+
+    test('the spline router takes direction vectors; [1, 0] draws as LiteGraph.RIGHT', () => {
+        const router = LiteGraph.linkRouters.get('spline');
+        expect(router.vectorDirs).toBe(true);
+        const a = [0, 0], b = [200, 100];
+        const byEnum = router.point(new RenderLink({ a, b, startDir: LiteGraph.RIGHT, endDir: LiteGraph.LEFT }), 0.3);
+        const byVector = router.point(new RenderLink({ a, b, startDir: [1, 0], endDir: [-1, 0] }), 0.3);
+        expect(byVector[0]).toBeCloseTo(byEnum[0]); expect(byVector[1]).toBeCloseTo(byEnum[1]);
+        const right = router.point(new RenderLink({ a, b, startDir: LiteGraph.RIGHT, endDir: LiteGraph.LEFT }), 0.1);
+        const down = router.point(new RenderLink({ a, b, startDir: [0, 2], endDir: [-1, 0] }), 0.1);
+        expect(down[1]).toBeGreaterThan(right[1]); // leaves downwards
+        expect(down[0]).toBeLessThan(right[0]);
+    });
+
+    test('curves pass smoothly through reroutes: each inner end follows the neighbours (Tangents)', () => {
+        const { canvas, src, dst, link, r1, r2 } = routed();
+        const [t1, t2] = LGraphCanvas.pathTangents([src.getConnectionPos(false, 0), r1.pos, r2.pos, dst.getConnectionPos(true, 1)]);
+        const dirs = segmentDirs(canvas, link);
+        expect(dirs).toHaveLength(3);
+        expect(dirs[0][0]).toBe(LiteGraph.RIGHT); // the slots keep their directions
+        expect(dirs[2][1]).toBe(LiteGraph.LEFT);
+        expect(dirs[0][1]).toEqual([-t1[0], -t1[1]]);
+        expect(dirs[1][0]).toEqual(t1);
+        expect(dirs[1][1]).toEqual([-t2[0], -t2[1]]);
+        expect(dirs[2][0]).toEqual(t2);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Tangents', 'horizontal');
+        redraw(canvas);
+        expect(segmentDirs(canvas, link)).toEqual([[LiteGraph.RIGHT, LiteGraph.LEFT], [LiteGraph.RIGHT, LiteGraph.LEFT], [LiteGraph.RIGHT, LiteGraph.LEFT]]);
+    });
+
+    test('linear and straight links keep their corners', () => {
+        const { canvas, link } = routed();
+        canvas.links_render_mode = LiteGraph.LINEAR_LINK;
+        redraw(canvas);
+        expect(segmentDirs(canvas, link).flat().every((d) => typeof d === 'number')).toBe(true);
+    });
+
+    test('getRerouteFlow: the neighbours and the direction toward the input', () => {
+        const { canvas, src, r1, r2 } = routed();
+        const flow = canvas.getRerouteFlow(r1);
+        expect(flow.prev).toEqual(src.getConnectionPos(false, 0));
+        expect(flow.next).toEqual(r2.pos);
+        expect(flow.floating).toBe(false);
+        expect(Math.hypot(...flow.dir)).toBeCloseTo(1);
+        expect(canvas.getRerouteFlow({ id: 999, pos: [0, 0] })).toBeNull();
+    });
+
+    test('a reroute is a ring with an arrow (Shape, RingSize); dot: the classic dot', () => {
+        const { canvas, r1 } = routed();
+        let rec = recorder();
+        canvas.drawReroutes(rec.ctx);
+        expect(rec.arcs()).toContainEqual([300, 300, 6]);
+        expect(rec.calls.some((c) => c[0] === 'closePath')).toBe(true); // the arrow
+        expect(canvas.reroute_draw_radius).toBe(13);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.RingSize', 10);
+        rec = recorder();
+        canvas.drawReroutes(rec.ctx);
+        expect(rec.arcs()).toContainEqual([300, 300, 10]);
+        canvas.ds.scale = 4;
+        expect(canvas._rerouteHitRadius()).toBe(17); // the ring and its handle can be grabbed
+        canvas.ds.scale = 1;
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Shape', 'dot');
+        rec = recorder();
+        canvas.drawReroutes(rec.ctx);
+        expect(rec.arcs()).toContainEqual([300, 300, 5]);
+        expect(canvas.reroute_draw_radius).toBe(0);
+        r1.selected = true;
+        rec = recorder();
+        canvas.drawReroutes(rec.ctx);
+        expect(rec.arcs()).toContainEqual([300, 300, 7]);
+    });
+
+    test('hovering a reroute highlights the links through it along their path (ChainHover)', () => {
+        const { canvas, r1 } = routed();
+        canvas.dirty_bgcanvas = false;
+        canvas.processMouseMove(ev(...r1.pos, { buttons: 0 }));
+        expect(canvas.over_reroute).toBe(r1);
+        expect(canvas.dirty_bgcanvas).toBe(true); // the links and reroutes are redrawn with the highlight
+        let rec = recorder();
+        canvas._drawOverlays(rec.ctx);
+        expect(rec.calls.filter((c) => c[0] === 'bezierCurveTo')).toHaveLength(3);
+        expect(rec.arcs().map(([x, y]) => [x, y])).toContainEqual([420, 260]); // the other reroute of the chain is ringed
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.ChainHover', false);
+        rec = recorder();
+        canvas._drawOverlays(rec.ctx);
+        expect(rec.calls.filter((c) => c[0] === 'bezierCurveTo')).toHaveLength(0);
+        canvas.processMouseMove(ev(900, 700, { buttons: 0 }));
+        expect(canvas.over_reroute).toBeNull();
+    });
+
+    test('an unconnected reroute shows what it can do (FloatingHint)', () => {
+        const { canvas, dst, r1 } = routed();
+        dst.disconnectInput(1);
+        canvas.over_reroute = r1;
+        const hint = () => { const rec = recorder(); canvas._drawOverlays(rec.ctx); return rec.calls.filter((c) => c[0] === 'fillText').map((c) => c[1]); };
+        expect(hint()).toEqual(['Unconnected route: drag to connect, or drop a link here']);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.FloatingDrag', 'move');
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.DropOnReroute', false);
+        expect(hint()).toEqual(['Unconnected route: Shift-drag to connect']);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.FloatingHint', false);
+        expect(hint()).toEqual([]);
+    });
+
+    test('the link handle on a hovered ring starts a link from the source through the reroute (Nub)', () => {
+        const { graph, canvas, src, r1 } = routed();
+        const other = LiteGraph.createNode('re/dst'); other.pos = [600, 400]; other.size = [160, 60]; graph.add(other);
+        canvas.visible_nodes = graph._nodes.slice();
+        const dir = canvas.getRerouteFlow(r1).dir;
+        const nub = [r1.pos[0] + dir[0] * 10, r1.pos[1] + dir[1] * 10];
+        canvas.processMouseMove(ev(...r1.pos, { buttons: 0 }));
+        let rec = recorder();
+        canvas.drawReroutes(rec.ctx);
+        expect(rec.arcs()).toContainEqual([Math.round(nub[0]), Math.round(nub[1]), 3]);
+        expect(canvas.hitTest(...nub).kind).toBe('reroute'); // the handle is part of the reroute
+        drag(canvas, [nub, [500, 420], other.getConnectionPos(true, 1)]);
+        const made = graph.links[other.inputs[1].link];
+        expect(made.origin_id).toBe(src.id);
+        expect(graph.getRerouteChain(made).map((r) => r.id)).toEqual([r1.id]);
+        expect(r1.pos).toEqual([300, 300]);
+        // off: no handle, the ring's grab area shrinks to the ring, and a drag on the ring moves it
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.Nub', false);
+        redraw(canvas);
+        expect(canvas.reroute_draw_radius).toBe(7);
+        expect(canvas.hitTest(...nub).kind).not.toBe('reroute');
+        drag(canvas, [[303, 303], [323, 323]]);
+        expect(r1.pos).toEqual([320, 320]);
+    });
+
+    test('a floating chain draws no centre circle, even with one reroute (LinkMarkers all: legacy circles)', () => {
+        const { graph, canvas, dst, r2 } = routed();
+        graph.removeReroute(r2.id);
+        dst.disconnectInput(1);
+        expect(graph.floating_links.size).toBe(1);
+        let rec = recorder();
+        canvas.drawFloatingLinks(rec.ctx);
+        expect(rec.calls.some((c) => c[0] === 'bezierCurveTo')).toBe(true);
+        expect(rec.arcs()).toEqual([]);
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.LinkMarkers', 'all');
+        rec = recorder();
+        canvas.ds.scale = 1;
+        canvas.drawFloatingLinks(rec.ctx);
+        expect(rec.arcs()).toHaveLength(1);
+    });
+
+    test('with the extension off: the classic dot and directions, no hover overlay', () => {
+        const { canvas, link, r1 } = routed();
+        expect(LiteGraph.extensions.setEnabled(NAME, false)).toBe(true);
+        try {
+            redraw(canvas);
+            expect(segmentDirs(canvas, link)).toEqual([[LiteGraph.RIGHT, LiteGraph.LEFT], [LiteGraph.RIGHT, LiteGraph.LEFT], [LiteGraph.RIGHT, LiteGraph.LEFT]]);
+            const rec = recorder();
+            canvas.drawReroutes(rec.ctx);
+            expect(rec.arcs()).toContainEqual([300, 300, 5]);
+            expect(canvas.reroute_draw_radius).toBe(0);
+            canvas.over_reroute = r1;
+            const overlay = recorder();
+            canvas._drawOverlays(overlay.ctx);
+            expect(overlay.calls).toEqual([]);
+        } finally {
+            LiteGraph.extensions.setEnabled(NAME, true);
+        }
     });
 });

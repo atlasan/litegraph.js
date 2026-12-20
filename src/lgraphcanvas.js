@@ -362,6 +362,10 @@ export class LGraphCanvas {
         this.over_link_center = null;
         /** the reroute whose link card shows (LiteGraph.Canvas.Reroute.HoverCard) */
         this.over_link_reroute = null;
+        /** the reroute under the pointer (not while a link is dragged) */
+        this.over_reroute = null;
+        /** graph units a reroute renderer draws out to; the reroute hit radius is at least this */
+        this.reroute_draw_radius = 0;
         this.last_mouse_position = [0, 0];
         this.visible_area = this.ds.visible_area;
         this.visible_links = [];
@@ -1596,7 +1600,7 @@ export class LGraphCanvas {
                 LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked outside nodes");
 
                 // reroutes: extensions first (addPressHandler "reroute"), then the basic gesture
-                const reroute = !skip_action && !this.read_only ? this.graph.getRerouteOnPos?.(e.canvasX, e.canvasY) : null;
+                const reroute = !skip_action && !this.read_only ? this.graph.getRerouteOnPos?.(e.canvasX, e.canvasY, this._rerouteHitRadius()) : null;
                 if (reroute) {
                     const hit = { kind: "reroute", reroute, pos: [e.canvasX, e.canvasY] };
                     if (!this._runPressHandlers(hit, e, is_double_click)) this._basicReroutePress(reroute, e, is_double_click);
@@ -1921,6 +1925,7 @@ export class LGraphCanvas {
             if (node) {
                 // a reroute's hover card ends when the pointer reaches a node
                 if (this.over_link_reroute) { this.over_link_reroute = null; this.over_link_center = null; this.dirty_canvas = true; }
+                if (this.over_reroute) { this.over_reroute = null; this.dirty_canvas = true; this.dirty_bgcanvas = true; }
 
                 if(node.redraw_on_mouse)
                     this.dirty_canvas = true;
@@ -2000,12 +2005,20 @@ export class LGraphCanvas {
                     over_link = link;
                     break;
                 }
+                // the reroute under the pointer (over_reroute: for renderers and overlays)
+                const hovered = !over_link && this.graph?.reroutes?.size && !this.linkConnector?.isConnecting
+                    ? this.graph.getRerouteOnPos(e.canvasX, e.canvasY, this._rerouteHitRadius()) : null;
+                if ((hovered || null) !== this.over_reroute) {
+                    this.over_reroute = hovered || null;
+                    this.dirty_canvas = true;
+                    // reroutes and links are drawn on the background: redraw it when something draws the hover
+                    if (this._hooks?.rerouteRenderer?.length || this._hooks?.overlay?.length) this.dirty_bgcanvas = true;
+                }
                 // a reroute shows the card of the link through it, as a link's centre marker does
                 // (LiteGraph.Canvas.Reroute.HoverCard)
                 let overReroute = null;
-                if (!over_link && this.graph?.reroutes?.size && !this.linkConnector?.isConnecting &&
-                    LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.HoverCard") !== false) {
-                    overReroute = this.graph.getRerouteOnPos(e.canvasX, e.canvasY, this._rerouteHitRadius());
+                if (hovered && LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.HoverCard") !== false) {
+                    overReroute = hovered;
                     const id = overReroute && this.graph.getRerouteLinkIds().get(overReroute.id)?.[0];
                     over_link = id !== undefined && id !== null ? this.graph.links[id] ?? null : null;
                     if (!over_link) overReroute = null;
@@ -3442,6 +3455,8 @@ export class LGraphCanvas {
         // no hover card stays up while a link is dragged
         this.over_link_reroute = null;
         this.over_link_center = null;
+        if (this.over_reroute) this.dirty_bgcanvas = true;
+        this.over_reroute = null;
         if (start() === false) return false;
         this._linkDragGesture();
         this.dirty_canvas = true;
@@ -4246,6 +4261,25 @@ export class LGraphCanvas {
         return this._addHook("contextMenu", { handler }, order);
     }
 
+    /**
+     * The directions each segment of a path through reroutes leaves and enters with:
+     * `handler(points, {link, start_dir, end_dir, router, canvas})` returns `[{start, end}]`, one
+     * per segment (a direction is LiteGraph.RIGHT… or, for routers with `vectorDirs`, a vector
+     * [x, y]), or null for the classic directions. See getLinkPathDirections.
+     */
+    addLinkPathDirections(handler, { order = 0 } = {}) {
+        return this._addHook("linkPathDirections", { handler }, order);
+    }
+
+    /**
+     * Draws reroutes another way: `draw(ctx, reroute, {color, alpha, active, floating, hovered,
+     * canvas})` returns true when it drew the reroute (in graph space, ctx saved and restored
+     * around it); otherwise the core's dot is drawn.
+     */
+    addRerouteRenderer(draw, { order = 0 } = {}) {
+        return this._addHook("rerouteRenderer", { handler: draw }, order);
+    }
+
     /** draws over the links and reroutes, in graph space: `draw(ctx, canvas)` */
     addOverlay(draw, { order = 0 } = {}) {
         return this._addHook("overlay", { handler: draw }, order);
@@ -4344,7 +4378,7 @@ export class LGraphCanvas {
         const node = graph.getNodeOnPos(x, y, nodes);
         if (node) return { kind: "node", node };
 
-        const reroute = graph.getRerouteOnPos?.(x, y, Math.max(px("LiteGraph.Canvas.Reroute.HitRadius", 9), Reroute.radius));
+        const reroute = graph.getRerouteOnPos?.(x, y, this._rerouteHitRadius());
         if (reroute) return { kind: "reroute", reroute };
 
         const wireRadius = px("LiteGraph.Canvas.Reroute.WireHitRadius", 6);
@@ -7049,8 +7083,14 @@ export class LGraphCanvas {
         // one style for the whole path (its segments are one link)
         const style = link ? this.resolveLinkStyle(new RenderLink({ a: points[0], b: points[points.length - 1], startDir: start_dir, endDir: end_dir, link })) : null;
         if (style?.visible === false) return;
+        // centre circles on a rerouted link or a floating chain (LiteGraph.Canvas.Reroute.LinkMarkers):
+        // none by default, its reroutes take the marker's role; "last": the link's marker on its last
+        // segment; "all": legacy, every segment
+        const markers = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.LinkMarkers") ?? "reroutes";
         if (points.length <= 2) {
-            this.renderLink(ctx, points[0], points[points.length - 1], link, skip_border, flow, color, start_dir, end_dir, undefined, { style });
+            // a floating chain of one reroute draws no marker either
+            const marker = link || markers === "all" ? undefined : false;
+            this.renderLink(ctx, points[0], points[points.length - 1], link, skip_border, flow, color, start_dir, end_dir, undefined, { style, marker });
             return;
         }
         let segmentColor = color;
@@ -7058,22 +7098,103 @@ export class LGraphCanvas {
             segmentColor = this.highlighted_links[link.id] ? "#FFF" : (link.color || LGraphCanvas.link_type_colors[link.type]);
         }
         segmentColor ||= this.default_link_color;
-        // centre circles on a rerouted link (LiteGraph.Canvas.Reroute.LinkMarkers): none by default,
-        // its reroutes take the marker's role; "last": the link's marker on its last segment; "all": legacy
-        const markers = LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.LinkMarkers") ?? "reroutes";
+        const dirs = this.getLinkPathDirections(points, { link, start_dir, end_dir });
         for (let k = 0; k < points.length - 1; k++) {
             const last = k === points.length - 2;
-            const marker = markers === "all" || (last && markers === "last");
+            const marker = markers === "all" || (!!link && last && markers === "last");
             this.renderLink(
                 ctx, points[k], points[k + 1],
                 last ? link : null, skip_border, flow,
                 last ? color : segmentColor,
-                k === 0 ? start_dir : LiteGraph.RIGHT,
-                last ? end_dir : LiteGraph.LEFT,
+                dirs[k].start,
+                dirs[k].end,
                 undefined,
                 { style: style && !last ? { ...style, label: undefined } : style, source: link, segment: k, marker },
             );
         }
+    }
+
+    /**
+     * The direction each segment of a path through reroutes leaves and enters with:
+     * `[{start, end}]`, one per segment. Classic: every segment leaves rightwards and arrives
+     * leftwards, the first and last keep the slots' directions. A path-directions hook
+     * (`addLinkPathDirections`) may return its own, such as tangents through each reroute.
+     * @param {number[][]} points - slot, reroutes…, slot
+     * @param {{link?: object|null, start_dir?: number, end_dir?: number}} [info]
+     * @returns {{start: number|number[], end: number|number[]}[]}
+     */
+    getLinkPathDirections(points, { link = null, start_dir = LiteGraph.RIGHT, end_dir = LiteGraph.LEFT } = {}) {
+        const segments = points.length - 1;
+        if (segments > 1 && this._hooks?.linkPathDirections?.length) {
+            const info = { link, start_dir, end_dir, router: this.getLinkRouter(), canvas: this };
+            let found = null;
+            this._runHooks("linkPathDirections", (h) => {
+                const dirs = h.handler(points, info);
+                if (Array.isArray(dirs) && dirs.length === segments) found = dirs;
+                return !!found;
+            });
+            if (found) return found;
+        }
+        const dirs = [];
+        for (let k = 0; k < segments; k++) {
+            dirs.push({ start: k === 0 ? start_dir : LiteGraph.RIGHT, end: k === segments - 1 ? end_dir : LiteGraph.LEFT });
+        }
+        return dirs;
+    }
+
+    /**
+     * Unit tangents at the inner points of a path (the reroutes): from the point before each to
+     * the point after it, so a curve passes through smoothly. `[1, 0]` where both neighbours
+     * coincide.
+     * @param {number[][]} points
+     * @returns {number[][]} one per inner point (points.length - 2)
+     */
+    static pathTangents(points) {
+        const tangents = [];
+        for (let i = 1; i < points.length - 1; i++) {
+            const dx = points[i + 1][0] - points[i - 1][0];
+            const dy = points[i + 1][1] - points[i - 1][1];
+            const len = Math.hypot(dx, dy);
+            tangents.push(len ? [dx / len, dy / len] : [1, 0]);
+        }
+        return tangents;
+    }
+
+    /**
+     * Where a reroute's route comes from and goes to: the previous and next points of the first
+     * link through it (a slot or a reroute), or of its floating chain, and the unit flow
+     * direction. Null when it carries nothing.
+     * @param {Reroute} reroute
+     * @returns {{prev: number[]|null, next: number[]|null, dir: number[], floating: boolean}|null}
+     */
+    getRerouteFlow(reroute) {
+        const graph = this.graph;
+        if (!graph || !reroute) return null;
+        let chain = null, start = null, end = null, floating = false;
+        const linkId = graph.getRerouteLinkIds().get(reroute.id)?.[0];
+        const link = linkId !== undefined ? graph.links[linkId] : null;
+        if (link) {
+            chain = graph.getRerouteChain(link);
+            start = graph.getNodeById(link.origin_id)?.getConnectionPos(false, link.origin_slot) ?? null;
+            end = graph.getNodeById(link.target_id)?.getConnectionPos(true, link.target_slot) ?? null;
+        } else {
+            const fl = graph.getFloatingLinksThrough?.(reroute.id)?.[0];
+            if (!fl) return null;
+            const slot = graph.getFloatingLinkEnd(fl);
+            floating = true;
+            chain = graph.getRerouteChain(fl);
+            const pos = slot ? slot.node.getConnectionPos(!slot.isOutput, slot.slot) : null;
+            if (slot?.isOutput) start = pos; else end = pos;
+        }
+        const index = chain.findIndex((r) => r.id === reroute.id);
+        if (index < 0) return null;
+        const prev = index > 0 ? chain[index - 1].pos : start;
+        const next = index < chain.length - 1 ? chain[index + 1].pos : end;
+        const from = prev ?? reroute.pos;
+        const to = next ?? reroute.pos;
+        const dx = to[0] - from[0], dy = to[1] - from[1];
+        const len = Math.hypot(dx, dy);
+        return { prev, next, dir: len ? [dx / len, dy / len] : [1, 0], floating };
     }
 
     /**
@@ -7085,7 +7206,17 @@ export class LGraphCanvas {
         const used = this.graph.getRerouteLinkIds();
         const floating = this.graph._floatingRerouteSlots?.(used) ?? new Map();
         ctx.save();
-        const draw = (reroute, color, alpha) => {
+        const renderers = this._hooks?.rerouteRenderer?.length ? this._hooks.rerouteRenderer : null;
+        const draw = (reroute, color, alpha, floatingReroute = false) => {
+            // an extension may draw it its own way (addRerouteRenderer)
+            if (renderers) {
+                const active = this.dragging_reroute === reroute || !!reroute.selected;
+                const info = { color, alpha, active, floating: floatingReroute, hovered: this.over_reroute === reroute, canvas: this };
+                ctx.save();
+                const drawn = this._runHooks("rerouteRenderer", (h) => h.handler(ctx, reroute, info) === true);
+                ctx.restore();
+                if (drawn) return;
+            }
             ctx.globalAlpha = alpha;
             ctx.fillStyle = color;
             ctx.beginPath();
@@ -7100,7 +7231,7 @@ export class LGraphCanvas {
             const link = this.graph.links[linkIds[0]];
             draw(this.graph.reroutes.get(id), link?.color || LGraphCanvas.link_type_colors[link?.type] || this.default_link_color, 1);
         }
-        for (const id of floating.keys()) draw(this.graph.reroutes.get(id), this.default_link_color, 0.6); // floating: dimmed
+        for (const id of floating.keys()) draw(this.graph.reroutes.get(id), this.default_link_color, 0.6, true); // floating: dimmed
         ctx.restore();
     }
 
@@ -9581,7 +9712,8 @@ export class LGraphCanvas {
     /** graph-space radius that counts as on a reroute (LiteGraph.Canvas.Reroute.HitRadius, screen px) */
     _rerouteHitRadius() {
         const px = Number(LiteGraph.settings?.get?.("LiteGraph.Canvas.Reroute.HitRadius") ?? 9) || 9;
-        return Math.max(px / (this.ds?.scale || 1), Reroute.radius ?? 5);
+        // reroute_draw_radius: how far a renderer draws a reroute (graph units), so it can all be grabbed
+        return Math.max(px / (this.ds?.scale || 1), Reroute.radius ?? 5, Number(this.reroute_draw_radius) || 0);
     }
 
     showLinkMenu(link, e, at = null) {

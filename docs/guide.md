@@ -696,6 +696,14 @@ canvas.events.on("link-drag-end", (e) => console.log(e.detail.outcome, e.detail.
 - `LiteGraph.Canvas.Reroute.NodeOnWire` `insert`: a single node with no links, dragged onto a wire, is inserted into that link where it was dropped, in the move's undo step. Off by default.
 - In code: `graph.addReroute(pos, link, {segment})` (segment 0 is next to the origin), `canvas.insertRerouteOnWire(link, segment, pos)`, `canvas.wireAt(x, y)`.
 
+**How reroutes look:** with the Reroute editing extension, a reroute is a ring with an arrow pointing from the output toward the input, so it does not look like a link's centre marker. Zoomed out below half size it is a plain dot.
+- Curves pass smoothly through reroutes: at each one the wire follows the line from the point before it to the point after it, so a route that turns back does not loop (`LiteGraph.Canvas.Reroute.Tangents` `horizontal`: every segment leaves rightwards, as before). Only the spline link style; linear and straight links keep their corners.
+- Hovering a reroute highlights every link through it along its whole path and rings the other reroutes on them (`ChainHover`).
+- A hovered or selected ring shows a small handle on its flow side: dragging it starts a new link from the reroute's source, through the reroute, like Shift-drag (`Nub`).
+- Hovering an unconnected reroute shows what it can do: "Unconnected route: drag to connect, or drop a link here" (`FloatingHint`).
+- `Shape` `dot` and `RingSize` change the look. With the extension off, reroutes are the classic dots.
+- In code: `canvas.addRerouteRenderer(draw)` draws reroutes another way, `canvas.addLinkPathDirections(fn)` sets the directions segments leave and enter with (the spline router takes vectors, `vectorDirs`), `LGraphCanvas.pathTangents(points)`, `canvas.getRerouteFlow(reroute)`, `canvas.over_reroute`.
+
 **Waypoints while dragging a link:** lay out the route as you draw the link.
 - While dragging a link, press **R**: a reroute is dropped at the pointer and the link goes on from it. In click-to-connect, a click on empty canvas does the same, and a double click ends the link there.
 - The link that connects runs through the waypoints in the order you placed them, from either end. Dropped on a reroute, the waypoints join its route. The waypoints and the connection are one undo step.
@@ -762,6 +770,12 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Canvas.Reroute.AltClick` | `true` | Alt+click removes a reroute (its links stay) or deletes a wire's link |
 | `LiteGraph.Canvas.Reroute.DropOnReroute` | `true` | a link dropped on a reroute connects through it; `false`: the reroute is empty canvas for a drop |
 | `LiteGraph.Canvas.Reroute.ReleaseMenuReroute` | `true` | **Add reroute here** in the menu of a link released on empty space |
+| `LiteGraph.Canvas.Reroute.Shape` | `ring` | a ring with an arrow showing the flow; `dot`: the classic dot |
+| `LiteGraph.Canvas.Reroute.RingSize` | 6 | the ring's radius in graph units (3–20); it can be grabbed at least that far out |
+| `LiteGraph.Canvas.Reroute.Tangents` | `smooth` | spline curves pass through reroutes along their neighbours; `horizontal`: each segment leaves rightwards and arrives leftwards |
+| `LiteGraph.Canvas.Reroute.ChainHover` | `true` | hovering a reroute highlights the links through it and rings their reroutes |
+| `LiteGraph.Canvas.Reroute.FloatingHint` | `true` | hovering an unconnected reroute shows what it can do |
+| `LiteGraph.Canvas.Reroute.Nub` | `true` | a handle on a hovered or selected ring; dragging it starts a link through the reroute |
 | `LiteGraph.Canvas.Reroute.MenuNodeRoute` | `true` | a node picked from that menu is connected through the waypoints, or the moved link's reroutes; `false`: a direct link |
 | `LiteGraph.Canvas.ReconnectChoice` | `ask` | Shift-dragging a connected input onto another input asks: move the link, keep both links, or cancel (closing the menu cancels). `move`: as before |
 | `LiteGraph.Group.TitleOverlay` | off | zoomed out from `TitleOverlayMaxZoom` (0.6) down to `TitleOverlayMinZoom` (0: however far), draw each group's title over its nodes |

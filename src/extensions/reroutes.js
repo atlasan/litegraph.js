@@ -15,12 +15,14 @@ import { LinkConnector } from "../linkconnector.js";
  *   link menu with "Add reroute here", a node dropped on a wire inserted into it;
  * - waypoints while dragging a link (a key, or a click in click-to-connect), "Add reroute here" in
  *   the release menus, and the route a node picked from that menu takes;
- * - the command "Delete selection, with the links through selected reroutes" (Shift+Delete).
+ * - the command "Delete selection, with the links through selected reroutes" (Shift+Delete);
+ * - drawing: reroutes as rings with a flow arrow and a link handle, curves that pass smoothly
+ *   through reroutes, the hovered route highlighted, a hint on unconnected reroutes.
  *
  * Every behaviour is a `LiteGraph.Canvas.Reroute.*` setting. It uses the canvas interaction hooks
  * (addPressHandler, addLinkDropTarget, addLinkDragKeyHandler, addClickConnectHandler,
- * addContextMenuHandler, addReleaseSettler, addNodeDragEndHandler) and the menu locations "link"
- * and "link-release". See agents/plans/2026-12-19-reroutes-extension-and-settings-files.md.
+ * addContextMenuHandler, addReleaseSettler, addNodeDragEndHandler, addRerouteRenderer,
+ * addLinkPathDirections, addOverlay) and the menu locations "link" and "link-release". See agents/plans/2026-12-19-reroutes-extension-and-settings-files.md.
  */
 
 const ID = "LiteGraph.Canvas.Reroute.";
@@ -74,7 +76,172 @@ export const REROUTE_SETTINGS = [
         tooltip: "The menu of a link released on empty space offers a reroute at that point, kept as a floating chain on the slot to finish later." },
     { id: ID + "MenuNodeRoute", name: "A node picked from the release menu takes the route", type: "boolean", default: true,
         tooltip: "Its link runs through the waypoints of the drag, or the reroutes of a moved link. Off: the new link is direct, and the waypoints stay as a floating chain." },
+    { id: ID + "Shape", name: "Reroute look", type: "combo", default: "ring", options: [
+        { text: "A ring with an arrow showing the flow", value: "ring" }, { text: "A dot (classic)", value: "dot" },
+    ], tooltip: "The ring points from the output toward the input, so a reroute does not look like a link's centre marker. Zoomed out below half size it is drawn as a plain dot. With this extension off, the classic dot." },
+    { id: ID + "RingSize", name: "Reroute ring size", type: "number", default: 6, min: 3, max: 20, step: 1, unit: "px",
+        tooltip: "Radius of the ring at zoom 1, in graph units. The reroute can be grabbed at least this far out (and at least LiteGraph.Canvas.Reroute.HitRadius screen pixels)." },
+    { id: ID + "Tangents", name: "Curves through reroutes", type: "combo", default: "smooth", options: [
+        { text: "Pass smoothly, along the line between the neighbours", value: "smooth" }, { text: "Leave rightwards and arrive leftwards (classic)", value: "horizontal" },
+    ], tooltip: "Smooth: at each reroute the curve follows the direction from the point before it to the point after it, so a route that turns back does not loop. Only the spline link style uses it; linear and straight links keep their corners." },
+    { id: ID + "ChainHover", name: "Highlight the route under the pointer", type: "boolean", default: true,
+        tooltip: "Hovering a reroute highlights every link that runs through it, along their whole path, and rings the reroutes on those links." },
+    { id: ID + "FloatingHint", name: "Hint on unconnected reroutes", type: "boolean", default: true,
+        tooltip: "Hovering a reroute that hangs from one slot only shows what can be done with it: drag it to connect, or drop a link on it." },
+    { id: ID + "Nub", name: "Link handle on a hovered reroute", type: "boolean", default: true,
+        tooltip: "A small handle on the flow side of a hovered or selected ring: dragging it starts a new link from the reroute's source, routed through it (as Shift-drag does). Needs the ring look." },
 ];
+
+/** the ring radius, in graph units */
+const ringSize = () => Math.min(20, Math.max(3, Number(rerouteSetting("RingSize", 6)) || 6));
+
+/** where the link handle of a ring is drawn (graph units), or null */
+function nubPos(canvas, reroute) {
+    const flow = canvas.getRerouteFlow(reroute);
+    if (!flow || flow.floating) return null;
+    const r = ringSize() + 4;
+    return [reroute.pos[0] + flow.dir[0] * r, reroute.pos[1] + flow.dir[1] * r];
+}
+
+/** true when a press at (x, y) is on the link handle of a hovered or selected ring */
+function onNub(canvas, reroute, x, y) {
+    if (!rerouteSetting("Nub", true) || rerouteSetting("Shape", "ring") !== "ring") return false;
+    const pos = nubPos(canvas, reroute);
+    if (!pos) return false;
+    const reach = Math.max(4, 6 / (canvas.ds?.scale || 1));
+    return Math.hypot(x - pos[0], y - pos[1]) <= reach && Math.hypot(x - pos[0], y - pos[1]) < Math.hypot(x - reroute.pos[0], y - reroute.pos[1]);
+}
+
+/** draws a reroute as a ring with a flow arrow (addRerouteRenderer); false: the core's dot */
+function drawRing(ctx, reroute, info, canvas) {
+    if (rerouteSetting("Shape", "ring") !== "ring") {
+        canvas.reroute_draw_radius = 0;
+        return false;
+    }
+    const r = ringSize();
+    const nub = rerouteSetting("Nub", true);
+    canvas.reroute_draw_radius = nub ? r + 7 : r + 1;
+    const [x, y] = reroute.pos;
+    ctx.globalAlpha = info.alpha;
+    if ((canvas.ds?.scale ?? 1) < 0.5) { // far out: a plain dot
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        return true;
+    }
+    const dir = canvas.getRerouteFlow(reroute)?.dir ?? [1, 0];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#1c1c1c";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = info.color;
+    if (info.floating) ctx.setLineDash?.([3, 2]);
+    ctx.stroke();
+    ctx.setLineDash?.([]);
+    // the arrow: from the output toward the input
+    const px = -dir[1], py = dir[0];
+    ctx.beginPath();
+    ctx.moveTo(x + dir[0] * r * 0.6, y + dir[1] * r * 0.6);
+    ctx.lineTo(x - dir[0] * r * 0.4 + px * r * 0.5, y - dir[1] * r * 0.4 + py * r * 0.5);
+    ctx.lineTo(x - dir[0] * r * 0.4 - px * r * 0.5, y - dir[1] * r * 0.4 - py * r * 0.5);
+    ctx.closePath();
+    ctx.fillStyle = info.color;
+    ctx.fill();
+    if (info.active || info.hovered) {
+        ctx.beginPath();
+        ctx.arc(x, y, r + 2.5, 0, Math.PI * 2);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = info.active ? "#FFF" : "rgba(255,255,255,0.5)";
+        ctx.stroke();
+    }
+    if (nub && !info.floating && (info.hovered || info.active)) {
+        const pos = nubPos(canvas, reroute);
+        if (pos) {
+            ctx.beginPath();
+            ctx.arc(pos[0], pos[1], 3, 0, Math.PI * 2);
+            ctx.fillStyle = info.color;
+            ctx.fill();
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "rgba(0,0,0,0.7)";
+            ctx.stroke();
+        }
+    }
+    return true;
+}
+
+/** segment directions through reroutes: tangents along the neighbours (addLinkPathDirections) */
+function smoothDirections(points, info) {
+    if (rerouteSetting("Tangents", "smooth") !== "smooth" || !info.router?.vectorDirs) return null;
+    const tangents = info.canvas.constructor.pathTangents(points);
+    const last = points.length - 2;
+    return tangents.length + 1 === points.length - 1
+        ? Array.from({ length: points.length - 1 }, (_, k) => ({
+            start: k === 0 ? info.start_dir : tangents[k - 1],
+            end: k === last ? info.end_dir : [-tangents[k][0], -tangents[k][1]],
+        }))
+        : null;
+}
+
+/** the hovered route and the hint on a floating reroute (addOverlay) */
+function drawHoverOverlay(ctx, canvas) {
+    const graph = canvas.graph;
+    const reroute = canvas.over_reroute;
+    if (!graph || !reroute || canvas.linkConnector?.isConnecting || graph.reroutes.get(reroute.id) !== reroute) return;
+    const ids = new Set(graph.getRerouteLinkIds().get(reroute.id) ?? []);
+    if (ids.size && rerouteSetting("ChainHover", true)) {
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineWidth = (canvas.connections_width ?? 3) + 6;
+        ctx.strokeStyle = "rgba(255,255,255,0.18)";
+        for (const hit of canvas._wireHits ?? []) {
+            if (!ids.has(hit.link?.id)) continue;
+            ctx.beginPath();
+            hit.router.path(ctx, hit.rl, 0);
+            ctx.stroke();
+        }
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "rgba(255,255,255,0.6)";
+        const ringed = new Set();
+        for (const id of ids) {
+            const link = graph.links[id];
+            for (const r of link ? graph.getRerouteChain(link) : []) {
+                if (r === reroute || ringed.has(r.id)) continue;
+                ringed.add(r.id);
+                ctx.beginPath();
+                ctx.arc(r.pos[0], r.pos[1], ringSize() + 3, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    }
+    if (!ids.size && rerouteSetting("FloatingHint", true) && isFloatingReroute(graph, reroute) && typeof ctx.fillText === "function") {
+        const text = floatingHint();
+        if (!text) return;
+        const scale = canvas.ds?.scale || 1;
+        ctx.save();
+        ctx.translate(reroute.pos[0], reroute.pos[1] - (ringSize() + 8));
+        ctx.scale(1 / scale, 1 / scale);
+        ctx.font = "12px Arial";
+        ctx.textAlign = "center";
+        const width = (ctx.measureText?.(text)?.width ?? text.length * 6) + 12;
+        ctx.fillStyle = "rgba(20,20,20,0.9)";
+        ctx.fillRect(-width / 2, -18, width, 18);
+        ctx.fillStyle = "#DDD";
+        ctx.fillText(text, 0, -5);
+        ctx.restore();
+    }
+}
+
+/** the hint on a hovered floating reroute, from the settings that apply */
+function floatingHint() {
+    const parts = [];
+    if (rerouteSetting("FloatingDrag", "connect") !== "move") parts.push("drag to connect");
+    if (rerouteSetting("DropOnReroute", true)) parts.push("drop a link here");
+    if (!parts.length) parts.push("Shift-drag to connect");
+    return "Unconnected route: " + parts.join(", or ");
+}
 
 /** per canvas: the waypoint the last click-to-connect click dropped (a double click takes it back) */
 const lastWaypointClick = new WeakMap();
@@ -95,6 +262,8 @@ function reroutePress(canvas, { reroute }, e, { isDoubleClick }) {
         canvas.pointer.onClick = () => graph.transact("removeReroute", () => graph.removeReroute(reroute.id));
         return true;
     }
+    // the link handle of a hovered or selected ring: a drag starts a link from the reroute's source
+    if (!e.shiftKey && onNub(canvas, reroute, e.canvasX, e.canvasY) && canvas._rerouteLinkPress(reroute, e)) return true;
     // a floating chain (connected on one side only): a drag finishes its connection
     const floatingDrag = rerouteSetting("FloatingDrag", "connect");
     if (floatingDrag !== "move" && !e.shiftKey && isFloatingReroute(graph, reroute)) {
@@ -188,7 +357,7 @@ const rerouteDropTarget = {
         ctx.save();
         ctx.globalAlpha = 1;
         ctx.beginPath();
-        ctx.arc(x, y, 11, 0, Math.PI * 2);
+        ctx.arc(x, y, Math.max(11, ringSize() + 5), 0, Math.PI * 2);
         ctx.lineWidth = 2;
         ctx.strokeStyle = drop.ok ? "#FFF" : "#E66";
         ctx.setLineDash?.(drop.ok ? [] : [3, 3]);
@@ -299,6 +468,10 @@ export const reroutesExtension = {
             scope.addDisposer(canvas.addContextMenuHandler((hit, event) => wireMenu(canvas, hit, event)));
             scope.addDisposer(canvas.addReleaseSettler((dropped, added) => releaseRoute(canvas, dropped, added)));
             scope.addDisposer(canvas.addNodeDragEndHandler((node, e) => nodeOnWire(canvas, node, e)));
+            scope.addDisposer(canvas.addRerouteRenderer((c, reroute, info) => drawRing(c, reroute, info, canvas)));
+            scope.addDisposer(canvas.addLinkPathDirections(smoothDirections));
+            scope.addDisposer(canvas.addOverlay(drawHoverOverlay));
+            scope.addDisposer(() => { canvas.reroute_draw_radius = 0; canvas.setDirty?.(true, true); });
         });
     },
 };

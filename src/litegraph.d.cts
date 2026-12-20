@@ -1922,6 +1922,20 @@ export declare class LGraphCanvas {
     addContextMenuHandler(handler: (hit: CanvasHit, event: MouseEvent) => boolean, options?: { order?: number }): () => void;
     /** draws over the links and reroutes, in graph space */
     addOverlay(draw: (ctx: CanvasRenderingContext2D, canvas: LGraphCanvas) => void, options?: { order?: number }): () => void;
+    /** the directions each segment of a path through reroutes leaves and enters with; null for the classic ones */
+    addLinkPathDirections(handler: (points: number[][], info: { link: LLink | null; start_dir: LinkDirection; end_dir: LinkDirection; router: LinkRouter | null; canvas: LGraphCanvas }) => { start: LinkDirection; end: LinkDirection }[] | null, options?: { order?: number }): () => void;
+    /** draws reroutes another way; return true when drawn, else the core's dot is drawn */
+    addRerouteRenderer(draw: (ctx: CanvasRenderingContext2D, reroute: Reroute, info: { color: string; alpha: number; active: boolean; floating: boolean; hovered: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
+    /** one {start, end} per segment of a path through reroutes (hooks first, else classic) */
+    getLinkPathDirections(points: number[][], info?: { link?: LLink | null; start_dir?: LinkDirection; end_dir?: LinkDirection }): { start: LinkDirection; end: LinkDirection }[];
+    /** unit tangents at a path's inner points, from the point before to the point after */
+    static pathTangents(points: number[][]): number[][];
+    /** the points before and after a reroute on its first link (or floating chain) and the flow direction */
+    getRerouteFlow(reroute: Reroute): { prev: number[] | null; next: number[] | null; dir: number[]; floating: boolean } | null;
+    /** the reroute under the pointer (not while a link is dragged) */
+    over_reroute: Reroute | null;
+    /** graph units a reroute renderer draws out to; the reroute hit radius is at least this */
+    reroute_draw_radius: number;
     /** when the menus of a link released on empty space close: return the added links to route through `dropped.route` */
     addReleaseSettler(handler: (dropped: LinkDroppedOnEmpty, addedLinks: LLink[]) => LLink[] | void, options?: { order?: number }): () => void;
     /** at the end of a node drag, inside its undo step; return true to stop later handlers */
@@ -3345,18 +3359,22 @@ export declare const LEGACY_EXECUTION_FLAGS: Readonly<Record<'use_deferred_actio
 
 /** One drawn link segment (see LiteGraph.linkRouters, LiteGraph.linkStyles). */
 export declare class RenderLink {
-    constructor(options: { a: ArrayLike<number>; b: ArrayLike<number>; startDir?: number; endDir?: number; link?: LLink | null; color?: string | null; type?: string | number; kind?: 'link' | 'segment' | 'floating' | 'drag' });
+    constructor(options: { a: ArrayLike<number>; b: ArrayLike<number>; startDir?: LinkDirection; endDir?: LinkDirection; link?: LLink | null; color?: string | null; type?: string | number; kind?: 'link' | 'segment' | 'floating' | 'drag' });
     a: ArrayLike<number>;
     b: ArrayLike<number>;
-    startDir: number;
-    endDir: number;
+    startDir: LinkDirection;
+    endDir: LinkDirection;
     link: LLink | null;
     color: string | null;
     type: string | number | undefined;
     kind: 'link' | 'segment' | 'floating' | 'drag';
     readonly length: number;
 }
+/** LiteGraph.RIGHT, LEFT, UP, DOWN, CENTER, or a direction vector [x, y] for routers with `vectorDirs` */
+export type LinkDirection = number | [number, number];
 export interface LinkRouter {
+    /** accepts direction vectors as startDir / endDir (the spline router) */
+    vectorDirs?: boolean;
     /** adds the segment to the current path (moveTo first) */
     path(ctx: CanvasRenderingContext2D, renderLink: RenderLink, offsety?: number): void;
     /** the point at fraction t of the segment */

@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-20 | [Reroutes R6: reroute drawing](2026-12-20-reroutes-r6.md) | Rings with a flow arrow, smooth curves through reroutes, hovered route highlight, link handle, hint on unconnected reroutes; `addRerouteRenderer`, `addLinkPathDirections` |
 | 2026-12-20 | [Reroutes R5d: fewer reroutes, reroute menu, safe Auto-connect](2026-12-20-reroutes-r5d.md) | Reroutes added only on purpose, rerouted links without centre markers, floating chains drag a link, reroute menu and hover card, Auto-connect keeps links, group titles at every zoom out |
 | 2026-12-19 | [Reroutes R5c: complete settings and settings files](2026-12-19-reroutes-r5c.md) | Every setting with tooltip, option texts and range, checked by a test; `.lgsettings.json` export, import, reset and `?settings=` startup defaults |
 | 2026-12-19 | [Reroutes R5b: the Reroute editing extension and canvas interaction hooks](2026-12-19-reroutes-r5b.md) | Advanced reroute gestures and their settings move to `litegraph.reroutes` (on by default); the core keeps basic, compatible reroutes; eight canvas hooks and two menu locations |
