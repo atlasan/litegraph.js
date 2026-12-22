@@ -452,6 +452,11 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
   - B2: `registerCapability`.
 - A5 (execution state per root graph) waits. A2 and A4 did not need it. nunuStudio pairs on `nunu_host_stage1`. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/host-runtime.test.js).
 
+## Diagnostics store track
+
+- [Plan](2026-12-07-host-runtime-contract.md) row C4, item M8 of the [merged priorities](2026-12-22-merged-priorities.md), on `LG/dev_diagnostics_store` ([record](../executions/2026-12-22-diagnostics-store.md)), paired with nunuStudio `nunu_diagnostics_store`. `graph.diagnostics` (`src/diagnostics.js`): entries `{code, severity, source, path, message, fix?}`, `report`/`clear(source)`/`setProvider`/`refresh`, `diagnostics-changed`; fed by `node-error`, `event-dropped`, `load-report`, dropped links and providers for missing nodes, execution checks and capabilities. Additive and canvas-free; nothing is collected until a host reads it. nunuStudio's diagnostics bar renders the store alone. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/diagnostics.test.js).
+- Open: an editor view of the store (an extension, behind a setting), and C1 `validate` errors reporting into it when reference kinds land.
+
 ## Deferred (each needs its own proposal)
 
 Virtual/broadcast links, link routing as default, app mode / published parameters, graph tabs, remote pack registry, TypeScript migration, renderer change, async workflow scheduler.

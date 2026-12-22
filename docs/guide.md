@@ -154,6 +154,25 @@ function frame(dt) {
 - **Traversal and output values (A6).** `graph.visitNodes(fn, {descend, skip_modes})` with `descend` `"none"` (default), `"instances"` (the phase rule) or `"all"`; `fn(node, graph, depth)` returns `false` to skip a node's inner graph or `LGraph.VISIT_STOP` to end. `node.getOutputValue(slot)` (index or name) reads what an output holds now, the value its links carry.
 - **Host metadata (B1).** `static def = { meta: { nunu: { accepts: "Object3D" } } }`, a static `meta`, or `LiteGraph.declareNodeMeta(types, "nunu", value)` puts plain JSON in `getNodeDefinition(type).meta`, frozen. `listNodeDefinitions({meta: (m) => m.nunu?.effect === "write"})` or `{meta: "nunu"}` filters by it. `LiteGraph.getNodeSlots(type)` gives `{inputs, outputs, properties}` from `def.inputs`/`outputs` when declared, else from one probe node, cached. Override `_propertiesForSerialization()` to keep transient state out of saved properties (return a new object; never edit `this.properties`).
 - **Capability probes (B2).** `LiteGraph.registerCapability("xr", {probe: () => !!navigator.xr, description: "WebXR"})`. The built-ins (`browser`, `node`, `sys`, `dom`, `webgl`, `audio`, `midi`, `network`) are registered the same way (`listCapabilities()`). Registered capabilities are checked by `getMissingCapabilities`, `isNodeTypeSupported` and `listNodeDefinitions({supportedOnly})`; unregistered names are not, as before. `graph.checkCapabilities()` returns one `info` issue per missing capability, naming every node that needs it.
+- **Diagnostics store (C4).** `graph.diagnostics` is one list of a document's problems and notes for a host's diagnostics bar, created on first read (until then nothing is collected), one per root graph; inner graphs return their root's. An entry is `{id, code, severity, source, path, message, fix?, count}`, plus `node`, and `paths`/`nodes` when it names several nodes. `severity` is `error`, `warning` or `info`; `path` is a node path (`node.getPath()`) or null for the whole document; `fix` is `{label, run()}`.
+
+  ```js
+  const store = graph.diagnostics;
+  graph.events.on("diagnostics-changed", () => bar.render(store.list()));
+  store.setProvider("host", (graph) => unboundNodes(graph).map((node) => ({ code: "unbound", node, message: `${node.title} is not bound` })));
+  window.addEventListener("scene-changed", () => store.refresh("host")); // a cause outside the document
+  ```
+
+  | Source | From | Cleared when |
+  |---|---|---|
+  | `node-error` | `node-error`; an isolated node gets the fix "Clear fault" | `clearFault`/`clearFaults`, the next `start`, the node is removed, another document loads |
+  | `event-dropped` | `event-dropped`, one per node and reason (`count` counts repeats; a muted target's drops are not kept) | the next `start`, the node is removed, another document loads |
+  | `load` | `load-report` (`configureValidated`, `load`, drops) and links `configured` dropped when a replacement could not place them | another document loads (undo and redo keep them) |
+  | `missing-nodes` | provider: `getMissingNodes`, one error per type; a fix when the type or its replacement is registered | the provider stops returning it |
+  | `execution` | provider: `getExecutionBlockReason` (error) and `checkExecution` (warnings) | same |
+  | `capabilities` | provider: `checkCapabilities`, one `info` per missing capability for the whole document | same |
+
+  `report(entry)` adds an entry or updates the one with the same source, code, path and `key`; a repeat only raises `count` and emits nothing. `clear(source?, {path, code, key, node})` removes entries. `setProvider(source, fn)` adds a provider (or replaces a built-in one; `null` removes it and its entries); providers rerun on `refresh(source?)` and after a `graph-changed`: within the microtask when someone listens to `diagnostics-changed`, else on the next read, so a store nobody shows costs only its event listeners. Their result replaces their source's entries, so fixing a cause clears its entry. `list({source, severity, path, code})` gives the entries most severe first. `diagnostics-changed {sources, counts, size}` fires at most once per microtask. `toJSON()` gives plain data (no nodes, a fix keeps its label) for another process. Property changes do not rerun providers (nodes may set properties every step): call `refresh`.
 
 **Modes** (`node.mode`) say when a node runs:
 
