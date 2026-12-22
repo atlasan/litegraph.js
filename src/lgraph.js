@@ -471,7 +471,7 @@ export class LGraph {
      */
     attachCanvas(graphcanvas) {
         // another copy of the library (e.g. the editor page loads both the bundle and src/) still has a canvas
-        const isCanvas = graphcanvas instanceof LGraphCanvas || (LiteGraph.LGraphCanvas && graphcanvas instanceof LiteGraph.LGraphCanvas)
+        const isCanvas = (typeof LGraphCanvas !== "undefined" && graphcanvas instanceof LGraphCanvas) || (LiteGraph.LGraphCanvas && graphcanvas instanceof LiteGraph.LGraphCanvas)
             || (typeof graphcanvas?.setGraph === "function" && typeof graphcanvas?.draw === "function" && graphcanvas?.ds);
         if (!isCanvas) {
             throw new Error("attachCanvas expects a LiteGraph.LGraphCanvas instance");

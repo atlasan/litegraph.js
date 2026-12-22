@@ -21,7 +21,7 @@ The ESM and CommonJS `./core` entries support custom graph execution and persist
 
 ## Package baseline
 
-On Linux, `f5c5437` passed full local CI. A separate comparison with `v0.18.0-dev.2` found all 17 package export paths and all previous runtime export names across the 12 bundles. The existing `./core` entry keeps its ESM, CommonJS and TypeScript contract, including canvas exports. Headless support is planned as an additional entry. [CI baseline and remaining coverage](../agents/plans/roadmap.md#integration-baseline)
+On Linux, `f5c5437` passed full local CI. A separate comparison with `v0.18.0-dev.2` found all 17 package export paths and all previous runtime export names across the 12 bundles. The existing `./core` entry keeps its ESM, CommonJS and TypeScript contract, including canvas exports. Headless support was added as a separate entry, `./headless` (Unreleased). [CI baseline and remaining coverage](../agents/plans/roadmap.md#integration-baseline)
 
 ## Rules for changes
 
