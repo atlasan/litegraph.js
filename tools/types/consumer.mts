@@ -6,6 +6,7 @@ import DefaultLibraryManager, {
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
+import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
     constructor() {
@@ -162,3 +163,20 @@ const extensionNames: string[] = registerBundledExtensions({ except: ['litegraph
 const firstExtension: string = BUNDLED_EXTENSIONS[0].name;
 const quickKeys: Record<string, string> = quickNodeKeys(null);
 void extensionNames; void firstExtension; void quickKeys;
+
+// the headless entry: load a saved graph and step it on a host clock; canvas-side members may be null
+{
+    const headless = new HeadlessGraph();
+    const loaded = headless.configureValidated({ nodes: [], links: [] }, { source: 'typed' });
+    let now = 0;
+    headless.setClock({ now: () => now });
+    now += 125;
+    const running: boolean = headless.step();
+    const canvasClass = HeadlessLiteGraph.LGraphCanvas;
+    // @ts-expect-error LGraphCanvas may be null in a headless bundle
+    new canvasClass(document.createElement('canvas'), headless);
+    if (canvasClass) new canvasClass(document.createElement('canvas'), headless);
+    const sameGraph: LGraph = headless;
+    const coreGraph: LGraph = new CoreGraph();
+    void [loaded, running, sameGraph, coreGraph, HeadlessLoader, new HeadlessLibraryManager()];
+}

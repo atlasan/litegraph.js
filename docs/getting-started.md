@@ -36,8 +36,9 @@ If you install with `--omit=optional`, a node that needs one of these packages r
 |---|---|
 | `@litegraph/litegraph` | Classes, canvas and the node catalog (ESM and CommonJS) |
 | `@litegraph/litegraph/core` | Classes and canvas, without the node catalog |
+| `@litegraph/litegraph/headless` | Loads and runs saved graphs without a canvas, DOM or editor: the graph classes and the compute nodes (basic, events, math, math3d, string, logic, objects), ESM and CommonJS |
 | `@litegraph/litegraph/node` | Adds the Node.js-only nodes and the optional editor and extensions (CommonJS) |
-| `@litegraph/litegraph/build/<file>`, `/build_node/<file>` | One of the 12 distribution bundles, by its path |
+| `@litegraph/litegraph/build/<file>`, `/build_node/<file>` | One of the 14 distribution bundles, by its path |
 | `@litegraph/litegraph/css/litegraph.css` | Canvas, menu and panel styles |
 
 The bundles initialize themselves when imported.
@@ -81,6 +82,21 @@ console.log(watch.value); // the const's value
 ```
 
 To run a saved document, call `graph.configure(JSON.parse(text))`, then `await graph.whenReady()`, then `graph.start()` or `graph.runStep()`. The examples in `headless/examples/` load documents this way.
+
+### Without a canvas
+
+`@litegraph/litegraph/headless` runs saved graphs in Node, Bun or a worker. It contains no canvas, widget, menu, panel or link-drawing code: `LiteGraph.LGraphCanvas` is `null` and widgets stay plain value objects that still save their values. The host drives time:
+
+```js
+import { LGraph } from "@litegraph/litegraph/headless";
+const graph = new LGraph();
+const { ok, report } = graph.configureValidated(JSON.parse(text), { source: "saved.json" });
+let now = 0;
+graph.setClock({ now: () => now }); // milliseconds; the graph never reads the wall clock
+for (let i = 0; i < 12; i++) { now += 125; graph.step(); } // dt from the clock
+```
+
+[`tools/fixtures/headless/run.mjs`](../tools/fixtures/headless/run.mjs) is the complete version: it prints every node output per step. Types come from the entry itself; for other types use `import type` from `@litegraph/litegraph`. Every bundle shares one `LiteGraph`, so if a canvas bundle is loaded in the same realm, its canvas classes are visible there too.
 
 ## Save and load
 

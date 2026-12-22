@@ -196,6 +196,39 @@ js_files_lists = [
     },
 ]
 
+# --- Headless entry (litegraph.headless.js / .cjs, package export "./headless") -------------------
+# Loads and runs saved graphs without a canvas, DOM or editor: the core modules minus the ones
+# below, and the node families that only compute. Derived from lib_js_files, so a new core module
+# joins the headless bundle unless it is listed here. src/litegraph.js reads the left-out names
+# with `typeof`; tools/check-build.mjs fails if one of these modules reaches the bundle.
+HEADLESS_EXCLUDED = [
+    "./src/contextmenu.js",
+    "./src/curveeditor.js",
+    "./src/dragandscale.js",
+    "./src/canvaspointer.js",
+    "./src/linkconnector.js",
+    "./src/lgraphcanvas.js",
+    "./src/widgets.js",
+    "./src/panels.js",
+    "./src/searchbox.js",
+    "./src/linkrender.js",
+    "./src/minimap.js",
+]
+lib_headless_nodes_files = [
+    "./src/nodes/base.js",
+    "./src/nodes/events.js",
+    "./src/nodes/math.js",
+    "./src/nodes/math3d.js",
+    "./src/nodes/strings.js",
+    "./src/nodes/logic.js",
+    "./src/nodes/objects.js",
+]
+js_files_lists.append({
+    "output_filename": "litegraph.headless.js",
+    "js_files": [f for f in lib_js_files if f not in HEADLESS_EXCLUDED] + lib_headless_nodes_files,
+})
+# --- end headless entry ----------------------------------------------------------------------------
+
 # Core exports the extension sources import from other modules.
 EXTENSION_CORE_IMPORTS = ["LiteGraph", "LinkConnector", "SubgraphDefs"]
 
