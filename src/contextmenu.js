@@ -337,6 +337,8 @@ export class ContextMenu {
             if (value.className) {
                 element.className += " " + value.className;
             }
+            // stable item id (LiteGraph.menus): for host styling and tests
+            if (typeof value.id === "string") element.dataset.menuId = value.id;
             // execute element additional construction function
             if(typeof(value.callbacks_on_element_created)!=="undefined"){
                 if(typeof(value.callbacks_on_element_created)=="function"){

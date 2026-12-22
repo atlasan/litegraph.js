@@ -181,6 +181,8 @@ export interface IContextMenuItem {
         options: ContextMenuItem[];
     } & IContextMenuOptions;
     className?: string;
+    /** stable item id ("canvas.add-node", "node.rename"…): filter by id, not by label; shown as data-menu-id */
+    id?: string;
 }
 export interface IContextMenuOptions {
     callback?: ContextMenuEventListener;
@@ -1049,6 +1051,8 @@ export declare class LLink {
     );
     configure(o: LLink | SerializedLLink): void;
     serialize(): SerializedLLink;
+    /** when an event last passed through the link (LiteGraph.getTime() ms; 0: never or cleared) */
+    readonly last_time: number;
 }
 
 export type SerializedLGraphNode<T extends LGraphNode = LGraphNode> = {
@@ -2450,6 +2454,8 @@ export declare class LGraphCanvas {
     getLinkRouter(): LinkRouter | null;
     getActiveLinkStyles(): string[];
     resolveLinkStyle(renderLink: RenderLink): LinkStyle | null;
+    /** the value the "activity" link style compares between redraws (default link.data); override to return a comparable key */
+    getLinkActivityValue(link: LLink): unknown;
     minimap?: MiniMap | null;
     showMinimap(options?: MiniMapOptions): MiniMap | null;
     hideMinimap(): void;
@@ -3571,10 +3577,12 @@ export declare class LinkRouterRegistry {
     polyline(name: string, renderLink: RenderLink): ArrayLike<number>[] | null;
 }
 export interface LinkStyle { visible?: boolean; alpha?: number; color?: string; width?: number; dash?: number[]; label?: string }
-export interface LinkStyleContext { canvas: LGraphCanvas; selectedIds: Set<GraphId>; focusType: string | number | null; hiddenTypes: string[] }
+export interface LinkStyleContext { canvas: LGraphCanvas; selectedIds: Set<GraphId>; focusType: string | number | null; hiddenTypes: string[]; /** the "activity" style's per-frame state (internal) */ activity?: unknown }
 export type LinkStyleResolver = (renderLink: RenderLink, ctx: LinkStyleContext) => LinkStyle | null | undefined;
 export declare class LinkStyleRegistry {
     static compose(style: LinkStyle | null, part: LinkStyle): LinkStyle;
+    /** defines the settings of the built-in styles (LiteGraph.Canvas.LinkActivity*) and their quality option; safe to call again */
+    static defineSettings(lg: object): void;
     register(name: string, resolver: LinkStyleResolver): () => void;
     get(name: string): LinkStyleResolver | null;
     list(): string[];
@@ -3665,6 +3673,11 @@ export declare class MenuRegistry {
     constructor(commands: CommandRegistry);
     commands: CommandRegistry;
     register(location: MenuLocation, provider: MenuProvider): () => void;
+    /** hides canvas and node menu items by id, on one canvas or on every canvas; the disposer shows them again */
+    hide(ids: string | string[], options?: { canvas?: LGraphCanvas | null }): () => void;
+    isHidden(id: string, canvas?: LGraphCanvas | null): boolean;
+    /** removes hidden items in place (also from fixed submenus) and the separators left doubled */
+    filterHidden<T extends any[]>(options: T, canvas?: LGraphCanvas | null): T;
     collect(location: MenuLocation, ctx?: object): MenuItem[];
     /** true when a provider is registered for the location */
     has(location: MenuLocation): boolean;

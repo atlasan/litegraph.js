@@ -36,6 +36,8 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 **Q1 and Q2 (editor slice, `LG/dev_settings_editors`, 2026-12-22):** table editors for Quick node keys, link styles and hidden link types in Options → Settings (generic `map` and `list` setting editors), and gestures in the `?` panel from one table that generates the guide's gesture tables ([record](../executions/2026-12-22-settings-editors.md)).
 
+**M4 (`LG/dev_link_activity_menu_ids`, merged into `LG/dev` 2026-12-22):** the built-in opt-in `activity` link style (host contract E1) and stable canvas and node menu item ids with `LiteGraph.menus.hide` (D2); nunuStudio drops its `renderLinkPath` override and label filter on `nunu_link_activity_menu_ids`. [Execution](../executions/2026-12-22-link-activity-menu-ids.md)
+
 1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
 
    **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).

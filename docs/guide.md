@@ -1216,6 +1216,22 @@ For links and items alike, the speed grows from nothing at the inner side of the
 
 A menu taller than the space below where it opens fits the window and scrolls with the mouse wheel, the keyboard or its scrollbar; the wheel over a menu never zooms the canvas. Context menus support **↑/↓** to select, **→** to open a submenu, **←** or **Esc** to return, and **Enter** to activate. Each submenu has its own filter. Choose **Search** in the canvas menu to add a node at the position where you opened the menu, using either right-click or **A**. Change **Context menu keyboard controls** in **Options → Settings** to navigate without the filter or turn off keyboard handling.
 
+**Menu item ids.** Every built-in item of the canvas and node menus has a stable `id`, the same in every language, so a host filters or replaces items by id instead of by their English label. The label (`content`) and the callbacks are unchanged. `LiteGraph.menus.hide(ids, {canvas})` hides items by id on one canvas, or on all of them without `canvas`, and returns a disposer; `LiteGraph.menus.isHidden(id, canvas)` asks. Hiding works on the top level and on fixed submenus (**Appearance**, **Slots and widgets**), and drops the separators it leaves doubled. Items contributed with `LiteGraph.menus.register` keep their own `id`; a `{command}` item takes the command id unless it gives one. The menu shows the id as `data-menu-id` on the item element.
+
+```js
+LiteGraph.menus.hide(["canvas.search", "canvas.insert-subgraph"], { canvas });
+const options = canvas.getCanvasMenuOptions().map((item) => item?.id === "canvas.add-node" ? myAddMenu : item);
+```
+
+| Menu | Ids |
+|---|---|
+| Canvas | `canvas.add-node`, `canvas.search`, `canvas.add-group`, `canvas.insert-subgraph`, `canvas.options`, `canvas.live-visibility`, `canvas.shortcuts`, `canvas.group-selected`, `canvas.convert-to-subgraph`, `canvas.align`, `canvas.close-subgraph` |
+| Node | `node.rename`, `node.details`, `node.collapse` (also Expand), `node.properties`, `node.mode`, `node.live`, `node.slots`, `node.appearance`, `node.clone`, `node.to-subgraph`, `node.promote-widget` (one per widget; the item has `widget`), `node.align`, `node.remove` |
+| Node → Slots and widgets | `node.optional-inputs`, `node.optional-outputs`, `node.input-widgets`, `node.execution-slots`, `node.create-input`, `node.create-output`, `node.expose-all`, `node.expose-value` |
+| Node → Appearance | `node.pin`, `node.colors`, `node.shapes`, `node.tooltip`, `node.resize` |
+
+A node class with its own `getMenuOptions` keeps its items as it returns them; the core items added after them (Details, Clone, Remove…) carry ids.
+
 ```js
 // routers: how a link runs ("spline", "linear", "straight" built in; canvas.link_router picks one by name)
 LiteGraph.linkRouters.register("diagonal", {
@@ -1237,6 +1253,7 @@ minimap.addLayer("bookmarks", (ctx, map) => { const [x, y] = map.toMap([0, 0]); 
   | Setting | Low | Balanced (default) | High |
   |---|---|---|---|
   | `LiteGraph.Canvas.LinkStyles` | `[]` | `["labelled"]` | `["labelled", "dim-by-type", "spotlight"]` |
+  | `LiteGraph.Canvas.LinkActivity` | `false` | `false` | `true` |
   | `LiteGraph.Canvas.ValueTypeColors` | `false` | `true` | `true` |
   | `LiteGraph.Canvas.ConnectedValues` | `false` | `true` | `true` |
   | `LiteGraph.Canvas.OverviewNodeType` | `false` | `false` | `true` |
@@ -1248,6 +1265,7 @@ minimap.addLayer("bookmarks", (ctx, map) => { const [x, y] = map.toMap([0, 0]); 
 
   Extensions add their own options with `LiteGraph.addQualityOptions({id: {low, high}})` (balanced is each setting's default; returns a disposer); `LiteGraph.applyQuality(level)` applies a level from code.
 - **Built-in styles:** `spotlight` (links of the selection stay bright, the rest fade), `dim-by-type` (while connecting, or for `canvas.link_type_focus`), `hidden` (`link.hidden`, or types in `LiteGraph.Canvas.HiddenLinkTypes`; not drawn and not clickable), `labelled` (enabled by default, shows the link’s explicit label or the concrete types shared by its endpoints). A style returns `{visible, alpha, color, width, dash, label}`; `alpha` multiplies and `visible: false` wins.
+- **Link activity:** **Options → Settings → Canvas → Highlight links that carried data recently** (`LiteGraph.Canvas.LinkActivity`, off by default; on at High quality) lights a link for `LiteGraph.Canvas.LinkActivity.Duration` ms (500) in `.Color` and a little wider after an event passed through it (`link.last_time`) or its value changed, and keeps a link carrying `true` lit while the graph runs (`.HoldTrue`). It replaces the white event pulse. The same `activity` style can be listed in `canvas.link_styles` or `LiteGraph.Canvas.LinkStyles` for one view or all of them. A value change is noticed by comparing `link.data` with the value seen at the previous redraw (`===`), so an object changed in place does not pulse; a host can return a comparable key from `canvas.getLinkActivityValue(link)`. The style compares the graph's time stamps (`last_update_time`, `link.last_time`) only with their previous values and times the highlight on the drawing clock, so a host that steps the graph on its own clock still gets pulses. While the graph has not stepped for a second and nothing fades, the style reads no link at all, and with the setting off it costs nothing. The canvas keeps redrawing the links until the last pulse has faded; while the graph runs, redrawing is the host's job as before.
 - To **insert into a connection**, right-click either occupied slot and choose **Insert Node**, pick a connection if the output has several, and choose a compatible node. One undo restores the original wire.
 - **Minimap.** Open it from the canvas menu or with **Alt+M**. It follows the graph in that viewport and redraws in response to graph, viewport, selection and execution-state changes. A click or drag centres the view. View Tools restores the saved minimap preference when re-enabled. A minimap opened directly by the host with `canvas.showMinimap()` stays under the canvas's ownership.
 - **Pointer:** panning (left drag on empty canvas, middle drag) is a `CanvasPointer` gesture; `DragAndScale` binds no listeners for a canvas, and `unbindEvents()` removes the ones a standalone `bindEvents` added.

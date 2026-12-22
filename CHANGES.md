@@ -14,6 +14,9 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * `graph.visitNodes(fn, {descend, skip_modes})` and `node.getOutputValue(slot)`.
   * Host metadata: `def.meta.<namespace>` (or `LiteGraph.declareNodeMeta`) in `getNodeDefinition(type).meta`, `listNodeDefinitions({meta})`, `LiteGraph.getNodeSlots(type)`; `_propertiesForSerialization()` is a documented hook.
   * Capability probes: `LiteGraph.registerCapability(name, {probe, description})`, with the built-ins registered the same way; `graph.checkCapabilities()` gives one issue per missing capability.
+* **Link activity and menu item ids for hosts.** [Plan](agents/plans/2026-12-22-merged-priorities.md) (M4)
+  * A built-in, opt-in `activity` link style: while a graph runs, a link lights up for a moment after an event passed through it or its value changed, and a link carrying `true` stays lit. Setting `LiteGraph.Canvas.LinkActivity` (off; on at High quality), with `.Duration`, `.Color` and `.HoldTrue`; or list `activity` in `canvas.link_styles`. It replaces the white event pulse. Off, it costs nothing; on, a stopped graph costs one check per link. `link.last_time` reads the last event time; `canvas.getLinkActivityValue(link)` picks the value compared.
+  * Built-in canvas and node menu items carry stable ids (`canvas.add-node`, `node.rename`, … [listed in the guide](docs/guide.md#links-and-the-view)); a `{command}` item contributed with `LiteGraph.menus.register` takes the command id. `LiteGraph.menus.hide(ids, {canvas})` hides items by id on one canvas or all. Labels and callbacks are unchanged. The menu element carries `data-menu-id`.
 
 # 0.18.3-rc.4
 
