@@ -5325,7 +5325,8 @@ export class LGraphCanvas {
             this.always_render_background ||
             (this.graph &&
                 this.graph._last_trigger_time &&
-                now - this.graph._last_trigger_time < 1000)
+                now - this.graph._last_trigger_time < 1000) ||
+            this._link_activity_until > now // a link activity highlight is fading
         ) {
             this.drawBackCanvas();
         }
@@ -7243,6 +7244,7 @@ export class LGraphCanvas {
         this._hiddenRouteLinks?.clear();
         this._hiddenReroutes?.clear();
         var now = LiteGraph.getTime();
+        const activityOn = this._linkActivityOn();
         var visible_area = this.visible_area;
         margin_area[0] = visible_area[0] - 20;
         margin_area[1] = visible_area[1] - 20;
@@ -7331,8 +7333,8 @@ export class LGraphCanvas {
                 const points = [start_node_slotpos, ...reroutes.map((reroute) => reroute.pos), end_node_slotpos];
                 this.renderLinkPath(ctx, points, link, false, 0, null, start_dir, end_dir);
 
-                // event triggered rendered on top
-                if (link && link._last_time && now - link._last_time < 1000) {
+                // event triggered rendered on top (the "activity" link style replaces it)
+                if (link && link._last_time && now - link._last_time < 1000 && !activityOn) {
                     var f = 2.0 - (now - link._last_time) * 0.002;
                     var tmp = ctx.globalAlpha;
                     ctx.globalAlpha = tmp * f;
@@ -7790,10 +7792,34 @@ export class LGraphCanvas {
         return this._addHook("linkStyle", { handler, active: typeof active === "function" ? active : null }, order);
     }
 
+    /**
+     * true when the "activity" link style applies on this canvas this frame: the setting
+     * `LiteGraph.Canvas.LinkActivity`, or "activity" among the active link styles.
+     */
+    _linkActivityOn() {
+        if (this._link_activity_frame !== this.frame) {
+            this._link_activity_frame = this.frame;
+            const settings = LiteGraph.settings;
+            this._link_activity_setting = !!settings?.has?.("LiteGraph.Canvas.LinkActivity") && settings.get("LiteGraph.Canvas.LinkActivity") === true;
+        }
+        return this._link_activity_setting || this.getActiveLinkStyles().includes("activity");
+    }
+
+    /**
+     * The value the "activity" link style compares between redraws to notice a change: `link.data`.
+     * A host whose values are objects changed in place can return a comparable key instead.
+     */
+    getLinkActivityValue(link) {
+        return link.data;
+    }
+
     /** Composes the active link styles for a RenderLink (null when none applies). */
     resolveLinkStyle(rl) {
         const active = this.getActiveLinkStyles();
-        if (!active.length && !this._hooks?.linkStyle?.length) return null;
+        if (this._link_activity_frame !== this.frame) this._linkActivityOn();
+        // the activity setting adds the style after the listed ones (unless it is listed)
+        const activity = this._link_activity_setting && !active.includes("activity");
+        if (!active.length && !this._hooks?.linkStyle?.length && !activity) return null;
         // the context, and which style hooks have anything to show, are computed once per frame
         if (this._link_style_ctx_frame !== this.frame || !this._link_style_ctx || this._link_style_hooks_src !== this._hooks?.linkStyle) {
             const settings = LiteGraph.settings;
@@ -7817,6 +7843,10 @@ export class LGraphCanvas {
             });
         }
         let style = active.length ? LiteGraph.linkStyles?.resolve(rl, this._link_style_ctx, active) ?? null : null;
+        if (activity) {
+            const part = LiteGraph.linkStyles?.get("activity")?.(rl, this._link_style_ctx);
+            if (part) style = LinkStyleRegistry.compose(style, part);
+        }
         for (const { handler } of this._link_style_hooks) {
             try {
                 const part = handler(rl, this._link_style_ctx);
@@ -11348,41 +11378,44 @@ export class LGraphCanvas {
 
             options = [
                 {
+                    id: "canvas.add-node",
                     content: "Add Node",
                     has_submenu: true,
                     callback: LGraphCanvas.onMenuAdd,
                 },
                 {
+                    id: "canvas.search",
                     content: "Search",
                     has_submenu: false,
                     callback: (_value, options, event) => that.showSearchBox(options.event ?? event),
                 },
-                { content: "Add Group", callback: LGraphCanvas.onGroupAdd },
-                { content: "Insert subgraph", has_submenu: true, callback: LGraphCanvas.onMenuInsertSubgraph },
+                { id: "canvas.add-group", content: "Add Group", callback: LGraphCanvas.onGroupAdd },
+                { id: "canvas.insert-subgraph", content: "Insert subgraph", has_submenu: true, callback: LGraphCanvas.onMenuInsertSubgraph },
                 // { content: "Arrange", callback: that.graph.arrange },
                 // {content:"Collapse All", callback: LGraphCanvas.onMenuCollapseAll }
             ];
             // graph info: the document's execution model and the canvas options (LiteGraph.showCanvasOptions)
             if (LiteGraph.showCanvasOptions) {
-                options.push({ content: "Options", callback: () => this.showShowGraphOptionsPanel() });
+                options.push({ id: "canvas.options", content: "Options", callback: () => this.showShowGraphOptionsPanel() });
             }
 
             if (this.live_mode) {
-                options.push({ content: (this.live_edit_visibility ? "✓ " : "") + "Edit Live visibility", callback: () => {
+                options.push({ id: "canvas.live-visibility", content: (this.live_edit_visibility ? "✓ " : "") + "Edit Live visibility", callback: () => {
                     this.live_edit_visibility = !this.live_edit_visibility;
                     this.setDirty(true, true);
                 } });
             }
 
-            options.push({ content: "Keyboard Shortcuts", callback: () =>
+            options.push({ id: "canvas.shortcuts", content: "Keyboard Shortcuts", callback: () =>
                 LiteGraph.commands.execute("litegraph.canvas.shortcuts", LiteGraph.commands.contextFor(this, { source: "menu" })) });
 
             if (this.selectedItems.some(item => !(item instanceof LiteGraph.LLink))) {
-                options.push({ content: "Group selected", callback: () => this.groupSelected() });
+                options.push({ id: "canvas.group-selected", content: "Group selected", callback: () => this.groupSelected() });
             }
             const selected_nodes = Object.values(this.selected_nodes);
             if (selected_nodes.length) {
                 options.push({
+                    id: "canvas.convert-to-subgraph",
                     content: "Convert selection to subgraph",
                     callback: () => {
                         const subgraph_node = this.graph.convertToSubgraph(selected_nodes);
@@ -11394,6 +11427,7 @@ export class LGraphCanvas {
 
             if (Object.keys(this.selected_nodes).length > 1) {
                 options.push({
+                    id: "canvas.align",
                     content: "Align",
                     has_submenu: true,
                     callback: LGraphCanvas.onGroupAlign,
@@ -11402,6 +11436,7 @@ export class LGraphCanvas {
 
             if (this._graph_stack && this._graph_stack.length > 0) {
                 options.push(null, {
+                    id: "canvas.close-subgraph",
                     content: "Close subgraph",
                     callback: this.closeSubgraph.bind(this),
                 });
@@ -11466,35 +11501,35 @@ export class LGraphCanvas {
         const slotActions = [];
         if (standard) {
             options = [
-                { content: "Rename", callback: (_item, _opts, event) => this.renameNodes([node], event) },
-                { content: "Details", callback: () => { this.openNodePanel(node); } },
-                { content: node.flags?.collapsed ? "Expand" : "Collapse", callback: LGraphCanvas.onMenuNodeCollapse },
-                { content: "Properties", has_submenu: true, callback: LGraphCanvas.onShowMenuNodeProperties },
-                { content: "Mode", has_submenu: true, callback: LGraphCanvas.onMenuNodeMode },
-                { content: (this.isNodeShownLive(node) ? "✓ " : "") + "Show in Live mode", callback: () => {
+                { id: "node.rename", content: "Rename", callback: (_item, _opts, event) => this.renameNodes([node], event) },
+                { id: "node.details", content: "Details", callback: () => { this.openNodePanel(node); } },
+                { id: "node.collapse", content: node.flags?.collapsed ? "Expand" : "Collapse", callback: LGraphCanvas.onMenuNodeCollapse },
+                { id: "node.properties", content: "Properties", has_submenu: true, callback: LGraphCanvas.onShowMenuNodeProperties },
+                { id: "node.mode", content: "Mode", has_submenu: true, callback: LGraphCanvas.onMenuNodeMode },
+                { id: "node.live", content: (this.isNodeShownLive(node) ? "✓ " : "") + "Show in Live mode", callback: () => {
                     const nodes = node.is_selected ? Object.values(this.selected_nodes ?? {}) : [node];
                     this.setNodesShownLive(nodes.length ? nodes : [node], !this.isNodeShownLive(node));
                 } },
                 null,
             ];
             slotActions.push(
-                { content: "Optional inputs", has_submenu: true, callback: LGraphCanvas.showMenuNodeOptionalInputs },
-                { content: "Optional outputs", has_submenu: true, callback: LGraphCanvas.showMenuNodeOptionalOutputs },
+                { id: "node.optional-inputs", content: "Optional inputs", has_submenu: true, callback: LGraphCanvas.showMenuNodeOptionalInputs },
+                { id: "node.optional-outputs", content: "Optional outputs", has_submenu: true, callback: LGraphCanvas.showMenuNodeOptionalOutputs },
             );
         }
-        if (!standard && !options.some((entry) => entry?.content === "Details")) {
-            options = [...options, { content: "Details", callback: () => { this.openNodePanel(node); } }];
+        if (!standard && !options.some((entry) => entry?.id === "node.details" || entry?.content === "Details")) {
+            options = [...options, { id: "node.details", content: "Details", callback: () => { this.openNodePanel(node); } }];
         }
         const slotMenu = standard ? slotActions : options;
-        slotMenu.push({ content: "Automatic input widgets", submenu: {
+        slotMenu.push({ id: "node.input-widgets", content: "Automatic input widgets", submenu: {
             options: [["Show", true], ["Hide", false], ["Use default", undefined]].map(([content, value]) => ({
                 content,
                 callback: () => this.setSelectedInputWidgetVisibility(node, value),
             })),
         } });
         slotMenu.push(this.getExecutionSlotMenu(node));
-        if (node.constructor.allowCustomInputs === true) slotMenu.push({ content: "Create input", callback: (_value, _options, event) => this.showNewSlotMenu(node, true, event) });
-        if (node.canCreateCustomOutputs?.()) slotMenu.push({ content: "Create output", callback: (_value, _options, event) => this.showNewSlotMenu(node, false, event) });
+        if (node.constructor.allowCustomInputs === true) slotMenu.push({ id: "node.create-input", content: "Create input", callback: (_value, _options, event) => this.showNewSlotMenu(node, true, event) });
+        if (node.canCreateCustomOutputs?.()) slotMenu.push({ id: "node.create-output", content: "Create output", callback: (_value, _options, event) => this.showNewSlotMenu(node, false, event) });
         const valueOptions = [...Object.keys(node.properties ?? {}).map((name) => ({
             content: LGraphCanvas.escapeHTML(name),
             submenu: { options: this.getValueExposureOptions(node, name) },
@@ -11503,18 +11538,18 @@ export class LGraphCanvas {
             if (widget?.type === "button" || widget?.options?.property) continue;
             valueOptions.push({ content: LGraphCanvas.escapeHTML(widget.name), submenu: { options: this.getValueExposureOptions(node, widget.name, widget) } });
         }
-        if (Object.keys(node.properties ?? {}).length) slotMenu.push({ content: "Expose all properties", submenu: { options: this.getBulkExposureOptions(node) } });
-        if (valueOptions.length) slotMenu.push({ content: "Expose value", submenu: { options: valueOptions } });
+        if (Object.keys(node.properties ?? {}).length) slotMenu.push({ id: "node.expose-all", content: "Expose all properties", submenu: { options: this.getBulkExposureOptions(node) } });
+        if (valueOptions.length) slotMenu.push({ id: "node.expose-value", content: "Expose value", submenu: { options: valueOptions } });
         if (standard) {
-            options.push({ content: "Slots and widgets", submenu: { options: slotActions, extra: node } });
+            options.push({ id: "node.slots", content: "Slots and widgets", submenu: { options: slotActions, extra: node } });
             const appearance = [
-                { content: "Pin", callback: LGraphCanvas.onMenuNodePin },
-                { content: "Colors", has_submenu: true, callback: LGraphCanvas.onMenuNodeColors },
-                { content: "Shapes", has_submenu: true, callback: LGraphCanvas.onMenuNodeShapes },
-                { content: "Edit tooltip…", callback: (_item, _opts, event) => this.editNodeTooltip(node, event) },
+                { id: "node.pin", content: "Pin", callback: LGraphCanvas.onMenuNodePin },
+                { id: "node.colors", content: "Colors", has_submenu: true, callback: LGraphCanvas.onMenuNodeColors },
+                { id: "node.shapes", content: "Shapes", has_submenu: true, callback: LGraphCanvas.onMenuNodeShapes },
+                { id: "node.tooltip", content: "Edit tooltip…", callback: (_item, _opts, event) => this.editNodeTooltip(node, event) },
             ];
-            if (node.resizable !== false) appearance.push({ content: "Resize", callback: LGraphCanvas.onMenuResizeNode });
-            options.push({ content: "Appearance", submenu: { options: appearance, extra: node } });
+            if (node.resizable !== false) appearance.push({ id: "node.resize", content: "Resize", callback: LGraphCanvas.onMenuResizeNode });
+            options.push({ id: "node.appearance", content: "Appearance", submenu: { options: appearance, extra: node } });
         }
 
         r = node.processCallbackHandlers("getExtraMenuOptions",{
@@ -11529,12 +11564,14 @@ export class LGraphCanvas {
 
         if (node.clonable !== false) {
             options.push({
+                id: "node.clone",
                 content: "Clone",
                 callback: LGraphCanvas.onMenuNodeClone,
             });
         }
         // the selection (or this node) becomes one subgraph node, one undo step
         options.push({
+            id: "node.to-subgraph",
             content: "Convert to subgraph",
             callback: LGraphCanvas.onMenuNodeToSubgraph,
         });
@@ -11545,6 +11582,8 @@ export class LGraphCanvas {
                 if (!widget?.name || widget.type === "button") continue;
                 const promoted = host.isWidgetPromoted(node, widget.name);
                 options.push({
+                    id: "node.promote-widget",
+                    widget: widget.name,
                     content: `${promoted ? "Unpromote" : "Promote"} widget "${widget.name}"`,
                     callback: () => {
                         if (promoted) host.unpromoteWidget(node, widget.name); else host.promoteWidget(node, widget.name);
@@ -11555,6 +11594,7 @@ export class LGraphCanvas {
         }
         if (Object.keys(this.selected_nodes).length > 1) {
             options.push({
+                id: "node.align",
                 content: "Align Selected To",
                 has_submenu: true,
                 callback: LGraphCanvas.onNodeAlign,
@@ -11562,6 +11602,7 @@ export class LGraphCanvas {
         }
 
         options.push(null, {
+            id: "node.remove",
             content: "Remove",
             disabled: !(node.removable !== false && !node.block_delete ),
             callback: LGraphCanvas.onMenuNodeRemove,
@@ -11772,6 +11813,7 @@ export class LGraphCanvas {
             callback: change(() => { node.exec_slot_layout = layout; }),
         }));
         return {
+            id: "node.execution-slots",
             content: "Execution slots",
             has_submenu: true,
             submenu: {

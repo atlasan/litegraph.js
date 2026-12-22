@@ -1049,6 +1049,7 @@ export class LiteGraphClass {
         }
         this.linkRouters ??= new LinkRouterRegistry();
         this.linkStyles ??= new LinkStyleRegistry();
+        LinkStyleRegistry.defineSettings(this); // the "activity" style's settings and quality option (M4 note)
         this.RenderLink ??= RenderLink;
         if (!this.settings.has("LiteGraph.Canvas.ValueTypeColors")) {
             this.settings.define({ id: "LiteGraph.Canvas.ValueTypeColors", name: "Color values by slot type", default: true, tooltip: "Widget and socket values are coloured by their slot type, like the sockets. Off: the plain text colour." });

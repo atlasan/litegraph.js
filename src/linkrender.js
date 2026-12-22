@@ -7,7 +7,7 @@ import { LiteGraph } from "./litegraph.js";
  *   Built-in routers: "spline", "linear", "straight" (the classic `links_render_mode` values).
  * - `LinkStyleRegistry` (`LiteGraph.linkStyles`): how a link looks right now. Resolvers return
  *   `{visible, alpha, color, width, dash, label}` and compose in the order they are active.
- *   Built-in: "spotlight", "dim-by-type", "hidden", "labelled".
+ *   Built-in: "spotlight", "dim-by-type", "hidden", "labelled", "activity".
  *
  * Design reference: the RenderLink / link renderer split in Comfy-Org/litegraph.js (MIT); this is
  * an independent implementation.
@@ -314,6 +314,103 @@ const LINK_BUILTIN_STYLES = {
     },
 };
 
+/** per-canvas memory of the "activity" style: link → {time, value, until} (no canvas: one shared map) */
+const linkActivityStates = new WeakMap();
+/** per-canvas (or per-graph without a canvas) record of the graph's step and trigger stamps */
+const linkActivityClocks = new WeakMap();
+const LINK_ACTIVITY_DEFAULTS = { duration: 500, color: "#75f8c6", holdTrue: true };
+/** the graph stepped within this many ms: data links are sampled */
+const LINK_ACTIVITY_RUNNING_MS = 1000;
+
+/**
+ * What the "activity" style needs for one frame, or false when nothing can be active: the graph
+ * has not stepped for a second, no event is recent and no pulse is fading. Asked once per frame
+ * (cached on the per-frame ctx), so a stopped graph costs one property check per link.
+ *
+ * Hosts may run the graph on their own clock (nunuStudio swaps `LiteGraph.getTime` during a step),
+ * so the graph's stamps (`last_update_time`, `_last_trigger_time`, `link._last_time`) are only
+ * compared with their previous values; every duration is measured on the drawing clock.
+ */
+function linkActivityFrame(ctx) {
+    const canvas = ctx.canvas;
+    const graph = canvas?.graph;
+    const now = LiteGraph.getTime();
+    const settings = LiteGraph.settings;
+    const read = (id, fallback) => (settings?.has?.(id) ? settings.get(id) : fallback);
+    const duration = Math.max(0, Number(read("LiteGraph.Canvas.LinkActivity.Duration", LINK_ACTIVITY_DEFAULTS.duration)) || 0);
+    let stepped = true;
+    let triggered = true;
+    const owner = canvas ?? graph;
+    if (graph && owner) {
+        let clock = linkActivityClocks.get(owner);
+        if (!clock || clock.graph !== graph) {
+            // first frame on this graph: a stamp is recent only when it is on the drawing clock
+            clock = { graph, step: graph.last_update_time, stepAt: -Infinity, trigger: graph._last_trigger_time, triggerAt: -Infinity };
+            if (clock.step && now - clock.step >= 0 && now - clock.step < LINK_ACTIVITY_RUNNING_MS) clock.stepAt = clock.step;
+            if (clock.trigger && now - clock.trigger >= 0 && now - clock.trigger < duration) clock.triggerAt = clock.trigger;
+            linkActivityClocks.set(owner, clock);
+        }
+        if (graph.last_update_time !== clock.step) { clock.step = graph.last_update_time; clock.stepAt = now; }
+        if (graph._last_trigger_time !== clock.trigger) { clock.trigger = graph._last_trigger_time; clock.triggerAt = now; }
+        stepped = now - clock.stepAt < LINK_ACTIVITY_RUNNING_MS;
+        triggered = now - clock.triggerAt < duration;
+    }
+    if (!stepped && !triggered && !(canvas?._link_activity_until > now)) return false;
+    let states = linkActivityStates;
+    if (canvas) states = canvas._link_activity_states ??= new WeakMap();
+    const width = canvas?.connections_width ?? 3;
+    const scale = canvas?.ds?.scale || 1;
+    return {
+        now,
+        duration,
+        stepped,
+        states,
+        holdTrue: read("LiteGraph.Canvas.LinkActivity.HoldTrue", LINK_ACTIVITY_DEFAULTS.holdTrue) !== false,
+        style: { color: read("LiteGraph.Canvas.LinkActivity.Color", LINK_ACTIVITY_DEFAULTS.color) || LINK_ACTIVITY_DEFAULTS.color, width: Math.max(width + 1, 2 / scale) },
+    };
+}
+
+/**
+ * The "activity" style (E1 of the host runtime contract): a link that carried an event
+ * (`link.last_time` changed) or a changed value (`link.data`, compared with the previous redraw)
+ * is drawn in `LiteGraph.Canvas.LinkActivity.Color`, a little wider, for `.Duration` ms; a link
+ * carrying `true` stays lit while the graph runs (`.HoldTrue`). `canvas.getLinkActivityValue(link)`
+ * gives the value compared (default `link.data`).
+ */
+function linkActivityStyle(rl, ctx) {
+    const link = rl.link;
+    if (!link) return null;
+    if (ctx.activity === undefined) ctx.activity = linkActivityFrame(ctx);
+    const frame = ctx.activity;
+    if (!frame) return null;
+    const { now, duration } = frame;
+    const time = link._last_time || 0;
+    const canvas = ctx.canvas;
+    let state = frame.states.get(link);
+    let value = state ? state.value : undefined;
+    if (frame.stepped) value = canvas?.getLinkActivityValue ? canvas.getLinkActivityValue(link) : link.data;
+    if (!state) {
+        // first sight: no previous value to compare; an event stamp counts only on the drawing clock
+        const recent = time && now - time >= 0 && now - time < duration;
+        frame.states.set(link, (state = { time, value, until: recent ? time + duration : 0 }));
+    } else {
+        if (time !== state.time) {
+            state.time = time;
+            if (time) state.until = now + duration;
+        }
+        if (frame.stepped && value !== state.value) {
+            state.value = value;
+            state.until = now + duration;
+        }
+    }
+    const until = state.until;
+    const hold = frame.holdTrue && frame.stepped && value === true;
+    if (!hold && !(until > now)) return null;
+    if (canvas && until > now && !(canvas._link_activity_until >= until)) canvas._link_activity_until = until;
+    return frame.style;
+}
+LINK_BUILTIN_STYLES.activity = linkActivityStyle;
+
 /** type-pair label cache for the "labelled" style */
 const typeLabels = new Map();
 const typeKey = (type) => (type === LiteGraph.EVENT ? "\u0002event" : String(type ?? ""));
@@ -336,6 +433,25 @@ export class LinkStyleRegistry {
     constructor() {
         /** @type {Map<string, Function>} */
         this._resolvers = new Map(Object.entries(LINK_BUILTIN_STYLES));
+    }
+
+    /**
+     * Defines the settings of the built-in styles that have any (the "activity" style) and adds
+     * them to the drawing quality levels. Safe to call again.
+     * @param {object} lg - LiteGraph
+     */
+    static defineSettings(lg) {
+        const settings = lg?.settings;
+        if (!settings?.define || settings.has("LiteGraph.Canvas.LinkActivity")) return;
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity", name: "Highlight links that carried data recently", default: false,
+            tooltip: "While a graph runs, a link lights up for a moment after an event passed through it or its value changed, and a link carrying true stays lit. It replaces the white event pulse. Off: no cost while drawing." });
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity.Duration", name: "Link activity highlight duration", type: "number", default: LINK_ACTIVITY_DEFAULTS.duration, min: 50, max: 5000, step: 50, unit: "ms",
+            tooltip: "How long a link stays lit after it carried an event or a new value." });
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity.Color", name: "Link activity highlight colour", type: "color", default: LINK_ACTIVITY_DEFAULTS.color,
+            tooltip: "The colour of a link that carried data recently." });
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity.HoldTrue", name: "Keep links carrying true lit", default: LINK_ACTIVITY_DEFAULTS.holdTrue,
+            tooltip: "While the graph runs, a link whose value is true stays lit, like a signal that is on. Off: it lights only when the value changes." });
+        lg.addQualityOptions?.({ "LiteGraph.Canvas.LinkActivity": { low: false, high: true } });
     }
 
     /** @returns {() => void} disposer */
