@@ -137,3 +137,53 @@ describe('canvas interaction hooks', () => {
         expect(menu).toHaveBeenCalledWith(expect.objectContaining({ kind: 'reroute' }), expect.anything());
     });
 });
+
+describe('draw cost of hooks (M2 performance)', () => {
+    test('a hook removed or added during a run does not change that run; the next run sees it', () => {
+        const { canvas } = setup();
+        const calls = [];
+        let disposeB;
+        canvas.addOverlay(() => { calls.push('a'); disposeB(); canvas.addOverlay(() => calls.push('c')); });
+        disposeB = canvas.addOverlay(() => calls.push('b'));
+        canvas._runHooks('overlay', (h) => { h.handler(); return false; });
+        expect(calls).toEqual(['a', 'b']);
+        calls.length = 0;
+        disposeB = () => {};
+        canvas._runHooks('overlay', (h) => { h.handler(); return false; });
+        expect(calls).toEqual(['a', 'c']);
+    });
+
+    test('a link style whose active() is false is not called for any link that frame', () => {
+        const { canvas, link } = setup();
+        let on = false;
+        const handler = jest.fn(() => ({ color: '#f00' }));
+        const active = jest.fn(() => on);
+        canvas.link_styles = [];
+        canvas.addLinkStyle(handler, { active });
+        const rl = { link, type: 'number' };
+        expect(canvas.resolveLinkStyle(rl)).toBeNull();
+        expect(canvas.resolveLinkStyle(rl)).toBeNull();
+        expect(handler).not.toHaveBeenCalled();
+        expect(active).toHaveBeenCalledTimes(1); // once per frame, not per link
+        on = true;
+        canvas.frame += 1;
+        expect(canvas.resolveLinkStyle(rl)).toEqual(expect.objectContaining({ color: '#f00' }));
+        expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test('drawing reroutes builds the reroute map once, and skips off-screen reroutes', () => {
+        const { canvas, graph, link } = setup();
+        for (let i = 0; i < 5; i++) graph.addReroute([320 + i * 10, 320], link);
+        const far = graph.addReroute([90000, 90000], link);
+        const drawn = [];
+        canvas.addRerouteRenderer((ctx, reroute) => { drawn.push(reroute.id); canvas.getRerouteFlow(reroute); return true; });
+        canvas.ds.offset = [0, 0]; canvas.ds.scale = 1;
+        canvas.visible_area.set([0, 0, 1000, 800]);
+        const spy = jest.spyOn(graph, 'getRerouteLinkIds');
+        canvas.drawReroutes(canvas.ctx ?? canvas.canvas.getContext('2d'));
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(drawn).toHaveLength(6);
+        expect(drawn).not.toContain(far.id);
+        expect(canvas._drawRerouteLinkIds).toBeNull();
+    });
+});

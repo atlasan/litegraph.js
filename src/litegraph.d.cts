@@ -444,6 +444,10 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     registerPanelEditor(name: string, editor: PanelEditor): () => void;
     /** adds a section to the node panel or the options panel; returns a disposer */
     registerPanelSection(def: PanelSectionDefinition): () => void;
+    /** Adds options to the drawing quality levels (LiteGraph.Canvas.Quality): their value at low and high; balanced is each default. */
+    addQualityOptions(options: Record<string, { low?: unknown; high?: unknown }>): () => void;
+    /** Sets every quality option to its value at a level. */
+    applyQuality(level: "low" | "balanced" | "high"): void;
     registerExtension(def: ExtensionDefinition): () => void;
     setupPlatform(): void;
     persistPlatformState(storage?: SettingsStorage): void;
@@ -1941,7 +1945,7 @@ export declare class LGraphCanvas {
     revealHiddenLinks?: boolean;
     addBoxSelectionHandler(handler: (rect: Float32Array, event: PointerEvent) => boolean, options?: { order?: number }): () => void;
     linksInRectangle(rect: readonly number[] | Float32Array): LLink[];
-    addLinkStyle(handler: LinkStyleResolver, options?: { order?: number }): () => void;
+    addLinkStyle(handler: LinkStyleResolver, options?: { order?: number; active?: (ctx: LinkStyleContext) => boolean }): () => void;
     addPressHandler(kind: "overlay", handler: (hit: { kind: "overlay"; pos: [number, number] }, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     addPressHandler(kind: "canvas", handler: (hit: { kind: "canvas"; pos: [number, number]; group: LGraphGroup | null }, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     addPressHandler(kind: "reroute" | "wire" | "marker", handler: (hit: CanvasHit, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;

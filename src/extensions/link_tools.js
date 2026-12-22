@@ -11,6 +11,23 @@ function wireCaption(graph, link) {
     return link.label ?? outputAlias(graph.getNodeById(link.origin_id)?.outputs?.[link.origin_slot]);
 }
 
+/** once per frame: whether any wire is hidden, named or selected, so the link style has work */
+function hasStyledLinks(canvas) {
+    const graph = canvas.graph;
+    if (!graph) return false;
+    if (canvas.selectedItems?.some((item) => item instanceof LiteGraph.LLink)) return true;
+    for (const id in graph.links) {
+        const link = graph.links[id];
+        if (link && (link.hidden || link.label != null)) return true;
+    }
+    for (const node of graph._nodes) {
+        for (const output of node.outputs ?? []) {
+            if (output?.links?.length && outputAlias(output)) return true;
+        }
+    }
+    return false;
+}
+
 function editableLinkView(canvas, view, graph) {
     return view && linkToolViews.get(canvas) === view && canvas.graph === graph && !canvas.read_only && !canvas.live_mode;
 }
@@ -366,7 +383,7 @@ export const linkToolsExtension = {
                 const label = wireCaption(canvas.graph, link);
                 const style = label ? { label } : null;
                 return canvas.isItemSelected(link) ? { ...style, color: "#ffd266", width: 5 } : style;
-            }));
+            }, { active: () => hasStyledLinks(canvas) }));
             scope.addDisposer(canvas.addOverlay(ctx => drawLinkToolBadges(canvas, ctx, view)));
             scope.addDisposer(canvas.addPressHandler("overlay", ({ pos: [x, y] }, event) => {
                 const badge = view.badges.find(b => x >= b.left && x <= b.left + b.width && Math.abs(y - b.y) <= 8);

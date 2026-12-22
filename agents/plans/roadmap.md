@@ -32,6 +32,8 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 ## Current priorities
 
+**Merged priorities (proposed 2026-12-22):** [must-haves and quality of life across LiteGraph and nunuStudio](2026-12-22-merged-priorities.md). It supersedes the list below, which predates 0.18.3-rc.0–rc.3, reroutes, Link tools and host seams: M1 release rc.4/0.18.3 after an M2 large-graph baseline, M3 host contract stage 1, M4 activity link style and menu ids, then the quality-of-life slice.
+
 1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
 
    **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).

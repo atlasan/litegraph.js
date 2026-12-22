@@ -307,6 +307,9 @@ export class LiteGraphClass {
     debug = true; // enable/disable logging :: in this.debug_level is stored the actual numeric value
     debug_level = 1; // warnings and errors by default
 
+    /** quality level options by setting id (addQualityOptions): {low, high} */
+    _qualityOptions = new Map();
+
     constructor(){
         // if exporting stripping include for a bundle will trow error because not yet instantiated other classes
         // this.initialize();
@@ -728,6 +731,49 @@ export class LiteGraphClass {
      * @param {object} def
      * @returns {() => void} disposer
      */
+    /**
+     * Adds options to the drawing quality levels (`LiteGraph.Canvas.Quality`). Each entry gives the
+     * value at `low` and `high`; balanced is the setting's default. Options added while a level other
+     * than balanced is chosen take that level now, unless they were already changed.
+     * @param {Record<string, {low?: *, high?: *}>} options - by setting id
+     * @returns {() => void} disposer
+     */
+    addQualityOptions(options) {
+        const added = Object.entries(options ?? {});
+        for (const [id, levels] of added) this._qualityOptions.set(id, levels);
+        const level = this.settings?.get?.("LiteGraph.Canvas.Quality");
+        if (level && level !== "balanced") {
+            for (const [id] of added) {
+                const def = this.settings.getDefinition?.(id);
+                if (def && JSON.stringify(this.settings.get(id)) === JSON.stringify(this._settingDefault(def))) this._applyQualityOption(id, level);
+            }
+        }
+        return () => {
+            for (const [id, levels] of added) if (this._qualityOptions.get(id) === levels) this._qualityOptions.delete(id);
+        };
+    }
+
+    /** Sets every quality option to its value at a level ("low", "balanced", "high"). */
+    applyQuality(level) {
+        for (const id of this._qualityOptions.keys()) this._applyQualityOption(id, level);
+    }
+
+    _settingDefault(def) {
+        return typeof def.default === "function" ? def.default() : def.default;
+    }
+
+    _applyQualityOption(id, level) {
+        const def = this.settings?.getDefinition?.(id);
+        if (!def) return;
+        const levels = this._qualityOptions.get(id);
+        const value = level === "balanced" || !levels || !(level in levels) ? this._settingDefault(def) : levels[level];
+        try {
+            this.settings.set(id, typeof value === "object" && value !== null ? JSON.parse(JSON.stringify(value)) : value);
+        } catch (error) {
+            console.error?.(`quality option ${id}: ${error.message}`);
+        }
+    }
+
     registerExtension(def) {
         this.setupPlatform();
         return this.extensions.register(def);
@@ -1108,6 +1154,25 @@ export class LiteGraphClass {
                 tooltip: "How fast the view pans with the pointer at the canvas edge while dragging items. Closer in it is slower; past the edge it grows, up to twice this one edge distance outside." });
             this.settings.define({ id: "LiteGraph.Canvas.DragPan.SpacePan", name: "Hold Space to pan while dragging nodes", default: true,
                 tooltip: "Holding Space during a drag of nodes, reroutes or a group pans the view with the pointer; the dragged items stay under the pointer. Release Space to move them again. Off: Space does nothing during the drag." });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.Quality")) {
+            this.settings.define({ id: "LiteGraph.Canvas.Quality", name: "Drawing quality and visual aids", type: "combo", default: "balanced",
+                options: [{ text: "Low: fewer aids, cheapest to draw", value: "low" }, { text: "Balanced (default)", value: "balanced" }, { text: "High: more aids, some cost", value: "high" }],
+                tooltip: "Choosing a level sets the visual options it covers (link labels and styles, value colours, reroute looks, overview titles) once; each stays tunable on its own afterwards. Balanced is the defaults. Low suits large graphs or slow machines; High adds aids such as fading unrelated links.",
+                onChange: (value, previous) => {
+                    if (previous !== undefined && previous !== value) this.applyQuality(value);
+                } });
+        }
+        if (!this._coreQualityOptions) {
+            // the core's visual aids by level (balanced: each setting's default)
+            this._coreQualityOptions = this.addQualityOptions({
+                "LiteGraph.Canvas.LinkStyles": { low: [], high: ["labelled", "dim-by-type", "spotlight"] },
+                "LiteGraph.Canvas.ValueTypeColors": { low: false, high: true },
+                "LiteGraph.Canvas.ConnectedValues": { low: false, high: true },
+                "LiteGraph.Canvas.OverviewNodeType": { low: false, high: true },
+                "LiteGraph.Group.TitleOverlay": { low: false, high: true },
+                "LiteGraph.Canvas.Reroute.LinkMarkers": { low: "reroutes", high: "last" },
+            });
         }
         if (!this.settings.has("LiteGraph.Canvas.PanKey")) {
             this.settings.define({ id: "LiteGraph.Canvas.PanKey", name: "Hold to pan", type: "combo", default: "space",

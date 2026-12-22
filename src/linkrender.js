@@ -297,19 +297,31 @@ const LINK_BUILTIN_STYLES = {
         const graph = canvas?.graph;
         const output = graph?.getNodeById(rl.link.origin_id)?.outputs?.[rl.link.origin_slot];
         const input = graph?.getNodeById(rl.link.target_id)?.inputs?.[rl.link.target_slot];
-        const types = (type) => {
-            if (type === LiteGraph.EVENT) return ["event"];
-            const tokens = String(type || "").split(/[|,]/).map((token) => token.trim().toLowerCase()).filter(Boolean);
-            return tokens.includes("*") ? [] : [...new Set(tokens)];
-        };
-        const from = types(output?.type);
-        const to = types(input?.type);
-        let candidates = from.length ? from : to;
-        if (from.length && to.length) candidates = from.filter((type) => to.includes(type));
-        else if (!output && !input) candidates = types(rl.type);
-        return candidates.length ? { label: candidates.join(" | ") } : null;
+        // the label depends only on the two slot types: computed once per pair (runs per link per redraw)
+        const key = output || input ? `${typeKey(output?.type)}\u0000${typeKey(input?.type)}` : `\u0001${typeKey(rl.type)}`;
+        let label = typeLabels.get(key);
+        if (label === undefined) {
+            const from = typeTokens(output?.type);
+            const to = typeTokens(input?.type);
+            let candidates = from.length ? from : to;
+            if (from.length && to.length) candidates = from.filter((type) => to.includes(type));
+            else if (!output && !input) candidates = typeTokens(rl.type);
+            label = candidates.length ? candidates.join(" | ") : null;
+            if (typeLabels.size > 1000) typeLabels.clear();
+            typeLabels.set(key, label);
+        }
+        return label === null ? null : { label };
     },
 };
+
+/** type-pair label cache for the "labelled" style */
+const typeLabels = new Map();
+const typeKey = (type) => (type === LiteGraph.EVENT ? "\u0002event" : String(type ?? ""));
+function typeTokens(type) {
+    if (type === LiteGraph.EVENT) return ["event"];
+    const tokens = String(type || "").split(/[|,]/).map((token) => token.trim().toLowerCase()).filter(Boolean);
+    return tokens.includes("*") ? [] : [...new Set(tokens)];
+}
 
 /**
  * Link style resolvers by name (`LiteGraph.linkStyles`). A resolver is

@@ -588,6 +588,13 @@ export const reroutesExtension = {
         }] : []),
     },
     setup(ctx) {
+        // the reroute looks by drawing quality level (LiteGraph.Canvas.Quality)
+        const removeQuality = LiteGraph.addQualityOptions?.({
+            [ID + "Shape"]: { low: "dot", high: "ring" },
+            [ID + "Tangents"]: { low: "horizontal", high: "smooth" },
+            [ID + "ChainHover"]: { low: false, high: true },
+            [ID + "Nub"]: { low: false, high: true },
+        });
         ctx.onCanvas((canvas, scope) => {
             scope.addDisposer(canvas.addPressHandler("reroute", (hit, e, info) => reroutePress(canvas, hit, e, info)));
             scope.addDisposer(canvas.addPressHandler("wire", (hit, e, info) => wirePress(canvas, hit, e, info)));
@@ -603,6 +610,7 @@ export const reroutesExtension = {
             scope.addDisposer(canvas.addOverlay(drawHoverOverlay));
             scope.addDisposer(() => { canvas.reroute_draw_radius = 0; canvas.setDirty?.(true, true); });
         });
+        return removeQuality;
     },
 };
 

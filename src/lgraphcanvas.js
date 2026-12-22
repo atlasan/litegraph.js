@@ -4369,19 +4369,21 @@ export class LGraphCanvas {
     _addHook(name, entry, order = 0) {
         if (typeof entry.handler !== "function" && typeof entry.target !== "object") throw new TypeError(`canvas hook ${name}: handler must be a function`);
         const hooks = (this._hooks ??= {});
-        const list = (hooks[name] ??= []);
         const item = { ...entry, order: Number(order) || 0, seq: (this._hookSeq = (this._hookSeq ?? 0) + 1) };
-        list.push(item);
-        list.sort((x, y) => x.order - y.order || x.seq - y.seq);
+        // copy on write: a run iterates the list it started with, so adding or removing a hook
+        // during a run is safe without copying on every run (draw hooks run per link)
+        hooks[name] = [...(hooks[name] ?? []), item].sort((x, y) => x.order - y.order || x.seq - y.seq);
         return () => {
-            const index = list.indexOf(item);
-            if (index >= 0) list.splice(index, 1);
+            const list = hooks[name];
+            if (list?.includes(item)) hooks[name] = list.filter((other) => other !== item);
         };
     }
 
     /** calls fn(entry) for each hook in order until one returns true; a throwing hook is logged and skipped */
     _runHooks(name, fn) {
-        for (const entry of [...(this._hooks?.[name] ?? [])]) {
+        const list = this._hooks?.[name];
+        if (!list) return null;
+        for (const entry of list) {
             try {
                 if (fn(entry) === true) return entry;
             } catch (error) {
@@ -7445,7 +7447,9 @@ export class LGraphCanvas {
         const graph = this.graph;
         if (!graph || !reroute) return null;
         let chain = null, start = null, end = null, floating = false;
-        const linkId = graph.getRerouteLinkIds().get(reroute.id)?.[0];
+        // while reroutes are drawn the map is built once for all of them (drawReroutes)
+        const used = this._drawRerouteLinkIds ?? graph.getRerouteLinkIds();
+        const linkId = used.get(reroute.id)?.[0];
         const link = linkId !== undefined ? graph.links[linkId] : null;
         if (link) {
             chain = graph.getRerouteChain(link);
@@ -7479,9 +7483,25 @@ export class LGraphCanvas {
         if (!this.graph?.reroutes?.size) return;
         const used = this.graph.getRerouteLinkIds();
         const floating = this.graph._floatingRerouteSlots?.(used) ?? new Map();
+        this._drawRerouteLinkIds = used; // renderers ask for each reroute's flow: one map, not one per reroute
+        try {
+            this._drawReroutesWith(ctx, used, floating);
+        } finally {
+            this._drawRerouteLinkIds = null;
+        }
+    }
+
+    _drawReroutesWith(ctx, used, floating) {
         ctx.save();
         const renderers = this._hooks?.rerouteRenderer?.length ? this._hooks.rerouteRenderer : null;
+        // off-screen reroutes are skipped (the margin covers rings, handles and selection)
+        const area = this.visible_area;
+        const margin = 40;
+        const onScreen = (pos) => !area || !(area[2] > 0) ||
+            (pos[0] >= area[0] - margin && pos[0] <= area[0] + area[2] + margin &&
+             pos[1] >= area[1] - margin && pos[1] <= area[1] + area[3] + margin);
         const draw = (reroute, color, alpha, floatingReroute = false) => {
+            if (!reroute || !onScreen(reroute.pos)) return;
             // an extension may draw it its own way (addRerouteRenderer)
             if (renderers) {
                 const active = this.dragging_reroute === reroute || !!reroute.selected;
@@ -7759,17 +7779,23 @@ export class LGraphCanvas {
         return Array.isArray(value) ? value : [];
     }
 
-    /** Add a view-local style after the user's styles without modifying saved preferences. */
-    addLinkStyle(handler, { order = 0 } = {}) {
-        return this._addHook("linkStyle", { handler }, order);
+    /**
+     * Add a view-local style after the user's styles without modifying saved preferences.
+     * `active(ctx)`, when given, is asked once per frame: while it returns false the handler is not
+     * called for any link, so a style with nothing to show costs nothing per link.
+     * @param {(rl: RenderLink, ctx: object) => object|null} handler
+     * @param {{order?: number, active?: (ctx: object) => boolean}} [options]
+     */
+    addLinkStyle(handler, { order = 0, active = null } = {}) {
+        return this._addHook("linkStyle", { handler, active: typeof active === "function" ? active : null }, order);
     }
 
     /** Composes the active link styles for a RenderLink (null when none applies). */
     resolveLinkStyle(rl) {
         const active = this.getActiveLinkStyles();
         if (!active.length && !this._hooks?.linkStyle?.length) return null;
-        // the context is computed once per frame
-        if (this._link_style_ctx_frame !== this.frame || !this._link_style_ctx) {
+        // the context, and which style hooks have anything to show, are computed once per frame
+        if (this._link_style_ctx_frame !== this.frame || !this._link_style_ctx || this._link_style_hooks_src !== this._hooks?.linkStyle) {
             const settings = LiteGraph.settings;
             const hidden = settings?.has?.("LiteGraph.Canvas.HiddenLinkTypes") ? settings.get("LiteGraph.Canvas.HiddenLinkTypes") : null;
             this._link_style_ctx = {
@@ -7779,13 +7805,25 @@ export class LGraphCanvas {
                 hiddenTypes: Array.isArray(hidden) ? hidden.map(String) : [],
             };
             this._link_style_ctx_frame = this.frame;
+            this._link_style_hooks_src = this._hooks?.linkStyle;
+            this._link_style_hooks = (this._hooks?.linkStyle ?? []).filter((hook) => {
+                if (!hook.active) return true;
+                try {
+                    return hook.active(this._link_style_ctx) !== false;
+                } catch (error) {
+                    console.error?.("canvas hook linkStyle failed", error);
+                    return false;
+                }
+            });
         }
         let style = active.length ? LiteGraph.linkStyles?.resolve(rl, this._link_style_ctx, active) ?? null : null;
-        if (this._hooks?.linkStyle?.length) {
-            this._runHooks("linkStyle", ({ handler }) => {
+        for (const { handler } of this._link_style_hooks) {
+            try {
                 const part = handler(rl, this._link_style_ctx);
                 if (part) style = LinkStyleRegistry.compose(style, part);
-            });
+            } catch (error) {
+                console.error?.("canvas hook linkStyle failed", error);
+            }
         }
         return style;
     }

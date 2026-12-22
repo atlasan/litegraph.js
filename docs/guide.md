@@ -1136,7 +1136,7 @@ Press **Alt+L** to reveal hidden wires in this view and again to restore them. T
 
 In core, `graph.setLinkPresentation(link, { label: "gain", hidden: true })` is one undoable edit. Pass `null` for either field to clear it. Native and ComfyUI 0.4 saves keep six-field tuples and store overrides in `extra.linkPresentation` by link ID. ComfyUI 1.0 exports use link fields. Explicit object fields win on import, including `false` and empty strings.
 
-Extensions can register a per-view style with `canvas.addLinkStyle(resolver)` and badge clicks with `canvas.addPressHandler("overlay", handler)`. Register both disposers with the canvas scope. Overlay handlers run outside nodes before wire and reroute presses.
+Extensions can register a per-view style with `canvas.addLinkStyle(resolver, {active})`; `active(ctx)` is asked once per frame, and while it returns false the resolver is not called for any link, so a style with nothing to show costs nothing per link. Badge clicks use `canvas.addPressHandler("overlay", handler)`. Register both disposers with the canvas scope. Overlay handlers run outside nodes before wire and reroute presses.
 
 Click an input or output socket to pick up a wire, then click a compatible socket or node to connect. Escape cancels the pending wire. A click on empty canvas drops a waypoint reroute and the wire goes on from it; a double click ends the wire there, as a drop on empty space (see waypoints in [Wires and reroutes](#wires-and-reroutes); `LiteGraph.Canvas.Reroute.Waypoints`). Shift-click a connected socket to reconnect it; the original stays in the graph until you drop the wire. The same sockets also support click and drag. Turn off **Click to connect** in **Options → Settings** (`LiteGraph.Canvas.ClickToConnect`) if you prefer drag only.
 
@@ -1176,6 +1176,21 @@ const minimap = canvas.showMinimap();       // or the canvas menu / Alt+M
 minimap.addLayer("bookmarks", (ctx, map) => { const [x, y] = map.toMap([0, 0]); ctx.fillRect(x, y, 3, 3); });
 ```
 
+- **Drawing quality:** **Options → Settings → Canvas → Drawing quality and visual aids** (`LiteGraph.Canvas.Quality`) is `low`, `balanced` (the default) or `high`. Choosing a level sets the visual options it covers once, and each stays tunable on its own afterwards:
+
+  | Setting | Low | Balanced (default) | High |
+  |---|---|---|---|
+  | `LiteGraph.Canvas.LinkStyles` | `[]` | `["labelled"]` | `["labelled", "dim-by-type", "spotlight"]` |
+  | `LiteGraph.Canvas.ValueTypeColors` | `false` | `true` | `true` |
+  | `LiteGraph.Canvas.ConnectedValues` | `false` | `true` | `true` |
+  | `LiteGraph.Canvas.OverviewNodeType` | `false` | `false` | `true` |
+  | `LiteGraph.Group.TitleOverlay` | `false` | `false` | `true` |
+  | `LiteGraph.Canvas.Reroute.LinkMarkers` | `reroutes` | `reroutes` | `last` |
+  | `LiteGraph.Canvas.Reroute.Shape` (Reroute editing) | `dot` | `ring` | `ring` |
+  | `LiteGraph.Canvas.Reroute.Tangents` (Reroute editing) | `horizontal` | `smooth` | `smooth` |
+  | `LiteGraph.Canvas.Reroute.ChainHover`, `.Nub` (Reroute editing) | `false` | `true` | `true` |
+
+  Extensions add their own options with `LiteGraph.addQualityOptions({id: {low, high}})` (balanced is each setting's default; returns a disposer); `LiteGraph.applyQuality(level)` applies a level from code.
 - **Built-in styles:** `spotlight` (links of the selection stay bright, the rest fade), `dim-by-type` (while connecting, or for `canvas.link_type_focus`), `hidden` (`link.hidden`, or types in `LiteGraph.Canvas.HiddenLinkTypes`; not drawn and not clickable), `labelled` (enabled by default, shows the link’s explicit label or the concrete types shared by its endpoints). A style returns `{visible, alpha, color, width, dash, label}`; `alpha` multiplies and `visible: false` wins.
 - To **insert into a connection**, right-click either occupied slot and choose **Insert Node**, pick a connection if the output has several, and choose a compatible node. One undo restores the original wire.
 - **Minimap.** Open it from the canvas menu or with **Alt+M**. It follows the graph in that viewport and redraws in response to graph, viewport, selection and execution-state changes. A click or drag centres the view. View Tools restores the saved minimap preference when re-enabled. A minimap opened directly by the host with `canvas.showMinimap()` stays under the canvas's ownership.

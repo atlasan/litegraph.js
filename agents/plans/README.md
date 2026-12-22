@@ -20,6 +20,8 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 - 2026-12-19: [Groups, multi-line text and tag search](2026-12-19-groups-text-and-search.md) — accepted; zoomed-out group drag, "Edit group" entry, multi-line group titles and group properties, one shared multi-line text editor and widget, search synonyms and tags on core nodes.
 - 2026-12-20: [Host customization seams](2026-12-20-host-customization-seams.md) — done (H1–H4, `LG/dev_host_customization`); quick nodes honour the node filter, an ESM extensions module, a selection-change reason, and node highlight without selection, found by the nunuStudio editor refresh.
 
+- 2026-12-22: [Merged priorities](2026-12-22-merged-priorities.md) — proposed; one must-have and quality-of-life list across LiteGraph and nunuStudio; supersedes `LG/dev_priorities_refresh`.
+
 ## Lifecycle
 
 **Idea → proposal → plan → done**, or deferred, rejected, superseded.

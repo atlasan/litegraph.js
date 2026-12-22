@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>LiteGraph draw benchmark</title>
+<style>body{margin:0}canvas{display:block}</style></head>
+<body><canvas id="c" width="1600" height="1000" tabindex="0"></canvas>
+<script type="module">
+// Draw-cost benchmark (tools/browser/draw-bench.mjs). Query: lib=dev|base, ext=1, only=<names>,
+// reroutes=1, styles=none, n=<grid side>, scale=<zoom>. Writes window.result.
+const q = new URLSearchParams(location.search);
+const lib = await import(`./${q.get('lib')}/litegraph.mini.js`);
+const { LiteGraph, LGraph, LGraphCanvas } = lib;
+if (q.get('ext') === '1') {
+    const ext = await import(`./${q.get('lib')}/litegraph.extensions.mini.js`);
+    const only = q.get('only');
+    ext.registerBundledExtensions(only ? { only: only.split(',') } : {});
+}
+await LiteGraph.LibraryManager?.ready;
+const graph = new LGraph();
+const canvas = new LGraphCanvas(document.getElementById('c'), graph);
+LiteGraph.extensions?.attachCanvas?.(canvas);
+if (q.get('styles') === 'none') LiteGraph.settings?.set('LiteGraph.Canvas.LinkStyles', []);
+const side = Number(q.get('n') ?? 30);
+const nodes = [];
+for (let r = 0; r < side; r++) for (let c = 0; c < side; c++) {
+    const node = LiteGraph.createNode('math/operation');
+    node.pos = [c * 220, r * 140];
+    graph.add(node);
+    nodes.push(node);
+}
+let links = 0;
+for (let i = 1; i < nodes.length; i++) {
+    nodes[i - 1].connect(0, nodes[i], 0); links++;
+    if (i % 3 === 0 && i >= side) { nodes[i - side].connect(0, nodes[i], 1); links++; }
+}
+let reroutes = 0;
+if (q.get('reroutes') === '1' && graph.addReroute) {
+    let k = 0;
+    for (const link of Object.values(graph.links)) {
+        if (k++ % 10) continue;
+        const a = graph.getNodeById(link.origin_id), b = graph.getNodeById(link.target_id);
+        graph.addReroute([(a.pos[0] + b.pos[0]) / 2 + 100, (a.pos[1] + b.pos[1]) / 2 + 30], link);
+        reroutes++;
+    }
+}
+canvas.ds.scale = Number(q.get('scale') ?? 1);
+canvas.ds.offset = [40, 80];
+canvas.stopRendering?.();
+/** the fastest of eight batches, in ms per call: robust to other work on the machine */
+const time = (fn, n) => {
+    fn(); fn();
+    const per = Math.max(5, Math.round(n / 8));
+    let best = Infinity;
+    for (let b = 0; b < 8; b++) {
+        const t = performance.now();
+        for (let i = 0; i < per; i++) fn();
+        best = Math.min(best, (performance.now() - t) / per);
+    }
+    return best;
+};
+const full = time(() => canvas.draw(true, true), 40);
+const back = time(() => { canvas.dirty_bgcanvas = true; canvas.drawBackCanvas(); }, 40);
+const front = time(() => { canvas.dirty_canvas = true; canvas.drawFrontCanvas(); }, 40);
+const pan = time(() => { canvas.ds.offset[0] -= 3; canvas.draw(true, true); }, 40);
+const rect = canvas.canvas.getBoundingClientRect();
+let i = 0;
+const move = time(() => {
+    const x = rect.left + 50 + (i * 37) % 1500, y = rect.top + 50 + (i * 23) % 900; i++;
+    canvas.canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'mouse' }));
+}, 300);
+window.result = { nodes: graph._nodes.length, links, reroutes, extensions: LiteGraph.extensions?.list?.().length ?? 0, full, back, front, pan, move };
+</script></body></html>
