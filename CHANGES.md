@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+# 0.18.3-rc.4
+
+RC4 is `LG/dev` @ `25d5b6e4`: reroute editing, Link tools named outputs and wire selection, drag pan and pan key, keyboard shortcuts, host customization seams H1–H4 and the drawing performance fixes with quality levels. The [RC4 record](agents/executions/2026-12-22-release-rc4.md) links release CI and the nunuStudio re-vendor checks.
+
 * **Host customization seams.** [Plan](agents/plans/2026-12-20-host-customization-seams.md)
   * Hold-a-key-and-click quick nodes honour the node filter, as the canvas menu does: a key places nothing where the graph does not accept its type. `LiteGraph.Canvas.QuickNodes` can hold a map per filter (`{"shader": {"1": "shader/const"}}`). `quickNodeKeys(canvas)` returns the map that applies.
   * `build/litegraph.extensions.js` and `.mini.js`: the bundled editor extensions as an ES module over the core bundle, registering nothing on load. `registerBundledExtensions({only, except, canvas})` picks them; package export `@litegraph/litegraph/extensions`.
