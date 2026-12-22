@@ -121,6 +121,40 @@ The property dialog and bound widgets both call `setProperty`. A widget change e
 
 A host that already has a frame loop can call `graph.start(0, { manual: true })` instead. This runs the normal start lifecycle and waits for pending initialization when necessary. Once the graph is running, call `graph.runStep()` from the host’s frame loop and `graph.stop()` on shutdown. `startAsync(0, { manual: true })` is available when the caller needs a promise.
 
+### Hosting a graph in an engine
+
+An engine that embeds LiteGraph (nunuStudio first) drives graphs through these additive APIs. Without them, everything behaves as before ([host runtime contract](../agents/plans/2026-12-07-host-runtime-contract.md), stage 1).
+
+```js
+const graph = new LGraph(data);
+graph.host = { scene, owner };                  // the host's context: runtime only, never saved
+graph.setClock({ now: () => engine.time * 1000 }); // ms; inner graphs read it too
+graph.config.on_error = "isolate";              // "stop" (default), "isolate" or "continue"
+graph.start(0, { manual: true });
+graph.events.on("graph-stopped", ({ detail }) => release(detail.reason)); // once per stop
+
+LiteGraph.registerPhase("late", { order: 20 });
+const fixed = new LiteGraph.FixedStepper({ rate: 60, max_steps: 5 });
+function frame(dt) {
+  fixed.advance(dt, (step, time) => graph.runPhase("physics", { dt: step, time }));
+  graph.step({ dt, time: engine.time });        // one frame on host timing
+  graph.runPhase("late", { dt });
+}
+```
+
+- **Clock (A1).** `graph.setClock({now})` sets the clock of a graph and its inner graphs; `graph.now()` reads it (ms; `LiteGraph.getTime()` without one). `graph.step({dt, time, fixed_dt})` (seconds) runs one frame (`onBeforeStep`, `runStep`, `onAfterStep`) on that timing: in every inner graph `elapsed_time` is `dt`, `getTime()` is `time` and `fixedtime_lapse` is `fixed_dt`. Without `dt`, the time since the last step on the graph's clock; without `time`, the last step's time plus `dt`. Timer and Delay count simulated time. Nothing global is written, so roots on different clocks step independently. `runStep` keeps its wall-clock timing when you call it directly.
+- **Phases (A2).** `LiteGraph.registerPhase(name, {order, fixed})` and `listPhases()`. A node declares its phases in `static def = { execution: { phases: ["late"] } }` and implements `onPhase(name, {dt, time, phase, graph})`. `graph.runPhase(name, {dt, time})` runs it on a running graph, inner graphs included: it enters subgraph instances (not disabled ones), skips `graph/function` bodies (they run when called) and NEVER and BYPASS nodes, and returns how many nodes ran it. `checkExecution` reports a declared phase that is not registered (`unknown-phase`). `new LiteGraph.FixedStepper({rate, max_steps})` is an accumulator: `advance(dt, fn)` calls `fn(step_dt, time)` per whole step, at most `max_steps` per frame, and drops the rest (`dropped`).
+- **Host context (A3).** `graph.host` is any value, set on the root and read through by inner graphs; `node.getHost()` reads it. It is never serialized, `configure` ignores a `host` field and the loader drops it. A pasted or moved subgraph reads its new root's host.
+- **Error policy (A4).** The root's `config.on_error` (saved with the document, read by `graph.getErrorPolicy()`):
+  - `stop` (default): as before, the error stops the graph.
+  - `isolate`: the failing node is faulted (`node.fault`), its data outputs become `undefined` and steps, actions and phases skip it until `node.clearFault()`, `graph.clearFaults()` or the next `start`; the rest keeps running. `graph.getFaultedNodes()` lists them.
+  - `continue`: the error is reported and the node keeps running.
+
+  Execution, action and phase errors all go through the policy. `node-error` carries `{policy, phase}` (`phase`: `step`, `execute`, `action` or the phase name). `graph-stopped {reason, error, node}` fires once per stop, whatever stopped the graph (`stop`, `error`, or the `reason` passed to `stop({reason})`): it is the one place a host releases what the graph owned.
+- **Traversal and output values (A6).** `graph.visitNodes(fn, {descend, skip_modes})` with `descend` `"none"` (default), `"instances"` (the phase rule) or `"all"`; `fn(node, graph, depth)` returns `false` to skip a node's inner graph or `LGraph.VISIT_STOP` to end. `node.getOutputValue(slot)` (index or name) reads what an output holds now, the value its links carry.
+- **Host metadata (B1).** `static def = { meta: { nunu: { accepts: "Object3D" } } }`, a static `meta`, or `LiteGraph.declareNodeMeta(types, "nunu", value)` puts plain JSON in `getNodeDefinition(type).meta`, frozen. `listNodeDefinitions({meta: (m) => m.nunu?.effect === "write"})` or `{meta: "nunu"}` filters by it. `LiteGraph.getNodeSlots(type)` gives `{inputs, outputs, properties}` from `def.inputs`/`outputs` when declared, else from one probe node, cached. Override `_propertiesForSerialization()` to keep transient state out of saved properties (return a new object; never edit `this.properties`).
+- **Capability probes (B2).** `LiteGraph.registerCapability("xr", {probe: () => !!navigator.xr, description: "WebXR"})`. The built-ins (`browser`, `node`, `sys`, `dom`, `webgl`, `audio`, `midi`, `network`) are registered the same way (`listCapabilities()`). Registered capabilities are checked by `getMissingCapabilities`, `isNodeTypeSupported` and `listNodeDefinitions({supportedOnly})`; unregistered names are not, as before. `graph.checkCapabilities()` returns one `info` issue per missing capability, naming every node that needs it.
+
 **Modes** (`node.mode`) say when a node runs:
 
 | Mode | Runs |

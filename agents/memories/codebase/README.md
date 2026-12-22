@@ -111,7 +111,13 @@ Listed in build order (`build.py` `lib_js_files`):
   2. under `ancestors`, pulls the node's ON_REQUEST inputs (`ExecutionEngine.pull`)
   3. runs `doExecute()` for **ALWAYS** nodes only (`graph._step_node` marks its own turn), reporting `done` once per change
   4. emits `execution-step`
-  - On error it reports through `_reportNodeError` (`node-error` + `error` state), stops, and rethrows (`throw_errors` is true by default).
+  - On error it reports through `_reportNodeError` (`node-error` + `error` state), stops (`stop({reason: "error"})`), and rethrows (`throw_errors` is true by default).
+  - Timing: `graph.getClock()` (own `_clock` or the nearest outer graph's) else `LiteGraph.getTime`. Under `graph.step` the root holds `_hosted {dt, time, fixed_dt}`; an inner `runStep` copies its parent's `_hosted` and then takes that timing instead of the clock, restoring it in `finally`. `_applyStepTiming` also writes it into every inner graph.
+- **Host runtime contract stage 1** (`lgraph.js`, `lgraphnode.js`, `execution.js`, `litegraph.js`; [plan](../../plans/2026-12-07-host-runtime-contract.md), `test/host-runtime.test.js`):
+  - `graph.host` is a getter over `_host` up the `_subgraph_node` chain. Configure skips `LGraph.HOST_RUNTIME_FIELDS`, and the loader drops `host` (`GRAPH_RUNTIME`).
+  - Error policy: `getErrorPolicy()` reads the root `config.on_error`. Only the catch blocks of `doExecute`/`actionDo` (the innermost node: `error.node` unset) and `runPhase` call `_handleNodeError`; under `stop` it returns false and the old rethrow runs. `isolate` calls `node._setFault`, which sets `_fault`, adds the node to `root._faults` and sets its data outputs to `undefined`. `runStep` checks `_fault` only while `root._faults` is non-empty, and `doExecute`/`actionDo` return early on it. `start` calls `clearFaults()`. `stop` sets `_stop_reason` and emits `graph-stopped` after `onStop`.
+  - `visitNodes` is the shared walk. `runPhase` uses it with `descend: "instances"` (skips `static runsOnCall` types, i.e. `NodeFunction`) and skips NEVER/BYPASS nodes and disabled subgraphs. Phases are declared in `normalizeDeclaration` (`phases`). `ExecutionEngine.check` reports `unknown-phase`.
+  - Registries on `LiteGraph`: `phases` (`registerPhase`, `listPhases`), `capabilities` (`BUILTIN_CAPABILITIES` plus `registerCapability`; `getRuntimeCapabilities` runs every probe), `describeNodeType(...).meta` (`LiteGraphClass.freezeMeta`, `declareNodeMeta`) and the `getNodeSlots` cache (`_node_slots`, keyed by the definition object). `FixedStepper` is in `execution.js`.
 - **Order:** topological levels, with ties broken by `priority`. Only nodes with an `onExecute` take part.
 - **Other modes:**
   - **ON_EVENT:** receives actions only.

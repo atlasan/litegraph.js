@@ -27,6 +27,12 @@ export class LGraph {
     static STATUS_RUNNING = 2;
 
     /** top-level document fields modelled by this runtime; any other loaded field is preserved verbatim on serialize */
+    /** returned by a `visitNodes` callback: ends the walk */
+    static VISIT_STOP = Symbol("LGraph.VISIT_STOP");
+
+    /** runtime fields a host sets (host context, clock, faults): never read from a document */
+    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason"]);
+
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
 
     /** Node types whose unmarked documents need an explicit NBC-4/5 import choice. */
@@ -585,6 +591,8 @@ export class LGraph {
         if (this.status === LGraph.STATUS_RUNNING) return;
         if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval, { manual });
         this.initialization_error = null;
+        // a restart clears the faults the isolate policy set (A4)
+        if (this._faults?.size) this.clearFaults();
 
         this.status = LGraph.STATUS_RUNNING;
         try {
@@ -599,7 +607,7 @@ export class LGraph {
         }
         if (this.status !== LGraph.STATUS_RUNNING) return;
 
-        this.starttime = LiteGraph.getTime();
+        this.starttime = this.now();
         this.last_update_time = this.starttime;
         this._shareTiming();
         if (!this._subgraph_node) this.reportExecutionState(null, "reset");
@@ -641,9 +649,9 @@ export class LGraph {
      * set by doExecute and actionDo), so outer graphs report it with its path. Used by `runStep`
      * and by event entry points outside a step.
      */
-    _reportNodeError(error) {
-        const failing = typeof error?.node?.getPath === "function" ? error.node : null;
-        this._emit("node-error", { error, node: failing, path: failing?.getPath() ?? null });
+    _reportNodeError(error, { policy, phase } = {}) {
+        const failing = this._failingNode(error);
+        this._emit("node-error", { error, node: failing, path: failing?.getPath() ?? null, policy: policy ?? this.getErrorPolicy(), phase: phase ?? null });
         if (failing?.graph && failing.execution_state?.status !== "error") {
             failing.graph.reportExecutionState(failing, "error", { message: error?.message ?? String(error) });
         }
@@ -669,6 +677,228 @@ export class LGraph {
         }
     }
 
+    // ---- host runtime contract (A1 clock, A3 host, A4 error policy, A6 traversal, A2 phases) ----
+
+    /**
+     * Sets the clock this graph and its inner graphs read (A1): an object with `now()` returning
+     * milliseconds, like `LiteGraph.getTime`. `null` goes back to `LiteGraph.getTime`. Not saved.
+     * @param {{now: () => number}|null} clock
+     * @returns {this}
+     */
+    setClock(clock) {
+        if (clock != null && typeof clock.now !== "function") throw new TypeError("graph.setClock: the clock needs a now() method returning milliseconds");
+        this._clock = clock ?? null;
+        return this;
+    }
+
+    /** @returns {{now: () => number}|null} the clock set on this graph or the nearest outer graph, or null (LiteGraph.getTime) */
+    getClock() {
+        for (let graph = this; graph; graph = graph._subgraph_node?.graph) {
+            if (graph._clock) return graph._clock;
+        }
+        return null;
+    }
+
+    /** @returns {number} the current time of this graph's clock, in milliseconds (`LiteGraph.getTime()` without one) */
+    now() {
+        const clock = this.getClock();
+        return clock ? clock.now() : LiteGraph.getTime();
+    }
+
+    /**
+     * Runs one step on host timing (A1), as one frame of the execution loop: `onBeforeStep`,
+     * `runStep`, `onAfterStep`. Every inner graph reads the same timing: `elapsed_time` is `dt`,
+     * `globaltime` (`getTime()`) is `time` and `fixedtime_lapse` is `fixed_dt`. Nothing global is
+     * written. Without `dt`, the time since the previous step on this graph's clock; without
+     * `time`, the previous step's time plus `dt`.
+     * @param {{dt?: number, time?: number, fixed_dt?: number}} [timing] - seconds
+     * @returns {boolean} true when the graph is still running after the step
+     */
+    step({ dt, time, fixed_dt } = {}) {
+        const now = this.now();
+        if (dt == null) dt = this._step_now != null ? Math.max(0, (now - this._step_now) * 0.001) : 0;
+        if (typeof dt !== "number" || !Number.isFinite(dt) || dt < 0) throw new TypeError("graph.step: dt must be a finite number of seconds, 0 or more");
+        if (time == null) time = (this._step_time ?? 0) + dt;
+        if (typeof time !== "number" || !Number.isFinite(time)) throw new TypeError("graph.step: time must be a finite number of seconds");
+        fixed_dt ??= this.fixedtime_lapse;
+        const timing = { dt, time, fixed_dt };
+        this._step_now = now;
+        this._step_time = time;
+        this._applyStepTiming(timing, 0);
+        const outer = this._hosted;
+        this._hosted = timing;
+        try {
+            this.processCallbackHandlers("onBeforeStep", { def_cb: this.onBeforeStep });
+            this.runStep(1, !this.catch_errors);
+            this.processCallbackHandlers("onAfterStep", { def_cb: this.onAfterStep });
+        } finally {
+            this._hosted = outer;
+        }
+        return this.status === LGraph.STATUS_RUNNING;
+    }
+
+    /** @returns {object[]} the nodes faulted under the isolate policy, in this document (A4) */
+    getFaultedNodes() {
+        const faults = this.rootGraph._faults;
+        return faults ? [...faults].filter((node) => node.graph && node._fault) : [];
+    }
+
+    /** clears every fault the isolate policy set in this document (`start` does it too) */
+    clearFaults() {
+        const faults = this.rootGraph._faults;
+        if (!faults) return 0;
+        const nodes = [...faults];
+        for (const node of nodes) node.clearFault();
+        faults.clear();
+        return nodes.length;
+    }
+
+    /** gives this graph and its inner graphs a host step's timing (read by event chains outside their step) */
+    _applyStepTiming(timing, depth) {
+        this.globaltime = timing.time;
+        this.elapsed_time = timing.dt;
+        this.fixedtime_lapse = timing.fixed_dt;
+        this.last_update_time = this._step_now ?? this.last_update_time;
+        if (depth >= (LiteGraph.subgraph_max_depth ?? 32)) return;
+        for (const node of this._nodes) {
+            const inner = node.subgraph;
+            if (inner && inner !== this) inner._applyStepTiming(timing, depth + 1);
+        }
+    }
+
+    /**
+     * The host's own context (A3): any value, set on the root graph and read through by its inner
+     * graphs (an inner graph may set its own). Runtime only: never saved, refused by `configure` and
+     * the loader. Nodes read it with `node.getHost()`.
+     */
+    get host() {
+        for (let graph = this; graph; graph = graph._subgraph_node?.graph) {
+            if (graph._host !== undefined) return graph._host;
+        }
+        return null;
+    }
+
+    set host(value) {
+        this._host = value ?? undefined;
+    }
+
+    /**
+     * The document's error policy (A4), from the root graph's `config.on_error`:
+     * `"stop"` (default: a node error stops the graph), `"isolate"` (the node is faulted and
+     * skipped until `node.clearFault()` or the next start; the rest keeps running) or `"continue"`
+     * (the error is reported and the node keeps running).
+     * @returns {"stop"|"isolate"|"continue"}
+     */
+    getErrorPolicy() {
+        const policy = this.rootGraph.config?.on_error;
+        return policy === "isolate" || policy === "continue" ? policy : "stop";
+    }
+
+    /** the node an error names (the innermost failing node), or null */
+    _failingNode(error) {
+        return typeof error?.node?.getPath === "function" ? error.node : null;
+    }
+
+    /**
+     * A node error under the `isolate` or `continue` policy: reports `node-error {policy, phase}` on
+     * the root graph and, under `isolate`, faults the node. Called where the error leaves the node.
+     * @returns {boolean} false under `stop` (the caller rethrows, as before)
+     */
+    _handleNodeError(error, node, phase) {
+        const root = this.rootGraph;
+        const policy = root.getErrorPolicy();
+        if (policy === "stop") return false;
+        if (error && typeof error === "object" && !error.node) {
+            try { error.node = node; } catch { /* a frozen error keeps its fields */ }
+        }
+        if (policy === "isolate") node._setFault(error, phase);
+        try { root._reportNodeError(error, { policy, phase }); }
+        catch (reportError) { LiteGraph.log_error("lgraph", "node error report failed", reportError); }
+        return true;
+    }
+
+    /**
+     * Visits the nodes of this graph (A6), and of inner graphs by `descend`:
+     * `"none"` (default), `"instances"` (subgraph instances, not `graph/function` bodies, which run
+     * only when called) or `"all"`. `fn(node, graph, depth)` returning `false` skips that node's
+     * inner graph; returning `LGraph.VISIT_STOP` ends the walk. Nodes whose mode is in `skip_modes`
+     * are not visited, nor their inner graphs.
+     * @param {(node: object, graph: LGraph, depth: number) => unknown} fn
+     * @param {{descend?: "none"|"instances"|"all", skip_modes?: number[]}} [options]
+     * @returns {boolean} false when the walk was ended by `LGraph.VISIT_STOP`
+     */
+    visitNodes(fn, { descend = "none", skip_modes = null } = {}) {
+        if (typeof fn !== "function") throw new TypeError("graph.visitNodes: a function is required");
+        const all = descend === "all";
+        const enter = all || descend === "instances";
+        const limit = LiteGraph.subgraph_max_depth ?? 32;
+        const visit = (graph, depth) => {
+            const nodes = graph._nodes;
+            for (let index = 0; index < nodes.length; index++) {
+                const node = nodes[index];
+                if (skip_modes && skip_modes.includes(node.mode)) continue;
+                const result = fn(node, graph, depth);
+                if (result === LGraph.VISIT_STOP) return false;
+                if (!enter || result === false) continue;
+                const inner = node.subgraph;
+                if (!inner || inner === graph || depth >= limit) continue;
+                if (!all && node.constructor?.runsOnCall) continue;
+                if (!visit(inner, depth + 1)) return false;
+            }
+            return true;
+        };
+        return visit(this, 0);
+    }
+
+    /**
+     * Runs a registered phase (A2, `LiteGraph.registerPhase`): every node that declares it in
+     * `def.execution.phases` gets `onPhase(name, {dt, time, phase, graph})`. The walk enters subgraph
+     * instances (not disabled ones), skips `graph/function` bodies (they run when called) and skips
+     * NEVER and BYPASS nodes. Given `dt` or `time`, the graphs take that timing first, as in `step`.
+     * Errors follow the error policy (`node-error` with `phase`). Only runs while the graph runs.
+     * @param {string} name
+     * @param {{dt?: number, time?: number}} [timing] - seconds
+     * @returns {number} the nodes that ran the phase
+     */
+    runPhase(name, { dt, time } = {}) {
+        if (!LiteGraph.phases.has(name)) throw new Error(`graph.runPhase: unknown phase "${name}"; register it with LiteGraph.registerPhase`);
+        if (this.status !== LGraph.STATUS_RUNNING || this.getExecutionBlockReason()) return 0;
+        if (dt != null || time != null) {
+            const timing = { dt: dt ?? this.elapsed_time, time: time ?? this.globaltime, fixed_dt: this.fixedtime_lapse };
+            this._applyStepTiming(timing, 0);
+        }
+        const context = { phase: name, dt: dt ?? this.elapsed_time, time: time ?? this.globaltime, graph: this };
+        let count = 0;
+        LiteGraph._dispatch_depth = (LiteGraph._dispatch_depth || 0) + 1;
+        try {
+            this.visitNodes((node) => {
+                if (this.status !== LGraph.STATUS_RUNNING) return LGraph.VISIT_STOP;
+                if (node.subgraph && (node.enabled === false || node.properties?.enabled === false)) return false;
+                if (node._fault || typeof node.onPhase !== "function") return;
+                const phases = ExecutionEngine.declarationOf(node)?.phases;
+                if (!phases || !phases.includes(name)) return;
+                count++;
+                try {
+                    node.onPhase(name, context);
+                } catch (error) {
+                    if (error && typeof error === "object" && !error.node) {
+                        try { error.node = node; } catch { /* a frozen error keeps its fields */ }
+                    }
+                    if (node.graph?._handleNodeError(error, node, name)) return;
+                    this.errors_in_execution = true;
+                    this._reportNodeError(error, { policy: "stop", phase: name });
+                    try { this.stop({ reason: "error", error, node }); } catch (cleanupError) { LiteGraph.log_error("Graph error cleanup failed", cleanupError); }
+                    if (LiteGraph.throw_errors) throw error;
+                    LiteGraph.log_warn("lgraph", `Error in phase ${name}`, error);
+                    return LGraph.VISIT_STOP;
+                }
+            }, { descend: "instances", skip_modes: [LiteGraph.NEVER, LiteGraph.BYPASS] });
+        } finally {
+            LiteGraph._dispatch_depth--;
+        }
+        return count;
+    }
+
     /**
      * Stops the execution loop of the graph
      * @method stop execution
@@ -680,6 +910,7 @@ export class LGraph {
             return;
         }
         this.status = LGraph.STATUS_STOPPED;
+        this._stop_reason = { reason: options?.reason ?? "stop", error: options?.error, node: options?.node ?? null };
         if (this.execution_timer_id != null) {
             if (this.execution_timer_id != -1) {
                 clearInterval(this.execution_timer_id);
@@ -690,6 +921,11 @@ export class LGraph {
         try { this.processCallbackHandlers("onStopEvent", { def_cb: this.onStopEvent, on_result: (value) => this._trackCleanup(value) }); }
         catch (error) { errors.push(error); }
         try { this.sendEventToAllNodes("onStop", undefined, null); }
+        catch (error) { errors.push(error); }
+        // the single cleanup point for hosts: once per stop, whatever stopped the graph (A4)
+        const stopped = this._stop_reason;
+        this._stop_reason = null;
+        try { this._emit("graph-stopped", stopped); }
         catch (error) { errors.push(error); }
         if (errors.length === 1) throw errors[0];
         if (errors.length) throw new AggregateError(errors, "Graph stop failed");
@@ -756,12 +992,22 @@ export class LGraph {
         if (this.getExecutionBlockReason()) return;
         // an inner graph keeps its parent's clock origin (B13)
         const parent = this._subgraph_node?.graph;
-        if (parent && this.starttime !== parent.starttime) {
-            this.starttime = parent.starttime;
-            this.last_update_time = Math.max(this.last_update_time, parent.last_update_time);
+        // a host step (graph.step) gives the timing; an inner graph takes its parent's (A1)
+        const outerHosted = this._hosted;
+        const hosted = parent ? (this._hosted = parent._hosted ?? null) : outerHosted;
+        const clock = this.getClock();
+        const start = clock ? clock.now() : LiteGraph.getTime();
+        if (hosted) {
+            this.globaltime = hosted.time;
+            this.elapsed_time = hosted.dt;
+            this.fixedtime_lapse = hosted.fixed_dt;
+        } else {
+            if (parent && this.starttime !== parent.starttime) {
+                this.starttime = parent.starttime;
+                this.last_update_time = Math.max(this.last_update_time, parent.last_update_time);
+            }
+            this.globaltime = 0.001 * (start - this.starttime);
         }
-        const start = LiteGraph.getTime();
-        this.globaltime = 0.001 * (start - this.starttime);
         const rules = ExecutionEngine.rulesFor(this);
         const wasStepping = this._stepping;
         const outerScope = ExecutionEngine._scope;
@@ -781,9 +1027,12 @@ export class LGraph {
                 // Changes made during one cycle take effect in the following cycle.
                 const nodes = this._nodes_executable ?? this._nodes;
                 const count = limit == null ? nodes.length : Math.max(0, Math.min(nodes.length, limit));
+                // nodes faulted under the isolate policy sit out (A4); nothing to check otherwise
+                const faulted = !!(parent ? this.rootGraph : this)._faults?.size;
                 for (let index = 0; index < count; index++) {
                     const node = nodes[index];
                     if (node.graph !== this) continue;
+                    if (faulted && node._fault) continue;
                     if (rules.legacy ? LiteGraph.use_deferred_actions : (rules.delivery === "deferred" || node._waiting_actions?.length)) node.executePendingActions();
                     // a BYPASS node takes the turn too, so the values it passes on stay current
                     if ((node.mode === LiteGraph.ALWAYS || node.mode === LiteGraph.BYPASS) && node.doExecute) {
@@ -791,7 +1040,7 @@ export class LGraph {
                         this._step_node = node; // its own turn: runStep reports it below
                         try { node.doExecute(); } finally { this._step_node = null; }
                         // one message per change, not one per step
-                        if (!node.constructor.reportsExecutionStatus && node.execution_state?.status !== "done") this.reportExecutionState(node, "status", { status: "done" });
+                        if (!node.constructor.reportsExecutionStatus && node.execution_state?.status !== "done" && !node._fault) this.reportExecutionState(node, "status", { status: "done" });
                     }
                 }
                 this.fixedtime += this.fixedtime_lapse;
@@ -804,19 +1053,22 @@ export class LGraph {
             this.errors_in_execution = false;
         } catch (error) {
             this.errors_in_execution = true;
-            this._reportNodeError(error);
-            try { this.stop(); } catch (cleanupError) { LiteGraph.log_error("Graph error cleanup failed", cleanupError); }
+            this._reportNodeError(error, { phase: "step" });
+            try { this.stop({ reason: "error", error, node: this._failingNode(error) }); } catch (cleanupError) { LiteGraph.log_error("Graph error cleanup failed", cleanupError); }
             if (do_not_catch_errors || LiteGraph.throw_errors) throw error;
             LiteGraph.log_warn("lgraph", "Error during execution", error);
         } finally {
             LiteGraph._dispatch_depth--;
             this._stepping = wasStepping;
             ExecutionEngine._scope = outerScope;
-            const now = LiteGraph.getTime();
+            const now = clock ? clock.now() : LiteGraph.getTime();
             this.execution_time = 0.001 * Math.max(1, now - start);
-            this.globaltime += this.execution_time;
-            this.elapsed_time = (now - this.last_update_time) * 0.001;
-            this.last_update_time = now;
+            if (parent) this._hosted = outerHosted;
+            if (!hosted) {
+                this.globaltime += this.execution_time;
+                this.elapsed_time = (now - this.last_update_time) * 0.001;
+                this.last_update_time = now;
+            }
             resetExecutionState();
         }
     }
@@ -2973,6 +3225,31 @@ export class LGraph {
     }
 
     /**
+     * Checks the document's nodes against the runtime capabilities (B2, `LiteGraph.registerCapability`):
+     * one `info` issue per missing capability, naming every node (subgraphs included) that needs it.
+     * @param {{runtime?: Set<string>}} [options] - the capabilities to check against (default: probed now)
+     * @returns {Array<{code: "missing-capability", severity: "info", capability: string, description: string, node: object, nodes: object[], paths: string[], message: string}>}
+     */
+    checkCapabilities({ runtime = LiteGraph.getRuntimeCapabilities() } = {}) {
+        const users = new Map();
+        this.rootGraph.visitNodes((node) => {
+            for (const capability of LiteGraph.getMissingCapabilities(node.type, runtime)) {
+                if (!users.has(capability)) users.set(capability, []);
+                users.get(capability).push(node);
+            }
+        }, { descend: "all" });
+        return [...users].map(([capability, nodes]) => {
+            const description = LiteGraph.capabilities.get(capability)?.description ?? "";
+            const titles = [...new Set(nodes.map((node) => node.title || node.type))];
+            return {
+                code: "missing-capability", severity: "info", capability, description,
+                node: nodes[0], nodes, paths: nodes.map((node) => node.getPath()),
+                message: `${nodes.length} node${nodes.length === 1 ? "" : "s"} need${nodes.length === 1 ? "s" : ""} ${capability}${description ? ` (${description})` : ""}, which this runtime lacks: ${titles.slice(0, 4).join(", ")}${titles.length > 4 ? ` and ${titles.length - 4} more` : ""}`,
+            };
+        });
+    }
+
+    /**
      * Applies the model's default modes to the nodes of declared types (one undo step).
      * @returns {number} the nodes changed
      */
@@ -3362,6 +3639,7 @@ export class LGraph {
         this._foreign_fields = {};
         for (let i in data) {
             if (["nodes", "groups", "id", "revision", "state", "reroutes", "floatingLinks", "subgraphs", "rootGraph", "compatibilityResolver", "unmarkedCompatibilityProfile"].includes(i)) continue; // handled explicitly
+            if (LGraph.HOST_RUNTIME_FIELDS.includes(i)) continue; // the host's runtime attachments are never loaded (A3)
             if (!LGraph.serialized_fields.includes(i) && !i.startsWith("_") && !(i in this)) {
                 // not part of this runtime's model (e.g. another editor's document state): keep it for serialize
                 this._foreign_fields[i] = LiteGraph.cloneObject(data[i]);

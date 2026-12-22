@@ -3,6 +3,15 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Host runtime contract, stage 1.** Additive APIs for engines that embed LiteGraph; without them nothing changes. [Plan](agents/plans/2026-12-07-host-runtime-contract.md) · [Guide](docs/guide.md#hosting-a-graph-in-an-engine)
+  * Host clock: `graph.setClock({now})`, `graph.now()` and `graph.step({dt, time, fixed_dt})`. Every inner graph reads the step's timing, so Timer and Delay count simulated time and roots on different clocks step independently without touching `LiteGraph.getTime`.
+  * Phases: `LiteGraph.registerPhase(name, {order, fixed})`, `def.execution.phases` with `onPhase(name, {dt, time})`, and `graph.runPhase(name)`. It enters subgraph instances, skips `graph/function` bodies and NEVER/BYPASS nodes. `LiteGraph.FixedStepper({rate, max_steps})` is a catch-up accumulator. `checkExecution` reports an unregistered phase (`unknown-phase`).
+  * Host context: `graph.host`, read through by inner graphs, and `node.getHost()`; never saved, ignored by `configure` and dropped by the loader.
+  * Error policy: the root's `config.on_error` is `stop` (default, as before), `isolate` (fault the node and skip it until `clearFault()` or restart, keep running) or `continue`. `node-error` carries `{policy, phase}`; `graph-stopped {reason}` fires once per stop.
+  * `graph.visitNodes(fn, {descend, skip_modes})` and `node.getOutputValue(slot)`.
+  * Host metadata: `def.meta.<namespace>` (or `LiteGraph.declareNodeMeta`) in `getNodeDefinition(type).meta`, `listNodeDefinitions({meta})`, `LiteGraph.getNodeSlots(type)`; `_propertiesForSerialization()` is a documented hook.
+  * Capability probes: `LiteGraph.registerCapability(name, {probe, description})`, with the built-ins registered the same way; `graph.checkCapabilities()` gives one issue per missing capability.
+
 * **Host customization seams.** [Plan](agents/plans/2026-12-20-host-customization-seams.md)
   * Hold-a-key-and-click quick nodes honour the node filter, as the canvas menu does: a key places nothing where the graph does not accept its type. `LiteGraph.Canvas.QuickNodes` can hold a map per filter (`{"shader": {"1": "shader/const"}}`). `quickNodeKeys(canvas)` returns the map that applies.
   * `build/litegraph.extensions.js` and `.mini.js`: the bundled editor extensions as an ES module over the core bundle, registering nothing on load. `registerBundledExtensions({only, except, canvas})` picks them; package export `@litegraph/litegraph/extensions`.

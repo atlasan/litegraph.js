@@ -331,9 +331,69 @@ export class LGraphNode {
         LiteGraph.log_debug("lgraphnode", "configure complete",this);
     }
 
-    /** Selects saved properties before their JSON clone. */
+    /**
+     * Selects the properties `serialize` saves, before their JSON clone (B1, a documented hook).
+     * Override it to keep transient state out of saved properties: return a new object without
+     * those keys (never edit `this.properties`). The default saves every property.
+     * @returns {object}
+     */
     _propertiesForSerialization() {
         return this.properties;
+    }
+
+    /** @returns {*} the host context of this node's root graph (`graph.host`, A3), or null */
+    getHost() {
+        return this.graph?.host ?? null;
+    }
+
+    /**
+     * The value an output holds now (A6): what the node last set with `setOutputData`, the value
+     * its links carry. `serialize` clears the output's own copy; the links keep it, so it is read
+     * from them then.
+     * @param {number|string} slot - index or name
+     * @returns {*} the value, or undefined for an unknown slot
+     */
+    getOutputValue(slot) {
+        const index = typeof slot === "string" ? this.findOutputSlot(slot) : slot;
+        const output = Number.isInteger(index) ? this.outputs?.[index] : null;
+        if (!output) return undefined;
+        if ("_data" in output) return output._data;
+        for (const id of output.links ?? []) {
+            const link = this.graph?.links?.[id];
+            if (link && "data" in link) return link.data;
+        }
+        return undefined;
+    }
+
+    /**
+     * The fault the isolate error policy set (A4): `{error, phase, time}`, or null. A faulted node is
+     * skipped by steps, actions and phases until `clearFault()` or the next start.
+     */
+    get fault() {
+        return this._fault ?? null;
+    }
+
+    /** faults this node under the isolate policy: its data outputs go `undefined` */
+    _setFault(error, phase) {
+        const root = this.graph?.rootGraph;
+        this._fault = { error, phase: phase ?? null, time: LiteGraph.getTime() };
+        (root ? (root._faults ??= new Set()) : null)?.add(this);
+        this.outputs?.forEach((output, index) => {
+            if (output.type === LiteGraph.EVENT || output.type === LiteGraph.ACTION) return;
+            this.setOutputData(index, undefined);
+        });
+    }
+
+    /**
+     * Clears a fault the isolate policy set: the node runs again.
+     * @returns {boolean} true when the node was faulted
+     */
+    clearFault() {
+        if (!this._fault) return false;
+        delete this._fault;
+        this.graph?.rootGraph._faults?.delete(this);
+        if (this.execution_state?.status === "error") this.graph?.reportExecutionState(this, "reset");
+        return true;
     }
 
     /**
@@ -1134,7 +1194,7 @@ export class LGraphNode {
         if (this.graph?.getExecutionBlockReason()) return;
         if (!(LiteGraph._dispatch_depth > 0) && this.graph) return this._dispatchEvent(() => this.doExecute(param, options));
         const graph = this.graph;
-        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment) return;
+        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment || this._fault) return;
         const rules = ExecutionEngine.rulesFor(graph);
         // outside legacy the call id is the scope id (one call id, flows step 4)
         options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || `${this.id}_exec_${LiteGraph.uuidv4()}`;
@@ -1173,9 +1233,12 @@ export class LGraphNode {
             this.exec_version = previousExecution;
             graph.nodes_executedAction[this.id] = previousAction;
             // the innermost failing node names itself; outer graphs (subgraphs) report it and its path
+            const innermost = !(error && typeof error === "object" && error.node);
             if (error && typeof error === "object" && !error.node) {
                 try { error.node = this; } catch { /* a frozen error keeps its fields */ }
             }
+            // the isolate and continue policies stop the error here (A4); stop rethrows, as before
+            if (innermost && graph._handleNodeError(error, this, "execute")) return;
             throw error;
         } finally {
             // A callback may remove this node or clear its graph.
@@ -1250,7 +1313,7 @@ export class LGraphNode {
             });
         }
         const graph = this.graph;
-        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment) return;
+        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment || this._fault) return;
         const rules = ExecutionEngine.rulesFor(graph);
         options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || `${this.id}_${action || "action"}_${LiteGraph.uuidv4()}`;
         if (!rules.legacy) {
@@ -1286,9 +1349,11 @@ export class LGraphNode {
             if (reportRun) this._reportRunDone();
         } catch (error) {
             graph.nodes_executedAction[this.id] = previousCall;
+            const innermost = !(error && typeof error === "object" && error.node);
             if (error && typeof error === "object" && !error.node) {
                 try { error.node = this; } catch { /* a frozen error keeps its fields */ }
             }
+            if (innermost && graph._handleNodeError(error, this, "action")) return;
             throw error;
         } finally {
             graph.nodes_actioning[this.id] = previousAction || false;

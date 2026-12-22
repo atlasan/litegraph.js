@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-22 | [Host runtime contract stage 1](2026-12-22-host-stage1.md) | A1 clock, A2 phases, A3 host, A4 error policy, A6 traversal, B1 metadata, B2 capability probes; nunuStudio pairing on `nunu_host_stage1`; Proving Ground 33/33, nunu 144/145 (one pre-existing failure) |
 | 2026-12-20 | [Reroutes R9: wires and reroutes docs, settings reference](2026-12-20-reroutes-r9.md) | The guide's "Wires and reroutes" section with one gesture table; generated `docs/settings.md` with a freshness test |
 | 2026-12-20 | [Reroutes R8: legacy Reroute nodes](2026-12-20-reroutes-r8.md) | Built-in pass-through `Reroute` node type; convert to native reroutes and back; `RerouteNodesOnLoad`; runner test |
 | 2026-12-20 | [Reroutes R7: reroute commands](2026-12-20-reroutes-r7.md) | Straighten (Q), Select the chains, Remove the reroutes on links, Insert a reroute (R); `straightenReroutes`, `unrouteLinks` |

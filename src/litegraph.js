@@ -24,7 +24,7 @@ import { PanelBuilder, defaultPanelEditors } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
 import { PackRegistry } from "./packs.js";
 import { ExecutionState } from "./executionstate.js";
-import { ExecutionEngine } from "./execution.js";
+import { ExecutionEngine, FixedStepper } from "./execution.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
 import { LayoutRegistry } from "./layout.js";
 import { NodePalette } from "./palette.js";
@@ -68,6 +68,21 @@ function createNodeBadgeRegistry() {
         },
     };
 }
+
+/** the meta of a definition without host metadata (B1) */
+const EMPTY_META = Object.freeze({});
+
+/** built-in runtime capabilities (B2), registered like host ones */
+const BUILTIN_CAPABILITIES = [
+    { name: "browser", description: "a web browser", probe: () => isBrowser() },
+    { name: "node", description: "Node.js or Bun", probe: () => isNode() || isBun() },
+    { name: "sys", description: "system access (files, processes): Node.js or Bun", probe: () => isNode() || isBun() },
+    { name: "dom", description: "a DOM document", probe: () => typeof document !== "undefined" && !!document?.createElement },
+    { name: "webgl", description: "WebGL", probe: () => typeof WebGLRenderingContext !== "undefined" || typeof WebGL2RenderingContext !== "undefined" },
+    { name: "audio", description: "Web Audio", probe: () => typeof AudioContext !== "undefined" || typeof globalThis.webkitAudioContext !== "undefined" },
+    { name: "midi", description: "Web MIDI", probe: () => typeof navigator !== "undefined" && typeof navigator.requestMIDIAccess === "function" },
+    { name: "network", description: "network requests", probe: () => true },
+];
 
 export class LiteGraphClass {
 
@@ -205,6 +220,11 @@ export class LiteGraphClass {
     searchbox_extras = {}; // used to add extra features to the search box
     node_definitions = {}; // metadata per registered type, readable without creating a node (see getNodeDefinition)
     capability_rules = []; // [{match, capabilities}] from declareCapabilities, also applied to later registrations
+    /** runtime capabilities by name (B2): {name, probe, description, builtin}; see registerCapability */
+    capabilities = new Map(BUILTIN_CAPABILITIES.map((entry) => [entry.name, Object.freeze({ ...entry, builtin: true })]));
+    /** host phases by name (A2): {name, order, fixed, description}; see registerPhase */
+    phases = new Map();
+    _node_slots = new Map(); // getNodeSlots cache, by type
     auto_sort_node_types = false; // [true!] If set to true, will automatically sort node types / categories in the context menus
 
     node_box_coloured_when_on = false; // [true!] this make the nodes box (top left circle) coloured when triggered (execute/action), visual feedback
@@ -335,6 +355,7 @@ export class LiteGraphClass {
         this.CallbackHandler = CallbackHandler;
         this.ExecutionState = ExecutionState;
         this.ExecutionEngine = ExecutionEngine;
+        this.FixedStepper = FixedStepper;
         this.LibraryManager ??= new LibraryManager();
 
         this.setupPlatform();
@@ -448,7 +469,85 @@ export class LiteGraphClass {
             outputs: slots(own.outputs),
             // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
             execution,
+            // open host metadata by namespace (B1): plain JSON, frozen
+            meta: LiteGraphClass.freezeMeta(type, own.meta, base_class.meta),
         });
+    }
+
+    /**
+     * The `meta` of a definition (B1): the class's `def.meta` and static `meta` merged by namespace
+     * (`def.meta` wins), as a frozen plain-JSON copy. Values that are not JSON are dropped with a warning.
+     */
+    static freezeMeta(type, ...sources) {
+        const merged = {};
+        for (const source of sources.reverse()) {
+            if (!source || typeof source !== "object") continue;
+            for (const [namespace, value] of Object.entries(source)) merged[namespace] = value;
+        }
+        if (!Object.keys(merged).length) return EMPTY_META;
+        let copy;
+        try { copy = JSON.parse(JSON.stringify(merged)); }
+        catch (error) {
+            console.warn(`LiteGraph: ${type}: def.meta is not JSON (${error?.message ?? error}); ignored`);
+            return EMPTY_META;
+        }
+        const freeze = (value) => {
+            if (value && typeof value === "object") { Object.values(value).forEach(freeze); Object.freeze(value); }
+            return value;
+        };
+        return freeze(copy);
+    }
+
+    /**
+     * Sets host metadata on registered node types without editing their classes (B1): the value is
+     * stored under `namespace` (`def.meta.<namespace>` is the in-class form) and the definitions are
+     * recomputed. `undefined` removes the namespace.
+     * @param {string|string[]} types
+     * @param {string} namespace - e.g. "nunu"
+     * @param {object|undefined} value - plain JSON
+     */
+    declareNodeMeta(types, namespace, value) {
+        if (typeof namespace !== "string" || !namespace) throw new TypeError("declareNodeMeta: a namespace is required");
+        for (const type of Array.isArray(types) ? types : [types]) {
+            const base_class = this.registered_node_types[type];
+            if (!base_class) continue;
+            const meta = Object.prototype.hasOwnProperty.call(base_class, "meta") && base_class.meta ? { ...base_class.meta } : {};
+            if (value === undefined) delete meta[namespace];
+            else meta[namespace] = value;
+            base_class.meta = meta;
+            this.refreshNodeDefinition(type);
+        }
+    }
+
+    /**
+     * The slots and default properties of a node type (B1): from `def.inputs`/`def.outputs` when the
+     * class declares them, else from one node built for the purpose (never added to a graph),
+     * cached until the type is registered again.
+     * @param {string} type
+     * @returns {{inputs: Array<{name: string, type: *}>, outputs: Array<{name: string, type: *}>, properties: object, declared: boolean}|null}
+     */
+    getNodeSlots(type) {
+        const def = this.getNodeDefinition(type);
+        if (!def) return null;
+        const cached = this._node_slots.get(type);
+        if (cached?.def === def) return cached.slots;
+        const port = (slot) => ({ name: slot.name ?? "", type: slot.type });
+        let inputs = def.inputs?.map(port) ?? null;
+        let outputs = def.outputs?.map(port) ?? null;
+        let properties = {};
+        const declared = !!(inputs && outputs);
+        try {
+            const node = this.createNode(type);
+            inputs ??= (node?.inputs ?? []).map(port);
+            outputs ??= (node?.outputs ?? []).map(port);
+            properties = JSON.parse(JSON.stringify(node?.properties ?? {}));
+        } catch {
+            inputs ??= [];
+            outputs ??= [];
+        }
+        const slots = Object.freeze({ inputs: Object.freeze(inputs), outputs: Object.freeze(outputs), properties: Object.freeze(properties), declared });
+        this._node_slots.set(type, { def, slots });
+        return slots;
     }
 
     /**
@@ -663,13 +762,18 @@ export class LiteGraphClass {
      *   category matches the category and its subcategories; supportedOnly drops types this runtime cannot run
      * @returns {Readonly<object>[]}
      */
-    listNodeDefinitions({ category, capability, includeDeprecated = true, includeHidden = true, supportedOnly = false } = {}) {
+    listNodeDefinitions({ category, capability, includeDeprecated = true, includeHidden = true, supportedOnly = false, meta } = {}) {
+        const runtime = supportedOnly ? this.getRuntimeCapabilities() : undefined;
+        const metaMatch = meta === undefined ? null
+            : typeof meta === "function" ? meta
+            : (value) => Object.prototype.hasOwnProperty.call(value, meta);
         return Object.values(this.node_definitions).filter((def) =>
             (category === undefined || def.category === category || def.category.startsWith(category + "/"))
+            && (!metaMatch || !!metaMatch(def.meta ?? EMPTY_META))
             && (capability === undefined || def.capabilities.includes(capability))
             && (includeDeprecated || !def.deprecated)
             && (includeHidden || !def.hidden)
-            && (!supportedOnly || this.isNodeTypeSupported(def.type)));
+            && (!supportedOnly || this.isNodeTypeSupported(def.type, runtime)));
     }
 
     /**
@@ -692,22 +796,74 @@ export class LiteGraphClass {
         }
     }
 
-    /** The capabilities this runtime provides (computed on each call: environments can change). */
+    /**
+     * Registers a runtime capability (B2): `probe()` says whether this runtime provides it (checked
+     * on each `getRuntimeCapabilities` call; a probe that throws counts as false). Node types that
+     * need a registered capability the runtime lacks are unsupported (`supportedOnly`,
+     * `getMissingCapabilities`, `graph.checkCapabilities`). The built-ins (browser, node, sys, dom,
+     * webgl, audio, midi, network) are registered the same way; registering one of them replaces it.
+     * @param {string} name
+     * @param {{probe: () => boolean, description?: string}} spec
+     * @returns {() => void} disposer (restores the previous registration)
+     */
+    registerCapability(name, { probe, description = "" } = {}) {
+        if (typeof name !== "string" || !name) throw new TypeError("registerCapability: a name is required");
+        if (typeof probe !== "function") throw new TypeError(`registerCapability ${name}: a probe function is required`);
+        const entry = Object.freeze({ name, probe, description: String(description), builtin: false });
+        const previous = this.capabilities.get(name);
+        this.capabilities.set(name, entry);
+        return () => {
+            if (this.capabilities.get(name) !== entry) return;
+            if (previous) this.capabilities.set(name, previous);
+            else this.capabilities.delete(name);
+        };
+    }
+
+    /** @returns {Readonly<{name: string, description: string, builtin: boolean}>[]} the registered capabilities */
+    listCapabilities() {
+        return [...this.capabilities.values()];
+    }
+
+    /** The capabilities this runtime provides, by the registered probes (computed on each call: environments can change). */
     getRuntimeCapabilities() {
-        const has = new Set(["network"]);
-        if (isNode() || isBun()) { has.add("node"); has.add("sys"); }
-        if (isBrowser()) has.add("browser");
-        if (typeof document !== "undefined" && document?.createElement) has.add("dom");
-        if (typeof WebGLRenderingContext !== "undefined" || typeof WebGL2RenderingContext !== "undefined") has.add("webgl");
-        if (typeof AudioContext !== "undefined" || typeof globalThis.webkitAudioContext !== "undefined") has.add("audio");
-        if (typeof navigator !== "undefined" && typeof navigator.requestMIDIAccess === "function") has.add("midi");
+        const has = new Set();
+        for (const entry of this.capabilities.values()) {
+            let provided = false;
+            try { provided = !!entry.probe(); } catch { provided = false; }
+            if (provided) has.add(entry.name);
+        }
         return has;
     }
 
-    /** Known capabilities a type needs that this runtime lacks (custom names are not checked). */
+    /** Registered capabilities a type needs that this runtime lacks (unregistered names are not checked). */
     getMissingCapabilities(type, runtime = this.getRuntimeCapabilities()) {
-        const known = ["browser", "node", "sys", "dom", "webgl", "audio", "midi", "network"];
-        return (this.getNodeDefinition(type)?.capabilities ?? []).filter((capability) => known.includes(capability) && !runtime.has(capability));
+        return (this.getNodeDefinition(type)?.capabilities ?? []).filter((capability) => this.capabilities.has(capability) && !runtime.has(capability));
+    }
+
+    /**
+     * Registers a host phase (A2). Nodes declare the phases they run in (`def.execution.phases`) and
+     * implement `onPhase(name, {dt, time, phase, graph})`; the host runs one with `graph.runPhase`.
+     * @param {string} name
+     * @param {{order?: number, fixed?: boolean, description?: string}} [options] - order sorts
+     *   `listPhases`; fixed marks a fixed-rate phase (see FixedStepper)
+     * @returns {() => void} disposer
+     */
+    registerPhase(name, { order = 0, fixed = false, description = "" } = {}) {
+        if (typeof name !== "string" || !name) throw new TypeError("registerPhase: a name is required");
+        if (!Number.isFinite(order)) throw new TypeError(`registerPhase ${name}: order must be a finite number`);
+        const entry = Object.freeze({ name, order, fixed: !!fixed, description: String(description), index: this._phase_index = (this._phase_index ?? 0) + 1 });
+        const previous = this.phases.get(name);
+        this.phases.set(name, entry);
+        return () => {
+            if (this.phases.get(name) !== entry) return;
+            if (previous) this.phases.set(name, previous);
+            else this.phases.delete(name);
+        };
+    }
+
+    /** @returns {Readonly<{name: string, order: number, fixed: boolean, description: string}>[]} the phases, in order (then registration) */
+    listPhases() {
+        return [...this.phases.values()].sort((a, b) => a.order - b.order || a.index - b.index);
     }
 
     /** @returns {boolean} true when the type is registered and this runtime has what it needs */
