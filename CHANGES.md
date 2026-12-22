@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Table editors for map and list settings, and gestures in the shortcuts panel.** [Plan](agents/plans/2026-12-22-merged-priorities.md) (Q1, Q2)
+  * Options → Settings edits `LiteGraph.Canvas.QuickNodes` as a key → node type table (a node type picker, duplicate keys flagged and not saved, unknown types warned about), and `LiteGraph.Canvas.LinkStyles` and `LiteGraph.Canvas.HiddenLinkTypes` as ordered lists with add, move and remove. The stored value and settings files are the same JSON; **Edit as JSON** stays on each row. A setting asks for it with `editor: "map"` or `"list"` and `editorOptions` in its definition, so any other setting can use the same editors.
+  * The **Keyboard Shortcuts** panel (`?`) lists the pointer and hold gestures beside the key bindings (hold Space to pan, hold a key and click, Alt, Shift and Ctrl gestures, the reroute and wire gestures), searchable, with the setting that changes each and a mark when its extension is off. The rows are one table, `DEFAULT_GESTURES` in `src/keybindings.js`; hosts add rows with `LiteGraph.keybindings.gestures.add(rows)`. The guide's gesture tables are generated from it (`bun run docs:gestures`) and `check` fails when they drift.
+
 # 0.18.3-rc.4
 
 RC4 is `LG/dev` @ `25d5b6e4`: reroute editing, Link tools named outputs and wire selection, drag pan and pan key, keyboard shortcuts, host customization seams H1–H4 and the drawing performance fixes with quality levels. The [RC4 record](agents/executions/2026-12-22-release-rc4.md) links release CI and the nunuStudio re-vendor checks.

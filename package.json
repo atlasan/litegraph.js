@@ -14,6 +14,7 @@
         "docs:nodes": "node tools/node-reference.mjs",
         "docs:callbacks": "node tools/hook-docs.mjs",
         "docs:settings": "node tools/settings-reference.mjs",
+        "docs:gestures": "node tools/gesture-reference.mjs",
         "bench:draw": "node tools/browser/draw-bench.mjs",
         "editor": "nodemon --legacy-watch --watch apps/editor/server.js --watch tools/local-build.mjs apps/editor/server.js",
         "graphrunner": "nodemon --exec node apps/runner/server/index.js",

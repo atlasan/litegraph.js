@@ -14,7 +14,37 @@
  * Settings files: `toJSON()` writes `{litegraph_settings: 1, values}` and `load(file)` applies one,
  * checking every value against its definition (`check`). A file holds data only; loading it never
  * runs code. A definition with `fromFile: false` is never set from a file.
+ *
+ * Editing: Options → Settings shows a `json` setting as a JSON box. `editor: "map"` (an object of
+ * text values, a table of key and value rows) or `editor: "list"` (an array of text items, in order)
+ * shows a table instead, with "Edit as JSON" as the fallback; `editorOptions` tunes it (labels,
+ * `choices`, `warnUnknown`, `keyCase`, `validateKey`, `validateValue`; see `panelStructuredEditor` in
+ * panels.js). The stored value and the settings file stay the same JSON.
  */
+
+/**
+ * Table editors for settings the core defines (an extension names its own in its definitions).
+ * Choices are named sources the panel resolves when it opens (`nodeTypes`, `linkStyles`, `slotTypes`).
+ */
+const EDITOR_HINTS = Object.freeze({
+    "LiteGraph.Canvas.LinkStyles": Object.freeze({
+        editor: "list",
+        editorOptions: Object.freeze({
+            itemLabel: "Link style", itemPlaceholder: "link style name", choices: "linkStyles", warnUnknown: true,
+            addLabel: "Add link style", addTooltip: "Adds a link style at the end; styles apply in the order listed",
+            itemTooltip: "A link style: spotlight, dim-by-type, hidden, labelled, or one an extension registers",
+        }),
+    }),
+    "LiteGraph.Canvas.HiddenLinkTypes": Object.freeze({
+        editor: "list",
+        editorOptions: Object.freeze({
+            itemLabel: "Slot type", itemPlaceholder: "slot type, e.g. number", choices: "slotTypes",
+            addLabel: "Add slot type", addTooltip: "Adds a slot type whose links the hidden link style does not draw",
+            itemTooltip: "A slot type such as number or string; its links are not drawn with the hidden style",
+        }),
+    }),
+});
+
 export class SettingsRegistry {
 
     constructor(storage = null) {
@@ -95,6 +125,8 @@ export class SettingsRegistry {
             ...def,
             default: defaultValue,
         };
+        const hint = EDITOR_HINTS[def.id];
+        if (hint && entry.editor === undefined) Object.assign(entry, hint);
         this._defs.set(def.id, entry);
         if (this._pendingDefaults?.has(def.id)) {
             // a default a startup file gave before the setting existed: checked now
