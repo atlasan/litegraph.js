@@ -783,6 +783,8 @@ export declare class LGraph {
     getFaultedNodes(): LGraphNode[];
     /** clears every fault in this document; returns how many */
     clearFaults(): number;
+    /** the document's diagnostics store (C4): one per root graph, created on first read; inner graphs return their root's */
+    readonly diagnostics: GraphDiagnostics;
     /** visits nodes (A6); fn returns false to skip a node's inner graph, LGraph.VISIT_STOP to end; returns false when ended */
     visitNodes(fn: (node: LGraphNode, graph: LGraph, depth: number) => unknown, options?: { descend?: 'none' | 'instances' | 'all'; skip_modes?: number[] }): boolean;
     /** runs a registered phase on the nodes that declare it (A2); returns how many ran it */
@@ -1720,6 +1722,8 @@ export interface LGraphEventMap {
     "graph-stopped": { reason: 'stop' | 'error' | string; error?: unknown; node: LGraphNode | null };
     /** an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit */
     "event-dropped": { node: LGraphNode | null; path: string | null; reason: EventDropReason; setting?: string; message: string };
+    /** the diagnostics store's entries changed (root graph, once per microtask; a repeat report only counts) */
+    "diagnostics-changed": { sources: string[]; counts: DiagnosticCounts; size: number };
     /** setExecutionModel changed the document's model (root graph) */
     "execution-model-changed": { model: string };
     /** execution diagnostics after the root graph loads (only when someone listens) */
@@ -4346,4 +4350,78 @@ export declare class NodeSearch {
     }): NodeSearchResult[];
     /** slots known without constructing a node: declared, else the registry (index -1), else null */
     knownSlots(def: NodeDefinition, options?: { probe?: boolean | "safe" }): { inputs: Array<{ index: number; name: string | null; type: string | number }> | null; outputs: Array<{ index: number; name: string | null; type: string | number }> | null };
+}
+
+/** How bad a diagnostic is (C4). */
+export type DiagnosticSeverity = 'error' | 'warning' | 'info';
+/** Entries per severity. */
+export interface DiagnosticCounts { error: number; warning: number; info: number }
+/** An action that removes a diagnostic's cause; `run` is absent in toJSON. */
+export interface DiagnosticFix { label: string; run?: () => unknown }
+/** What `graph.diagnostics.report` takes, and what a provider returns. */
+export interface DiagnosticInput {
+    code: string;
+    message: string;
+    /** default "warning" */
+    severity?: DiagnosticSeverity;
+    /** default "host"; a provider's entries take its source */
+    source?: string;
+    /** node path (LGraphNode.getPath); default the node's, or null for the whole document */
+    path?: string | null;
+    node?: LGraphNode | null;
+    /** every node an aggregated entry names */
+    nodes?: LGraphNode[];
+    paths?: string[];
+    /** tells apart entries with the same source, code and path */
+    key?: string;
+    fix?: DiagnosticFix;
+    data?: unknown;
+}
+/** A stored diagnostic. */
+export interface DiagnosticEntry extends DiagnosticInput {
+    readonly id: number;
+    severity: DiagnosticSeverity;
+    source: string;
+    path: string | null;
+    node: LGraphNode | null;
+    /** how many times it was reported since it appeared (a provider's entries: 1) */
+    count: number;
+}
+/** Computes a source's entries; its result replaces them (an entry it stops returning is cleared). */
+export type DiagnosticProvider = (graph: LGraph) => Iterable<DiagnosticInput>;
+/**
+ * The diagnostics store of a document (host runtime contract C4), `graph.diagnostics`. Fed by node-error,
+ * event-dropped, load-report and dropped links (`load`), and by the providers `missing-nodes`, `execution`
+ * and `capabilities`, rerun after document changes. Nothing is collected until it is first read.
+ */
+export declare class GraphDiagnostics {
+    static readonly SEVERITIES: readonly DiagnosticSeverity[];
+    static readonly BUILTIN_SOURCES: readonly string[];
+    constructor(graph: LGraph);
+    readonly graph: LGraph;
+    readonly size: number;
+    readonly counts: DiagnosticCounts;
+    /** most severe first; path also matches an aggregated entry's paths */
+    list(filter?: { source?: string; severity?: DiagnosticSeverity; path?: string | null; code?: string }): DiagnosticEntry[];
+    [Symbol.iterator](): Iterator<DiagnosticEntry>;
+    get(id: number): DiagnosticEntry | null;
+    /** the entry's node, or its path resolved now */
+    nodeOf(entry: DiagnosticEntry): LGraphNode | null;
+    /** plain data: no nodes, a fix keeps its label */
+    toJSON(): Array<Pick<DiagnosticEntry, 'id' | 'code' | 'severity' | 'source' | 'path' | 'message' | 'count'> & { paths?: string[]; key?: string; fix?: { label: string } }>;
+    /** adds an entry or updates the same one (source, code, path, key), counting repeats */
+    report(entry: DiagnosticInput): DiagnosticEntry;
+    /** removes all entries, a source's, or a source's that match; returns how many */
+    clear(source?: string, filter?: { path?: string | null; code?: string; key?: string; node?: LGraphNode }): number;
+    remove(entry: DiagnosticEntry | { id: number }): boolean;
+    /** sets (null: removes, with its entries) the provider of a source; runs it now */
+    setProvider(source: string, provider: DiagnosticProvider | null): void;
+    listProviders(): string[];
+    /** reruns the providers, or one source's, for causes outside the document */
+    refresh(source?: string): void;
+    /** stops listening; the next graph.diagnostics read makes a new store */
+    dispose(): void;
+    static missingNodes(graph: LGraph): DiagnosticInput[];
+    static execution(graph: LGraph): DiagnosticInput[];
+    static capabilities(graph: LGraph): DiagnosticInput[];
 }

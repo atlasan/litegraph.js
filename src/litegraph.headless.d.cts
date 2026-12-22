@@ -7,7 +7,7 @@
 import type { LiteGraphClass, LGraphCanvas, DragAndScale, ContextMenu, RenderLink, LinkRouterRegistry, LinkStyleRegistry } from './litegraph.cjs';
 export {
     CallbackHandler, CommandRegistry, DEFAULT_GESTURES, EVENT_DROP_REASONS, ExecutionEngine, ExecutionState,
-    ExtensionRegistry, FixedStepper, GESTURE_GROUPS, GestureTable, GraphInput, GraphLoader, GraphOutput,
+    ExtensionRegistry, FixedStepper, GESTURE_GROUPS, GestureTable, GraphDiagnostics, GraphInput, GraphLoader, GraphOutput,
     KeybindingRegistry, LEGACY_EXECUTION_FLAGS, LGraph, LGraphEvent, LGraphEventTarget, LGraphGroup, LGraphNode,
     LLink, LayoutRegistry, LibraryManager, ListenerList, LiteGraphClass, MenuRegistry, NodeFunction, NodePalette,
     NodeSearch, NodeSearchUsage, PackRegistry, Reroute, RerouteNode, SettingsRegistry, Subgraph, SubgraphDefs,

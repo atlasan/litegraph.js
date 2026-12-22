@@ -392,6 +392,7 @@ export class LGraphNode {
         if (!this._fault) return false;
         delete this._fault;
         this.graph?.rootGraph._faults?.delete(this);
+        this.graph?.rootGraph._diagnostics?._faultCleared(this);
         if (this.execution_state?.status === "error") this.graph?.reportExecutionState(this, "reset");
         return true;
     }
