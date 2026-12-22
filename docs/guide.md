@@ -608,6 +608,8 @@ Each edit is one undo step, and a drag (scrub, slider, colour picker) is one ste
 - Example: [apps/editor/settings/classic-reroute-gestures.lgsettings.json](../apps/editor/settings/classic-reroute-gestures.lgsettings.json) brings back the reroute gestures from before the reroute editing work.
 - **Writing settings:** every setting needs a `name`, a `type`, a `tooltip` (what each value does, and what off means) and a valid `default`; combo options are `{text, value}` and numbers have `min` and `max`. Stored state that is not a preference is `hidden: true`. A toggleable extension needs a `description`, which its enable switch shows as its tooltip. `test/settings-quality.test.js` checks all of this for the core and the bundled extensions.
 
+**Map and list settings** (Options → Settings) show a table instead of a JSON box: **Quick node keys** (`LiteGraph.Canvas.QuickNodes`) is a key → node type table with a picker of the registered node types; **Active link styles** (`LiteGraph.Canvas.LinkStyles`) and **Slots whose links stay hidden** (`LiteGraph.Canvas.HiddenLinkTypes`) are ordered lists. A row that is not valid (an empty or duplicate key, a duplicate item) is flagged and the value is not saved until it is fixed; a name that is not registered (yet) only gets a warning, because an extension may register it later. Entries that are not text, such as the map under a node filter's name in Quick node keys, stay as they are, and **Edit as JSON** shows the raw value. The stored value and settings files are the same JSON as before. A setting of your own asks for the same editors in its definition: `{id, type: "json", editor: "map" | "list", editorOptions: {keyLabel, valueLabel, itemLabel, choices, warnUnknown, keyCase, validateKey, validateValue, addLabel}}`, where `choices` is an array, a function, or one of `nodeTypes`, `linkStyles`, `slotTypes`.
+
 Under **Options → Settings**, search for **Panel auto-hide**. **Manual close** keeps panels open until you close them. **Click outside** closes when you click elsewhere. **After losing focus** waits for the **Panel focus-loss timeout** (1,200 ms by default). Returning to the panel cancels the timer. The preference also applies to the node palette and the starter workflow panel.
 
 **Both panels** have:
@@ -702,6 +704,7 @@ Reroutes are points a link passes through. They belong to the graph, not to a no
 
 **Gestures:** the setting column names `LiteGraph.Canvas.Reroute.*` settings. **Core** gestures also work with the Reroute editing extension off.
 
+<!-- gestures:reroute:start -->
 | Where | Gesture | What it does | Setting | From |
 |---|---|---|---|---|
 | Reroute | drag | moves it, with the rest of the selection | `Drag` | core |
@@ -725,7 +728,8 @@ Reroutes are points a link passes through. They belong to the graph, not to a no
 | Dragged link | release on a reroute | connects through it | `DropOnReroute` | extension |
 | Dragged link | Escape | removes the waypoints of that drag | | extension |
 | Dragged link | release on empty space | the menu, with **Add reroute here** | `ReleaseMenuReroute`, `MenuNodeRoute` | extension |
-| Dragged node | drop on a wire | inserts the node into that link | `NodeOnWire` (off) | extension |
+| Dragged node | drop on a wire | inserts the node into that link | `NodeOnWire` | extension (off by default) |
+<!-- gestures:reroute:end -->
 
 Keys can be changed in **Keyboard Shortcuts**. A settings file (`.lgsettings.json`, see [Panels](#panels)) brings back older gestures: [classic-reroute-gestures.lgsettings.json](../apps/editor/settings/classic-reroute-gestures.lgsettings.json).
 
@@ -1003,11 +1007,30 @@ To keep a helper node out of Search, Add Node and the Nodes palette, give its cl
 | Delete | Delete selection |
 | Shift+Delete | Delete selection, with the links through the selected reroutes |
 | Alt+J | Jump to a group, annotation or node |
-| Hold Space and move or drag | Pan over the canvas, nodes or groups. A hand cursor marks pan mode. Clicking Play or Step returns keyboard focus to the canvas so Space keeps panning during playback. `LiteGraph.Canvas.PanKey` can add Ctrl, Shift or Alt as a pan key held on its own. |
-| Hold Space while dragging nodes, reroutes or a group | Pan the view with the pointer; the dragged items stay under it. Release Space to move them again (`LiteGraph.Canvas.DragPan.SpacePan`) |
-| Drag nodes, reroutes or a group near or past the canvas edge | The view pans that way while the pointer stays there; the dragged items stay under the pointer (`LiteGraph.Canvas.DragPan.Enabled`) |
-| Drag on a group's body / title | Pan / move the group (Alt+drag on the body moves it) |
-| Ctrl/Shift + click | Add to selection |
+
+**Gestures:** hold and pointer gestures that go with the keys. The **Keyboard Shortcuts** panel (`?`) lists the same table beside the bindings. A gesture from an extension is marked off there when the extension is off.
+
+<!-- gestures:canvas:start -->
+| Where | Gesture | What it does | Setting | From |
+|---|---|---|---|---|
+| Canvas, nodes or groups | hold Space and move or drag | pans the view; a hand cursor marks pan mode. Clicking Play or Step returns keyboard focus to the canvas so Space keeps panning during playback | `LiteGraph.Canvas.PanKey` | core |
+| Empty canvas | drag, or middle-button drag | pans the view | | core |
+| Node, group or reroute | Ctrl or Shift + click | adds to the selection | | core |
+| Empty canvas or a group's body | Ctrl + drag | selects the nodes, groups and reroutes inside the rectangle | | core |
+| Empty canvas | double click | opens node search at the pointer | | core |
+| Empty canvas or a group's body | hold a key and click | places the node mapped to that key (defaults 1 number, 2 string, 3 boolean, 4 watch, 5 console) and selects it, as one undo step, where the graph accepts its type | `LiteGraph.Canvas.QuickNodes`, `LiteGraph.Canvas.QuickNodes.Enabled` | extension |
+| Group body | drag | pans, like empty canvas (Ctrl+drag box-selects) | | core |
+| Group title | drag | moves the group with what is inside it | | core |
+| Group body | Alt + drag | moves the group | | core |
+| Dragged nodes, reroutes or a group | hold Space | pans the view with the pointer while the dragged items stay under it; release Space to move them again | `LiteGraph.Canvas.DragPan.SpacePan` | core |
+| Dragged nodes, reroutes or a group | near or past the canvas edge | pans the view that way while the pointer stays there | `LiteGraph.Canvas.DragPan.Enabled` | core |
+| Socket | click, then click a compatible socket or node | picks up a wire and connects it; Escape cancels the pending wire | `LiteGraph.Canvas.ClickToConnect` | core |
+| Connected socket | Shift + click | picks the link up to reconnect it; the original stays until the wire is dropped | | core |
+| Dragged link | hold near the canvas edge | pans the view toward that edge | `LiteGraph.Canvas.LinkPan.Enabled` | core |
+| Dragged link | hold Space and move | pans the view by hand while the wire stays active | | core |
+| Wire or centre marker | Ctrl + click | toggles the link in the selection | | extension |
+| Canvas | Ctrl + Alt + drag (add Shift to keep the selection) | selects the wires the rectangle crosses | | extension |
+<!-- gestures:canvas:end -->
 
 With the bundled extensions (full builds, or `editor_build.html`), these keys are added:
 
@@ -1023,7 +1046,6 @@ With the bundled extensions (full builds, or `editor_build.html`), these keys ar
 | `=` / `-` | Zoom in or out around the viewport center |
 | `?` | Open Keyboard Shortcuts |
 | Ctrl+G | Group the selection. Nothing selected: an empty group at the pointer (`LiteGraph.Canvas.GroupWithoutSelection`) |
-| Hold a key and click empty canvas or a group's body | Place the node mapped to that key and select it, as one undo step. Defaults: `1` number, `2` string, `3` boolean, `4` watch, `5` console. Change the map in `LiteGraph.Canvas.QuickNodes` (`{"key": "node/type"}`); turn it off with `LiteGraph.Canvas.QuickNodes.Enabled`. A key places a node only where the graph accepts its type (the node filter, as in the canvas menu); graphs with a filter take a map under the filter's name, such as `{"shader": {"1": "shader/const"}}` |
 | `Q` | Straighten the selected reroutes, or the hovered one (Reroute editing) |
 | `R` | Insert a reroute on the wire under the pointer (Reroute editing); while dragging a link, drop a waypoint |
 
@@ -1031,7 +1053,7 @@ The `quick_connect` extension adds:
 - The settings `LiteGraph.LinkRelease.Action` and `LiteGraph.LinkRelease.ShiftAction` (`context-menu`, `search-box` or `none`). They choose what a link released on empty space opens, where `LiteGraph.release_link_on_empty_shows_menu` is on.
 - The command `litegraph.link.chainSelection`, which connects the selected nodes left to right.
 
-Open **Keyboard Shortcuts** from the canvas menu or **Options** to search by command or key. Click a key to change or remove it, or use **+** to add another. A key shared by contextual defaults (such as `A`) still appears under each relevant command. Replacing a shared key requires confirmation. **Restore defaults** clears your custom shortcuts. The editor saves changes in `LiteGraph.Keybindings.UserLayer` through the platform settings adapter.
+Open **Keyboard Shortcuts** from the canvas menu or **Options** to search by command, key or gesture. Below the commands it lists the gestures of the table above, grouped, each with a tooltip naming the setting that changes it. The table is `DEFAULT_GESTURES` in `src/keybindings.js`; this guide's two gesture tables are generated from it (`bun run docs:gestures`; `bun run check` fails when they differ). A host adds its own with `LiteGraph.keybindings.gestures.add({id, group, where, gesture, does, settings?, from?, ext?})`, which returns a function that removes the row. Click a key to change or remove it, or use **+** to add another. A key shared by contextual defaults (such as `A`) still appears under each relevant command. Replacing a shared key requires confirmation. **Restore defaults** clears your custom shortcuts. The editor saves changes in `LiteGraph.Keybindings.UserLayer` through the platform settings adapter.
 
 **Auto-connect** (`A` with nodes selected, then click a target node) connects the selected nodes' outputs to the target's compatible inputs. It uses inputs that have no link and never replaces an existing one; outputs without links pick first. `LiteGraph.AutoConnect.ReplaceLinks` (off) allows replacing when no free input fits, `FreeOutputsFirst` (on) and `ConnectedOutputs` (on) tune the order and which outputs take part. In code: `graph.autoConnectNodes(from, to, {replace, freeOutputsFirst, keep_alredy_connected})` returns the links made.
 

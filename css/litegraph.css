@@ -1471,6 +1471,8 @@
     margin-left: auto;
 }
 .litegraph.dialog.lg-shortcuts .lg-shortcut-unbound { opacity: 0.75; }
+.litegraph.dialog.lg-shortcuts .lg-gesture-keys { padding: 2px 6px; font: inherit; border: 1px solid var(--lg-panel-input-border); border-radius: 4px; background: var(--lg-panel-input-bg); }
+.litegraph.dialog.lg-shortcuts .lg-gesture-category { margin-top: 6px; }
 .litegraph.dialog.lg-shortcuts .lg-shortcut-keys .btn,
 .litegraph.dialog.lg-shortcuts .lg-shortcut-actions .btn { padding: 3px 6px; }
 .litegraph.dialog.lg-shortcuts .lg-shortcut-search:focus-visible,
@@ -1505,3 +1507,30 @@
 .lg-tooltip-card .lg-tooltip-body { white-space: pre-wrap; margin-bottom: 6px; }
 .lg-tooltip-card .lg-tooltip-input { display: block; box-sizing: border-box; width: 100%; margin-bottom: 6px; font: inherit; }
 .lg-tooltip-card button { margin-right: 6px; font: inherit; }
+
+/* Structured map and list editors of Options → Settings (key → value rows, ordered lists). */
+.litegraph.dialog.lg-panel .lg-structured { display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 100%; }
+.litegraph.dialog.lg-panel .lg-struct-rows { display: flex; flex-direction: column; gap: 3px; }
+.litegraph.dialog.lg-panel .lg-struct-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-input { box-sizing: border-box; min-width: 0; width: auto; flex: 1 1 auto; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-struct-key { flex: 0 0 5.5em; font-family: monospace; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-struct-item { font-family: monospace; }
+.litegraph.dialog.lg-panel .lg-struct-fixed-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.75; font-family: monospace; }
+.litegraph.dialog.lg-panel .lg-struct-flag { flex: 0 0 1.2em; text-align: center; cursor: help; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-icon-btn { flex: none; padding: 1px 5px; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-icon-btn:disabled { opacity: 0.3; }
+.litegraph.dialog.lg-panel .lg-struct-row.lg-invalid .lg-input { border-color: #d9534f; }
+.litegraph.dialog.lg-panel .lg-struct-row.lg-invalid .lg-struct-flag { color: #d9534f; }
+.litegraph.dialog.lg-panel .lg-struct-row.lg-warn .lg-struct-flag { color: #e0a030; }
+.litegraph.dialog.lg-panel .lg-struct-foot { display: flex; gap: 6px; flex-wrap: wrap; }
+.litegraph.dialog.lg-panel .lg-struct-message:empty { display: none; }
+.litegraph.dialog.lg-panel .lg-struct-message { font-size: 0.9em; opacity: 0.85; }
+.litegraph.dialog.lg-panel .lg-struct-message.lg-struct-error { color: #d9534f; opacity: 1; }
+.litegraph.dialog.lg-panel .lg-struct-raw { width: 100%; box-sizing: border-box; }
+/* the table takes the whole row width, under its label */
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="map"],
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="map"] .property_value,
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] .property_value { grid-column: 1 / -1; grid-row: 2; }
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="map"] .lg-row-tail,
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] .lg-row-tail { grid-column: 2; grid-row: 1; }

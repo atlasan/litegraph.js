@@ -2968,6 +2968,29 @@ export interface KeybindingDefinition {
     commandId: string;
     allowRepeat?: boolean;
 }
+/** a pointer or hold gesture; the guide's gesture tables are generated from the same rows */
+export interface GestureDefinition {
+    id: string;
+    group: 'canvas' | 'link' | 'reroute' | string;
+    where: string;
+    gesture: string;
+    does: string;
+    settings?: string[];
+    from?: string;
+    /** the extension that provides the whole gesture; the panel marks it off when that extension is */
+    ext?: string;
+}
+/** the pointer and hold gestures every editor has (core and bundled extensions) */
+export declare const DEFAULT_GESTURES: readonly GestureDefinition[];
+/** gesture group ids and their titles, in display order */
+export declare const GESTURE_GROUPS: Readonly<Record<string, string>>;
+/** the guide's gesture table for some groups, as Markdown (used by tools/gesture-reference.mjs) */
+export declare function renderGestureTable(groups: string[], rows?: readonly GestureDefinition[]): string;
+export declare class GestureTable {
+    list(group?: string): GestureDefinition[];
+    /** adds rows (id, group, where, gesture and does are required); returns a function that removes them */
+    add(rows: GestureDefinition | GestureDefinition[]): () => void;
+}
 export declare class KeybindingRegistry {
     static MODIFIERS: string[];
     static normalize(combo: string): string;
@@ -2975,6 +2998,8 @@ export declare class KeybindingRegistry {
     static isTextEntry(event: Event): boolean;
     constructor(commands: CommandRegistry);
     commands: CommandRegistry;
+    /** the pointer and hold gestures the Keyboard Shortcuts panel lists beside the bindings */
+    gestures: GestureTable;
     add(binding: KeybindingDefinition): () => void;
     setUserBinding(combo: string, commandId: string | null): void;
     clearUserBinding(combo: string): void;
@@ -3017,6 +3042,10 @@ export interface SettingDefinition<T = any> {
     unit?: string;
     description?: string;
     examples?: string[];
+    /** how Options → Settings edits a `json` setting: `map` (an object of text values as key and value rows) or `list` (an array of text items, in order); "Edit as JSON" stays as the fallback and the stored JSON is the same */
+    editor?: 'map' | 'list' | string;
+    /** table editor options: labels, `choices` (`nodeTypes`, `linkStyles`, `slotTypes`, a list or a function), `warnUnknown`, `keyCase: 'lower'`, `validateKey(key)`, `validateValue(text)` (each returns a reason or null) */
+    editorOptions?: Record<string, any>;
     [key: string]: any;
 }
 export declare class SettingsRegistry {
