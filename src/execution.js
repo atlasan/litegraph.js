@@ -521,6 +521,8 @@ export class ExecutionEngine {
             branches: !!raw.branches,
             loop: !!raw.loop,
             immediate_inputs: Object.freeze(Array.isArray(raw.immediate_inputs) ? [...raw.immediate_inputs] : []),
+            // the host phases the node runs in (A2, LiteGraph.registerPhase): onPhase(name, context)
+            phases: Object.freeze(Array.isArray(raw.phases) ? [...new Set(raw.phases.filter((p) => typeof p === "string" && p))] : []),
         });
     }
 
@@ -640,6 +642,9 @@ export class ExecutionEngine {
                     if (decl?.pure && !decl.volatile && model === "ancestors" && node.mode === LiteGraph.ALWAYS) {
                         add(node, "pure-always", `${node.type}: a pure node in ALWAYS mode runs every frame; ON_REQUEST runs it only when needed`);
                     }
+                    for (const phase of decl?.phases ?? []) {
+                        if (!LiteGraph.phases?.has(phase)) add(node, "unknown-phase", `${node.type}: declares the phase "${phase}", which is not registered (LiteGraph.registerPhase)`);
+                    }
                     if (decl?.loop) {
                         for (const input of node.inputs ?? []) {
                             if (input.link == null || this.isEventType(input.type)) continue;
@@ -676,3 +681,57 @@ ExecutionEngine.registerModel("event", {
     description: "Events are delivered immediately, without refreshing data.",
     delivery: "immediate",
 });
+
+/**
+ * A fixed-step accumulator for hosts (A2): `advance(dt, fn)` adds the frame's time and calls
+ * `fn(step_dt, time)` once per whole fixed step, catching up at most `max_steps` per frame; the
+ * time beyond that is dropped (`dropped`, in seconds, for the last frame).
+ */
+export class FixedStepper {
+    constructor({ rate = 60, max_steps = 5 } = {}) {
+        if (!(rate > 0) || !Number.isFinite(rate)) throw new TypeError("FixedStepper: rate must be a positive number of steps per second");
+        if (!Number.isInteger(max_steps) || max_steps < 1) throw new TypeError("FixedStepper: max_steps must be a positive integer");
+        this.rate = rate;
+        this.step_dt = 1 / rate;
+        this.max_steps = max_steps;
+        this.accumulator = 0;
+        /** the fixed time: whole steps taken, in seconds */
+        this.time = 0;
+        this.dropped = 0;
+    }
+
+    /**
+     * @param {number} dt - seconds since the last frame
+     * @param {(step_dt: number, time: number) => void} fn
+     * @returns {number} the steps taken
+     */
+    advance(dt, fn) {
+        this.accumulator += Number.isFinite(dt) && dt > 0 ? dt : 0;
+        const fixed = this.step_dt;
+        let steps = 0;
+        while (this.accumulator + 1e-10 >= fixed && steps < this.max_steps) {
+            this.time += fixed;
+            this.accumulator -= fixed;
+            steps++;
+            fn?.(fixed, this.time);
+        }
+        this.dropped = 0;
+        if (this.accumulator >= fixed) {
+            const kept = this.accumulator % fixed;
+            this.dropped = this.accumulator - kept;
+            this.accumulator = kept;
+        }
+        return steps;
+    }
+
+    /** @returns {number} 0..1: how far the time is into the next fixed step (for interpolation) */
+    get alpha() {
+        return Math.min(1, Math.max(0, this.accumulator / this.step_dt));
+    }
+
+    reset() {
+        this.accumulator = 0;
+        this.time = 0;
+        this.dropped = 0;
+    }
+}

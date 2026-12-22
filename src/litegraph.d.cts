@@ -468,10 +468,30 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
      * The input is never changed; `data` is a cleaned copy, or null when not ok.
      */
     validateGraphData(data: unknown, options?: GraphValidationOptions): GraphValidationResult;
-    listNodeDefinitions(filter?: { category?: string; capability?: string; includeDeprecated?: boolean; includeHidden?: boolean; supportedOnly?: boolean }): Readonly<NodeDefinition>[];
+    /** meta: a predicate over `def.meta`, or a namespace the definition must have (B1) */
+    listNodeDefinitions(filter?: { category?: string; capability?: string; includeDeprecated?: boolean; includeHidden?: boolean; supportedOnly?: boolean; meta?: string | ((meta: Readonly<Record<string, unknown>>) => boolean) }): Readonly<NodeDefinition>[];
+    /** sets `def.meta.<namespace>` on registered types without editing their classes; undefined removes it (B1) */
+    declareNodeMeta(types: string | string[], namespace: string, value: unknown): void;
+    /** slots and default properties of a type: from def.inputs/outputs when declared, else from one probe node (cached) (B1) */
+    getNodeSlots(type: string): Readonly<{ inputs: readonly { name: string; type: unknown }[]; outputs: readonly { name: string; type: unknown }[]; properties: Readonly<Record<string, unknown>>; declared: boolean }> | null;
     declareCapabilities(selector: string | string[] | ((type: string) => boolean), capabilities: string[]): void;
+    /** runtime capabilities by name, built-ins included (B2) */
+    capabilities: Map<string, Readonly<CapabilityEntry>>;
+    /** registers a runtime capability probe (B2); a built-in name replaces the built-in; returns a disposer */
+    registerCapability(name: string, spec: { probe: () => boolean; description?: string }): () => void;
+    listCapabilities(): Readonly<CapabilityEntry>[];
+    /** the registered capabilities whose probe returns true now */
     getRuntimeCapabilities(): Set<string>;
+    /** registered capabilities the type needs that the runtime lacks (unregistered names are not checked) */
     getMissingCapabilities(type: string, runtime?: Set<string>): string[];
+    /** host phases by name (A2) */
+    phases: Map<string, Readonly<PhaseEntry>>;
+    /** registers a host phase that nodes declare in def.execution.phases (A2); returns a disposer */
+    registerPhase(name: string, options?: { order?: number; fixed?: boolean; description?: string }): () => void;
+    /** the phases, by order then registration */
+    listPhases(): Readonly<PhaseEntry>[];
+    /** fixed-step accumulator for hosts (A2) */
+    FixedStepper: typeof FixedStepper;
     isNodeTypeSupported(type: string, runtime?: Set<string>): boolean;
     getNodeSearchText(type: string): string;
     LGraphNode: typeof LGraphNode;
@@ -739,7 +759,34 @@ export declare class LGraph {
     hasPendingInitialization(): boolean;
     /** Stops the execution loop of the graph */
     /** dropQueued: clear actions queued for deferred delivery (here and in inner graphs) */
-    stop(options?: { dropQueued?: boolean }): void;
+    /** reason: what `graph-stopped` reports (default "stop"; errors report "error") */
+    stop(options?: { dropQueued?: boolean; reason?: string; error?: unknown; node?: LGraphNode | null }): void;
+    /** returned by a visitNodes callback: ends the walk */
+    static readonly VISIT_STOP: unique symbol;
+    /** runtime fields a host sets; never read from a document */
+    static readonly HOST_RUNTIME_FIELDS: readonly string[];
+    /** sets the clock this graph and its inner graphs read (`now()` in ms); null: LiteGraph.getTime (A1) */
+    setClock(clock: { now(): number } | null): this;
+    /** the clock of this graph or the nearest outer graph, or null */
+    getClock(): { now(): number } | null;
+    /** the current time of this graph's clock, in ms */
+    now(): number;
+    /** one step on host timing (seconds): elapsed_time = dt, globaltime = time, fixedtime_lapse = fixed_dt, in every inner graph (A1) */
+    step(timing?: { dt?: number; time?: number; fixed_dt?: number }): boolean;
+    /** the host's context, read through by inner graphs; runtime only, never saved (A3) */
+    host: unknown;
+    /** the root config.on_error policy (A4) */
+    getErrorPolicy(): ErrorPolicy;
+    /** nodes faulted under the isolate policy in this document */
+    getFaultedNodes(): LGraphNode[];
+    /** clears every fault in this document; returns how many */
+    clearFaults(): number;
+    /** visits nodes (A6); fn returns false to skip a node's inner graph, LGraph.VISIT_STOP to end; returns false when ended */
+    visitNodes(fn: (node: LGraphNode, graph: LGraph, depth: number) => unknown, options?: { descend?: 'none' | 'instances' | 'all'; skip_modes?: number[] }): boolean;
+    /** runs a registered phase on the nodes that declare it (A2); returns how many ran it */
+    runPhase(name: string, timing?: { dt?: number; time?: number }): number;
+    /** one info issue per runtime capability the document's nodes need and the runtime lacks (B2) */
+    checkCapabilities(options?: { runtime?: Set<string> }): CapabilityIssue[];
     /** the execution model this graph runs under, resolved from the root's config.execution; assigning it is `setExecutionModel(name)` (one undo step; an unknown name throws) */
     executionModel: string;
     /** Returns the reason execution is paused, or null when the requested model is available. */
@@ -1177,6 +1224,18 @@ export declare class LGraphNode {
     getInputOrProperty<T = any>(name: string, property?: string): T;
     /** tells you the last output data that went in that slot */
     getOutputData<T = any>(slot: number): T | null;
+    /** the value an output holds now, by index or name; undefined for an unknown slot (A6) */
+    getOutputValue<T = any>(slot: number | string): T | undefined;
+    /** the host context of the root graph (graph.host), or null (A3) */
+    getHost<T = unknown>(): T | null;
+    /** the fault the isolate error policy set, or null (A4) */
+    readonly fault: Readonly<{ error: unknown; phase: string | null; time: number }> | null;
+    /** clears an isolate fault: the node runs again; true when it was faulted */
+    clearFault(): boolean;
+    /** selects the properties serialize saves (a documented hook): return a new object without transient keys (B1) */
+    _propertiesForSerialization(): Record<string, unknown>;
+    /** runs a registered host phase the type declares in def.execution.phases (A2) */
+    onPhase?(name: string, context: { phase: string; dt: number; time: number; graph: LGraph }): void;
     /** tells you info about an output connection (which node, type, etc) */
     getOutputInfo(
         slot: number
@@ -1651,7 +1710,10 @@ export interface LGraphEventMap {
     "execution-step": { iteration: number };
     /** execution stopped on an error */
     /** node: the innermost failing node (also inside subgraphs); path: its LGraphNode.getPath() */
-    "node-error": { error: unknown; node: LGraphNode | null; path: string | null };
+    /** policy: the error policy that handled it (A4); phase: "step", "execute", "action" or a phase name */
+    "node-error": { error: unknown; node: LGraphNode | null; path: string | null; policy: ErrorPolicy; phase: string | null };
+    /** once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) */
+    "graph-stopped": { reason: 'stop' | 'error' | string; error?: unknown; node: LGraphNode | null };
     /** an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit */
     "event-dropped": { node: LGraphNode | null; path: string | null; reason: EventDropReason; setting?: string; message: string };
     /** setExecutionModel changed the document's model (root graph) */
@@ -3174,6 +3236,32 @@ export interface NodeDefinition {
     outputs: readonly Readonly<NodeSlotDefinition>[] | null;
     /** execution needs from static def.execution (or LiteGraph.declareNodeExecution); null when undeclared */
     execution: Readonly<NodeExecutionDeclaration> | null;
+    /** open host metadata by namespace (def.meta, static meta or LiteGraph.declareNodeMeta), frozen plain JSON (B1) */
+    meta: Readonly<Record<string, unknown>>;
+}
+/** A runtime capability (B2, LiteGraph.registerCapability). */
+export interface CapabilityEntry { name: string; probe: () => boolean; description: string; builtin: boolean }
+/** A host phase (A2, LiteGraph.registerPhase). */
+export interface PhaseEntry { name: string; order: number; fixed: boolean; description: string }
+/** What a node error does (A4, root config.on_error). */
+export type ErrorPolicy = 'stop' | 'isolate' | 'continue';
+/** One missing runtime capability in a document (B2, graph.checkCapabilities). */
+export interface CapabilityIssue { code: 'missing-capability'; severity: 'info'; capability: string; description: string; node: LGraphNode; nodes: LGraphNode[]; paths: string[]; message: string }
+/** A fixed-step accumulator (A2): advance(dt, fn) calls fn once per whole step, at most max_steps per frame. */
+export declare class FixedStepper {
+    constructor(options?: { rate?: number; max_steps?: number });
+    rate: number;
+    step_dt: number;
+    max_steps: number;
+    accumulator: number;
+    /** the fixed time, in seconds */
+    time: number;
+    /** seconds dropped by the last advance (beyond max_steps) */
+    dropped: number;
+    advance(dt: number, fn?: (step_dt: number, time: number) => void): number;
+    /** 0..1 into the next step */
+    readonly alpha: number;
+    reset(): void;
 }
 /** What a node type needs from the execution model (Wave 6). Undeclared types are valid everywhere and start ALWAYS. */
 export interface NodeExecutionDeclaration {
@@ -3198,8 +3286,10 @@ export interface NodeExecutionDeclaration {
     loop?: boolean;
     /** action inputs delivered immediately even under deferred models ("break") */
     immediate_inputs?: readonly string[];
+    /** the host phases the node runs in (LiteGraph.registerPhase): it implements onPhase(name, context) (A2) */
+    phases?: readonly string[];
 }
-export interface ExecutionIssue { node: LGraphNode; path: string | null; code: 'invalid-model' | 'invalid-mode' | 'ticks-not-stepped' | 'on-request-emitter' | 'loop-without-body' | 'pure-always' | 'volatile-loop-input'; message: string }
+export interface ExecutionIssue { node: LGraphNode; path: string | null; code: 'invalid-model' | 'invalid-mode' | 'ticks-not-stepped' | 'on-request-emitter' | 'loop-without-body' | 'pure-always' | 'volatile-loop-input' | 'unknown-phase'; message: string }
 export interface ExecutionReport { model: string; issues: ExecutionIssue[] }
 
 /** A pack manifest: plain data, never code (see LiteGraph.packs). */

@@ -331,7 +331,8 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `node-property-changed` | `{ node: LGraphNode; name: string; value: unknown; previous: unknown }` |  |
 | `widget-changed` | `{ node: LGraphNode; widget: IWidget; value: unknown; previous: unknown }` |  |
 | `execution-step` | `{ iteration: number }` | after each runStep iteration (only dispatched when someone listens) |
-| `node-error` | `{ error: unknown; node: LGraphNode \| null; path: string \| null }` | execution stopped on an error; node: the innermost failing node (also inside subgraphs); path: its LGraphNode.getPath() |
+| `node-error` | `{ error: unknown; node: LGraphNode \| null; path: string \| null; policy: ErrorPolicy; phase: string \| null }` | execution stopped on an error; node: the innermost failing node (also inside subgraphs); path: its LGraphNode.getPath(); policy: the error policy that handled it (A4); phase: "step", "execute", "action" or a phase name |
+| `graph-stopped` | `{ reason: 'stop' \| 'error' \| string; error?: unknown; node: LGraphNode \| null }` | once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) |
 | `event-dropped` | `{ node: LGraphNode \| null; path: string \| null; reason: EventDropReason; setting?: string; message: string }` | an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit |
 | `execution-model-changed` | `{ model: string }` | setExecutionModel changed the document's model (root graph) |
 | `execution-check` | `{ report: ExecutionReport; reason: 'load' \| 'history' \| 'rollback' }` | execution diagnostics after the root graph loads (only when someone listens) |

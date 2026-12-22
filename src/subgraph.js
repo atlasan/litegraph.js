@@ -1633,6 +1633,8 @@ export class NodeFunction extends Subgraph {
 
     static title = "Function";
     static desc = "Calls a subgraph definition";
+    /** its inner graph runs only when called: phases and `visitNodes({descend: "instances"})` skip it */
+    static runsOnCall = true;
     // runs only on call: ON_EVENT for new nodes outside legacy (Wave 6)
     static def = {
         execution: { default_mode: 1 }, // LiteGraph.ON_EVENT (litegraph.js is not initialized yet here)

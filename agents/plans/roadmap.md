@@ -39,7 +39,7 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
 
    **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).
-2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones. The [host runtime contract](2026-12-07-host-runtime-contract.md) (proposed) sets out what core adds for engine hosts, from the [nunuStudio host integration audit](../audits/2026-12-07-nunustudio-host-integration.md). Done: the re-vendor check (H4), host seams C5, C6, D4 and pack flavours B5. Next: nunuStudio's shader fixes in the `glshaders.js` pass.
+2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones. The [host runtime contract](2026-12-07-host-runtime-contract.md) (proposed) sets out what core adds for engine hosts, from the [nunuStudio host integration audit](../audits/2026-12-07-nunustudio-host-integration.md). Done: the re-vendor check (H4), host seams C5, C6, D4 and pack flavours B5. Stage 1 (A1–A4, A6, B1, B2) is implemented on `LG/dev_host_stage1` ([Host runtime contract stage 1 track](#host-runtime-contract-stage-1-track)). Next: stage 2.
 3. **Add a headless entry for 0.19.** Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
 4. **Review one bounded editor proposal.** Example viewport fit and guide docking are implemented in the current working tree ([verification](../executions/2026-12-02-example-workability.md)). Basics/events metadata and a real pack template remain candidate authoring work. A small browser fixture can check discovery and one-step undo.
 
@@ -437,6 +437,18 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
   - H2: the `litegraph.extensions(.mini).js` module and `registerBundledExtensions`.
   - H3: a selection-change reason.
   - H4: `setHighlight` / `revealNodes`.
+
+## Host runtime contract stage 1 track
+
+- [Plan](2026-12-07-host-runtime-contract.md) stage 1, item M3 of the [merged priorities](2026-12-22-merged-priorities.md), on `LG/dev_host_stage1` ([record](../executions/2026-12-22-host-stage1.md)). These are additive and the defaults are unchanged:
+  - A1: host clock and `graph.step`.
+  - A2: phases and `FixedStepper`.
+  - A3: `graph.host`.
+  - A4: `config.on_error` and `graph-stopped`.
+  - A6: `visitNodes` and `getOutputValue`.
+  - B1: `def.meta` and `getNodeSlots`.
+  - B2: `registerCapability`.
+- A5 (execution state per root graph) waits. A2 and A4 did not need it. nunuStudio pairs on `nunu_host_stage1`. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/host-runtime.test.js).
 
 ## Deferred (each needs its own proposal)
 
