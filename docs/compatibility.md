@@ -58,3 +58,5 @@ The [post-RC2 host dependency/render-check closure](../agents/executions/2026-12
 The [RC3 source milestone](../agents/executions/2026-12-14-rc3-milestone.md) promotes the verified host closure with a version-only library change. Package/runtime, tracked builds and the host vendor must agree before the linked tags are created; graph semantics and policy-marker version 1 remain unchanged.
 
 The [final RC3 closure](../agents/executions/2026-12-14-rc3-closure.md) verifies matching package/runtime, milestone, vendor and embedded versions with immutable reciprocal host links. Fresh full library CI and production save/reopen/ZIP acceptance pass. Previous release tags remain unchanged.
+
+The [0.18.3-rc.4 release candidate](../agents/executions/2026-12-22-release-rc4.md) adds reroutes, Link tools, drag pan, shortcuts, host seams H1–H4 and the drawing performance fixes. All new APIs are additive; graph schema, slot layout and policy-marker version 1 are unchanged. Link names and visibility round-trip through ComfyUI 0.4 and 1.0 conversion (ComfyUI probes 79/79). nunuStudio runs it without source changes.
