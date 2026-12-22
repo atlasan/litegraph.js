@@ -29,15 +29,21 @@ M1 owns the milestone bundles and the version; M3 owns the runtime (`lgraph`, `e
 |---|---|---|
 | `LG/dev_release_rc4` | `af50c582` | `Local-CI: pass c7a4b31` (`--full`) |
 | `LG/dev_settings_editors` | `a2749b1e` | `Local-CI: pass d0f2fe2` |
+| `LG/dev_host_stage1` (M3) | `a9c12080` | `Local-CI: pass 52a4032` |
+| `LG/dev_link_activity_menu_ids` (M4) | `9ef0ec71` | `Local-CI: pass 22aa39a` |
 
 ## Final checks, one at a time
 
 The user asked for the remaining full checks to run one after another (several at once pushed the load to about 30, and runner tests and benches failed for load alone). Queue: Q1+Q2 `ci:local` → M3 nunuStudio Playwright and Proving Ground (then its `ci:local`) → M1 full CI rerun if needed → M4 back-to-back `bench:draw` and its checks.
 
+Merged tree, `LG/dev` @ `9ef0ec71` (rc.4, Q1+Q2, M3, M4 together), `npm run check`: pass. Jest 113 suites, 1971 passed (2 todo); node:test 250/250; browser smoke 46/46 (Firefox 162); execution parity 5/5.
+
 ## At merge
 
 - M3: add decision 0014's row to `agents/memories/README.md` (the user approved this one row, 2026-12-22); renumber if another decision took 0014.
 - M1 and M4 each change one line in `src/litegraph.js` (version; `LinkStyleRegistry.defineSettings`); keep both sides.
+- nunuStudio: M3 and M4 both add an `N20` row to `INTEGRATION-AUDIT.md`; renumber M4's to `N21` when merging into `nunu_litegraph`.
+- M3 must pass `ci:local` before M4's starts; M4 rebases nothing, the merge resolves `src/litegraph.js` (one line each).
 
 ## Left open
 
