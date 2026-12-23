@@ -1083,6 +1083,9 @@
    "2": 3
   }
  },
+ "other-editors": {
+  "1": 7
+ },
  "objects-json-historical": {
   "1": "<undefined>",
   "2": "{\"name\": \"Ada\", \"year\": 1843, \"langs\": [\"math\", \"notes\"]}",

@@ -1061,6 +1061,7 @@
     flex: none;
 }
 .litegraph.dialog.lg-panel .dialog-footer:empty { display: none; }
+.litegraph.dialog.lg-panel .dialog-footer button:disabled { opacity: 0.45; cursor: default; }
 .litegraph.dialog.lg-panel .btn,
 .litegraph.dialog.lg-panel .lg-btn {
     border: 1px solid var(--lg-panel-input-border);

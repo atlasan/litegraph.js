@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Graphs of other node editors.** The optional module `@litegraph/litegraph/interop` (`build/litegraph.interop.js`, `.mini.js`; in no other bundle, registers nothing on load) reads text copied from other editors. [Plan](agents/plans/2026-12-23-multi-format-interop.md) · [Guide](docs/guide.md#graphs-of-other-node-editors)
+  * Node-RED flows are read, edited and written back; unchanged flows come back equal. Unreal Engine graphs are shown with titles, pins, default values, wires, reroutes and comments.
+  * `registerInterop({only, except, canvas})`, `Interop.read` / `insert` / `write` / `detect`, and `Interop.registerFormat` for other formats. Canvas menu: Paste from another editor…, Copy as Node-RED…; node menu: Show original data.
+  * Credentials in pasted text are removed unless `LiteGraph.Interop.KeepSecrets` is on.
+* **Fixes found on the way.** Dropping several files on a node reads each of them, not the first one repeatedly. `canvas.insertFragment` returns `skipped`, the types it could not create, and logs a warning. The loader warns (`input-has-several-links`) when a document has several links into one input; they still load.
+
 * **Headless entry.** `@litegraph/litegraph/headless` (ESM `build/litegraph.headless.js`, CommonJS `build_node/litegraph.headless.cjs`, types `src/litegraph.headless.d.ts` / `.d.cts`) loads and runs saved graphs without a canvas, DOM or editor module. It holds the graph classes, the loader, settings and the other registries, and the basic, events, math, math3d, string, logic and objects nodes. [Getting started](docs/getting-started.md#without-a-canvas) · [Plan](agents/plans/2026-12-22-merged-priorities.md) (M6)
   * There `LiteGraph.LGraphCanvas`, `DragAndScale` and `ContextMenu` are `null`, there are no link routers or styles, widgets stay plain value objects that still save their values, and `registerWidgetType` ignores the class. The other entries are unchanged.
   * `tools/fixtures/headless/` has a saved graph stepped on a host clock (`graph.setClock`, `graph.step`): the headless ESM and CommonJS bundles print the same lines as `litegraph.cjs` and `litegraph.full.js`.
