@@ -191,7 +191,7 @@ const removeFormat: () => void = Interop.registerFormat({
     write: (foreign) => JSON.stringify(foreign.nodes.map((node) => node.sourceKey)),
 });
 declare const interopCanvas: Parameters<typeof Interop.insert>[0];
-const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !on.read_only);
+const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !!on.graph);
 interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name.endsWith('.txt')) event.preventDefault(); });
 void stopPasteKeys;
 const interopRead: InteropReadResult = Interop.read('[]');
