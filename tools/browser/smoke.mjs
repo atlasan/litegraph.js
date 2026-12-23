@@ -1045,7 +1045,7 @@ async function main() {
                 const custom = graphcanvas.getNodeTooltipText(node);
                 return { builtin, menu, custom, saved: node.serialize().tooltip };
             })()`);
-            expect(details.builtin.includes('true/false') && details.custom === 'Workflow-specific help' &&
+            expect(details.builtin.includes('true or false') && details.custom === 'Workflow-specific help' &&
                 details.saved === details.custom && same(details.menu.slice(0, 3), ['Rename', 'Details', 'Expand']) &&
                 details.menu.includes('Slots and widgets'), `tooltip or quick actions failed: ${JSON.stringify(details)}`);
             await evaluate('graph.clear(); graph.markSaved()');
@@ -1871,13 +1871,26 @@ async function main() {
                     const entry = graphcanvas.getNodeMenuOptions(old).find((item) => item?.id === 'node.upgrade');
                     entry?.callback();
                     result.upgraded = [entry?.content, old.properties.on_invalid, graphcanvas.getNodeMenuOptions(old).some((item) => item?.id === 'node.upgrade')];
+                    // a list grows with its wires, and every Essential type fits its slots and controls when drawn
+                    const list = add('list/make', 700, 500);
+                    graph.getNodeById(number.id).connect(0, list, 0);
+                    again.connect(0, list, 1);
                     graphcanvas.draw(true, true);
+                    result.list = [list.inputs.length, list.size[1] >= list.computeSize()[1]];
+                    graph.clear();
+                    const essential = Object.keys(LiteGraph.registered_node_types).filter((type) => /^(basic|math|string|list|logic|objects|events)\\//.test(type));
+                    essential.forEach((type, index) => add(type, (index % 14) * 260, Math.floor(index / 14) * 260));
+                    graphcanvas.ds.scale = 0.3;
+                    graphcanvas.draw(true, true);
+                    result.drawn = essential.length;
+                    result.clipped = graph._nodes.filter((item) => item.size[1] < item.computeSize()[1]).map((item) => item.type);
                     return JSON.stringify(result);
                 })()` });
                 if (response.type === 'exception') throw new StepFailure(`the baseline nodes threw: ${response.exceptionDetails.text}`);
                 const result = JSON.parse(response.result.value);
                 expect(result.first.includes('Multiply') && result.type === 'math/multiply' && result.local === 42 && result.wired.join() === '0,7' && result.fits &&
-                    !result.menu && result.reopened.join() === '42,2,2' && result.upgraded[0]?.startsWith('Upgrade: ') && result.upgraded[1] === 'inherit' && result.upgraded[2] === false,
+                    !result.menu && result.reopened.join() === '42,2,2' && result.upgraded[0]?.startsWith('Upgrade: ') && result.upgraded[1] === 'inherit' && result.upgraded[2] === false &&
+                    result.list.join() === '3,true' && result.drawn > 140 && !result.clipped.length,
                     `baseline nodes failed: ${JSON.stringify(result)}`);
             } finally {
                 await browser.send('browsingContext.close', { context: tab }).catch(() => {});

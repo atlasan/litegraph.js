@@ -53,12 +53,12 @@ LiteGraph.slot_types_default_out["boolean"] = [
 LiteGraph.slot_types_default_out["number"] = [
     "basic/watch",
     { node: "math/multiply", title: "A*B" },
-    { node: "math/operation", properties: { OP: "/" }, title: "A/B" },
-    { node: "math/operation", properties: { OP: "+" }, title: "A+B" },
-    { node: "math/operation", properties: { OP: "-" }, title: "A-B" },
-    { node: "math/compare", outputs: [["A==B", "boolean"]], title: "A==B" },
-    { node: "math/compare", outputs: [["A>B", "boolean"]], title: "A>B" },
-    { node: "math/compare", outputs: [["A<B", "boolean"]], title: "A<B" },
+    { node: "math/divide", title: "A/B" },
+    { node: "math/add", title: "A+B" },
+    { node: "math/subtract", title: "A-B" },
+    { node: "math/equal", title: "A==B" },
+    { node: "math/greater_than", title: "A>B" },
+    { node: "math/less_than", title: "A<B" },
 ];
 LiteGraph.slot_types_default_out["object"] = [
     "objects/property_widget",

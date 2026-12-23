@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [Node baseline phase 5](2026-12-23-node-baseline-essential.md) | Implemented: 73 Essential types, the lists pack, full definitions for every Essential type, three Essential-only workflows |
 | 2026-12-23 | [Node baseline phase 4](2026-12-23-node-baseline-pilot.md) | Implemented: invalid-data policy, Multiply, reviewed Operation, Clamp, Number, Sequence and JSON Parse, upgrades for saved nodes |
 | 2026-12-23 | [Node baseline phase 3](2026-12-23-node-profiles.md) | Implemented: node profiles and host policy (`LiteGraph.profiles`), inactive placeholders, locked actions, pack tiers; off until a host attaches one |
 | 2026-12-22 | [Node baseline phases 1 and 2](2026-12-22-node-baseline-authoring.md) | In progress: inventory of every registered type, frozen slots, defaults and results of 275 types, `defineNodeType` and `checkNodeDefinition`; phases 3 to 8 open |

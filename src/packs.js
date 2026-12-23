@@ -605,8 +605,8 @@ const BUILTIN_FLAVORS = [
     { id: "all", title: "All packs", description: "Every installed pack.", packs: ["*"] },
     {
         id: "scripting", title: "Scripting",
-        description: "Events, logic, math, strings and objects, without devices, DOM, media or network.",
-        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/objects", "litegraph/watch"],
+        description: "Events, logic, math, strings, lists and objects, without devices, DOM, media or network.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/lists", "litegraph/objects", "litegraph/watch"],
     },
     {
         id: "media", title: "Media",
@@ -617,7 +617,7 @@ const BUILTIN_FLAVORS = [
     {
         id: "web", title: "Web",
         description: "Scripting plus interface widgets, HTML, network, Socket.IO and libraries.",
-        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/strings", "litegraph/objects", "litegraph/watch",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/strings", "litegraph/lists", "litegraph/objects", "litegraph/watch",
             "litegraph/interface", "litegraph/html", "litegraph/network", "litegraph/socketio", "litegraph/libraries"],
     },
 ];

@@ -410,6 +410,34 @@ class Player {
 
 Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
 
+### Essential nodes at a glance
+
+The Essential packs hold what most graphs need. Every type explains itself in the editor, with a use, an example and typed slots. The tables of each family below list only what to watch for.
+
+| Family | Nodes |
+|---|---|
+| Values | Number, Boolean, String, Object, Array, Data, Null, Variable, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, To Number, To String, Cast, JSON Parse, JSON Stringify, Assert, Watch |
+| Math | Add, Subtract, Multiply, Divide, Modulo, Power, Minimum, Maximum, Increment, Decrement, Negate, Absolute, Sign, Round, Floor, Ceiling, Square Root, Sine, Cosine, Tangent, Clamp, Range, Normalize, Lerp, Random |
+| Comparisons and logic | Equal, Not Equal, Less Than, Greater Than (and their "or Equal" forms), In Range, AND, OR, NOT, Xor, All, Any, Select, Route, If, For, For Each, While |
+| Text | Concatenate, Join, Split, Format, Trim, Replace, Lowercase, Uppercase, Slice, Index Of, Contains, Starts With, Ends With, To Fixed |
+| Lists | Make List, Concat, Insert, Remove At, Slice, Includes, Index Of, Reverse, First, Last, Sort, Filter by Field, Pluck Field |
+| Objects | Make Object, Get Property, Get Path, Has Key, Keys, Values, Entries, Remove Key, Merge |
+| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once |
+
+- **A missing value means wait.** When an input has no value, the new value nodes clear their result until it arrives. Wrong data follows the [invalid-data policy](#invalid-data).
+- **Nothing is changed in place.** The new list and object nodes return a new list or object. Set Property and Append still change what they receive.
+- **Dedicated or configurable.** Add, Equal or Sine do one thing and show their operands on the node. Operation, Condition, Compare and Trigonometry choose the operator in a setting; Operation also works on lists and objects.
+- Three demos use only these packs: [`data-processing`](../apps/editor/examples/essentials/data-processing.json), [`automation`](../apps/editor/examples/essentials/automation.json) and [`reusable-logic`](../apps/editor/examples/essentials/reusable-logic.json).
+
+### Built-in Basics nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Is Defined, Is Null and Is Valid | JSON `null` is defined and null. A disconnected value is neither. Is Valid also rejects NaN and infinities, such as a division by zero. `0`, `false` and empty text are valid. |
+| Coalesce and Fallback | Coalesce gives the first of several values that is neither null nor missing. Fallback has one replacement and says whether it was used. |
+| To Boolean | Reads numbers and words such as `yes`, `off` and `true`. Other text, lists and objects are invalid data, never a silent `true`. |
+| Assert | Passes the value on while the condition holds. Otherwise it reports `message` through the invalid-data policy; `on_invalid: "stop"` stops the graph. |
+
 ### Built-in Events nodes
 
 | Node | Behavior to account for when authoring a graph |
@@ -419,6 +447,9 @@ Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence
 | WaitAll | Each action input needs one arrival per round. Dedicated execution ports are outside the barrier. The last arrival provides the outgoing payload. |
 | Counter and Timer | Counter publishes `num` before `change`. Timer publishes the optional boolean `tick` before `on_tick`, regardless of where the optional port was added. |
 | Delay | Positive durations use graph time. Events queued during a delivery begin counting down on the following step. A duration of zero or less keeps immediate delivery. Non-finite durations are ignored. |
+| On Change, Rising Edge and Falling Edge | The first value sets the starting point and fires nothing; `emit_first` on On Change fires for it too. An object counts as changed when it is another object, not when its content changes. |
+| Toggle State and Previous Value | Each node keeps its own state and starts over with the graph. State outputs are set before the event fires. |
+| Debounce and Throttle | Times are milliseconds of graph time, so they pause with the graph. Debounce passes the last event after the quiet time. Throttle passes the first event of an interval; `trailing` adds the last one. Stopping the graph drops a waiting event. |
 | Data Store | Capture a value with `assign` or Store. With `serialize` off, runtime data stays available to the graph and the saved value is null. |
 
 WaitAll and Stepper record the + button as one undoable port edit. As with other categories, preserve existing type IDs, port names and execution declarations when improving node help.
@@ -427,6 +458,7 @@ WaitAll and Stepper record the + button as one undoable port edit. As with other
 
 | Node | Behavior to account for when authoring a graph |
 |---|---|
+| XOR, All and Any | XOR takes two values. All and Any test a list: for an empty list All is true and Any is false. |
 | Selector | Round and wrap `sel` across the available data choices. Dedicated execution ports are outside that list. The output follows the selected value, including linked `undefined`. |
 | Sequence | Select an item from a comma-separated string or an array using a rounded, wrapping index. A valid wired list takes precedence over a property edit. The last valid list stays available when subsequent input is missing or invalid. |
 | AND, OR, NOT and CompareBool | AND and OR test truthiness across data ports. NOT inverts truthiness. CompareBool uses loose equality across its data inputs. Dedicated execution ports are outside the comparisons. |
@@ -439,6 +471,10 @@ WaitAll and Stepper record the + button as one undoable port edit. As with other
 | Node | Behavior to account for when authoring a graph |
 |---|---|
 | Multiply | Two numbers, each set on the node or wired. A factor that is not a number follows the [invalid-data policy](#invalid-data). Search finds it as product, times, `*` and `×`. Use Operation for lists, objects or another operator. |
+| Add, Subtract, Divide, Modulo, Power, Minimum and Maximum | Give the same results as Operation on numbers. Dividing by zero gives infinity or NaN; Is Valid tells them apart from a usable number. |
+| Round, Square Root and Normalize | Halves round up, so -2.5 becomes -2. The root of a negative number and a Normalize range with equal ends are invalid data. |
+| In Range | Both ends are included, and they may be given in either order. |
+| Sine, Cosine and Tangent | Angles are in radians. |
 | Clamp | `min` and `max` are inputs with a control. While `in` or a wired limit has no value, the last output stays. When `min` is above `max`, the result is `max`. Graphs saved before the limits had inputs keep a one-row node. |
 | Converter | Add a named numeric or vector output. Text is parsed as one scalar. Collections supply components, and a scalar vector conversion fills the remaining components with zero. |
 | Range | Use `out` for extrapolation and `clamped` to stay between the destination bounds. The destination can descend. |
@@ -483,10 +519,24 @@ Split uses its saved separator when the separator input is null or undefined. A 
 
 To Fixed formats numbers with 0–100 decimal places. Out-of-range precision is clamped at execution time, so a saved value outside the valid range can still be opened and edited.
 
+Join, Format and the other new text nodes keep empty fields and Unicode text, and treat separators and search text literally. Positions count UTF-16 units, as in JavaScript, and start at 0; a negative position counts from the end. Replace changes every match unless `all` is off. Trim, Lowercase and Replace also take a list of texts. Format fills `{name}`, `{0}` and `{address.city}`; `{{` writes a brace, and `missing` decides what an unknown name becomes.
+
+### Built-in Lists nodes
+
+| Node | Behavior to account for when authoring a graph |
+|---|---|
+| Make List and Concat | A free input appears when the last one is wired. In Make List a wire without a value gives `null`, so positions stay the same. |
+| Insert, Remove At and Slice | Negative positions count from the end. Insert at -1 appends. Remove At outside the list removes nothing. |
+| Sort | `auto` sorts numbers by value and everything else as text; choose `number` for numeric text. Missing values go last in both orders. `field` sorts objects by a field or path. |
+| Filter by Field and Pluck Field | A field may be a path such as `address.city`; without one, the item itself is compared. Text typed in `value` is read as a number, boolean or text to match. Pluck Field gives `null` for a missing field. |
+| Includes and Index Of | Compare the exact value: `"1"` is not `1`, and an object matches only itself. |
+
 ### Built-in Objects nodes
 
 | Node | Behavior to account for when authoring a graph |
 |---|---|
+| Make Object | `fields` lists the field names, and each becomes an input. Renaming a field keeps its wire. A field without a value is left out. |
+| Has Key, Get Path, Values, Entries and Remove Key | Read own fields only, so `toString` is not a key. Get Path tells a field that is `null` from one that is missing with `found`. Remove Key returns a copy. |
 | Properties and Object Keys | List own enumerable keys. An absent input yields an empty list. |
 | Get Property and Property Widget | Read a named property. Get Property publishes undefined for a missing key. Property Widget keeps its picker and value current as the input changes. |
 | Method Widget | Refresh lists callable data properties without invoking getters during discovery. Select a method, wire its arguments and trigger execute or new. The node clears method and result when it loses the receiver. |

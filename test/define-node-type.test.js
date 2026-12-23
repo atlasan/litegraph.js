@@ -52,6 +52,13 @@ test('both styles publish the same definition before a node exists', () => {
     expect(Object.isFrozen(declarative.properties.A) && Object.isFrozen(declarative.examples)).toBe(true);
 });
 
+test('a declared class inherits the node methods instead of copying them', () => {
+    const node = LiteGraph.createNode(STYLES[0]);
+    expect(node instanceof LiteGraph.LGraphNode).toBe(true);
+    expect(Object.hasOwn(node.constructor.prototype, 'connect')).toBe(false);
+    expect(node.connect).toBe(LiteGraph.LGraphNode.prototype.connect);
+});
+
 test('both styles build the same node, and it matches the definition', () => {
     const shape = (type) => {
         const node = LiteGraph.createNode(type);

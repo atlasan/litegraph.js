@@ -1,4 +1,5 @@
 import { LiteGraph } from "../litegraph.js";
+import { dataInput, defineDataNode, parsePath, readPath } from "./datanodes.js";
 
 // built-in pack: node types registered below belong to "litegraph/objects" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -321,8 +322,18 @@ LiteGraph.registerNodeType("objects/event_function", EventAsFunction);
 class ObjectProperty {
 
     static title = "Object property";
-    static desc = "Read a named property from an object.";
-    static usage = "Connect obj and set the property name. Missing properties produce undefined. An absent object clears the output.";
+    static def = {
+        display_name: "Object property",
+        description: "Get one field of an object.",
+        usage: "Write the name of the field in prop. A field that is not there gives no value. Use Get Path for nested fields.",
+        search_aliases: ["get field", "read property", "get key"],
+        properties: {
+            value: { default: 0, type: "number", description: "The name of the field." },
+        },
+        inputs: [{ name: "obj", type: "object", tooltip: "The object." }],
+        outputs: [{ name: "property", type: 0, tooltip: "The value of the field." }],
+        examples: [{ title: "A name", inputs: { obj: { name: "Ada" } }, properties: { value: "name" }, outputs: { property: "Ada" } }],
+    };
 
     constructor() {
         this.addInput("obj", "object");
@@ -360,8 +371,15 @@ LiteGraph.registerNodeType("objects/get_property", ObjectProperty);
 
 class ObjectKeys {
     static title = "Object keys";
-    static desc = "List the own enumerable keys of an object.";
-    static usage = "Connect obj to read its keys in enumeration order. An absent object yields an empty array.";
+    static def = {
+        display_name: "Object keys",
+        description: "Get the names of the fields of an object, as a list.",
+        usage: "The order is the one in which the fields were added, with whole numbers first. Without an object the list is empty.",
+        search_aliases: ["field names", "list keys"],
+        inputs: [{ name: "obj", type: "object", tooltip: "The object." }],
+        outputs: [{ name: "keys", type: "array", tooltip: "The names." }],
+        examples: [{ title: "Two fields", inputs: { obj: { a: 1, b: 2 } }, outputs: { keys: ["a", "b"] } }],
+    };
     constructor() {
         this.addInput("obj", "object");
         this.addOutput("keys", "array");
@@ -379,8 +397,21 @@ LiteGraph.registerNodeType("objects/object_keys", ObjectKeys);
 class SetObject {
 
     static title = "Set property";
-    static desc = "Set a property on an object in place.";
-    static usage = "Connect obj and value, then enter the property name. The output shares the original object. Undefined values skip the write.";
+    static def = {
+        display_name: "Set property",
+        description: "Set one field of an object, in the object itself.",
+        usage: "Write the name of the field in prop. and connect the new value. This changes the connected object, so other nodes that use it see the change. Without a value nothing is written.",
+        search_aliases: ["set field", "write property", "set key"],
+        properties: {
+            property: { default: "", type: "string", description: "The name of the field." },
+        },
+        inputs: [
+            { name: "obj", type: "object", tooltip: "The object to change." },
+            { name: "value", type: "", tooltip: "The new value." },
+        ],
+        outputs: [{ name: "obj", type: "object", tooltip: "The same object." }],
+        examples: [{ title: "Change a", inputs: { obj: { a: 1 }, value: 2 }, properties: { property: "a" }, outputs: { obj: { a: 2 } } }],
+    };
 
     constructor() {
         this.addInput("obj", "object");
@@ -409,8 +440,18 @@ LiteGraph.registerNodeType("objects/set_property", SetObject);
 class MergeObjects {
 
     static title = "Merge Objects";
-    static desc = "Merge enumerable properties into a retained object.";
-    static usage = "Connect A and B. B overwrites matching keys from A. Keys stay until overwritten or cleared. Use Clear to start a new result.";
+    static def = {
+        display_name: "Merge Objects",
+        description: "Collect the fields of two objects in one.",
+        usage: "When both have a field, B wins. Fields stay in the result after they are gone from A and B; press clear to start again.",
+        search_aliases: ["combine objects", "assign", "extend"],
+        inputs: [
+            { name: "A", type: "object", tooltip: "The first object." },
+            { name: "B", type: "object", tooltip: "The object that wins." },
+        ],
+        outputs: [{ name: "out", type: "object", tooltip: "The collected fields." }],
+        examples: [{ title: "B wins", inputs: { A: { a: 1, b: 1 }, B: { b: 2 } }, outputs: { out: { a: 1, b: 2 } } }],
+    };
 
     constructor() {
         this.addInput("A", "object");
@@ -647,6 +688,95 @@ class ObjectEditorNode {
 }
 
 LiteGraph.registerNodeType("objects/json_editor", ObjectEditorNode);
+
+// ---- plain data: these return new objects and read own properties only ------------------------
+
+const OBJECT = { name: "object", type: "object", tooltip: "The object. It is not changed." };
+
+defineDataNode("objects/make", {
+    display_name: "Make Object", search_aliases: ["create object", "new object", "record", "compose object"],
+    description: "Put named values together in an object.",
+    usage: "Write the field names in fields, separated by commas: name, age. Each one gets an input. Renaming a field in place keeps its wire. Fields without a wire are left out; a wire without a value gives null.",
+    properties: { fields: { default: "name, value", type: "string", description: "The names of the fields, separated by commas." } },
+    inputs: [{ name: "name", type: 0, nullable: true, tooltip: "The value of this field." }, { name: "value", type: 0, nullable: true, tooltip: "The value of this field." }],
+    outputs: [{ name: "object", type: "object", tooltip: "A new object." }],
+    dynamic: { inputs: { type: 0, pattern: "a name from fields", min: 0 } },
+    examples: [{ title: "Two fields", inputs: { name: "size", value: 5 }, outputs: { object: { name: "size", value: 5 } } }],
+}, function () {
+    const entries = [];
+    this.inputs.forEach((slot, index) => { if (slot.link != null) entries.push([slot.name, this.getInputData(index) ?? null]); });
+    return Object.fromEntries(entries); // defines the keys, so "__proto__" is only a name
+}, {
+    setup() {
+        this.addWidget("text", "fields", this.properties.fields, null, { property: "fields" });
+    },
+    onPropertyChanged(name) {
+        // while a document loads, its saved inputs are the truth
+        if (name === "fields" && this.graph && !this.graph.isConfiguring) this.updateFields();
+    },
+    updateFields() {
+        const names = [...new Set(String(this.properties.fields ?? "").split(",").map((name) => name.trim()).filter(Boolean))];
+        const edit = () => {
+            // a name that stays keeps its input; a new name takes over the input of one that went, in order
+            const free = this.inputs.filter((slot) => !names.includes(slot.name));
+            for (const name of names) {
+                if (this.inputs.some((slot) => slot.name === name)) continue;
+                if (free.length) free.shift().name = name;
+                else this.addInput(name, 0);
+            }
+            for (const slot of free) this.removeInput(this.inputs.indexOf(slot));
+            this.autoSize(true);
+            this.setDirtyCanvas(true, true);
+        };
+        this.graph.transact("Edit object fields", edit);
+    },
+});
+
+defineDataNode("objects/has_key", {
+    display_name: "Has Key", search_aliases: ["has field", "contains key", "has property"],
+    description: "Test whether an object has a field.",
+    usage: "A field that holds null, 0 or empty text is there, so the result is true. Use Is Valid on the value to test what it holds.",
+    inputs: [OBJECT, dataInput("key", "string", "", "The name of the field.")],
+    outputs: [{ name: "result", type: "boolean", tooltip: "True when the object has the field." }],
+    examples: [{ title: "An empty field is there", inputs: { object: { name: "" }, key: "name" }, outputs: { result: true } }],
+}, (object, key) => Object.hasOwn(object, key));
+
+defineDataNode("objects/values", {
+    display_name: "Object Values", search_aliases: ["values of", "list of values"],
+    description: "Get the values of an object as a list.",
+    usage: "The order is the order of Object keys. The names are left out; use Object Entries to keep them.",
+    inputs: [OBJECT], outputs: [{ name: "values", type: "array", tooltip: "A new list of the values." }],
+    examples: [{ title: "Two fields", inputs: { object: { a: 1, b: 2 } }, outputs: { values: [1, 2] } }],
+}, (object) => Object.values(object));
+
+defineDataNode("objects/entries", {
+    display_name: "Object Entries", search_aliases: ["pairs", "key value list"],
+    description: "Get the fields of an object as a list of names and values.",
+    usage: "Each item is an object with key and value, so Filter by Field, Sort List and Pluck Field can work with it.",
+    inputs: [OBJECT], outputs: [{ name: "entries", type: "array", tooltip: "One {key, value} per field." }],
+    examples: [{ title: "One field", inputs: { object: { a: 1 } }, outputs: { entries: [{ key: "a", value: 1 }] } }],
+}, (object) => Object.entries(object).map(([key, value]) => ({ key, value })));
+
+defineDataNode("objects/remove_key", {
+    display_name: "Remove Key", search_aliases: ["delete field", "omit", "remove property"],
+    description: "Copy an object without one of its fields.",
+    usage: "The input object is not changed. A name it does not have removes nothing. Nested objects are shared with the original.",
+    inputs: [OBJECT, dataInput("key", "string", "", "The name of the field to leave out.")],
+    outputs: [{ name: "object", type: "object", tooltip: "A new object without the field." }],
+    examples: [{ title: "Leave out a field", inputs: { object: { a: 1, b: 2 }, key: "b" }, outputs: { object: { a: 1 } } }],
+}, (object, key) => Object.fromEntries(Object.entries(object).filter(([name]) => name !== key)));
+
+defineDataNode("objects/get_path", {
+    display_name: "Get Path", search_aliases: ["nested value", "read field", "json path", "deep get"],
+    description: "Read a value inside nested objects and lists.",
+    usage: "Write the way to it with dots and positions: customer.items[0].name. A field that holds null is found; a step that does not exist gives no value and found is false. An empty path gives the whole value.",
+    inputs: [{ name: "data", type: "object,array", tooltip: "An object or a list." }, dataInput("path", "string", "", "The names and positions, such as items[0].name.")],
+    outputs: [{ name: "value", type: 0, tooltip: "The value, or no value." }, { name: "found", type: "boolean", tooltip: "True when the path exists." }],
+    examples: [{ title: "The first name", inputs: { data: { items: [{ name: "Ada" }] }, path: "items[0].name" }, outputs: { value: "Ada", found: true } }],
+}, (data, path) => {
+    const value = readPath(data, parsePath(path));
+    return [value, value !== undefined];
+});
 
 // Volatile (FLW-02): they read time, randomness, outside state or the UI; kept undeclared and ALWAYS until
 // checked in a browser (declare them with { pure: "volatile" }, flows step 4):

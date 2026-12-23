@@ -1,0 +1,567 @@
+{
+ "id": "723e7bff-ddc7-5eb3-a175-15dfccfe0182",
+ "revision": 0,
+ "last_node_id": 9,
+ "last_link_id": 9,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "basic/data",
+   "pos": [
+    54,
+    210
+   ],
+   "size": [
+    220,
+    40
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "data",
+     "type": "object,array,string,number,boolean",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "title": "People",
+   "properties": {
+    "value": "[{\"name\":\" Ada \",\"age\":36,\"city\":\"London\"},{\"name\":\"Bo\",\"age\":12,\"city\":\"Oslo\"},{\"name\":\" Cleo\",\"age\":18,\"city\":\"Rome\"},{\"name\":\"Dan \",\"age\":9,\"city\":\"Lima\"}]"
+   },
+   "color": "#233",
+   "bgcolor": "#355",
+   "boxcolor": "#AEA"
+  },
+  {
+   "id": 2,
+   "type": "list/filter_by_field",
+   "pos": [
+    344,
+    210
+   ],
+   "size": [
+    140,
+    130
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "list",
+     "type": "array",
+     "link": 1
+    },
+    {
+     "name": "field",
+     "type": "string",
+     "link": null,
+     "property": "field",
+     "widget": {
+      "name": "field",
+      "fallback": true,
+      "value": "age"
+     }
+    },
+    {
+     "name": "operator",
+     "type": "string",
+     "link": null,
+     "property": "operator",
+     "widget": {
+      "name": "operator",
+      "fallback": true,
+      "value": ">="
+     }
+    },
+    {
+     "name": "value",
+     "type": 0,
+     "link": null,
+     "property": "value",
+     "widget": {
+      "name": "value",
+      "fallback": true,
+      "value": "18"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "list",
+     "type": "array",
+     "links": [
+      2,
+      3
+     ]
+    }
+   ],
+   "title": "Adults only",
+   "properties": {
+    "value": "18",
+    "field": "age",
+    "operator": ">=",
+    "on_invalid": "inherit"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 3,
+   "type": "list/pluck_field",
+   "pos": [
+    554,
+    210
+   ],
+   "size": [
+    140,
+    82
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "list",
+     "type": "array",
+     "link": 2
+    },
+    {
+     "name": "field",
+     "type": "string",
+     "link": null,
+     "property": "field",
+     "widget": {
+      "name": "field",
+      "fallback": true,
+      "value": "name"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "values",
+     "type": "array",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Their names",
+   "properties": {
+    "field": "name",
+    "on_invalid": "inherit"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 4,
+   "type": "basic/length",
+   "pos": [
+    554,
+    370
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "v",
+     "type": 0,
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "title": "How many",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 5,
+   "type": "string/trim",
+   "pos": [
+    764,
+    210
+   ],
+   "size": [
+    145,
+    30
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "text",
+     "type": "string,array",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "text",
+     "type": "string,array",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "Remove spaces",
+   "properties": {
+    "side": "both",
+    "on_invalid": "inherit"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 6,
+   "type": "string/join",
+   "pos": [
+    979,
+    210
+   ],
+   "size": [
+    140,
+    82
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "list",
+     "type": "array",
+     "link": 5
+    },
+    {
+     "name": "separator",
+     "type": "string",
+     "link": null,
+     "property": "separator",
+     "widget": {
+      "name": "separator",
+      "fallback": true,
+      "value": ", "
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "text",
+     "type": "string",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "One text",
+   "properties": {
+    "separator": ", ",
+    "on_invalid": "inherit"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 7,
+   "type": "list/make",
+   "pos": [
+    979,
+    370
+   ],
+   "size": [
+    189,
+    70
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "item 1",
+     "type": 0,
+     "link": 6
+    },
+    {
+     "name": "item 2",
+     "type": 0,
+     "link": 7
+    },
+    {
+     "name": "item 3",
+     "type": 0,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "list",
+     "type": "array",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "Values for the text",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 8,
+   "type": "string/format",
+   "pos": [
+    1238,
+    210
+   ],
+   "size": [
+    240,
+    62
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "values",
+     "type": 0,
+     "link": 8
+    },
+    {
+     "name": "template",
+     "type": "string",
+     "link": null,
+     "property": "template",
+     "widget": {
+      "name": "template",
+      "fallback": true,
+      "value": "{0} adults: {1}"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "text",
+     "type": "string",
+     "links": [
+      9
+     ]
+    }
+   ],
+   "title": "Sentence",
+   "properties": {
+    "missing": "keep",
+    "template": "{0} adults: {1}",
+    "on_invalid": "inherit"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 9,
+   "type": "basic/watch",
+   "pos": [
+    1548,
+    210
+   ],
+   "size": [
+    240,
+    40
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 9,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Result",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "array"
+  ],
+  [
+   2,
+   2,
+   0,
+   3,
+   0,
+   "array"
+  ],
+  [
+   3,
+   2,
+   0,
+   4,
+   0,
+   "array"
+  ],
+  [
+   4,
+   3,
+   0,
+   5,
+   0,
+   "string,array"
+  ],
+  [
+   5,
+   5,
+   0,
+   6,
+   0,
+   "array"
+  ],
+  [
+   6,
+   4,
+   0,
+   7,
+   0,
+   "number"
+  ],
+  [
+   7,
+   6,
+   0,
+   7,
+   1,
+   "string"
+  ],
+  [
+   8,
+   7,
+   0,
+   8,
+   0,
+   "array"
+  ],
+  [
+   9,
+   8,
+   0,
+   9,
+   0,
+   "string"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Data processing with Essential nodes. Filter by Field keeps the matching objects, Pluck Field takes one field of each, and Trim and Join turn the names into text. Every node gives a new list: the people stay as they are.",
+   "bounding": [
+    40,
+    40,
+    1762,
+    66
+   ],
+   "color": "#3f789e",
+   "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "1 · Data",
+   "bounding": [
+    40,
+    136,
+    248,
+    128
+   ],
+   "color": "#8AA",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "2 · Select",
+   "bounding": [
+    330,
+    136,
+    378,
+    278
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "3 · Text",
+   "bounding": [
+    750,
+    136,
+    742,
+    318
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "4 · Result",
+   "bounding": [
+    1534,
+    136,
+    268,
+    128
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
+  }
+ ],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
+ },
+ "extra": {
+  "workflowName": "Data: filter, trim and join"
+ },
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.4",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 9,
+  "lastLinkId": 9,
+  "lastGroupId": 5,
+  "lastRerouteId": 0
+ }
+}

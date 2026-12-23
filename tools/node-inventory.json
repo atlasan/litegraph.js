@@ -8,28 +8,38 @@
     },
     "litegraph/basic": {
       "tier": "essential",
-      "disposition": "improve"
+      "disposition": "keep",
+      "note": "Essential types reviewed: full definitions; values and validation added."
     },
     "litegraph/events": {
       "tier": "essential",
-      "disposition": "improve"
+      "disposition": "keep",
+      "note": "Reviewed: full definitions; edges, change, toggle, debounce and throttle added."
     },
     "litegraph/math": {
       "tier": "essential",
-      "disposition": "improve"
+      "disposition": "keep",
+      "note": "Essential types reviewed: full definitions; the dedicated operations added."
     },
     "litegraph/strings": {
       "tier": "essential",
-      "disposition": "improve"
+      "disposition": "keep",
+      "note": "Reviewed: full definitions; trim, replace, join, format and tests added."
+    },
+    "litegraph/lists": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Added after the baseline: list operations that return new lists."
     },
     "litegraph/logic": {
       "tier": "essential",
-      "disposition": "improve"
+      "disposition": "keep",
+      "note": "Reviewed: full definitions; Xor, All and Any added."
     },
     "litegraph/objects": {
       "tier": "essential",
-      "disposition": "improve",
-      "note": "Reading and writing plain data is Essential; invocation, evaluation and host editors move out by type."
+      "disposition": "keep",
+      "note": "Essential types reviewed: full definitions; Make Object and Get Path added. Invocation, evaluation and host editors move out by type."
     },
     "litegraph/interface": {
       "tier": "extended",
@@ -146,19 +156,19 @@
       "note": "Runs text as code; stays behind allow_scripts."
     },
     "basic/CompareValues": {
-      "disposition": "improve",
-      "note": "Overlaps math/compare and math/condition: explain which to use."
+      "disposition": "keep",
+      "note": "Reviewed. Its help says when to use Equal, Compare or Condition instead."
     },
     "basic/length": {
-      "disposition": "improve",
-      "note": "Two lengths: make one findable from text and list searches and keep both ids."
+      "disposition": "keep",
+      "note": "Reviewed. Length of a text, list or object, found from text and list searches."
     },
     "basic/array_length": {
-      "disposition": "improve",
-      "note": "Two lengths: make one findable from text and list searches and keep both ids."
+      "disposition": "keep",
+      "note": "Reviewed. Lists only; its help names basic/length."
     },
     "basic/jsonparse": {
-      "disposition": "improve",
+      "disposition": "keep",
       "note": "Reviewed. New nodes clear the object after malformed text (on_invalid); graphs saved before keep the last result until upgraded."
     },
     "math/operation": {
@@ -170,7 +180,7 @@
       "note": "Added after the baseline: the dedicated multiplication of math/operation."
     },
     "basic/const": {
-      "disposition": "improve",
+      "disposition": "keep",
       "note": "Reviewed. Its editor stops at 0 by default (min); changing that default is an open choice."
     },
     "events/sequence": {
@@ -179,49 +189,55 @@
     },
     "math/compare": {
       "disposition": "derive",
-      "note": "Configurable parent of the dedicated operation types."
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
     },
     "math/condition": {
       "disposition": "derive",
-      "note": "Configurable parent of the dedicated operation types."
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
     },
     "math/trigonometry": {
       "disposition": "derive",
-      "note": "Configurable parent of the dedicated operation types."
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
     },
     "math/clamp": {
-      "disposition": "improve",
+      "disposition": "keep",
       "note": "Reviewed. min and max are inputs over the same saved properties; graphs saved before keep one input."
     },
     "math/range": {
-      "disposition": "improve",
-      "note": "Findable as Remap."
+      "disposition": "keep",
+      "note": "Reviewed. Findable as Remap; graphs saved before keep one input."
     },
     "math/branch": {
-      "disposition": "improve",
-      "note": "Name and describe against logic/IF and logic/selector."
+      "disposition": "keep",
+      "note": "Reviewed. Titled Route: one value to one of two outputs."
     },
     "math/gate": {
-      "disposition": "improve",
-      "note": "Name and describe against logic/IF and logic/selector."
+      "disposition": "keep",
+      "note": "Reviewed. Titled Select: one of two values to one output."
     },
     "math/average": {
-      "tier": "extended"
+      "tier": "extended",
+      "disposition": "improve"
     },
     "math/noise": {
-      "tier": "extended"
+      "tier": "extended",
+      "disposition": "improve"
     },
     "math/spikes": {
-      "tier": "extended"
+      "tier": "extended",
+      "disposition": "improve"
     },
     "math/smoothstep": {
-      "tier": "extended"
+      "tier": "extended",
+      "disposition": "improve"
     },
     "math/tendTo": {
-      "tier": "extended"
+      "tier": "extended",
+      "disposition": "improve"
     },
     "math/formula": {
-      "tier": "extended"
+      "tier": "extended",
+      "disposition": "improve"
     },
     "math3d/vec2-to-xy": {
       "tier": "extended",

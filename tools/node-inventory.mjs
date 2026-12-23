@@ -97,6 +97,11 @@ const ALSO_CAPTURED = new Set(['basic/array_append', 'basic/jsonparse', 'basic/l
 const SAVED_BEFORE = {
     'basic/jsonparse': { properties: {} }, // no on_invalid
     'math/clamp': { properties: { min: 0, max: 1 }, inputs: [{ name: 'in', type: 'number', link: null }] }, // no inputs for the limits
+    // no inputs for the settings that now have a control
+    'math/lerp': { properties: { f: 0.5 }, inputs: [{ name: 'A', type: 'number', link: null }, { name: 'B', type: 'number', link: null }] },
+    'math/range': { properties: {}, inputs: [{ name: 'in', type: 'number', link: null }] },
+    'math/scale': { properties: { factor: 1 }, inputs: [{ name: 'in', type: 'number', link: null }] },
+    'string/toFixed': { properties: { precision: 0 }, inputs: [{ name: 'a', type: 'number', link: null }] },
 };
 
 /** Types whose result depends only on their inputs and settings, so it can be frozen. */
@@ -229,10 +234,10 @@ export function compareBaseline(before, after) {
 
 // ---- registrations in the sources -----------------------------------------------------------
 
-/** Literal registrations in a source text, without commented-out ones. */
+/** Literal registrations in a source text, without commented-out ones. Names made in a loop (`math/${type}`) are found in the bundle only. */
 export function scanRegistrations(text) {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    return [...code.matchAll(/(?:registerNodeType|defineNodeType)\(\s*["'`]([^"'`]+)["'`]\s*[,)]/g)].map((match) => match[1]);
+    return [...code.matchAll(/(?:registerNodeType|defineNodeType|defineDataNode)\(\s*["'`]([^"'`]+)["'`]\s*[,)]/g)].map((match) => match[1]).filter((type) => !type.includes('${'));
 }
 
 /** Every literal registration under src/ and apps/editor, as {type: [files]}. */

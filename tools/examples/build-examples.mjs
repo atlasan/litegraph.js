@@ -25,7 +25,7 @@ new Function(fs.readFileSync(path.join(ROOT, 'vendor/gl-matrix-min.js'), 'utf8')
 const { LiteGraph } = await import('../../src/litegraph.js');
 const { LGraph } = await import('../../src/lgraph.js');
 LiteGraph.initialize();
-for (const file of ['base', 'events', 'interface', 'input', 'math', 'math3d', 'strings', 'logic', 'graphics',
+for (const file of ['base', 'events', 'interface', 'input', 'math', 'math3d', 'strings', 'lists', 'logic', 'graphics',
     'midi', 'audio', 'network', 'objects', 'libraries', 'html', 'watch', 'litegraph_nodes', 'libraries/socketio', 'others']) {
     await import(`../../src/nodes/${file}.js`);
 }

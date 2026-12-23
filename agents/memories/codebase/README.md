@@ -9,7 +9,7 @@ This is a map for finding things, not a contract; contracts are in [docs/develop
 | Path | What it is |
 |---|---|
 | `src/` | The library, as ES modules |
-| `src/nodes/` | Node catalog: 23 files in the standard build, plus 3 Node-only files in `nodejs_only/` |
+| `src/nodes/` | Node catalog: 25 files in the standard build (`datanodes.js` holds the helpers of the built-in data nodes; `build.py` `INTERNAL_MODULES` keeps its exports out of the bundles), plus 3 Node-only files in `nodejs_only/` |
 | `src/extensions/` | `autoconnect`, `renamer`, `keyboard_helper` (keyboard commands, Ctrl+G groups, hold-a-key-and-click quick nodes), `quick_connect`, `subgraph_tools`, `node_packs` (per-canvas missing-nodes reports), `link_tools` (named output rebinding, wire selection, bulk commands, visibility, badge stacks and temporary reveal), `view_tools` (link and layout commands, owned minimaps, Jump via `litegraph.canvas.jump`), `node_pin` (pin style by mode and state, pin quick menu, node mode commands), `graph_status` (execution model chip), `reroutes` (Reroute editing: the advanced reroute and wire gestures, waypoints, drop on reroutes, their `LiteGraph.Canvas.Reroute.*` settings, the reroute drawing (rings, smooth tangents, hovered route, link handle) and the `litegraph.reroute.*` commands; built on the canvas interaction hooks); `comfy_interop` (ComfyUI JSON import and export); `bundled` (`BUNDLED_EXTENSIONS`, `registerBundledExtensions`; the `litegraph.extensions(.mini).js` build imports the core bundle and drops the self-registrations) |
 | `build/`, `build_node/` | Milestone snapshot: 6 ESM and 6 CJS, plus the two ESM extension bundles. Routine builds write the same paths inside the ignored `.lg/local-build/` package, with the headless pair (`litegraph.headless.js` / `.cjs`), which the snapshot gets at the next milestone. |
 | `.lg/classic-build/` | Ignored, separate classic browser script for legacy hosts. Build with `npm run build:classic`. |
@@ -53,7 +53,7 @@ Listed in build order (`build.py` `lib_js_files`):
 | `linkrender.js`, `minimap.js` | `RenderLink`, `LinkRouterRegistry` (`LiteGraph.linkRouters`), `LinkStyleRegistry` (`LiteGraph.linkStyles`; the built-in `activity` style and its settings, `defineSettings`), wire geometry for hit tests (`linkWirePoints`, `linkWireChunks`, `linkNearestOnPolyline`); `MiniMap` (Wave 4c) |
 | `layout.js`, `palette.js` | `LayoutRegistry` (`LiteGraph.layout`: dagre via LibraryManager, layered, ELK adapter); `NodePalette` (`LiteGraph.palette`): node-type searches through `NodeSearch.search` and `groupResults` (`searchGroups`), pack/category browsing (`groups`), favourites and recents through `nodeSearch.usage`, plus definition-only `starterPreview` and grouped, transactional `insertStarter` (HMD first pass) |
 | `packs.js` | `PackRegistry` (`LiteGraph.packs`): pack manifests, type attribution, index, version ranges, replacement mappings; `replaceNodeInGraph` (Wave 4a) |
-| `nodedefs.js` | `NodeDefinitions`: validates a definition, builds a node from it (`LiteGraph.defineNodeType`) and compares a published definition with a built node (`LiteGraph.checkNodeDefinition`) |
+| `nodedefs.js` | `NodeDefinitions`: validates a definition, builds a node from it (`LiteGraph.defineNodeType`; the class inherits from `LGraphNode`, so nothing is copied at registration) and compares a published definition with a built node (`LiteGraph.checkNodeDefinition`) |
 | `invaliddata.js` | `InvalidData`: what nodes do with data they cannot use (`recover`, `fallback`, `stop`), behind `node.getValidInput`, `reportInvalidData` and `clearInvalidData`. Open problems live in a WeakMap keyed by node. `InvalidDataError` has `stops_graph`, which passes every `config.on_error` |
 | `profiles.js` | `NodeProfiles` (`LiteGraph.profiles`): node profiles and host policy. `resolveProfile` works out enabled/visible packs with reasons; `canPerform` decides; `permits` is the check inside graph and node methods and exempts loading, running nodes and `asHost`. Attachments live in a WeakMap keyed by root graph or canvas, never on the graph. `active` is false until a host attaches something: every check tests it first. A live change reloads the document through `_configureHistorySnapshot` (`_configureReason` `"profile"`), which makes and restores placeholders |
 | `widgets.js` | `BaseWidget` and its subclasses (`ColorWidget`, `VectorWidget` included); `widgetImplementation` (follows a changed `type` on built-in instances; a plain object's own `draw`/`mouse` wins for types without a pre-value-types class); the parser behind number fields (`evaluateMathExpression`, which lives in `valuetypes.js`) |
@@ -199,11 +199,11 @@ Listed in build order (`build.py` `lib_js_files`):
 
 | Output (`build/*.js` and `build_node/*.cjs`) | Contents | Registered types under Node |
 |---|---|---|
-| `litegraph.core` | Core only | 4 (`graph/*`) |
-| `litegraph.headless` | Core without the canvas, DOM and editor modules (`build.py` `HEADLESS_EXCLUDED`: canvas, pointer, context menu, curve editor, drag-and-scale, link connector, link drawing, minimap, widgets, panels, search box) + `base`, `events`, `math`, `math3d`, `strings`, `logic`, `objects` | 109 |
-| `litegraph`, `litegraph.mini` | Core + nodes | 249 |
-| `litegraph.full`, `litegraph.full.mini` | + editor, extensions, `defaults_debug.js` | 249 |
-| `litegraph_nodejs.full` | + `nodejs_only` | 267 |
+| `litegraph.core` | Core only | 5 (`graph/*` and `Reroute`) |
+| `litegraph.headless` | Core without the canvas, DOM and editor modules (`build.py` `HEADLESS_EXCLUDED`: canvas, pointer, context menu, curve editor, drag-and-scale, link connector, link drawing, minimap, widgets, panels, search box) + `base`, `events`, `math`, `math3d`, `strings`, `lists`, `logic`, `objects` | 183 |
+| `litegraph`, `litegraph.mini` | Core + nodes | 323 |
+| `litegraph.full`, `litegraph.full.mini` | + editor, extensions, `defaults_debug.js` | 323 |
+| `litegraph_nodejs.full` | + `nodejs_only` | 341 |
 
 - **Minification:** `mini` builds are `uglifyjs -c`; the others are beautified. CJS is produced by a regex conversion in `build.py`.
 - **Package exports:** `.`, `./core`, `./headless`, `./node` (ESM and CJS), `./extensions` (ESM), and every bundle by its path (no wildcards). `check:types` checks declared against runtime exports for each entry's ESM and CJS declarations; `check:build` loads each entry both ways and checks that the headless bundles hold no class from an excluded module.

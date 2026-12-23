@@ -216,7 +216,7 @@ export class NodeDefinitions {
             declared.slice(0, actual.length).forEach((slot, index) => {
                 const built = actual[index];
                 if (slot.name !== built.name) problems.push(`${list}[${index}]: declared "${slot.name}", built "${built.name}"`);
-                if (slot.type !== built.type) problems.push(`${list}[${index}] "${slot.name}": declared type ${slot.type}, built ${built.type}`);
+                if (slot.type !== (built.type ?? 0)) problems.push(`${list}[${index}] "${slot.name}": declared type ${slot.type}, built ${built.type}`);
                 if (slot.property === undefined) return;
                 if (node._inputWidgetProperty(built) !== slot.property) problems.push(`${list}[${index}] "${slot.name}": not bound to property "${slot.property}"`);
                 const editor = NodeDefinitions.editorOf(LiteGraph, slot, def.properties?.[slot.property]);

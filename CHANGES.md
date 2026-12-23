@@ -3,6 +3,18 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Essential nodes** (node baseline, phase 5). 73 new types; graphs saved before keep their slots, layout and results. [Guide](docs/guide.md#essential-nodes-at-a-glance)
+  * **Upgrade notes.**
+    * The new ids are built in, for example `math/add`, `math/equal` and `string/trim`. A pack that registers its own type under one of them still replaces it. When that pack is absent, a document that used it now gets the built-in node, whose ports may differ, instead of a missing-node report.
+    * Some canvas titles are clearer, and saved nodes without their own title show the new one: Random (was Rand), Select (Gate), Route (`math/branch`, was Branch), Branch Event (`events/branch`), If (`logic/IF`). Search still finds the old names.
+    * The search entries MAX, MIN, SIN, COS, TAN and the comparison operators now add the dedicated type instead of a preset of Operation, Trigonometry or Condition. The wire menus do the same.
+  * New: dedicated arithmetic, comparisons and rounding; Null, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, JSON Stringify and Assert; text nodes such as Trim, Replace, Join and Format; Xor, All and Any; Make Object, Get Path and other object nodes; On Change, edges, Toggle State, Previous Value, Debounce and Throttle.
+  * New pack `litegraph/lists`: Make List, Sort, Filter by Field and ten more. They return new lists.
+  * Every Essential type has a full definition: description, use, example, typed slots and described properties.
+  * New Lerp, Range, Random, Scale, To Fixed, Split, Array[i] and Table nodes show their settings on the node. Saved ones keep their layout.
+  * The Scripting and Web pack flavours include the lists pack.
+  * A class made by `defineNodeType` inherits from `LGraphNode` instead of getting a copy of its methods, which makes registration faster.
+  * Three demos that use only Essential packs.
 * **Invalid data, Multiply and reviewed nodes** (node baseline, phase 4). Saved graphs keep their results. [Guide](docs/guide.md#invalid-data) · [Decision](agents/memories/decisions/0015-invalid-data-policy.md)
   * **Upgrade notes.**
     * A new JSON Parse node clears its object when the text is not JSON, and when there is no text. Nodes in graphs saved before keep the last object (`on_invalid: "keep"`) until you choose **Upgrade** in the node menu or call `graph.upgradeNodes()`. Code that creates `basic/jsonparse` and relies on the last object should set `on_invalid` to `"keep"`.

@@ -1606,6 +1606,8 @@ export class LiteGraphClass {
      */
     defineNodeType(type, def, methods = {}) {
         const base_class = NodeDefinitions.createClass(this, type, def, methods);
+        // it inherits the node methods, so registerNodeType has none of them to copy
+        Object.setPrototypeOf(base_class.prototype, LGraphNode.prototype);
         this.registerNodeType(type, base_class);
         return base_class;
     }
