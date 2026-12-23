@@ -731,17 +731,8 @@ export class LGraph {
      * @param {{dt?: number, time?: number, fixed_dt?: number}} [timing] - seconds
      * @returns {boolean} true when the graph is still running after the step
      */
-    step({ dt, time, fixed_dt } = {}) {
-        const now = this.now();
-        if (dt == null) dt = this._step_now != null ? Math.max(0, (now - this._step_now) * 0.001) : 0;
-        if (typeof dt !== "number" || !Number.isFinite(dt) || dt < 0) throw new TypeError("graph.step: dt must be a finite number of seconds, 0 or more");
-        if (time == null) time = (this._step_time ?? 0) + dt;
-        if (typeof time !== "number" || !Number.isFinite(time)) throw new TypeError("graph.step: time must be a finite number of seconds");
-        fixed_dt ??= this.fixedtime_lapse;
-        const timing = { dt, time, fixed_dt };
-        this._step_now = now;
-        this._step_time = time;
-        this._applyStepTiming(timing, 0);
+    step(options) {
+        const timing = this._beginStep(options);
         const outer = this._hosted;
         this._hosted = timing;
         try {
@@ -752,6 +743,21 @@ export class LGraph {
             this._hosted = outer;
         }
         return this.status === LGraph.STATUS_RUNNING;
+    }
+
+    /** the timing of a host step, set on this graph and its inner graphs (also used by the compile entry) */
+    _beginStep({ dt, time, fixed_dt } = {}) {
+        const now = this.now();
+        if (dt == null) dt = this._step_now != null ? Math.max(0, (now - this._step_now) * 0.001) : 0;
+        if (typeof dt !== "number" || !Number.isFinite(dt) || dt < 0) throw new TypeError("graph.step: dt must be a finite number of seconds, 0 or more");
+        if (time == null) time = (this._step_time ?? 0) + dt;
+        if (typeof time !== "number" || !Number.isFinite(time)) throw new TypeError("graph.step: time must be a finite number of seconds");
+        fixed_dt ??= this.fixedtime_lapse;
+        const timing = { dt, time, fixed_dt };
+        this._step_now = now;
+        this._step_time = time;
+        this._applyStepTiming(timing, 0);
+        return timing;
     }
 
     /** @returns {object[]} the nodes faulted under the isolate policy, in this document (A4) */
@@ -1056,7 +1062,7 @@ export class LGraph {
                 // a root call scope per step, unless the step runs inside a call (a function, an event)
                 if (!rules.legacy && !outerScope) ExecutionEngine._scope = { id: `frame_${ExecutionEngine._callCount++}`, parent: null };
                 // Changes made during one cycle take effect in the following cycle.
-                const nodes = this._nodes_executable ?? this._nodes;
+                const nodes = this._step_nodes ?? this._nodes_executable ?? this._nodes; // _step_nodes: src/compile/mixed.js
                 const count = limit == null ? nodes.length : Math.max(0, Math.min(nodes.length, limit));
                 // nodes faulted under the isolate policy sit out (A4); nothing to check otherwise
                 const faulted = !!(parent ? this.rootGraph : this)._faults?.size;
@@ -2138,7 +2144,7 @@ export class LGraph {
                 continue;
             }
             if (typeof node.onTrigger === "function") node._dispatchEvent(() => node.onTrigger(value));
-            else if (node.onExecute) node.doExecute(value, { action_call: `${node.id}_trigg_${LiteGraph.uuidv4()}` });
+            else if (node.onExecute) node.doExecute(value, { action_call: ExecutionEngine.newCallId(node, "trigg") });
         }
     }
 

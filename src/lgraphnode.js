@@ -724,14 +724,14 @@ export class LGraphNode {
         output_info._data = data;
 
         // if there are connections, pass the data to the connections
-        this.outputs[slot].links?.forEach((link_id) => {
-            const link = this.graph.links[link_id];
-            if (link) {
-                link.data = data;
-            }
-        });
+        const links = output_info.links;
+        if (!links?.length) return;
+        for (let index = 0; index < links.length; index++) {
+            const link = this.graph.links[links[index]];
+            if (link) link.data = data;
+        }
         // a new data version on the links: the ancestors model re-runs pure consumers only on newer data
-        ExecutionEngine.stamp(this.outputs[slot].links, this.graph);
+        ExecutionEngine.stamp(links, this.graph);
     }
 
     /**
@@ -829,7 +829,7 @@ export class LGraphNode {
 
         if (refresh_tree) {
             LiteGraph.log_debug("lgraphnode", "getInputData","Refreshing ancestors tree by ForcedUpdateSlotData", link, slot, this);
-            let uIdRand = this.id+"_getInputData_forced_"+LiteGraph.uuidv4();
+            let uIdRand = ExecutionEngine.newCallId(this, "getInputData_forced");
             let optsAncestors = {action: uIdRand, options: {action_call: uIdRand}};
             this.refreshAncestors(optsAncestors);
         }
@@ -1253,9 +1253,10 @@ export class LGraphNode {
         if (!(LiteGraph._dispatch_depth > 0) && this.graph) return this._dispatchEvent(() => this.doExecute(param, options));
         const graph = this.graph;
         if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment || this._fault) return;
+        graph._compiled?.handOver(this); // src/compile/mixed.js
         const rules = ExecutionEngine.rulesFor(graph);
         // outside legacy the call id is the scope id (one call id, flows step 4)
-        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || `${this.id}_exec_${LiteGraph.uuidv4()}`;
+        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || ExecutionEngine.newCallId(this, "exec");
         if (!rules.legacy) {
             if (!ExecutionEngine.enter(this, "execute", options, rules)) return;
         } else {
@@ -1375,8 +1376,9 @@ export class LGraphNode {
         }
         const graph = this.graph;
         if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment || this._fault) return;
+        graph._compiled?.handOver(this); // src/compile/mixed.js
         const rules = ExecutionEngine.rulesFor(graph);
-        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || `${this.id}_${action || "action"}_${LiteGraph.uuidv4()}`;
+        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || ExecutionEngine.newCallId(this, action || "action");
         if (!rules.legacy) {
             if (!ExecutionEngine.enter(this, "action", options, rules)) return;
             // a refresh input (FLW-03): run the node again now, whatever its own actions do
@@ -1529,12 +1531,12 @@ export class LGraphNode {
             var target_slot = node.inputs[link_info.target_slot];
             if (node.mode === LiteGraph.BYPASS) {
                 // a bypassed node is a wire: the event passes through now
-                if (!options.action_call) options.action_call = `${this.id}_act_${LiteGraph.uuidv4()}`;
+                if (!options.action_call) options.action_call = ExecutionEngine.newCallId(this, "act");
                 node.actionDo(target_slot?.name, param, options, link_info.target_slot);
             } else if (node.mode === LiteGraph.ON_TRIGGER || target_slot?.name === "onTrigger") {
                 // generate unique trigger ID if not present
                 if (!options.action_call)
-                    options.action_call = `${this.id}_trigg_${LiteGraph.uuidv4()}`; // TODO replace here and there fakeunique ID with real unique
+                    options.action_call = ExecutionEngine.newCallId(this, "trigg");
                 if (LiteGraph.refreshAncestorsOnTriggers)
                     node.refreshAncestors({action: "trigger", param: param, options: options});
                 if (node.onExecute) {
@@ -1543,7 +1545,7 @@ export class LGraphNode {
                 }
             } else if (node.onAction) {
                 // generate unique action ID if not present
-                if (!options.action_call) options.action_call = `${this.id}_act_${LiteGraph.uuidv4()}`;
+                if (!options.action_call) options.action_call = ExecutionEngine.newCallId(this, "act");
                 // pass the action name
                 let target_connection = node.inputs[link_info.target_slot];
                 
@@ -1605,10 +1607,13 @@ export class LGraphNode {
     }
 
     doUpdateBindedInputProperties() {
-        for (const [index, input] of (this.inputs ?? []).entries()) {
+        const inputs = this.inputs;
+        if (!inputs) return;
+        for (let index = 0; index < inputs.length; index++) {
+            const input = inputs[index];
+            if (input.link == null) continue;
             const property = input.property ?? (LiteGraph.properties_allow_input_binding && input.param_bind ? this._inputWidgetProperty(input) : null);
             if (!property || !Object.hasOwn(this.properties ?? {}, property)) continue;
-            if (input.link == null) continue;
             const widget = this.getWidgetFromSlot(input);
             // These nodes consume the effective widget value directly during execution.
             if (widget?.options?.readsInput) continue;
@@ -1623,7 +1628,10 @@ export class LGraphNode {
     }
 
     doUpdateBindedOutputProperties() {
-        for (const [index, output] of (this.outputs ?? []).entries()) {
+        const outputs = this.outputs;
+        if (!outputs) return;
+        for (let index = 0; index < outputs.length; index++) {
+            const output = outputs[index];
             const property = output.property ?? (LiteGraph.properties_allow_output_binding && output.param_bind ? output.name : null);
             const widget = output.widget?.fallback && output.type !== LiteGraph.EVENT && this.isCustomOutput(output) && this.getWidgetFromSlot(output);
             if (widget && (!property || this.isWidgetLinked(widget))) this.setOutputData(index, this.getSlotWidgetValue(widget));

@@ -37,6 +37,8 @@
         "check": "node tools/run-scripts.mjs \"lint --quiet\" build check:types \"test --runInBand\" test:integration check:build check:classic check:browser \"check:execution-parity --if-browser\"",
         "check:types": "node tools/check-types.mjs",
         "check:browser": "node tools/browser/smoke.mjs",
+        "check:native": "node tools/native/audit.mjs",
+        "plan:native": "node tools/native/audit.mjs status",
         "check:shaders": "node tools/browser/shader-authoring-probe.mjs && node tools/browser/texture-nodes-probe.mjs",
         "capture:examples": "node tools/browser/examples.mjs",
         "examples:build": "node tools/examples/build-examples.mjs",
@@ -64,7 +66,9 @@
         "src/litegraph.extensions.d.ts",
         "src/litegraph.interop.d.ts",
         "src/litegraph.headless.d.ts",
-        "src/litegraph.headless.d.cts"
+        "src/litegraph.headless.d.cts",
+        "src/litegraph.compile.d.ts",
+        "src/litegraph.compile.d.cts"
     ],
     "bugs": {
         "url": "https://github.com/atlasan/litegraph.js/issues"
@@ -121,6 +125,7 @@
             "types": "./src/litegraph.extensions.d.ts",
             "default": "./build/litegraph.extensions.js"
         },
+        "./build/litegraph.compile.js": "./build/litegraph.compile.js",
         "./interop": {
             "types": "./src/litegraph.interop.d.ts",
             "default": "./build/litegraph.interop.js"
@@ -137,6 +142,7 @@
         "./build/litegraph.mini.js": "./build/litegraph.mini.js",
         "./build/litegraph_nodejs.full.js": "./build/litegraph_nodejs.full.js",
         "./build_node/litegraph.cjs": "./build_node/litegraph.cjs",
+        "./build_node/litegraph.compile.cjs": "./build_node/litegraph.compile.cjs",
         "./build_node/litegraph.core.cjs": "./build_node/litegraph.core.cjs",
         "./build_node/litegraph.full.cjs": "./build_node/litegraph.full.cjs",
         "./build_node/litegraph.full.mini.cjs": "./build_node/litegraph.full.mini.cjs",
@@ -163,6 +169,16 @@
             "require": {
                 "types": "./src/litegraph.headless.d.cts",
                 "default": "./build_node/litegraph.headless.cjs"
+            }
+        },
+        "./compile": {
+            "import": {
+                "types": "./src/litegraph.compile.d.ts",
+                "default": "./build/litegraph.compile.js"
+            },
+            "require": {
+                "types": "./src/litegraph.compile.d.cts",
+                "default": "./build_node/litegraph.compile.cjs"
             }
         }
     },

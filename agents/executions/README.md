@@ -6,6 +6,9 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [Mixed graphs](2026-12-23-mixed-graphs.md) | Graphs with events run their numeric parts compiled, the engine the rest; a fix for nodes activated after a bypass |
+| 2026-12-23 | [Compiled graphs: the public entry](2026-12-23-compiled-graphs.md) | `@litegraph/litegraph/compile`: plan, stepper with fallback, built-in forms, subgraphs; decision 0016 accepted |
+| 2026-12-23 | [Native compilation, first steps](2026-12-23-native-compilation.md) | Audit suite and baseline, cheap call ids, leaner engine step, runner data folder, compiled plan prototype |
 | 2026-12-23 | [Node baseline phase 8](2026-12-23-node-baseline-compatibility.md) | Implemented: a document with every node type of rc.4, results compared between Firefox and Node.js, a list of what is not verified, faster loading |
 | 2026-12-23 | [Node baseline phase 7](2026-12-23-node-baseline-discovery.md) | Implemented: one rule for what search, palette, Add Node and wire suggestions offer, descriptions on sockets and in Details, a node pack tutorial in both styles, a signed Number |
 | 2026-12-23 | [Node baseline phase 6](2026-12-23-node-baseline-remaining.md) | Implemented: full definitions for every other bundled type, five packs split by need, evidence per pack, a drawing check for texture nodes and the faults it found |

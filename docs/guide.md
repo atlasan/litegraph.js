@@ -348,6 +348,50 @@ LiteGraph.getNodeDefinition("events/timer").execution;  // { ticks: true, modes:
 - A new node of a declared type gets its model's default mode when it is added; a loaded node keeps its stored mode.
 - `graph.checkExecution()` returns `{model, issues}`: an invalid model or mode, a `ticks` node that is not stepped (also inside a non-ALWAYS subgraph node), an ON_REQUEST event emitter, a loop without a body, a pure node left ALWAYS, and a loop input that comes from a volatile ON_REQUEST node (`volatile-loop-input`: the loop reads it once, while a body that reads it again gets a new value per iteration). A root graph emits `execution-check {report}` after loading when someone listens; the setting `LiteGraph.Node.ExecutionBadge` (on in the Editor) shows the issues as node badges.
 
+### Compiled graphs
+
+The parts of a graph that only compute can run compiled: closures with every slot resolved in advance, no engine work per node. A graph with events keeps the engine for those. `@litegraph/litegraph/compile` is a separate entry; load it beside any other one. It uses no `eval`, so it works with scripts disabled.
+
+```js
+import { LGraph } from "@litegraph/litegraph/headless";
+import { createCompiledStepper } from "@litegraph/litegraph/compile";
+
+const stepper = createCompiledStepper(graph, {
+    onChange: ({ mode, issues }) => console.log(mode, issues), // "compiled", "mixed" or "engine"
+});
+stepper.step({ dt: 1 / 60 }); // instead of graph.step
+stepper.value(node, 0);       // the current value of an output
+stepper.flush();              // write the values back, for the editor or a save
+```
+
+The stepper compiles as much as it can and follows edits by itself. `stepper.mode` says how the graph runs:
+
+- **`compiled`:** all of it, without the engine.
+- **`mixed`:** the engine runs the step, and runs of nodes that only compute take their turn as one compiled region. Events, async nodes, hooks on a node and the graph's error policy work as always. `stepper.runs(node)` tells whether a node is compiled, `compiledNodes` counts them and `issues` lists the others with the reason. Pass `{mixed: false}` to turn it off.
+- **`engine`:** nothing compiles, the execution model is not `ancestors` (the default), the graph has step hooks or listeners, or something edits it in every step.
+
+A mixed graph gains less than a compiled one: the engine's own nodes cost what they did, and every region checks for edits.
+
+`compileGraph(graph)` gives the plan of a whole graph alone: `{ok, issues, step(time), value, flush, isCurrent}`. It skips the check for edits in every step, which is several times faster; call `isCurrent()` yourself after anything may have changed.
+
+**What compiles.** `issues` lists every node that does not, with its reason; for `compileGraph` one is enough to refuse the graph. Most Math nodes, the vector nodes of Math3D, the pure Logic nodes, constants, simple controls, Watch and subgraphs compile (`BUILTIN_COMPILED_FORMS` lists the types). Nodes with connected events, On Event or On Trigger nodes, nodes with execution hooks, promoted subgraph widgets, inputs bound to a property and feedback loops stay on the engine.
+
+**What differs.** Values are exactly the engine's. Until `flush()`, the links and outputs of compiled nodes keep their old data and a Watch shows its old value; what a node on the engine reads is always current. Compiled nodes do not update their execution state and call counters. In a graph compiled as a whole there is no `execution-step`, and an error in a node reaches the caller of `step` with the node as `error.node`; `config.on_error` applies only in the other modes.
+
+**Your own node types** declare their form next to `onExecute`, and it must set the same values:
+
+```js
+class Twice {
+    static def = { compile: { closure(node, io) {
+        const a = io.in(0), out = io.out(0);  // positions in the value array
+        return (values) => { values[out] = values[a] * 2; };
+    } } };
+    onExecute() { this.setOutputData(0, this.getInputData(0) * 2); }
+}
+```
+
+`io.inOr(name)` is `getInputOrProperty`, `io.widget(name)` is `getWidgetValue`, and `io.keep(slot)` is an output that a step may leave as it was. A property read while compiling stays fixed until an edit; list the properties the node writes itself in `state`. Throw to refuse the node with a reason. A subclass that overrides `onExecute` needs its own form.
+
 ### Loops
 
 FOR, ForEach and WHILE deliver their body immediately in every model but `legacy`, fire `completed` when done, and stop within the loop on `break`. Each iteration is a call scope. Under `ancestors`, compute the loop's data with pure ON_REQUEST nodes: deterministic ones re-run only when the loop changed their inputs, volatile ones (`math/rand`) once per iteration.

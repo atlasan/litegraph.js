@@ -30,6 +30,7 @@ Template: [decision](../_templates/decision.md).
 | [0013 Bun-first toolchain](decisions/0013-bun-first-toolchain.md) | **accepted** 2026-12-19 (Bun runs scripts and apps, npm/Node 22 the fallback; `package-lock.json` the only lockfile; `tools/run-scripts.mjs` keeps the invoking package manager; no `packageManager`/`engines`) |
 | [0014 Host phases and error policy](decisions/0014-host-phases-and-error-policy.md) | **proposed** 2026-12-22 (named host phases in core with a fixed stepper; `stop` stays the default root error policy, `isolate` and `continue` opt-in; HR-1, HR-2 open) |
 | [0015 Invalid-data policy](decisions/0015-invalid-data-policy.md) | **accepted** 2026-12-23 (`recover` by default, `fallback` and `stop` by choice; new JSON Parse nodes clear stale results, saved ones keep them until upgraded) |
+| [0016 Compiled execution](decisions/0016-compiled-execution.md) | **accepted** 2026-12-23 (compiled form declared per node type, an explicit plan the host steps, its own entry) |
 
 ## Research
 
@@ -37,6 +38,7 @@ Template: [research](../_templates/research.md). Research that yields *ideas* go
 
 | Date | Record |
 |---|---|
+| 2026-12-23 | [Compiling node graphs: state of the art](research/2026-12-23-graph-compilation.md): Houdini, Unreal, RNBO; closures and generated code; Bun, Porffor and Static Hermes |
 | 2026-12-23 | [Node editor formats](research/2026-12-23-node-editor-formats.md): Unreal, Node-RED, n8n, React Flow, Rete and others compared by ports, links, paste support and license, with parser probes on real samples |
 | 2026-12-06 | [Node behavior and authoring investigation](research/2026-12-06-node-authoring-investigation.md): all registrations, source/fixture/host coverage, lifecycle probes and compatibility ledger |
 | 2026-11-23 | [Flow debugger](research/2026-11-23-flow-debugger.md): how the synchronous engine can pause and step; native debug scheduler, record and replay, generators, Worker + `Atomics.wait` compared; hybrid recommended (FLW-16) |

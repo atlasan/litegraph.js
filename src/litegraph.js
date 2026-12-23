@@ -227,6 +227,7 @@ export class LiteGraphClass {
     /** host phases by name (A2): {name, order, fixed, description}; see registerPhase */
     phases = new Map();
     _node_slots = new Map(); // getNodeSlots cache, by type
+    _builtin_execute = new Map(); // onExecute of each built-in type as registered (src/compile/plan.js)
     auto_sort_node_types = false; // [true!] If set to true, will automatically sort node types / categories in the context menus
 
     node_box_coloured_when_on = false; // [true!] this make the nodes box (top left circle) coloured when triggered (execute/action), visual feedback
@@ -1545,7 +1546,10 @@ export class LiteGraphClass {
         if (classname) {
             this.Nodes[classname] = base_class;
         }
-        this.packs?._onTypeRegistered(type);
+        const pack = this.packs?._onTypeRegistered(type);
+        // the compile entry trusts its form of a built-in type only while it runs this code
+        if (pack && this.packs.get(pack)?.builtin) this._builtin_execute.set(type, base_class.prototype.onExecute);
+        else this._builtin_execute.delete(type);
         this.node_definitions[type] = this.describeNodeType(type, base_class);
 
         CallbackHandler.fireHookThenEvent(this, "onNodeTypeRegistered", [type, base_class], this, "node-type-registered", { type, ctor: base_class, previous: prev ?? null });

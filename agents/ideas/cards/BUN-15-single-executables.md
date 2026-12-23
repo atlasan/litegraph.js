@@ -10,7 +10,7 @@
 | Effort | M |
 | Maturity | investigated (prototype 2026-12-19) |
 | Depends on | BUN-23 (portable app roots); covers LCH-06 and BUN-24 |
-| Last reviewed | 2026-12-19 |
+| Last reviewed | 2026-12-23 |
 
 ## Why
 
@@ -38,6 +38,10 @@ LG_HOME (or beside the binary)  workflows/, logs, .lg/config.json, optional node
 | `apps/runner/server/index.js` + `apps/runner/graphRunners/graphRunner.js` | 0.14 s, 270 modules | 162 MB | `EROFS: mkdir '/$bunfs/workflows'` at start (`runnerRoot` from `import.meta.url`) |
 
 The runtime is 159 MB of each file. The app adds 2 to 3 MB.
+
+## Update (2026-12-23): `bun compile`
+
+Bun 1.5 also compiles ahead of time (BUN-28). With the runner, its worker and the LiteGraph bundle as entry points, `public` as an asset and an absolute `WORKFLOWS_DIR`, the runner built this way (96 MB) runs graphs and keeps its Host, Origin and node-type refusals. The code-generation flag proposed above does not work for the runner yet: Express loads `depd`, which calls `new Function`. See the [audit](../../audits/2026-12-23-native-compilation.md) and [plan](../../plans/2026-12-23-native-compilation.md).
 
 ## Prior art
 

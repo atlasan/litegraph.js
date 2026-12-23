@@ -258,6 +258,15 @@ js_files_lists.append({
 })
 # --- end headless entry ----------------------------------------------------------------------------
 
+# Compiled execution (package export "./compile", decision 0016): no core module inside, it works on
+# the LiteGraph the page or process already loaded.
+js_files_lists.append({
+    "output_filename": "litegraph.compile.js",
+    "js_files": ["./src/compile/forms.js", "./src/compile/plan.js", "./src/compile/mixed.js"],
+    # what its modules share with each other is not public
+    "public": ["BUILTIN_COMPILED_FORMS", "compileGraph", "createCompiledStepper"],
+})
+
 # Core exports the extension sources import from other modules.
 EXTENSION_CORE_IMPORTS = ["LiteGraph", "LinkConnector", "SubgraphDefs"]
 
@@ -301,6 +310,15 @@ def concatenate_js_files(js_files, output_filename, output_folder, remove_import
 
     if options["prettify"] and ".mini." not in output_filename:
         run_tool("js-beautify", output_path, "-r")
+
+def keep_public_exports(path, names):
+    """Drops `export` from every declaration that is not one of `names`."""
+    with open(path, "r", encoding="utf-8") as f:
+        data = f.read()
+    data = re.sub(r'(?m)^export\s+((?:class|function|const)\s+(\w+))',
+                  lambda match: match.group(0) if match.group(2) in names else match.group(1), data)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data)
 
 def pack_js_files(input_filepath, output_filename, output_folder, minify=True):
     if minify:
@@ -463,6 +481,8 @@ def build(output):
         filename = entry["output_filename"]
         minify = options["minify"] and ".mini." in filename
         concatenate_js_files(entry["js_files"], filename, build_folder, remove_imports=True)
+        if "public" in entry:
+            keep_public_exports(build_folder / filename, entry["public"])
         if "esm_core" in entry:
             make_extensions_module(build_folder / filename, entry["esm_core"])
             pack_js_files(build_folder / filename, filename, build_folder, minify=minify)
@@ -472,6 +492,8 @@ def build(output):
         node_filename = filename.replace(".js", ".cjs")
         concatenate_js_files(entry["js_files"], node_filename, build_node_folder, remove_imports=True)
         node_path = build_node_folder / node_filename
+        if "public" in entry:
+            keep_public_exports(node_path, entry["public"])
         reprocess_files_for_node(node_path, node_path)
         pack_js_files(node_path, node_filename, build_node_folder, minify=minify)
 
