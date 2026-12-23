@@ -129,7 +129,51 @@ export declare const unrealFormat: InteropFormat;
 export declare const interopUnrealExtension: ExtensionDefinition;
 export declare const nodeRedFormat: InteropFormat;
 export declare const interopNodeRedExtension: ExtensionDefinition;
+
+/** A node or edge as React Flow stores it, with the tool's own fields. */
+export interface ReactFlowNode { id: string; type?: string; position?: { x: number; y: number }; data?: any; [key: string]: any }
+export interface ReactFlowEdge { id?: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null; data?: any; [key: string]: any }
+export interface ReactFlowPort { key: string; dir: "in" | "out"; name?: string; type?: string | number; label?: string; multi?: boolean }
+/** What a tool built on React Flow does its own way. Everything but `id` and `title` has a default: React Flow's. */
+export interface ReactFlowProfile {
+    id: string;
+    title: string;
+    /** the detection score of a file with a node this profile knows (React Flow itself: 0.6) */
+    certainty?: number;
+    /** LiteGraph units per pixel */
+    scale?: [number, number];
+    newKey?(key: string): string;
+    /** is this node one of the tool's? One is enough to recognise a file */
+    knows?(node: ReactFlowNode): boolean;
+    type?(node: ReactFlowNode): string;
+    name?(node: ReactFlowNode): string;
+    /** writes a new title; false when the node has none */
+    rename?(node: ReactFlowNode, title: string): boolean | void;
+    /** the ports a node states; `used` are the port keys its wires name */
+    ports?(node: ReactFlowNode, used: { in: Set<string>; out: Set<string> }): ReactFlowPort[];
+    /** the ports to show on a side that has none */
+    fallback?(node: ReactFlowNode): { in: boolean; out: boolean; guessed: boolean };
+    sourcePort?(edge: ReactFlowEdge, node: ReactFlowNode): string;
+    targetPort?(edge: ReactFlowEdge, node: ReactFlowNode): string;
+    /** the settings to edit as properties, and writing them back */
+    settings?(node: ReactFlowNode): Record<string, unknown>;
+    apply?(node: ReactFlowNode, settings: Record<string, unknown>, unknown: (key: string) => void): void;
+    /** empties credentials; returns the names of the fields */
+    dropSecrets?(node: ReactFlowNode): string[];
+    /** a copied node: `ids` pairs the old and new ids of everything copied with it */
+    copied?(node: ReactFlowNode, change: { from: string; to: string; ids: [string, string][] }): void;
+    rehandle?(handle: any, change: { from: string; to: string }): any;
+    /** completes a wire: drawn here (`fresh`), or with new ids at its ends */
+    connect?(edge: ReactFlowEdge, ends: { source: ReactFlowNode; target: ReactFlowNode; from: string; to: string; fresh: boolean }): void;
+    /** the wires into a port changed: node ids now and before */
+    rewired?(node: ReactFlowNode, port: string, change: { sources: string[]; before: string[] }): void;
+}
+/** A format for a tool built on React Flow; without a profile, React Flow itself. */
+export declare function reactFlowFormat(profile?: ReactFlowProfile): InteropFormat;
+export declare const interopReactFlowExtension: ExtensionDefinition;
+export declare const interopLangflowExtension: ExtensionDefinition;
+export declare const interopFlowiseExtension: ExtensionDefinition;
 /** The formats this module brings. */
 export declare const INTEROP_EXTENSIONS: ExtensionDefinition[];
-/** Registers the shared part and the formats ("unreal", "node-red"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
+/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
 export declare function registerInterop(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];

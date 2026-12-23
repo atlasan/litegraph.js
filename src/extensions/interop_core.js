@@ -611,6 +611,9 @@ function interopTextArea(panel, value, readOnly) {
     return area;
 }
 
+/** "A, B or C" */
+const interopTitles = (last) => Interop.formats().map((format) => format.title).join(", ").replace(/, ([^,]*)$/, `${last}$1`);
+
 const INTEROP_MARKS = { error: "✕ ", warn: "⚠ ", info: "· " };
 
 /** a list of report lines, as text */
@@ -646,7 +649,7 @@ function interopCopyButton(panel, area) {
 export function showInteropImport(canvas, { text = "", pos = [canvas.graph_mouse[0], canvas.graph_mouse[1]], name = "" } = {}) {
     const panel = interopPanel(canvas, name ? `Open ${name}` : "Paste from another editor", "interop-import-panel");
     if (!panel) return null;
-    if (!name) panel.addNote(`Paste nodes copied from ${Interop.formats().map((format) => format.title).join(" or ") || "an editor (no format is turned on)"}.`);
+    if (!name) panel.addNote(`Paste nodes copied from ${interopTitles(" or ") || "an editor (no format is turned on)"}.`);
     const area = interopTextArea(panel, text, false);
     const box = panel.ownerDocument.createElement("div");
     box.className = "lg-note interop-report";
@@ -725,7 +728,7 @@ export function showInteropSource(canvas, node) {
     if (!panel) return null;
     panel.addNote(`${node.interop.type} · ${node.interop.key}`);
     const { raw } = node.interop;
-    const area = interopTextArea(panel, typeof raw === "string" ? raw : JSON.stringify({ ...(raw?.data ?? raw), ...node.properties }, null, 2), true);
+    const area = interopTextArea(panel, typeof raw === "string" ? raw : JSON.stringify(raw?.item ?? { ...(raw?.data ?? raw), ...node.properties }, null, 2), true);
     interopCopyButton(panel, area);
     return panel;
 }

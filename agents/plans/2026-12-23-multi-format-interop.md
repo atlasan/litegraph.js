@@ -1,6 +1,6 @@
 # Read and write other node editors' graphs
 
-> **Date** 2026-12-23 · **Kind** plan · **Status** accepted 2026-12-23, I1 and I2 done · **Base** `LG/dev` @ `d03d7e62`
+> **Date** 2026-12-23 · **Kind** plan · **Status** accepted 2026-12-23, I1, I2 and the React Flow part of I3 done · **Base** `LG/dev` @ `d03d7e62`
 
 Paste or open a graph from Unreal, Node-RED, React Flow tools, Rete and others; see it at once, edit it, and copy it back. Each format is optional and off until a host or user turns it on. Conversion goes in steps: first show and keep everything, then write it back, then offer real nodes per host, and last translate into nodes that run here.
 
@@ -193,3 +193,4 @@ Accepted on 2026-12-23 with the recommended answers.
 - 2026-12-23: accepted with the recommended answers; milestones I1 to I5 and the detail of the first slice added. Changed from the proposal: each format is its own switchable extension (replaces a formats list), secrets are removed on import instead of export, and the keep-original setting is dropped because round trips depend on that data.
 - 2026-12-23: I1 done ([record](../executions/2026-12-23-interop-first-slice.md)). Smaller than step 0 says in one point: `insertFragment` reports the types it skips but cannot keep them.
 - 2026-12-23: I2 done ([record](../executions/2026-12-23-interop-clipboard.md)). Added to the design: the setting `LiteGraph.Interop.FileDrop`. "Open as new graph" became "Replace graph", one undo step on the graph on screen.
+- 2026-12-23: the React Flow part of I3 done ([record](../executions/2026-12-23-interop-react-flow.md)). React Flow tools share one reader and writer; each tool is a profile and a format of its own. Added to the plan: Flowise.

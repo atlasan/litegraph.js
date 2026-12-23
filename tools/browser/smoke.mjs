@@ -596,6 +596,36 @@ async function main() {
             await waitFor("graph._nodes.length === 1 && graph._nodes[0].type === 'basic/const'", 'a dropped LiteGraph file opened as before');
         });
 
+        await step('paste a Flowise flow from the canvas menu dialog and copy it back equal', async () => {
+            const result = await json(`(async () => {
+                const lg = __lgSmoke.LiteGraph, wait = (ms) => new Promise((done) => setTimeout(done, ms));
+                const node = (id, x, inputs, params, output) => ({ id, type: 'customNode', position: { x, y: 80 }, width: 300, height: 200,
+                    data: { id, name: id.split('_')[0], label: id.split('_')[0], type: 'Tool', inputParams: params, inputAnchors: inputs, inputs: { size: 3 }, outputs: {}, outputAnchors: [output] } });
+                const from = 'loader_0-output-loader-Tool', to = 'store_0-input-docs-Tool';
+                const flow = { nodes: [
+                    node('loader_0', 0, [], [{ name: 'size', label: 'Size', type: 'number', id: 'loader_0-input-size-number' }], { id: from, name: 'loader', label: 'Loader', type: 'Tool' }),
+                    node('store_0', 500, [{ name: 'docs', label: 'Docs', type: 'Tool', id: to }], [], { id: 'store_0-output-store-Tool', name: 'store', label: 'Store', type: 'Tool' }),
+                ], edges: [{ id: 'w', source: 'loader_0', target: 'store_0', sourceHandle: from, targetHandle: to, type: 'buttonedge' }] };
+                const before = graph._nodes.length;
+                lg.commands.execute('litegraph.interop.paste', lg.commands.contextFor(graphcanvas));
+                const panel = document.getElementById('interop-import-panel');
+                const area = panel.querySelector('textarea');
+                area.value = JSON.stringify(flow);
+                area.dispatchEvent(new Event('input'));
+                await wait(400);
+                const report = panel.querySelector('.interop-report').textContent;
+                [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Add to graph').click();
+                const added = graph._nodes.slice(before).map((entry) => entry.type);
+                lg.menus.collect('canvas', { canvas: graphcanvas, graph }).find((entry) => entry?.content === 'Copy as Flowise…').callback();
+                const copy = document.getElementById('interop-export-panel');
+                const text = copy.querySelector('textarea').value;
+                copy.close();
+                return { report, added, equal: JSON.stringify(JSON.parse(text)) === JSON.stringify(flow) };
+            })()`);
+            expect(result.equal && same(result.added, ['interop/flowise', 'interop/flowise']) && result.report.startsWith('Flowise: 2 nodes, 1 wire'),
+                `Flowise round trip: ${JSON.stringify(result)}`);
+        });
+
         await step('cover the active editor extensions with guided workflows', async () => {
             const coverage = await json(`(async () => {
                 const manifest = await (await fetch('examples/index.json')).json();
@@ -603,7 +633,7 @@ async function main() {
                 const covered = [...new Set(manifest.examples.flatMap(example => example.guide?.extensions ?? []))].sort();
                 return { registered, covered };
             })()`);
-            expect(coverage.registered.length === 14 && same(coverage.registered, coverage.covered),
+            expect(coverage.registered.length === 17 && same(coverage.registered, coverage.covered),
                 `extension guide coverage: ${JSON.stringify(coverage)}`);
             await chooseDemo('reroutes');
             await waitFor(`graph.reroutes.size === 2 && graphcanvas.visible_nodes.length === 2 &&
