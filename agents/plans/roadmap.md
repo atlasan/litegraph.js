@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-23 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-12-23 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds everything up to 0.18.3-rc.5; the last release in `master` predates 0.18.3 ([current priorities](#current-priorities))
 
 This is the single place for the current status of planned work.
 
@@ -32,9 +32,24 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 ## Current priorities
 
+**Now (reviewed 2026-12-23 against the code at `e8f21597`).** The must-haves M1–M4, M6 and M8 and the editor slice Q1+Q2 of the [merged priorities](2026-12-22-merged-priorities.md) are done.
+
+Essentials, in order:
+
+1. **Release 0.18.3-rc.5** ([record](../executions/2026-12-23-release-rc5.md)). It supersedes rc.4 ([PR #13](https://github.com/atlasan/litegraph.js/pull/13)) and puts the headless, compile and interop bundles in the tracked milestone, which the package exports already name.
+2. **Launcher checks on Windows and macOS** (M7, LCH-01). Needs those machines.
+3. **Checks in a Chromium browser.** Browser checks run in Firefox on Linux only; Ctrl+V import needs one try by hand.
+4. **Host contract stage 2**, after the FLW-05/06 decision on lifecycle and custom events.
+
+Quality of life, next: mixed-selection inspector (Q5, X-14); property presets and named settings profiles (Q3, X-11, X-12); an editor view of the diagnostics store; execution trace (Q7), then the flow debugger (FLW-16); node families and visible comparison nodes (HMD-15, not yet authorized).
+
+Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
+
+### Recent tracks
+
 **Node baseline and pack authoring** (`LG/dev_node_baseline`, plan accepted 2026-12-22; phases 1 and 2 implemented, [record](../executions/2026-12-22-node-baseline-authoring.md); phase 3, node profiles and host policy, implemented, [record](../executions/2026-12-23-node-profiles.md); phase 4, the pilot on Multiply, Operation, Clamp, Number, Sequence and JSON Parse with the invalid-data policy, implemented, [record](../executions/2026-12-23-node-baseline-pilot.md); phase 5, the Essential families, implemented, [record](../executions/2026-12-23-node-baseline-essential.md); phase 6, the remaining registrations, implemented, [record](../executions/2026-12-23-node-baseline-remaining.md); phase 7, discovery and teaching, implemented, [record](../executions/2026-12-23-node-baseline-discovery.md); phase 8, compatibility and release readiness, implemented, [record](../executions/2026-12-23-node-baseline-compatibility.md); merged into `LG/dev` on 2026-12-23). The [eight-phase plan](2026-12-22-node-baseline.md) expands Q4 and Q8 across all first-party packs. Start with the [inventory](2026-12-22-node-baseline-inventory.md) and verify the [authoring, host and migration contracts](2026-12-22-node-baseline-contracts.md) on a small pilot before converting whole families.
 
-**Merged priorities (proposed 2026-12-22):** [must-haves and quality of life across LiteGraph and nunuStudio](2026-12-22-merged-priorities.md). It supersedes the list below, which predates 0.18.3-rc.0–rc.3, reroutes, Link tools and host seams: M1 release rc.4/0.18.3 after an M2 large-graph baseline, M3 host contract stage 1, M4 activity link style and menu ids, then the quality-of-life slice.
+**Merged priorities (proposed 2026-12-22):** [must-haves and quality of life across LiteGraph and nunuStudio](2026-12-22-merged-priorities.md). Its original order was: M1 release rc.4/0.18.3 after an M2 large-graph baseline, M3 host contract stage 1, M4 activity link style and menu ids, then the quality-of-life slice.
 
 **Q1 and Q2 (editor slice, `LG/dev_settings_editors`, 2026-12-22):** table editors for Quick node keys, link styles and hidden link types in Options → Settings (generic `map` and `list` setting editors), and gestures in the `?` panel from one table that generates the guide's gesture tables ([record](../executions/2026-12-22-settings-editors.md)).
 
@@ -42,12 +57,14 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 **Text and number editors (`LG/dev_text_editors`, 2026-12-23, merged `54a3a101`):** one value editor serves the canvas popup and the fields in Details, and the Text node gained `wrap`, `clip` and `collapsedText`. [Execution](../executions/2026-12-23-text-editors.md)
 
-**M6 headless entry (`LG/dev_headless_entry`, 2026-12-22, merged `790ea14e`):** `@litegraph/litegraph/headless` (`build/litegraph.headless.js`, `build_node/litegraph.headless.cjs`, types `src/litegraph.headless.d.ts` / `.d.cts`) loads and runs saved graphs with no canvas, DOM or editor module. The core and the compute node families are included; the canvas, pointer, menu, widget, panel and link-drawing modules are not (`build.py` `HEADLESS_EXCLUDED`). A saved graph stepped on M3's host clock gives the same golden lines from the headless ESM and CommonJS bundles as from `litegraph.cjs` and `litegraph.full.js`. `check:types` now checks `./core` for `require` too. The runner keeps `litegraph_nodejs.full.cjs`, which has the Node-only nodes. The tracked snapshot gets the headless pair at the next milestone. Priority 3 below is done by this. [Execution](../executions/2026-12-22-headless-entry.md)
+**M6 headless entry (`LG/dev_headless_entry`, 2026-12-22, merged `790ea14e`):** `@litegraph/litegraph/headless` (`build/litegraph.headless.js`, `build_node/litegraph.headless.cjs`, types `src/litegraph.headless.d.ts` / `.d.cts`) loads and runs saved graphs with no canvas, DOM or editor module. The core and the compute node families are included; the canvas, pointer, menu, widget, panel and link-drawing modules are not (`build.py` `HEADLESS_EXCLUDED`). A saved graph stepped on M3's host clock gives the same golden lines from the headless ESM and CommonJS bundles as from `litegraph.cjs` and `litegraph.full.js`. `check:types` now checks `./core` for `require` too. The runner keeps `litegraph_nodejs.full.cjs`, which has the Node-only nodes. The tracked snapshot has the headless pair since 0.18.3-rc.5.  [Execution](../executions/2026-12-22-headless-entry.md)
 
-1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
+### Earlier priorities (November, kept for their links)
+
+1. **0.18.1 validation.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
 
    **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).
-2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones. The [host runtime contract](2026-12-07-host-runtime-contract.md) (proposed) sets out what core adds for engine hosts, from the [nunuStudio host integration audit](../audits/2026-12-07-nunustudio-host-integration.md). Done: the re-vendor check (H4), host seams C5, C6, D4 and pack flavours B5. Stage 1 (A1–A4, A6, B1, B2) is implemented on `LG/dev_host_stage1` ([Host runtime contract stage 1 track](#host-runtime-contract-stage-1-track)). Next: stage 2.
+2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones. The [host runtime contract](2026-12-07-host-runtime-contract.md) (proposed) sets out what core adds for engine hosts, from the [nunuStudio host integration audit](../audits/2026-12-07-nunustudio-host-integration.md). Done: the re-vendor check (H4), host seams C5, C6, D4 and pack flavours B5. Stage 1 (A1–A4, A6, B1, B2) is implemented on `LG/dev_host_stage1` ([Host runtime contract stage 1 track](#host-runtime-contract-stage-1-track)). Merged into `LG/dev`. Next: stage 2.
 3. **Add a headless entry for 0.19.** *Done on `LG/dev_headless_entry` (M6, above).* Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
 4. **Review one bounded editor proposal.** Example viewport fit and guide docking are implemented in the current working tree ([verification](../executions/2026-12-02-example-workability.md)). Basics/events metadata and a real pack template remain candidate authoring work. A small browser fixture can check discovery and one-step undo.
 
@@ -533,3 +550,5 @@ R3 source closure: [kept-configuration retirement and RC1 milestone](../executio
 **RC3 source milestone:** [preparation](../executions/2026-12-14-rc3-milestone.md) aligns 0.18.3-rc.3 package/runtime and all 12 bundles with the verified host-gap closure. Bundle changes are version-only. The [final RC3 ledger](../executions/2026-12-14-rc3-closure.md) records full clean-clone release CI, exact vendor/embedded-version checks, fresh production NSP save/reopen/ZIP playback, both runtime loader probes, 23 standalone cases and 277 committed asset hashes. Paired annotated RC3 tags cross-link exact targets; RC0–RC2 and parallel work remain fixed.
 
 **RC4 release candidate (M1):** [record](../executions/2026-12-22-release-rc4.md). `LG/dev_release_rc4` @ `c7a4b31b` is `LG/dev` @ `25d5b6e4` with version 0.18.3-rc.4 and a refreshed milestone, now 14 files with `build/litegraph.extensions{,.mini}.js`. Full clean-clone local CI passes (`Local-CI: pass c7a4b31 … comfy 79/79 bun 247/247`); nunuStudio is re-vendored on `nunu_litegraph_rc4` with the Proving Ground at 33/33. Next, each on the user's OK: merge into `LG/dev`, tag `v0.18.3-rc.4`, push, PR to `master` (body drafted in the record). M3, M4 and Q1+Q2 go to rc.5 or 0.18.3.
+
+**RC5 release candidate:** [record](../executions/2026-12-23-release-rc5.md). `LG/dev_release_rc5` is `LG/dev` @ `e8f21597` with version 0.18.3-rc.5 and a refreshed milestone. Merge, tag, push and the PR to `master` wait for the user.

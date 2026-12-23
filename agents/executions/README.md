@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merge, tag, push and PR wait for approval |
 | 2026-12-23 | [Text and number editors](2026-12-23-text-editors.md) | One value editor on the canvas and in Details; the Text node wraps, clips and has collapsed summaries; saved text keeps its look |
 | 2026-12-23 | [Mixed graphs](2026-12-23-mixed-graphs.md) | Graphs with events run their numeric parts compiled, the engine the rest; a fix for nodes activated after a bypass |
 | 2026-12-23 | [Compiled graphs: the public entry](2026-12-23-compiled-graphs.md) | `@litegraph/litegraph/compile`: plan, stepper with fallback, built-in forms, subgraphs; decision 0016 accepted |

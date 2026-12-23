@@ -136,6 +136,20 @@ const KEYBOARD_HELPER_SETTINGS = [{
         id: QUICK,
         name: "Quick node keys (key → node type)",
         type: "json",
+        editor: "map",
+        editorOptions: {
+            keyLabel: "Key",
+            valueLabel: "Node type",
+            keyPlaceholder: "key, e.g. 1 or w",
+            valuePlaceholder: "node type, e.g. basic/const",
+            choices: "nodeTypes",
+            warnUnknown: true,
+            keyCase: "lower",
+            addLabel: "Add key",
+            addTooltip: "Adds a row: a key and the node type it places",
+            keyTooltip: "A single character or a key name, compared in lower case. Avoid keys that already run a command, such as f, a or d",
+            valueTooltip: "The node type this key places. Pick from the registered types; an unknown type is kept but skipped until it is registered",
+        },
         default: () => ({
             1: "basic/const",
             2: "basic/string",
@@ -160,9 +174,14 @@ export function quickNodeKeys(canvas = null) {
     const setting = LiteGraph.settings?.get(QUICK);
     if (!setting || typeof setting !== "object" || Array.isArray(setting)) return {};
     const filter = canvasFilter(canvas);
+    const profiles = canvas && LiteGraph.profiles?.active ? LiteGraph.profiles : null;
     const scoped = filter && setting[filter] && typeof setting[filter] === "object" && !Array.isArray(setting[filter]) ? setting[filter] : {};
     const accepts = (type) => {
         if (typeof type !== "string") return false;
+        if (profiles && !profiles.canPerform("create", {
+                canvas,
+                type
+            }).allowed) return false;
         if (LiteGraph.palette?.acceptsInGraph) return LiteGraph.palette.acceptsInGraph(type, {
             filter
         });
@@ -187,7 +206,7 @@ function placeQuickNode(canvas, key, pos) {
         if (!node) return;
         node.pos = [pos[0], pos[1] + LiteGraph.NODE_TITLE_HEIGHT]; // the title bar starts at the click
         if (canvas.graph.config?.align_to_grid || canvas.align_to_grid) node.alignToGrid?.();
-        canvas.graph.add(node);
+        if (!canvas.graph.add(node)) node = null;
     });
     if (node) canvas.selectNodes([node]);
     canvas.setDirty(true, true);
