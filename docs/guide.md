@@ -1162,6 +1162,34 @@ LiteGraph.registerExtension({
   - Menu locations `slot` (standard socket menu with `ctx.node` and `ctx.slot`), `link` (the link menu; `ctx.at` is the clicked point and segment) `link-release` (the menu of a link released on empty space; `ctx.dropped`) and `reroute` (the menu of a reroute; `ctx.reroute`, `ctx.links`; once, even when the reroute is shared) take menu contributions like `canvas` and `node`.
 - **Link release.** A `link-dropped-on-empty` listener can use `canvas.tryLinkReleaseAction(event, action)`. A priority-ordered listener can claim the drop by offering an available action or choosing `"none"`. An unavailable action leaves the drop open for later listeners or the canvas fallback. Other listeners still receive the event. [Callback order](callbacks.md#hooks-and-typed-events-at-the-same-point)
 
+## Graphs of other node editors
+
+The optional module `@litegraph/litegraph/interop` (`build/litegraph.interop.js`, or `.mini.js` over `litegraph.mini.js`) reads graphs copied from other node editors, shows them, and writes some of them back. No other bundle contains it, and it registers nothing until asked:
+
+```js
+import { registerInterop, Interop } from "@litegraph/litegraph/interop";
+registerInterop();                       // or { only: ["node-red"] }, { except: ["unreal"] }
+
+const result = Interop.insert(canvas, text);       // one undo step; result.ok, .issues, .nodes
+const { text: flows } = Interop.write(graph, { format: "node-red" });
+```
+
+| Format | Read | Write |
+|---|---|---|
+| Node-RED (`node-red`): flow JSON, whole files or a copied selection | yes | yes. Unchanged flows are written back equal; edits to titles, settings, places, wires and on/off are included, and copied nodes get new ids |
+| Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
+
+- **In the editor:** right-click the canvas → **Paste from another editor…**, paste, check the report, **Add to graph**. **Copy as Node-RED…** appears once the graph has Node-RED nodes; it writes the selected ones, or all of them. A node's menu has **Show original data**. `editor_build.html` has this turned on.
+- **These nodes do not run.** Every node of a format has the type `interop/<format>`. What the other editor called it and its original data are in `node.interop`, saved with the graph; its own settings are in `node.properties`. A graph opened without the module keeps them as missing nodes.
+- **Several wires into one input:** a LiteGraph input holds one link, so such an input gets one slot per wire, and writing joins them again.
+- **Reports:** what cannot be shown as it was is listed in `issues` (`{level, code, message, node?}`): wires to nodes that were not copied, wires from a node to itself, guessed inputs.
+- **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them.
+- **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
+- **Switches:** each format is an extension (`litegraph.interop.node-red`, `litegraph.interop.unreal`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
+
+For ComfyUI workflows use `ComfyInterop` in the full and extensions bundles.
+
 ## Changes, saved state and execution state
 
 ```js

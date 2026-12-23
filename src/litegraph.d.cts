@@ -2373,7 +2373,7 @@ export declare class LGraphCanvas {
     /** the selection as a portable fragment (nodes, links incl. incoming ones, reroute chains, groups) */
     serializeSelection(): { litegraph_fragment: number; nodes: object[]; links: any[]; groups: object[] };
     /** inserts a fragment with fresh ids at pos (graph coordinates), one undo step */
-    insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number>, options?: { select?: boolean; connectUnselected?: boolean }): { nodes: LGraphNode[]; groups: LGraphGroup[] };
+    insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number>, options?: { select?: boolean; connectUnselected?: boolean }): { nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
     /** wraps the selection in a new group, one undo step */
     groupSelected(title?: string): LGraphGroup | null;
     getGroupMenuOptions(group?: LGraphGroup): any[];

@@ -1,0 +1,135 @@
+// Graphs of other node editors as an ES module over a core bundle (build/litegraph.interop.js imports
+// build/litegraph.js; build/litegraph.interop.mini.js imports build/litegraph.mini.js).
+// Loading it registers nothing: call registerInterop.
+import type { LGraph, LGraphCanvas, LGraphGroup, LGraphNode, ExtensionDefinition } from "./litegraph.cjs";
+
+/** 0 none, 1 view, 2 round trip */
+export interface InteropSupport { import: number; export: number }
+export interface InteropIssue { level: "error" | "warn" | "info"; code: string; message: string; node?: string }
+export interface InteropPort {
+    key: string;
+    dir: "in" | "out";
+    name: string;
+    type: string | number;
+    label?: string;
+    /** the other editor lets several wires end here: one slot per wire */
+    multi?: boolean;
+}
+export interface InteropNode {
+    /** the other editor's id, unique in the text */
+    key: string;
+    type: string;
+    title: string;
+    pos: [number, number];
+    size?: [number, number];
+    ports: InteropPort[];
+    /** the node's own settings, editable in the graph */
+    properties?: Record<string, unknown>;
+    /** the format's own data (JSON), handed back to `write` */
+    raw?: unknown;
+    disabled?: boolean;
+    /** a point on a wire; becomes a reroute when one wire comes in */
+    reroute?: boolean;
+}
+export interface InteropEdge { from: { node: string; port: string }; to: { node: string; port: string } }
+export interface InteropGroup { key: string; title: string; bounding: [number, number, number, number]; color?: string; raw?: unknown }
+/** What a format reads: in memory only, never saved. */
+export interface InteropGraph { nodes: InteropNode[]; edges?: InteropEdge[]; groups?: InteropGroup[] }
+
+export interface InteropWriteNode {
+    /** the id to write; a copied node gets a new one */
+    key: string;
+    /** the id it was read with */
+    sourceKey: string;
+    type: string;
+    title: string;
+    /** the title was changed in the graph */
+    retitled: boolean;
+    pos: [number, number];
+    /** the position it was read with */
+    original?: [number, number];
+    properties: Record<string, unknown>;
+    disabled: boolean;
+    raw?: unknown;
+    /** port keys */
+    outputs: string[];
+}
+export interface InteropWriteGroup {
+    key: string;
+    sourceKey: string;
+    title: string;
+    retitled: boolean;
+    bounding: [number, number, number, number];
+    original?: [number, number, number, number];
+    raw?: unknown;
+}
+export interface InteropWriteGraph { nodes: InteropWriteNode[]; edges: InteropEdge[]; groups: InteropWriteGroup[] }
+export type InteropReporter = (level: InteropIssue["level"], code: string, message: string, node?: string) => void;
+
+export interface InteropFormat {
+    /** lower-case letters, digits and dashes; its node type is `interop/<id>` */
+    id: string;
+    title?: string;
+    support?: InteropSupport;
+    /** 0 to 1: how sure the format is that the text is its own; `json` is undefined when it is not JSON */
+    detect(text: string, json: unknown): number;
+    /** throw to refuse the text */
+    parse(text: string, json: unknown, context: {
+        issue: InteropReporter;
+        keepSecrets: boolean;
+        limits: { maxDocumentSize: number; maxNodes: number; maxDepth: number };
+    }): InteropGraph;
+    write?(graph: InteropWriteGraph, context: { issue: InteropReporter }): string;
+    /** a new id for a copied node */
+    newKey?(key: string): string;
+    /** LiteGraph units per unit of the other editor */
+    scale?: [number, number];
+}
+
+export interface InteropReadResult {
+    ok: boolean;
+    format: string | null;
+    foreign: InteropGraph | null;
+    /** for LGraphCanvas.insertFragment */
+    fragment: object | null;
+    issues: InteropIssue[];
+    counts: { nodes: number; wires: number; groups: number; reroutes: number } | null;
+}
+
+export declare const Interop: {
+    NODE_TYPE_PREFIX: "interop/";
+    /** Adds a format and its node type; returns a function that removes the format. */
+    registerFormat(format: InteropFormat): () => void;
+    formats(): Array<{ id: string; title: string; support: InteropSupport }>;
+    /** The formats that recognise a text, best first. */
+    detect(text: string, json?: unknown): Array<{ id: string; title: string; score: number }>;
+    /** Reads a text without touching a graph. Credentials are removed unless keepSecrets (setting LiteGraph.Interop.KeepSecrets). */
+    read(text: string, options?: { format?: string | null; keepSecrets?: boolean }): InteropReadResult;
+    /** Adds a text, or a read result, to the graph a canvas shows, as one undo step. */
+    insert(canvas: LGraphCanvas, text: string | InteropReadResult, options?: {
+        format?: string | null; pos?: ArrayLike<number>; select?: boolean; keepSecrets?: boolean;
+    }): InteropReadResult & { nodes: LGraphNode[]; inserted: boolean };
+    /** The formats with nodes in the graph that can be written. */
+    writable(graph: LGraph): Array<{ id: string; title: string; count: number }>;
+    /** Writes nodes of a format back to its text (default: the whole graph). */
+    write(graph: LGraph, options: { format: string; nodes?: LGraphNode[]; groups?: LGraphGroup[] }): { ok: boolean; text: string; issues: InteropIssue[] };
+};
+/** The "Paste from another editor" dialog; null without a DOM. */
+export declare function showInteropImport(canvas: LGraphCanvas): HTMLElement | null;
+/** The "Copy as …" dialog for the selected nodes of a format, or the whole graph. */
+export declare function showInteropExport(canvas: LGraphCanvas, format: string): HTMLElement | null;
+/** What the other editor stored for a node. */
+export declare function showInteropSource(canvas: LGraphCanvas, node: LGraphNode): HTMLElement | null;
+
+/** The shared part: node menu, canvas menu, commands and settings. */
+export declare const interopExtension: ExtensionDefinition;
+/** An extension that turns one format on and off. */
+export declare function interopFormatExtension(format: InteropFormat): ExtensionDefinition;
+export declare const unrealFormat: InteropFormat;
+export declare const interopUnrealExtension: ExtensionDefinition;
+export declare const nodeRedFormat: InteropFormat;
+export declare const interopNodeRedExtension: ExtensionDefinition;
+/** The formats this module brings. */
+export declare const INTEROP_EXTENSIONS: ExtensionDefinition[];
+/** Registers the shared part and the formats ("unreal", "node-red"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
+export declare function registerInterop(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];

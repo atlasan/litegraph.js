@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [Multi-format interop I1](2026-12-23-interop-first-slice.md) | Optional `./interop` module: Unreal Engine graphs shown, Node-RED flows read, edited and written back (113 of 113 sample flows equal); core fixes for dropped files, pasted unknown types and shared inputs |
 | 2026-12-22 | [Merged priorities run](2026-12-22-merged-priorities-run.md) | In progress: status of M1–M8 and Q1–Q10, file ownership during the parallel wave, merges into `LG/dev` with their Local-CI lines |
 | 2026-12-22 | [M8: diagnostics store](2026-12-22-diagnostics-store.md) | `graph.diagnostics` (C4): event feeds, providers for missing nodes, execution and capabilities, fixes; nunuStudio's bar renders the store alone; heavy checks pending |
 | 2026-12-22 | [M6: headless entry](2026-12-22-headless-entry.md) | `./headless` (ESM, CJS, types) without canvas, DOM or editor modules; saved-graph fixture on the host clock, identical across headless and standard bundles; `./core` require types checked; `Local-CI: pass 4567103` |

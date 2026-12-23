@@ -529,6 +529,32 @@ async function main() {
             await frame();
         });
 
+        await step('paste a Node-RED flow from the canvas menu dialog and copy it back equal', async () => {
+            await chooseDemo('other-editors');
+            await waitFor("document.querySelector('.lg-example-help summary')?.textContent === 'Graphs of other node editors'", 'the other editors lesson');
+            const result = await json(`(async () => {
+                const lg = __lgSmoke.LiteGraph, wait = (ms) => new Promise((done) => setTimeout(done, ms));
+                const flow = document.querySelector('.lg-example-help ol li').textContent.replace(/^[^\\[]*/, '');
+                const before = graph._nodes.length;
+                lg.commands.execute('litegraph.interop.paste', lg.commands.contextFor(graphcanvas));
+                const panel = document.getElementById('interop-import-panel');
+                const area = panel.querySelector('textarea');
+                area.value = flow;
+                area.dispatchEvent(new Event('input'));
+                await wait(400);
+                const report = panel.querySelector('.interop-report').textContent;
+                [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Add to graph').click();
+                const added = graph._nodes.length - before;
+                lg.menus.collect('canvas', { canvas: graphcanvas, graph }).find((entry) => entry?.content === 'Copy as Node-RED…').callback();
+                const copy = document.getElementById('interop-export-panel');
+                const text = copy.querySelector('textarea').value;
+                copy.close();
+                const sorted = (value) => JSON.stringify(JSON.parse(value).map((entry) => Object.entries(entry).sort()));
+                return { report, added, equal: sorted(text) === sorted(flow) };
+            })()`);
+            expect(result.added === 2 && result.equal && result.report.startsWith('Node-RED: 2 nodes, 1 wire'), `Node-RED round trip: ${JSON.stringify(result)}`);
+        });
+
         await step('cover the active editor extensions with guided workflows', async () => {
             const coverage = await json(`(async () => {
                 const manifest = await (await fetch('examples/index.json')).json();
@@ -536,7 +562,7 @@ async function main() {
                 const covered = [...new Set(manifest.examples.flatMap(example => example.guide?.extensions ?? []))].sort();
                 return { registered, covered };
             })()`);
-            expect(coverage.registered.length === 11 && same(coverage.registered, coverage.covered),
+            expect(coverage.registered.length === 14 && same(coverage.registered, coverage.covered),
                 `extension guide coverage: ${JSON.stringify(coverage)}`);
             await chooseDemo('reroutes');
             await waitFor(`graph.reroutes.size === 2 && graphcanvas.visible_nodes.length === 2 &&

@@ -62,6 +62,7 @@
         "src/litegraph.full.d.cts",
         "src/litegraph.node.d.cts",
         "src/litegraph.extensions.d.ts",
+        "src/litegraph.interop.d.ts",
         "src/litegraph.headless.d.ts",
         "src/litegraph.headless.d.cts"
     ],
@@ -120,12 +121,18 @@
             "types": "./src/litegraph.extensions.d.ts",
             "default": "./build/litegraph.extensions.js"
         },
+        "./interop": {
+            "types": "./src/litegraph.interop.d.ts",
+            "default": "./build/litegraph.interop.js"
+        },
         "./build/litegraph.core.js": "./build/litegraph.core.js",
         "./build/litegraph.extensions.js": "./build/litegraph.extensions.js",
         "./build/litegraph.extensions.mini.js": "./build/litegraph.extensions.mini.js",
         "./build/litegraph.full.js": "./build/litegraph.full.js",
         "./build/litegraph.full.mini.js": "./build/litegraph.full.mini.js",
         "./build/litegraph.headless.js": "./build/litegraph.headless.js",
+        "./build/litegraph.interop.js": "./build/litegraph.interop.js",
+        "./build/litegraph.interop.mini.js": "./build/litegraph.interop.mini.js",
         "./build/litegraph.js": "./build/litegraph.js",
         "./build/litegraph.mini.js": "./build/litegraph.mini.js",
         "./build/litegraph_nodejs.full.js": "./build/litegraph_nodejs.full.js",

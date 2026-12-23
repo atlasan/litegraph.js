@@ -1646,6 +1646,41 @@
       }
     },
     {
+      "id": "other-editors",
+      "file": "features/other-editors.json",
+      "title": "Graphs of other node editors",
+      "description": "Paste nodes copied from Node-RED or Unreal Engine, and copy Node-RED flows back.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "clipboard",
+        "interop"
+      ],
+      "packs": [
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Copy this Node-RED flow: [{\"id\":\"a1\",\"type\":\"inject\",\"name\":\"Start\",\"x\":100,\"y\":60,\"wires\":[[\"b1\"]]},{\"id\":\"b1\",\"type\":\"debug\",\"name\":\"Show\",\"x\":300,\"y\":60,\"wires\":[]}]",
+          "Right-click empty canvas and choose Paste from another editor. Paste the text, read the report and press Add to graph.",
+          "Rename Start with a double click on its title. Right-click empty canvas and choose Copy as Node-RED: the text has the new name.",
+          "Copied nodes from an Unreal Engine Blueprint paste the same way; they are shown, but not written back yet."
+        ],
+        "expected": "Two linked nodes appear. They keep their data and do not run; the native nodes beside them still do.",
+        "settings": [
+          "Options → Settings → Extensions → Other editors",
+          "Options → Settings → search “credentials”"
+        ],
+        "extensions": [
+          "litegraph.interop",
+          "litegraph.interop.node-red",
+          "litegraph.interop.unreal"
+        ]
+      }
+    },
+    {
       "id": "objects-json-historical",
       "file": "basics/objects_json.json",
       "title": "Objects and JSON",

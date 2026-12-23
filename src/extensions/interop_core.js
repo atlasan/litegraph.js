@@ -1,0 +1,620 @@
+import { LiteGraph } from "../litegraph.js";
+
+/**
+ * Graphs of other node editors: read their text, show it, and write it back.
+ *
+ * - A **format** (`Interop.registerFormat`) turns text into a *foreign graph* and back. Formats are
+ *   pure functions: no canvas, no DOM. They live in their own modules (interop_unreal.js, …).
+ * - A **foreign graph** is an in-memory description, never saved:
+ *   `{nodes, edges, groups}` with
+ *   node `{key, type, title, pos, size?, ports, properties?, raw?, disabled?, reroute?}`,
+ *   port `{key, dir: "in"|"out", name, type, label?, multi?}`,
+ *   edge `{from: {node, port}, to: {node, port}}` and
+ *   group `{key, title, bounding, color?, raw?}`. `raw` is the format's own: it comes back to `write`.
+ * - In the graph, a foreign node is one registered type per format (`interop/<format>`), whatever the
+ *   other editor calls it. Its original data is in `node.interop`, saved with the document. It never
+ *   executes. A document opened without this extension keeps these nodes as missing-type placeholders.
+ * - A LiteGraph input holds one link. Where the other editor allows several, the node gets one slot
+ *   per wire, all with the same `interop_port`.
+ *
+ * Text from outside is untrusted: it is bounded, validated by the graph loader with only the
+ * format's node type allowed, never evaluated and never rendered as HTML.
+ */
+
+const INTEROP_KEEP_SECRETS = "LiteGraph.Interop.KeepSecrets";
+const INTEROP_TYPE = "interop/";
+const INTEROP_LIKELY = 0.5; // the least detection score that counts as recognised
+const INTEROP_MAX_ISSUES = 200;
+
+const interopFormats = new Map();
+const interopPanels = new WeakMap();
+
+/** by title, so turning a format off and on does not move it */
+const interopSorted = () => [...interopFormats.values()].sort((a, b) => a.title.localeCompare(b.title));
+const interopPlain = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+const interopIssue = (level, code, message, node) => ({ level, code, message, ...(node !== undefined ? { node } : {}) });
+
+/** collects report lines; past the limit it only counts */
+function interopReporter(issues) {
+    return (level, code, message, node) => {
+        if (issues.length < INTEROP_MAX_ISSUES) issues.push(interopIssue(level, code, message, node));
+        else if (issues.length === INTEROP_MAX_ISSUES) issues.push(interopIssue("info", "more-issues", "More issues are not listed"));
+    };
+}
+
+/** the node class of one format; made on registration, when LGraphNode exists */
+function interopNodeClass(format) {
+    return class InteropNode extends LiteGraph.LGraphNode {
+        static title = format.title;
+        static desc = `A node of another editor (${format.title}), kept as it was. It does not run.`;
+        static skip_list = true;
+        static preserveSlotIndices = true; // slots are the document's, and names repeat
+
+        constructor(title) {
+            super(title);
+            this.interop = {};
+        }
+
+        onConfigure(info) {
+            this.interop = interopPlain(info.interop) ? LiteGraph.cloneObject(info.interop) : {};
+            if (!info.size) this.setSize(this.computeSize());
+        }
+
+        onSerialize(o) {
+            o.interop = LiteGraph.cloneObject(this.interop);
+        }
+
+        /** a wire dropped on a used port that takes several goes to a free slot of the same port */
+        onBeforeConnectInput(slot) {
+            const input = this.inputs?.[slot];
+            if (!input?.interop_multi || input.link == null) return undefined;
+            const free = this.inputs.findIndex((other) => other.interop_port === input.interop_port && other.link == null);
+            if (free !== -1) return free;
+            const { name, type, label, interop_port } = input;
+            this.addInput(name, type, { label, interop_port, interop_multi: true });
+            return this.inputs.length - 1;
+        }
+    };
+}
+
+/** the type both ends of a wire accept: a foreign wire is never refused by our type check */
+function interopWidenTypes(output, input) {
+    if (LiteGraph.isValidConnection(output.type, input.type)) return;
+    const flow = (type) => type === LiteGraph.EVENT;
+    if (flow(output.type) || flow(input.type)) input.type = output.type;
+    else input.type = `${input.type},${output.type}`;
+}
+
+/**
+ * Foreign graph -> a LiteGraph document (validated by the caller) and the wires as fragment entries.
+ * Wires through `reroute` nodes with one source become links with reroute points.
+ */
+function interopBuild(format, foreign, report) {
+    const byKey = new Map();
+    for (const node of foreign.nodes) {
+        if (byKey.has(node.key)) report("warn", "duplicate-node", `Two nodes are called ${node.key}; the second is left out`, node.key);
+        else byKey.set(node.key, node);
+    }
+    const incoming = new Map();
+    const outgoing = new Set();
+    const edges = foreign.edges.filter((edge) => byKey.has(edge.from.node) && byKey.has(edge.to.node));
+    for (const edge of edges) {
+        incoming.set(edge.to.node, [...(incoming.get(edge.to.node) ?? []), edge]);
+        outgoing.add(edge.from.node);
+    }
+    // reroute points: exactly one wire in, at least one out, and not part of a ring
+    const points = new Map([...byKey.values()].filter((node) => node.reroute && incoming.get(node.key)?.length === 1 && outgoing.has(node.key))
+        .map((node) => [node.key, node]));
+    const inRing = (key) => {
+        const seen = new Set();
+        for (let at = key; points.has(at); at = incoming.get(at)[0].from.node) {
+            if (seen.has(at)) return true;
+            seen.add(at);
+        }
+        return false;
+    };
+    for (const key of [...points.keys()].filter(inRing)) points.delete(key);
+
+    const scale = format.scale ?? [1, 1];
+    const nodes = [];
+    const index = new Map(); // key -> {at, in: Map(port -> slots), out: Map(port -> slot), used}
+    for (const node of byKey.values()) {
+        if (points.has(node.key)) continue;
+        const slots = { inputs: [], outputs: [] };
+        const place = { at: nodes.length, in: new Map(), out: new Map(), node };
+        for (const port of node.ports ?? []) {
+            const list = port.dir === "in" ? slots.inputs : slots.outputs;
+            const slot = { name: String(port.name ?? ""), type: port.type ?? 0, ...(port.label ? { label: port.label } : {}), interop_port: port.key };
+            if (port.dir === "in") {
+                if (port.multi) slot.interop_multi = true;
+                place.in.set(port.key, [list.length]);
+                list.push({ ...slot, link: null });
+            } else {
+                place.out.set(port.key, list.length);
+                list.push({ ...slot, links: null });
+            }
+        }
+        const pos = [node.pos[0] * scale[0], node.pos[1] * scale[1]];
+        nodes.push({
+            id: nodes.length + 1, type: INTEROP_TYPE + format.id, title: String(node.title || node.type), pos,
+            ...(node.size ? { size: [...node.size] } : {}),
+            flags: {}, order: nodes.length, mode: node.disabled ? LiteGraph.NEVER : LiteGraph.ALWAYS,
+            inputs: slots.inputs, outputs: slots.outputs, properties: node.properties ?? {},
+            interop: { type: node.type, key: node.key, title: String(node.title || node.type), pos: [...node.pos], at: pos,
+                ...(node.raw !== undefined ? { raw: node.raw } : {}) },
+        });
+        index.set(node.key, place);
+    }
+
+    const wires = [];
+    const links = [];
+    for (const edge of edges) {
+        if (points.has(edge.to.node)) continue;
+        const chain = [];
+        let from = edge.from;
+        while (points.has(from.node)) {
+            const point = points.get(from.node);
+            chain.unshift({ id: point.key, pos: [point.pos[0] * scale[0], point.pos[1] * scale[1]] });
+            from = incoming.get(from.node)[0].from;
+        }
+        const origin = index.get(from.node);
+        const target = index.get(edge.to.node);
+        const outSlot = origin.out.get(from.port);
+        const inSlots = target.in.get(edge.to.port);
+        if (outSlot === undefined || !inSlots) {
+            report("warn", "missing-port", `A wire names a port that is not there (${from.node} → ${edge.to.node})`, edge.to.node);
+            continue;
+        }
+        if (origin === target) { // a LiteGraph node cannot link to itself: kept in the data only
+            report("warn", "self-wire", `${origin.node.title} is wired to itself: the wire is kept in the data but not shown`, from.node);
+            continue;
+        }
+        const inputs = nodes[target.at].inputs;
+        let slot = inSlots.find((i) => inputs[i].link === null);
+        if (slot === undefined) {
+            slot = inputs.length;
+            inputs.push({ ...inputs[inSlots[0]], interop_multi: true, link: null });
+            inSlots.push(slot);
+        }
+        const output = nodes[origin.at].outputs[outSlot];
+        interopWidenTypes(output, inputs[slot]);
+        const id = links.length + 1;
+        inputs[slot].link = id;
+        (output.links ??= []).push(id);
+        links.push([id, origin.at + 1, outSlot, target.at + 1, slot, output.type]);
+        wires.push([origin.at, outSlot, target.at, slot, null, chain]);
+    }
+    const groups = foreign.groups.map((group) => {
+        const [x, y, w, h] = group.bounding;
+        const bounding = [x * scale[0], y * scale[1], w * scale[0], h * scale[1]].map(Math.round);
+        return { title: String(group.title ?? ""), bounding, ...(group.color ? { color: group.color } : {}),
+            interop: { format: format.id, key: group.key, title: String(group.title ?? ""), pos: [...group.bounding], at: bounding, ...(group.raw !== undefined ? { raw: group.raw } : {}) } };
+    });
+    const document = { last_node_id: nodes.length, last_link_id: links.length, nodes, links, groups, config: {}, extra: {}, version: 0.4 };
+    return { document, wires, reroutes: points.size };
+}
+
+/** how far most items were moved together since they were read, so an export can leave that out */
+function interopCommonShift(items) {
+    const counts = new Map();
+    let best = [0, 0], most = 0;
+    for (const { pos, at } of items) {
+        const shift = [Math.round(pos[0] - at[0]), Math.round(pos[1] - at[1])];
+        const key = shift.join();
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        if (count > most) [best, most] = [shift, count];
+    }
+    return best;
+}
+
+/** LiteGraph nodes and groups of one format -> a foreign graph for its writer */
+function interopExtract(format, graph, nodes, groups, report) {
+    const type = INTEROP_TYPE + format.id;
+    const own = nodes.filter((node) => node.type === type);
+    if (own.length < nodes.length) {
+        report("warn", "other-nodes", `${nodes.length - own.length} node(s) are not ${format.title} nodes and are left out`);
+    }
+    const ownGroups = groups.filter((group) => group.extra_fields?.interop?.format === format.id);
+    const scale = format.scale ?? [1, 1];
+    const placed = [...own.map((node) => ({ pos: node.pos, at: node.interop.at })), ...ownGroups.map((group) => ({ pos: group._bounding, at: group.extra_fields.interop.at }))]
+        .filter((item) => Array.isArray(item.at));
+    const shift = interopCommonShift(placed);
+    const position = (pos, data) => {
+        if (!Array.isArray(data.at) || !Array.isArray(data.pos)) return [Math.round(pos[0] / scale[0]), Math.round(pos[1] / scale[1])];
+        return [0, 1].map((axis) => {
+            const moved = Math.round(pos[axis] - data.at[axis]) - shift[axis];
+            return Math.abs(moved) < 1 ? data.pos[axis] : Math.round(data.pos[axis] + moved / scale[axis]);
+        });
+    };
+    // a copied node still has its original key: the copy gets a new one
+    const used = new Set();
+    const keyOf = new Map();
+    const unique = (key) => {
+        if (key && !used.has(key)) {
+            used.add(key);
+            return key;
+        }
+        let fresh;
+        do fresh = format.newKey(key); while (used.has(fresh));
+        used.add(fresh);
+        return fresh;
+    };
+    for (const node of own) keyOf.set(node.id, unique(node.interop.key));
+    const foreign = {
+        nodes: own.map((node) => {
+            const data = LiteGraph.cloneObject(node.interop);
+            return { key: keyOf.get(node.id), sourceKey: data.key, type: data.type, title: node.title, retitled: node.title !== data.title,
+                pos: position(node.pos, data), properties: LiteGraph.cloneObject(node.properties ?? {}), disabled: node.mode === LiteGraph.NEVER,
+                raw: data.raw, outputs: (node.outputs ?? []).map((output) => output.interop_port), original: data.pos };
+        }),
+        edges: [],
+        groups: ownGroups.map((group) => {
+            const data = LiteGraph.cloneObject(group.extra_fields.interop);
+            const size = [2, 3].map((i) => (Math.abs(group._bounding[i] - data.at[i]) < 1 ? data.pos[i] : Math.round(group._bounding[i] / scale[i - 2])));
+            return { key: unique(data.key), sourceKey: data.key, title: group.title, retitled: group.title !== data.title, bounding: [...position(group._bounding, data), ...size], raw: data.raw, original: data.pos };
+        }),
+    };
+    for (const node of own) {
+        (node.outputs ?? []).forEach((output) => {
+            for (const id of output.links ?? []) {
+                const link = graph.links[id];
+                const target = link && graph.getNodeById(link.target_id);
+                if (!target) continue;
+                if (!keyOf.has(target.id)) {
+                    report("warn", "wire-left-out", `A wire from ${node.title} to ${target.title} leaves the exported nodes`, keyOf.get(node.id));
+                    continue;
+                }
+                foreign.edges.push({ from: { node: keyOf.get(node.id), port: output.interop_port }, to: { node: keyOf.get(target.id), port: target.inputs[link.target_slot]?.interop_port } });
+            }
+        });
+    }
+    return foreign;
+}
+
+export const Interop = {
+    /** node types of foreign nodes start with this; the format id follows */
+    NODE_TYPE_PREFIX: INTEROP_TYPE,
+
+    /**
+     * Adds a format; its node type `interop/<id>` is registered with it.
+     * @param {object} format - {id, title, support: {import, export}, detect(text, json), parse(text, json, ctx),
+     *   write?(foreign, ctx), newKey?(key), scale?: [x, y]}
+     * @returns {() => void} removes the format; nodes already in a graph stay
+     */
+    registerFormat(format) {
+        if (!/^[a-z][a-z0-9-]*$/.test(format?.id ?? "")) throw new TypeError("a format needs an id of lower-case letters, digits and dashes");
+        if (typeof format.detect !== "function" || typeof format.parse !== "function") throw new TypeError(`format ${format.id}: detect and parse must be functions`);
+        if (interopFormats.has(format.id)) throw new Error(`format ${format.id} is already registered`);
+        const entry = { title: format.id, support: { import: 1, export: 0 }, newKey: (key) => `${key || format.id}_${LiteGraph.uuidv4().slice(0, 8)}`, ...format };
+        interopFormats.set(entry.id, entry);
+        if (!LiteGraph.registered_node_types[INTEROP_TYPE + entry.id]) LiteGraph.registerNodeType(INTEROP_TYPE + entry.id, interopNodeClass(entry));
+        return () => {
+            if (interopFormats.get(entry.id) === entry) interopFormats.delete(entry.id);
+        };
+    },
+
+    /** @returns {Array<{id: string, title: string, support: {import: number, export: number}}>} */
+    formats() {
+        return interopSorted().map(({ id, title, support }) => ({ id, title, support: { ...support } }));
+    },
+
+    /** the parsed JSON of a text, or undefined when it is not JSON */
+    _json(text) {
+        if (!/^\s*[[{]/.test(text)) return undefined;
+        try {
+            return JSON.parse(text);
+        } catch {
+            return undefined;
+        }
+    },
+
+    /** the formats that recognise a text, best first: `{id, title, score}` with score 0 to 1 */
+    detect(text, json = Interop._json(String(text ?? ""))) {
+        const found = [];
+        for (const format of interopFormats.values()) {
+            let score = 0;
+            try { score = Number(format.detect(String(text ?? ""), json)) || 0; } catch { score = 0; }
+            if (score >= INTEROP_LIKELY) found.push({ id: format.id, title: format.title, score });
+        }
+        return found.sort((a, b) => b.score - a.score);
+    },
+
+    /**
+     * Reads a text without touching any graph.
+     * @param {string} text
+     * @param {{format?: string, keepSecrets?: boolean}} [options] format: skips detection
+     * @returns {{ok: boolean, format: string|null, foreign: object|null, fragment: object|null, issues: object[], counts: object|null}}
+     */
+    read(text, { format: id = null, keepSecrets = !!LiteGraph.settings?.get(INTEROP_KEEP_SECRETS) } = {}) {
+        const issues = [];
+        const report = interopReporter(issues);
+        const fail = (code, message, format = id) => {
+            report("error", code, message);
+            return { ok: false, format, foreign: null, fragment: null, issues, counts: null };
+        };
+        const limit = (name, fallback) => LiteGraph.settings?.get(`LiteGraph.Loader.${name}`) ?? fallback;
+        const limits = { maxDocumentSize: limit("MaxDocumentSize", 67108864), maxNodes: limit("MaxNodes", 10000), maxDepth: limit("MaxValueDepth", 64) };
+        if (typeof text !== "string" || !text.trim()) return fail("empty", "There is no text to read");
+        if (text.length > limits.maxDocumentSize) return fail("too-large", `The text has ${text.length} characters, more than ${limits.maxDocumentSize} (LiteGraph.Loader.MaxDocumentSize)`);
+        const json = Interop._json(text);
+        if (id === null) {
+            const found = Interop.detect(text, json);
+            if (!found.length) return fail("unknown-format", `This text is not a graph of ${interopSorted().map((f) => f.title).join(", ") || "any registered format"}`);
+            if (found[1] && found[0].score - found[1].score < 0.1) return fail("ambiguous-format", `This could be ${found[0].title} or ${found[1].title}: choose one`);
+            id = found[0].id;
+        }
+        const format = interopFormats.get(id);
+        if (!format) return fail("no-format", `The format ${id} is not registered or is turned off`);
+        let foreign;
+        try {
+            foreign = format.parse(text, json, { issue: report, keepSecrets, limits });
+        } catch (error) {
+            return fail("unreadable", `${format.title}: ${error.message}`);
+        }
+        if (!foreign?.nodes?.length && !foreign?.groups?.length) return fail("no-nodes", `${format.title}: no nodes found`);
+        if (foreign.nodes.length > limits.maxNodes) return fail("too-many-nodes", `${foreign.nodes.length} nodes, more than ${limits.maxNodes} (LiteGraph.Loader.MaxNodes)`);
+        foreign = { edges: [], groups: [], ...foreign };
+        const built = interopBuild(format, foreign, report);
+        const checked = LiteGraph.validateGraphData(built.document, { allowType: (type) => type === INTEROP_TYPE + format.id });
+        if (!checked.ok) {
+            const first = checked.report.issues.find((issue) => issue.severity === "error") ?? checked.report.issues[0];
+            return fail("refused", `${format.title}: ${first?.message ?? "the graph was refused"}`);
+        }
+        for (const issue of checked.report.issues) report("warn", issue.code, issue.message);
+        const nodes = checked.data.nodes.map((node) => {
+            node.inputs?.forEach((input) => { input.link = null; });
+            node.outputs?.forEach((output) => { output.links = null; });
+            return node;
+        });
+        const fragment = { litegraph_fragment: 1, nodes, links: built.wires, groups: checked.data.groups };
+        return { ok: true, format: format.id, foreign, fragment, issues,
+            counts: { nodes: nodes.length, wires: built.wires.length, groups: fragment.groups.length, reroutes: built.reroutes } };
+    },
+
+    /**
+     * Reads a text and adds it to the graph a canvas shows, as one undo step.
+     * @param {LGraphCanvas} canvas
+     * @param {string|object} text - the text, or a result of `read`
+     * @param {{format?: string, pos?: number[], select?: boolean, keepSecrets?: boolean}} [options]
+     * @returns {object} the read result with `nodes` and `inserted`; `ok: false` leaves the graph as it was
+     */
+    insert(canvas, text, { pos = canvas.graph_mouse, select = true, ...options } = {}) {
+        const result = typeof text === "string" ? Interop.read(text, options) : text;
+        if (!result.ok) return { ...result, nodes: [], inserted: false };
+        if (canvas.read_only || !canvas.graph) {
+            return { ...result, ok: false, nodes: [], inserted: false, issues: [...result.issues, interopIssue("error", "read-only", "The graph is read-only")] };
+        }
+        let nodes, skipped;
+        canvas.graph.transact("interop.insert", () => {
+            let groups;
+            ({ nodes, groups, skipped } = canvas.insertFragment(result.fragment, pos, { select }));
+            // moves are measured from where things really landed: the graph may snap nodes to its grid
+            for (const node of nodes) node.interop.at = [...node.pos];
+            for (const group of groups) group.extra_fields.interop.at = [...group._bounding];
+        });
+        if (skipped.length) result.issues.push(interopIssue("error", "not-inserted", `${skipped.length} node(s) could not be created`));
+        return { ...result, nodes, inserted: true };
+    },
+
+    /** the formats with nodes in a graph that can be written, with their node counts */
+    writable(graph) {
+        return interopSorted().filter((format) => format.write)
+            .map((format) => ({ id: format.id, title: format.title, count: (graph?._nodes ?? []).filter((node) => node.type === INTEROP_TYPE + format.id).length }))
+            .filter((entry) => entry.count);
+    },
+
+    /**
+     * Writes nodes of a format back to its text.
+     * @param {LGraph} graph
+     * @param {{format: string, nodes?: LGraphNode[], groups?: LGraphGroup[]}} options - default: the whole graph
+     * @returns {{ok: boolean, text: string, issues: object[]}}
+     */
+    write(graph, { format: id, nodes = graph._nodes, groups = graph._groups }) {
+        const issues = [];
+        const report = interopReporter(issues);
+        const format = interopFormats.get(id);
+        const fail = (code, message) => {
+            report("error", code, message);
+            return { ok: false, text: "", issues };
+        };
+        if (!format) return fail("no-format", `The format ${id} is not registered or is turned off`);
+        if (!format.write) return fail("read-only-format", `${format.title} can be read, but not written yet`);
+        const foreign = interopExtract(format, graph, nodes, groups, report);
+        if (!foreign.nodes.length) return fail("no-nodes", `There are no ${format.title} nodes to write`);
+        try {
+            return { ok: true, text: format.write(foreign, { issue: report }), issues };
+        } catch (error) {
+            return fail("not-written", `${format.title}: ${error.message}`);
+        }
+    },
+};
+
+// ---- dialogs ----
+
+function interopPanel(canvas, title, id) {
+    if (!canvas?.canvas?.parentNode || typeof document === "undefined") return null;
+    interopPanels.get(canvas)?.close();
+    const panel = canvas.createPanel(title, { closable: true, width: 520, id, window: canvas.getCanvasWindow?.() });
+    panel.id = id;
+    panel.classList.add("settings");
+    panel.addDisposer(canvas.events?.on("disposed", () => panel.close()));
+    panel.addDisposer(() => { if (interopPanels.get(canvas) === panel) interopPanels.delete(canvas); });
+    canvas.canvas.parentNode.appendChild(panel);
+    interopPanels.set(canvas, panel);
+    return panel;
+}
+
+function interopTextArea(panel, value, readOnly) {
+    const area = panel.ownerDocument.createElement("textarea");
+    area.value = value;
+    area.readOnly = readOnly;
+    area.spellcheck = false;
+    area.rows = 12;
+    area.className = "lg-input lg-textarea";
+    Object.assign(area.style, { font: "var(--lg-panel-mono)", whiteSpace: "pre", flex: "none" });
+    area.setAttribute("aria-label", readOnly ? "Graph text" : "Paste a graph here");
+    panel.content.appendChild(area);
+    return area;
+}
+
+const INTEROP_MARKS = { error: "✕ ", warn: "⚠ ", info: "· " };
+
+/** a list of report lines, as text */
+function interopShowIssues(panel, box, summary, issues) {
+    const line = (text) => {
+        const el = panel.ownerDocument.createElement("div");
+        el.textContent = text;
+        return el;
+    };
+    box.replaceChildren(...(summary ? [line(summary)] : []), ...issues.map((issue) => line((INTEROP_MARKS[issue.level] ?? "") + issue.message)));
+}
+
+function interopCopyButton(panel, area) {
+    const button = panel.addButton("Copy", async () => {
+        area.select();
+        const clipboard = panel._ref_window?.navigator?.clipboard;
+        try {
+            if (clipboard?.writeText) await clipboard.writeText(area.value);
+            else if (!panel.ownerDocument.execCommand?.("copy")) throw new Error("not allowed");
+            button.textContent = "Copied";
+        } catch {
+            button.textContent = "Press Ctrl+C to copy";
+        }
+    });
+}
+
+const interopPlural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** The "Paste from another editor" dialog. Returns the panel, or null without a DOM. */
+export function showInteropImport(canvas) {
+    const pos = [canvas.graph_mouse[0], canvas.graph_mouse[1]];
+    const panel = interopPanel(canvas, "Paste from another editor", "interop-import-panel");
+    if (!panel) return null;
+    panel.addNote(`Paste nodes copied from ${Interop.formats().map((format) => format.title).join(" or ") || "an editor (no format is turned on)"}.`);
+    const area = interopTextArea(panel, "", false);
+    const box = panel.ownerDocument.createElement("div");
+    box.className = "lg-note interop-report";
+    box.setAttribute("role", "status");
+    Object.assign(box.style, { maxHeight: "160px", overflow: "auto" });
+    let choice = null;
+    const formats = panel.ownerDocument.createElement("select");
+    formats.setAttribute("aria-label", "Format");
+    formats.className = "lg-input lg-sort";
+    formats.style.marginTop = "6px";
+    for (const [value, text] of [["", "Detect the format"], ...Interop.formats().map((format) => [format.id, format.title])]) {
+        const option = panel.ownerDocument.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        formats.appendChild(option);
+    }
+    panel.content.append(formats, box);
+    let result = null;
+    const check = () => {
+        choice = formats.value || null;
+        result = area.value.trim() ? Interop.read(area.value, { format: choice }) : null;
+        const title = result && Interop.formats().find((format) => format.id === result.format)?.title;
+        interopShowIssues(panel, box, result?.ok ? `${title}: ${interopPlural(result.counts.nodes, "node")}, ${interopPlural(result.counts.wires, "wire")}` : "", result?.issues ?? []);
+        add.disabled = !result?.ok;
+    };
+    const add = panel.addButton("Add to graph", () => {
+        const done = result && Interop.insert(canvas, result, { pos });
+        if (!done?.inserted) {
+            interopShowIssues(panel, box, "", done?.issues ?? []);
+            return;
+        }
+        panel.close();
+        canvas.canvas.focus?.();
+    });
+    add.disabled = true;
+    let timer = null;
+    area.addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(check, 150);
+    });
+    formats.addEventListener("change", check);
+    panel.addDisposer(() => clearTimeout(timer));
+    area.focus();
+    return panel;
+}
+
+/** Shows the text of the selected nodes of a format (or of all of them), ready to copy. */
+export function showInteropExport(canvas, id) {
+    const graph = canvas.graph;
+    const type = INTEROP_TYPE + id;
+    const selected = Object.values(canvas.selected_nodes ?? {}).filter((node) => node.type === type);
+    const groups = selected.length ? [...(canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup) : graph._groups;
+    const result = Interop.write(graph, { format: id, nodes: selected.length ? selected : graph._nodes, groups });
+    const title = Interop.formats().find((format) => format.id === id)?.title ?? id;
+    const panel = interopPanel(canvas, `Copy as ${title}`, "interop-export-panel");
+    if (!panel) return null;
+    const box = panel.ownerDocument.createElement("div");
+    box.className = "lg-note interop-report";
+    interopShowIssues(panel, box, result.ok ? (selected.length ? `${interopPlural(selected.length, "selected node")}` : "The whole graph") : "", result.issues);
+    panel.content.appendChild(box);
+    if (result.ok) {
+        const area = interopTextArea(panel, result.text, true);
+        interopCopyButton(panel, area);
+        area.focus();
+        area.select();
+    }
+    return panel;
+}
+
+/** Shows what the other editor stored for a node, as text. */
+export function showInteropSource(canvas, node) {
+    const panel = interopPanel(canvas, "Original data", "interop-source-panel");
+    if (!panel) return null;
+    panel.addNote(`${node.interop.type} · ${node.interop.key}`);
+    const { raw } = node.interop;
+    const area = interopTextArea(panel, typeof raw === "string" ? raw : JSON.stringify({ ...(raw?.data ?? raw), ...node.properties }, null, 2), true);
+    interopCopyButton(panel, area);
+    return panel;
+}
+
+const isInteropNode = (node) => typeof node?.type === "string" && node.type.startsWith(INTEROP_TYPE) && interopPlain(node.interop);
+
+/** The shared part; every format extension requires it. */
+export const interopExtension = {
+    name: "litegraph.interop",
+    label: "Other editors",
+    description: "Paste graphs of other node editors into the graph and copy them back. Each format has its own switch and needs this one.",
+    toggleable: true,
+    settings: [
+        { id: INTEROP_KEEP_SECRETS, name: "Keep credentials in graphs pasted from other editors", default: false, type: "boolean",
+            tooltip: "On: credential fields in pasted text stay in the node, in saved graphs and in copies. Off: they are removed when the text is read, and the report names them." },
+    ],
+    commands: [
+        {
+            id: "litegraph.interop.paste", label: "Paste from another editor…", category: "edit",
+            when: (ctx) => !!ctx.canvas?.graph && !ctx.canvas.read_only && interopFormats.size > 0,
+            run: (ctx) => !!showInteropImport(ctx.canvas),
+        },
+        {
+            id: "litegraph.interop.source", label: "Show original data", category: "nodes",
+            when: (ctx) => !!ctx.canvas && isInteropNode(ctx.node ?? ctx.selectedNodes?.[0]),
+            run: (ctx) => !!showInteropSource(ctx.canvas, ctx.node ?? ctx.selectedNodes[0]),
+        },
+    ],
+    setup(ctx) {
+        ctx.menus.register("canvas", (menu) => [
+            null,
+            { command: "litegraph.interop.paste" },
+            ...Interop.writable(menu.graph).map(({ id, title }) => ({ id: `litegraph.interop.copyAs.${id}`, content: `Copy as ${title}…`, callback: () => { showInteropExport(menu.canvas, id); } })),
+        ]);
+        ctx.menus.register("node", (menu) => isInteropNode(menu.node) ? [null, { command: "litegraph.interop.source" }] : []);
+        ctx.onCanvas((canvas) => () => interopPanels.get(canvas)?.close());
+    },
+};
+
+/** an extension that turns one format on and off */
+export function interopFormatExtension(format) {
+    return {
+        name: `litegraph.interop.${format.id}`,
+        label: `Other editors: ${format.title}`,
+        description: `Reads ${format.title}${format.write ? " and writes it back" : ""}. Off: nodes already in the graph stay as they are.`,
+        toggleable: true,
+        requires: ["litegraph.interop"],
+        setup: () => Interop.registerFormat(format),
+    };
+}
