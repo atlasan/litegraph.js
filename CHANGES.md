@@ -3,11 +3,85 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Compatibility of the built-in nodes** (node baseline, phase 8). [What is kept and what is not verified](docs/compatibility.md#built-in-nodes) · [Record](agents/executions/2026-12-23-node-baseline-compatibility.md)
+  * **Upgrade notes.**
+    * Loading this version where an older LiteGraph is already loaded now stops with an error that names it. Two versions cannot share a page or process: they share one global `LiteGraph`.
+  * Registering node types is several times faster in Node.js. The library loads in about half the time, and faster than 0.18.3-rc.4 with fewer types.
+  * Fixed: a graph did not load when a node with an inner graph, such as Shader Graph, was of a missing type or a pack that is off. It loads as a placeholder and keeps that graph.
+  * Fixed: a graph with Crop Image or Fade Images did not load in Node.js.
+  * Fixed: a profile change that brings nodes back reported success when a listener had cancelled the reload. It now throws and keeps the old profile, as the other direction did.
+  * Fixed: a saved JSON Editor node lost its size on load.
+  * The default code of a new Audio Script node (`audio/script`) is the same in minified bundles and on Bun.
+  * `check:execution-parity` also compares the results of 140 node types in Firefox and Node.js.
+
+* **Finding and learning nodes** (node baseline, phase 7). Saved graphs are unchanged. [Tutorial](docs/node-packs.md) · [Record](agents/executions/2026-12-23-node-baseline-discovery.md)
+  * **Upgrade notes.**
+    * A new Const Number goes below 0. Its `min` was 0; saved nodes keep the value they were saved with. A saved node without `min`, from before that setting, also goes below 0 now.
+    * The search box and Add Node no longer list types this host cannot run, as the palette already did. `is:unsupported` finds them and the setting `LiteGraph.Search.ShowUnsupported` lists them. `LiteGraph.nodeSearch.search()` called from code is unchanged.
+    * Add Node shows the listed name of a type, such as Volume instead of Gain. The wire suggestions show names instead of type ids. Each has the description as its tooltip.
+    * A socket's hover card also says what the slot is for. `LiteGraph.Node.TooltipSlotHelp` turns that off.
+  * **Const Number:** `unsigned` keeps the value at 0 or above. Search also offers Integer, Unsigned Number and Unsigned Integer.
+  * **Tutorial:** [Build a node pack](docs/node-packs.md) writes one pack both ways, with an example graph, a page to try it (`/apps/node-pack/`) and tests.
+  * `LiteGraph.nodeSearch.offering({graph, canvas, query})` is the rule all four surfaces share, for menus of your own.
+  * Details shows the description of every property a node type describes, also for nodes written as a class.
+  * The generated node reference has a section per node, with its inputs, outputs, settings and examples.
+  * Fixed: a search preset set its properties without the node's own checks, so a control could keep the old limits. A wire suggestion with preset inputs added them as outputs.
+
+* **Every other built-in node reviewed** (node baseline, phase 6). Type ids, slots, defaults and saved graphs are unchanged. [Guide](docs/guide.md#packs-and-missing-nodes) · [Record](agents/executions/2026-12-23-node-baseline-remaining.md)
+  * **Upgrade notes.**
+    * Some types moved to other packs. A host that chooses packs by id should add `litegraph/browser` (File, Download, Alert), `litegraph/scripting` (Script, Evaluate, Method Widget, Event Function), `litegraph/math-tools`, `litegraph/object-tools` and `litegraph/color`. The six vector helpers moved from `litegraph/math` to `litegraph/math3d`.
+    * The `standard` profile still runs every pack, but its menus and search no longer offer the browser and scripting types. The `essential` profile does not run them. List the packs in the profile's `visible` or `enabled` to change that.
+    * `graph.checkCapabilities()` now also reports File, Download, Alert and Gamepad where the host lacks what they need.
+    * Scale/Offset and Warp now follow their saved `precision`, which they ignored. A graph that saved another value than the default gets that number format.
+  * Every bundled type has a full definition: description, use, typed slots and described properties.
+  * Fixed: Operation, Shader, Mix, Edges, LUT, Encode, Channels, Gradient, Depth Range, Kuwahara and xDoG textures failed at their first draw in the bundles.
+  * Fixed: Average Colour gave nothing unless a host called `onPreRenderExecute`. It now measures on each step; hosts that call it are served as before. Its fast mode also sampled only the first and last rows of the texture.
+  * Fixed: Texture Shader Graph with high precision and no alpha, and Canvas 2D textures with high precision on WebGL 2, gave a WebGL error.
+  * Fixed: the geometry nodes that register once WebGL is ready belong to `litegraph/geometry`; before, they had no pack.
+  * Fixed: a device sensor no longer starts when its permission arrives after the node was removed.
+  * Search finds a node by its canvas title too, when the listed name differs: Volume is also found as Gain.
+  * `LiteGraph.packs.open(id)` reopens a registered pack for types that register later.
+  * `bun run check:shaders` also draws every texture and effect node, in WebGL 1 and 2.
+* **Essential nodes** (node baseline, phase 5). 73 new types; graphs saved before keep their slots, layout and results. [Guide](docs/guide.md#essential-nodes-at-a-glance)
+  * **Upgrade notes.**
+    * The new ids are built in, for example `math/add`, `math/equal` and `string/trim`. A pack that registers its own type under one of them still replaces it. When that pack is absent, a document that used it now gets the built-in node, whose ports may differ, instead of a missing-node report.
+    * Some canvas titles are clearer, and saved nodes without their own title show the new one: Random (was Rand), Select (Gate), Route (`math/branch`, was Branch), Branch Event (`events/branch`), If (`logic/IF`). Search still finds the old names.
+    * The search entries MAX, MIN, SIN, COS, TAN and the comparison operators now add the dedicated type instead of a preset of Operation, Trigonometry or Condition. The wire menus do the same.
+  * New: dedicated arithmetic, comparisons and rounding; Null, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, JSON Stringify and Assert; text nodes such as Trim, Replace, Join and Format; Xor, All and Any; Make Object, Get Path and other object nodes; On Change, edges, Toggle State, Previous Value, Debounce and Throttle.
+  * New pack `litegraph/lists`: Make List, Sort, Filter by Field and ten more. They return new lists.
+  * Every Essential type has a full definition: description, use, example, typed slots and described properties.
+  * New Lerp, Range, Random, Scale, To Fixed, Split, Array[i] and Table nodes show their settings on the node. Saved ones keep their layout.
+  * The Scripting and Web pack flavours include the lists pack.
+  * A class made by `defineNodeType` inherits from `LGraphNode` instead of getting a copy of its methods, which makes registration faster.
+  * Three demos that use only Essential packs.
+* **Invalid data, Multiply and reviewed nodes** (node baseline, phase 4). Saved graphs keep their results. [Guide](docs/guide.md#invalid-data) · [Decision](agents/memories/decisions/0015-invalid-data-policy.md)
+  * **Upgrade notes.**
+    * A new JSON Parse node clears its object when the text is not JSON, and when there is no text. Nodes in graphs saved before keep the last object (`on_invalid: "keep"`) until you choose **Upgrade** in the node menu or call `graph.upgradeNodes()`. Code that creates `basic/jsonparse` and relies on the last object should set `on_invalid` to `"keep"`.
+    * `math/multiply` is now a built-in type. A pack that registers its own under that id still replaces it, and a document that needs such a pack no longer reports the type as missing.
+    * In the wire menu of a number output, `A*B` adds Multiply instead of Operation.
+  * An invalid-data policy, `recover` (default), `fallback` or `stop`, chosen by the node, the graph (`config.on_invalid_data`), the host (`policy.invalidData`) or the setting `LiteGraph.Execution.InvalidData`. Nodes use `getValidInput()` and `reportInvalidData()`. The root graph emits `invalid-data` and `invalid-data-cleared`, and `graph.diagnostics` lists the open problems. Multiply and JSON Parse follow it.
+  * `math/multiply`: two numbers, found by name, product, times, `*` and `×`. An operator given as a search alias now ranks above an operator in a title or a list of choices.
+  * Clamp has inputs and controls for `min` and `max`, over the same saved properties. JSON Parse gains `fallback` and the optional outputs `failed`, `valid` and `error`.
+  * `static upgrades` on a node class, with `graph.getNodeUpgrades()` and `graph.upgradeNodes()`, offers changed behavior to saved nodes.
+  * A node built by `defineNodeType` keeps its saved value while a wire drives the input.
+  * Registration fills the classic `desc` and `usage` statics from `static def` when a class has none.
+* **Node profiles and host policy** (node baseline, phase 3). Off until a host attaches one; existing hosts and graphs are unchanged. [Guide](docs/guide.md#node-profiles-and-host-policy)
+  * `LiteGraph.profiles.attach(graph, {profile, policy})` decides which packs a graph or a canvas uses and offers. Built-in profiles: `standard`, `essential`, `all`, `empty`. A type that is off loads as an inactive placeholder that keeps its values and links, and comes back when its pack is enabled.
+  * A host policy is final. It limits packs, locks packs or the whole profile, and denies actions (`create`, `delete`, `connect`, `edit`, `run`, …) in the graph and node methods, so menus, keys, paste, drop and search all follow it. `edit: false` makes a graph read-only.
+  * `LiteGraph.profiles.canPerform(action, {graph, canvas, type})` returns the decision with a reason for the user. The root graph emits `action-denied`.
+  * Pack manifests gain `tier` (essential, extended, specialist, development) and `requires.packs`. `getMissingNodes()` entries gain `blocked` when a type is registered but off.
+  * `configure` no longer copies `status`, `_subgraph_node`, `_configuring`, `_configureReason`, `_clearing`, `_removingNodes` and `_transaction` from a document onto the graph.
+* **Node baseline, phases 1 and 2.** Additive; existing nodes and packs are unchanged. [Plan](agents/plans/2026-12-22-node-baseline.md) · [Guide](docs/guide.md#two-ways-to-write-a-node)
+  * `LiteGraph.defineNodeType(type, def, methods)` registers a node from its definition: declared slots, properties and bound controls are built for you. Classes registered with `registerNodeType` publish the same definition.
+  * `LiteGraph.checkNodeDefinition(type)` lists where a node differs from its published definition, for the tests of a node pack.
+  * Definitions gain `properties`, `family`, `examples` and `dynamic`.
+  * `tools/node-inventory.mjs` accounts for every registered type, and checks that the 275 types from before this work keep their slots, defaults and results.
 * **Graphs of other node editors.** The optional module `@litegraph/litegraph/interop` (`build/litegraph.interop.js`, `.mini.js`; in no other bundle, registers nothing on load) reads text copied from other editors. [Plan](agents/plans/2026-12-23-multi-format-interop.md) · [Guide](docs/guide.md#graphs-of-other-node-editors)
   * Node-RED flows are read, edited and written back; unchanged flows come back equal. Unreal Engine graphs are shown with titles, pins, default values, wires, reroutes and comments.
   * Langflow and Flowise flows, and `{nodes, edges}` of any React Flow app, are read, edited and written back; unchanged flows come back equal. `reactFlowFormat(profile)` makes a format for another tool built on React Flow.
   * Rete v1 and Drawflow graphs are read, edited and written back; unchanged files come back equal. Drawflow modules are groups, and bends in its wires are reroutes. A format can now read and write bends (`points` of an edge).
   * `registerInterop({only, except, canvas})`, `Interop.read` / `insert` / `write` / `detect`, and `Interop.registerFormat` for other formats. Canvas menu: Paste from another editor…, Copy as Node-RED…; node menu: Show original data.
+  * A [host policy](docs/guide.md#node-profiles-and-host-policy) covers these graphs too: `paste` for Ctrl+V and the dialog, `drop` for dropped files, `import` for Replace graph, and `create` for all of them.
   * Credentials in pasted text are removed unless `LiteGraph.Interop.KeepSecrets` is on.
   * Ctrl+V can paste such a graph straight from the system clipboard (`LiteGraph.Interop.PasteDetection`), and copying nodes can also write it (`LiteGraph.Interop.CopyToSystemClipboard`), so the newest copy wins. Both are off for library users and on in `editor_build.html`. Dropped `.json` and `.txt` files with a foreign graph offer Add to graph or Replace graph (`LiteGraph.Interop.FileDrop`). Node menu: Copy as Node-RED….
 * **Clipboard and drop seams.** `canvas.addPasteKeyHandler`, `canvas.offerDroppedGraph`, and the canvas events `selection-copied` and `graph-text-dropped` (cancelable). [Guide](docs/guide.md#graphs-of-other-node-editors)

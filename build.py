@@ -57,6 +57,7 @@ lib_js_files = [
     "./src/litegraph.js",
     "./src/execution.js",
     "./src/diagnostics.js",
+    "./src/invaliddata.js",
     "./src/commands.js",
     "./src/keybindings.js",
     "./src/settings.js",
@@ -84,6 +85,8 @@ lib_js_files = [
     "./src/nodesearch.js",
     "./src/searchbox.js",
     "./src/packs.js",
+    "./src/nodedefs.js",
+    "./src/profiles.js",
     "./src/executionstate.js",
     "./src/linkrender.js",
     "./src/minimap.js",
@@ -93,6 +96,7 @@ lib_js_files = [
 ]
 
 lib_nodes_files = [
+    "./src/nodes/datanodes.js",
     "./src/nodes/base.js",
     "./src/nodes/events.js",
     "./src/nodes/interface.js",
@@ -100,6 +104,7 @@ lib_nodes_files = [
     "./src/nodes/math.js",
     "./src/nodes/math3d.js",
     "./src/nodes/strings.js",
+    "./src/nodes/lists.js",
     "./src/nodes/logic.js",
     "./src/nodes/graphics.js",
     "./src/nodes/gltextures.js",
@@ -237,11 +242,13 @@ HEADLESS_EXCLUDED = [
     "./src/minimap.js",
 ]
 lib_headless_nodes_files = [
+    "./src/nodes/datanodes.js",
     "./src/nodes/base.js",
     "./src/nodes/events.js",
     "./src/nodes/math.js",
     "./src/nodes/math3d.js",
     "./src/nodes/strings.js",
+    "./src/nodes/lists.js",
     "./src/nodes/logic.js",
     "./src/nodes/objects.js",
 ]
@@ -264,6 +271,9 @@ def make_extensions_module(path, core):
     with open(path, "w", encoding="utf-8") as f:
         f.write(header + data)
 
+# Shared by the node files only: their exports stay out of the bundles' public API.
+INTERNAL_MODULES = ["./src/nodes/datanodes.js"]
+
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"
     for js_file in js_files:
@@ -276,6 +286,8 @@ def concatenate_js_files(js_files, output_filename, output_folder, remove_import
                 if remove_imports:
                     # Regular expression to match import statements at the beginning of a line
                     file_data = re.sub(r'^\s*import\s+[^"\'].*?;\s*\n', '', file_data, flags=re.MULTILINE)
+                if js_file in INTERNAL_MODULES:
+                    file_data, _ = strip_esm_exports(file_data)
                 concatenated_data += file_data + "\n"
                 print("\033[92mOK\033[0m")
         except FileNotFoundError:

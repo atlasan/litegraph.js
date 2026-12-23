@@ -128,6 +128,8 @@ function normalizePackManifest(manifest) {
         // inherited by the pack's node types (NodeDefinition.tags), lower-cased
         tags: Object.freeze([...new Set(packStringList(manifest.tags).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]),
         builtin: manifest.builtin === true,
+        // how specialised the pack is: essential, extended, specialist, development (node profiles select by it)
+        tier: typeof manifest.tier === "string" ? manifest.tier : null,
         requires: Object.freeze(requires),
         nodes: Object.freeze(packStringList(manifest.nodes)),
         extensions: Object.freeze(packStringList(manifest.extensions)),
@@ -149,6 +151,8 @@ export class PackRegistry {
         this._packs = new Map();
         /** @type {Map<string, string>} node type → pack id (installed packs) */
         this._typeToPack = new Map();
+        /** counts changes to the installed packs (node profiles resolve again) */
+        this._revision = 0;
         /** @type {Map<string, object>} known, not installed packs (metadata only) */
         this._indexed = new Map();
         /** @type {string[]} packs whose registrations are being attributed (innermost last) */
@@ -179,11 +183,18 @@ export class PackRegistry {
 
     /**
      * Starts attributing node registrations to a pack (built-in node files use this; most code
-     * should use {@link register}). Pair it with {@link close}.
-     * @param {object} manifest
+     * should use {@link register}). Pair it with {@link close}. The id of a registered pack opens it
+     * again, for types that register later (once a library has loaded).
+     * @param {object|string} manifest - a manifest, or the id of a registered pack
      * @returns {object} the normalized manifest
      */
     open(manifest) {
+        if (typeof manifest === "string") {
+            const entry = this._packs.get(manifest);
+            if (!entry) throw new Error(`Unknown pack: ${manifest}`);
+            this._open.push(manifest);
+            return entry.manifest;
+        }
         const normalized = this._add(manifest);
         this._open.push(normalized.id);
         return normalized;
@@ -231,14 +242,16 @@ export class PackRegistry {
         if (refusal && !this._setting("LiteGraph.Packs.AllowIncompatible", false)) {
             throw new Error(`${refusal}. Set LiteGraph.Packs.AllowIncompatible to register it anyway.`);
         }
-        const disabled = !normalized.builtin && (this._setting("LiteGraph.Packs.Disabled", []) ?? []).includes(normalized.id);
+        const blocked = this.host?.profiles?.setupBlock(normalized) ?? null; // the host policy (src/profiles.js)
+        const disabled = !!blocked || !normalized.builtin && (this._setting("LiteGraph.Packs.Disabled", []) ?? []).includes(normalized.id);
         const entry = {
             manifest: normalized,
             state: disabled ? "disabled" : (refusal ? "incompatible" : "active"),
             types: previous?.types ?? new Set(),
-            ...(refusal ? { error: refusal } : {}),
+            ...(blocked ?? refusal ? { error: blocked ?? refusal } : {}),
         };
         this._packs.set(normalized.id, entry);
+        this._revision++;
         // A replacement manifest also governs types registered by the previous setup.
         if (previous) {
             for (const type of entry.types) this.host?.refreshNodeDefinition?.(type);
@@ -260,6 +273,7 @@ export class PackRegistry {
             this._typeToPack.delete(type);
         }
         this._packs.delete(id);
+        this._revision++;
         return true;
     }
 
@@ -598,20 +612,23 @@ const BUILTIN_FLAVORS = [
     { id: "all", title: "All packs", description: "Every installed pack.", packs: ["*"] },
     {
         id: "scripting", title: "Scripting",
-        description: "Events, logic, math, strings and objects, without devices, DOM, media or network.",
-        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/objects", "litegraph/watch"],
+        description: "Events, logic, math, strings, lists and objects, without devices, DOM, media or network.",
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/lists", "litegraph/objects", "litegraph/watch",
+            "litegraph/math-tools", "litegraph/object-tools", "litegraph/scripting", "litegraph/browser"],
     },
     {
         id: "media", title: "Media",
         description: "Scripting plus audio, MIDI, images, WebGL textures, shaders and effects, and geometry.",
         packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/watch",
+            "litegraph/math-tools", "litegraph/color", "litegraph/scripting", "litegraph/browser",
             "litegraph/audio", "litegraph/midi", "litegraph/graphics", "litegraph/gltextures", "litegraph/glshaders", "litegraph/glfx", "litegraph/geometry", "litegraph/input"],
     },
     {
         id: "web", title: "Web",
         description: "Scripting plus interface widgets, HTML, network, Socket.IO and libraries.",
-        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/strings", "litegraph/objects", "litegraph/watch",
-            "litegraph/interface", "litegraph/html", "litegraph/network", "litegraph/socketio", "litegraph/libraries"],
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/strings", "litegraph/lists", "litegraph/objects", "litegraph/watch",
+            "litegraph/math-tools", "litegraph/object-tools", "litegraph/scripting", "litegraph/browser",
+            "litegraph/math3d", "litegraph/interface", "litegraph/html", "litegraph/network", "litegraph/socketio", "litegraph/libraries"],
     },
 ];
 

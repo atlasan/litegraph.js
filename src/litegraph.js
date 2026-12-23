@@ -23,6 +23,8 @@ import { ValueTypeRegistry } from "./valuetypes.js";
 import { PanelBuilder, defaultPanelEditors } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
 import { PackRegistry } from "./packs.js";
+import { NodeDefinitions } from "./nodedefs.js";
+import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
@@ -385,7 +387,7 @@ export class LiteGraphClass {
     }
 
     includeBasicNodes(){
-        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call; also the legacy Reroute node of ComfyUI documents.", tags: ["subgraph"], builtin: true });
+        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call; also the legacy Reroute node of ComfyUI documents.", tags: ["subgraph"], tier: "essential", builtin: true });
         try {
             this.registerNodeType("graph/subgraph", Subgraph);
             this.registerNodeType("graph/input", GraphInput);
@@ -432,8 +434,8 @@ export class LiteGraphClass {
      * Sources, in order: an optional `static def = {...}` on the class, then the classic static
      * fields (`title`, `desc`/`description`, `usage`, `search_aliases`, `capabilities`, `deprecated`,
      * `experimental`, `skip_list`), then capability rules from {@link declareCapabilities}.
-     * `def.inputs` / `def.outputs` describe the slots when the class declares them (otherwise null:
-     * slots are only known after construction).
+     * `def.inputs` / `def.outputs` / `def.properties` describe the node when the class declares them
+     * (otherwise null: they are only known after construction).
      * @param {string} type
      * @param {Function} base_class
      * @returns {Readonly<object>} definition
@@ -441,6 +443,7 @@ export class LiteGraphClass {
     describeNodeType(type, base_class) {
         const own = (base_class.def && typeof base_class.def === "object") ? base_class.def : {};
         const list = (value) => Array.isArray(value) ? [...value] : (value ? [value] : []);
+        const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
         const capabilities = new Set([...list(own.capabilities), ...list(base_class.capabilities)]);
         for (const rule of this.capability_rules) {
             if (rule.match(type)) rule.capabilities.forEach((capability) => capabilities.add(capability));
@@ -471,6 +474,14 @@ export class LiteGraphClass {
             pack: packOf ? Object.freeze(packOf) : null,
             inputs: slots(own.inputs),
             outputs: slots(own.outputs),
+            // properties by name, {default, type, description, ...editor options}; null when not declared
+            properties: own.properties ? NodeDefinitions.freeze(NodeDefinitions.copyValue(NodeDefinitions.normalizeProperties(own.properties))) : null,
+            // the configurable type this one is a fixed variant of, e.g. "math/operation"
+            family: own.family ?? null,
+            // worked examples as text or {title, inputs, outputs}
+            examples: NodeDefinitions.freeze(NodeDefinitions.copyValue(list(own.examples))),
+            // how the slot list grows, e.g. {inputs: {type: "number", pattern: "In #", min: 2}}; null when fixed
+            dynamic: isObject(own.dynamic) ? NodeDefinitions.freeze(NodeDefinitions.copyValue(own.dynamic)) : null,
             // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
             execution,
             // open host metadata by namespace (B1): plain JSON, frozen
@@ -1084,6 +1095,7 @@ export class LiteGraphClass {
             this.nodeSearch = new NodeSearch();
             // definition filters: deprecated nodes are hidden unless a setting shows them
             this.settings.define({ id: "LiteGraph.Search.ShowDeprecated", name: "Show deprecated nodes in search", default: false, tooltip: "Deprecated node types are left out of search, Add Node and the palette unless this is on. They still load and run." });
+            this.settings.define({ id: "LiteGraph.Search.ShowUnsupported", name: "Offer nodes this host cannot run", default: false, tooltip: "On: search, Add Node, the palette and the wire suggestions also list types that need something this host lacks, such as MIDI or WebGL. Off: they are left out, but still load and save." });
             this.settings.define({ id: "LiteGraph.Search.ShowExperimental", name: "Show experimental nodes in search", default: true, tooltip: "Experimental node types appear in search, Add Node and the palette. Off: they are left out, but still load and run." });
             this.settings.define({ id: "LiteGraph.Search.Fuzzy", name: "Forgiving node search", type: "combo", options: [{ text: "Typos and letters in order", value: "typo" }, { text: "Letters in order only", value: "subsequence" }, { text: "Off: prefixes, words and initials", value: "off" }], default: "typo", tooltip: "typo: also match one or two wrong letters and letters in order; subsequence: letters in order only; off: prefixes, words, initials and substrings only." });
             this.settings.define({ id: "LiteGraph.Search.Synonyms", name: "Search with synonyms", default: true, tooltip: "A word that matches nothing directly is also tried as its synonyms (text and string, list and array, float and number, bool and toggle, ...), ranked below direct matches. NodeSearch.registerSynonyms adds groups. Off: only the words typed." });
@@ -1148,6 +1160,8 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Group.TitleOverlayMinZoom", name: "Group title overlay from zoom", type: "number", default: 0, min: 0, max: 4, step: 0.05, tooltip: "The title overlay shows from this zoom level up (smaller numbers are further zoomed out). 0: at every zoom out, however far." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverlayMaxZoom", name: "Group title overlay up to zoom", type: "number", default: 0.6, min: 0, max: 4, step: 0.05, tooltip: "The title overlay shows up to this zoom level; zoomed in further, the normal group title shows." });
             this.settings.define({ id: "LiteGraph.Subgraph.PasteLinked", name: "Pasted or duplicated subgraphs share their definition", default: true, tooltip: "Pasted or duplicated subgraph nodes share one definition, so an edit inside one changes all of them. Off: each copy gets its own definition." });
+            // the last word when neither the node, the document nor the host chose (src/invaliddata.js)
+            this.settings.define({ id: "LiteGraph.Execution.InvalidData", name: "When a node gets data it cannot use", type: "combo", options: [{ text: "Clear its result and go on", value: "recover" }, { text: "Use its fallback value", value: "fallback" }, { text: "Stop the graph", value: "stop" }], default: "recover", tooltip: "recover: the node publishes nothing until it gets a usable value; fallback: it goes on with its documented replacement; stop: the graph stops. A graph (config.on_invalid_data) or a node (on_invalid) can choose for itself, within what the host allows." });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventDepth", name: "Deepest nesting of actions and executions in one event chain", default: 256, type: "number", min: 1, max: 100000, step: 1, tooltip: "An event chain (actions that trigger actions) nested deeper than this is stopped and reported, so a loop cannot freeze the page." });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventPasses", name: "Passes that deliver queued inner events at a subgraph or function boundary", default: 64, type: "number", min: 1, max: 100000, step: 1, tooltip: "Events sent inside a subgraph or function are delivered in passes; after this many passes with events still queued, the rest are dropped and reported." });
             this.settings.define({ id: "LiteGraph.Execution.AllowAnyMode", name: "Allow node modes their type declares invalid", default: false, tooltip: "Each node type declares the modes it supports under each execution model; others are refused with the reason. On: any mode is accepted, for experiments." });
@@ -1266,6 +1280,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Canvas.LinkTooltipStyle", name: "Link tooltip style", type: "combo", default: "card", options: [
                 { text: "Value card", value: "card" }, { text: "Like node tooltips", value: "shared" },
             ], tooltip: "The link card's look: its own value card, or the style of node tooltips (Tooltip style)." });
+            this.settings.define({ id: "LiteGraph.Node.TooltipSlotHelp", name: "Include slot descriptions in socket cards", default: true, tooltip: "A socket's hover card also says what the slot is for, when its node type describes it. Off: only its name, type and value." });
             this.settings.define({ id: "LiteGraph.Node.TooltipUsage", name: "Include usage in node tooltips", default: true, tooltip: "Node tooltips include the usage text a node type declares, after its description." });
             this.settings.define({ id: "LiteGraph.Node.TooltipFontSize", name: "Tooltip font size", type: "number", default: 12, min: 9, max: 18, step: 1, unit: "px", tooltip: "The text size of node, widget, socket and link cards." });
             this.settings.define({ id: "LiteGraph.Node.TooltipStyle", name: "Tooltip style", type: "combo", default: "classic", options: [
@@ -1365,6 +1380,8 @@ export class LiteGraphClass {
             // flavours: which packs the palette, the search box and the Add Node menu offer (src/packs.js)
             this.settings.define({ id: "LiteGraph.Packs.Flavor", type: "text", name: "Node flavour: the packs offered when adding nodes", default: () => this.packs._defaultFlavor, tooltip: "A registered flavour (all, scripting, media, web, or one the host adds). Packs outside it still load and run; is:all in a search lists them.", onChange: () => this.packs._offersChanged() });
             this.settings.define({ id: "LiteGraph.Packs.Tunings", type: "json", name: "Packs turned on or off over the flavour", default: () => ({}), onChange: () => this.packs._offersChanged(), tooltip: "Per-pack overrides of the node flavour, for example {\"audio\": true}: true offers a pack the flavour leaves out, false hides one it includes." });
+            // node profiles and host policy: inactive until a host attaches one (src/profiles.js)
+            this.profiles = new NodeProfiles(this);
             this.nodeSearch?.registerFilter({ id: "core.packs", name: "Packs outside the flavour", predicate: (def) => this.packs.offersType(def.type), lift: "all" });
         }
     }
@@ -1455,8 +1472,12 @@ export class LiteGraphClass {
         if (!base_class.title) {
             base_class.title = classname;
         }
-
-        const propertyDescriptors = Object.getOwnPropertyDescriptors(LGraphNode.prototype);
+        // hosts from before definitions read the help from the class
+        if (Object.hasOwn(base_class, "def") && base_class.def && Object.isExtensible(base_class)) {
+            for (const [field, text] of [["desc", base_class.def.description], ["usage", base_class.def.usage]]) {
+                if (typeof text === "string" && !Object.hasOwn(base_class, field)) base_class[field] = text;
+            }
+        }
 
         // WIP BAD
         // extend constructor instead of copy properties :: WANTED to have originalconstructor too
@@ -1471,15 +1492,8 @@ export class LiteGraphClass {
         //     base_class.constructor = extendedConstructor(this);
         // }
 
-        // Iterate over each property descriptor
-        Object.keys(propertyDescriptors).forEach((propertyName) => {
-            // Check if the property already exists on the target prototype
-            if (!(propertyName in base_class.prototype)) {
-                // If the property doesn't exist, copy it from the source to the target
-                Object.defineProperty(base_class.prototype, propertyName, propertyDescriptors[propertyName]);
-                // TOO MUCH VERBOSE :: this.log_verbose("registerNodeType","defineProperty",type,base_class.prototype, propertyName, propertyDescriptors[propertyName]);
-            }
-        });
+        // a class that extends LGraphNode already has its methods; any other gets a copy of those it lacks
+        if (!(base_class.prototype instanceof LGraphNode)) copyMissingProperties(LGraphNode.prototype, base_class.prototype);
 
         const prev = this.registered_node_types[type];
         if(prev) {
@@ -1564,6 +1578,41 @@ export class LiteGraphClass {
             let tmpnode = new base_class(base_class.title ?? "tmpnode");
             tmpnode.post_constructor(); // could not call, but eventually checking for errors in the chain ?
         }
+    }
+
+    /**
+     * Registers a node type from its definition: LiteGraph builds the declared slots, properties and
+     * bound controls, and `methods` holds the behaviour (`onExecute`, `onAction`, ...). The class it
+     * makes is an ordinary node class whose `static def` is the definition, so everything that reads
+     * definitions treats both kinds alike. For custom construction, write a class and register it
+     * with {@link registerNodeType}.
+     *
+     * An input with `property` edits that property on the node; a wire takes precedence, and the
+     * local value returns when it is disconnected. `widget: false` hides the control, `widget: "type"`
+     * picks one. Inputs and outputs with `optional: true` are offered in the slot menus instead of
+     * being built. `methods.setup(title)` runs once, after the declared parts exist.
+     * @param {string} type
+     * @param {object} def - a `static def` with at least `display_name`
+     * @param {object} [methods] - methods and accessors of the node
+     * @returns {Function} the registered class
+     * @throws {TypeError} naming every problem, before anything is registered
+     */
+    defineNodeType(type, def, methods = {}) {
+        const base_class = NodeDefinitions.createClass(this, type, def, methods);
+        // it inherits the node methods, so registerNodeType has none of them to copy
+        Object.setPrototypeOf(base_class.prototype, LGraphNode.prototype);
+        this.registerNodeType(type, base_class);
+        return base_class;
+    }
+
+    /**
+     * Compares what a type publishes with a node of it: slot names, order and types, property
+     * defaults, bound controls. For the tests of a node pack; it creates one node.
+     * @param {string} type
+     * @returns {string[]} the differences, empty when the definition matches
+     */
+    checkNodeDefinition(type) {
+        return NodeDefinitions.compare(this, type);
     }
 
     /**
@@ -2494,6 +2543,21 @@ Object.defineProperty(LiteGraphClass.prototype, "default_execution_model", {
     },
 });
 
+/**
+ * Copies the properties `target` does not have, own or inherited. Adding them one by one is most of
+ * the cost of loading hundreds of node types: V8 makes a new hidden class for each. Removing a
+ * property first switches the object to a hash table, where adding is cheap; V8 makes it fast again
+ * when the first node is created. Other engines only do one add and one delete more.
+ */
+function copyMissingProperties(source, target) {
+    target._copying = target._copying2 = undefined;
+    delete target._copying;
+    delete target._copying2;
+    for (const name of Object.getOwnPropertyNames(source)) {
+        if (!(name in target)) Object.defineProperty(target, name, Object.getOwnPropertyDescriptor(source, name));
+    }
+}
+
 if(!getGlobalVariable("LiteGraph")){
     setGlobalVariable("LiteGraph", new LiteGraphClass());
     let LGInst = getGlobalVariable("LiteGraph");
@@ -2504,3 +2568,7 @@ if(!getGlobalVariable("LiteGraph")){
     // LGInst.log_info("LiteGraph initialized",LGInst.getTime());
 }
 export const LiteGraph = getGlobalVariable("LiteGraph");
+// every bundle and module of a page shares that one object, so an older copy would lack what this one needs
+if (typeof LiteGraph.defineNodeType !== "function") {
+    throw new Error(`An older LiteGraph (${LiteGraph.VERSION ?? "unknown version"}) is already loaded here, and two versions cannot share a page or process. Load only one.`);
+}

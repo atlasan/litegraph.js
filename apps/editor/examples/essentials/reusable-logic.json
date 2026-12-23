@@ -1,0 +1,628 @@
+{
+ "id": "5ed9534e-6eeb-54d7-a1cb-8d703c3da33b",
+ "revision": 0,
+ "last_node_id": 6,
+ "last_link_id": 5,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "basic/const",
+   "pos": [
+    54,
+    226
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      1,
+      2
+     ]
+    }
+   ],
+   "title": "Number",
+   "properties": {
+    "value": 12,
+    "precision": 12,
+    "step": 1,
+    "min": 0,
+    "max": 9007199254740991
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 2,
+   "type": "basic/const",
+   "pos": [
+    54,
+    426
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      3
+     ]
+    }
+   ],
+   "title": "Factor",
+   "properties": {
+    "value": 2,
+    "precision": 12,
+    "step": 1,
+    "min": 0,
+    "max": 9007199254740991
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "c4a5a502-a343-4f74-aa71-f241bc301cd0",
+   "pos": [
+    304,
+    226
+   ],
+   "size": [
+    200,
+    80
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "link": 1
+    },
+    {
+     "name": "factor",
+     "type": "number",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "result",
+     "type": "number",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Own factor",
+   "properties": {
+    "enabled": true,
+    "subgraph_id": "c4a5a502-a343-4f74-aa71-f241bc301cd0"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 4,
+   "type": "c4a5a502-a343-4f74-aa71-f241bc301cd0",
+   "pos": [
+    304,
+    426
+   ],
+   "size": [
+    200,
+    110
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "link": 2,
+     "widget": {
+      "name": "value"
+     },
+     "_promoted_slot": true
+    },
+    {
+     "name": "factor",
+     "type": "number",
+     "link": 3,
+     "widget": {
+      "name": "factor"
+     },
+     "_promoted_slot": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "result",
+     "type": "number",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "Wired factor",
+   "properties": {
+    "enabled": true,
+    "subgraph_id": "c4a5a502-a343-4f74-aa71-f241bc301cd0"
+   },
+   "widgets_values": [
+    1,
+    3
+   ],
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 5,
+   "type": "basic/watch",
+   "pos": [
+    574,
+    226
+   ],
+   "size": [
+    150,
+    40
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 4,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "12 × 3",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 6,
+   "type": "basic/watch",
+   "pos": [
+    574,
+    426
+   ],
+   "size": [
+    150,
+    40
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 5,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "12 × Factor",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   3,
+   0,
+   "number"
+  ],
+  [
+   2,
+   1,
+   0,
+   4,
+   0,
+   "number"
+  ],
+  [
+   3,
+   2,
+   0,
+   4,
+   1,
+   "number"
+  ],
+  [
+   4,
+   3,
+   0,
+   5,
+   0,
+   "number"
+  ],
+  [
+   5,
+   4,
+   0,
+   6,
+   0,
+   "number"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Reusable logic with Essential nodes. A subgraph is a graph inside a node: its Input and Output nodes are its slots. Both copies multiply and limit their number; the second one takes its factor from a wire.",
+   "bounding": [
+    40,
+    40,
+    698,
+    82
+   ],
+   "color": "#3f789e",
+   "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "1 · Numbers",
+   "bounding": [
+    40,
+    152,
+    208,
+    320
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "2 · The same calculation",
+   "bounding": [
+    290,
+    152,
+    245,
+    398
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "3 · Results",
+   "bounding": [
+    560,
+    152,
+    178,
+    328
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
+  }
+ ],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
+ },
+ "extra": {
+  "workflowName": "Reusable logic: multiply and limit"
+ },
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.4",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 6,
+  "lastLinkId": 5,
+  "lastGroupId": 4,
+  "lastRerouteId": 0
+ },
+ "definitions": {
+  "subgraphs": [
+   {
+    "id": "c4a5a502-a343-4f74-aa71-f241bc301cd0",
+    "revision": 13,
+    "groups": [],
+    "config": {
+     "align_to_grid": true,
+     "links_ontop": false,
+     "litegraph_compatibility": {
+      "version": 1,
+      "profile": "current"
+     }
+    },
+    "extra": {
+     "litegraph": {
+      "io": {
+       "c7506022-9f9e-4c77-a0f9-858a0d921509": {
+        "pos": [
+         40,
+         80
+        ],
+        "size": [
+         180,
+         90
+        ],
+        "flags": {},
+        "mode": 0,
+        "properties": {
+         "name": "value",
+         "type": "number",
+         "value": 0,
+         "slot_id": "c7506022-9f9e-4c77-a0f9-858a0d921509"
+        }
+       },
+       "dccdb87d-61d9-4dda-a967-fa2e33b33717": {
+        "pos": [
+         40,
+         260
+        ],
+        "size": [
+         180,
+         90
+        ],
+        "flags": {},
+        "mode": 0,
+        "properties": {
+         "name": "factor",
+         "type": "number",
+         "value": 0,
+         "slot_id": "dccdb87d-61d9-4dda-a967-fa2e33b33717"
+        }
+       },
+       "a4dbae07-ae9e-4db6-9edf-694192aaa482": {
+        "pos": [
+         800,
+         120
+        ],
+        "size": [
+         180,
+         60
+        ],
+        "flags": {},
+        "mode": 0,
+        "properties": {
+         "name": "result",
+         "type": "number",
+         "slot_id": "a4dbae07-ae9e-4db6-9edf-694192aaa482"
+        }
+       }
+      }
+     }
+    },
+    "version": 1,
+    "litegraph_modes": 2,
+    "state": {
+     "lastNodeId": 5,
+     "lastLinkId": 4,
+     "lastGroupId": 0,
+     "lastRerouteId": 0
+    },
+    "name": "Own factor",
+    "inputNode": {
+     "id": -10,
+     "bounding": [
+      40,
+      80,
+      180,
+      270
+     ]
+    },
+    "outputNode": {
+     "id": -20,
+     "bounding": [
+      800,
+      120,
+      180,
+      60
+     ]
+    },
+    "inputs": [
+     {
+      "id": "c7506022-9f9e-4c77-a0f9-858a0d921509",
+      "name": "value",
+      "type": "number",
+      "linkIds": [
+       1
+      ]
+     },
+     {
+      "id": "dccdb87d-61d9-4dda-a967-fa2e33b33717",
+      "name": "factor",
+      "type": "number",
+      "linkIds": [
+       2
+      ]
+     }
+    ],
+    "outputs": [
+     {
+      "id": "a4dbae07-ae9e-4db6-9edf-694192aaa482",
+      "name": "result",
+      "type": "number",
+      "linkIds": [
+       4
+      ]
+     }
+    ],
+    "widgets": [],
+    "nodes": [
+     {
+      "id": 3,
+      "type": "math/multiply",
+      "pos": [
+       320,
+       120
+      ],
+      "size": [
+       140,
+       86
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 5,
+      "inputs": [
+       {
+        "name": "A",
+        "type": "number",
+        "link": 1,
+        "property": "A",
+        "widget": {
+         "name": "A",
+         "fallback": true,
+         "value": 1
+        }
+       },
+       {
+        "name": "B",
+        "type": "number",
+        "link": 2,
+        "property": "B",
+        "widget": {
+         "name": "B",
+         "fallback": true,
+         "value": 3
+        }
+       }
+      ],
+      "outputs": [
+       {
+        "name": "Product",
+        "type": "number",
+        "links": [
+         3
+        ]
+       }
+      ],
+      "properties": {
+       "A": 1,
+       "B": 3,
+       "on_invalid": "inherit"
+      }
+     },
+     {
+      "id": 4,
+      "type": "math/clamp",
+      "pos": [
+       560,
+       120
+      ],
+      "size": [
+       140,
+       106
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 5,
+      "inputs": [
+       {
+        "name": "in",
+        "type": "number",
+        "link": 3
+       },
+       {
+        "name": "min",
+        "type": "number",
+        "link": null,
+        "property": "min",
+        "widget": {
+         "name": "min",
+         "fallback": true,
+         "value": 0
+        }
+       },
+       {
+        "name": "max",
+        "type": "number",
+        "link": null,
+        "property": "max",
+        "widget": {
+         "name": "max",
+         "fallback": true,
+         "value": 100
+        }
+       }
+      ],
+      "outputs": [
+       {
+        "name": "out",
+        "type": "number",
+        "links": [
+         4
+        ]
+       }
+      ],
+      "properties": {
+       "min": 0,
+       "max": 100
+      }
+     }
+    ],
+    "links": [
+     {
+      "id": 1,
+      "origin_id": -10,
+      "origin_slot": 0,
+      "target_id": 3,
+      "target_slot": 0,
+      "type": "number"
+     },
+     {
+      "id": 2,
+      "origin_id": -10,
+      "origin_slot": 1,
+      "target_id": 3,
+      "target_slot": 1,
+      "type": "number"
+     },
+     {
+      "id": 3,
+      "origin_id": 3,
+      "origin_slot": 0,
+      "target_id": 4,
+      "target_slot": 0,
+      "type": "number"
+     },
+     {
+      "id": 4,
+      "origin_id": 4,
+      "origin_slot": 0,
+      "target_id": -20,
+      "target_slot": 0,
+      "type": "number"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -113,6 +113,8 @@ export declare const Interop: {
     /** Adds a text, or a read result, to the graph a canvas shows, as one undo step. */
     insert(canvas: LGraphCanvas, text: string | InteropReadResult, options?: {
         format?: string | null; pos?: ArrayLike<number>; select?: boolean; keepSecrets?: boolean;
+        /** what the user does, for a host policy (default "paste") */
+        action?: 'paste' | 'drop' | 'import';
     }): InteropReadResult & { nodes: LGraphNode[]; inserted: boolean };
     /** The formats with nodes in the graph that can be written. */
     writable(graph: LGraph): Array<{ id: string; title: string; count: number }>;

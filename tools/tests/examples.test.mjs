@@ -28,7 +28,7 @@ LiteGraph.initialize(); // libraries.js uses LiteGraph.LibraryManager at import
 // the node files of the main bundle (build.py lib_nodes_files) except the WebGL packs (gltextures, glshaders,
 // glfx, geometry: vendor/litegl.js needs a window at import, and no runnable example uses them), then the
 // editor's demo nodes
-for (const file of ['base', 'events', 'interface', 'input', 'math', 'math3d', 'strings', 'logic', 'graphics',
+for (const file of ['base', 'events', 'interface', 'input', 'math', 'math3d', 'strings', 'lists', 'logic', 'graphics',
     'midi', 'audio', 'network', 'objects', 'libraries', 'html', 'watch', 'litegraph_nodes', 'libraries/socketio', 'others']) {
     await import(`../../src/nodes/${file}.js`);
 }

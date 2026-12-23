@@ -36,7 +36,7 @@ If you install with `--omit=optional`, a node that needs one of these packages r
 |---|---|
 | `@litegraph/litegraph` | Classes, canvas and the node catalog (ESM and CommonJS) |
 | `@litegraph/litegraph/core` | Classes and canvas, without the node catalog |
-| `@litegraph/litegraph/headless` | Loads and runs saved graphs without a canvas, DOM or editor: the graph classes and the compute nodes (basic, events, math, math3d, string, logic, objects), ESM and CommonJS |
+| `@litegraph/litegraph/headless` | Loads and runs saved graphs without a canvas, DOM or editor: the graph classes and the compute nodes (basic, events, math, math3d, string, list, logic, objects), ESM and CommonJS |
 | `@litegraph/litegraph/node` | Adds the Node.js-only nodes and the optional editor and extensions (CommonJS) |
 | `@litegraph/litegraph/build/<file>`, `/build_node/<file>` | One of the 14 distribution bundles, by its path |
 | `@litegraph/litegraph/css/litegraph.css` | Canvas, menu and panel styles |
@@ -159,7 +159,7 @@ On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `bun r
 
 ## Next steps
 
-- **Building nodes:** the [guide](guide.md) covers widgets, events and callbacks, subgraphs and function nodes, components, packs and extensions.
+- **Building nodes:** [Build a node pack](node-packs.md) is a tutorial. The [guide](guide.md) covers widgets, events and callbacks, subgraphs and function nodes, components, packs and extensions.
 - **Callbacks:** [callbacks](callbacks.md) lists the hooks and their priorities.
 - **Settings:** [settings](settings.md) lists every setting, its values and its tooltip.
 - **Contributing:** [development](development.md) covers the setup and the `bun run check` gate (or `npm run check`).

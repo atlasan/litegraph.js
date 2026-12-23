@@ -1947,6 +1947,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const previewEdit = (label, fn) => {
         const g = node.graph;
         if (!g?.beginTransaction) { fn(); return; }
+        if (!session && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", g, { canvas: graphcanvas })) return;
         if (!session) {
             g.beginTransaction(label);
             g.beforeChange(node);
@@ -2114,7 +2115,12 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             const bulk = panelEl(doc, "div", "lg-expose-all", "Expose all");
             bindingButtons(bulk, graphcanvas.getBulkExposureOptions(node));
             panel._target.appendChild(bulk);
-            const entries = props.map((pName, index) => ({ pName, index, info: node.getPropertyInfo(pName) ?? {} }))
+            // the node type's own words, where the property carries none
+            const described = (pName, info) => {
+                const text = info.tooltip || info.description ? "" : def?.properties && Object.hasOwn(def.properties, pName) ? def.properties[pName].description : "";
+                return text ? { ...info, tooltip: text } : info;
+            };
+            const entries = props.map((pName, index) => ({ pName, index, info: described(pName, node.getPropertyInfo(pName) ?? {}) }))
                 .filter((entry) => !entry.info.hidden);
             const sortMode = panelSetting("LiteGraph.Panel.PropertySort", "declared");
             entries.sort((a, b) => ((a.info.order ?? 0) - (b.info.order ?? 0)) || (sortMode === "az" ? a.pName.localeCompare(b.pName) : a.index - b.index));
@@ -2323,6 +2329,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const copy = panelEl(doc, "button", "lg-btn", "Copy JSON");
         copy.type = "button";
         copy.addEventListener("click", () => {
+            if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("export", node.graph, { canvas: graphcanvas })) return;
             const text = json.textContent;
             const clip = ref_window?.navigator?.clipboard;
             if (clip?.writeText) clip.writeText(text).catch(() => {});

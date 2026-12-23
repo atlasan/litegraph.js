@@ -33,8 +33,12 @@ export class NodePalette {
     /** the definitions the palette offers: not hidden, supported here, deprecated only on request */
     definitions({ includeDeprecated = false } = {}) {
         const host = this.host;
-        return (host.listNodeDefinitions?.({ includeDeprecated, supportedOnly: true }) ?? [])
-            .filter((def) => !def.hidden && !def.type.startsWith("graph/input") && !def.type.startsWith("graph/output"));
+        return this._listed(host.listNodeDefinitions?.({ includeDeprecated, supportedOnly: true }) ?? []);
+    }
+
+    /** what a palette can show at all: subgraph inputs and outputs are added from their subgraph instead */
+    _listed(definitions) {
+        return definitions.filter((def) => !def.hidden && !def.type.startsWith("graph/input") && !def.type.startsWith("graph/output"));
     }
 
     /**
@@ -42,16 +46,19 @@ export class NodePalette {
      * `favorite` flag, optionally limited to a pack, a category or the favourites. With `graph`,
      * only the types that belong in that graph (see acceptsInGraph); without it, every type.
      * Only types the active flavour offers (LiteGraph.packs); a query also lists the others with `is:all`.
-     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object}} [options]
+     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object, canvas?: object}} [options]
+     *   `graph` and `canvas` also apply their node profile (LiteGraph.profiles)
      * @returns {Array<object>} definitions (frozen) wrapped as `{...def, favorite}`
      */
-    list({ query = "", pack, category, favoritesOnly = false, sort, graph } = {}) {
+    list({ query = "", pack, category, favoritesOnly = false, sort, graph, canvas } = {}) {
         const favorites = new Set(this.favorites());
-        const search = query ? this.host.nodeSearch : null;
-        // a search applies the definition filters itself (so is:all lifts them); a browse offers the flavour's packs
-        const eligible = this.definitions({ includeDeprecated: !!search })
-            .filter((def) => (search || this.offers(def.type))
-                && (graph === undefined || this.acceptsInGraph(def.type, graph))
+        const nodeSearch = this.host.nodeSearch;
+        const search = query ? nodeSearch : null;
+        // the same rule as the search box, Add Node and the wire suggestions
+        const offered = nodeSearch?.offering({ graph, canvas, anyGraph: graph === undefined, query: search ? nodeSearch.constructor.parseQuery(query) : undefined })
+            ?? ((def) => this.offers(def.type) && (graph === undefined || this.acceptsInGraph(def.type, graph)));
+        const eligible = (nodeSearch ? this._listed(this.host.listNodeDefinitions()) : this.definitions())
+            .filter((def) => offered(def)
                 && (pack === undefined || (def.pack?.id ?? "") === pack)
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
                 && (!favoritesOnly || favorites.has(def.type)));
@@ -148,7 +155,7 @@ export class NodePalette {
                     catch (error) { skipped.push({ type: entry.type, reason: String(error?.message ?? error) }); continue; }
                     if (!node) { skipped.push({ type: entry.type, reason: "Constructor failed" }); continue; }
                     node.pos = [x, localY];
-                    graph.add(node);
+                    if (!graph.add(node)) { skipped.push({ type: entry.type, reason: "Not allowed here" }); continue; }
                     nodes.push(node);
                     section.push(node);
                     rowHeight = Math.max(rowHeight, node.size[1] + 70);
@@ -256,6 +263,7 @@ export class NodePalette {
     insert(canvas, type, pos) {
         const graph = canvas?.graph;
         if (!graph) return null;
+        if (this.host.profiles?.active && !this.host.profiles.permits("create", graph, { canvas, type })) return null;
         let node = null;
         graph.transact("paletteInsert", () => {
             node = this.host.createNode(type);

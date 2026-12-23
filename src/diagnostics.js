@@ -1,4 +1,5 @@
 import { PackRegistry } from "./packs.js";
+import { InvalidData } from "./invaliddata.js";
 
 const SEVERITY_ORDER = Object.freeze({ error: 0, warning: 1, info: 2 });
 
@@ -19,6 +20,7 @@ const QUIET_DROP_REASONS = new Set(["mode"]);
  *
  * Entries come from three places:
  * - **events** the graph emits: `node-error` (source `node-error`), `event-dropped` (`event-dropped`),
+ *   `invalid-data` (`invalid-data`; the entry goes when the node gets a usable value),
  *   `load-report` and the links `configured` dropped (`load`);
  * - **providers**, recomputed after the document changes: `missing-nodes`, `execution`
  *   (`getExecutionBlockReason` and `checkExecution`) and `capabilities` (`checkCapabilities`, one
@@ -41,7 +43,7 @@ export class GraphDiagnostics {
     static SEVERITIES = Object.freeze(["error", "warning", "info"]);
 
     /** sources the store feeds itself */
-    static BUILTIN_SOURCES = Object.freeze(["node-error", "event-dropped", "load", "missing-nodes", "execution", "capabilities"]);
+    static BUILTIN_SOURCES = Object.freeze(["node-error", "event-dropped", "invalid-data", "load", "missing-nodes", "execution", "capabilities"]);
 
     /**
      * @param {object} graph - the root graph (LGraph); use `graph.diagnostics` rather than this
@@ -272,7 +274,9 @@ export class GraphDiagnostics {
             const entry = {
                 code: "missing-node", key: missing.type, severity: "error",
                 path: first?.path ?? null, paths: missing.nodes.map((node) => node.path),
-                message: `Unavailable node type ${missing.type}${missing.count > 1 ? ` (${missing.count} nodes)` : ""}${missing.pack ? ` from pack ${missing.pack.id}` : ""}.`,
+                message: missing.blocked
+                    ? `Inactive node type ${missing.type}${missing.count > 1 ? ` (${missing.count} nodes)` : ""}. ${missing.blocked.message}`
+                    : `Unavailable node type ${missing.type}${missing.count > 1 ? ` (${missing.count} nodes)` : ""}${missing.pack ? ` from pack ${missing.pack.id}` : ""}.`,
                 data: missing,
             };
             if (target) {
@@ -323,6 +327,12 @@ export class GraphDiagnostics {
                 ...(detail.setting ? { data: { setting: detail.setting } } : {}),
             });
         });
+        on("invalid-data", ({ detail }) => this._onInvalidData(detail.node, detail));
+        on("invalid-data-cleared", ({ detail }) => {
+            this.clear("invalid-data", { node: detail.node, key: detail.slot });
+        });
+        // problems from before anyone read the store
+        for (const node of this.graph.getInvalidDataNodes()) for (const issue of node.getInvalidData()) this._onInvalidData(node, issue);
         on("load-report", ({ detail }) => {
             this.clear("load");
             // a refused document leaves the graph unchanged: its entries go with the next load
@@ -338,10 +348,11 @@ export class GraphDiagnostics {
         });
         on("configuring", () => {
             const reason = this.graph._configureReason;
-            if (reason === "history" || reason === "rollback") return;
+            if (reason === "history" || reason === "rollback" || reason === "profile") return;
             // a new document: what the last one reported at runtime or when it loaded no longer applies
             this.clear("node-error");
             this.clear("event-dropped");
+            this.clear("invalid-data");
             if (!this._loadReported) this.clear("load");
             this._loadReported = false;
         });
@@ -373,6 +384,14 @@ export class GraphDiagnostics {
             message: `${node ? `${node.title || node.type}: ` : ""}${message}`,
             data: { error, policy: detail.policy, phase: detail.phase },
             ...(faulted ? { fix: { label: "Clear fault", run: () => node.clearFault() } } : {}),
+        });
+    }
+
+    _onInvalidData(node, issue) {
+        this.report({
+            source: "invalid-data", code: "invalid-data", key: issue.slot, severity: issue.policy === "stop" ? "error" : "warning",
+            path: node.getPath?.() ?? null, node, message: InvalidData.describe(node, issue),
+            data: { slot: issue.slot, expected: issue.expected, reason: issue.reason, policy: issue.policy, substituted: issue.substituted },
         });
     }
 

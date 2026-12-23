@@ -41,7 +41,7 @@
         { "id": "typo-trigonometri", "query": "trigonometri", "first": "math/trigonometry", "status": "pass" },
         { "id": "typo-smothstep", "query": "smothstep", "first": "math/smoothstep", "status": "pass" },
         { "id": "typo-concatinate", "query": "concatinate", "first": "string/concatenate", "status": "pass" },
-        { "id": "typo-normalise", "query": "normalise", "first": "math3d/vec3-normalize", "status": "pass" },
+        { "id": "typo-normalise", "query": "normalise", "first": "math/normalize", "status": "pass" },
         { "id": "typo-guard-or", "query": "or", "absent": "logic/CycleFOR", "within": 1, "status": "pass" },
 
         { "id": "alias-toggle", "query": "toggle", "top": ["basic/boolean", "widget/toggle"], "status": "pass" },

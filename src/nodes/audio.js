@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/audio" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/audio", version: LiteGraph.VERSION, title: "Audio", description: "Web Audio: sources, oscillators, filters, gain, delay, reverb, analysers and the destination, wired as an audio graph.", tags: ["audio", "sound"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/audio", version: LiteGraph.VERSION, title: "Audio", description: "Web Audio: sources, oscillators, filters, gain, delay, reverb, analysers and the destination, wired as an audio graph.", tags: ["audio", "sound"], tier: "specialist", builtin: true });
 
 class LGAudio {
 
@@ -199,8 +199,33 @@ class LGAudioSource {
     static inputProperties = { src: "src", gain: "gain", playbackRate: "playbackRate" };
 
     static title = "Source";
-    static desc = "Decode and play an audio file.";
-    static def = { usage: "Set src or drop a file. Enable autoplay or trigger Play. Stop ends the active voices. The optional buffer output carries decoded samples." };
+    static def = {
+        display_name: "Audio File",
+        description: "Decode and play an audio file.",
+        usage: "Set src or drop a file. Enable autoplay or trigger Play. Stop ends the active voices. The optional buffer output carries decoded samples.",
+        search_aliases: ["play sound", "sample", "music"],
+        properties: {
+            src: { default: "", description: "The address of the audio file." },
+            gain: { default: 0.5, description: "The volume while its input is not connected." },
+            loop: { default: true, description: "Start again at the end." },
+            autoplay: { default: true, description: "Start when the graph runs." },
+            playbackRate: { default: 1, description: "The speed. 1 is normal, 2 is twice as fast." },
+        },
+        inputs: [
+            { name: "gain", type: "number", property: "gain", widget: false, tooltip: "How loud the sound is." },
+            { name: "playbackRate", type: "number", property: "playbackRate", widget: false, optional: true, tooltip: "The speed. 1 is normal, 2 is twice as fast." },
+            { name: "src", type: "string", property: "src", widget: false, optional: true, tooltip: "The address of the audio file." },
+            { name: "Play", type: LiteGraph.ACTION, optional: true, tooltip: "Starts the sound." },
+            { name: "Stop", type: LiteGraph.ACTION, optional: true, tooltip: "Stops the sound." },
+        ],
+        outputs: [
+            { name: "out", type: "audio", tooltip: "The sound." },
+            { name: "buffer", type: "audiobuffer", optional: true, tooltip: "The decoded samples." },
+            { name: "start", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the sound starts." },
+            { name: "ended", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the sound ends." },
+        ],
+        examples: ["Set src to a sound file and connect out to Speakers."],
+    };
 
     constructor() {
         this.properties = {
@@ -434,8 +459,23 @@ class LGAudioMediaSource {
     static inputProperties = { gain: "gain" };
 
     static title = "MediaSource";
-    static desc = "Capture sound from the microphone.";
-    static def = { usage: "Run the graph to request permission. The optional Play and Stop actions unmute and mute input. Stopping the graph releases capture." };
+    static def = {
+        display_name: "Microphone",
+        description: "Capture sound from the microphone.",
+        usage: "Run the graph to request permission. The optional Play and Stop actions unmute and mute input. Stopping the graph releases capture.",
+        search_aliases: ["mic", "record", "audio input"],
+        properties: {
+            gain: { default: 0.5, description: "The volume while its input is not connected." },
+        },
+        inputs: [
+            { name: "gain", type: "number", property: "gain", widget: false, tooltip: "How loud the sound is." },
+            { name: "playbackRate", type: "number", optional: true, tooltip: "Has no effect on a live microphone." },
+            { name: "Play", type: LiteGraph.ACTION, optional: true, tooltip: "Unmutes the microphone." },
+            { name: "Stop", type: LiteGraph.ACTION, optional: true, tooltip: "Mutes the microphone." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The sound of the microphone." }],
+        examples: ["Run the graph, allow the microphone and connect out to Analyser to see your voice."],
+    };
 
     constructor() {
         this.properties = { gain: 0.5 };
@@ -561,8 +601,29 @@ class LGAudioAnalyser {
     static inputProperties = { minDecibels: "minDecibels", maxDecibels: "maxDecibels", smoothingTimeConstant: "smoothingTimeConstant" };
 
     static title = "Analyser";
-    static desc = "Sample the spectrum and waveform of an audio input.";
-    static def = { usage: "Connect an audio source. The freqs and samples ports reuse byte arrays." };
+    static def = {
+        display_name: "Audio Analyser",
+        description: "Sample the spectrum and waveform of an audio input.",
+        usage: "Connect an audio source. The freqs and samples ports reuse byte arrays.",
+        search_aliases: ["spectrum", "fft", "waveform"],
+        properties: {
+            fftSize: { default: 2048, description: "The number of samples per reading, a power of two." },
+            minDecibels: { default: -100, description: "The level that gives 0." },
+            maxDecibels: { default: -10, description: "The level that gives 255." },
+            smoothingTimeConstant: { default: 0.5, description: "How slowly the spectrum changes, from 0 to 1." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to measure." },
+            { name: "minDecibels", type: "number", property: "minDecibels", widget: false, optional: true, tooltip: "The level that gives 0." },
+            { name: "maxDecibels", type: "number", property: "maxDecibels", widget: false, optional: true, tooltip: "The level that gives 255." },
+            { name: "smoothingTimeConstant", type: "number", property: "smoothingTimeConstant", widget: false, optional: true, tooltip: "How slowly the spectrum changes, from 0 to 1." },
+        ],
+        outputs: [
+            { name: "freqs", type: "array", tooltip: "The level of each frequency, from 0 to 255." },
+            { name: "samples", type: "array", tooltip: "The shape of the wave, from 0 to 255." },
+        ],
+        examples: ["Connect freqs to Audio Display to see the sound as bars."],
+    };
 
     constructor() {
         this.properties = {
@@ -652,8 +713,21 @@ class LGAudioGain {
     static inputProperties = { gain: "gain" };
 
     static title = "Gain";
-    static desc = "Scale the input audio signal.";
-    static def = { usage: "Connect audio to in and set or wire gain. A gain of 1 leaves the signal unchanged." };
+    static def = {
+        display_name: "Volume",
+        description: "Scale the input audio signal.",
+        usage: "Connect audio to in and set or wire gain. A gain of 1 leaves the signal unchanged.",
+        search_aliases: ["gain", "loudness", "amplify"],
+        properties: {
+            gain: { default: 1, description: "The amount while its input is not connected." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "gain", type: "number", property: "gain", widget: false, tooltip: "How much to multiply the sound by." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["A gain of 0.5 makes the sound quieter; 0 makes it silent."],
+    };
 
     constructor() {
         // default
@@ -686,8 +760,19 @@ LiteGraph.registerNodeType("audio/gain", LGAudioGain);
 class LGAudioConvolver {
 
     static title = "Convolver";
-    static desc = "Apply an impulse response to an audio signal.";
-    static def = { usage: "Set impulse_src or drop an audio file. Normalize controls impulse response normalization." };
+    static def = {
+        display_name: "Reverb",
+        description: "Apply an impulse response to an audio signal.",
+        usage: "Set impulse_src or drop an audio file. Normalize controls impulse response normalization.",
+        search_aliases: ["echo", "room", "impulse response"],
+        properties: {
+            impulse_src: { default: "", description: "The address of a recording of the room." },
+            normalize: { default: true, description: "Keep the loudness similar for different recordings." },
+        },
+        inputs: [{ name: "in", type: "audio", tooltip: "The sound to change." }],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Use the recording of a clap in a church to place a voice there."],
+    };
 
     constructor() {
         // default
@@ -762,8 +847,31 @@ class LGAudioDynamicsCompressor {
     static inputProperties = { threshold: "threshold", knee: "knee", ratio: "ratio", attack: "attack", release: "release" };
 
     static title = "DynamicsCompressor";
-    static desc = "Reduce the level of louder parts of an audio signal.";
-    static def = { usage: "Connect an audio source and configure threshold, knee, ratio, attack and release." };
+    static def = {
+        display_name: "Compressor",
+        description: "Reduce the level of louder parts of an audio signal.",
+        usage: "Connect an audio source and configure threshold, knee, ratio, attack and release.",
+        search_aliases: ["limiter", "even loudness"],
+        properties: {
+            threshold: { default: -50, description: "The level in decibels above which the sound gets quieter." },
+            knee: { default: 40, description: "How gently the effect starts, in decibels." },
+            ratio: { default: 12, description: "How strongly loud parts are lowered." },
+            reduction: { default: -20, description: "Saved for old graphs. The browser sets it." },
+            attack: { default: 0, description: "How fast it reacts, in seconds." },
+            release: { default: 0.25, description: "How fast it lets go, in seconds." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "threshold", type: "number", property: "threshold", widget: false, optional: true, tooltip: "The level in decibels above which the sound gets quieter." },
+            { name: "knee", type: "number", property: "knee", widget: false, optional: true, tooltip: "How gently the effect starts, in decibels." },
+            { name: "ratio", type: "number", property: "ratio", widget: false, optional: true, tooltip: "How strongly loud parts are lowered." },
+            { name: "reduction", type: "number", optional: true, tooltip: "Saved for old graphs. The browser sets it." },
+            { name: "attack", type: "number", property: "attack", widget: false, optional: true, tooltip: "How fast it reacts, in seconds." },
+            { name: "release", type: "number", property: "release", widget: false, optional: true, tooltip: "How fast it lets go, in seconds." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Place it before Speakers to keep loud sounds from standing out."],
+    };
 
     constructor() {
         // default
@@ -848,8 +956,24 @@ class LGAudioMixer {
     static inputProperties = { gain1: "in1 gain", gain2: "in2 gain" };
 
     static title = "Mixer";
-    static desc = "Combine two audio inputs with separate gain controls.";
-    static def = { usage: "Connect in1 and in2 and set their levels with the matching gain inputs." };
+    static def = {
+        display_name: "Audio Mixer",
+        description: "Combine two audio inputs with separate gain controls.",
+        usage: "Connect in1 and in2 and set their levels with the matching gain inputs.",
+        search_aliases: ["combine sounds", "mix audio"],
+        properties: {
+            gain1: { default: 0.5, description: "The first volume while its input is not connected." },
+            gain2: { default: 0.5, description: "The second volume while its input is not connected." },
+        },
+        inputs: [
+            { name: "in1", type: "audio", tooltip: "The first sound." },
+            { name: "in1 gain", type: "number", property: "gain1", widget: false, tooltip: "How loud the first sound is." },
+            { name: "in2", type: "audio", tooltip: "The second sound." },
+            { name: "in2 gain", type: "number", property: "gain2", widget: false, tooltip: "How loud the second sound is." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Mix a voice at 1 with music at 0.3."],
+    };
 
     constructor() {
         // default
@@ -925,8 +1049,28 @@ class LGAudioADSR {
     static inputProperties = { A: "A", D: "D", S: "S", R: "R" };
 
     static title = "ADSR";
-    static desc = "Apply an attack, decay, sustain and release envelope to audio.";
-    static def = { usage: "Wire gate. A, D and R are times in seconds. S is the sustain level." };
+    static def = {
+        display_name: "Envelope",
+        description: "Apply an attack, decay, sustain and release envelope to audio.",
+        usage: "Wire gate. A, D and R are times in seconds. S is the sustain level.",
+        search_aliases: ["adsr", "fade in", "fade out", "note shape"],
+        properties: {
+            A: { default: 0.1, description: "The time to full volume, in seconds." },
+            D: { default: 0.1, description: "The time to the sustain level, in seconds." },
+            S: { default: 0.1, description: "The level while the gate stays true, from 0 to 1." },
+            R: { default: 0.1, description: "The time to silence, in seconds." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "gate", type: "boolean", tooltip: "Starts the envelope when true and releases it when false." },
+            { name: "A", type: "number", property: "A", widget: false, optional: true, tooltip: "The time to full volume, in seconds." },
+            { name: "D", type: "number", property: "D", widget: false, optional: true, tooltip: "The time to the sustain level, in seconds." },
+            { name: "S", type: "number", property: "S", widget: false, optional: true, tooltip: "The level while the gate stays true, from 0 to 1." },
+            { name: "R", type: "number", property: "R", widget: false, optional: true, tooltip: "The time to silence, in seconds." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Connect a Button to gate for a tone that fades after you let go."],
+    };
 
     constructor() {
         // default
@@ -992,8 +1136,21 @@ class LGAudioDelay {
     static inputProperties = { delayTime: "time" };
 
     static title = "Delay";
-    static desc = "Delay an audio signal.";
-    static def = { usage: "Set delayTime or wire time in seconds. The native delay line supports up to ten seconds." };
+    static def = {
+        display_name: "Audio Delay",
+        description: "Delay an audio signal.",
+        usage: "Set delayTime or wire time in seconds. The native delay line supports up to ten seconds.",
+        search_aliases: ["echo", "later"],
+        properties: {
+            delayTime: { default: 0.5, description: "The time while its input is not connected." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "time", type: "number", property: "delayTime", widget: false, tooltip: "How long to wait, in seconds, up to 10." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Mix a sound with a copy delayed by 0.3 seconds for an echo."],
+    };
 
     constructor() {
         // default
@@ -1021,8 +1178,26 @@ class LGAudioBiquadFilter {
     static inputProperties = { frequency: "frequency", detune: "detune", Q: "Q" };
 
     static title = "BiquadFilter";
-    static desc = "Shape the frequencies of an audio signal.";
-    static def = { usage: "Choose a filter type and set or wire frequency, detune and Q." };
+    static def = {
+        display_name: "Audio Filter",
+        description: "Shape the frequencies of an audio signal.",
+        usage: "Choose a filter type and set or wire frequency, detune and Q.",
+        search_aliases: ["lowpass", "highpass", "equalizer", "eq"],
+        properties: {
+            frequency: { default: 350, description: "The frequency in hertz." },
+            detune: { default: 0, description: "Fine tuning in hundredths of a semitone." },
+            Q: { default: 1, description: "How narrow the filter is." },
+            type: { default: "lowpass", type: "enum", values: ["lowpass", "highpass", "bandpass", "lowshelf", "highshelf", "peaking", "notch", "allpass"], description: "The kind of filter." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "frequency", type: "number", property: "frequency", widget: false, optional: true, tooltip: "The frequency in hertz." },
+            { name: "detune", type: "number", property: "detune", widget: false, optional: true, tooltip: "Fine tuning in hundredths of a semitone." },
+            { name: "Q", type: "number", property: "Q", widget: false, optional: true, tooltip: "How narrow the filter is." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["A lowpass at 500 hertz makes music sound as if it plays next door."],
+    };
 
     constructor() {
         // default
@@ -1082,8 +1257,24 @@ class LGAudioOscillatorNode {
     static inputProperties = { frequency: "frequency", detune: "detune", type: "type" };
 
     static title = "Oscillator";
-    static desc = "Generate a continuous waveform.";
-    static def = { usage: "Start the graph to play the oscillator. Set or wire frequency, detune and waveform type." };
+    static def = {
+        display_name: "Oscillator",
+        description: "Generate a continuous waveform.",
+        usage: "Start the graph to play the oscillator. Set or wire frequency, detune and waveform type.",
+        search_aliases: ["tone", "synth", "sine wave", "beep"],
+        properties: {
+            frequency: { default: 440, description: "The frequency in hertz." },
+            detune: { default: 0, description: "Fine tuning in hundredths of a semitone." },
+            type: { default: "sine", type: "enum", values: ["sine", "square", "sawtooth", "triangle", "custom"], description: "The shape of the wave." },
+        },
+        inputs: [
+            { name: "frequency", type: "number", property: "frequency", widget: false, optional: true, tooltip: "The frequency in hertz." },
+            { name: "detune", type: "number", property: "detune", widget: false, optional: true, tooltip: "Fine tuning in hundredths of a semitone." },
+            { name: "type", type: "string", property: "type", widget: false, optional: true, tooltip: "The shape of the wave: sine, square, sawtooth or triangle." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The tone." }],
+        examples: ["A sine of 440 hertz is the note A used for tuning."],
+    };
 
     constructor() {
         // default
@@ -1177,8 +1368,22 @@ class LGAudioVisualization {
     static inputProperties = { mark: "mark" };
 
     static title = "Visualization";
-    static desc = "Display byte samples as a waveform or bars.";
-    static def = { usage: "Wire data from an Analyser. Use mark to highlight a frequency in a spectrum." };
+    static def = {
+        display_name: "Audio Display",
+        description: "Display byte samples as a waveform or bars.",
+        usage: "Wire data from an Analyser. Use mark to highlight a frequency in a spectrum.",
+        search_aliases: ["show spectrum", "waveform view"],
+        properties: {
+            continuous: { default: true, description: "Draw one line instead of bars." },
+            mark: { default: -1, description: "The frequency to mark while its input is not connected, or -1 for none." },
+        },
+        inputs: [
+            { name: "data", type: "array", tooltip: "The values to draw, such as those of Analyser." },
+            { name: "mark", type: "number", property: "mark", widget: false, tooltip: "A frequency to mark with a line." },
+        ],
+        outputs: [],
+        examples: ["Connect samples of Audio Analyser to see the wave."],
+    };
 
     constructor() {
         this.properties = {
@@ -1241,8 +1446,22 @@ class LGAudioBandSignal {
     static inputProperties = { band: "band" };
 
     static title = "Signal";
-    static desc = "Extract the level at a frequency from a byte spectrum.";
-    static def = { usage: "Connect Analyser freqs and set or wire band in hertz. Amplitude scales the result." };
+    static def = {
+        display_name: "Frequency Level",
+        description: "Extract the level at a frequency from a byte spectrum.",
+        usage: "Connect Analyser freqs and set or wire band in hertz. Amplitude scales the result.",
+        search_aliases: ["beat detection", "band level", "react to music"],
+        properties: {
+            band: { default: 440, description: "The frequency while its input is not connected." },
+            amplitude: { default: 1, description: "Multiplies the result." },
+        },
+        inputs: [
+            { name: "freqs", type: "array", tooltip: "The spectrum from Analyser." },
+            { name: "band", type: "number", property: "band", widget: false, optional: true, tooltip: "The frequency to read, in hertz." },
+        ],
+        outputs: [{ name: "signal", type: "number", tooltip: "The level at that frequency." }],
+        examples: ["Read 60 hertz and connect signal to a size to make it move with the bass."],
+    };
 
     constructor() {
         // default
@@ -1286,17 +1505,8 @@ LiteGraph.registerNodeType("audio/signal", LGAudioBandSignal);
 class LGAudioScript {
 
     static title = "Script";
-    static desc = "Process audio with trusted JavaScript.";
-    static def = { usage: "Set code to provide an onaudioprocess callback. Processing requires LiteGraph.allow_scripts. Without it, audio passes through." };
 
     constructor() {
-        if (!LGAudioScript.default_code) {
-            var code = LGAudioScript.default_function.toString();
-            var index = code.indexOf("{") + 1;
-            var index2 = code.lastIndexOf("}");
-            LGAudioScript.default_code = code.substr(index, index2 - index);
-        }
-
         // default
         this.properties = { code: LGAudioScript.default_code };
 
@@ -1384,8 +1594,9 @@ class LGAudioScript {
         }
     }
 
-    static default_function() {
-        this.onaudioprocess = function (audioProcessingEvent) {
+    // plain text, so a bundler or another engine cannot change what a new node saves
+    static default_code = `
+        this.onaudioprocess = function(audioProcessingEvent) {
             // The input buffer is the song we loaded earlier
             var inputBuffer = audioProcessingEvent.inputBuffer;
 
@@ -1394,9 +1605,7 @@ class LGAudioScript {
 
             // Loop through the output channels (in this case there is only one)
             for (
-                var channel = 0;
-                channel < outputBuffer.numberOfChannels;
-                channel++
+                var channel = 0; channel < outputBuffer.numberOfChannels; channel++
             ) {
                 var inputData = inputBuffer.getChannelData(channel);
                 var outputData = outputBuffer.getChannelData(channel);
@@ -1408,8 +1617,21 @@ class LGAudioScript {
                 }
             }
         };
-    }
+    `;
     "@code" = { widget: "code", type: "code" };
+
+    static def = {
+        display_name: "Audio Script",
+        description: "Process audio with trusted JavaScript.",
+        usage: "Set code to provide an onaudioprocess callback. Processing requires LiteGraph.allow_scripts. Without it, audio passes through.",
+        search_aliases: ["custom audio", "process samples"],
+        properties: {
+            code: { default: LGAudioScript.default_code, description: "JavaScript code that sets this.onaudioprocess." },
+        },
+        inputs: [{ name: "in", type: "audio", tooltip: "The sound to change." }],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["With LiteGraph.allow_scripts on, copy each input sample times 0.5 to halve the volume."],
+    };
 }
 LGAudio.createAudioNodeWrapper(LGAudioScript);
 LiteGraph.registerNodeType("audio/script", LGAudioScript);
@@ -1418,8 +1640,15 @@ LiteGraph.registerNodeType("audio/script", LGAudioScript);
 class LGAudioDestination {
 
     static title = "Destination";
-    static desc = "Send a signal to the AudioContext output.";
-    static def = { usage: "Connect the final audio signal to in. The browser controls device selection and playback permissions." };
+    static def = {
+        display_name: "Speakers",
+        description: "Send a signal to the AudioContext output.",
+        usage: "Connect the final audio signal to in. The browser controls device selection and playback permissions.",
+        search_aliases: ["audio output", "play audio", "headphones"],
+        inputs: [{ name: "in", type: "audio", tooltip: "The sound to play." }],
+        outputs: [],
+        examples: ["Connect Oscillator to hear its tone."],
+    };
 
     constructor() {
         this.audionode = LGAudio.getAudioContext().destination;

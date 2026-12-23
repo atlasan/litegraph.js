@@ -123,11 +123,13 @@ describe('learning undeclared slots (LiteGraph.Search.ProbeSlots)', () => {
 
     test('safe never builds a node that declares an audio capability', () => {
         expect(LiteGraph.getNodeDefinition('sbx/probe_audio').capabilities).toContain('audio');
+        LiteGraph.settings.set('LiteGraph.Search.ShowUnsupported', true); // jsdom has no audio
         const { canvas, source } = setup();
         built = 0;
         expect(search(canvas, source, 'probe audio')).toContain('sbx/probe_audio'); // considered, listed unranked
         expect(built).toBe(0);
         canvas.search_box.close();
+        LiteGraph.settings.reset('LiteGraph.Search.ShowUnsupported');
     });
 
     test('off never builds a node: the search box only inserts', () => {

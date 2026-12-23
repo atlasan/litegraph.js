@@ -1,15 +1,28 @@
 import { LiteGraph } from "../litegraph.js";
+import { InvalidData } from "../invaliddata.js";
+import { NodeDefinitions } from "../nodedefs.js";
+import { DataProblem, addBoundInput, dataInput, defineDataNode, growingInputs } from "./datanodes.js";
 
 // built-in pack: node types registered below belong to "litegraph/basic" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/basic", version: LiteGraph.VERSION, title: "Basic", description: "Constants, variables, watches, arrays, JSON and console helpers, scripts: the everyday data nodes.", tags: ["data"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/basic", version: LiteGraph.VERSION, title: "Basic", description: "Constants, variables, watches, arrays, JSON and console helpers, scripts: the everyday data nodes.", tags: ["data"], tier: "essential", builtin: true });
 
 class Time {
 
     static title = "Time";
-    static keywords = ["clock", "seconds"];
-    static desc = "Elapsed graph time in milliseconds and seconds.";
-    static usage = "Read in ms or in sec during graph execution; values use graph time, not wall-clock time.";
+    static def = {
+        display_name: "Time",
+        description: "Get the time since the graph started, in milliseconds and in seconds.",
+        usage: "Read in ms or in sec while the graph runs. This is graph time, not the time of day: it stands still while the graph is paused.",
+        search_aliases: ["elapsed", "timer value"],
+        keywords: ["clock", "seconds"],
+        inputs: [],
+        outputs: [
+            { name: "in ms", type: "number", tooltip: "The time in milliseconds." },
+            { name: "in sec", type: "number", tooltip: "The time in seconds." },
+        ],
+        examples: ["After the graph has run for two seconds, in ms gives 2000 and in sec gives 2."],
+    };
 
     constructor() {
         this.addOutput("in ms", "number");
@@ -26,8 +39,15 @@ LiteGraph.registerNodeType("basic/time", Time);
 class Empty {
 
     static title = "Empty";
-    static desc = "An empty node for graph layout and custom extensions.";
-    static usage = "Use as a placeholder. It has no data or execution behavior.";
+    static def = {
+        display_name: "Empty",
+        description: "An empty node for layout and custom extensions.",
+        usage: "Use it as a placeholder. It has no slots and does nothing.",
+        search_aliases: ["placeholder"],
+        inputs: [],
+        outputs: [],
+        examples: ["Place one where a node will come later."],
+    };
 
     constructor() {
         
@@ -43,29 +63,57 @@ LiteGraph.registerNodeType("basic/empty", Empty);
 class ConstantNumber {
 
     static title = "Const Number";
-    static keywords = ["value", "float", "integer"];
-    static desc = "A numeric value with configurable editor precision, step and bounds.";
-    static usage = "Edit value locally or expose its widget as an input. Precision affects editing; it does not round the output.";
+    static def = {
+        display_name: "Const Number",
+        description: "A numeric value, positive or negative, with configurable editor precision, step and bounds.",
+        usage: "Edit value on the node, or expose it as an input. Turn unsigned on in Details for a number that does not go below 0, and set precision to 0 for whole numbers. Search also offers these as Integer, Unsigned Number and Unsigned Integer. Precision, step and bounds affect editing only: a wired value is not rounded or limited.",
+        keywords: ["value", "float", "constant", "signed"],
+        properties: {
+            value: { default: 1, type: "number", description: "The number." },
+            precision: { default: 12, type: "number", min: 0, max: 12, description: "Decimals shown while editing." },
+            step: { default: 1, type: "number", description: "How far the control moves the value at a time." },
+            min: { default: -Number.MAX_SAFE_INTEGER, type: "number", description: "The lowest value the control accepts." },
+            max: { default: Number.MAX_SAFE_INTEGER, type: "number", description: "The highest value the control accepts." },
+            unsigned: { default: false, type: "boolean", description: "Keep the value at 0 or above, whatever min says." },
+        },
+        inputs: [],
+        outputs: [{ name: "value", type: "number", tooltip: "The number." }],
+        examples: [{ title: "Pi", properties: { value: 3.14159 }, outputs: { value: 3.14159 } }],
+    };
 
     constructor() {
         this.addOutput("value", "number");
         this.addProperty("value", 1.0, "number");
         this.addProperty("precision", 12, "number", {min: 0, max: 12});
         this.addProperty("step", 1, "number");
-        this.addProperty("min", 0, "number");
+        this.addProperty("min", -Number.MAX_SAFE_INTEGER, "number");
         this.addProperty("max", Number.MAX_SAFE_INTEGER, "number");
+        this.addProperty("unsigned", false, "boolean");
         this.widget = this.addWidget("number", "value", 1, "value", { readsInput: true, precision: this.properties.precision, step: this.properties.step, min: this.properties.min, max: this.properties.max });
         this.widgets_up = true;
         this.size = [180, 30];
     }
 
     onPropertyChanged(name, value) {
+        if (name === "unsigned") {
+            this.properties.unsigned = !!value;
+            this._applyMinimum();
+            if (value && this.properties.value < 0) this.setProperty("value", 0);
+            return;
+        }
+        if (name === "value" && value < 0 && this.properties.unsigned) this.properties.value = 0;
         if (!["precision", "step", "min", "max"].includes(name)) return;
         if (typeof value !== "number" || !Number.isFinite(value)) return false;
         if (name === "precision") value = Math.max(0, Math.min(Math.floor(value), 12));
         if (name === "step" && value <= 0) return false;
         this.properties[name] = value;
-        this.widget.options[name] = value;
+        if (name === "min") this._applyMinimum();
+        else this.widget.options[name] = value;
+    }
+
+    _applyMinimum() {
+        const { min, unsigned } = this.properties;
+        this.widget.options.min = unsigned ? Math.max(0, min) : min;
     }
 
     onExecute() {
@@ -89,13 +137,25 @@ class ConstantNumber {
     }
 }
 LiteGraph.registerNodeType("basic/const", ConstantNumber);
+LiteGraph.registerSearchboxExtra("basic/const", "Integer", { title: "Integer", properties: { precision: 0 } });
+LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Number", { title: "Unsigned Number", properties: { unsigned: true } });
+LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Integer", { title: "Unsigned Integer", properties: { precision: 0, unsigned: true } });
 
 class ConstantBoolean {
 
     static title = "Const Boolean";
-    static desc = "A true/false value. Edit the toggle or send an action to its optional toggle input.";
-    static usage = "Change value in the widget or properties. Add the optional toggle action input to invert it on each action; the bool output remains a boolean value.";
-    static search_aliases = ["toggle", "bool", "true", "false"];
+    static def = {
+        display_name: "Const Boolean",
+        description: "A true or false value.",
+        usage: "Edit value on the node. Add the optional toggle input to switch it with an event.",
+        search_aliases: ["toggle", "bool", "true", "false"],
+        properties: {
+            value: { default: true, type: "boolean", description: "The value." },
+        },
+        inputs: [{ name: "toggle", type: LiteGraph.ACTION, optional: true, tooltip: "Switches the value when an event arrives." }],
+        outputs: [{ name: "bool", type: "boolean", tooltip: "The value." }],
+        examples: [{ title: "False", properties: { value: false }, outputs: { bool: false } }],
+    };
     static icon = "◉";
 
     constructor() {
@@ -136,11 +196,21 @@ LiteGraph.registerNodeType("basic/boolean", ConstantBoolean);
 class ConstantString {
 
     static title = "Const String";
-    static search_aliases = ["Const Text"];
-    static tags = ["text"];
-    static keywords = ["text", "multiline"];
-    static desc = "A string value editable in the node.";
-    static usage = "Edit value, expose its widget as an input, or drop a text file to replace the saved string.";
+    static def = {
+        display_name: "Const String",
+        description: "A text that you edit on the node.",
+        usage: "Edit value, expose it as an input, or drop a text file on the node to load it. Turn multiline on for several lines.",
+        search_aliases: ["Const Text"],
+        keywords: ["text", "multiline"],
+        tags: ["text"],
+        properties: {
+            value: { default: "", type: "string", description: "The text." },
+            multiline: { default: false, type: "boolean", description: "Edit in a text box and show several lines on the node." },
+        },
+        inputs: [],
+        outputs: [{ name: "string", type: "string", tooltip: "The text." }],
+        examples: [{ title: "A greeting", properties: { value: "Hello" }, outputs: { string: "Hello" } }],
+    };
 
     constructor() {
         this.addOutput("string", "string");
@@ -198,8 +268,15 @@ LiteGraph.registerNodeType("basic/string", ConstantString);
 class ConstantObject {
 
     static title = "Const Object";
-    static desc = "A mutable object owned by this node instance.";
-    static usage = "The obj output keeps the same object between executions. Mutations are shared with its consumers; the object is not serialized.";
+    static def = {
+        display_name: "Const Object",
+        description: "A new empty object.",
+        usage: "The output is an empty object on every run. Set property adds fields to it. To name the fields on one node, use Make Object.",
+        search_aliases: ["empty object"],
+        inputs: [],
+        outputs: [{ name: "obj", type: "object", tooltip: "An empty object." }],
+        examples: [{ title: "An empty object", outputs: { obj: {} } }],
+    };
 
     constructor() {
         this.addOutput("obj", "object");
@@ -219,8 +296,19 @@ class ConstantFile {
     static inputProperties = { url: "url" };
 
     static title = "Const File";
-    static desc = "Load text, JSON, an ArrayBuffer or a Blob from a URL.";
-    static usage = "Connect url or set the url property; choose the response format with type. Dropped files must be selected again after reopening. Loading is asynchronous.";
+    static def = {
+        display_name: "Load File",
+        description: "Load text, JSON, an ArrayBuffer or a Blob from a URL.",
+        usage: "Connect url or set the url property; choose the response format with type. Dropped files must be selected again after reopening. Loading is asynchronous.",
+        search_aliases: ["read file", "open file", "fetch text", "import json"],
+        properties: {
+            url: { default: "", description: "The address of the file." },
+            type: { default: "text", description: "How to read the content: text, json, arraybuffer or blob." },
+        },
+        inputs: [{ name: "url", type: "string", property: "url", widget: false, tooltip: "The address of the file. Used instead of the setting while connected." }],
+        outputs: [{ name: "file", type: "string,number,boolean,array,object,arraybuffer,blob", tooltip: "The loaded content, in the format chosen in type." }],
+        examples: ["Set url to data.json and type to json: file gives the parsed value once it has loaded."],
+    };
 
     constructor() {
         this.addInput("url", "string");
@@ -386,16 +474,42 @@ class ConstantFile {
     };
 }
 ConstantFile.prototype.setValue = ConstantNumber.prototype.setValue;
-LiteGraph.registerNodeType("basic/file", ConstantFile);
 
 
 // to store json objects
 class JSONParse {
 
     static title = "JSON Parse";
-    static keywords = ["decode"];
-    static desc = "Parse JSON text when the parse action or button is used.";
-    static usage = "Connect json and trigger parse. The object output is updated before done fires; invalid JSON keeps the last successful value.";
+    static def = {
+        display_name: "JSON Parse",
+        description: "Parse JSON text when the parse action or button is used.",
+        usage: "Connect json and trigger parse. The object output is updated before done fires. When the text is not JSON, on_invalid decides: clear the object (the default), use the fallback, stop the graph, or keep the last object. Add the outputs failed, valid and error to handle it in the graph.",
+        keywords: ["decode"],
+        properties: {
+            on_invalid: { ...InvalidData.PROPERTY, values: { ...InvalidData.CHOICES, "Keep the last result": "keep" }, description: "What to do when the text is not JSON." },
+            fallback: { default: "", type: "string", description: "JSON text to use instead of text that is not JSON, when on_invalid is Use the fallback." },
+        },
+        inputs: [
+            { name: "parse", type: LiteGraph.ACTION, tooltip: "Read the text and parse it now." },
+            { name: "json", type: "string", tooltip: "The JSON text." },
+        ],
+        outputs: [
+            { name: "done", type: LiteGraph.EVENT, tooltip: "Fires when there is a new object." },
+            { name: "object", type: "object,array,string,number,boolean", tooltip: "The parsed value." },
+            { name: "failed", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the text is not JSON and no fallback was used." },
+            { name: "valid", type: "boolean", optional: true, tooltip: "False after text that is not JSON." },
+            { name: "error", type: "string", optional: true, tooltip: "What is wrong, or an empty text." },
+        ],
+        examples: [{ title: "Read a name", inputs: { json: '{"name": "Ada"}' }, outputs: { object: { name: "Ada" } } }],
+    };
+    // graphs from before on_invalid keep their last result until someone upgrades them
+    static upgrades = [{
+        id: "json-parse-clear-invalid",
+        title: "clear the object when the text is not JSON",
+        description: "Text that is not JSON clears the object, instead of keeping the last one.",
+        applies: (node) => node.properties.on_invalid === "keep",
+        apply: (node) => node.setProperty("on_invalid", "inherit"),
+    }];
 
     constructor() {
         this.addInput("parse", LiteGraph.ACTION);
@@ -403,25 +517,78 @@ class JSONParse {
         this.addOutput("done", LiteGraph.EVENT);
         this.addOutput("object", "object,array,string,number,boolean");
         this.widget = this.addWidget("button", "parse", "", this.parse.bind(this));
+        for (const [name, { default: value, type, values, description }] of Object.entries(JSONParse.def.properties)) {
+            this.addProperty(name, value, type, { ...(values ? { values } : {}), tooltip: description });
+        }
         this._str = null;
-        this._obj = null;
+        this._obj = undefined;
+    }
+
+    onGetOutputs() {
+        return JSONParse.def.outputs.filter((slot) => slot.optional).map(({ name, type }) => [name, type]);
+    }
+
+    onConfigure(info) {
+        // saved before the choice existed: it kept its last result, and does so until upgraded
+        if (Object.hasOwn(info.properties ?? {}, "on_invalid")) return;
+        this.properties.on_invalid = "keep";
+        this._obj ??= null;
     }
 
     parse() {
         // read the text now: the action can come before this node ever executed (graph stopped)
         const str = this.getInputData(1);
-        if (str == null || str === "") return;
-        try {
-            this._str = str;
-            this._obj = JSON.parse(str);
-            this.boxcolor = "#AEA";
-        } catch (err) {
-            this.boxcolor = "red";
+        const keeps = this.getInvalidDataPolicy() === "keep";
+        if (str == null || str === "") {
+            // no text is not an error: the node waits
+            if (keeps) return;
+            this.clearInvalidData();
+            this.publishObject(undefined);
             return;
         }
-        // the object output is set before "done" fires, so the nodes it triggers read the new object
-        this.setOutputData(1, this._obj);
+        this._str = str;
+        let value;
+        try {
+            value = JSON.parse(str);
+        } catch (error) {
+            this.boxcolor = "red";
+            if (keeps) return;
+            this.publishObject(undefined);
+            // the engine's message quotes the text, which may be private: only its position is reported
+            const position = /position (\d+)/.exec(error?.message)?.[1];
+            value = this.reportInvalidData({
+                slot: "json", expected: "JSON text",
+                reason: `not valid JSON${position === undefined ? "" : ` (at character ${Number(position) + 1})`}`,
+                fallback: this.readFallback(),
+            });
+            if (value === undefined) {
+                this.triggerFailed();
+                return;
+            }
+            this.publishObject(value);
+            this.triggerSlot(0);
+            return;
+        }
+        this.boxcolor = "#AEA";
+        this.clearInvalidData();
+        this.publishObject(value);
         this.triggerSlot(0);
+    }
+
+    /** the object output is set before an event fires, so the nodes it triggers read the new object */
+    publishObject(value) {
+        this._obj = value;
+        this.setOutputData(1, value);
+    }
+
+    triggerFailed() {
+        const index = this.outputs.findIndex((slot) => slot.name === "failed" && slot.type === LiteGraph.EVENT);
+        if (index >= 0) this.triggerSlot(index);
+    }
+
+    /** a new copy each time; undefined when the fallback is empty or is not JSON itself */
+    readFallback() {
+        try { return JSON.parse(this.properties.fallback); } catch { return undefined; }
     }
 
     onExecute() {
@@ -440,8 +607,18 @@ LiteGraph.registerNodeType("basic/jsonparse", JSONParse);
 class ConstantData {
 
     static title = "Const Data";
-    static desc = "A value parsed from JSON text.";
-    static usage = "Edit the json widget with any JSON value. Invalid JSON keeps the last successful value and marks the node red.";
+    static def = {
+        display_name: "Const Data",
+        description: "A value written as JSON.",
+        usage: "Write any JSON value in json, such as [1, 2] or {\"name\": \"Ada\"}. Text that is not JSON marks the node red and keeps the last value.",
+        search_aliases: ["json value", "literal"],
+        properties: {
+            value: { default: "", type: "string", description: "The JSON text." },
+        },
+        inputs: [],
+        outputs: [{ name: "data", type: "object,array,string,number,boolean", tooltip: "The value." }],
+        examples: [{ title: "A list", properties: { value: "[1, 2]" }, outputs: { data: [1, 2] } }],
+    };
 
     constructor() {
         this.addOutput("data", "object,array,string,number,boolean");
@@ -480,8 +657,22 @@ LiteGraph.registerNodeType("basic/data", ConstantData);
 class ConstantArray {
 
     static title = "Const Array";
-    static desc = "An array initialized from JSON or comma-separated JSON values.";
-    static usage = "Connect array to pass it through. Otherwise persistent retains mutations between executions; changing value resets the local array.";
+    static def = {
+        display_name: "Const Array",
+        description: "A list written as JSON or as values separated by commas.",
+        usage: "Write the items in array, or connect a list to pass it through. With persistent on, changes other nodes make to the list stay until value is edited.",
+        search_aliases: ["list", "const list"],
+        properties: {
+            value: { default: "[]", type: "string", description: "The items, as JSON or separated by commas." },
+            persistent: { default: false, type: "boolean", description: "Keep changes that other nodes make to the list." },
+        },
+        inputs: [{ name: "array", type: "array", tooltip: "A list to use instead of the saved one." }],
+        outputs: [
+            { name: "arrayOut", type: "array", tooltip: "The list." },
+            { name: "length", type: "number", tooltip: "How many items it has." },
+        ],
+        examples: [{ title: "Three numbers", properties: { value: "1, 2, 3" }, outputs: { arrayOut: [1, 2, 3], length: 3 } }],
+    };
 
     constructor() {
         this._value = [];
@@ -544,8 +735,15 @@ LiteGraph.registerNodeType("basic/array", ConstantArray);
 class ArrayLength {
 
     static title = "Array Length";
-    static desc = "Read the length of an array or array-like object.";
-    static usage = "Connect arr. Missing or unsupported input produces null instead of retaining a previous length.";
+    static def = {
+        display_name: "Array Length",
+        description: "Get how many items a list has.",
+        usage: "Connect arr. Anything that is not a list gives null. Length also counts the characters of a text.",
+        search_aliases: ["list length", "count items"],
+        inputs: [{ name: "arr", type: "array", tooltip: "The list." }],
+        outputs: [{ name: "length", type: "number", tooltip: "How many items it has, or null." }],
+        examples: [{ title: "Two items", inputs: { arr: ["a", "b"] }, outputs: { length: 2 } }],
+    };
 
     constructor() {
         this.addInput("arr", "array");
@@ -565,8 +763,21 @@ LiteGraph.registerNodeType("basic/array_length", ArrayLength );
 class SetArray {
 
     static title = "Set Array";
-    static desc = "Replace an existing array element in place.";
-    static usage = "Set index to a nonnegative position. Missing values and out-of-range indices leave the array unchanged; arr outputs the input reference.";
+    static def = {
+        display_name: "Set Array",
+        description: "Replace one item of a list, in the list itself.",
+        usage: "Set i to the position, from 0. This changes the connected list, so other nodes that use it see the change. A missing value or a position outside the list changes nothing.",
+        search_aliases: ["set item", "replace item"],
+        properties: {
+            index: { default: 0, type: "number", description: "The position of the item, from 0." },
+        },
+        inputs: [
+            { name: "arr", type: "array", tooltip: "The list to change." },
+            { name: "value", type: "", tooltip: "The new item." },
+        ],
+        outputs: [{ name: "arr", type: "array", tooltip: "The same list." }],
+        examples: [{ title: "The first item", inputs: { arr: [1, 2], value: 5 }, outputs: { arr: [5, 2] } }],
+    };
 
     constructor() {
         this.addInput("arr", "array");
@@ -599,14 +810,33 @@ class ArrayElement {
     static inputProperties = { index: "index" };
 
     static title = "Array[i]";
-    static desc = "Read an indexed element from an array, table or string.";
-    static usage = "Connect index or set its property. Numeric indices are floored; missing elements produce undefined.";
+    static def = {
+        display_name: "Array[i]",
+        description: "Get one item of a list, a table or a text.",
+        usage: "Set index on the node or wire it. 0 is the first item. A position outside the list gives no value.",
+        search_aliases: ["get item", "item at", "element", "index"],
+        properties: {
+            index: { default: 0, type: "number", description: "The position while index is not wired." },
+        },
+        inputs: [
+            { name: "array", type: "array,table,string", tooltip: "The list, table or text." },
+            { name: "index", type: "number", property: "index", tooltip: "The position, from 0." },
+        ],
+        outputs: [{ name: "value", type: "", tooltip: "The item, or no value." }],
+        examples: [{ title: "The second item", inputs: { array: ["a", "b"], index: 1 }, outputs: { value: "b" } }],
+    };
 
     constructor() {
         this.addInput("array", "array,table,string");
         this.addInput("index", "number");
         this.addOutput("value", "");
         this.addProperty("index", 0);
+        addBoundInput(this, "index", { step: 10, precision: 0 });
+    }
+
+    onConfigure() {
+        // graphs saved before these settings had controls keep their layout
+        NodeDefinitions.dropLooseControls(this);
     }
 
     onExecute() {
@@ -620,8 +850,18 @@ LiteGraph.registerNodeType("basic/array[]", ArrayElement);
 
 class ArrayAppend {
     static title = "Array Append";
-    static desc = "Append one element to a mutable array.";
-    static usage = "Each execution mutates the connected array once and outputs success. Repeated execution appends repeatedly.";
+    static def = {
+        display_name: "Array Append",
+        description: "Add an item to the end of a list, in the list itself.",
+        usage: "This changes the connected list on every run, so it grows by one item per step. Insert Item gives a new list instead.",
+        search_aliases: ["push", "add to list"],
+        inputs: [
+            { name: "array", type: "array", tooltip: "The list to change." },
+            { name: "element", type: 0, tooltip: "The item to add." },
+        ],
+        outputs: [{ name: "success", type: "boolean", tooltip: "True when it was added." }],
+        examples: [{ title: "Add 2", inputs: { array: [1], element: 2 }, outputs: { success: true } }],
+    };
 
     constructor() {
         this.addInput("array", "array");
@@ -647,8 +887,23 @@ class TableElement {
     static inputProperties = { row: "row", column: "col" };
 
     static title = "Table[row][col]";
-    static desc = "Read a cell from a table by row and column.";
-    static usage = "Connect row and col or use the row and column properties. Indices are floored; a missing row produces null.";
+    static def = {
+        display_name: "Table[row][col]",
+        description: "Get one cell of a table.",
+        usage: "Set row and col on the node or wire them. Both start at 0. A missing row gives null.",
+        search_aliases: ["get cell", "cell"],
+        properties: {
+            row: { default: 0, type: "number", description: "The row while row is not wired." },
+            column: { default: 0, type: "number", description: "The column while col is not wired." },
+        },
+        inputs: [
+            { name: "table", type: "table", tooltip: "The table: a list of rows." },
+            { name: "row", type: "number", property: "row", tooltip: "The row, from 0." },
+            { name: "col", type: "number", property: "column", tooltip: "The column, from 0." },
+        ],
+        outputs: [{ name: "value", type: "", tooltip: "The cell." }],
+        examples: ["With the table [[1, 2], [3, 4]], row 1 and col 0 give 3."],
+    };
 
     constructor() {
         this.addInput("table", "table");
@@ -657,6 +912,13 @@ class TableElement {
         this.addOutput("value", "");
         this.addProperty("row", 0);
         this.addProperty("column", 0);
+        addBoundInput(this, "row", { step: 10, precision: 0 });
+        addBoundInput(this, "col", { property: "column", step: 10, precision: 0 });
+    }
+
+    onConfigure() {
+        // graphs saved before these settings had controls keep their layout
+        NodeDefinitions.dropLooseControls(this);
     }
 
     onExecute() {
@@ -676,9 +938,20 @@ LiteGraph.registerNodeType("basic/table[][]", TableElement);
 class Variable {
 
     static title = "Variable";
-    static keywords = ["store", "global"];
-    static desc = "Read or write a named value in graph, library or global scope.";
-    static usage = "A connected in writes the variable on each execution. Without a wire, out reads it. Choose the scope using container.";
+    static def = {
+        display_name: "Variable",
+        description: "Read or write a named value that other nodes share.",
+        usage: "Connect in to write the variable on every run; without a wire, out reads it. Give varname the name, and choose with container who shares it.",
+        search_aliases: ["shared value", "get variable", "set variable"],
+        keywords: ["store", "global"],
+        properties: {
+            varname: { default: "myname", type: "string", description: "The name of the variable." },
+            container: { default: 0, type: "enum", values: { litegraph: 0, graph: 1, global: 2 }, description: "Who shares it: all graphs, this graph only, or the whole page." },
+        },
+        inputs: [{ name: "in", type: 0, tooltip: "The value to store." }],
+        outputs: [{ name: "out", type: 0, tooltip: "The stored value." }],
+        examples: ["Connect a number to one Variable named score, and read it from another Variable named score."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -735,8 +1008,15 @@ LiteGraph.registerNodeType("basic/variable", Variable);
 
 class Length {
     static title = "Length";
-    static desc = "Read the numeric length of any value with a length property.";
-    static usage = "Connect v to an array, string or array-like value. Missing lengths produce zero.";
+    static def = {
+        display_name: "Length",
+        description: "Get the length of a text or a list.",
+        usage: "Connect a text to count its characters or a list to count its items. A value without a length gives 0. Characters count as UTF-16 units: most letters are one, most emoji are two.",
+        search_aliases: ["text length", "list length", "count", "size", "number of items"],
+        inputs: [{ name: "v", type: 0, tooltip: "A text or a list." }],
+        outputs: [{ name: "out", type: "number", tooltip: "Its length, or 0." }],
+        examples: [{ title: "A text", inputs: { v: "Hello" }, outputs: { out: 5 } }],
+    };
 
     constructor() {
         this.addInput("v", 0);
@@ -752,8 +1032,14 @@ LiteGraph.registerNodeType("basic/length", Length);
 
 class Not {
     static title = "Not";
-    static desc = "Invert the JavaScript truthiness of a value.";
-    static usage = "Connect a. False, zero, an empty string, null and undefined produce true; truthy values produce false.";
+    static def = {
+        display_name: "Not",
+        description: "Turn true into false and false into true.",
+        usage: "0, false, empty text, null and a missing value give true. Everything else gives false. It does the same as NOT in Logic.",
+        inputs: [{ name: "a", type: 0, tooltip: "Any value." }],
+        outputs: [{ name: "out", type: "boolean", tooltip: "The opposite." }],
+        examples: [{ title: "0 is false", inputs: { a: 0 }, outputs: { out: true } }],
+    };
 
     constructor() {
         this.addInput("a", 0);
@@ -785,8 +1071,21 @@ function cancelBrowserActions(node) {
 class DownloadData {
 
     static title = "Download";
-    static desc = "Download the current data as a browser file.";
-    static usage = "Connect data and trigger download or press Download. Strings are saved directly; other values use JSON. Requires a browser.";
+    static def = {
+        display_name: "Download File",
+        description: "Download the current data as a browser file.",
+        usage: "Connect data and trigger download or press Download. Strings are saved directly; other values use JSON. Requires a browser.",
+        search_aliases: ["save file", "export json"],
+        properties: {
+            filename: { default: "data.json", description: "The name of the saved file." },
+        },
+        inputs: [
+            { name: "data", type: 0, tooltip: "The value to save. Text is saved as it is, other values as JSON." },
+            { name: "download", type: LiteGraph.ACTION, tooltip: "Starts the download." },
+        ],
+        outputs: [],
+        examples: ["Connect an object, set filename to settings.json and press Download."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -851,7 +1150,6 @@ class DownloadData {
         return this.title;
     }
 }
-LiteGraph.registerNodeType("basic/download", DownloadData);
 
 
 // Watch a value in the editor
@@ -865,12 +1163,21 @@ LiteGraph.registerNodeType("basic/download", DownloadData);
 class Watch {
 
     static title = "Watch";
-    static tags = ["debug"];
+    static def = {
+        display_name: "Watch",
+        description: "Show a value on the node, without changing it.",
+        usage: "Connect any value. Choose in display how to show it: as a line, as text, as a tree, or auto, which also tells when the type does not fit.",
+        keywords: ["inspect", "show", "preview"],
+        tags: ["debug"],
+        properties: {
+            display: { default: "value", type: "enum", values: ["value", "auto", "text", "tree"], description: "How to show the value." },
+        },
+        inputs: [{ name: "value", type: 0, tooltip: "The value to show." }],
+        outputs: [],
+        examples: ["Connect the result of a calculation to see it while the graph runs."],
+    };
     // a display node: drawn whole in Live mode unless the node says otherwise (flags.live)
     static live = true;
-    static keywords = ["inspect", "show", "preview"];
-    static desc = "Inspect any input value using a value, text or tree display.";
-    static usage = "Connect value and choose display in properties. Watch observes the value without modifying it.";
 
     /** displays by name: {setup?(node), execute?(node), connectionChanged?(node), draw?(node, ctx, ...), mouseDown?(node, e, pos), menu?(node, canvas)} */
     static displays = {
@@ -1181,8 +1488,15 @@ LiteGraph.registerNodeReplacement({
 class Cast {
 
     static title = "Cast";
-    static desc = "Pass a value through without restricting its slot type.";
-    static usage = "Use to bridge slot declarations. The value is not converted or copied.";
+    static def = {
+        display_name: "Cast",
+        description: "Pass a value on to an input of another type.",
+        usage: "Use it where two types cannot be wired but you know that the value fits. The value itself is not converted; use To Number, To String or To Boolean for that.",
+        search_aliases: ["bridge types"],
+        inputs: [{ name: "in", type: 0, tooltip: "Any value." }],
+        outputs: [{ name: "out", type: 0, tooltip: "The same value." }],
+        examples: [{ title: "Unchanged", inputs: { in: 5 }, outputs: { out: 5 } }],
+    };
 
     constructor() {
         this.addInput("in", 0);
@@ -1202,10 +1516,25 @@ class Console {
     static inputProperties = { msg: "msg" };
 
     static title = "Console";
-    static tags = ["debug"];
-    static keywords = ["log", "print"];
-    static desc = "Write a message to the host console.";
-    static usage = "Connect msg or set its property. Trigger log, warn or error to choose the console level. Enable include_payload to log the incoming payload as the second argument.";
+    static def = {
+        display_name: "Console",
+        description: "Write a message to the console of the browser or host.",
+        usage: "Send log, warn or error to choose the level. Set msg in Details or wire it. Turn include_payload on to write what the event carries too.",
+        keywords: ["log", "print"],
+        tags: ["debug"],
+        properties: {
+            msg: { default: "", type: "string", description: "The message while msg is not wired." },
+            include_payload: { default: false, type: "boolean", description: "Also write what the event carries." },
+        },
+        inputs: [
+            { name: "log", type: LiteGraph.ACTION, tooltip: "Writes the message." },
+            { name: "msg", type: 0, property: "msg", widget: false, tooltip: "The message." },
+            { name: "warn", type: LiteGraph.ACTION, optional: true, tooltip: "Writes a warning." },
+            { name: "error", type: LiteGraph.ACTION, optional: true, tooltip: "Writes an error." },
+        ],
+        outputs: [],
+        examples: ["Connect a button to log and set msg to Clicked."],
+    };
 
     constructor() {
         this.mode = LiteGraph.ON_EVENT;
@@ -1250,9 +1579,19 @@ LiteGraph.registerNodeType("basic/console", Console);
 class Alert {
 
     static title = "Alert";
+    static def = {
+        display_name: "Alert",
+        description: "Show a browser alert in response to an action.",
+        usage: "Set msg or edit Text, then trigger the action input. Requires a browser.",
+        search_aliases: ["message box", "popup", "dialog"],
+        properties: {
+            msg: { default: "", description: "The text of the alert." },
+        },
+        inputs: [{ name: "", type: LiteGraph.ACTION, tooltip: "Shows the alert." }],
+        outputs: [],
+        examples: ["Set msg to Done and connect the event of a Button: each press shows the message."],
+    };
     static tags = ["debug"];
-    static desc = "Show a browser alert in response to an action.";
-    static usage = "Set msg or edit Text, then trigger the action input. Requires a browser.";
 
     constructor() {
         this.mode = LiteGraph.ON_EVENT;
@@ -1279,15 +1618,28 @@ class Alert {
 
     static color = "#510";
 }
-LiteGraph.registerNodeType("basic/alert", Alert);
 
 
 // Executes simple code
 class NodeScript {
 
     static title = "Script";
-    static desc = "Execute opt-in JavaScript with a 256-character source limit.";
-    static usage = "Set onExecute to a function body using A, B, optional C, DATA and node. Requires LiteGraph.allow_scripts and trusted code; this is not a sandbox.";
+    static def = {
+        display_name: "Script",
+        description: "Execute opt-in JavaScript with a 256-character source limit.",
+        usage: "Set onExecute to a function body using A, B, optional C, DATA and node. Requires LiteGraph.allow_scripts and trusted code; this is not a sandbox.",
+        search_aliases: ["javascript", "code", "custom function"],
+        properties: {
+            onExecute: { default: "return A;", description: "The body of the function. It can use A, B, C, DATA and node." },
+        },
+        inputs: [
+            { name: "A", type: 0, tooltip: "A value the code reads as A." },
+            { name: "B", type: 0, tooltip: "A value the code reads as B." },
+            { name: "C", type: 0, optional: true, tooltip: "A value the code reads as C." },
+        ],
+        outputs: [{ name: "out", type: 0, tooltip: "What the code returns." }],
+        examples: ["With LiteGraph.allow_scripts on, the code return A + B; adds the two inputs."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -1368,15 +1720,32 @@ class NodeScript {
 
     static widgets_info = { onExecute: { type: "code" } };
 }
-LiteGraph.registerNodeType("basic/script", NodeScript);
 
 
 class GenericCompare {
     static inputProperties = { A: "A", B: "B" };
 
     static title = "Compare *";
-    static desc = "Compare values by type and shallow own-property equality.";
-    static usage = "Connect A and B or set their properties. Choose == or !=; true and false are complementary. Nested objects compare by reference.";
+    static def = {
+        display_name: "Compare *",
+        description: "Compare two values of any type.",
+        usage: "Texts and numbers are equal when they are the same and have the same type. Objects and lists are equal when their own fields are; nested objects must be the same object. Use Equal for numbers.",
+        search_aliases: ["equal any", "same value", "deep equal"],
+        properties: {
+            A: { default: 1, type: "number", description: "The first value while A is not wired." },
+            B: { default: 1, type: "number", description: "The second value while B is not wired." },
+            OP: { default: "==", type: "enum", values: ["==", "!="], description: "Test for equal (==) or different (!=)." },
+        },
+        inputs: [
+            { name: "A", type: 0, property: "A", widget: false, tooltip: "The first value." },
+            { name: "B", type: 0, property: "B", widget: false, tooltip: "The second value." },
+        ],
+        outputs: [
+            { name: "true", type: "boolean", tooltip: "The result of the test." },
+            { name: "false", type: "boolean", tooltip: "The opposite." },
+        ],
+        examples: [{ title: "Two texts", inputs: { A: "red", B: "red" }, outputs: { true: true, false: false } }],
+    };
 
     constructor() {
         this.addInput("A", 0);
@@ -1426,11 +1795,122 @@ class GenericCompare {
 }
 LiteGraph.registerNodeType("basic/CompareValues", GenericCompare);
 
+// ---- values: tests and conversions ------------------------------------------------------------
+
+/** what a type name in this pack means: JavaScript's typeof, with null, array and NaN told apart */
+const typeNameOf = (value) => value === null ? "null" : Array.isArray(value) ? "array" : Number.isNaN(value) ? "nan" : typeof value;
+/** a value a calculation can go on with: 0, false and empty text are usable */
+const isUsable = (value) => value !== undefined && value !== null && !(typeof value === "number" && !Number.isFinite(value));
+
+defineDataNode("basic/null", {
+    display_name: "Null", category: "basic/values", search_aliases: ["nothing", "none", "empty value"],
+    description: "The value null: a value that is there, and says there is nothing.",
+    usage: "Use it to clear a field, as JSON does. It differs from an input without a wire, which has no value at all.",
+    outputs: [{ name: "null", type: 0, tooltip: "Always null." }],
+    examples: [{ title: "Null", outputs: { null: null } }],
+}, () => null);
+
+defineDataNode("basic/type_of", {
+    display_name: "Type Of", category: "basic/values", search_aliases: ["typeof", "kind of value"],
+    description: "Get the type of a value as text.",
+    usage: "The result is number, nan, string, boolean, array, object, function, null or undefined. A wire without a value gives undefined.",
+    inputs: [{ name: "value", type: 0, nullable: true, tooltip: "Any value." }],
+    outputs: [{ name: "type", type: "string", tooltip: "The name of the type." }],
+    examples: [{ title: "A list", inputs: { value: [1, 2] }, outputs: { type: "array" } }],
+}, typeNameOf);
+
+for (const [type, title, aliases, description, usage, test, sample] of [
+    ["is_defined", "Is Defined", ["exists", "has value"], "Test whether there is a value.", "Null counts as a value, and so do 0, false and empty text. Only a missing value gives false.", (value) => value !== undefined, 0],
+    ["is_null", "Is Null", ["is nothing"], "Test whether a value is null.", "A missing value is not null: it gives false. Use Is Defined to test for that.", (value) => value === null, null],
+    ["is_valid", "Is Valid", ["is usable", "check value", "is nan"], "Test whether a value can be used.", "Missing values, null, NaN and infinite numbers give false. 0, false and empty text give true. Put it after a division to catch division by zero.", isUsable, 0],
+]) {
+    defineDataNode(`basic/${type}`, {
+        display_name: title, category: "basic/values", search_aliases: aliases, description, usage,
+        inputs: [{ name: "value", type: 0, nullable: true, tooltip: "Any value." }],
+        outputs: [{ name: "result", type: "boolean", tooltip: description }],
+        examples: [{ title: `${title}: ${sample}`, inputs: { value: sample }, outputs: { result: true } }],
+    }, test);
+}
+
+defineDataNode("basic/to_boolean", {
+    display_name: "To Boolean", category: "basic/values", search_aliases: ["convert to boolean", "yes or no", "parse boolean"],
+    description: "Convert a number or a yes/no word to true or false.",
+    usage: "0 and NaN are false, other numbers are true. The words true, yes, on and 1 are true; false, no, off, 0 and empty text are false, in any case. Other texts, lists and objects are invalid data. Use NOT to test for any value instead.",
+    validates: true,
+    inputs: [{ name: "value", type: 0, tooltip: "A boolean, a number or a word." }],
+    outputs: [{ name: "result", type: "boolean", tooltip: "True or false." }],
+    examples: [{ title: "A word", inputs: { value: "No" }, outputs: { result: false } }],
+}, (value) => {
+    if (typeof value === "boolean") return value;
+    if (typeof value === "number") return value !== 0 && !Number.isNaN(value);
+    const word = typeof value === "string" ? value.trim().toLowerCase() : null;
+    if (["true", "yes", "on", "1"].includes(word)) return true;
+    if (["false", "no", "off", "0", ""].includes(word)) return false;
+    throw new DataProblem(word === null ? `expected a boolean, a number or a word, got ${typeNameOf(value)}` : "the text is not a yes or no word");
+});
+
+defineDataNode("basic/json_stringify", {
+    display_name: "JSON Stringify", category: "basic/values", search_aliases: ["to json", "encode", "serialize"],
+    description: "Turn a value into JSON text.",
+    usage: "Set indent to 2 for text that is easy to read. JSON Parse reads it back. A value that JSON cannot hold, such as an object that contains itself, is invalid data.",
+    validates: true,
+    inputs: [
+        { name: "value", type: 0, nullable: true, tooltip: "The value to write. Null gives the text null." },
+        dataInput("indent", "number", 0, "Spaces per level, from 0 to 10. 0 writes one line.", { min: 0, max: 10, step: 10, precision: 0 }),
+    ],
+    outputs: [{ name: "json", type: "string", tooltip: "The JSON text." }],
+    examples: [{ title: "An object", inputs: { value: { name: "Ada" } }, outputs: { json: "{\"name\":\"Ada\"}" } }],
+}, (value, indent) => {
+    if (value === undefined) return undefined; // nothing to write yet
+    let text;
+    // the engine's message can quote keys of the value, so it is not passed on
+    try { text = JSON.stringify(value, null, indent); } catch { throw new DataProblem("the value cannot be written as JSON"); }
+    if (text === undefined) throw new DataProblem(`JSON has no ${typeof value} values`);
+    return text;
+});
+
+defineDataNode("basic/coalesce", {
+    display_name: "Coalesce", category: "basic/values", search_aliases: ["first value", "default value", "??"],
+    description: "Get the first input that has a value.",
+    usage: "Wire the preferred source first and the replacement after it. Null and missing values are skipped; 0, false and empty text are values. A free input appears when the last one is wired.",
+    inputs: [{ name: "value 1", type: 0, nullable: true, tooltip: "Used when it has a value." }, { name: "value 2", type: 0, nullable: true, tooltip: "Used when the ones above have none." }],
+    outputs: [{ name: "result", type: 0, tooltip: "The first value that is not null or missing." }],
+    dynamic: { inputs: { type: 0, pattern: "value #", min: 2 } },
+    examples: [{ title: "0 is a value", inputs: { "value 1": 0, "value 2": 5 }, outputs: { result: 0 } }],
+}, function () {
+    return this.wiredValues().find((value) => value !== null);
+}, growingInputs({ name: (index) => `value ${index + 1}` }));
+
+defineDataNode("basic/fallback", {
+    display_name: "Fallback", category: "basic/values", search_aliases: ["if missing", "or else", "replace invalid"],
+    description: "Replace a value that is missing or invalid, and tell that it was replaced.",
+    usage: "Wire the value and what to use instead. Missing values, null, NaN and infinite numbers are replaced. used is true while the fallback is in place, so the graph can show it.",
+    inputs: [{ name: "value", type: 0, nullable: true, tooltip: "The preferred value." }, { name: "fallback", type: 0, nullable: true, tooltip: "Used while the value cannot be used." }],
+    outputs: [{ name: "result", type: 0, tooltip: "The value, or the fallback." }, { name: "used", type: "boolean", tooltip: "True while the fallback is in place." }],
+    examples: [{ title: "Not a number", inputs: { value: NaN, fallback: 0 }, outputs: { result: 0, used: true } }],
+}, (value, fallback) => isUsable(value) ? [value, false] : [fallback, true]);
+
+defineDataNode("basic/assert", {
+    display_name: "Assert", category: "basic/values", search_aliases: ["check", "validate", "expect", "require"], tags: ["debug"],
+    description: "Pass a value on while a condition holds, and report a problem when it does not.",
+    usage: "Wire a test to condition and write what went wrong in message. While the condition is false the result is cleared and the message is reported. Set on_invalid to Stop the graph to stop there. The message is shown to the user, so keep private data out of it.",
+    validates: true,
+    inputs: [
+        { name: "value", type: 0, nullable: true, tooltip: "Passed on unchanged." },
+        { name: "condition", type: 0, tooltip: "The check. Any value counts as true or false; without one the node waits." },
+        dataInput("message", "string", "The check failed", "What to report."),
+    ],
+    outputs: [{ name: "result", type: 0, tooltip: "The value while the condition holds." }],
+    examples: [{ title: "A passed check", inputs: { value: 5, condition: true }, outputs: { result: 5 } }],
+}, (value, condition, message) => {
+    if (!condition) throw new DataProblem(message || "The check failed");
+    return value;
+});
+
 // execution needs (Wave 6): pure readers run on request in the ancestors model
 LiteGraph.declareNodeExecution(["basic/array_length", "basic/array[]", "basic/table[][]", "basic/cast", "basic/CompareValues"], { pure: true });
 // declaration pass (flows track): constants and conversions are pure; alert only reacts to events
 LiteGraph.declareNodeExecution(["basic/const", "basic/boolean", "basic/string", "basic/data", "basic/array", "basic/length", "basic/not"], { pure: true });
-LiteGraph.declareNodeExecution(["basic/alert"], { default_mode: LiteGraph.ON_EVENT });
 // volatile (FLW-02, flows step 4): they read time or outside state; ON_REQUEST runs them once per call
 // scope (a step, an event, a loop iteration, a Sequence output)
 LiteGraph.declareNodeExecution(["basic/time"], { pure: "volatile" });
@@ -1440,3 +1920,19 @@ LiteGraph.declareNodeExecution(["basic/time"], { pure: "volatile" });
 // basic/console, basic/download, basic/jsonparse, basic/data_store, basic/watch.
 
 LiteGraph.packs.close("litegraph/basic");
+
+// these need a browser, not only data: they have their own pack, and keep their saved type names
+LiteGraph.packs.open({ id: "litegraph/browser", version: LiteGraph.VERSION, title: "Browser files and dialogs", description: "Load a file, download data and show a browser alert.", tags: ["browser", "file", "dialog"], tier: "specialist", builtin: true });
+LiteGraph.registerNodeType("basic/file", ConstantFile);
+LiteGraph.registerNodeType("basic/download", DownloadData);
+LiteGraph.registerNodeType("basic/alert", Alert);
+LiteGraph.declareNodeExecution(["basic/alert"], { default_mode: LiteGraph.ON_EVENT });
+// what these node types need from the runtime (see LiteGraph.declareCapabilities)
+LiteGraph.declareCapabilities("basic/file", ["network"]);
+LiteGraph.declareCapabilities(["basic/download", "basic/alert"], ["browser", "dom"]);
+LiteGraph.packs.close("litegraph/browser");
+
+// code and live objects: src/nodes/objects.js adds to this pack
+LiteGraph.packs.open({ id: "litegraph/scripting", version: LiteGraph.VERSION, title: "Scripting", description: "Run trusted JavaScript and call methods on live objects. Code runs only while LiteGraph.allow_scripts is on.", tags: ["script", "code"], tier: "specialist", builtin: true });
+LiteGraph.registerNodeType("basic/script", NodeScript);
+LiteGraph.packs.close("litegraph/scripting");

@@ -13,9 +13,19 @@ export const isRerouteNode = (node) => node?.type === "Reroute";
  */
 export class RerouteNode {
     static title = "Reroute";
-    static desc = "Passes its input to every link of its output (legacy reroute node, as in ComfyUI). Native reroutes do the same without a node.";
-    static usage = "Loaded from documents made with Reroute nodes. Right click → Convert to native reroutes, or the command Convert Reroute nodes to native reroutes.";
-    static keywords = ["reroute", "pass", "through", "comfyui"];
+    static def = {
+        description: "Pass a value on to several nodes (the reroute node of ComfyUI documents).",
+        usage: "Documents made with Reroute nodes open and run as they are. For new graphs, reroute the wire itself. Right click → Convert to native reroutes, or the command Convert Reroute nodes to native reroutes, replaces these nodes.",
+        search_aliases: ["pass through", "dot"],
+        keywords: ["reroute", "pass", "through", "comfyui"],
+        properties: {
+            showOutputText: { default: false, description: "Saved for ComfyUI: show the type beside the output." },
+            horizontal: { default: false, description: "Saved for ComfyUI: slots at the top and bottom." },
+        },
+        inputs: [{ name: "", type: "*", tooltip: "Any value." }],
+        outputs: [{ name: "", type: "*", tooltip: "The same value." }],
+        examples: [{ title: "The value is unchanged", inputs: { "": 5 }, outputs: { "": 5 } }],
+    };
     static skip_list = true;
     static title_mode = 1; // LiteGraph.NO_TITLE (no import: litegraph.js imports this module)
     static collapsable = false;
