@@ -37,7 +37,7 @@ Graphs saved by 0.18.3-rc.4 load and save without a loss for every built-in type
 | Upgrades applied twice | 1 offered (JSON Parse), none the second time |
 
 - The stages of `check` ran separately on Node 22, on the working tree.
-- **Clean clone:** `ci:local --full` ran on the phase 7 commit: `d470820b`, Jest 2,172, integration 274, browser 50/50, parity 5/5, audit without findings, packed install on Bun and Node.js. It failed one Bun test, for the default code and last digit described here; both are fixed. The ComfyUI probes were skipped there and ran separately, see above. This phase still needs its own clean-clone run once it is committed.
+- **Clean clone:** `ci:local --full` ran on the phase 7 commit: `d470820b`, Jest 2,172, integration 274, browser 50/50, parity 5/5, audit without findings, packed install on Bun and Node.js. It failed one Bun test, for the default code and last digit described here; both are fixed. The ComfyUI probes were skipped there and ran separately, see above.
 
 - **Going back to rc.4:** its bundle opened a graph with all 349 types saved by this version. Every node, value and wire was kept, also after opening the result here again. Two things differ, and are faults of rc.4 fixed here: it resets the size of a JSON Editor, and renames the output of an unnamed Shader Uniform.
 - **Old spelling:** subgraph slots in two of the oldest fixtures write "any type" as `""` or `0`, and as `"*"` from the second save. They mean the same; the test allows that and nothing else.
@@ -57,8 +57,21 @@ Medians of 12 interleaved runs on Node 22. The rc.4 bundle has 249 types, this o
 - **Running** 1,000 nodes shows no difference in Node.js or Firefox.
 - **Firefox** never had the cost: the copy itself takes 17 instead of 30 ms, which does not show in the load time.
 
+## Merge with `LG/dev`
+
+`LG/dev` @ `87c72d04`, with the [interop](2026-12-23-interop-react-flow.md) work, was merged into the branch as `d527af63`. Both sides are kept.
+
+- **Found while merging:** graphs of other editors did not follow a host policy. Ctrl+V and the dialog pasted while pasting was locked, and Replace graph would have emptied a graph where creating nodes was locked. They now ask first, and say why they refuse.
+- **Clean clone of the merge commit**, `ci:local --full`:
+
+  ```
+  Local-CI: pass d527af6 node22.23.4 jest 2226/2228 int 287/287 browser 53/53 execution parity 5/5 snapshot ok audit 0 pack bun 11/11, node 11/11 comfy skip bun 287/287
+  ```
+
+  The two Jest tests that did not run are the known todo entries.
+- **Run separately on the merged tree:** `check:shaders` passes; ComfyUI probes 79/79, no content difference in 41 files.
+
 ## Left open
 
-- **Merge into `LG/dev`:** a trial merge conflicts only in `CHANGES.md`, `agents/executions/README.md` and the codebase map. The merged result needs its own local CI run.
 - **The example editor offers every pack**, although the plan says Standard should offer only Essential and Extended. This needs a maintainer's choice.
 - Items that need hardware, services or other browsers are in the [compatibility charter](../../docs/compatibility.md#what-is-not-verified).
