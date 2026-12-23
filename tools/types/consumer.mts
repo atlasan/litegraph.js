@@ -7,7 +7,7 @@ import DefaultLibraryManager, {
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
-import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -222,6 +222,8 @@ const removeFormat: () => void = Interop.registerFormat({
 const removeTool: () => void = Interop.registerFormat(reactFlowFormat({ id: 'my-tool', title: 'My tool', knows: (item) => !!item.data?.mine, ports: () => [{ key: 'a', dir: 'in' }] }));
 void removeTool;
 const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
+const nextName: string | undefined = n8nFormat.newKey?.('Fetch', new Set(['Fetch']));
+void nextName;
 void [nextId, reteFormat.id];
 declare const interopCanvas: Parameters<typeof Interop.insert>[0];
 const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !!on.graph);

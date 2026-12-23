@@ -28,14 +28,6 @@ const nmEntries = (port) => (nmObject(port) && Array.isArray(port.connections) ?
 /** an id as the editor would write it: a number stays a number */
 const nmId = (key, like) => (typeof like === "number" && nmNumeric(key) ? Number(key) : key);
 
-/** the part of a JSON file that `test` accepts: the file itself or one of its fields; `more` counts others */
-function nmFind(json, test) {
-    if (!nmObject(json)) return null;
-    if (test(json)) return { path: null, graph: json, more: 0 };
-    const paths = Object.keys(json).filter((key) => test(json[key]));
-    return paths.length ? { path: paths[0], graph: json[paths[0]], more: paths.length - 1 } : null;
-}
-
 // ---- Rete v1 ----
 
 const reteDialect = {
@@ -123,14 +115,14 @@ function nodeMapFormat(dialect) {
         },
 
         detect(_text, json) {
-            const found = nmFind(json, dialect.isGraph);
+            const found = Interop._find(json, dialect.isGraph);
             return found ? dialect.certainty(found.graph) : 0;
         },
 
         parse(_text, json, { issue, keepSecrets }) {
             if (json === undefined) throw new Error("the text is not valid JSON");
             const doc = nmCopy(json);
-            const found = nmFind(doc, dialect.isGraph);
+            const found = Interop._find(doc, dialect.isGraph);
             if (!found) throw new Error("there are no nodes in the text");
             const { path, graph, more } = found;
             const foreign = { nodes: [], edges: [], groups: [] };

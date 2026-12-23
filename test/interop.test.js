@@ -72,9 +72,9 @@ describe('shared', () => {
     test('registering is explicit, by format, and repeatable', () => {
         expect(registerInterop()).toEqual([]);
         expect(() => registerInterop({ only: ['nope'] })).toThrow(/nope/);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['drawflow', 'flowise', 'langflow', 'node-red', 'react-flow', 'rete', 'unreal']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'drawflow', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete', 'unreal']);
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', false);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['drawflow', 'flowise', 'langflow', 'node-red', 'react-flow', 'rete']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'drawflow', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete']);
         expect(Interop.read(unrealText).issues[0].code).toBe('unknown-format');
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', true);
         expect(Interop.read(unrealText).ok).toBe(true);
@@ -88,6 +88,15 @@ describe('shared', () => {
         expect(byKey('c').inputs.map((input) => input.interop_port)).toEqual(['i', 'i']);
         expect(byKey('c').inputs.every((input) => input.link != null)).toBe(true);
         expect(JSON.parse(Interop.write(graph, { format: 'toy' }).text)).toEqual({ toy: ['a', 'b', 'c'], wires: [['a', 'c'], ['b', 'c']] });
+    });
+
+    test('a pasted node of any kind keeps the size it was given', () => {
+        const own = LiteGraph.createNode('own/source');
+        graph.add(own);
+        own.setSize([330, 170]);
+        canvas.selectNodes([own]);
+        const [copy] = canvas.insertFragment(canvas.serializeSelection(), [500, 500]).nodes;
+        expect([...copy.size]).toEqual([330, 170]);
     });
 
     test('inserting is one undo step, and redo brings the same graph back', () => {
@@ -302,7 +311,7 @@ describe('dialogs and menus', () => {
         expect(add.disabled).toBe(true);
         type('hello');
         expect(add.disabled).toBe(true);
-        expect(panel.querySelector('.interop-report').textContent).toMatch(/not a graph of Drawflow, .*Unreal Engine/);
+        expect(panel.querySelector('.interop-report').textContent).toMatch(/not a graph of BaklavaJS, .*Unreal Engine/);
         type(unrealText.replace('ReceiveBeginPlay', '<img src=x>'));
         expect(panel.querySelector('.interop-report').textContent).toMatch(/^Unreal Engine: 3 nodes, 2 wires/);
         expect(panel.querySelector('img')).toBeNull();
@@ -567,6 +576,12 @@ describe('dropped files', () => {
         expect(graph.validateLinks().ok).toBe(true);
         graph.actionHistoryBack();
         expect(graph._nodes).toHaveLength(before);
+    });
+
+    test('a .canvas file is read like a .json file', async () => {
+        const card = (id, x) => ({ id, type: 'text', text: id, x, y: 0, width: 250, height: 120 });
+        button(await drop('plan.canvas', JSON.stringify({ nodes: [card('a', 0), card('b', 400)], edges: [] })), 'Add to graph').click();
+        expect(graph._nodes.map((node) => node.title)).toEqual(['a', 'b']);
     });
 
     test('the host opens other files as before, once; a taken file is not opened', async () => {
@@ -970,5 +985,250 @@ describe('Rete v1 and Drawflow', () => {
             expect(ids).not.toContain('rete');
             expect(ids).not.toContain('drawflow');
         }
+    });
+});
+
+describe('BaklavaJS, JSON Canvas and n8n', () => {
+    const put = (source, options = {}) => Interop.insert(canvas, typeof source === 'string' ? source : JSON.stringify(source), { pos: [310, 70], ...options });
+    const out = (format, options = {}) => {
+        const result = Interop.write(graph, { format, ...options });
+        if (!result.ok) throw new Error(result.issues[0].message);
+        return { ...result, json: JSON.parse(result.text) };
+    };
+    const copyAll = () => {
+        canvas.selectNodes(graph._nodes.slice());
+        return canvas.insertFragment(canvas.serializeSelection(), [3000, 3000]).nodes;
+    };
+    const reopened = (format) => {
+        const again = new LGraph();
+        again.configure(plain(graph.serialize()));
+        return JSON.parse(Interop.write(again, { format }).text);
+    };
+
+    const baklava2 = () => ({
+        graph: { id: 'g1', nodes: [
+            { type: 'Math', id: 'm', title: 'Sum', inputs: { a: { id: 'm-a', value: 1 }, b: { id: 'm-b', value: 2 }, token: { id: 'm-t', value: 'abc' } }, outputs: { out: { id: 'm-out', value: 0 } }, position: { x: 10, y: 20.5 }, width: 200, twoColumn: false },
+            { type: '__baklava_GraphNode-t1', id: 's', title: 'Sub', inputs: { 'p-1': { id: 's-1', value: 0 } }, outputs: {}, position: { x: 400, y: 20 }, width: 200, twoColumn: false, graphState: { id: 'x', nodes: [], connections: [], inputs: [{ id: 'p-1', nodeId: 'q', nodeInterfaceId: 'r', name: 'Speed' }], outputs: [] } },
+        ], connections: [{ id: 'c1', from: 'm-out', to: 's-1' }], inputs: [], outputs: [], panning: { x: 1, y: 2 }, scaling: 0.8 },
+        graphTemplates: [{ id: 't1', name: 'Tpl', nodes: [], connections: [], inputs: [], outputs: [] }],
+    });
+    const baklava1 = () => ({
+        nodes: [
+            { type: 'Src', id: 'n_1', name: 'Source', options: [['Mode', 'fast']], state: { k: 1 }, interfaces: [['Out', { id: 'ni_1', value: null }]], position: { x: 0, y: 0 }, width: 200, twoColumn: false, customClasses: '' },
+            { type: 'Dst', id: 'n_2', name: 'Target', options: [], state: {}, interfaces: [['In', { id: 'ni_2', value: 5 }], ['Free', { id: 'ni_3', value: 6 }]], position: { x: 300, y: 0 }, width: 200, twoColumn: false, customClasses: '' },
+        ],
+        connections: [{ id: '7', from: 'ni_1', to: 'ni_2' }], panning: { x: 0, y: 0 }, scaling: 1,
+    });
+
+    test('BaklavaJS: both versions come back equal; subgraphs are kept and name their ports', () => {
+        const result = put(baklava2(), { keepSecrets: true });
+        expect(result).toMatchObject({ format: 'baklava', counts: { nodes: 2, wires: 1, groups: 1 } });
+        expect(codes(result)).toEqual(['subgraphs-kept']);
+        expect(byKey('m').properties).toEqual({ a: 1, b: 2, token: 'abc' });
+        expect(byKey('s').inputs.map((input) => input.name)).toEqual(['Speed']);
+        expect(reopened('baklava')).toEqual(baklava2());
+        graph.clear();
+        const old = put(baklava1());
+        expect(codes(old)).toEqual(['guessed-ports']);
+        expect(byKey('n_1').outputs.map((output) => output.name)).toEqual(['Out']);
+        expect(byKey('n_2').inputs.map((input) => input.name)).toEqual(['In', 'Free']);
+        expect(reopened('baklava')).toEqual(baklava1());
+    });
+
+    test('BaklavaJS: settings, titles and wires are written; copies have ids of their own', () => {
+        const result = put(baklava2());
+        expect(result.issues.find((issue) => issue.code === 'secrets-removed').message).toMatch(/Sum \(token\)/);
+        Object.assign(byKey('m').properties, { a: 9, nope: 1 });
+        byKey('m').title = 'Total';
+        byKey('s').disconnectInput(0);
+        byKey('m').connect(0, byKey('s'), 0);
+        const edited = out('baklava');
+        expect(codes(edited)).toEqual(['unknown-setting']);
+        expect(edited.json.graph.nodes[0]).toMatchObject({ title: 'Total', inputs: { a: { id: 'm-a', value: 9 }, token: { value: '' } } });
+        expect(edited.json.graph.connections).toEqual([expect.objectContaining({ from: 'm-out', to: 's-1' })]);
+        delete byKey('m').properties.nope;
+        copyAll();
+        const { nodes, connections } = out('baklava').json.graph;
+        const ids = nodes.flatMap((node) => [node.id, ...Object.values(node.inputs).map((entry) => entry.id), ...Object.values(node.outputs).map((entry) => entry.id)]);
+        expect(new Set(ids).size).toBe(14);
+        expect(ids).toHaveLength(14);
+        expect(connections).toHaveLength(2);
+        expect(connections[1]).toMatchObject({ from: nodes[2].outputs.out.id, to: nodes[3].inputs['p-1'].id });
+    });
+
+    test('BaklavaJS: nodes exported without their file are a file BaklavaJS can open', () => {
+        put(baklava2());
+        const { json } = out('baklava', { nodes: [byKey('m')], groups: [] });
+        expect(json).toMatchObject({ graph: { nodes: [{ id: 'm' }], connections: [], inputs: [], outputs: [] }, graphTemplates: [] });
+        graph.clear();
+        put(baklava1());
+        expect(out('baklava', { nodes: [byKey('n_1')], groups: [] }).json).toMatchObject({ nodes: [{ id: 'n_1' }], connections: [], scaling: 1 });
+    });
+
+    const board = () => ({
+        nodes: [
+            { id: 'grp', type: 'group', x: -40, y: -60, width: 700, height: 300, color: '4', label: 'Plan' },
+            { id: 't1', type: 'text', text: '# Idea\nMore <img src=x>', x: 0, y: 0, width: 250, height: 120, color: '1' },
+            { id: 'f1', type: 'file', file: 'notes/Deep note.md', subpath: '#Part', x: 350, y: 0, width: 250, height: 120, custom: true },
+            { id: 'l1', type: 'link', url: 'https://example.com/', x: 900, y: 0, width: 300, height: 200 },
+        ],
+        edges: [
+            { id: 'e1', fromNode: 't1', fromSide: 'bottom', toNode: 'f1', toSide: 'top', toEnd: 'none', label: 'see' },
+            { id: 'e2', fromNode: 'grp', fromSide: 'right', toNode: 'l1', toSide: 'left' },
+            { id: 'e3', fromNode: 'f1', toNode: 'gone' },
+        ],
+    });
+
+    test('JSON Canvas: cards keep size, colour and text, groups are groups; the file comes back equal', () => {
+        const result = put(board());
+        expect(result).toMatchObject({ format: 'json-canvas', counts: { nodes: 3, wires: 1, groups: 1 } });
+        expect(codes(result)).toEqual(['outside-wires', 'hidden-wires']);
+        expect(graph._nodes.map((node) => node.title)).toEqual(['Idea', 'Deep note.md#Part', 'https://example.com/']);
+        expect([...byKey('t1').size]).toEqual([250, 120]);
+        expect(byKey('t1').interop.body).toBe('text');
+        expect(graph._groups[0].title).toBe('Plan');
+        expect(document.querySelector('img')).toBeNull();
+        expect(reopened('json-canvas')).toEqual(board());
+        expect(out('json-canvas').text).toMatch(/^\{\n\t"nodes"/);
+    });
+
+    test('JSON Canvas: text, titles, colours, sizes, groups and wires are written', () => {
+        put(board());
+        byKey('t1').title = 'Plan B';
+        delete byKey('t1').properties.color;
+        byKey('f1').size[0] += 60;
+        byKey('f1').title = 'Other';
+        graph._groups[0].title = 'Renamed';
+        graph._groups[0]._bounding[2] += 100;
+        byKey('f1').connect(0, byKey('l1'), 0);
+        const result = out('json-canvas');
+        expect(codes(result)).toEqual(['title-left-out']);
+        const { nodes, edges } = result.json;
+        expect(nodes[0]).toEqual({ ...board().nodes[0], label: 'Renamed', width: 800 });
+        expect(nodes[1].text).toBe('# Plan B\nMore <img src=x>');
+        expect(nodes[1]).not.toHaveProperty('color');
+        expect(nodes[2]).toEqual({ ...board().nodes[2], width: 310 });
+        expect(edges.slice(0, 3)).toEqual(board().edges);
+        expect(edges[3]).toEqual({ id: expect.stringMatching(/^[0-9a-f]{16}$/), fromNode: 'f1', fromSide: 'right', toNode: 'l1', toSide: 'left' });
+    });
+
+    test('JSON Canvas: copies are wired to each other and keep the sides and label', () => {
+        put(board());
+        copyAll();
+        const { nodes, edges } = out('json-canvas').json;
+        expect(nodes).toHaveLength(7);
+        const copy = edges.find((edge) => edge.label === 'see' && edge.id !== 'e1');
+        expect(copy).toMatchObject({ fromSide: 'bottom', toSide: 'top', toEnd: 'none' });
+        expect(nodes.find((node) => node.id === copy.fromNode).type).toBe('text');
+        expect(nodes.find((node) => node.id === copy.toNode).type).toBe('file');
+        expect([copy.fromNode, copy.toNode]).not.toEqual(['t1', 'f1']);
+        expect(new Set(edges.map((edge) => edge.id)).size).toBe(edges.length);
+    });
+
+    const red = (name, type, x, y, parameters = {}, extra = {}) => ({ parameters, name, type: `n8n-nodes-base.${type}`, typeVersion: 1, position: [x, y], id: `id-${name}`, ...extra });
+    const workflow = () => ({
+        name: 'Orders', nodes: [
+            red('Hook', 'webhook', 0, 0, { path: 'x' }, { webhookId: 'w-1' }),
+            red('Fetch', 'httpRequest', 220, 0, { url: '={{ $json.url }}', headerParameters: { parameters: [{ name: 'Authorization', value: 'Bearer abc' }, { name: 'x-api-key', value: '={{ $env.KEY }}' }, { name: 'Accept', value: 'json' }] } }),
+            red('Check', 'if', 440, 0, { value: "={{ $('Fetch').item.json.ok && $node[\"Fetch\"].json.id }}", code: "return $items('Fetch').length + $node.Fetch.json.n; // Fetch" }),
+            red('Yes', 'set', 700, -100, {}, { disabled: true }),
+            red('Note', 'stickyNote', -40, -200, { content: '## Read\nall of it', width: 400, height: 400 }),
+            red('Aside', 'stickyNote', 2000, 0, { content: '### Todo\n**later**' }),
+        ],
+        connections: {
+            Hook: { main: [[{ node: 'Fetch', type: 'main', index: 0 }]] },
+            Fetch: { main: [[{ node: 'Check', type: 'main', index: 0 }]] },
+            Check: { main: [[{ node: 'Yes', type: 'main', index: 0 }, { node: 'Gone', type: 'main', index: 0 }], [{ node: 'Fetch', type: 'main', index: 0 }]] },
+        },
+        pinData: { Fetch: [{ json: { ok: true } }] }, active: false, settings: { executionOrder: 'v1' }, tags: [],
+    });
+
+    test('n8n: ports, notes and the off state are read; the file comes back equal', () => {
+        const result = put(workflow(), { keepSecrets: true });
+        expect(result).toMatchObject({ format: 'n8n', counts: { nodes: 5, wires: 4, groups: 2 } });
+        expect(codes(result)).toEqual(['outside-wires']);
+        expect(byKey('Hook').inputs ?? []).toHaveLength(0);
+        expect(byKey('Check').outputs.map((output) => output.name)).toEqual(['true', 'false']);
+        expect(byKey('Yes').mode).toBe(LiteGraph.NEVER);
+        expect(graph._groups.map((group) => group.title).sort()).toEqual(['Orders', 'Read']);
+        expect(byKey('Aside')).toMatchObject({ title: 'Todo', interop: { body: 'content' } });
+        expect(reopened('n8n')).toEqual(workflow());
+    });
+
+    test('n8n: a wire to a missing node survives other changes', () => {
+        put(workflow());
+        byKey('Yes').disconnectInput(0);
+        expect(out('n8n').json.connections.Check.main[0]).toEqual([{ node: 'Gone', type: 'main', index: 0 }]);
+        graph.remove(byKey('Fetch'));
+        expect(out('n8n').json.connections).toEqual({ Hook: { main: [[]] }, Check: { main: [[{ node: 'Gone', type: 'main', index: 0 }], []] } });
+    });
+
+    test('n8n: a new title is the new name everywhere, and names stay unique', () => {
+        put(workflow());
+        byKey('Fetch').title = 'Get "it"';
+        const { json, issues } = out('n8n');
+        expect(issues).toEqual([]);
+        expect(json.nodes[1].name).toBe('Get "it"');
+        expect(json.nodes[2].parameters.value).toBe("={{ $('Get \"it\"').item.json.ok && $node[\"Get \\\"it\\\"\"].json.id }}");
+        expect(json.nodes[2].parameters.code).toBe("return $items('Get \"it\"').length + $node[\"Get \\\"it\\\"\"].json.n; // Fetch");
+        expect(json.connections.Hook.main[0][0].node).toBe('Get "it"');
+        expect(Object.keys(json.connections)).toEqual(['Hook', 'Get "it"', 'Check']);
+        expect(Object.keys(json.pinData)).toEqual(['Get "it"']);
+        byKey('Fetch').title = 'Hook';
+        const clash = out('n8n');
+        expect(codes(clash)).toEqual(['name-changed']);
+        expect(clash.json.nodes[1].name).toBe('Hook1');
+    });
+
+    test('n8n: copies are named as n8n does, wired to each other, and their expressions follow', () => {
+        put(workflow());
+        copyAll();
+        const { json } = out('n8n');
+        const copy = (name) => json.nodes.find((node) => node.name === name);
+        expect(json.nodes.map((node) => node.name)).toEqual(['Hook', 'Fetch', 'Check', 'Yes', 'Note', 'Aside', 'Hook1', 'Fetch1', 'Check1', 'Yes1', 'Aside1']);
+        expect(json.connections.Hook1.main).toEqual([[{ node: 'Fetch1', type: 'main', index: 0 }]]);
+        expect(json.connections.Hook).toEqual(workflow().connections.Hook);
+        expect(copy('Check1').parameters.value).toMatch(/\$\('Fetch1'\).*\$node\["Fetch1"\]/);
+        expect(copy('Check').parameters).toEqual(workflow().nodes[2].parameters);
+        expect(copy('Hook1').webhookId).not.toBe('w-1');
+        expect(new Set(json.nodes.map((node) => node.id)).size).toBe(11);
+    });
+
+    test('n8n: header values that are credentials go, references to them stay', () => {
+        const result = put(workflow());
+        expect(result.issues.find((issue) => issue.code === 'secrets-removed').message).toMatch(/Fetch \(Authorization\)/);
+        expect(out('n8n').json.nodes[1].parameters.headerParameters.parameters.map((header) => header.value)).toEqual(['', '={{ $env.KEY }}', 'json']);
+    });
+
+    test('n8n: notes, switching off, new wires on new outputs', () => {
+        put(workflow());
+        byKey('Aside').title = 'Done';
+        byKey('Aside').size[1] += 12;
+        byKey('Yes').mode = LiteGraph.ALWAYS;
+        byKey('Hook').mode = LiteGraph.NEVER;
+        byKey('Yes').connect(0, byKey('Check'), 0);
+        const { json } = out('n8n');
+        expect(json.nodes[5].parameters).toEqual({ content: '### Done\n**later**', width: 240, height: 170 });
+        expect(json.nodes[3]).not.toHaveProperty('disabled');
+        expect(json.nodes[0].disabled).toBe(true);
+        expect(json.connections.Yes).toEqual({ main: [[{ node: 'Check', type: 'main', index: 0 }]] });
+    });
+
+    test('n8n: helpers of an agent have ports by kind', () => {
+        const source = { nodes: [
+            { ...red('Agent', '', 0, 0), type: '@n8n/n8n-nodes-langchain.agent' },
+            { ...red('Model', '', 0, 200), type: '@n8n/n8n-nodes-langchain.lmChatOpenAi' },
+        ], connections: { Model: { ai_languageModel: [[{ node: 'Agent', type: 'ai_languageModel', index: 0 }]] } } };
+        put(source);
+        expect(byKey('Agent').inputs.map((input) => input.interop_port)).toEqual(['main:0', 'ai_languageModel:0', 'ai_memory:0', 'ai_tool:0']);
+        expect(byKey('Model').inputs ?? []).toHaveLength(0);
+        expect(reopened('n8n')).toEqual(source);
+    });
+
+    test('each file belongs to one format; other JSON to none', () => {
+        const ids = (value) => Interop.detect(JSON.stringify(value)).map((entry) => entry.id);
+        expect([baklava1(), baklava2(), board(), workflow()].map(ids)).toEqual([['baklava'], ['baklava'], ['json-canvas'], ['n8n']]);
+        for (const other of [{ nodes: [] }, { nodes: [], connections: {} }, { nodes: [{ name: 'a', type: 'b' }], connections: {} }, { nodes: [{ id: 'a', type: 'text' }], edges: [] },
+            { nodes: [{ id: 'a', type: 'b' }], connections: [] }, plain(graph.serialize())]) expect(ids(other)).toEqual([]);
     });
 });
