@@ -48,7 +48,7 @@ class Sum {
 LiteGraph.registerNodeType("math/my_sum", Sum);
 ```
 
-- **`static def`** feeds the search box and `LiteGraph.getNodeDefinition(type)`. It accepts `display_name`, `description`, `usage` (a short how-to), `category`, `search_aliases`, `tags`, `keywords`, `capabilities`, `deprecated`, `experimental`, `hidden`, `inputs`, `outputs` and `execution`.
+- **`static def`** feeds the search box and `LiteGraph.getNodeDefinition(type)`. It accepts `display_name`, `description`, `usage` (a short how-to), `category`, `search_aliases`, `tags`, `keywords`, `capabilities`, `deprecated`, `experimental`, `hidden`, `inputs`, `outputs`, `properties`, `family`, `examples`, `dynamic` and `execution`. A definition is read without creating a node; undeclared slots and properties are `null` in it.
 - **Search tags and keywords:** `tags` are short labels shown in search results; `keywords` are hidden synonyms (`keywords: ["join", "append"]`). Both are lower-cased. A definition's `tags` also include its pack's `tags` (pack manifest field) and derived tags: `pure`, `volatile`, `ticks`, `loop` and `branches` from `execution`, and `event` when a declared slot carries events. `LiteGraph.declareNodeSearch(types, {tags, keywords})` adds them to registered types without editing the classes, for example wrapped functions or another pack's nodes.
 - **Node reference:** `npm run docs:nodes` writes `docs/nodes/` from the registry: a README with the packs, one page per pack (type, title, description, slots as `name:type`, execution declarations, usage) and `nodes.json` for tools. The pages are generated locally and not committed (roadmap decision D9). Run `npm run build` first, to generate the bundled catalog from the current sources.
 - **Classic statics** still work: `title`, `desc`, `title_color`, `shape`, `priority`, `skip_list`.
@@ -68,6 +68,41 @@ LiteGraph.registerNodeType("math/my_sum", Sum);
 **Slots:**
 - `node.inputs[i]` and `node.outputs[i]` hold `{name, type, link | links, label?, dir?, color_on?, color_off?}`.
 - An input has at most one link. An output can have many.
+
+### Two ways to write a node
+
+Both ways publish the same definition, so search, tooltips, hosts and the node reference treat them alike. Choose per node.
+
+**Declarative.** `LiteGraph.defineNodeType(type, def, methods)` builds the declared slots, properties and controls, and registers the class it makes. The methods hold the behavior.
+
+```js
+LiteGraph.defineNodeType("acme/multiply", {
+  display_name: "Multiply",
+  description: "Multiply two numbers.",
+  search_aliases: ["product", "times"],
+  properties: { A: { default: 1, type: "number" }, B: { default: 1, type: "number" } },
+  inputs: [
+    { name: "A", type: "number", property: "A" },
+    { name: "B", type: "number", property: "B" },
+  ],
+  outputs: [{ name: "Product", type: "number" }],
+}, {
+  onExecute() {
+    const a = this.getInputOrProperty("A"), b = this.getInputOrProperty("B");
+    this.setOutputData(0, a == null || b == null ? undefined : a * b);
+  },
+});
+```
+
+- An input with `property` edits that property on the node. A connected wire takes precedence, and the local value returns when it is disconnected. `widget: false` hides the control and `widget: "slider"` picks one.
+- A property is a default value, or `{default, type, description, ...editor options}` such as `min`, `max`, `step` and `values`. Each node gets its own copy of an array or object default.
+- `optional: true` offers a slot in the slot menus instead of building it.
+- `methods.setup(title)` runs once, after the declared parts exist.
+- A wrong definition throws a `TypeError` naming every problem, and nothing is registered.
+
+**Manual.** Write a class, build everything in its constructor and describe it in `static def`. Use this for custom construction, drawing or slots that change. `family` names the configurable type a fixed variant comes from, and `dynamic: {inputs: {type, pattern, min}}` says how a slot list grows.
+
+**Check either one in your tests.** `LiteGraph.checkNodeDefinition(type)` creates one node and lists where it differs from its definition: slot names, order and types, property defaults and bound controls. An empty list means they match. [`test/define-node-type.test.js`](../test/define-node-type.test.js) builds Multiply both ways and compares them.
 
 ### Node authoring contracts
 

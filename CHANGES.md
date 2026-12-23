@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Node baseline, phases 1 and 2.** Additive; existing nodes and packs are unchanged. [Plan](agents/plans/2026-12-22-node-baseline.md) · [Guide](docs/guide.md#two-ways-to-write-a-node)
+  * `LiteGraph.defineNodeType(type, def, methods)` registers a node from its definition: declared slots, properties and bound controls are built for you. Classes registered with `registerNodeType` publish the same definition.
+  * `LiteGraph.checkNodeDefinition(type)` lists where a node differs from its published definition, for the tests of a node pack.
+  * Definitions gain `properties`, `family`, `examples` and `dynamic`.
+  * `tools/node-inventory.mjs` accounts for every registered type, and checks that the 275 types from before this work keep their slots, defaults and results.
+
 * **Table editors for map and list settings, and gestures in the shortcuts panel.** [Plan](agents/plans/2026-12-22-merged-priorities.md) (Q1, Q2)
   * Options → Settings edits `LiteGraph.Canvas.QuickNodes` as a key → node type table (a node type picker, duplicate keys flagged and not saved, unknown types warned about), and `LiteGraph.Canvas.LinkStyles` and `LiteGraph.Canvas.HiddenLinkTypes` as ordered lists with add, move and remove. The stored value and settings files are the same JSON; **Edit as JSON** stays on each row. A setting asks for it with `editor: "map"` or `"list"` and `editorOptions` in its definition, so any other setting can use the same editors.
   * The **Keyboard Shortcuts** panel (`?`) lists the pointer and hold gestures beside the key bindings (hold Space to pan, hold a key and click, Alt, Shift and Ctrl gestures, the reroute and wire gestures), searchable, with the setting that changes each and a mark when its extension is off. The rows are one table, `DEFAULT_GESTURES` in `src/keybindings.js`; hosts add rows with `LiteGraph.keybindings.gestures.add(rows)`. The guide's gesture tables are generated from it (`bun run docs:gestures`) and `check` fails when they drift.

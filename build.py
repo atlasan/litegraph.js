@@ -83,6 +83,7 @@ lib_js_files = [
     "./src/nodesearch.js",
     "./src/searchbox.js",
     "./src/packs.js",
+    "./src/nodedefs.js",
     "./src/executionstate.js",
     "./src/linkrender.js",
     "./src/minimap.js",

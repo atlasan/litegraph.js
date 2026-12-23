@@ -312,6 +312,10 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
 
     /** Register a node class so it can be listed when the user wants to create a new one */
     registerNodeType(type: string, base: new (...args: any[]) => object): void;
+    /** registers a node type from its definition; `methods` holds the behaviour, `methods.setup` runs after the declared parts are built */
+    defineNodeType(type: string, def: NodeTypeDefinition, methods?: NodeTypeMethods): new (title?: string) => LGraphNode;
+    /** differences between a type's published definition and a node of it (creates one node); empty when they match */
+    checkNodeDefinition(type: string): string[];
     /** removes a node type from the system */
     unregisterNodeType(type: string): void;
     /** Removes all previously registered node's types. */
@@ -3212,9 +3216,48 @@ export interface NodeSlotDefinition {
     name: string;
     type?: string | number;
     tooltip?: string;
+    /** offered in the slot menus instead of being built */
     optional?: boolean;
+    /** inputs: the property this input edits while no wire is connected */
+    property?: string;
+    /** inputs with a property: the control type, or false for none; default from the property or slot type */
+    widget?: string | false;
     [key: string]: any;
 }
+export interface NodePropertyDefinition {
+    default: any;
+    type?: string;
+    description?: string;
+    [option: string]: any;
+}
+/** How a slot list grows: `pattern` names the added slots, `#` being their number. */
+export interface NodeDynamicSlots { type?: string | number; pattern?: string; min?: number; max?: number; description?: string; [key: string]: any }
+/** What a class publishes as `static def`, and the input of LiteGraph.defineNodeType. */
+export interface NodeTypeDefinition {
+    display_name: string;
+    description?: string;
+    usage?: string;
+    category?: string;
+    search_aliases?: string[];
+    tags?: string[];
+    keywords?: string[];
+    capabilities?: string[];
+    deprecated?: boolean;
+    experimental?: boolean;
+    hidden?: boolean;
+    icon?: string | CanvasImageSource;
+    inputs?: NodeSlotDefinition[];
+    outputs?: NodeSlotDefinition[];
+    /** by name: a default value, or {default, type, description, ...editor options} */
+    properties?: Record<string, any>;
+    family?: string;
+    examples?: any[];
+    dynamic?: { inputs?: NodeDynamicSlots; outputs?: NodeDynamicSlots };
+    execution?: NodeExecutionDeclaration;
+    meta?: Record<string, unknown>;
+    [key: string]: any;
+}
+export type NodeTypeMethods = { setup?(title?: string): void; [name: string]: any } & ThisType<LGraphNode & Record<string, any>>;
 /** Metadata of a registered node type (see LiteGraph.getNodeDefinition); a class may provide it as `static def`. */
 export interface NodeDefinition {
     type: string;
@@ -3240,6 +3283,12 @@ export interface NodeDefinition {
     pack: Readonly<{ id: string; version: string; builtin: boolean }> | null;
     inputs: readonly Readonly<NodeSlotDefinition>[] | null;
     outputs: readonly Readonly<NodeSlotDefinition>[] | null;
+    /** declared properties by name; null when the type does not declare them */
+    properties: Readonly<Record<string, Readonly<NodePropertyDefinition>>> | null;
+    /** the configurable type this one is a fixed variant of */
+    family: string | null;
+    examples: readonly any[];
+    dynamic: Readonly<{ inputs?: Readonly<NodeDynamicSlots>; outputs?: Readonly<NodeDynamicSlots> }> | null;
     /** execution needs from static def.execution (or LiteGraph.declareNodeExecution); null when undeclared */
     execution: Readonly<NodeExecutionDeclaration> | null;
     /** open host metadata by namespace (def.meta, static meta or LiteGraph.declareNodeMeta), frozen plain JSON (B1) */
@@ -3623,6 +3672,19 @@ export interface LayoutEngine {
     library?: string;
     /** top-left corners (title included) by node id */
     layout(model: LayoutModel, options: LayoutOptions, lib: any): { positions: Record<string, [number, number]> } | Promise<{ positions: Record<string, [number, number]> }>;
+}
+/** Builds, validates and compares node definitions (see LiteGraph.defineNodeType and checkNodeDefinition). */
+export declare class NodeDefinitions {
+    static copyValue<T>(value: T): T;
+    static normalizeProperties(properties: Record<string, any> | null | undefined): Record<string, NodePropertyDefinition> | null;
+    static validate(LiteGraph: object, type: string, def: object): string[];
+    static hasEditor(LiteGraph: object, type: string): boolean;
+    static editorOf(LiteGraph: object, slot: NodeSlotDefinition, info?: NodePropertyDefinition): string | null;
+    static build(LiteGraph: object, node: LGraphNode, def: NodeTypeDefinition): void;
+    static optionalSlots(list?: readonly NodeSlotDefinition[]): [string, string | number][] | null;
+    static createClass(LiteGraph: object, type: string, def: NodeTypeDefinition, methods?: NodeTypeMethods): new (title?: string) => LGraphNode;
+    static freeze<T>(value: T): Readonly<T>;
+    static compare(LiteGraph: object, type: string): string[];
 }
 export declare class LayoutRegistry {
     static dagreEngine: LayoutEngine;

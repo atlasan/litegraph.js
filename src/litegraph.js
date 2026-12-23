@@ -23,6 +23,7 @@ import { ValueTypeRegistry } from "./valuetypes.js";
 import { PanelBuilder, defaultPanelEditors } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
 import { PackRegistry } from "./packs.js";
+import { NodeDefinitions } from "./nodedefs.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
@@ -428,8 +429,8 @@ export class LiteGraphClass {
      * Sources, in order: an optional `static def = {...}` on the class, then the classic static
      * fields (`title`, `desc`/`description`, `usage`, `search_aliases`, `capabilities`, `deprecated`,
      * `experimental`, `skip_list`), then capability rules from {@link declareCapabilities}.
-     * `def.inputs` / `def.outputs` describe the slots when the class declares them (otherwise null:
-     * slots are only known after construction).
+     * `def.inputs` / `def.outputs` / `def.properties` describe the node when the class declares them
+     * (otherwise null: they are only known after construction).
      * @param {string} type
      * @param {Function} base_class
      * @returns {Readonly<object>} definition
@@ -437,6 +438,7 @@ export class LiteGraphClass {
     describeNodeType(type, base_class) {
         const own = (base_class.def && typeof base_class.def === "object") ? base_class.def : {};
         const list = (value) => Array.isArray(value) ? [...value] : (value ? [value] : []);
+        const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
         const capabilities = new Set([...list(own.capabilities), ...list(base_class.capabilities)]);
         for (const rule of this.capability_rules) {
             if (rule.match(type)) rule.capabilities.forEach((capability) => capabilities.add(capability));
@@ -467,6 +469,14 @@ export class LiteGraphClass {
             pack: packOf ? Object.freeze(packOf) : null,
             inputs: slots(own.inputs),
             outputs: slots(own.outputs),
+            // properties by name, {default, type, description, ...editor options}; null when not declared
+            properties: own.properties ? NodeDefinitions.freeze(NodeDefinitions.copyValue(NodeDefinitions.normalizeProperties(own.properties))) : null,
+            // the configurable type this one is a fixed variant of, e.g. "math/operation"
+            family: own.family ?? null,
+            // worked examples as text or {title, inputs, outputs}
+            examples: NodeDefinitions.freeze(NodeDefinitions.copyValue(list(own.examples))),
+            // how the slot list grows, e.g. {inputs: {type: "number", pattern: "In #", min: 2}}; null when fixed
+            dynamic: isObject(own.dynamic) ? NodeDefinitions.freeze(NodeDefinitions.copyValue(own.dynamic)) : null,
             // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
             execution,
             // open host metadata by namespace (B1): plain JSON, frozen
@@ -1552,6 +1562,39 @@ export class LiteGraphClass {
             let tmpnode = new base_class(base_class.title ?? "tmpnode");
             tmpnode.post_constructor(); // could not call, but eventually checking for errors in the chain ?
         }
+    }
+
+    /**
+     * Registers a node type from its definition: LiteGraph builds the declared slots, properties and
+     * bound controls, and `methods` holds the behaviour (`onExecute`, `onAction`, ...). The class it
+     * makes is an ordinary node class whose `static def` is the definition, so everything that reads
+     * definitions treats both kinds alike. For custom construction, write a class and register it
+     * with {@link registerNodeType}.
+     *
+     * An input with `property` edits that property on the node; a wire takes precedence, and the
+     * local value returns when it is disconnected. `widget: false` hides the control, `widget: "type"`
+     * picks one. Inputs and outputs with `optional: true` are offered in the slot menus instead of
+     * being built. `methods.setup(title)` runs once, after the declared parts exist.
+     * @param {string} type
+     * @param {object} def - a `static def` with at least `display_name`
+     * @param {object} [methods] - methods and accessors of the node
+     * @returns {Function} the registered class
+     * @throws {TypeError} naming every problem, before anything is registered
+     */
+    defineNodeType(type, def, methods = {}) {
+        const base_class = NodeDefinitions.createClass(this, type, def, methods);
+        this.registerNodeType(type, base_class);
+        return base_class;
+    }
+
+    /**
+     * Compares what a type publishes with a node of it: slot names, order and types, property
+     * defaults, bound controls. For the tests of a node pack; it creates one node.
+     * @param {string} type
+     * @returns {string[]} the differences, empty when the definition matches
+     */
+    checkNodeDefinition(type) {
+        return NodeDefinitions.compare(this, type);
     }
 
     /**

@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-22 | [Node baseline phases 1 and 2](2026-12-22-node-baseline-authoring.md) | In progress: inventory of every registered type, frozen slots, defaults and results of 275 types, `defineNodeType` and `checkNodeDefinition`; phases 3 to 8 open |
 | 2026-12-22 | [Merged priorities run](2026-12-22-merged-priorities-run.md) | In progress: status of M1–M8 and Q1–Q10, file ownership during the parallel wave, merges into `LG/dev` with their Local-CI lines |
 | 2026-12-22 | [M4: activity link style and menu item ids](2026-12-22-link-activity-menu-ids.md) | Built-in opt-in `activity` link style (E1, clock-agnostic), stable canvas and node menu ids with `menus.hide` (D2); nunuStudio drops its override and label filter |
 | 2026-12-22 | [Host runtime contract stage 1](2026-12-22-host-stage1.md) | A1 clock, A2 phases, A3 host, A4 error policy, A6 traversal, B1 metadata, B2 capability probes; nunuStudio pairing on `nunu_host_stage1`; Proving Ground 33/33, nunu 144/145 (one pre-existing failure) |
