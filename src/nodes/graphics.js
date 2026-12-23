@@ -415,13 +415,15 @@ class ImageFade {
 
     onAdded() {
         this.createCanvas();
-        var ctx = this.canvas.getContext("2d");
+        const ctx = this.canvas?.getContext("2d");
         if (!ctx) return;
         ctx.fillStyle = "#000";
         ctx.fillRect(0, 0, this.properties["width"], this.properties["height"]);
     }
 
     createCanvas() {
+        // a graph with this node also loads where nothing can be drawn, such as Node.js
+        if (!globalThis.document) return;
         this.canvas = document.createElement("canvas");
         this.canvas.width = this.properties["width"];
         this.canvas.height = this.properties["height"];
@@ -429,6 +431,7 @@ class ImageFade {
 
     onExecute() {
         if (!this.canvas) this.createCanvas();
+        if (!this.canvas) return;
         const { width, height } = this.properties;
         if (this.canvas.width !== Number(width)) this.canvas.width = width;
         if (this.canvas.height !== Number(height)) this.canvas.height = height;
@@ -500,6 +503,8 @@ class ImageCrop {
     }
 
     createCanvas() {
+        // a graph with this node also loads where nothing can be drawn, such as Node.js
+        if (!globalThis.document) return;
         this.canvas = document.createElement("canvas");
         this.canvas.width = this.properties["width"];
         this.canvas.height = this.properties["height"];
@@ -508,6 +513,7 @@ class ImageCrop {
     onExecute() {
         var input = this.getInputData(0);
         if (!this.canvas) this.createCanvas();
+        if (!this.canvas) return;
         const ctx = this.canvas.getContext("2d");
         if (!ctx) return;
         ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);

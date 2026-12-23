@@ -683,7 +683,10 @@ class ObjectEditorNode {
             displayValue = JSON.stringify(propValue, null, 2);
         }
 
+        const [width, height] = this.size;
         this.valueEditor = this.addWidget(widgetType, "Edit Value", displayValue, "propValue");
+        // a new control shrinks the node to fit: keep the size the node had, which may be a saved one
+        this.setSize([Math.max(width, this.size[0]), Math.max(height, this.size[1])]);
         this.properties.propValue = displayValue;
     }
 

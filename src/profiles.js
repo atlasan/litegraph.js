@@ -447,16 +447,16 @@ export class NodeProfiles {
         const load = () => {
             const reason = graph._configureReason;
             graph._configureReason = "profile";
-            try { graph._configureHistorySnapshot(snapshot); } finally {
+            try { return graph._configureHistorySnapshot(snapshot); } finally {
                 graph._configureReason = reason;
                 graph.history = history;
             }
         };
         store(entry);
         try {
-            load();
-            // a listener may have cancelled the reload: nodes that are off must not stay live
-            if (this._plan(target, entry).deactivate.length) throw new Error("the profile change was cancelled while the graph reloaded");
+            const cancelled = load() === null;
+            // after a cancelled reload the nodes are those of the old profile
+            if (cancelled || this._plan(target, entry).deactivate.length) throw new Error("the profile change was cancelled while the graph reloaded");
         } catch (error) {
             store(previous);
             load();

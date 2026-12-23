@@ -1479,8 +1479,6 @@ export class LiteGraphClass {
             }
         }
 
-        const propertyDescriptors = Object.getOwnPropertyDescriptors(LGraphNode.prototype);
-
         // WIP BAD
         // extend constructor instead of copy properties :: WANTED to have originalconstructor too
         // using manual constructor (?)
@@ -1494,15 +1492,8 @@ export class LiteGraphClass {
         //     base_class.constructor = extendedConstructor(this);
         // }
 
-        // Iterate over each property descriptor
-        Object.keys(propertyDescriptors).forEach((propertyName) => {
-            // Check if the property already exists on the target prototype
-            if (!(propertyName in base_class.prototype)) {
-                // If the property doesn't exist, copy it from the source to the target
-                Object.defineProperty(base_class.prototype, propertyName, propertyDescriptors[propertyName]);
-                // TOO MUCH VERBOSE :: this.log_verbose("registerNodeType","defineProperty",type,base_class.prototype, propertyName, propertyDescriptors[propertyName]);
-            }
-        });
+        // a class that extends LGraphNode already has its methods; any other gets a copy of those it lacks
+        if (!(base_class.prototype instanceof LGraphNode)) copyMissingProperties(LGraphNode.prototype, base_class.prototype);
 
         const prev = this.registered_node_types[type];
         if(prev) {
@@ -2552,6 +2543,21 @@ Object.defineProperty(LiteGraphClass.prototype, "default_execution_model", {
     },
 });
 
+/**
+ * Copies the properties `target` does not have, own or inherited. Adding them one by one is most of
+ * the cost of loading hundreds of node types: V8 makes a new hidden class for each. Removing a
+ * property first switches the object to a hash table, where adding is cheap; V8 makes it fast again
+ * when the first node is created. Other engines only do one add and one delete more.
+ */
+function copyMissingProperties(source, target) {
+    target._copying = target._copying2 = undefined;
+    delete target._copying;
+    delete target._copying2;
+    for (const name of Object.getOwnPropertyNames(source)) {
+        if (!(name in target)) Object.defineProperty(target, name, Object.getOwnPropertyDescriptor(source, name));
+    }
+}
+
 if(!getGlobalVariable("LiteGraph")){
     setGlobalVariable("LiteGraph", new LiteGraphClass());
     let LGInst = getGlobalVariable("LiteGraph");
@@ -2562,3 +2568,7 @@ if(!getGlobalVariable("LiteGraph")){
     // LGInst.log_info("LiteGraph initialized",LGInst.getTime());
 }
 export const LiteGraph = getGlobalVariable("LiteGraph");
+// every bundle and module of a page shares that one object, so an older copy would lack what this one needs
+if (typeof LiteGraph.defineNodeType !== "function") {
+    throw new Error(`An older LiteGraph (${LiteGraph.VERSION ?? "unknown version"}) is already loaded here, and two versions cannot share a page or process. Load only one.`);
+}

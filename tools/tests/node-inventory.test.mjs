@@ -1,10 +1,12 @@
 // Node inventory: every registered type has an owner and a disposition, and keeps the slots,
 // defaults and results that saved graphs rely on. Runs against build/litegraph_nodejs.full.js.
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadCatalog } from '../node-reference.mjs';
-import { captureBaseline, compareBaseline, encodeValue, readBaseline, readInventory, reconcile, scanRegistrations } from '../node-inventory.mjs';
+import { captureBaseline, compareBaseline, readBaseline, readInventory, reconcile, scanRegistrations } from '../node-inventory.mjs';
+import { compareHosts, encodeValue } from '../node-results.mjs';
 
 for (const level of ['log', 'info', 'debug', 'warn', 'error']) console[level] = () => {}; // failures are asserted below
 const catalog = await loadCatalog();
@@ -48,4 +50,20 @@ test('the comparison allows additions and reports changes', () => {
     assert.equal(compareBaseline(contract(), contract({ properties: { k: 2 } })).length, 1);
     assert.equal(compareBaseline(contract(), contract({ results: [{ outputs: [2] }] })).length, 1);
     assert.notDeepEqual(encodeValue(-0), encodeValue(0));
+});
+
+test('the browser comparison allows the last digits of a number and nothing else', () => {
+    assert.deepEqual(compareHosts({ a: [Math.sin(1)] }, { a: [Math.sin(1) + 1e-16] }), []);
+    assert.deepEqual(compareHosts({ a: [1, 'x'] }, { a: [1.0001, 'x'] }), ['a.0: 1 and 1.0001']);
+    assert.deepEqual(compareHosts({ a: null }, { a: { $: 'undefined' } }), ['a: null and {"$":"undefined"}']);
+    assert.deepEqual(compareHosts({ a: [] }, { a: [0] }), ['a.0: undefined and 0']);
+});
+
+test('the compatibility page names everything that is not fully checked', () => {
+    const page = fs.readFileSync(new URL('../../docs/compatibility.md', import.meta.url), 'utf8');
+    const section = page.slice(page.indexOf('## What is not verified'), page.indexOf('## Rules for changes'));
+    const inventory = readInventory();
+    const packs = Object.entries(inventory.packs).filter(([, entry]) => entry.evidence && entry.evidence !== 'tested').map(([id]) => id);
+    const families = Object.entries(inventory.unbundled).filter(([, entry]) => entry.evidence === 'source-only').map(([type]) => `${type.split('/')[0]}/*`);
+    assert.deepEqual([...packs, ...new Set(families)].filter((name) => !section.includes(`\`${name}\``)), []);
 });

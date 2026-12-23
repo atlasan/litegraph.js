@@ -230,6 +230,9 @@ export class LGraphNode {
                 return;
             }
 
+            // a placeholder keeps the inner graph of its missing type as saved data only: it cannot run it
+            if (key === "subgraph" && this.has_errors && this.last_serialization === info) return;
+
             if (LiteGraph.reprocess_slot_while_node_configure && !this.constructor.preserveSlotIndices) {
                 // process inputs and outputs, checking for name to handle node changes
                 if(key === "inputs" || key === "outputs"){

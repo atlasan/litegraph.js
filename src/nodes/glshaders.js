@@ -953,8 +953,8 @@ class LGraphShaderUniform {
     }
 
     onPropertyChanged() {
-        this.outputs[0].name =
-            this.properties.type + " " + this.properties.name;
+        const { type, name } = this.properties;
+        this.outputs[0].name = type || name ? type + " " + name : "out";
         if (this.graph) this.graph._version++;
     }
 

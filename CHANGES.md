@@ -3,6 +3,17 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Compatibility of the built-in nodes** (node baseline, phase 8). [What is kept and what is not verified](docs/compatibility.md#built-in-nodes) · [Record](agents/executions/2026-12-23-node-baseline-compatibility.md)
+  * **Upgrade notes.**
+    * Loading this version where an older LiteGraph is already loaded now stops with an error that names it. Two versions cannot share a page or process: they share one global `LiteGraph`.
+  * Registering node types is several times faster in Node.js. The library loads in about half the time, and faster than 0.18.3-rc.4 with fewer types.
+  * Fixed: a graph did not load when a node with an inner graph, such as Shader Graph, was of a missing type or a pack that is off. It loads as a placeholder and keeps that graph.
+  * Fixed: a graph with Crop Image or Fade Images did not load in Node.js.
+  * Fixed: a profile change that brings nodes back reported success when a listener had cancelled the reload. It now throws and keeps the old profile, as the other direction did.
+  * Fixed: a saved JSON Editor node lost its size on load.
+  * The default code of a new Audio Script node (`audio/script`) is the same in minified bundles and on Bun.
+  * `check:execution-parity` also compares the results of 140 node types in Firefox and Node.js.
+
 * **Finding and learning nodes** (node baseline, phase 7). Saved graphs are unchanged. [Tutorial](docs/node-packs.md) · [Record](agents/executions/2026-12-23-node-baseline-discovery.md)
   * **Upgrade notes.**
     * A new Const Number goes below 0. Its `min` was 0; saved nodes keep the value they were saved with. A saved node without `min`, from before that setting, also goes below 0 now.

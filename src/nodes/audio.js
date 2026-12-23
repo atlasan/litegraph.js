@@ -1594,10 +1594,9 @@ class LGAudioScript {
         }
     }
 
-    static default_code = LGAudioScript.default_function.toString().replace(/^[^{]*\{/, "").replace(/\}[^}]*$/, "");
-
-    static default_function() {
-        this.onaudioprocess = function (audioProcessingEvent) {
+    // plain text, so a bundler or another engine cannot change what a new node saves
+    static default_code = `
+        this.onaudioprocess = function(audioProcessingEvent) {
             // The input buffer is the song we loaded earlier
             var inputBuffer = audioProcessingEvent.inputBuffer;
 
@@ -1606,9 +1605,7 @@ class LGAudioScript {
 
             // Loop through the output channels (in this case there is only one)
             for (
-                var channel = 0;
-                channel < outputBuffer.numberOfChannels;
-                channel++
+                var channel = 0; channel < outputBuffer.numberOfChannels; channel++
             ) {
                 var inputData = inputBuffer.getChannelData(channel);
                 var outputData = outputBuffer.getChannelData(channel);
@@ -1620,7 +1617,7 @@ class LGAudioScript {
                 }
             }
         };
-    }
+    `;
     "@code" = { widget: "code", type: "code" };
 
     static def = {

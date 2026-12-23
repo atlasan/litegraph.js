@@ -4035,15 +4035,17 @@ export class LGraph {
 
     _configureHistorySnapshot({ graphSave, definitionRevisions = {}, subgraphInterface }) {
         const host = this._subgraph_node;
+        let result; // of configure: null when a listener cancelled the load
         if (subgraphInterface && host?._restoreHistoryInterface) {
-            host._restoreHistoryInterface(subgraphInterface, () => this.configure(graphSave));
+            host._restoreHistoryInterface(subgraphInterface, () => { result = this.configure(graphSave); });
         } else {
-            this.configure(graphSave);
+            result = this.configure(graphSave);
         }
         for (const [path, revision] of Object.entries(definitionRevisions)) {
             const node = this.resolvePath(path);
             if (node?.subgraph) node._definition_revision = revision;
         }
+        return result;
     }
 
     /**

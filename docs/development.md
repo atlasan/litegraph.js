@@ -144,6 +144,8 @@ Use `LG_FIREFOX` to select the executable. Choose a new report path outside the 
 - [Linked WaitAll](../tools/execution-parity/linked-wait-all.json) verifies two live instances of one saved definition. Pending inputs survive stop/start in their own instance. Reopening clears the pending inputs and counters.
 - [Linked deferred actions](../tools/execution-parity/linked-deferred-actions.json) runs under `step`, `strict`, and the default `legacy` flags. A normal stop/start delivers each queued action once. Reopening a stopped snapshot or explicitly clearing the queues before restart delivers none.
 
+It also runs the 140 node types whose result follows from their inputs in both hosts and compares the results.
+
 The cases check paused inspection when the saved model is unavailable. The browser comparison follows `LG_BROWSER_SMOKE` in the validation gate. Node checks still run when Firefox is skipped. Local CI reports which hosts ran. [Execution parity plan](../agents/plans/2026-11-27-browser-node-execution-parity.md)
 
 ## Local CI

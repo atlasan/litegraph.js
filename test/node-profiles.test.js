@@ -251,6 +251,18 @@ describe('changing a profile', () => {
         expect(graph._nodes[1].properties.gain).toBe(7);
     });
 
+    test('is undone when the reload that brings nodes back is cancelled', () => {
+        const { graph } = sample();
+        LiteGraph.profiles.attach(graph, { profile: 'essential' });
+        const cancel = (event) => event.preventDefault();
+        graph.events.on('configuring', cancel);
+        expect(() => LiteGraph.profiles.change(graph, 'all')).toThrow(/cancelled/);
+        expect(LiteGraph.profiles.resolvedFor(graph).profile.id).toBe('essential');
+        graph.events.off('configuring', cancel);
+        expect(LiteGraph.profiles.change(graph, 'all').restore).toHaveLength(1);
+        expect(graph.getMissingNodes()).toEqual([]);
+    });
+
     test('a canvas inside a subgraph is shown the same subgraph again', () => {
         const { graph, special } = sample();
         const node = graph.convertToSubgraph([special]);
