@@ -3,14 +3,16 @@ import { interopExtension } from "./interop_core.js";
 import { interopUnrealExtension } from "./interop_unreal.js";
 import { interopNodeRedExtension } from "./interop_nodered.js";
 import { interopReactFlowExtension, interopLangflowExtension, interopFlowiseExtension } from "./interop_reactflow.js";
+import { interopReteExtension, interopDrawflowExtension } from "./interop_nodemap.js";
 
 /** The formats this module brings, in the order dialogs list them. */
-export const INTEROP_EXTENSIONS = [interopUnrealExtension, interopNodeRedExtension, interopReactFlowExtension, interopLangflowExtension, interopFlowiseExtension];
+export const INTEROP_EXTENSIONS = [interopUnrealExtension, interopNodeRedExtension, interopReactFlowExtension, interopLangflowExtension, interopFlowiseExtension,
+    interopReteExtension, interopDrawflowExtension];
 
 /**
  * Registers the shared extension and the formats. Nothing is registered by loading the module.
  * @param {{only?: string[], except?: string[], canvas?: object}} [options] format ids ("unreal",
- *   "node-red", "react-flow", "langflow", "flowise"); unknown ids throw
+ *   "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow"); unknown ids throw
  * @returns {string[]} the ids of the formats registered by this call
  */
 export function registerInterop({ only = null, except = [], canvas = null } = {}) {

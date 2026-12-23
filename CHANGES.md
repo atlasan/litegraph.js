@@ -79,6 +79,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * **Graphs of other node editors.** The optional module `@litegraph/litegraph/interop` (`build/litegraph.interop.js`, `.mini.js`; in no other bundle, registers nothing on load) reads text copied from other editors. [Plan](agents/plans/2026-12-23-multi-format-interop.md) · [Guide](docs/guide.md#graphs-of-other-node-editors)
   * Node-RED flows are read, edited and written back; unchanged flows come back equal. Unreal Engine graphs are shown with titles, pins, default values, wires, reroutes and comments.
   * Langflow and Flowise flows, and `{nodes, edges}` of any React Flow app, are read, edited and written back; unchanged flows come back equal. `reactFlowFormat(profile)` makes a format for another tool built on React Flow.
+  * Rete v1 and Drawflow graphs are read, edited and written back; unchanged files come back equal. Drawflow modules are groups, and bends in its wires are reroutes. A format can now read and write bends (`points` of an edge).
   * `registerInterop({only, except, canvas})`, `Interop.read` / `insert` / `write` / `detect`, and `Interop.registerFormat` for other formats. Canvas menu: Paste from another editor…, Copy as Node-RED…; node menu: Show original data.
   * A [host policy](docs/guide.md#node-profiles-and-host-policy) covers these graphs too: `paste` for Ctrl+V and the dialog, `drop` for dropped files, `import` for Replace graph, and `create` for all of them.
   * Credentials in pasted text are removed unless `LiteGraph.Interop.KeepSecrets` is on.
