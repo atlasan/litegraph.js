@@ -158,6 +158,7 @@ lib_interop_files = [
     "./src/extensions/interop_core.js",
     "./src/extensions/interop_unreal.js",
     "./src/extensions/interop_nodered.js",
+    "./src/extensions/interop_reactflow.js",
     "./src/extensions/interop.js",
 ]
 

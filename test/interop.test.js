@@ -5,6 +5,7 @@ import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
 import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import { registerInterop } from '../src/extensions/interop.js';
+import { reactFlowFormat } from '../src/extensions/interop_reactflow.js';
 import { Interop, showInteropExport, showInteropImport, showInteropSource } from '../src/extensions/interop_core.js';
 
 const fixture = (name) => fs.readFileSync(new URL(`./fixtures/interop/${name}`, import.meta.url), 'utf8');
@@ -71,9 +72,9 @@ describe('shared', () => {
     test('registering is explicit, by format, and repeatable', () => {
         expect(registerInterop()).toEqual([]);
         expect(() => registerInterop({ only: ['nope'] })).toThrow(/nope/);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['node-red', 'unreal']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['flowise', 'langflow', 'node-red', 'react-flow', 'unreal']);
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', false);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['node-red']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['flowise', 'langflow', 'node-red', 'react-flow']);
         expect(Interop.read(unrealText).issues[0].code).toBe('unknown-format');
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', true);
         expect(Interop.read(unrealText).ok).toBe(true);
@@ -301,7 +302,7 @@ describe('dialogs and menus', () => {
         expect(add.disabled).toBe(true);
         type('hello');
         expect(add.disabled).toBe(true);
-        expect(panel.querySelector('.interop-report').textContent).toMatch(/not a graph of Node-RED, Unreal Engine/);
+        expect(panel.querySelector('.interop-report').textContent).toMatch(/not a graph of Flowise, .*Unreal Engine/);
         type(unrealText.replace('ReceiveBeginPlay', '<img src=x>'));
         expect(panel.querySelector('.interop-report').textContent).toMatch(/^Unreal Engine: 3 nodes, 2 wires/);
         expect(panel.querySelector('img')).toBeNull();
@@ -570,4 +571,200 @@ test('the node menu copies one node when it is not selected', () => {
     entry.callback();
     const text = document.querySelector('#interop-export-panel textarea').value;
     expect(JSON.parse(text).filter((written) => written.wires)).toHaveLength(1);
+});
+
+describe('React Flow and tools built on it', () => {
+    const put = (source, options = {}) => Interop.insert(canvas, JSON.stringify(source), { pos: [310, 70], ...options });
+    const out = (format, options = {}) => {
+        const result = Interop.write(graph, { format, ...options });
+        if (!result.ok) throw new Error(result.issues[0].message);
+        return { ...result, json: JSON.parse(result.text) };
+    };
+    const copyAll = () => {
+        canvas.selectNodes(graph._nodes.slice());
+        return canvas.insertFragment(canvas.serializeSelection(), [3000, 3000]).nodes;
+    };
+    const plainFlow = () => ({
+        nodes: [
+            { id: 'box', type: 'group', position: { x: 100, y: 50 }, style: { width: 400, height: 200 }, data: { label: 'Area' } },
+            { id: '1', type: 'input', position: { x: 10, y: 20 }, parentId: 'box', extent: 'parent', data: { label: 'Start', speed: 3 } },
+            { id: '2', position: { x: 200, y: 20.5 }, parentId: 'box', data: { label: 'Middle' }, measured: { width: 150, height: 40 } },
+            { id: '3', type: 'fancy', position: { x: 700, y: 90 }, data: { title: 'End', nested: { apiKey: 'k-1' } } },
+        ],
+        edges: [
+            { id: 'a', source: '1', target: '2', animated: true },
+            { id: 'b', source: '2', target: '3', sourceHandle: null, targetHandle: 'left', label: 'go' },
+            { id: 'c', source: '1', target: '3', targetHandle: 'left' },
+            { id: 'gone', source: '3', target: 'elsewhere' },
+        ],
+        viewport: { x: 1, y: 2, zoom: 0.5 },
+    });
+
+    test('a flow comes back equal after saving and opening, with parents, handles, viewport and outside wires', () => {
+        const source = plainFlow();
+        const result = put(source, { keepSecrets: true });
+        expect(result.format).toBe('react-flow');
+        expect(codes(result)).toEqual(['outside-wires', 'guessed-ports']);
+        expect(byKey('3').inputs.map((input) => input.interop_port)).toEqual(['left', 'left']);
+        expect(byKey('1').title).toBe('Start');
+        expect(byKey('1').properties).toEqual({ speed: 3 });
+        const area = graph._groups.find((group) => group.title === 'Area');
+        expect(byKey('1').pos[0]).toBeGreaterThan(area.pos[0]); // positions are absolute here
+        const again = new LGraph();
+        again.configure(plain(graph.serialize()));
+        expect(JSON.parse(Interop.write(again, { format: 'react-flow' }).text)).toEqual(source);
+    });
+
+    test('edits: settings, titles, moves inside and with a parent, new and removed wires', () => {
+        const source = plainFlow();
+        put(source, { keepSecrets: true });
+        byKey('1').properties.speed = 9;
+        byKey('3').title = 'Finish';
+        byKey('2').pos[0] += 40;
+        byKey('2').disconnectInput(0);
+        byKey('3').connect(0, byKey('2'), 0);
+        const { json } = out('react-flow');
+        expect(json.nodes[1].data).toEqual({ label: 'Start', speed: 9 });
+        expect(json.nodes[3].data).toEqual({ title: 'Finish', nested: { apiKey: 'k-1' } });
+        expect(json.nodes[2].position).toEqual({ x: 240, y: 21 });
+        expect(json.nodes[1].position).toEqual(source.nodes[1].position);
+        expect(json.edges).toEqual([...source.edges.slice(1), { id: 'e3-2', source: '3', target: '2' }]);
+        const area = graph._groups.find((group) => group.title === 'Area');
+        area.recomputeInsideNodes();
+        area.move(100, 0); // carries its children: only the parent changes in the file
+        const moved = out('react-flow').json;
+        expect(moved.nodes[0].position.x).toBe(200);
+        expect(moved.nodes[1].position).toEqual(source.nodes[1].position);
+    });
+
+    test('a child exported without its parent stands on its own', () => {
+        put(plainFlow());
+        const result = out('react-flow', { nodes: [byKey('1')], groups: [] });
+        expect(codes(result)).toContain('parent-left-out');
+        expect(result.json.nodes[0]).toMatchObject({ id: '1', position: { x: 110, y: 70 } });
+        expect(result.json.nodes[0]).not.toHaveProperty('parentId');
+    });
+
+    test('credentials are emptied by default and named in the report', () => {
+        const result = put(plainFlow());
+        expect(result.issues.find((issue) => issue.code === 'secrets-removed').message).toContain('End (apiKey)');
+        expect(JSON.stringify(graph.serialize())).not.toContain('k-1');
+    });
+
+    test('a tool with its own node shape is a small profile', () => {
+        removers.push(Interop.registerFormat(reactFlowFormat({ id: 'my-tool', title: 'My tool', certainty: 0.9,
+            knows: (item) => item.data?.kind !== undefined, name: (item) => item.data.kind,
+            ports: (item) => item.data.pins.map((pin) => ({ key: pin, dir: 'in', type: 'pin' })) })));
+        expect(put({ nodes: [{ id: 'x', position: { x: 0, y: 0 }, data: { kind: 'Mixer', pins: ['a', 'b'] } }], edges: [] }).format).toBe('my-tool');
+        expect(byKey('x')).toMatchObject({ title: 'Mixer', type: 'interop/my-tool' });
+        expect(byKey('x').inputs.map((input) => input.name)).toEqual(['a', 'b']);
+    });
+
+    const quote = (value) => JSON.stringify(value).replaceAll('"', 'œ');
+    const langflow = () => {
+        const sourceHandle = { dataType: 'ChatInput', id: 'ChatInput-aaaaa', name: 'message', output_types: ['Message'] };
+        const targetHandle = { fieldName: 'input_value', id: 'Model-bbbbb', inputTypes: ['Message'], type: 'str' };
+        return { id: 'f1', name: 'My flow', description: '', data: { viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [
+                { id: 'ChatInput-aaaaa', type: 'genericNode', position: { x: 0, y: 0 }, data: { id: 'ChatInput-aaaaa', type: 'ChatInput', node: { display_name: 'Chat Input',
+                    template: { _type: 'Component', code: { type: 'code', value: 'x = 1', show: true } }, outputs: [{ name: 'message', display_name: 'Message', types: ['Message'], selected: 'Message' }] } } },
+                { id: 'Model-bbbbb', type: 'genericNode', position: { x: 500, y: 10 }, data: { id: 'Model-bbbbb', type: 'Model', node: { display_name: 'Model',
+                    template: { input_value: { display_name: 'Input', type: 'str', input_types: ['Message'], show: true, value: '' }, temperature: { type: 'float', show: true, value: 0.1 },
+                        api_key: { type: 'str', show: true, password: true, load_from_db: false, value: 'sk-1' }, other_key: { type: 'str', show: true, password: true, load_from_db: true, value: 'MY_VARIABLE' } },
+                    outputs: [{ name: 'text', types: ['Message'], selected: 'Message' }] } } },
+                { id: 'note-c', type: 'noteNode', position: { x: 0, y: 400 }, data: { id: 'note-c', type: 'note', node: { description: '# Read me\nmore', template: {} } } },
+            ],
+            edges: [{ source: 'ChatInput-aaaaa', target: 'Model-bbbbb', sourceHandle: quote(sourceHandle), targetHandle: quote(targetHandle), data: { sourceHandle, targetHandle },
+                id: `xy-edge__ChatInput-aaaaa${quote(sourceHandle)}-Model-bbbbb${quote(targetHandle)}` }] } };
+    };
+
+    test('Langflow: ports, settings and notes come from inside the nodes; the file comes back equal', () => {
+        const result = put(langflow(), { keepSecrets: true });
+        expect(result.format).toBe('langflow');
+        expect(result.issues).toEqual([]);
+        expect(graph._groups[0].title).toBe('My flow');
+        expect(byKey('Model-bbbbb').inputs.map(({ name, type }) => [name, type])).toEqual([['Input', 'Message']]);
+        expect(byKey('Model-bbbbb').properties.temperature).toBe(0.1);
+        expect(byKey('ChatInput-aaaaa').properties).toEqual({}); // code stays in the original data
+        expect(byKey('note-c').title).toBe('Read me');
+        expect(out('langflow').json).toEqual(langflow());
+    });
+
+    test('Langflow: secrets go, names of stored variables stay; edits land in the template', () => {
+        put(langflow());
+        byKey('Model-bbbbb').properties.temperature = 0.7;
+        byKey('Model-bbbbb').properties.nope = 1;
+        byKey('note-c').properties.note = 'Changed';
+        const result = out('langflow');
+        const { template } = result.json.data.nodes[1].data.node;
+        expect([template.temperature.value, template.api_key.value, template.other_key.value]).toEqual([0.7, '', 'MY_VARIABLE']);
+        expect(result.json.data.nodes[2].data.node.description).toBe('Changed');
+        expect(codes(result)).toEqual(['unknown-setting']);
+    });
+
+    test('Langflow: a wire drawn here has the handles Langflow writes; copies get their own ids everywhere', () => {
+        const source = langflow();
+        put(source, { keepSecrets: true });
+        byKey('Model-bbbbb').disconnectInput(0);
+        expect(out('langflow').json.data.edges).toEqual([]);
+        byKey('ChatInput-aaaaa').connect(0, byKey('Model-bbbbb'), 0);
+        copyAll();
+        const { nodes, edges } = out('langflow').json.data;
+        expect(nodes).toHaveLength(6);
+        expect(edges).toHaveLength(2);
+        const drawn = edges.find((edge) => edge.source === 'ChatInput-aaaaa');
+        expect(drawn).toEqual(source.data.edges[0]);
+        const copy = edges.find((edge) => edge !== drawn);
+        expect(nodes.find((node) => node.id === copy.source).data.id).toBe(copy.source);
+        expect(JSON.stringify(copy)).not.toMatch(/aaaaa|bbbbb/);
+        expect(copy.data.targetHandle.id).toBe(copy.target);
+    });
+
+    const flowise = () => {
+        const node = (id, label, x, data) => ({ id, type: 'customNode', position: { x, y: 0 }, positionAbsolute: { x, y: 0 }, width: 300, height: 200,
+            data: { id, label, name: id.replace(/_\d+$/, ''), inputParams: [], inputAnchors: [], inputs: {}, outputAnchors: [{ id: `${id}-output-${label}-Tool`, name: label, label, type: 'Tool | Base' }], outputs: {}, ...data } });
+        const edge = (from, label, to, port) => ({ source: from, sourceHandle: `${from}-output-${label}-Tool`, target: to, targetHandle: `${to}-input-${port}`, type: 'buttonedge', id: `${from}-${from}-output-${label}-Tool-${to}-${to}-input-${port}` });
+        return { description: 'd', nodes: [
+            node('calc_0', 'Calc', 0), node('web_0', 'Web', 0, { credential: 'uuid-1' }),
+            node('agent_0', 'Agent', 600, { inputAnchors: [{ id: 'agent_0-input-tools-Tool', name: 'tools', label: 'Tools', type: 'Tool', list: true }, { id: 'agent_0-input-memory-Base', name: 'memory', label: 'Memory', type: 'Base' }],
+                inputParams: [{ id: 'agent_0-input-prompt-string', name: 'prompt', label: 'Prompt', type: 'string' }],
+                inputs: { tools: ['{{calc_0.data.instance}}', '{{web_0.data.instance}}'], memory: '', prompt: 'Hi' } }),
+        ], edges: [edge('calc_0', 'Calc', 'agent_0', 'tools-Tool'), edge('web_0', 'Web', 'agent_0', 'tools-Tool')] };
+    };
+
+    test('Flowise: the file comes back equal, and only parameters are settings', () => {
+        const result = put(flowise(), { keepSecrets: true });
+        expect(result.format).toBe('flowise');
+        expect(byKey('agent_0').properties).toEqual({ prompt: 'Hi' });
+        expect(byKey('agent_0').inputs.map(({ name }) => name)).toEqual(['Tools', 'Memory', 'Tools']);
+        expect(out('flowise').json).toEqual(flowise());
+    });
+
+    test('Flowise: wiring also updates the values that name the source nodes, in copies too', () => {
+        put(flowise());
+        const agent = byKey('agent_0');
+        agent.disconnectInput(agent.inputs.findIndex((input) => input.link !== null && agent.getInputNode(agent.inputs.indexOf(input)) === byKey('calc_0')));
+        byKey('calc_0').connect(0, agent, 1);
+        const copies = copyAll();
+        const { nodes, edges } = out('flowise').json;
+        expect(nodes[1].data.credential).toBe('');
+        const inputs = nodes.filter((node) => node.data.name === 'agent').map((node) => node.data.inputs);
+        expect(inputs[0]).toEqual({ tools: ['{{web_0.data.instance}}'], memory: '{{calc_0.data.instance}}', prompt: 'Hi' });
+        expect(copies).toHaveLength(3);
+        const id = (name) => nodes.filter((node) => node.data.name === name)[1].id;
+        expect(inputs[1]).toEqual({ tools: [`{{${id('web')}.data.instance}}`], memory: `{{${id('calc')}.data.instance}}`, prompt: 'Hi' });
+        expect(edges).toHaveLength(4);
+        for (const edge of edges) {
+            expect(edge.id).toBe(`${edge.source}-${edge.sourceHandle}-${edge.target}-${edge.targetHandle}`);
+            expect(nodes.find((node) => node.id === edge.target).data.inputAnchors.map((anchor) => anchor.id)).toContain(edge.targetHandle);
+        }
+    });
+
+    test('other JSON is not taken for a flow', () => {
+        for (const other of [{ nodes: [], links: [] }, { nodes: [], edges: [] }, { nodes: [{ id: 1, x: 0, y: 0, type: 'text' }], edges: [{ fromNode: 'a', toNode: 'b' }] },
+            { nodes: [{ id: 'a', position: [0, 0] }], connections: {} }, plain(graph.serialize())]) {
+            expect(Interop.detect(JSON.stringify(other)).map((entry) => entry.id)).toEqual([]);
+        }
+        expect(Interop.read(redText).format).toBe('node-red');
+    });
 });
