@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [Multi-format interop I3: Rete v1 and Drawflow](2026-12-23-interop-rete-drawflow.md) | Rete v1 and Drawflow graphs read, edited and written back (136 of 136 recognised sample files equal); bends of wires as reroutes |
 | 2026-12-23 | [Multi-format interop I3: React Flow tools](2026-12-23-interop-react-flow.md) | Langflow, Flowise and generic React Flow graphs read, edited and written back (104 of 104 sample flows equal); profiles for other tools |
 | 2026-12-23 | [Multi-format interop I2](2026-12-23-interop-clipboard.md) | Graphs of other editors paste with Ctrl+V and open from dropped files; copies also reach the system clipboard (off for library users, on in the editor); core paste, copy and drop seams |
 | 2026-12-23 | [Multi-format interop I1](2026-12-23-interop-first-slice.md) | Optional `./interop` module: Unreal Engine graphs shown, Node-RED flows read, edited and written back (113 of 113 sample flows equal); core fixes for dropped files, pasted unknown types and shared inputs |

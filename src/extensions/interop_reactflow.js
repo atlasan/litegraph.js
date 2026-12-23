@@ -1,4 +1,4 @@
-import { interopFormatExtension } from "./interop_core.js";
+import { Interop, interopFormatExtension } from "./interop_core.js";
 
 /**
  * Graphs of React Flow (xyflow) and of tools built on it: `{nodes, edges, viewport}`, alone or inside
@@ -15,7 +15,6 @@ import { interopFormatExtension } from "./interop_core.js";
  */
 
 const RF_PATHS = ["", "data", "flow", "graph"]; // where a file keeps {nodes, edges}
-const RF_SECRET = /(^token|api[-_]?key|password|passwd|secret|(access|auth|bearer|refresh)[-_]?token|private[-_]?key|credentials?)$/i;
 const RF_COLUMNS = 5; // nodes without a position
 
 const rfObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -40,19 +39,6 @@ function rfFind(json) {
         if (rfObject(graph) && Array.isArray(graph.nodes) && Array.isArray(graph.edges)) return { path, graph };
     }
     return null;
-}
-
-/** empties text fields whose name says they hold a credential, at any depth; adds their names to `found` */
-function rfDropSecrets(value, found) {
-    if (Array.isArray(value)) value.forEach((entry) => rfDropSecrets(entry, found));
-    else if (rfObject(value)) {
-        for (const [key, entry] of Object.entries(value)) {
-            if (typeof entry === "string" && entry && RF_SECRET.test(key)) {
-                value[key] = "";
-                found.push(key);
-            } else rfDropSecrets(entry, found);
-        }
-    }
 }
 
 /** replaces whole ids inside every text of a value */
@@ -103,7 +89,7 @@ const reactFlowProfile = {
     /** empties credentials; returns the names of the fields */
     dropSecrets(item) {
         const found = [];
-        rfDropSecrets(item.data, found);
+        Interop._dropSecrets(item.data, found);
         return found;
     },
     /** a copied node: `ids` maps the ids of everything copied with it */
@@ -189,10 +175,10 @@ const langflowProfile = {
         const found = [];
         for (const [key, field] of lfFields(item)) {
             if (field.load_from_db) continue; // the name of a stored variable, not its value
-            if ((field.password || RF_SECRET.test(key)) && field.value !== undefined && field.value !== null && field.value !== "") {
+            if ((field.password || Interop._isSecret(key)) && field.value !== undefined && field.value !== null && field.value !== "") {
                 field.value = "";
                 found.push(key);
-            } else if (typeof field.value === "object") rfDropSecrets(field.value, found);
+            } else if (typeof field.value === "object") Interop._dropSecrets(field.value, found);
         }
         return found;
     },
@@ -288,7 +274,7 @@ const flowiseProfile = {
             inputs.FLOWISE_CREDENTIAL_ID = "";
             found.push("FLOWISE_CREDENTIAL_ID");
         }
-        rfDropSecrets(inputs, found);
+        Interop._dropSecrets(inputs, found);
         return found;
     },
     copied(item, { ids }) { item.data = rfReplaceIds(item.data, ids); },

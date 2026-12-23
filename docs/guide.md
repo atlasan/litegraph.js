@@ -1181,9 +1181,11 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 | Langflow (`langflow`): exported flows | yes | yes, equal when unchanged; titles, notes, settings, places and wires are included |
 | Flowise (`flowise`): exported chatflows and agentflows | yes | yes, as Langflow |
 | React Flow (`react-flow`): `{nodes, edges}` of any app built on it | yes; ports the nodes do not state come from the wires | yes, as Langflow |
+| Rete v1 (`rete`): `editor.toJSON()`, also inside another file | yes; frames and comments are kept but not shown | yes, equal when unchanged; settings, places and wires are included |
+| Drawflow (`drawflow`): `editor.export()`, also inside another file | yes; each module is a group, bends in wires are reroutes | yes, as Rete, with moved, added and removed bends |
 | Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
 
-- **In the editor:** right-click the canvas → **Paste from another editor…**, paste, check the report, **Add to graph**. **Copy as Node-RED…** (or Langflow, Flowise, React Flow) appears once the graph has nodes of that format; it writes the selected ones, or all of them. A node's menu has **Show original data** and the same copy command. `editor_build.html` has this turned on.
+- **In the editor:** right-click the canvas → **Paste from another editor…**, paste, check the report, **Add to graph**. **Copy as Node-RED…** (or the name of another editor) appears once the graph has nodes of that format; it writes the selected ones, or all of them. A node's menu has **Show original data** and the same copy command. `editor_build.html` has this turned on.
 - **Ctrl+V:** with `LiteGraph.Interop.PasteDetection` on, Ctrl+V looks at the system clipboard. A graph it recognises lands at the pointer; notes such as removed credentials show as a notice, and a text it cannot read opens the dialog. Anything else pastes LiteGraph's own copy. Text fields and Ctrl+Shift+V work as before.
 - **Copy:** with `LiteGraph.Interop.CopyToSystemClipboard` on, copied nodes also go to the system clipboard as text. Turn it on together with paste detection: then the newest copy always wins, and nodes can be pasted into LiteGraph on another site, where they are checked like an opened file.
 - **Defaults:** both are off for library users and on in `editor_build.html`. A host turns them on for its users with `LiteGraph.settings.load({litegraph_settings: 1, values: {"LiteGraph.Interop.PasteDetection": true, "LiteGraph.Interop.CopyToSystemClipboard": true}}, {asDefaults: true})`.
@@ -1191,10 +1193,10 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 - **These nodes do not run.** Every node of a format has the type `interop/<format>`. What the other editor called it and its original data are in `node.interop`, saved with the graph; its own settings are in `node.properties`. A graph opened without the module keeps them as missing nodes.
 - **Several wires into one input:** a LiteGraph input holds one link, so such an input gets one slot per wire, and writing joins them again.
 - **Reports:** what cannot be shown as it was is listed in `issues` (`{level, code, message, node?}`): wires to nodes that were not copied, wires from a node to itself, guessed inputs.
-- **Flows with a name or view** (Langflow, Flowise, React Flow) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
+- **Flows with a name or view** (Langflow, Flowise, React Flow, Rete, Drawflow) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
 - **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them.
 - **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
-- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow` or `flowise`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete` or `drawflow`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
 - **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
 - **An app built on React Flow** needs only a profile that says where its titles, ports and settings are. Everything left out works as in React Flow:
 
@@ -1209,7 +1211,9 @@ Interop.registerFormat(reactFlowFormat({
 }));
 ```
 
-Limits of these three formats: they have no on/off state here, so a disabled node is written as it was; Langflow files from before 1.0 are read, and a wire redrawn in one is written in the current style; a Langflow component's code is kept with the original data and is neither shown as a setting nor run.
+Limits of React Flow, Langflow and Flowise: they have no on/off state here, so a disabled node is written as it was; Langflow files from before 1.0 are read, and a wire redrawn in one is written in the current style; a Langflow component's code is kept with the original data and is neither shown as a setting nor run.
+
+Limits of Rete and Drawflow: they have no on/off state either. The program finds a node by its name, so a title changed here is not written; the report says so. Rete stores no bends: reroutes added here are left out. Files from before Rete 1.0 (ports as lists) are not recognised, and Rete v2 has no file format of its own. A file with several graphs shows the first and keeps the others. Drawflow wires cannot go from one module to another. The HTML inside Drawflow nodes stays with the original data and is never rendered.
 
 For ComfyUI workflows use `ComfyInterop` in the full and extensions bundles.
 

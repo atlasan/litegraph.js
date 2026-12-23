@@ -31,7 +31,12 @@ export interface InteropNode {
     /** a point on a wire; becomes a reroute when one wire comes in */
     reroute?: boolean;
 }
-export interface InteropEdge { from: { node: string; port: string }; to: { node: string; port: string } }
+export interface InteropEdge {
+    from: { node: string; port: string };
+    to: { node: string; port: string };
+    /** bends of the wire, from its source to its target; shown as reroutes */
+    points?: Array<[number, number]>;
+}
 export interface InteropGroup { key: string; title: string; bounding: [number, number, number, number]; color?: string; raw?: unknown }
 /** What a format reads: in memory only, never saved. */
 export interface InteropGraph { nodes: InteropNode[]; edges?: InteropEdge[]; groups?: InteropGroup[] }
@@ -80,8 +85,8 @@ export interface InteropFormat {
         limits: { maxDocumentSize: number; maxNodes: number; maxDepth: number };
     }): InteropGraph;
     write?(graph: InteropWriteGraph, context: { issue: InteropReporter }): string;
-    /** a new id for a copied node */
-    newKey?(key: string): string;
+    /** a new id for a copied node; `taken` holds every id in use */
+    newKey?(key: string, taken: ReadonlySet<string>): string;
     /** LiteGraph units per unit of the other editor */
     scale?: [number, number];
 }
@@ -129,6 +134,10 @@ export declare const unrealFormat: InteropFormat;
 export declare const interopUnrealExtension: ExtensionDefinition;
 export declare const nodeRedFormat: InteropFormat;
 export declare const interopNodeRedExtension: ExtensionDefinition;
+export declare const reteFormat: InteropFormat;
+export declare const interopReteExtension: ExtensionDefinition;
+export declare const drawflowFormat: InteropFormat;
+export declare const interopDrawflowExtension: ExtensionDefinition;
 
 /** A node or edge as React Flow stores it, with the tool's own fields. */
 export interface ReactFlowNode { id: string; type?: string; position?: { x: number; y: number }; data?: any; [key: string]: any }
@@ -175,5 +184,5 @@ export declare const interopLangflowExtension: ExtensionDefinition;
 export declare const interopFlowiseExtension: ExtensionDefinition;
 /** The formats this module brings. */
 export declare const INTEROP_EXTENSIONS: ExtensionDefinition[];
-/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
+/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
 export declare function registerInterop(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];

@@ -442,7 +442,7 @@ Read, show, edit and write graphs of other node editors through one optional ext
 |---|---|---|
 | I1 | Groundwork, shared extension, Unreal view, Node-RED round trip | done ([record](../executions/2026-12-23-interop-first-slice.md)) |
 | I2 | Ctrl+V from the system clipboard, Copy as…, file drop | done ([record](../executions/2026-12-23-interop-clipboard.md)); Ctrl+V in Chromium needs one try by hand |
-| I3 | React Flow, Langflow, Flowise; Rete v1, Drawflow, BaklavaJS, JSON Canvas, n8n; Unreal write-back; command-line converter | React Flow, Langflow and Flowise done ([record](../executions/2026-12-23-interop-react-flow.md)); the rest next, each format independent |
+| I3 | React Flow, Langflow, Flowise; Rete v1, Drawflow; BaklavaJS, JSON Canvas, n8n; Unreal write-back; command-line converter | React Flow, Langflow and Flowise done ([record](../executions/2026-12-23-interop-react-flow.md)), Rete v1 and Drawflow done ([record](../executions/2026-12-23-interop-rete-drawflow.md)); the rest next, each format independent |
 | I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | planned |
 | I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
 

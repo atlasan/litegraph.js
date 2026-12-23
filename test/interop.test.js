@@ -72,9 +72,9 @@ describe('shared', () => {
     test('registering is explicit, by format, and repeatable', () => {
         expect(registerInterop()).toEqual([]);
         expect(() => registerInterop({ only: ['nope'] })).toThrow(/nope/);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['flowise', 'langflow', 'node-red', 'react-flow', 'unreal']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['drawflow', 'flowise', 'langflow', 'node-red', 'react-flow', 'rete', 'unreal']);
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', false);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['flowise', 'langflow', 'node-red', 'react-flow']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['drawflow', 'flowise', 'langflow', 'node-red', 'react-flow', 'rete']);
         expect(Interop.read(unrealText).issues[0].code).toBe('unknown-format');
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', true);
         expect(Interop.read(unrealText).ok).toBe(true);
@@ -302,7 +302,7 @@ describe('dialogs and menus', () => {
         expect(add.disabled).toBe(true);
         type('hello');
         expect(add.disabled).toBe(true);
-        expect(panel.querySelector('.interop-report').textContent).toMatch(/not a graph of Flowise, .*Unreal Engine/);
+        expect(panel.querySelector('.interop-report').textContent).toMatch(/not a graph of Drawflow, .*Unreal Engine/);
         type(unrealText.replace('ReceiveBeginPlay', '<img src=x>'));
         expect(panel.querySelector('.interop-report').textContent).toMatch(/^Unreal Engine: 3 nodes, 2 wires/);
         expect(panel.querySelector('img')).toBeNull();
@@ -766,5 +766,177 @@ describe('React Flow and tools built on it', () => {
             expect(Interop.detect(JSON.stringify(other)).map((entry) => entry.id)).toEqual([]);
         }
         expect(Interop.read(redText).format).toBe('node-red');
+    });
+});
+
+describe('Rete v1 and Drawflow', () => {
+    const put = (source, options = {}) => Interop.insert(canvas, JSON.stringify(source), { pos: [310, 70], ...options });
+    const out = (format, options = {}) => {
+        const result = Interop.write(graph, { format, ...options });
+        if (!result.ok) throw new Error(result.issues[0].message);
+        return { ...result, json: JSON.parse(result.text) };
+    };
+    const copyAll = () => {
+        canvas.selectNodes(graph._nodes.slice());
+        return canvas.insertFragment(canvas.serializeSelection(), [3000, 3000]).nodes;
+    };
+    const reopened = (format) => {
+        const again = new LGraph();
+        again.configure(plain(graph.serialize()));
+        return JSON.parse(Interop.write(again, { format }).text);
+    };
+
+    const rete = () => ({ id: 'demo@0.1.0', nodes: {
+        1: { id: 1, data: { num: 3, apiKey: 'k-1' }, inputs: {}, outputs: { num: { connections: [{ node: 3, input: 'a', data: { hello: 1 } }, { node: 3, input: 'b', data: {} }] } }, position: [80.5, 200], name: 'Number' },
+        3: { id: 3, data: {}, inputs: { a: { connections: [{ node: 1, output: 'num', data: { hello: 1 } }] }, b: { connections: [{ node: 1, output: 'num', data: {} }] } }, outputs: { sum: { connections: [] } }, position: [500, 240.25], name: 'Add' },
+    }, comments: [{ text: 'Hi', position: [0, 0], links: [1], type: 'frame' }] });
+
+    test('Rete: a file comes back equal after saving and opening, with its comments and wire data', () => {
+        const result = put(rete(), { keepSecrets: true });
+        expect(result.format).toBe('rete');
+        expect(codes(result)).toEqual(['comments-kept']);
+        expect(byKey('3')).toMatchObject({ title: 'Add', type: 'interop/rete' });
+        expect(byKey('3').inputs.map((input) => input.name)).toEqual(['a', 'b']);
+        expect(reopened('rete')).toEqual(rete());
+    });
+
+    test('Rete: edits reach both ends of a wire; titles, bends and an off state do not exist there', () => {
+        put(rete());
+        byKey('1').properties.num = 7;
+        byKey('1').title = 'Seven';
+        byKey('3').mode = LiteGraph.NEVER;
+        byKey('3').pos[0] += 20;
+        byKey('3').disconnectInput(1);
+        graph.addReroute([400, 200], graph.links[byKey('3').inputs[0].link]);
+        const result = out('rete');
+        const { nodes } = result.json;
+        expect(nodes[1]).toMatchObject({ name: 'Number', data: { num: 7, apiKey: '' }, position: [80.5, 200] });
+        expect(nodes[1].outputs.num.connections).toEqual([{ node: 3, input: 'a', data: { hello: 1 } }]);
+        expect(nodes[3].inputs.b.connections).toEqual([]);
+        expect(nodes[3].position).toEqual([520, 240.25]);
+        expect(codes(result).sort()).toEqual(['bends-left-out', 'mode-left-out', 'title-left-out']);
+        byKey('1').connect(0, byKey('3'), 1);
+        expect(out('rete').json.nodes[3].inputs.b.connections).toEqual([{ node: 1, output: 'num', data: {} }]);
+    });
+
+    test('Rete: copies get the next free numbers and are wired to each other', () => {
+        put(rete());
+        copyAll();
+        const { nodes } = out('rete').json;
+        const [number, add] = Object.keys(nodes).filter((id) => !['1', '3'].includes(id));
+        expect(nodes[number]).toMatchObject({ id: Number(number), name: 'Number' });
+        expect(nodes[number].outputs.num.connections.map((entry) => entry.node)).toEqual([Number(add), Number(add)]);
+        expect(nodes[add].inputs.a.connections[0].node).toBe(Number(number));
+        expect(nodes[1].outputs.num.connections.map((entry) => entry.node)).toEqual([3, 3]);
+    });
+
+    test('Rete: one node alone keeps the id of its file, without wires to nodes that stay behind', () => {
+        put(rete());
+        const { json } = out('rete', { nodes: [byKey('3')], groups: [] });
+        expect(Object.keys(json)).toEqual(['id', 'nodes']);
+        expect(json.id).toBe('demo@0.1.0');
+        expect(json.nodes[3].inputs.a.connections).toEqual([]);
+    });
+
+    test('wires listed at one end, twice, to the node itself or to a missing node stay as they were', () => {
+        const source = { id: 'demo@0.1.0', nodes: {
+            1: { id: 1, data: {}, inputs: { x: { connections: [{ node: 1, output: 'o', data: {} }] } }, outputs: { o: { connections: [{ node: 2, input: 'i', data: {} }, { node: 2, input: 'i', data: {} }, { node: 9, input: 'i', data: {} }, { node: 1, input: 'x', data: {} }] } }, position: [0, 0], name: 'A' },
+            2: { id: 2, data: {}, inputs: { i: { connections: [] }, j: { connections: [{ node: 1, output: 'o', data: {} }] } }, outputs: {}, position: [300, 0], name: 'B' },
+        } };
+        const result = put(source);
+        expect(codes(result).sort()).toEqual(['one-sided-wires', 'outside-wires', 'self-wire']);
+        expect(result.counts.wires).toBe(2);
+        expect(reopened('rete')).toEqual(source);
+        byKey('2').disconnectInput(0);
+        expect(out('rete').json.nodes[1].outputs.o.connections.map((entry) => entry.node)).toEqual([9, 1]);
+    });
+
+    const box = (id, x, y, inputs, outputs, extra = {}) => ({ id, name: `kind${id}`, data: { value: id }, class: 'k', html: '<img src=x onerror=alert(1)>', typenode: false, inputs, outputs, pos_x: x, pos_y: y, ...extra });
+    const drawflow = () => ({ drawflow: { Home: { data: {
+        1: box(1, 10, 20, {}, { output_1: { connections: [{ node: '2', output: 'input_1', points: [{ pos_x: 250.5, pos_y: 90 }, { pos_x: 300, pos_y: 140 }] }, { node: '3', output: 'input_1' }] } }),
+        2: box(2, 400, 20, { input_1: { connections: [{ node: '1', input: 'output_1' }] } }, { output_1: { connections: [{ node: '3', output: 'input_1' }] } }),
+        3: box(3, 800, 20, { input_1: { connections: [{ node: '1', input: 'output_1' }, { node: '2', input: 'output_1' }] } }, {}),
+    } }, Other: { data: { 4: box(4, 10, 20, { input_1: { connections: [] } }, {}) } }, Empty: { data: {} } } });
+
+    test('Drawflow: modules are groups, bends are reroutes, HTML stays text; the file comes back equal', () => {
+        const result = put(drawflow());
+        expect(result.format).toBe('drawflow');
+        expect(result.counts).toEqual({ nodes: 4, wires: 3, groups: 3, reroutes: 2 });
+        expect(graph._groups.map((group) => group.title)).toEqual(['Home', 'Other', 'Empty']);
+        expect(byKey('4').pos[1]).toBeGreaterThan(byKey('1').pos[1] + 100); // same place in its own module
+        expect(byKey('3').inputs.map((input) => input.interop_port)).toEqual(['input_1', 'input_1']);
+        const [home, other] = graph._groups;
+        expect(other.pos[1]).toBeGreaterThan(home.pos[1] + home.size[1]);
+        for (const reroute of graph.reroutes.values()) expect(home.isPointInside(...reroute.pos)).toBe(true);
+        expect(document.querySelector('img')).toBeNull();
+        expect(reopened('drawflow')).toEqual(drawflow());
+    });
+
+    test('Drawflow: bends that move, are added or go are written; moving everything changes nothing', () => {
+        put(drawflow());
+        for (const node of graph._nodes) node.pos[0] += 50;
+        for (const reroute of graph.reroutes.values()) reroute.pos[0] += 50;
+        for (const group of graph._groups) group._bounding[0] += 50;
+        expect(out('drawflow').json).toEqual(drawflow());
+        const link = graph.links[byKey('2').inputs[0].link];
+        const [first, second] = graph.getRerouteChain(link);
+        second.pos[1] += 30;
+        graph.addReroute([first.pos[0] + 5, first.pos[1]], link);
+        const points = () => out('drawflow').json.drawflow.Home.data[1].outputs.output_1.connections[0].points;
+        expect(points()).toEqual([{ pos_x: 250.5, pos_y: 90 }, { pos_x: 300, pos_y: 170 }, expect.objectContaining({ pos_y: 90 })]);
+        expect(Math.abs(points()[2].pos_x - 255.5)).toBeLessThanOrEqual(1);
+        for (const reroute of graph.getRerouteChain(link)) graph.removeReroute(reroute.id);
+        expect(points()).toBeUndefined();
+    });
+
+    test('Drawflow: new wires use text ids; a wire between modules is left out; copies stay in their module', () => {
+        put(drawflow());
+        byKey('2').disconnectInput(0);
+        byKey('1').connect(0, byKey('2'), 0);
+        byKey('1').connect(0, byKey('4'), 0);
+        const result = out('drawflow');
+        expect(codes(result)).toEqual(['other-module']);
+        const { Home, Other } = result.json.drawflow;
+        expect(Home.data[2].inputs.input_1.connections).toEqual([{ node: '1', input: 'output_1' }]);
+        expect(Home.data[1].outputs.output_1.connections).toContainEqual({ node: '2', output: 'input_1' });
+        expect(Other.data[4].inputs.input_1.connections).toEqual([]);
+        copyAll();
+        const { drawflow: copied } = out('drawflow').json;
+        expect([Home, Other].map((module) => Object.keys(module.data).length)).toEqual([3, 1]);
+        expect([copied.Home, copied.Other].map((module) => Object.keys(module.data).length)).toEqual([6, 2]);
+        expect(Object.entries(copied.Home.data).every(([key, node]) => node.id === Number(key))).toBe(true);
+    });
+
+    test('Drawflow: the same id in two modules, text ids, lists instead of maps, and no position', () => {
+        const source = { name: 'Saved', token: 'secret-1', drawflow: {
+            Home: { data: { 1: box(1, 0, 0, [], { output_1: { connections: [] } }), 'a-b': box('a-b', 200, 0, {}, {}, { data: [] }) } },
+            Two: { data: { 1: { ...box(1, null, null, {}, {}), name: '' } } },
+        } };
+        const result = put(source);
+        expect(codes(result)).toEqual(['no-position', 'secrets-removed']);
+        expect(graph._nodes.map((node) => node.interop.key)).toEqual(['1', 'a-b', 'Two/1']);
+        expect(reopened('drawflow')).toEqual({ ...source, token: '' });
+        copyAll();
+        const { Home, Two } = out('drawflow').json.drawflow;
+        const added = Object.keys(Home.data).filter((key) => key !== '1' && key !== 'a-b');
+        expect(added).toHaveLength(2);
+        expect(added.some((key) => /^\d+$/.test(key))).toBe(true);
+        expect(Object.keys(Two.data).every((key) => /^\d+$/.test(key))).toBe(true);
+    });
+
+    test('a graph inside another file is found; several are reported', () => {
+        const source = { name: 'Spell', graph: rete(), backup: rete() };
+        const result = put(source, { keepSecrets: true });
+        expect(codes(result)).toContain('more-graphs');
+        expect(graph._groups[0].title).toBe('Spell');
+        expect(reopened('rete')).toEqual(source);
+    });
+
+    test('other JSON is not taken for either', () => {
+        for (const other of [{ nodes: {} }, { id: 'x', nodes: { 1: { type: 'a', position: [0, 0] } } }, { drawflow: {} }, { drawflow: { Home: { data: {} } } }, { drawflow: { Home: { data: { 1: 5 } } } }, plain(graph.serialize())]) {
+            const ids = Interop.detect(JSON.stringify(other)).map((entry) => entry.id);
+            expect(ids).not.toContain('rete');
+            expect(ids).not.toContain('drawflow');
+        }
     });
 });

@@ -9,7 +9,7 @@ import { LiteGraph } from "../litegraph.js";
  *   `{nodes, edges, groups}` with
  *   node `{key, type, title, pos, size?, ports, properties?, raw?, disabled?, reroute?}`,
  *   port `{key, dir: "in"|"out", name, type, label?, multi?}`,
- *   edge `{from: {node, port}, to: {node, port}}` and
+ *   edge `{from: {node, port}, to: {node, port}, points?: [[x, y], …]}` (bends, from source to target) and
  *   group `{key, title, bounding, color?, raw?}`. `raw` is the format's own: it comes back to `write`.
  * - In the graph, a foreign node is one registered type per format (`interop/<format>`), whatever the
  *   other editor calls it. Its original data is in `node.interop`, saved with the document. It never
@@ -29,6 +29,7 @@ const INTEROP_PASTE_WAIT = 500; // ms for the browser's paste event before our o
 const INTEROP_TYPE = "interop/";
 const INTEROP_LIKELY = 0.5; // the least detection score that counts as recognised
 const INTEROP_MAX_ISSUES = 200;
+const INTEROP_SECRET = /(^token|api[-_]?key|password|passwd|secret|(access|auth|bearer|refresh)[-_]?token|private[-_]?key|credentials?)$/i;
 
 const interopFormats = new Map();
 const interopPanels = new WeakMap();
@@ -152,6 +153,7 @@ function interopBuild(format, foreign, report) {
 
     const wires = [];
     const links = [];
+    let bends = 0;
     for (const edge of edges) {
         if (points.has(edge.to.node)) continue;
         const chain = [];
@@ -177,12 +179,20 @@ function interopBuild(format, foreign, report) {
         let slot = inSlots.find((i) => inputs[i].link === null);
         if (slot === undefined) {
             slot = inputs.length;
-            inputs.push({ ...inputs[inSlots[0]], interop_multi: true, link: null });
+            const { interop_points: _points, ...port } = inputs[inSlots[0]];
+            inputs.push({ ...port, interop_multi: true, link: null });
             inSlots.push(slot);
         }
         const output = nodes[origin.at].outputs[outSlot];
         interopWidenTypes(output, inputs[slot]);
         const id = links.length + 1;
+        if (edge.points?.length) {
+            // where each bend was and where it lands: exports measure moves from there
+            const points = edge.points.map((pos) => ({ pos: [...pos], at: [pos[0] * scale[0], pos[1] * scale[1]] }));
+            inputs[slot].interop_points = points;
+            points.forEach(({ at }, i) => chain.push({ id: `bend:${id}:${i}`, pos: [...at] }));
+            bends += points.length;
+        }
         inputs[slot].link = id;
         (output.links ??= []).push(id);
         links.push([id, origin.at + 1, outSlot, target.at + 1, slot, output.type]);
@@ -195,7 +205,7 @@ function interopBuild(format, foreign, report) {
             interop: { format: format.id, key: group.key, title: String(group.title ?? ""), pos: [...group.bounding], at: bounding, ...(group.raw !== undefined ? { raw: group.raw } : {}) } };
     });
     const document = { last_node_id: nodes.length, last_link_id: links.length, nodes, links, groups, config: {}, extra: {}, version: 0.4 };
-    return { document, wires, reroutes: points.size };
+    return { document, wires, reroutes: points.size + bends };
 }
 
 /** how far most items were moved together since they were read, so an export can leave that out */
@@ -233,6 +243,7 @@ function interopExtract(format, graph, nodes, groups, report) {
     };
     // a copied node still has its original key: the copy gets a new one
     const used = new Set();
+    const taken = new Set([...own.map((node) => node.interop.key), ...ownGroups.map((group) => group.extra_fields.interop.key)]);
     const keyOf = new Map();
     const unique = (key) => {
         if (key && !used.has(key)) {
@@ -240,8 +251,9 @@ function interopExtract(format, graph, nodes, groups, report) {
             return key;
         }
         let fresh;
-        do fresh = format.newKey(key); while (used.has(fresh));
+        do fresh = format.newKey(key, taken); while (taken.has(fresh));
         used.add(fresh);
+        taken.add(fresh);
         return fresh;
     };
     for (const node of own) keyOf.set(node.id, unique(node.interop.key));
@@ -269,7 +281,10 @@ function interopExtract(format, graph, nodes, groups, report) {
                     report("warn", "wire-left-out", `A wire from ${node.title} to ${target.title} leaves the exported nodes`, keyOf.get(node.id));
                     continue;
                 }
-                foreign.edges.push({ from: { node: keyOf.get(node.id), port: output.interop_port }, to: { node: keyOf.get(target.id), port: target.inputs[link.target_slot]?.interop_port } });
+                const input = target.inputs[link.target_slot];
+                const anchors = input?.interop_points ?? [];
+                const points = (graph.getRerouteChain?.(link) ?? []).map((reroute, i) => position(reroute.pos, anchors[Math.min(i, anchors.length - 1)] ?? target.interop));
+                foreign.edges.push({ from: { node: keyOf.get(node.id), port: output.interop_port }, to: { node: keyOf.get(target.id), port: input?.interop_port }, ...(points.length ? { points } : {}) });
             }
         });
     }
@@ -283,7 +298,7 @@ export const Interop = {
     /**
      * Adds a format; its node type `interop/<id>` is registered with it.
      * @param {object} format - {id, title, support: {import, export}, detect(text, json), parse(text, json, ctx),
-     *   write?(foreign, ctx), newKey?(key), scale?: [x, y]}
+     *   write?(foreign, ctx), newKey?(key, taken), scale?: [x, y]}
      * @returns {() => void} removes the format; nodes already in a graph stay
      */
     registerFormat(format) {
@@ -301,6 +316,23 @@ export const Interop = {
     /** @returns {Array<{id: string, title: string, support: {import: number, export: number}}>} */
     formats() {
         return interopSorted().map(({ id, title, support }) => ({ id, title, support: { ...support } }));
+    },
+
+    /** does a field name say that it holds a credential? */
+    _isSecret: (name) => INTEROP_SECRET.test(name),
+
+    /** empties text fields whose name says they hold a credential, at any depth; adds their names to `found` */
+    _dropSecrets(value, found = []) {
+        if (Array.isArray(value)) value.forEach((entry) => Interop._dropSecrets(entry, found));
+        else if (interopPlain(value)) {
+            for (const [key, entry] of Object.entries(value)) {
+                if (typeof entry === "string" && entry && INTEROP_SECRET.test(key)) {
+                    value[key] = "";
+                    found.push(key);
+                } else Interop._dropSecrets(entry, found);
+            }
+        }
+        return found;
     },
 
     /** the parsed JSON of a text, or undefined when it is not JSON */
@@ -394,7 +426,15 @@ export const Interop = {
             let groups;
             ({ nodes, groups, skipped } = canvas.insertFragment(result.fragment, pos, { select }));
             // moves are measured from where things really landed: the graph may snap nodes to its grid
-            for (const node of nodes) node.interop.at = [...node.pos];
+            for (const node of nodes) {
+                node.interop.at = [...node.pos];
+                for (const input of node.inputs ?? []) {
+                    if (!input.interop_points) continue;
+                    canvas.graph.getRerouteChain(canvas.graph.links[input.link]).forEach((reroute, i) => {
+                        if (input.interop_points[i]) input.interop_points[i].at = [...reroute.pos];
+                    });
+                }
+            }
             for (const group of groups) group.extra_fields.interop.at = [...group._bounding];
         });
         if (skipped.length) result.issues.push(interopIssue("error", "not-inserted", `${skipped.length} node(s) could not be created`));
