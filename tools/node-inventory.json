@@ -1,0 +1,555 @@
+{
+  "format": "litegraph-node-inventory",
+  "version": 1,
+  "packs": {
+    "litegraph/core": {
+      "tier": "essential",
+      "disposition": "keep"
+    },
+    "litegraph/basic": {
+      "tier": "essential",
+      "disposition": "improve"
+    },
+    "litegraph/events": {
+      "tier": "essential",
+      "disposition": "improve"
+    },
+    "litegraph/math": {
+      "tier": "essential",
+      "disposition": "improve"
+    },
+    "litegraph/strings": {
+      "tier": "essential",
+      "disposition": "improve"
+    },
+    "litegraph/logic": {
+      "tier": "essential",
+      "disposition": "improve"
+    },
+    "litegraph/objects": {
+      "tier": "essential",
+      "disposition": "improve",
+      "note": "Reading and writing plain data is Essential; invocation, evaluation and host editors move out by type."
+    },
+    "litegraph/interface": {
+      "tier": "extended",
+      "disposition": "improve"
+    },
+    "litegraph/math3d": {
+      "tier": "extended",
+      "disposition": "improve",
+      "note": "Eight types need gl-matrix loaded before the pack; without it the bundle registers seven."
+    },
+    "litegraph/watch": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Support pack: displays for basic/watch, no types."
+    },
+    "litegraph/others": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Support pack: default suggestions per wire type, no types."
+    },
+    "litegraph/graphics": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/gltextures": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/glshaders": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/geometry": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/glfx": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/midi": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/audio": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/network": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/socketio": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/html": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/input": {
+      "tier": "specialist",
+      "disposition": "improve"
+    },
+    "litegraph/libraries": {
+      "tier": "specialist",
+      "disposition": "improve",
+      "note": "Loads remote code; stays behind the library permission."
+    },
+    "litegraph/meta": {
+      "tier": "development",
+      "disposition": "improve",
+      "note": "Reflection on LiteGraph itself."
+    },
+    "litegraph/nodejs-network": {
+      "tier": "specialist",
+      "disposition": "improve",
+      "note": "Node.js only; denied by the runner policy unless the host opts in."
+    },
+    "litegraph/nodejs-process": {
+      "tier": "specialist",
+      "disposition": "improve",
+      "note": "Node.js only; denied by the runner policy unless the host opts in."
+    },
+    "litegraph/nodejs-sys": {
+      "tier": "specialist",
+      "disposition": "improve",
+      "note": "Node.js only; denied by the runner policy unless the host opts in."
+    }
+  },
+  "types": {
+    "Reroute": {
+      "tier": "compatibility",
+      "note": "Legacy ComfyUI documents; hidden. Links have their own reroutes."
+    },
+    "basic/alert": {
+      "tier": "specialist",
+      "disposition": "move",
+      "note": "Needs a browser dialog or file access. No capability is declared today."
+    },
+    "basic/download": {
+      "tier": "specialist",
+      "disposition": "move",
+      "note": "Needs a browser dialog or file access. No capability is declared today."
+    },
+    "basic/file": {
+      "tier": "specialist",
+      "disposition": "move",
+      "note": "Needs a browser dialog or file access. No capability is declared today."
+    },
+    "basic/script": {
+      "tier": "specialist",
+      "disposition": "move",
+      "note": "Runs text as code; stays behind allow_scripts."
+    },
+    "basic/CompareValues": {
+      "disposition": "improve",
+      "note": "Overlaps math/compare and math/condition: explain which to use."
+    },
+    "basic/length": {
+      "disposition": "improve",
+      "note": "Two lengths: make one findable from text and list searches and keep both ids."
+    },
+    "basic/array_length": {
+      "disposition": "improve",
+      "note": "Two lengths: make one findable from text and list searches and keep both ids."
+    },
+    "basic/jsonparse": {
+      "disposition": "improve",
+      "note": "Keeps the last result after malformed text. The new default needs an explicit upgrade."
+    },
+    "math/operation": {
+      "disposition": "derive",
+      "note": "Configurable parent of the dedicated operation types."
+    },
+    "math/compare": {
+      "disposition": "derive",
+      "note": "Configurable parent of the dedicated operation types."
+    },
+    "math/condition": {
+      "disposition": "derive",
+      "note": "Configurable parent of the dedicated operation types."
+    },
+    "math/trigonometry": {
+      "disposition": "derive",
+      "note": "Configurable parent of the dedicated operation types."
+    },
+    "math/clamp": {
+      "disposition": "improve",
+      "note": "Expose min and max as inputs over the same saved properties."
+    },
+    "math/range": {
+      "disposition": "improve",
+      "note": "Findable as Remap."
+    },
+    "math/branch": {
+      "disposition": "improve",
+      "note": "Name and describe against logic/IF and logic/selector."
+    },
+    "math/gate": {
+      "disposition": "improve",
+      "note": "Name and describe against logic/IF and logic/selector."
+    },
+    "math/average": {
+      "tier": "extended"
+    },
+    "math/noise": {
+      "tier": "extended"
+    },
+    "math/spikes": {
+      "tier": "extended"
+    },
+    "math/smoothstep": {
+      "tier": "extended"
+    },
+    "math/tendTo": {
+      "tier": "extended"
+    },
+    "math/formula": {
+      "tier": "extended"
+    },
+    "math3d/vec2-to-xy": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Registered by the math pack; belongs with litegraph/math3d."
+    },
+    "math3d/vec3-to-xyz": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Registered by the math pack; belongs with litegraph/math3d."
+    },
+    "math3d/vec4-to-xyzw": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Registered by the math pack; belongs with litegraph/math3d."
+    },
+    "math3d/xy-to-vec2": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Registered by the math pack; belongs with litegraph/math3d."
+    },
+    "math3d/xyz-to-vec3": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Registered by the math pack; belongs with litegraph/math3d."
+    },
+    "math3d/xyzw-to-vec4": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Registered by the math pack; belongs with litegraph/math3d."
+    },
+    "math/bypass": {
+      "tier": "compatibility",
+      "note": "Pass-through kept for saved graphs; a link reroute or mode Bypass replaces it."
+    },
+    "objects/evaluate": {
+      "tier": "specialist",
+      "disposition": "move",
+      "note": "Evaluates or invokes code on live objects."
+    },
+    "objects/event_function": {
+      "tier": "specialist",
+      "disposition": "move",
+      "note": "Evaluates or invokes code on live objects."
+    },
+    "objects/method_widget": {
+      "tier": "specialist",
+      "disposition": "move",
+      "note": "Evaluates or invokes code on live objects."
+    },
+    "objects/json_editor": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Editor and inspection helpers rather than data operations."
+    },
+    "objects/properties": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Editor and inspection helpers rather than data operations."
+    },
+    "objects/property_widget": {
+      "tier": "extended",
+      "disposition": "move",
+      "note": "Editor and inspection helpers rather than data operations."
+    },
+    "color/palette": {
+      "tier": "extended",
+      "note": "Has no host requirement, unlike the rest of its pack."
+    }
+  },
+  "unbundled": {
+    "Device/MobileOrientation": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/device.js",
+      "note": "Imported by the debug editor only; in no bundle."
+    },
+    "Device/BrowserInfo": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/device.js",
+      "note": "Imported by the debug editor only; in no bundle."
+    },
+    "browser/network/osc_client": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/libraries/osc.js",
+      "note": "Browser OSC client, loaded on request; in no bundle."
+    },
+    "threejs/object": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/mesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/light": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/camera": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/scene": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/renderer": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/canvas": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/primitive_mesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/add_object": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/material": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/texture": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/transform": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/LoadModel": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/ExportModel": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/FindObjectAtPosition": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/GetBounds": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/CheckCollision": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/LerpVec3": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/LerpTransform": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/ObjectPropertiesGet": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "threejs/ObjectPropertiesSet": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. Runtime support is unverified."
+    },
+    "geometry/toGeometry": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Bundled, but registered only once LiteGL is available."
+    },
+    "geometry/toMesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Bundled, but registered only once LiteGL is available."
+    },
+    "geometry/render_mesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Bundled, but registered only once LiteGL is available."
+    },
+    "geometry/mesh_primitive": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Bundled, but registered only once LiteGL is available."
+    },
+    "geometry/render_points": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Bundled, but registered only once LiteGL is available."
+    },
+    "mysql/connection": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Source only: needs a MySQL driver the package does not depend on."
+    },
+    "mysql/query": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Source only: needs a MySQL driver the package does not depend on."
+    },
+    "mysql/insert": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Source only: needs a MySQL driver the package does not depend on."
+    },
+    "mysql/update": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Source only: needs a MySQL driver the package does not depend on."
+    },
+    "mysql/delete": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Source only: needs a MySQL driver the package does not depend on."
+    },
+    "mysql/transaction": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Source only: needs a MySQL driver the package does not depend on."
+    },
+    "features/widgets": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack."
+    },
+    "features/shape": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack."
+    },
+    "features/slots": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack."
+    },
+    "features/properties_editor": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack."
+    },
+    "features/largeinput_editor": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack."
+    },
+    "features/largeoutput_editor": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack."
+    },
+    "features/many_slots": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack."
+    },
+    "features/many_halfA_slots": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack."
+    },
+    "features/many_halfB_slots": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack."
+    },
+    "features/test_callbacks": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/editor_debug.html",
+      "note": "Callback probe of the debug editor."
+    }
+  }
+}
