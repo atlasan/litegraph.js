@@ -40,6 +40,8 @@ Microseconds per step, 100 numeric nodes with timers and counters feeding them, 
 
 The new tests pass (compile-mixed 10, compile-entry, native-audit and app-root 14), as does lint. The full gate runs on the merge with `LG/dev`; its Local-CI line is in the merge commit.
 
+Merging `LG/dev` with the node baseline changed Clamp, Scale and To Fixed: their settings can now be wired. The random graphs caught it, and the three compiled forms read the wired values too. `compile-entry` also passes with 300 seeds instead of 60. The decision record moved from 0015 to 0016 and the idea from X-23 to X-25, as both numbers were taken on `LG/dev`.
+
 ## Left open
 
 - **Many small regions gain less:** each checks its own nodes for edits in every step.

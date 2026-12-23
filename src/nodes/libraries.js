@@ -3,7 +3,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/libraries" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/libraries", version: LiteGraph.VERSION, title: "Libraries", description: "Load JavaScript libraries from a CDN and register them for other nodes.", tags: ["library", "script"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/libraries", version: LiteGraph.VERSION, title: "Libraries", description: "Load JavaScript libraries from a CDN and register them for other nodes.", tags: ["library", "script"], tier: "specialist", builtin: true });
 
 // The library manager itself lives in src/librarymanager.js (LiteGraph.LibraryManager).
 
@@ -27,8 +27,24 @@ function camelize(str) {
 // LiteGraph Node: CDNLibInclude
 class CDNLibInclude {
     static title = "Lib Load";
-    static desc = "Load a registered library through LibraryManager.";
-    static usage = "Set name or wire it, then trigger load. Ready/error belongs to this request; Stop/removal discards its notification without cancelling other nodes' shared load.";
+    static def = {
+        display_name: "Load Library",
+        description: "Load a registered library through LibraryManager.",
+        usage: "Set name or wire it, then trigger load. Ready/error belongs to this request; Stop/removal discards its notification without cancelling other nodes' shared load.",
+        search_aliases: ["cdn", "script", "package"],
+        properties: {
+            name: { default: "", type: "string", description: "The name while its input is not connected." },
+        },
+        inputs: [
+            { name: "load", type: LiteGraph.ACTION, tooltip: "Starts loading." },
+            { name: "name", type: "string", tooltip: "The name of a registered library." },
+        ],
+        outputs: [
+            { name: "ready", type: LiteGraph.EVENT, tooltip: "Fires when it has finished." },
+            { name: "error", type: LiteGraph.EVENT, tooltip: "Fires when it has failed." },
+        ],
+        examples: ["Register a library first, set the same name here and wait for ready before you use it."],
+    };
 
     constructor() {
         this.addInput("load", LiteGraph.ACTION);
@@ -106,8 +122,28 @@ LiteGraph.registerNodeType("libraries/load", CDNLibInclude);
 
 class CDNLibRegister {
     static title = "Lib Register";
-    static desc = "Register a JS library descriptor without loading it.";
-    static usage = "Wire lib_spec or set URL/name, then trigger load (the historical register action also works). Ready means registered; use Lib Load to fetch. The saved module flag is retained; LibraryManager determines the actual module format.";
+    static def = {
+        display_name: "Register Library",
+        description: "Register a JS library descriptor without loading it.",
+        usage: "Wire lib_spec or set URL/name, then trigger load (the historical register action also works). Ready means registered; use Lib Load to fetch. The saved module flag is retained; LibraryManager determines the actual module format.",
+        search_aliases: ["add library", "cdn url"],
+        properties: {
+            module: { default: true, type: "boolean", description: "Whether the file is an ES module." },
+            url: { default: "", type: "string", description: "The address while its input is not connected." },
+            name: { default: "", type: "string", description: "The name while its input is not connected." },
+        },
+        inputs: [
+            { name: "load", type: LiteGraph.ACTION, tooltip: "Registers the library." },
+            { name: "lib_spec", type: "object,cdn_lib", tooltip: "A description of the library, such as one from CDN Search." },
+            { name: "url", type: "string,url", tooltip: "The address of the library." },
+            { name: "name", type: "string", tooltip: "The name to register it under." },
+        ],
+        outputs: [
+            { name: "ready", type: LiteGraph.EVENT, tooltip: "Fires when it has finished." },
+            { name: "error", type: LiteGraph.EVENT, tooltip: "Fires when it has failed." },
+        ],
+        examples: ["Set a name and the address of the script, then load it with Load Library."],
+    };
 
     constructor() {
         this.addInput("load", LiteGraph.ACTION);
@@ -199,8 +235,27 @@ class CDNLibSearch {
     }
 
     static title = "CDN Search";
-    static desc = "Search CDN library descriptors and register the first result.";
-    static usage = "Trigger search with a name. Ready sees the complete results, including an empty array. Pending/failure retains last success. Replacement/Stop/removal prevents obsolete publication; search does not execute the returned script.";
+    static def = {
+        display_name: "Search Libraries",
+        description: "Search CDN library descriptors and register the first result.",
+        usage: "Trigger search with a name. Ready sees the complete results, including an empty array. Pending/failure retains last success. Replacement/Stop/removal prevents obsolete publication; search does not execute the returned script.",
+        search_aliases: ["cdn search", "find package"],
+        properties: {
+            name: { default: "", type: "string", description: "The words while their input is not connected." },
+        },
+        inputs: [
+            { name: "search", type: LiteGraph.ACTION, tooltip: "Starts the search." },
+            { name: "name", type: "string", optional: true, tooltip: "The words to search for." },
+        ],
+        outputs: [
+            { name: "ready", type: LiteGraph.EVENT, tooltip: "Fires when it has finished." },
+            { name: "results", type: "array", tooltip: "All results." },
+            { name: "first name", type: "string", tooltip: "The name of the first result." },
+            { name: "first object", type: "object", tooltip: "The description of the first result." },
+            { name: "error", type: LiteGraph.EVENT, tooltip: "Fires when it has failed." },
+        ],
+        examples: ["Search for chart and connect first object to Register Library."],
+    };
 
     search() {
         const controller = new AbortController();
@@ -288,7 +343,21 @@ class CDNLibrarySelector {
     }
 
     static title = "Library Selector";
-    static desc = "Select and output a registered library";
+    static def = {
+        display_name: "Choose Library",
+        description: "Choose one of the registered libraries.",
+        usage: "Choose a library from the list. Refresh reads the list again after new libraries were registered. The node does not load the library.",
+        search_aliases: ["library list", "pick library"],
+        properties: {
+            selectedLibrary: { default: "", type: "string", description: "The name of the chosen library." },
+        },
+        inputs: [{ name: "refresh", type: LiteGraph.ACTION, tooltip: "Reads the list again." }],
+        outputs: [
+            { name: "selected lib", type: "object", tooltip: "The description of the chosen library." },
+            { name: "libraries", type: "array", tooltip: "All registered libraries." },
+        ],
+        examples: ["Choose a library and connect selected lib to an inspector to read its address."],
+    };
 
     // Get list of registered libraries
     getLibraries() {

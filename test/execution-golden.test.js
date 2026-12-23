@@ -42,6 +42,9 @@ let clock;
 beforeAll(async () => {
     LiteGraph.initialize();
     await LiteGraph.LibraryManager.ready;
+    // the sa-subgraphs documents use a host's own math/add and math/multiply (ports a and b), missing
+    // types when these snapshots were frozen; the ones the math pack has now are other nodes
+    for (const type of ['math/add', 'math/multiply']) LiteGraph.unregisterNodeType(type);
     saved = Object.fromEntries(FLAGS.map((key) => [key, LiteGraph[key]]));
 });
 beforeEach(() => {

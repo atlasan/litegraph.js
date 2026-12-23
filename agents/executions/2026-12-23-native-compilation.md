@@ -38,5 +38,5 @@ Every step of `bun run check`, run as separate commands on the uncommitted tree,
 ## Left open
 
 - The baseline has no timings yet: the machine was busy. Run `bun run check:native --update-baseline` when it is quiet.
-- [Decision 0015](../memories/decisions/0015-compiled-execution.md) before the plan prototype becomes an API.
+- [Decision 0016](../memories/decisions/0016-compiled-execution.md) before the plan prototype becomes an API.
 - Linux x64 only.

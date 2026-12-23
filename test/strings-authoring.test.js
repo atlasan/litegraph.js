@@ -14,7 +14,8 @@ test.each([[-2, 0], [101, 100], [2.8, 2]])('To Fixed can execute after reopening
     node.configure({ properties: { precision } });
     const copy = make('toFixed');
     copy.configure(JSON.parse(JSON.stringify(node.serialize())));
-    jest.spyOn(copy, 'getInputData').mockReturnValue(1.25);
+    const read = copy.getInputData.bind(copy);
+    jest.spyOn(copy, 'getInputData').mockImplementation((slot) => slot === 0 ? 1.25 : read(slot));
     copy.onExecute();
     expect(copy.getOutputData(0)).toBe((1.25).toFixed(digits));
     expect(copy.properties.precision).toBe(precision);

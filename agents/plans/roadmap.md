@@ -32,6 +32,8 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 ## Current priorities
 
+**Node baseline and pack authoring** (`LG/dev_node_baseline`, plan accepted 2026-12-22; phases 1 and 2 implemented, [record](../executions/2026-12-22-node-baseline-authoring.md); phase 3, node profiles and host policy, implemented, [record](../executions/2026-12-23-node-profiles.md); phase 4, the pilot on Multiply, Operation, Clamp, Number, Sequence and JSON Parse with the invalid-data policy, implemented, [record](../executions/2026-12-23-node-baseline-pilot.md); phase 5, the Essential families, implemented, [record](../executions/2026-12-23-node-baseline-essential.md); phase 6, the remaining registrations, implemented, [record](../executions/2026-12-23-node-baseline-remaining.md); phase 7, discovery and teaching, implemented, [record](../executions/2026-12-23-node-baseline-discovery.md); phase 8, compatibility and release readiness, implemented, [record](../executions/2026-12-23-node-baseline-compatibility.md); merged into `LG/dev` on 2026-12-23). The [eight-phase plan](2026-12-22-node-baseline.md) expands Q4 and Q8 across all first-party packs. Start with the [inventory](2026-12-22-node-baseline-inventory.md) and verify the [authoring, host and migration contracts](2026-12-22-node-baseline-contracts.md) on a small pilot before converting whole families.
+
 **Merged priorities (proposed 2026-12-22):** [must-haves and quality of life across LiteGraph and nunuStudio](2026-12-22-merged-priorities.md). It supersedes the list below, which predates 0.18.3-rc.0–rc.3, reroutes, Link tools and host seams: M1 release rc.4/0.18.3 after an M2 large-graph baseline, M3 host contract stage 1, M4 activity link style and menu ids, then the quality-of-life slice.
 
 **Q1 and Q2 (editor slice, `LG/dev_settings_editors`, 2026-12-22):** table editors for Quick node keys, link styles and hidden link types in Options → Settings (generic `map` and `list` setting editors), and gestures in the `?` panel from one table that generates the guide's gesture tables ([record](../executions/2026-12-22-settings-editors.md)).
@@ -361,7 +363,7 @@ Follow-ups: movable, dockable and configurable panels (X-13), multi-node editing
 - The apps run on Bun (`bun run editor:bun`, `graphrunner:bun`); `"node"` runtime declarations match Bun.
 - **Bun-first toolchain (2026-12-19):** Bun is the default for scripts, apps, docs and agent guidance; npm and Node 22 remain the supported fallback. Chained scripts keep the invoking package manager (`tools/run-scripts.mjs`); local CI runs `bun run check` when Bun is installed; `package-lock.json` stays the only lockfile. [Decision 0013](../memories/decisions/0013-bun-first-toolchain.md), [record](../executions/2026-12-19-bun-first-toolchain.md)
 - **Bun track (2026-12-19):** [plan](2026-12-19-bun-track.md). Phase 1 done ([record](../executions/2026-12-19-bun-track-phase-1.md)): `lg setup` / `doctor` checks and fixes the setup (Bun, Node against `.nvmrc`, dependencies against the lock, build, Firefox), `bun --watch` server scripts, measured Bun gains. Next: portable app roots (BUN-23), then the compiled launcher and runner (LCH-06, BUN-15) and release executables (BUN-24).
-- **Native compilation (in progress, 2026-12-23):** [plan](2026-12-23-native-compilation.md) and [audit](../audits/2026-12-23-native-compilation.md). `bun compile` gives fast-starting executables but slower steps; compiling the graph gives the speed. Done: cheap call ids and a leaner engine step ([record](../executions/2026-12-23-native-compilation.md)). Also done: compiled graphs as the entry `./compile` ([record](../executions/2026-12-23-compiled-graphs.md), [decision 0015](../memories/decisions/0015-compiled-execution.md) accepted). Graphs with events run their numeric parts compiled ([record](../executions/2026-12-23-mixed-graphs.md)). Next: the compiled runner (B1 to B3) or the exporter (B4). `bun run plan:native` prints the progress, `bun run check:native` audits a build.
+- **Native compilation (in progress, 2026-12-23):** [plan](2026-12-23-native-compilation.md) and [audit](../audits/2026-12-23-native-compilation.md). `bun compile` gives fast-starting executables but slower steps; compiling the graph gives the speed. Done: cheap call ids and a leaner engine step ([record](../executions/2026-12-23-native-compilation.md)). Also done: compiled graphs as the entry `./compile` ([record](../executions/2026-12-23-compiled-graphs.md), [decision 0016](../memories/decisions/0016-compiled-execution.md) accepted). Graphs with events run their numeric parts compiled ([record](../executions/2026-12-23-mixed-graphs.md)). Next: the compiled runner (B1 to B3) or the exporter (B4). `bun run plan:native` prints the progress, `bun run check:native` audits a build.
 - The editor server serves `/docs`.
 - The [editor script](../../docs/getting-started.md#the-apps-in-this-repository) polls only the server and its build path helper for automatic restarts.
 
@@ -434,6 +436,18 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
 
 - [Feature map](../memories/research/ecosystem-study/2026-12-20-comfyui-litegraph-feature-map.md#links-and-routing) L4, L5 and L8. Core owns undoable label and visibility edits, persistence and transfer. ComfyInterop translates object fields. The optional [Link tools extension](../../src/extensions/link_tools.js) owns menus, badge stacks and temporary reveal. See [model tests](../../test/link-presentation.test.js) and [canvas tests](../../test/link-tools.test.js).
 - L6 and L7 implemented in Link tools. Graph-local output aliases support typed input rebinding and moving an entire fan-out. Ctrl-click and Ctrl+Alt-drag select wires for batch actions and endpoint navigation. Core exposes socket menu contributions, box selection handlers and rectangle hit testing. [Guide](../../docs/guide.md#named-outputs) · [Firefox scenario](../../tools/browser/smoke.mjs).
+
+## Multi-format interop track
+
+Read, show, edit and write graphs of other node editors through one optional extension bundle ([plan](2026-12-23-multi-format-interop.md), accepted 2026-12-23; [seam audit](../audits/2026-12-23-graph-io-seams.md); [format survey](../memories/research/2026-12-23-node-editor-formats.md)). It runs beside the release work and changes no default behaviour.
+
+| Milestone | Content | Status |
+|---|---|---|
+| I1 | Groundwork, shared extension, Unreal view, Node-RED round trip | done ([record](../executions/2026-12-23-interop-first-slice.md)) |
+| I2 | Ctrl+V from the system clipboard, Copy as…, file drop | done ([record](../executions/2026-12-23-interop-clipboard.md)); Ctrl+V in Chromium needs one try by hand |
+| I3 | React Flow, Langflow, Flowise; Rete v1, Drawflow; BaklavaJS, JSON Canvas, n8n; Unreal write-back; command-line converter | React Flow, Langflow and Flowise done ([record](../executions/2026-12-23-interop-react-flow.md)), Rete v1 and Drawflow done ([record](../executions/2026-12-23-interop-rete-drawflow.md)); the rest next, each format independent |
+| I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | planned |
+| I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
 
 ## Host customization seams track
 

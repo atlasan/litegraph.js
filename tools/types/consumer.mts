@@ -7,6 +7,7 @@ import DefaultLibraryManager, {
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -22,6 +23,16 @@ class Scale extends LGraphNode {
     async onRemoved() { await Promise.resolve(); }
 }
 LiteGraph.registerNodeType('typed/scale', Scale);
+const Multiply = LiteGraph.defineNodeType('typed/multiply', {
+    display_name: 'Multiply',
+    properties: { A: { default: 1, type: 'number' } },
+    inputs: [{ name: 'A', type: 'number', property: 'A' }, { name: 'extra', type: 0, optional: true }],
+    outputs: [{ name: 'Product', type: 'number' }],
+}, { onExecute() { this.setOutputData(0, this.getInputOrProperty('A') * 2); } });
+const multiplied: LGraphNode = new Multiply();
+const differences: string[] = LiteGraph.checkNodeDefinition('typed/multiply');
+const factorDefault: unknown = LiteGraph.getNodeDefinition('typed/multiply')?.properties?.A.default;
+void [multiplied, differences, factorDefault];
 const graph = new LGraph();
 const node = LiteGraph.createNode<Scale>('typed/scale', 'Typed scale');
 if (!node) throw new Error('Unregistered type');
@@ -200,3 +211,21 @@ void extensionNames; void firstExtension; void quickKeys;
     const running: boolean = stepper.step({ dt: 0.1 });
     void [Twice, running];
 }
+// graphs of other node editors: pick formats, add one, read and write
+const interopIds: string[] = registerInterop({ only: ['node-red'] });
+const removeFormat: () => void = Interop.registerFormat({
+    id: 'my-tool',
+    detect: (_text, json) => (json ? 1 : 0),
+    parse: (_text, _json, { issue }) => { issue('info', 'code', 'message'); return { nodes: [{ key: 'a', type: 't', title: 'T', pos: [0, 0], ports: [] }] }; },
+    write: (foreign) => JSON.stringify(foreign.nodes.map((node) => node.sourceKey)),
+});
+const removeTool: () => void = Interop.registerFormat(reactFlowFormat({ id: 'my-tool', title: 'My tool', knows: (item) => !!item.data?.mine, ports: () => [{ key: 'a', dir: 'in' }] }));
+void removeTool;
+const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
+void [nextId, reteFormat.id];
+declare const interopCanvas: Parameters<typeof Interop.insert>[0];
+const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !!on.graph);
+interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name.endsWith('.txt')) event.preventDefault(); });
+void stopPasteKeys;
+const interopRead: InteropReadResult = Interop.read('[]');
+void [interopIds, removeFormat, interopRead.issues[0]?.level];

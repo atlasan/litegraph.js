@@ -2,7 +2,7 @@
 
 > **Date** 2026-12-23 · **Kind** execution · **Status** final · **Base** `LG/dev` @ `d03d7e62` · **Plan** [native compilation](../plans/2026-12-23-native-compilation.md) A3 to A5
 
-The user accepted [decision 0015](../memories/decisions/0015-compiled-execution.md). The prototype became the entry `@litegraph/litegraph/compile` ([guide](../../docs/guide.md#compiled-graphs)).
+The user accepted [decision 0016](../memories/decisions/0016-compiled-execution.md). The prototype became the entry `@litegraph/litegraph/compile` ([guide](../../docs/guide.md#compiled-graphs)).
 
 ## Changes
 

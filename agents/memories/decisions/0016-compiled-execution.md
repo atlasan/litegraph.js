@@ -1,4 +1,4 @@
-# 0015: Compiled execution of graphs
+# 0016: Compiled execution of graphs
 
 > **Date** 2026-12-23 · **Kind** decision · **Status** accepted 2026-12-23 · **Base** `LG/dev` @ `d03d7e62`
 

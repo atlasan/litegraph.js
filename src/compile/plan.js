@@ -1,6 +1,6 @@
 import { BUILTIN_COMPILED_FORMS } from "./forms.js";
 
-// Compiled execution of a graph (decision 0015): the nodes a step runs, in the order the engine runs
+// Compiled execution of a graph (decision 0016): the nodes a step runs, in the order the engine runs
 // them, as pre-resolved closures over one value array. No source text is made or evaluated, so it
 // works under the script lockdown, a strict content policy and an ahead-of-time compiler. The engine
 // is the reference: a graph this cannot reproduce exactly is refused as a whole, with every reason.

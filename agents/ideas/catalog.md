@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-12-19 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-23 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -38,8 +38,9 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-20 | Virtual links with explicit scope, diagnostics and serialization | P10 | core | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-21 | Remote pack discovery with provenance and explicit install boundaries | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-22 | Canvas interaction hooks for extensions: press handlers per hit kind, link-drag keys, drop targets, menu providers, overlays ([card](cards/X-22-canvas-interaction-hooks.md)) | P10 | core | M | — | done (experimental) in R5b ([record](../executions/2026-12-19-reroutes-r5b.md)) | Reroute decision R-F; X-09 |
-| X-23 | Compiled execution plan: an eligible graph becomes pre-resolved closures, opt-in, falling back to the engine ([plan](../plans/2026-12-23-native-compilation.md) A3 to A6) | P8 P10 | core | L | — | promoted | X-06, FLW models |
-| X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-23 |
+| X-23 | Multi-format interop: paste, open, round-trip and convert graphs of Unreal, Node-RED, React Flow, Rete and others through one optional format registry ([plan](../plans/2026-12-23-multi-format-interop.md)) | P10 P3 P5 P8 | ext | L | adapt | promoted | X-05, X-06, CFY-35, 3D-01, 3D-08, USE-11; [research](../memories/research/2026-12-23-node-editor-formats.md) |
+| X-25 | Compiled execution plan: an eligible graph becomes pre-resolved closures, opt-in, falling back to the engine ([plan](../plans/2026-12-23-native-compilation.md) A3 to A6) | P8 P10 | core | L | — | promoted | X-06, FLW models |
+| X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-25 |
 
 ## Census of litegraph users (`USE`)
 

@@ -1,5 +1,5 @@
 // Compiled execution ("@litegraph/litegraph/compile"; build/litegraph.compile.js and
-// build_node/litegraph.compile.cjs, decision 0015). Load it beside any LiteGraph entry: it holds no
+// build_node/litegraph.compile.cjs, decision 0016). Load it beside any LiteGraph entry: it holds no
 // core of its own and works on the LiteGraph of the realm.
 // tools/check-types.mjs keeps this list equal to the bundle's runtime exports.
 import type { LGraph, LGraphNode, LiteGraphClass } from './litegraph.cjs';

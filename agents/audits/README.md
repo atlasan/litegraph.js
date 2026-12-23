@@ -5,6 +5,7 @@ Dated reviews of the code at a stated commit. Each audit records what was true w
 | Date | Audit | Scope |
 |---|---|---|
 | 2026-12-23 | [Native compilation](2026-12-23-native-compilation.md) | What `bun compile` and graph compilation give: startup, memory and per-node cost, compiled runner, 9 findings |
+| 2026-12-23 | [Graph import, export and paste seams](2026-12-23-graph-io-seams.md) | What exists for reading and writing other editors' graphs; 10 findings on the clipboard, one link per input, unknown types on paste and placeholders |
 | 2026-12-13 | [Host dependency audit scope](2026-12-13-host-dependency-security-scope.md) | Historical 13-flag/provenance snapshot; [post-RC2 repair closes the findings](../executions/2026-12-13-host-dependency-render-checks.md) |
 | 2026-12-12 | [Independent final RC1 review](2026-12-12-rc1-independent-final-review.md) | Library and actual host production checks; public loader override regression and remaining verification boundaries |
 | 2026-12-11 | [Independent RC0 functionality and completion review](2026-12-11-rc0-independent-review.md) | Source/host state, behavior-definition persistence, emitted artifacts and kept-owner cleanup; closure not complete |

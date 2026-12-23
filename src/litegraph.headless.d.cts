@@ -7,9 +7,9 @@
 import type { LiteGraphClass, LGraphCanvas, DragAndScale, ContextMenu, RenderLink, LinkRouterRegistry, LinkStyleRegistry } from './litegraph.cjs';
 export {
     CallbackHandler, CommandRegistry, DEFAULT_GESTURES, EVENT_DROP_REASONS, ExecutionEngine, ExecutionState,
-    ExtensionRegistry, FixedStepper, GESTURE_GROUPS, GestureTable, GraphDiagnostics, GraphInput, GraphLoader, GraphOutput,
+    ExtensionRegistry, FixedStepper, GESTURE_GROUPS, GestureTable, GraphDiagnostics, GraphInput, GraphLoader, GraphOutput, InvalidData, InvalidDataError,
     KeybindingRegistry, LEGACY_EXECUTION_FLAGS, LGraph, LGraphEvent, LGraphEventTarget, LGraphGroup, LGraphNode,
-    LLink, LayoutRegistry, LibraryManager, ListenerList, LiteGraphClass, MenuRegistry, NodeFunction, NodePalette,
+    LLink, LayoutRegistry, LibraryManager, ListenerList, LiteGraphClass, MenuRegistry, NodeDefinitions, NodeFunction, NodePalette, NodeProfiles,
     NodeSearch, NodeSearchUsage, PackRegistry, Reroute, RerouteNode, SettingsRegistry, Subgraph, SubgraphDefs,
     ValueTypeRegistry, evaluateMathExpression, getGlobalObject, getGlobalVariable, getRuntime, installHooks,
     isBrowser, isBun, isNode, isRerouteNode, renderGestureTable, setGlobalVariable,

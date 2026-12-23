@@ -1,4 +1,4 @@
-// Compiled forms of the built-in node types (decision 0015): what a node's onExecute does, as a
+// Compiled forms of the built-in node types (decision 0016): what a node's onExecute does, as a
 // closure over resolved value indices. They live in the compile entry, so no other bundle pays for
 // them; a node type of your own declares its form in `static def.compile`. Each form repeats its
 // node's onExecute exactly, null handling included; tools/tests/compile-entry.test.mjs compares both.
@@ -87,8 +87,8 @@ export const BUILTIN_COMPILED_FORMS = Object.freeze({
     "widget/progress": { closure: (node, io) => { io.onFlush(() => node.setDirtyCanvas(true)); } },
     "widget/text": { closure: (node, io) => { io.onFlush(() => node.setDirtyCanvas(true)); } },
     "string/toFixed": { closure: (node, io) => {
-        const precision = Math.max(0, Math.min(100, Number(node.properties.precision) || 0)), a = io.in(0), out = io.out(0);
-        return (v) => { const x = v[a]; v[out] = x != null && x.constructor === Number ? x.toFixed(precision) : x; };
+        const a = io.in(0), precision = io.inOr("precision"), out = io.out(0);
+        return (v) => { const x = v[a]; v[out] = x != null && x.constructor === Number ? x.toFixed(Math.max(0, Math.min(100, Number(v[precision]) || 0))) : x; };
     } },
 
     // --- controls: a change in the editor is an edit, so their value is constant until then ---
@@ -117,7 +117,10 @@ export const BUILTIN_COMPILED_FORMS = Object.freeze({
         };
     } },
     "math/rand": { closure: (node, io) => { const min = io.inOr("min"), max = io.inOr("max"), out = io.out(0); return (v) => { v[out] = Math.random() * (v[max] - v[min]) + v[min]; }; } },
-    "math/clamp": { closure: (node, io) => { const { min, max } = node.properties; return compiledMapKept((x) => Math.min(max, Math.max(min, x)))(node, io); } },
+    "math/clamp": { closure: (node, io) => {
+        const a = io.in(0), min = io.inOr("min"), max = io.inOr("max"), out = io.keep(0);
+        return (v) => { const x = v[a], low = v[min], high = v[max]; if (x != null && low != null && high != null) v[out] = Math.min(high, Math.max(low, x)); };
+    } },
     "math/lerp": { closure: (node, io) => {
         const a = io.in(0), b = io.in(1), f = io.inOr("f"), out = io.out(0);
         return (v) => { const x = v[a] ?? 0, y = v[b] ?? 0; v[out] = x * (1 - v[f]) + y * v[f]; };
@@ -129,7 +132,10 @@ export const BUILTIN_COMPILED_FORMS = Object.freeze({
         const { A, B } = node.properties, a = io.in(0), out = io.keep(0), clamp = io.LiteGraph.clamp;
         return (v) => { if (v[a] === undefined) return; const x = clamp((v[a] - A) / (B - A), 0.0, 1.0); v[out] = x * x * (3 - 2 * x); };
     } },
-    "math/scale": { closure: (node, io) => { const { factor } = node.properties; return compiledMapKept((x) => x * factor)(node, io); } },
+    "math/scale": { closure: (node, io) => {
+        const a = io.in(0), factor = io.inOr("factor"), out = io.keep(0);
+        return (v) => { const x = v[a], k = v[factor]; if (x != null && k != null) v[out] = x * k; };
+    } },
     "math/gate": { closure: (node, io) => { const c = io.in(0), a = io.in(1), b = io.in(2), out = io.out(0); return (v) => { v[out] = v[c] ? v[a] : v[b]; }; } },
     // the samples stay on the node, as in the engine
     "math/average": { closure: (node, io) => {

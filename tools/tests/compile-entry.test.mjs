@@ -1,4 +1,4 @@
-// The compile entry against the engine (decision 0015): the same graph, the same steps, the same
+// The compile entry against the engine (decision 0016): the same graph, the same steps, the same
 // values, compared after every step on every output, inner graphs included. Every built-in compiled
 // form takes part; a form added without a place in the random graphs fails the coverage test.
 import test from 'node:test';

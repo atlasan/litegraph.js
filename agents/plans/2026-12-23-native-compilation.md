@@ -9,7 +9,7 @@ Two outcomes, on separate tracks: **graphs that run much faster**, by compiling 
 - Bun 1.5 added `bun compile`, a true ahead-of-time compiler. The [Bun track](2026-12-19-bun-track.md) covered only `bun build --compile`, which packages JavaScript with the runtime. Its phases 2 to 5 stand; this plan updates how phases 3 to 5 build.
 - The [state-of-the-art note](../memories/research/2026-12-23-graph-compilation.md) compares other graph tools and compilers.
 - The [headless entry](../executions/2026-12-22-headless-entry.md) is the right input for both tracks: no canvas or DOM, and a golden fixture on a host clock.
-- Related ideas: X-06 and USE-08 (exporters, code generation), BUN-15, BUN-23, BUN-24, and section G (codegen) of the [host runtime contract](2026-12-07-host-runtime-contract.md). New: X-23, X-24, BUN-28.
+- Related ideas: X-06 and USE-08 (exporters, code generation), BUN-15, BUN-23, BUN-24, and section G (codegen) of the [host runtime contract](2026-12-07-host-runtime-contract.md). New: X-25, X-24, BUN-28.
 - Constraints: the core has no dependencies and no Bun API ([decision 0010](../memories/decisions/0010-dependency-free-core.md)); new behaviour is opt-in and costs nothing when off; the runner's security controls hold in every artifact.
 
 ## Scope
@@ -29,8 +29,8 @@ Two outcomes, on separate tracks: **graphs that run much faster**, by compiling 
 |---|---|---|---|
 | A1 | **Cheap call ids.** A process counter replaces the random UUID per run. Document and node ids keep `uuidv4` | Tests pass; `legacy` steps cost at least a third less | done ([record](../executions/2026-12-23-native-compilation.md)) |
 | A2 | **Trim the engine step:** no setting lookup, iterators or empty lists per node turn | Golden snapshots unchanged; numbers before and after | done ([record](../executions/2026-12-23-native-compilation.md)) |
-| A3 | **Compile contract:** [decision 0015](../memories/decisions/0015-compiled-execution.md) says where the compiled form lives, how it is used and where it ships | The user accepts it | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
-| A4 | **Compiled plan** (X-23): the entry `@litegraph/litegraph/compile` with math, vector, logic, constant, control and Watch nodes and subgraphs | `tools/tests/compile-entry.test.mjs`: random graphs give the engine's exact values; at least 20× faster | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
+| A3 | **Compile contract:** [decision 0016](../memories/decisions/0016-compiled-execution.md) says where the compiled form lives, how it is used and where it ships | The user accepts it | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
+| A4 | **Compiled plan** (X-25): the entry `@litegraph/litegraph/compile` with math, vector, logic, constant, control and Watch nodes and subgraphs | `tools/tests/compile-entry.test.mjs`: random graphs give the engine's exact values; at least 20× faster | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
 | A5 | **Refusal and staleness.** Every blocking node with its reason; an edit makes the plan stale; `createCompiledStepper` falls back to the engine and recompiles by itself | Tests per reason and kind of edit | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
 | A6 | **Mixed graphs:** compile the pure regions, leave events and async nodes on the engine | A graph with a timer or a button runs its numeric part compiled, with the engine's values | done ([record](../executions/2026-12-23-mixed-graphs.md)) |
 
@@ -58,5 +58,5 @@ Order: B4 and B5 build on A4. B1 to B3 stand alone. Track A is done; its gain re
 
 - 2026-12-23: proposed after the audit.
 - 2026-12-23: the user asked for tracked progress, a repeatable audit and to continue. Speed track started; A1 and A2 done.
-- 2026-12-23: the user accepted decision 0015; A3 to A5 done, A6 no longer deferred: events are the main reason real graphs are refused.
+- 2026-12-23: the user accepted decision 0016; A3 to A5 done, A6 no longer deferred: events are the main reason real graphs are refused.
 - 2026-12-23: A6 done at the user's request.

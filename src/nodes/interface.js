@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/interface" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/interface", version: LiteGraph.VERSION, title: "Interface widgets", description: "Widgets drawn inside the node: buttons, toggles, sliders, knobs, combos, text and progress displays.", tags: ["ui", "widget", "control"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/interface", version: LiteGraph.VERSION, title: "Interface widgets", description: "Widgets drawn inside the node: buttons, toggles, sliders, knobs, combos, text and progress displays.", tags: ["ui", "widget", "control"], tier: "extended", builtin: true });
 
 function widgetNumber(value) {
     return typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
@@ -54,8 +54,23 @@ function finishWidgetDrag(node) {
 class WidgetButton {
 
     static title = "Button";
-    static desc = "Emit an event when pressed.";
-    static def = { usage: "Click the node or Activate when collapsed. The event carries message, and the boolean output tracks the press." };
+    static def = {
+        display_name: "Button",
+        description: "Emit an event when pressed.",
+        usage: "Click the node or Activate when collapsed. The event carries message, and the boolean output tracks the press.",
+        search_aliases: ["push button", "click", "trigger"],
+        properties: {
+            text: { default: "DO", description: "The label." },
+            font_size: { default: 30, description: "The size of the label." },
+            message: { default: "", description: "The value the event carries." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "", type: LiteGraph.EVENT, tooltip: "Fires when the button is pressed. It carries message." },
+            { name: "", type: "boolean", tooltip: "True while the button is held down." },
+        ],
+        examples: ["Connect the event to a Console node: each press prints the message."],
+    };
 
     constructor() {
         this.addOutput("", LiteGraph.EVENT);
@@ -159,8 +174,25 @@ class WidgetToggle {
     static inputProperties = { value: "" };
 
     static title = "Toggle";
-    static desc = "Toggle a saved boolean or display a wired boolean.";
-    static def = { usage: "Click or trigger e to toggle the saved value. A wired value controls the output, including when it carries undefined." };
+    static def = {
+        display_name: "Toggle",
+        description: "Toggle a saved boolean or display a wired boolean.",
+        usage: "Click or trigger e to toggle the saved value. A wired value controls the output, including when it carries undefined.",
+        search_aliases: ["switch", "checkbox", "on off"],
+        properties: {
+            font: { default: "", description: "The font of the label." },
+            value: { default: false, description: "The saved value." },
+        },
+        inputs: [
+            { name: "", type: "boolean", property: "value", widget: false, tooltip: "Sets the value while connected." },
+            { name: "e", type: LiteGraph.ACTION, tooltip: "Switches the saved value." },
+        ],
+        outputs: [
+            { name: "v", type: "boolean", tooltip: "The current value." },
+            { name: "e", type: LiteGraph.EVENT, tooltip: "Fires when the value changes." },
+        ],
+        examples: ["Click the box to switch v between true and false."],
+    };
 
     constructor() {
         this.addInput("", "boolean");
@@ -243,8 +275,21 @@ LiteGraph.registerNodeType("widget/toggle", WidgetToggle);
 class WidgetNumber {
 
     static title = "Number";
-    static desc = "Edit a number by clicking, dragging or typing.";
-    static def = { usage: "Click the upper or lower half to change by step. Drag vertically, or double-click to type. The collapsed editor supports the same saved value." };
+    static def = {
+        display_name: "Number",
+        description: "Edit a number by clicking, dragging or typing.",
+        usage: "Click the upper or lower half to change by step. Drag vertically, or double-click to type. The collapsed editor supports the same saved value.",
+        search_aliases: ["number field", "spinner", "stepper"],
+        properties: {
+            min: { default: -1000, description: "The lowest value." },
+            max: { default: 1000, description: "The highest value." },
+            value: { default: 1, description: "The current value." },
+            step: { default: 1, description: "How much one click changes the value." },
+        },
+        inputs: [],
+        outputs: [{ name: "", type: "number", tooltip: "The current value." }],
+        examples: ["With step 5, a click on the upper half changes 10 to 15."],
+    };
 
     constructor() {
         this.addOutput("", "number");
@@ -364,8 +409,22 @@ LiteGraph.registerNodeType("widget/number", WidgetNumber);
 class WidgetCombo {
 
     static title = "Combo";
-    static desc = "Choose a value from a list.";
-    static def = { usage: "Enter semicolon-separated values. Selecting a value publishes it before firing change." };
+    static def = {
+        display_name: "Combo",
+        description: "Choose a value from a list.",
+        usage: "Enter semicolon-separated values. Selecting a value publishes it before firing change.",
+        search_aliases: ["dropdown", "select", "list of choices"],
+        properties: {
+            value: { default: "A", description: "The chosen text." },
+            values: { default: "A;B;C", description: "The choices, separated by semicolons." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "", type: "string", tooltip: "The chosen text." },
+            { name: "change", type: LiteGraph.EVENT, tooltip: "Fires after a new choice." },
+        ],
+        examples: ["Set values to low;high and choose high: the output gives high."],
+    };
 
     constructor() {
         this.addOutput("", "string");
@@ -406,8 +465,21 @@ LiteGraph.registerNodeType("widget/combo", WidgetCombo);
 class WidgetColor {
 
     static title = "Color";
-    static desc = "Pick a colour and publish it as a colour value.";
-    static def = { usage: "Click the swatch for the colour picker, or the label to type any CSS colour. A wired colour controls the output. Picking a colour publishes it before firing change." };
+    static def = {
+        display_name: "Color",
+        description: "Pick a colour and publish it as a colour value.",
+        usage: "Click the swatch for the colour picker, or the label to type any CSS colour. A wired colour controls the output. Picking a colour publishes it before firing change.",
+        search_aliases: ["colour picker", "swatch"],
+        properties: {
+            value: { default: "#3388ff", description: "The saved colour, as CSS text." },
+        },
+        inputs: [{ name: "", type: "color", tooltip: "A colour to use while connected." }],
+        outputs: [
+            { name: "", type: "color", tooltip: "The current colour." },
+            { name: "change", type: LiteGraph.EVENT, tooltip: "Fires after a new colour is picked." },
+        ],
+        examples: ["Pick red in the colour picker: the output gives #ff0000."],
+    };
 
     constructor() {
         this.addInput("", "color");
@@ -433,8 +505,22 @@ LiteGraph.registerNodeType("widget/color", WidgetColor);
 class WidgetKnob {
 
     static title = "Knob";
-    static desc = "Adjust a number with a rotary control.";
-    static def = { usage: "Drag vertically to change the value between min and max. Precision controls the displayed decimals." };
+    static def = {
+        display_name: "Knob",
+        description: "Adjust a number with a rotary control.",
+        usage: "Drag vertically to change the value between min and max. Precision controls the displayed decimals.",
+        search_aliases: ["dial", "rotary"],
+        properties: {
+            min: { default: 0, description: "The lowest value." },
+            max: { default: 1, description: "The highest value." },
+            value: { default: 0.5, description: "The current value." },
+            color: { default: "#7AF", description: "The colour of the marker." },
+            precision: { default: 2, description: "How many decimals to show." },
+        },
+        inputs: [],
+        outputs: [{ name: "", type: "number", tooltip: "The current value." }],
+        examples: ["With min 0 and max 10, drag upward to raise the value toward 10."],
+    };
     static size = [80, 100];
 
     constructor() {
@@ -560,10 +646,23 @@ LiteGraph.registerNodeType("widget/knob", WidgetKnob);
 
 
 class WidgetSliderGUI {
-    static desc = "Edit a number with a built-in slider.";
-    static def = { usage: "Drag the slider to change value between min and max." };
 
     static title = "Inner Slider";
+    static def = {
+        display_name: "Inner Slider",
+        description: "Edit a number with a built-in slider.",
+        usage: "Drag the slider to change value between min and max.",
+        search_aliases: ["slider", "range control"],
+        properties: {
+            value: { default: 0.5, description: "The current value." },
+            min: { default: 0, description: "The lowest value." },
+            max: { default: 1, description: "The highest value." },
+            text: { default: "V", description: "The label of the slider." },
+        },
+        inputs: [],
+        outputs: [{ name: "", type: "number", tooltip: "The current value." }],
+        examples: ["With min 0 and max 100, dragging to the middle gives 50."],
+    };
 
     constructor() {
         this.addOutput("", "number");
@@ -599,8 +698,21 @@ LiteGraph.registerNodeType("widget/internal_slider", WidgetSliderGUI);
 class WidgetHSlider {
 
     static title = "H.Slider";
-    static desc = "Adjust a number by dragging horizontally.";
-    static def = { usage: "Drag across the node to edit value between min and max. The number output uses the saved value." };
+    static def = {
+        display_name: "Horizontal Slider",
+        description: "Adjust a number by dragging horizontally.",
+        usage: "Drag across the node to edit value between min and max. The number output uses the saved value.",
+        search_aliases: ["slider", "fader"],
+        properties: {
+            color: { default: "#7AF", description: "The colour of the bar." },
+            min: { default: 0, description: "The lowest value." },
+            max: { default: 1, description: "The highest value." },
+            value: { default: 0.5, type: "number", description: "The current value." },
+        },
+        inputs: [],
+        outputs: [{ name: "", type: "number", tooltip: "The current value." }],
+        examples: ["With min 0 and max 1, dragging to the right edge gives 1."],
+    };
 
     constructor() {
         this.size = [160, 26];
@@ -663,8 +775,21 @@ class WidgetProgress {
     static inputProperties = { value: "" };
 
     static title = "Progress";
-    static desc = "Display progress on a linear scale.";
-    static def = { usage: "Connect a number or set value. The bar is limited to the configured min and max." };
+    static def = {
+        display_name: "Progress Bar",
+        description: "Display progress on a linear scale.",
+        usage: "Connect a number or set value. The bar is limited to the configured min and max.",
+        search_aliases: ["progress", "meter", "loading"],
+        properties: {
+            min: { default: 0, description: "The value of an empty bar." },
+            max: { default: 1, description: "The value of a full bar." },
+            value: { default: 0, description: "The value shown while the input is not connected." },
+            color: { default: "#AAF", description: "The colour of the bar." },
+        },
+        inputs: [{ name: "", type: "number", property: "value", widget: false, tooltip: "The value to show." }],
+        outputs: [],
+        examples: ["With max 100, a value of 25 fills a quarter of the bar."],
+    };
 
     constructor() {
         this.size = [160, 26];
@@ -693,8 +818,24 @@ class WidgetText {
     static inputProperties = { value: "" };
 
     static title = "Text";
-    static desc = "Display a text or numeric value.";
-    static def = { usage: "Connect a value or set the saved text. Use decimals to format numbers and align to position the text." };
+    static def = {
+        display_name: "Text Display",
+        description: "Display a text or numeric value.",
+        usage: "Connect a value or set the saved text. Use decimals to format numbers and align to position the text.",
+        search_aliases: ["label", "show text"],
+        properties: {
+            value: { default: "...", description: "The text shown." },
+            font: { default: "Arial", description: "The name of the font." },
+            fontsize: { default: 18, description: "The size of the text." },
+            color: { default: "#AAA", description: "The colour of the text." },
+            align: { default: "left", description: "Where the text starts: left, center or right." },
+            glowSize: { default: 0, description: "The size of the glow around the text. 0 turns it off." },
+            decimals: { default: 1, description: "How many decimals to show for numbers." },
+        },
+        inputs: [{ name: "", type: 0, property: "value", widget: false, tooltip: "The value to show." }],
+        outputs: [],
+        examples: ["Connect the number 3.14159 with decimals 2: the node shows 3.14."],
+    };
 
     constructor() {
         this.addInput("", 0);
@@ -765,8 +906,22 @@ LiteGraph.registerNodeType("widget/text", WidgetText);
 class WidgetPanel {
 
     static title = "Panel";
-    static desc = "Draw a decorative gradient panel.";
-    static def = { usage: "Set the background colors, border, corner radius and shadow. The panel has no data ports." };
+    static def = {
+        display_name: "Panel",
+        description: "Draw a decorative gradient panel.",
+        usage: "Set the background colors, border, corner radius and shadow. The panel has no data ports.",
+        search_aliases: ["background", "decoration", "box"],
+        properties: {
+            borderColor: { default: "#ffffff", description: "The colour of the border." },
+            bgcolorTop: { default: "#f0f0f0", description: "The colour at the top." },
+            bgcolorBottom: { default: "#e0e0e0", description: "The colour at the bottom." },
+            shadowSize: { default: 2, description: "The size of the shadow." },
+            borderRadius: { default: 3, description: "How round the corners are." },
+        },
+        inputs: [],
+        outputs: [],
+        examples: ["Place it behind other nodes to give a group of controls its own background."],
+    };
 
     constructor() {
         this.size = [200, 100];
