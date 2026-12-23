@@ -114,10 +114,10 @@ export declare const Interop: {
     /** Writes nodes of a format back to its text (default: the whole graph). */
     write(graph: LGraph, options: { format: string; nodes?: LGraphNode[]; groups?: LGraphGroup[] }): { ok: boolean; text: string; issues: InteropIssue[] };
 };
-/** The "Paste from another editor" dialog; null without a DOM. */
-export declare function showInteropImport(canvas: LGraphCanvas): HTMLElement | null;
-/** The "Copy as …" dialog for the selected nodes of a format, or the whole graph. */
-export declare function showInteropExport(canvas: LGraphCanvas, format: string): HTMLElement | null;
+/** The "Paste from another editor" dialog; null without a DOM. `name` is the file the text came from: the dialog then also offers to replace the graph. */
+export declare function showInteropImport(canvas: LGraphCanvas, options?: { text?: string; pos?: ArrayLike<number>; name?: string }): HTMLElement | null;
+/** The "Copy as …" dialog for the selected nodes of a format, or the whole graph. A `node` outside the selection is written alone. */
+export declare function showInteropExport(canvas: LGraphCanvas, format: string, options?: { node?: LGraphNode | null }): HTMLElement | null;
 /** What the other editor stored for a node. */
 export declare function showInteropSource(canvas: LGraphCanvas, node: LGraphNode): HTMLElement | null;
 

@@ -22,6 +22,10 @@ import { LiteGraph } from "../litegraph.js";
  */
 
 const INTEROP_KEEP_SECRETS = "LiteGraph.Interop.KeepSecrets";
+const INTEROP_PASTE = "LiteGraph.Interop.PasteDetection";
+const INTEROP_COPY = "LiteGraph.Interop.CopyToSystemClipboard";
+const INTEROP_DROP = "LiteGraph.Interop.FileDrop";
+const INTEROP_PASTE_WAIT = 500; // ms for the browser's paste event before our own clipboard is pasted
 const INTEROP_TYPE = "interop/";
 const INTEROP_LIKELY = 0.5; // the least detection score that counts as recognised
 const INTEROP_MAX_ISSUES = 200;
@@ -430,6 +434,155 @@ export const Interop = {
     },
 };
 
+// ---- the system clipboard ----
+
+/** the last foreign text pasted, our last text on the system clipboard, and a foreign text an unshared copy has outdated */
+const interopClipboard = { seen: null, own: null, stale: null };
+const interopPending = new WeakMap(); // canvas -> cancels the paste it waits for
+
+/**
+ * Puts a text on the system clipboard inside a key press or click. The copy event is synchronous, so
+ * a paste right after it finds the text; it also works on pages without the Clipboard API (http).
+ */
+function interopWriteClipboard(canvas, text) {
+    const document = canvas.canvas.ownerDocument;
+    let done = false;
+    const onCopy = (event) => {
+        if (!event.clipboardData) return;
+        event.clipboardData.setData("text/plain", text);
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        done = true;
+    };
+    document.addEventListener("copy", onCopy, true);
+    try { document.execCommand?.("copy"); } catch { /* not allowed: the Clipboard API below */ }
+    document.removeEventListener("copy", onCopy, true);
+    if (done) return Promise.resolve(true);
+    const clipboard = document.defaultView?.navigator?.clipboard;
+    if (!clipboard?.writeText) return Promise.resolve(false);
+    return clipboard.writeText(text).then(() => true, () => false);
+}
+
+/** LiteGraph's own copy: also on the system clipboard, so the newest copy is what Ctrl+V finds */
+function interopCopied(canvas, fragment) {
+    if (!fragment.nodes.length && !fragment.groups.length) return;
+    const outdated = interopClipboard.seen;
+    interopClipboard.stale = outdated; // until the text is known to be on the clipboard
+    if (!LiteGraph.settings.get(INTEROP_COPY)) return;
+    const text = JSON.stringify(fragment);
+    interopWriteClipboard(canvas, text).then((written) => {
+        if (!written) return;
+        interopClipboard.own = text;
+        if (interopClipboard.stale === outdated) interopClipboard.stale = null;
+    });
+}
+
+/** the text is what LiteGraph's own clipboard holds, in this tab or another one of the same site */
+function interopIsOwnCopy(text) {
+    if (text === interopClipboard.own) return true;
+    try { return globalThis.localStorage?.getItem("litegrapheditor_clipboard") === text; } catch { return false; }
+}
+
+/** A LiteGraph fragment from another site or program: checked like an opened file. Null when refused. */
+function interopCheckFragment(data) {
+    const { nodes, groups = [], links = [] } = data;
+    if (!Array.isArray(nodes) || !Array.isArray(groups) || !Array.isArray(links)) return null;
+    const document = { nodes: nodes.map((node, i) => (interopPlain(node) ? { ...node, id: i + 1 } : node)), links: [], groups, version: 0.4 };
+    const checked = LiteGraph.validateGraphData(document, { repair: true });
+    if (!checked.ok || checked.data.nodes.length !== nodes.length) return null;
+    const maxLinks = LiteGraph.settings.get("LiteGraph.Loader.MaxLinks") ?? 50000;
+    const index = (value, end = Infinity) => Number.isInteger(value) && value >= 0 && value < end;
+    const point = (item) => interopPlain(item) && Array.isArray(item.pos) && Number.isFinite(item.pos[0]) && Number.isFinite(item.pos[1]);
+    const wires = links.slice(0, maxLinks).filter((link) => Array.isArray(link) && index(link[0], nodes.length) && index(link[1]) && index(link[2], nodes.length) && index(link[3]))
+        .map(([from, output, to, input, , chain, look]) => [from, output, to, input, null, Array.isArray(chain) ? chain.filter(point) : [], ...(interopPlain(look) ? [look] : [])]);
+    return { litegraph_fragment: 1, nodes: checked.data.nodes, links: wires, groups: checked.data.groups ?? [] };
+}
+
+const interopCount = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** Pastes what the system clipboard holds: a known foreign text, a LiteGraph fragment, else our own clipboard. */
+function interopPasteText(canvas, text, pos) {
+    if (!canvas.graph || canvas.read_only) return;
+    text = text.trim();
+    if (!text || text === interopClipboard.stale || interopIsOwnCopy(text)) {
+        canvas.pasteFromClipboard(false);
+        return;
+    }
+    const limit = LiteGraph.settings.get("LiteGraph.Loader.MaxDocumentSize") ?? 67108864;
+    if (text.length > limit) {
+        canvas.showExecutionNotice(`Not pasted: the clipboard has ${text.length} characters, more than ${limit} (LiteGraph.Loader.MaxDocumentSize)`);
+        return;
+    }
+    const json = Interop._json(text);
+    if (interopPlain(json) && json.litegraph_fragment === 1) {
+        const fragment = interopCheckFragment(json);
+        if (fragment) canvas.insertFragment(fragment, pos);
+        else canvas.showExecutionNotice("Not pasted: the copied nodes did not pass the check for opened files");
+        return;
+    }
+    if (!Interop.detect(text, json).length) {
+        canvas.pasteFromClipboard(false);
+        return;
+    }
+    interopClipboard.seen = text;
+    const result = Interop.insert(canvas, text, { pos });
+    if (!result.inserted) { // refused, or it could be two formats: the dialog says why and lets the user choose
+        showInteropImport(canvas, { text, pos });
+        return;
+    }
+    const issues = [...result.issues].sort((a, b) => (a.level === "info") - (b.level === "info"));
+    if (!issues.length) return;
+    const { title } = Interop.formats().find((format) => format.id === result.format);
+    canvas.showExecutionNotice(`${title}: ${interopCount(result.nodes.length, "node")} added. ${issues[0].message}${issues.length > 1 ? ` (+${issues.length - 1} more)` : ""}`, 8000);
+}
+
+/** The paste key: waits for the browser's paste event, the one way to the clipboard that asks no permission. */
+function interopPasteKey(canvas, event) {
+    if (!LiteGraph.settings.get(INTEROP_PASTE)) return false;
+    const mac = LiteGraph.keybindings.constructor.isMac();
+    if (event.key?.toLowerCase() !== "v" || event.shiftKey || event.altKey || !(mac ? event.metaKey : event.ctrlKey)) return false; // no browser paste follows
+    interopPending.get(canvas)?.();
+    const document = canvas.canvas.ownerDocument;
+    const pos = [canvas.graph_mouse[0], canvas.graph_mouse[1]];
+    const onPaste = (paste) => {
+        cancel();
+        paste.preventDefault();
+        paste.stopImmediatePropagation();
+        interopPasteText(canvas, paste.clipboardData?.getData("text/plain") ?? "", pos);
+    };
+    const timer = setTimeout(() => {
+        cancel();
+        if (canvas.graph && !canvas.read_only) canvas.pasteFromClipboard(false);
+    }, INTEROP_PASTE_WAIT);
+    const cancel = () => {
+        clearTimeout(timer);
+        document.removeEventListener("paste", onPaste, true);
+        interopPending.delete(canvas);
+    };
+    interopPending.set(canvas, cancel);
+    document.addEventListener("paste", onPaste, true);
+    return true;
+}
+
+/** A dropped file with a graph of another editor opens the dialog; other files go their usual way. */
+function interopDropped(canvas, event) {
+    const { text, name, pos } = event.detail;
+    if (canvas.read_only || !LiteGraph.settings.get(INTEROP_DROP) || !Interop.detect(text).length) return;
+    if (showInteropImport(canvas, { text, pos, name })) event.preventDefault();
+}
+
+/** Replaces the nodes and groups of the graph on screen with a read result, as one undo step. */
+function interopReplace(canvas, result) {
+    const { graph } = canvas;
+    if (canvas.read_only || !result.ok) return Interop.insert(canvas, result);
+    return graph.transact("interop.replace", () => {
+        for (const item of [...graph._nodes, ...graph._groups]) graph.remove(item);
+        const done = Interop.insert(canvas, result, { pos: [0, 0], select: false });
+        canvas.fitGraph();
+        return done;
+    });
+}
+
 // ---- dialogs ----
 
 function interopPanel(canvas, title, id) {
@@ -484,15 +637,17 @@ function interopCopyButton(panel, area) {
     });
 }
 
-const interopPlural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
-/** The "Paste from another editor" dialog. Returns the panel, or null without a DOM. */
-export function showInteropImport(canvas) {
-    const pos = [canvas.graph_mouse[0], canvas.graph_mouse[1]];
-    const panel = interopPanel(canvas, "Paste from another editor", "interop-import-panel");
+/**
+ * The "Paste from another editor" dialog. Returns the panel, or null without a DOM.
+ * @param {LGraphCanvas} canvas
+ * @param {{text?: string, pos?: number[], name?: string}} [options] - a text to start with, where to
+ *   add it, and the file it came from (offers to replace the graph too)
+ */
+export function showInteropImport(canvas, { text = "", pos = [canvas.graph_mouse[0], canvas.graph_mouse[1]], name = "" } = {}) {
+    const panel = interopPanel(canvas, name ? `Open ${name}` : "Paste from another editor", "interop-import-panel");
     if (!panel) return null;
-    panel.addNote(`Paste nodes copied from ${Interop.formats().map((format) => format.title).join(" or ") || "an editor (no format is turned on)"}.`);
-    const area = interopTextArea(panel, "", false);
+    if (!name) panel.addNote(`Paste nodes copied from ${Interop.formats().map((format) => format.title).join(" or ") || "an editor (no format is turned on)"}.`);
+    const area = interopTextArea(panel, text, false);
     const box = panel.ownerDocument.createElement("div");
     box.className = "lg-note interop-report";
     box.setAttribute("role", "status");
@@ -514,11 +669,11 @@ export function showInteropImport(canvas) {
         choice = formats.value || null;
         result = area.value.trim() ? Interop.read(area.value, { format: choice }) : null;
         const title = result && Interop.formats().find((format) => format.id === result.format)?.title;
-        interopShowIssues(panel, box, result?.ok ? `${title}: ${interopPlural(result.counts.nodes, "node")}, ${interopPlural(result.counts.wires, "wire")}` : "", result?.issues ?? []);
-        add.disabled = !result?.ok;
+        interopShowIssues(panel, box, result?.ok ? `${title}: ${interopCount(result.counts.nodes, "node")}, ${interopCount(result.counts.wires, "wire")}` : "", result?.issues ?? []);
+        for (const button of buttons) button.disabled = !result?.ok;
     };
-    const add = panel.addButton("Add to graph", () => {
-        const done = result && Interop.insert(canvas, result, { pos });
+    const button = (label, insert) => panel.addButton(label, () => {
+        const done = result && insert(result);
         if (!done?.inserted) {
             interopShowIssues(panel, box, "", done?.issues ?? []);
             return;
@@ -526,7 +681,9 @@ export function showInteropImport(canvas) {
         panel.close();
         canvas.canvas.focus?.();
     });
-    add.disabled = true;
+    const buttons = [button("Add to graph", (read) => Interop.insert(canvas, read, { pos }))];
+    if (name) buttons.push(button("Replace graph", (read) => interopReplace(canvas, read)));
+    check();
     let timer = null;
     area.addEventListener("input", () => {
         clearTimeout(timer);
@@ -538,11 +695,12 @@ export function showInteropImport(canvas) {
     return panel;
 }
 
-/** Shows the text of the selected nodes of a format (or of all of them), ready to copy. */
-export function showInteropExport(canvas, id) {
+/** Shows the text of the selected nodes of a format (or of all of them), ready to copy. A `node` outside the selection is written alone. */
+export function showInteropExport(canvas, id, { node = null } = {}) {
     const graph = canvas.graph;
     const type = INTEROP_TYPE + id;
-    const selected = Object.values(canvas.selected_nodes ?? {}).filter((node) => node.type === type);
+    const chosen = Object.values(canvas.selected_nodes ?? {});
+    const selected = node && !chosen.includes(node) ? [node] : chosen.filter((item) => item.type === type);
     const groups = selected.length ? [...(canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup) : graph._groups;
     const result = Interop.write(graph, { format: id, nodes: selected.length ? selected : graph._nodes, groups });
     const title = Interop.formats().find((format) => format.id === id)?.title ?? id;
@@ -550,7 +708,7 @@ export function showInteropExport(canvas, id) {
     if (!panel) return null;
     const box = panel.ownerDocument.createElement("div");
     box.className = "lg-note interop-report";
-    interopShowIssues(panel, box, result.ok ? (selected.length ? `${interopPlural(selected.length, "selected node")}` : "The whole graph") : "", result.issues);
+    interopShowIssues(panel, box, result.ok ? (selected.length ? `${interopCount(selected.length, "selected node")}` : "The whole graph") : "", result.issues);
     panel.content.appendChild(box);
     if (result.ok) {
         const area = interopTextArea(panel, result.text, true);
@@ -583,6 +741,12 @@ export const interopExtension = {
     settings: [
         { id: INTEROP_KEEP_SECRETS, name: "Keep credentials in graphs pasted from other editors", default: false, type: "boolean",
             tooltip: "On: credential fields in pasted text stay in the node, in saved graphs and in copies. Off: they are removed when the text is read, and the report names them." },
+        { id: INTEROP_PASTE, name: "Ctrl+V pastes from other editors", default: false, type: "boolean",
+            tooltip: "On: Ctrl+V looks at the system clipboard first and adds a graph it recognises; anything else pastes LiteGraph's own copy. Off: Ctrl+V only pastes LiteGraph's own copy. Works best with the next setting on." },
+        { id: INTEROP_COPY, name: "Copy also writes the system clipboard", default: false, type: "boolean",
+            tooltip: "On: copied nodes also go to the system clipboard as text, so Ctrl+V always finds the newest copy, also in another browser or site. Off: they stay in LiteGraph's own clipboard." },
+        { id: INTEROP_DROP, name: "Dropped files may be graphs of other editors", default: true, type: "boolean",
+            tooltip: "On: a dropped .json or .txt file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other." },
     ],
     commands: [
         {
@@ -602,8 +766,21 @@ export const interopExtension = {
             { command: "litegraph.interop.paste" },
             ...Interop.writable(menu.graph).map(({ id, title }) => ({ id: `litegraph.interop.copyAs.${id}`, content: `Copy as ${title}…`, callback: () => { showInteropExport(menu.canvas, id); } })),
         ]);
-        ctx.menus.register("node", (menu) => isInteropNode(menu.node) ? [null, { command: "litegraph.interop.source" }] : []);
-        ctx.onCanvas((canvas) => () => interopPanels.get(canvas)?.close());
+        ctx.menus.register("node", (menu) => {
+            if (!isInteropNode(menu.node)) return [];
+            const format = interopFormats.get(menu.node.type.slice(INTEROP_TYPE.length));
+            return [null, { command: "litegraph.interop.source" }, ...(format?.write ? [{ id: `litegraph.interop.copyNodeAs.${format.id}`,
+                content: `Copy as ${format.title}…`, callback: () => { showInteropExport(menu.canvas, format.id, { node: menu.node }); } }] : [])];
+        });
+        ctx.onCanvas((canvas, scope) => {
+            scope.addDisposer(canvas.addPasteKeyHandler((event) => interopPasteKey(canvas, event)));
+            scope.onEvent("selection-copied", (event) => interopCopied(canvas, event.detail.fragment));
+            scope.onEvent("graph-text-dropped", (event) => interopDropped(canvas, event));
+            return () => {
+                interopPending.get(canvas)?.();
+                interopPanels.get(canvas)?.close();
+            };
+        });
     },
 };
 

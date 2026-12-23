@@ -854,7 +854,8 @@ export class LGraphCanvas {
     /**
      * Typed canvas events: link-drag-start, link-drag-end (outcome: connected, rejected, dropped,
      * cancelled), link-dropped-on-empty (cancelable: skip the default menu), subgraph-opened,
-     * subgraph-closed, selection-changed, disposed. See LGraphEventTarget.
+     * subgraph-closed, selection-changed, selection-copied, graph-text-dropped (cancelable: skip
+     * opening the file), disposed. See LGraphEventTarget.
      */
     get events() {
         return this._events ??= new LGraphEventTarget(this, (error, event) =>
@@ -2784,7 +2785,9 @@ export class LGraphCanvas {
 
         // bound key combos run their command instead of the built-in handling below
         if (e.type === "keydown" && !this.linkConnector?.isConnecting && LiteGraph.keybindings?.handleKeyDown(e, LiteGraph.commands.contextFor(this))) {
-            e.preventDefault();
+            // a paste key handler waits for the browser's paste event, which only an unprevented key fires
+            if (this._pasteKeyEvent !== e) e.preventDefault();
+            this._pasteKeyEvent = null;
             e.stopImmediatePropagation?.();
             return;
         }
@@ -2990,6 +2993,14 @@ export class LGraphCanvas {
         } catch (error) {
             LiteGraph.log_warn("lgraphcanvas", "copyToClipboard", "localStorage unavailable", error);
         }
+        this._emit("selection-copied", { fragment });
+    }
+
+    /** the paste command, run by a key: true when a handler (addPasteKeyHandler) takes the paste over */
+    _offerPasteKey(event) {
+        if (event?.type !== "keydown" || !this._runHooks("pasteKey", (h) => h.handler(event, this))) return false;
+        this._pasteKeyEvent = event;
+        return true;
     }
 
     /** pastes the clipboard as one undoable change (Ctrl+Shift+V also reconnects unselected sources) */
@@ -3140,8 +3151,33 @@ export class LGraphCanvas {
         }
     }
 
+    /**
+     * Offers the text of a dropped file to `graph-text-dropped` listeners; when none of them takes it
+     * (preventDefault), calls `otherwise` with the text. A file is read once per drop.
+     * @param {File} file
+     * @param {number[]} pos - graph coordinates of the drop
+     * @param {(text: string) => void} [otherwise]
+     */
+    offerDroppedGraph(file, pos, otherwise = null) {
+        const offered = (this._offeredFiles ??= new WeakSet());
+        if (offered.has(file) || (!otherwise && !this._events?.has("graph-text-dropped"))) return;
+        offered.add(file);
+        const reader = new FileReader();
+        reader.onload = () => {
+            const event = this._emit("graph-text-dropped", { text: reader.result, name: file.name, pos }, { cancelable: true });
+            if (!event?.defaultPrevented) otherwise?.(reader.result);
+        };
+        reader.readAsText(file);
+    }
+
     // called if the graph doesn't have a default drop item behaviour
     checkDropItem(e) {
+        for (const dropped of e.dataTransfer.files) {
+            const extension = LGraphCanvas.getFileExtension(dropped.name);
+            if (["json", "txt"].includes(extension) && !LiteGraph.node_types_by_file_extension[extension]) {
+                this.offerDroppedGraph(dropped, [e.canvasX, e.canvasY]);
+            }
+        }
         if (e.dataTransfer.files.length) {
             var file = e.dataTransfer.files[0];
             var ext = LGraphCanvas.getFileExtension(file.name);
@@ -4427,6 +4463,16 @@ export class LGraphCanvas {
      */
     addLinkDragKeyHandler(handler, { order = 0 } = {}) {
         return this._addHook("linkDragKey", { handler }, order);
+    }
+
+    /**
+     * The Paste command, run by a key, before LiteGraph's own clipboard is pasted. Return true to take
+     * the paste over: the key then keeps its browser default, so the document gets a `paste` event
+     * with the system clipboard. The handler does the pasting (`pasteFromClipboard()` for our own).
+     * @param {(e: KeyboardEvent, canvas: LGraphCanvas) => boolean} handler
+     */
+    addPasteKeyHandler(handler, { order = 0 } = {}) {
+        return this._addHook("pasteKey", { handler }, order);
     }
 
     /**

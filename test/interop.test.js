@@ -18,6 +18,8 @@ beforeAll(async () => {
     LiteGraph.initialize();
     await LiteGraph.LibraryManager.ready;
     registerInterop();
+    LiteGraph.registerNodeType('own/source', class { constructor() { this.addOutput('out', 'number'); } });
+    LiteGraph.registerNodeType('own/target', class { constructor() { this.addInput('in', 'number'); } });
 });
 beforeEach(() => {
     dom = new JSDOM('<main><canvas></canvas></main>');
@@ -367,4 +369,205 @@ describe('what the graph core reports', () => {
         canvas.processDrop({ preventDefault() {}, clientX: 5, clientY: 5, dataTransfer: { types: ['Files'], files, getData: () => '' } });
         expect(names).toEqual(['a.txt', 'b.txt', 'c.txt']);
     });
+});
+
+describe('the system clipboard (Ctrl+V)', () => {
+    const PASTE = 'LiteGraph.Interop.PasteDetection';
+    const COPY = 'LiteGraph.Interop.CopyToSystemClipboard';
+    let system; // what the pretend system clipboard holds
+    beforeEach(() => {
+        system = '';
+        LiteGraph.settings.set(PASTE, true);
+        LiteGraph.settings.set(COPY, true);
+        removers.push(() => { for (const id of [PASTE, COPY]) LiteGraph.settings.reset(id); });
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        jest.spyOn(canvas, 'showExecutionNotice').mockImplementation(() => null);
+        LGraphCanvas._clipboard = null;
+        document.execCommand = (name) => {
+            const event = new dom.window.Event(name, { cancelable: true });
+            event.clipboardData = { setData: (_type, text) => { system = text; } };
+            document.dispatchEvent(event);
+            return true;
+        };
+        canvas.graph_mouse = [500, 400];
+    });
+    const press = (key, extra = {}) => {
+        const event = new dom.window.KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true, ...extra });
+        canvas.canvas.dispatchEvent(event);
+        return event;
+    };
+    const pasteEvent = (text = system) => {
+        const event = new dom.window.Event('paste', { bubbles: true, cancelable: true });
+        event.clipboardData = { getData: () => text };
+        canvas.canvas.dispatchEvent(event);
+        return event;
+    };
+    /** what a browser does: the paste event follows a key nobody prevented */
+    const ctrlV = (text) => { if (!press('v').defaultPrevented) return pasteEvent(text); return null; };
+    const native = () => {
+        const node = LiteGraph.createNode('own/source');
+        graph.add(node);
+        return node;
+    };
+
+    test('a graph of another editor lands at the pointer, as one undo step', () => {
+        undoable();
+        graph.transact('baseline', () => graph.onGraphChanged({ action: 'baseline' }));
+        expect(ctrlV(redText).defaultPrevented).toBe(true);
+        expect(graph._nodes.length).toBeGreaterThan(1);
+        expect(graph._nodes.every((node) => node.type === 'interop/node-red')).toBe(true);
+        graph.actionHistoryBack();
+        expect(graph._nodes).toHaveLength(0);
+    });
+
+    test('off: the key is handled as before and no paste event is awaited', () => {
+        LiteGraph.settings.set(PASTE, false);
+        canvas.selectNodes([native()]);
+        press('c');
+        expect(press('v').defaultPrevented).toBe(true);
+        expect(graph._nodes).toHaveLength(2);
+        expect(pasteEvent(redText).defaultPrevented).toBe(false);
+        expect(graph._nodes).toHaveLength(2);
+    });
+
+    test('the newest copy wins, whichever side it came from', async () => {
+        system = redText;
+        ctrlV();
+        const count = graph._nodes.length;
+        canvas.selectNodes([native()]);
+        press('c');
+        await null;
+        expect(JSON.parse(system).litegraph_fragment).toBe(1);
+        ctrlV();
+        expect(graph._nodes).toHaveLength(count + 2);
+        expect(graph._nodes.at(-1).type).toBe('own/source');
+        ctrlV(unrealText);
+        expect(graph._nodes.at(-1).type).toBe('interop/unreal');
+    });
+
+    test('a copy that did not reach the system clipboard still outdates the text pasted before', async () => {
+        document.execCommand = () => false;
+        ctrlV(redText);
+        const count = graph._nodes.length;
+        canvas.selectNodes([native()]);
+        press('c');
+        await null;
+        ctrlV(redText);
+        expect(graph._nodes).toHaveLength(count + 2);
+    });
+
+    test('other text, an empty clipboard or no paste event at all: our own clipboard', () => {
+        canvas.selectNodes([native()]);
+        press('c');
+        ctrlV('just some words');
+        ctrlV('');
+        expect(graph._nodes).toHaveLength(3);
+        jest.useFakeTimers({ doNotFake: ['performance'] });
+        try {
+            expect(press('v').defaultPrevented).toBe(false);
+            jest.advanceTimersByTime(1000);
+            expect(graph._nodes).toHaveLength(4);
+            expect(pasteEvent(redText).defaultPrevented).toBe(false); // too late: ignored, not pasted twice
+            expect(graph._nodes).toHaveLength(4);
+        } finally { jest.useRealTimers(); }
+    });
+
+    test('copying nothing leaves the system clipboard alone', () => {
+        system = 'kept';
+        press('c');
+        expect(system).toBe('kept');
+    });
+
+    test('nodes copied on another site are checked, linked and pasted; bad ones are refused', () => {
+        const a = native();
+        const b = LiteGraph.createNode('own/target');
+        graph.add(b);
+        a.connect(0, b, 0);
+        canvas.selectNodes([a, b]);
+        const fragment = plain(canvas.serializeSelection());
+        fragment.links.push(['x', 0, 1, 0], [0, 0, 99, 0], null);
+        ctrlV(JSON.stringify(fragment));
+        expect(graph._nodes).toHaveLength(4);
+        expect(graph._nodes[3].getInputNode(0)).toBe(graph._nodes[2]);
+        expect(graph.validateLinks().ok).toBe(true);
+        ctrlV(JSON.stringify({ litegraph_fragment: 1, nodes: [{ type: 7 }, 'x'], links: [], groups: [] }));
+        expect(graph._nodes).toHaveLength(4);
+        expect(canvas.showExecutionNotice).toHaveBeenLastCalledWith(expect.stringMatching(/^Not pasted/));
+    });
+
+    test('a recognised text that cannot be read opens the dialog with the reason', () => {
+        removers.push(Interop.registerFormat(toy({ parse: () => { throw new Error('broken'); } })));
+        ctrlV('{"toy": []}');
+        const panel = document.getElementById('interop-import-panel');
+        expect(panel.querySelector('textarea').value).toBe('{"toy": []}');
+        expect(panel.querySelector('.interop-report').textContent).toContain('broken');
+        expect(graph._nodes).toHaveLength(0);
+    });
+
+    test('Ctrl+Shift+V, a text field and a read-only canvas do not wait for a paste event', () => {
+        press('v', { shiftKey: true });
+        expect(pasteEvent(redText).defaultPrevented).toBe(false);
+        const field = document.body.appendChild(document.createElement('input'));
+        field.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true }));
+        expect(pasteEvent(redText).defaultPrevented).toBe(false);
+        canvas.read_only = true;
+        press('v');
+        expect(pasteEvent(redText).defaultPrevented).toBe(false);
+        expect(graph._nodes).toHaveLength(0);
+    });
+});
+
+describe('dropped files', () => {
+    beforeEach(() => { globalThis.FileReader = dom.window.FileReader; });
+    afterEach(() => { delete globalThis.FileReader; });
+    const drop = async (name, text, onDropItem = null) => {
+        canvas.onDropItem = onDropItem;
+        const file = new dom.window.File([text], name);
+        canvas.processDrop({ preventDefault() {}, clientX: 50, clientY: 60, dataTransfer: { types: ['Files'], files: [file] } });
+        await new Promise((done) => setTimeout(done, 30));
+        return document.getElementById('interop-import-panel');
+    };
+    const button = (panel, label) => [...panel.querySelectorAll('button')].find((entry) => entry.textContent === label);
+
+    test('a foreign graph offers to add it or to replace the graph, each as one undo step', async () => {
+        undoable();
+        const own = LiteGraph.createNode('own/source');
+        graph.transact('own', () => { graph.add(own); });
+        button(await drop('flows.json', redText), 'Add to graph').click();
+        expect(graph._nodes.length).toBeGreaterThan(2);
+        expect(graph._nodes).toContain(own);
+        const panel = await drop('flows.txt', redText);
+        const before = graph._nodes.length;
+        button(panel, 'Replace graph').click();
+        expect(graph._nodes.every((node) => node.type === 'interop/node-red')).toBe(true);
+        expect(graph._nodes).toHaveLength(before - 1);
+        expect(graph.validateLinks().ok).toBe(true);
+        graph.actionHistoryBack();
+        expect(graph._nodes).toHaveLength(before);
+    });
+
+    test('the host opens other files as before, once; a taken file is not opened', async () => {
+        const opened = [];
+        const host = (e) => { canvas.offerDroppedGraph(e.dataTransfer.files[0], [0, 0], (text) => opened.push(text)); };
+        expect(await drop('graph.json', '{"nodes":[],"links":[]}', host)).toBeNull();
+        expect(opened).toEqual(['{"nodes":[],"links":[]}']);
+        expect(await drop('flows.json', redText, host)).not.toBeNull();
+        expect(opened).toHaveLength(1);
+    });
+
+    test('LiteGraph.Interop.FileDrop off: nothing is offered', async () => {
+        LiteGraph.settings.set('LiteGraph.Interop.FileDrop', false);
+        removers.push(() => LiteGraph.settings.reset('LiteGraph.Interop.FileDrop'));
+        expect(await drop('flows.json', redText)).toBeNull();
+    });
+});
+
+test('the node menu copies one node when it is not selected', () => {
+    Interop.insert(canvas, redText, { select: false });
+    canvas.deselectAllNodes();
+    const node = byKey(JSON.parse(redText).find((entry) => entry.type === 'inject').id);
+    const entry = LiteGraph.menus.collect('node', { canvas, graph, node }).find((item) => item?.content === 'Copy as Node-RED…');
+    entry.callback();
+    const text = document.querySelector('#interop-export-panel textarea').value;
+    expect(JSON.parse(text).filter((written) => written.wires)).toHaveLength(1);
 });

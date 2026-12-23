@@ -1756,6 +1756,10 @@ export interface LGraphCanvasEventMap {
     /** the viewport attached to, switched to, or detached from a graph */
     "canvas-graph-changed": { graph: LGraph | null; previous: LGraph | null };
     "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute | LLink>; reason: SelectionChangeReason };
+    /** the selection was copied to LiteGraph's clipboard (serializeSelection) */
+    "selection-copied": { fragment: object };
+    /** a dropped .json or .txt file was read, before it is opened; preventDefault() skips opening it */
+    "graph-text-dropped": { text: string; name: string; pos: [number, number] };
     disposed: { canvas: LGraphCanvas };
     /** a registered command ran on this canvas; source identifies the keyboard, menu, panel or API */
     "command-executed": { canvas: LGraphCanvas; commandId: string; source: string };
@@ -2021,6 +2025,8 @@ export declare class LGraphCanvas {
     addPressHandler(kind: "reroute" | "wire" | "marker", handler: (hit: CanvasHit, e: PointerEvent, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     /** a key while a link is dragged (keybindings are paused then); return true to consume it */
     addLinkDragKeyHandler(handler: (e: KeyboardEvent, connector: LinkConnector) => boolean, options?: { order?: number }): () => void;
+    /** the Paste command run by a key, before LiteGraph's clipboard is pasted; return true to take over and get the browser's `paste` event */
+    addPasteKeyHandler(handler: (e: KeyboardEvent, canvas: LGraphCanvas) => boolean, options?: { order?: number }): () => void;
     /** a click (or double click) while click-to-connect holds a wire; return true to claim it */
     addClickConnectHandler(handler: (e: PointerEvent, hit: CanvasHit, connector: LinkConnector, info: { isDoubleClick: boolean; canvas: LGraphCanvas }) => boolean, options?: { order?: number }): () => void;
     /** something other than a node that a dragged link can be dropped on */
@@ -2346,6 +2352,8 @@ export declare class LGraphCanvas {
     pasteFromClipboard(connectUnselected?: boolean): { nodes: LGraphNode[]; groups: LGraphGroup[] } | undefined;
     processDrop(e: DragEvent): void;
     checkDropItem(e: DragEvent): void;
+    /** reads a dropped file for `graph-text-dropped` listeners; `otherwise` gets the text when none takes it */
+    offerDroppedGraph(file: File, pos: [number, number], otherwise?: ((text: string) => void) | null): void;
     processNodeDblClicked(n: LGraphNode): void;
     processNodeSelected(n: LGraphNode, e: MouseEvent): void;
     processNodeDeselected(node: LGraphNode): void;
