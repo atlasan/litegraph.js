@@ -149,6 +149,7 @@ On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `bun r
 | `status [--json]` | `running`, `starting`, `stopped`, or `other process` when something lg did not start holds the port |
 | `open <editor\|tester\|runner\|docs>` | Opens the page; `tester` and `docs` are served by the editor server (`/apps/tester/`, `/docs/`) |
 | `logs <app> [-n N]` | The last lines of a server's log |
+| `convert <file> [options]` | Graph files of [other node editors](guide.md#convert-files-on-the-command-line) to LiteGraph files and back |
 | `info [--json]` | Versions, runtimes found, the runtime the apps use, ports, URLs, runner opt-ins |
 
 - **Runtime of the apps:** the launcher's own (Bun under `lg.sh` when Bun is installed); `--runtime node|bun` or `LG_RUNTIME` overrides it. `bun run editor:bun` and `bun run graphrunner:bun` run the servers on Bun in the foreground. `editor`, `graphrunner` and `start` run them on Node under nodemon, with either `bun run` or `npm run`.

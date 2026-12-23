@@ -1181,7 +1181,7 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Jump** opens a searchable list of groups, annotations and nodes in the current graph. Press Alt+J with canvas focus, type a title, type name, node ID or note text, then use Up, Down and Enter to select and frame a match. Whole and leading title matches come first, groups and notes before other nodes; a node in a group shows that group's title. The list shows 100 matches and says how many more there are. Escape closes the list. View Tools exposes the command `litegraph.canvas.jump`.
 
-**Clipboard and fragments:** `canvas.serializeSelection()` returns a fragment: nodes, their links, reroute chains and the selected groups. `canvas.insertFragment(fragment, pos)` inserts it with fresh ids as one undo step, so snippets and templates use the same path as paste.
+**Clipboard and fragments:** `canvas.serializeSelection()` returns a fragment: nodes, their links, reroute chains and the selected groups. `canvas.insertFragment(fragment, pos)` inserts it with fresh ids as one undo step, so snippets and templates use the same path as paste. `graph.insertFragment(fragment, pos)` does this without a canvas, and without `pos` keeps the places.
 
 **Search:** double-click empty canvas, or release a dragged link and choose **Search**. Each row shows the node's title (matched letters marked), its category, its slot types (the one that will connect is marked; a slot that takes several types shows the first and how many more, as `number+2`), badges (preset, subgraph, deprecated, experimental, pack title) and a favourite star; the pane beside the list shows the description, usage and slots of the row under the pointer, else the selected row. Until a key selects a row, an accent bar marks the first one, which Enter adds. With an empty query the box lists your favourites, recent nodes and the categories to browse. A dragged link shows as a chip (`takes number`); remove it to search every node.
 
@@ -1418,6 +1418,32 @@ Limits of Rete and Drawflow: they have no on/off state either. The program finds
 Limits of BaklavaJS and JSON Canvas: no on/off state. BaklavaJS 1 does not say which ports are inputs: ports without a wire are shown as inputs, and the report counts them. In JSON Canvas a title is the first line of a text card or the label of a group; files and links have none to change. Wires to a group are kept but not shown. Cards are free text, so credentials in them are not found.
 
 Limits of n8n: a workflow does not list the ports of its nodes. They come from its wires and from well-known node types; a node without an incoming wire may show an input it does not have. n8n needs unique names, so a title already in use gets a number. Renaming follows `$('Name')`, `$items('Name')`, `$node["Name"]` and `$node.Name`; a name put together in code is not found. Credentials are removed by field and header name; a key written inside code or a prompt is not.
+
+### Convert files on the command line
+
+`tools/convert-graph.mjs` (also `./lg.sh convert`) turns files of these editors into LiteGraph files and back, with the same readers and writers as the editor. It is part of the repository, not of the package, and needs a build.
+
+```bash
+node tools/convert-graph.mjs flows.json -o flows.litegraph.json
+```
+
+```bash
+node tools/convert-graph.mjs flows.litegraph.json -o flows-new.json
+```
+
+- **Formats** are recognised by content; `--from` and `--to` name them, `--list` shows them. A LiteGraph file goes back to the editor its nodes came from. `--to` with the file's own format writes it again without its credentials.
+- **Several files** go into a folder with `--out-dir`. Without `--out` or `--out-dir` the result goes to standard output, and `-` reads standard input.
+- **Nothing is replaced** unless `--force` is given. `--check` writes nothing and prints the report; `--json` prints it as JSON.
+- **Credentials** are removed when another editor's file is read, unless `--keep-secrets` is given. `--set LiteGraph.Loader.MaxNodes=20000` changes a setting for this run.
+- **Exit codes:** 0 all converted, 1 a file failed, 2 wrong arguments.
+- **Not possible:** from one foreign format to another, because their nodes have no counterparts; and writing Unreal Engine graphs. Nodes inside LiteGraph subgraphs are not looked at.
+
+In code, `Interop.load(graph, text)` does the same without a canvas:
+
+```js
+const graph = new LiteGraph.LGraph();
+const { ok, issues } = Interop.load(graph, text);  // adds the nodes; Interop.insert needs a canvas
+```
 
 For ComfyUI workflows use `ComfyInterop` in the full and extensions bundles.
 

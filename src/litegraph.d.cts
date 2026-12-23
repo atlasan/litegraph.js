@@ -1034,6 +1034,8 @@ export declare class LGraph {
      * default) and loads the cleaned copy; a refused document leaves the graph unchanged. A report
      * with issues is emitted as `load-report`.
      */
+    /** inserts a fragment (LGraphCanvas.serializeSelection) with fresh ids, one undo step; without `pos` it keeps its places */
+    insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number> | null, options?: { connectUnselected?: boolean; canvas?: LGraphCanvas | null }): { nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
     configureValidated(data: unknown, options?: GraphValidationOptions & CompatibilityImportOptions & { source?: string; keep_old?: boolean }): ConfigureValidatedResult;
     /** loads a file or URL, validated as the setting `LiteGraph.Loader.OnOpen` says */
     load(url: string | Blob, callback?: (result: ConfigureValidatedResult | { ok: true; error: boolean; report: null }) => void): void;

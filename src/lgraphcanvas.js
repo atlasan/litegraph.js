@@ -2913,72 +2913,9 @@ export class LGraphCanvas {
      *   registered, one entry per node left out
      */
     insertFragment(fragment, pos = this.graph_mouse, { select = true, connectUnselected = false } = {}) {
-        const result = { nodes: [], groups: [], skipped: [] };
-        const graph = this.graph;
-        if (!graph || !fragment || !Array.isArray(fragment.nodes)) return result;
-        if (fragment.nodes.length && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", graph, { canvas: this })) return result;
-        const nodesData = fragment.nodes;
-        const groupsData = Array.isArray(fragment.groups) ? fragment.groups : [];
-        // top-left of everything inserted
-        let minX = Infinity, minY = Infinity;
-        for (const data of nodesData) { minX = Math.min(minX, data.pos[0]); minY = Math.min(minY, data.pos[1]); }
-        for (const data of groupsData) { minX = Math.min(minX, data.bounding[0]); minY = Math.min(minY, data.bounding[1]); }
-        if (!Number.isFinite(minX)) return result;
-        const dx = pos[0] - minX, dy = pos[1] - minY;
-
-        const insert = () => {
-            const created = nodesData.map((data) => {
-                const node = LiteGraph.createNode(data.type);
-                if (!node) {
-                    result.skipped.push(data.type);
-                    return null;
-                }
-                node.configure(LiteGraph.cloneObject(data));
-                node.id = -1; // a fresh id
-                node.pos[0] += dx;
-                node.pos[1] += dy;
-                if (!graph.add(node, { doProcessChange: false })) return null; // refused: the type is off here
-                result.nodes.push(node);
-                return node;
-            });
-            for (const data of groupsData) {
-                const group = new LiteGraph.LGraphGroup();
-                const copy = LiteGraph.cloneObject(data);
-                delete copy.id;
-                group.configure(copy);
-                group._bounding[0] += dx;
-                group._bounding[1] += dy;
-                graph.add(group);
-                result.groups.push(group);
-            }
-            const rerouteMap = new Map(); // reroute id in the fragment -> new reroute
-            for (const entry of fragment.links ?? []) {
-                const [originIndex, originSlot, targetIndex, targetSlot, originId, chain] = entry;
-                let origin = originIndex != null ? created[originIndex] : null;
-                if (!origin && originIndex == null && connectUnselected && originId != null) origin = graph.getNodeById(originId);
-                const target = created[targetIndex];
-                if (!origin || !target) {
-                    if (originIndex != null) LiteGraph.log_warn("Warning, nodes missing on pasting");
-                    continue;
-                }
-                const link = origin.connect(originSlot, target, targetSlot);
-                if (link) Object.assign(link, LiteGraph.LLink.presentation(entry[6]));
-                if (!link || !Array.isArray(chain)) continue;
-                for (const old of chain) { // origin -> target order
-                    if (rerouteMap.has(old.id)) {
-                        link.parentId = rerouteMap.get(old.id).id; // shared with an earlier link
-                    } else if (graph.addReroute) {
-                        rerouteMap.set(old.id, graph.addReroute([old.pos[0] + dx, old.pos[1] + dy], link));
-                    }
-                }
-            }
-            graph.onGraphChanged({ action: "paste", doSave: true });
-        };
-        if (graph.transact) graph.transact("insertFragment", insert);
-        else insert();
-        if (result.skipped.length) {
-            LiteGraph.logDiagnostic("warn", "graph/paste", `Left out ${result.skipped.length} node(s) of unregistered types: ${[...new Set(result.skipped)].join(", ")}`);
-        }
+        if (!this.graph) return { nodes: [], groups: [], skipped: [] };
+        const result = this.graph.insertFragment(fragment, pos, { connectUnselected, canvas: this });
+        if (!result.nodes.length && !result.groups.length) return result;
         if (select) {
             this.selectNodes(result.nodes);
             for (const group of result.groups) this.selectItem(group, true);

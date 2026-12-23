@@ -225,6 +225,8 @@ const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
 const nextName: string | undefined = n8nFormat.newKey?.('Fetch', new Set(['Fetch']));
 void nextName;
 void [nextId, reteFormat.id];
+const interopLoaded: boolean = Interop.load(new LGraph(), '[]', { format: 'node-red', pos: [0, 0] }).inserted;
+void interopLoaded;
 declare const interopCanvas: Parameters<typeof Interop.insert>[0];
 const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !!on.graph);
 interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name.endsWith('.txt')) event.preventDefault(); });
