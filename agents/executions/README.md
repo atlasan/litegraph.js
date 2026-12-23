@@ -6,6 +6,13 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [Node baseline phase 8](2026-12-23-node-baseline-compatibility.md) | Implemented: a document with every node type of rc.4, results compared between Firefox and Node.js, a list of what is not verified, faster loading |
+| 2026-12-23 | [Node baseline phase 7](2026-12-23-node-baseline-discovery.md) | Implemented: one rule for what search, palette, Add Node and wire suggestions offer, descriptions on sockets and in Details, a node pack tutorial in both styles, a signed Number |
+| 2026-12-23 | [Node baseline phase 6](2026-12-23-node-baseline-remaining.md) | Implemented: full definitions for every other bundled type, five packs split by need, evidence per pack, a drawing check for texture nodes and the faults it found |
+| 2026-12-23 | [Node baseline phase 5](2026-12-23-node-baseline-essential.md) | Implemented: 73 Essential types, the lists pack, full definitions for every Essential type, three Essential-only workflows |
+| 2026-12-23 | [Node baseline phase 4](2026-12-23-node-baseline-pilot.md) | Implemented: invalid-data policy, Multiply, reviewed Operation, Clamp, Number, Sequence and JSON Parse, upgrades for saved nodes |
+| 2026-12-23 | [Node baseline phase 3](2026-12-23-node-profiles.md) | Implemented: node profiles and host policy (`LiteGraph.profiles`), inactive placeholders, locked actions, pack tiers; off until a host attaches one |
+| 2026-12-22 | [Node baseline phases 1 and 2](2026-12-22-node-baseline-authoring.md) | In progress: inventory of every registered type, frozen slots, defaults and results of 275 types, `defineNodeType` and `checkNodeDefinition`; phases 3 to 8 open |
 | 2026-12-23 | [Multi-format interop I3: React Flow tools](2026-12-23-interop-react-flow.md) | Langflow, Flowise and generic React Flow graphs read, edited and written back (104 of 104 sample flows equal); profiles for other tools |
 | 2026-12-23 | [Multi-format interop I2](2026-12-23-interop-clipboard.md) | Graphs of other editors paste with Ctrl+V and open from dropped files; copies also reach the system clipboard (off for library users, on in the editor); core paste, copy and drop seams |
 | 2026-12-23 | [Multi-format interop I1](2026-12-23-interop-first-slice.md) | Optional `./interop` module: Unreal Engine graphs shown, Node-RED flows read, edited and written back (113 of 113 sample flows equal); core fixes for dropped files, pasted unknown types and shared inputs |

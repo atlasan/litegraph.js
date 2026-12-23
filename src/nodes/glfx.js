@@ -5,7 +5,7 @@ import { GL } from "../../vendor/litegl.js";
 
 // built-in pack: node types registered below belong to "litegraph/glfx" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/glfx", version: LiteGraph.VERSION, title: "WebGL effects", description: "WebGL post effects for lens distortion, bokeh, vignetting and common color and pixel filters.", tags: ["webgl", "effect", "image"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/glfx", version: LiteGraph.VERSION, title: "WebGL effects", description: "WebGL post effects for lens distortion, bokeh, vignetting and common color and pixel filters.", tags: ["webgl", "effect", "image"], tier: "specialist", builtin: true });
 
 // Works with Litegl.js to create WebGL nodes
 
@@ -44,7 +44,26 @@ class LGraphFXLens {
     }
 
     static title = "Lens";
-    static desc = "Apply lens distortion, chromatic aberration and blur to a texture.";
+    static def = {
+        display_name: "Lens Distortion",
+        description: "Apply lens distortion, chromatic aberration and blur to a texture.",
+        usage: "Set or wire the three amounts. A value of 0 turns that part off.",
+        search_aliases: ["chromatic aberration", "barrel distortion"],
+        properties: {
+            aberration: { default: 1, description: "How far the colours split." },
+            distortion: { default: 1, description: "How far the picture bends." },
+            blur: { default: 1, description: "How strong the blur is." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The texture to change." },
+            { name: "Aberration", type: "number", property: "aberration", widget: false, tooltip: "How far the colours split." },
+            { name: "Distortion", type: "number", property: "distortion", widget: false, tooltip: "How far the picture bends." },
+            { name: "Blur", type: "number", property: "blur", widget: false, tooltip: "How strong the blur is." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Raise only aberration for coloured edges without a bend."],
+    };
     static widgets_info = {
         precision: {
             widget: "combo",
@@ -265,8 +284,28 @@ class LGraphFXBokeh {
     }
 
     static title = "Bokeh";
-    static desc = "Blend a blurred texture through a mask and add shaped highlights.";
-    static usage = "Connect the image and mask. Choose a shape asset or connect Shape. Blurred defaults to the input image.";
+    static def = {
+        display_name: "Bokeh",
+        description: "Blend a blurred texture through a mask and add shaped highlights.",
+        usage: "Connect the image and mask. Choose a shape asset or connect Shape. Blurred defaults to the input image.",
+        search_aliases: ["depth of field", "lens blur", "out of focus"],
+        properties: {
+            shape: { default: "", description: "The name of the shape texture. Without one the picture passes through." },
+            size: { default: 10, description: "The size of the shapes." },
+            alpha: { default: 1, description: "How strong the shapes are." },
+            threshold: { default: 1, description: "How bright a point must be to become a shape." },
+            high_precision: { default: false, description: "Use a more precise number format." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The sharp picture." },
+            { name: "Blurred", type: "Texture", tooltip: "A blurred version of it." },
+            { name: "Mask", type: "Texture", tooltip: "Where to blur: bright parts are out of focus." },
+            { name: "Threshold", type: "number", property: "threshold", widget: false, tooltip: "How bright a point must be to become a shape." },
+            { name: "Shape", type: "Texture", optional: true, tooltip: "The picture of the shape." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Connect Depth Range to Mask and Blur Texture to Blurred to blur the background."],
+    };
     static widgets_info = { shape: { widget: "texture" } };
 
     onExecute() {
@@ -504,7 +543,25 @@ class LGraphFXGeneric {
     }
 
     static title = "FX";
-    static desc = "Apply halftone, pixelation, palette reduction, noise or gamma correction.";
+    static def = {
+        display_name: "Texture Effect",
+        description: "Apply halftone, pixelation, palette reduction, noise or gamma correction.",
+        usage: "Choose fx. Halftone reads value1 as the angle and value2 as the size, pixelate as columns and rows; the others read only value1. Unknown effects pass the texture through.",
+        search_aliases: ["halftone", "pixelate", "posterize", "film grain", "gamma"],
+        properties: {
+            fx: { default: "halftone", description: "The effect: halftone, pixelate, lowpalette, noise or gamma." },
+            value1: { default: 1, description: "The first amount while its input is not connected." },
+            value2: { default: 1, description: "The second amount while its input is not connected." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The texture to change." },
+            { name: "value1", type: "number", property: "value1", widget: false, tooltip: "The first amount of the effect." },
+            { name: "value2", type: "number", property: "value2", widget: false, tooltip: "The second amount of the effect." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Choose pixelate with 64 and 64 for a picture of 64 by 64 blocks."],
+    };
     static widgets_info = {
         fx: {
             widget: "combo",
@@ -685,7 +742,23 @@ class LGraphFXVigneting {
     }
 
     static title = "Vigneting";
-    static desc = "Darken the edges of a texture or invert the vignette to darken its center.";
+    static def = {
+        display_name: "Vignette",
+        description: "Darken the edges of a texture or invert the vignette to darken its center.",
+        usage: "Set or wire intensity. Turn invert on to darken the middle instead of the edges.",
+        search_aliases: ["dark corners", "edge shade"],
+        properties: {
+            intensity: { default: 1, description: "The strength while its input is not connected." },
+            invert: { default: false, description: "Darken the middle instead of the edges." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "Tex.", type: "Texture", tooltip: "The texture to change." },
+            { name: "intensity", type: "number", property: "intensity", widget: false, tooltip: "How strong the shade is." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["An intensity of 1 darkens the corners of the picture."],
+    };
     static widgets_info = {
         precision: {
             widget: "combo",

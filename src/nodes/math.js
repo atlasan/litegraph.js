@@ -1,15 +1,31 @@
 import { LiteGraph } from "../litegraph.js";
+import { InvalidData } from "../invaliddata.js";
+import { NodeDefinitions } from "../nodedefs.js";
+import { DataProblem, addBoundInput, dataInput, defineDataNode, missingInputs } from "./datanodes.js";
 
 // built-in pack: node types registered below belong to "litegraph/math" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/math", version: LiteGraph.VERSION, title: "Math", description: "Number operations, comparisons, ranges, random and noise, formulas, interpolation and vector helpers.", tags: ["math", "number"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/math", version: LiteGraph.VERSION, title: "Math", description: "Number operations, comparisons, ranges, random and noise, formulas, interpolation and vector helpers.", tags: ["math", "number"], tier: "essential", builtin: true });
 
 // Converter
 class Converter {
 
     static title = "Converter";
-    static desc = "Convert a value into a number or vector.";
-    static usage = "Add a number, vec2, vec3 or vec4 output. Numeric text is parsed as a scalar. A collection supplies its first item to number or its components to a vector.";
+    static def = {
+        display_name: "Converter",
+        description: "Convert a value to a number or a vector.",
+        usage: "Add the outputs you need. A number or numeric text becomes the first component. A list gives its first item as a number, or its items as the components of a vector.",
+        search_aliases: ["to vector"],
+        inputs: [{ name: "in", type: 0, tooltip: "The value to convert." }],
+        outputs: [
+            { name: "out", type: 0, tooltip: "Not used. Add an output below." },
+            { name: "number", type: "number", optional: true, tooltip: "The value as a number." },
+            { name: "vec2", type: "vec2", optional: true, tooltip: "The value as two numbers." },
+            { name: "vec3", type: "vec3", optional: true, tooltip: "The value as three numbers." },
+            { name: "vec4", type: "vec4", optional: true, tooltip: "The value as four numbers." },
+        ],
+        examples: ["Add the output number: the text 12 gives 12."],
+    };
 
     constructor() {
         this.addInput("in", 0);
@@ -87,8 +103,14 @@ LiteGraph.registerNodeType("math/converter", Converter);
 class Bypass {
 
     static title = "Bypass";
-    static desc = "Pass a value through generic ports.";
-    static usage = "Connect in to out through this node to bridge type declarations. The value is not converted or copied.";
+    static def = {
+        description: "Pass a value through generic ports.",
+        usage: "Connect in to out through this node to bridge type declarations. The value is not converted or copied.",
+        search_aliases: ["pass through"],
+        inputs: [{ name: "in", type: 0, tooltip: "Any value." }],
+        outputs: [{ name: "out", type: 0, tooltip: "The same value." }],
+        examples: [{ title: "The value is unchanged", inputs: { in: 5 }, outputs: { out: 5 } }],
+    };
 
     constructor() {
         this.addInput("in");
@@ -106,10 +128,17 @@ LiteGraph.registerNodeType("math/bypass", Bypass);
 
 class ToNumber {
 
-    static title = "to Number";
-    static keywords = ["parse", "cast", "convert"];
-    static desc = "Convert a value with JavaScript Number.";
-    static usage = "Connect in. Numeric text becomes a number. Non-numeric text yields NaN.";
+    static title = "To Number";
+    static def = {
+        display_name: "To Number",
+        description: "Convert a value to a number.",
+        usage: "Numeric text becomes a number, true becomes 1, and false, null and empty text become 0. Any other text gives NaN, which means not a number; Is Valid or Fallback catches it.",
+        search_aliases: ["text to number", "string to number"],
+        keywords: ["parse", "cast", "convert"],
+        inputs: [{ name: "in", type: 0, tooltip: "The value to convert." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The number, or NaN." }],
+        examples: [{ title: "A numeric text", inputs: { in: "-2.5" }, outputs: { out: -2.5 } }],
+    };
 
     constructor() {
         this.addInput("in");
@@ -128,9 +157,32 @@ class MathRange {
     static inputProperties = { in: "in", in_min: "in_min", in_max: "in_max", out_min: "out_min", out_max: "out_max" };
 
     static title = "Range";
-    static keywords = ["remap", "map"];
-    static desc = "Map a number from one interval into another.";
-    static usage = "Connect in or use its saved value. Set the input and output bounds. out extrapolates and clamped stays between the output bounds, including descending ranges.";
+    static def = {
+        display_name: "Range",
+        description: "Map a number from one range to another.",
+        usage: "Set the range the number comes from and the one it goes to. out continues outside the range, and clamped stays within it. The output range can go down.",
+        search_aliases: ["remap", "map range", "rescale", "convert range"],
+        keywords: ["remap", "map"],
+        properties: {
+            in: { default: 0, type: "number", description: "The number while in is not wired." },
+            in_min: { default: 0, type: "number", description: "Where the input range starts." },
+            in_max: { default: 1, type: "number", description: "Where the input range ends." },
+            out_min: { default: 0, type: "number", description: "What in_min becomes." },
+            out_max: { default: 1, type: "number", description: "What in_max becomes." },
+        },
+        inputs: [
+            { name: "in", type: "number", property: "in", widget: false, tooltip: "The number to map." },
+            { name: "in_min", type: "number", property: "in_min", tooltip: "Where the input range starts." },
+            { name: "in_max", type: "number", property: "in_max", tooltip: "Where the input range ends." },
+            { name: "out_min", type: "number", property: "out_min", tooltip: "What in_min becomes." },
+            { name: "out_max", type: "number", property: "out_max", tooltip: "What in_max becomes." },
+        ],
+        outputs: [
+            { name: "out", type: "number", tooltip: "The mapped number." },
+            { name: "clamped", type: "number", tooltip: "The mapped number, kept within the output range." },
+        ],
+        examples: [{ title: "0 to 10 becomes 0 to 100", inputs: { in: 5, in_min: 0, in_max: 10, out_min: 0, out_max: 100 }, outputs: { out: 50, clamped: 50 } }],
+    };
 
     constructor() {
         this.addInput("in", "number", { locked: true });
@@ -142,8 +194,12 @@ class MathRange {
         this.addProperty("in_max", 1);
         this.addProperty("out_min", 0);
         this.addProperty("out_max", 1);
+        for (const name of ["in_min", "in_max", "out_min", "out_max"]) addBoundInput(this, name);
+    }
 
-        this.size = [120, 50];
+    onConfigure() {
+        // graphs saved before these settings had controls keep their layout
+        NodeDefinitions.dropLooseControls(this);
     }
 
     getTitle() {
@@ -176,12 +232,12 @@ class MathRange {
     }
 
     onGetInputs() {
-        return [
+        return missingInputs(this, [
             ["in_min", "number"],
             ["in_max", "number"],
             ["out_min", "number"],
             ["out_max", "number"],
-        ];
+        ]);
     }
 }
 LiteGraph.registerNodeType("math/range", MathRange);
@@ -190,16 +246,35 @@ LiteGraph.registerNodeType("math/range", MathRange);
 class MathRand {
     static inputProperties = { min: "min", max: "max" };
 
-    static title = "Rand";
-    static keywords = ["random"];
-    static desc = "Draw a random number between two bounds.";
-    static usage = "Set min and max or expose their inputs. The execution model determines when a new number is sampled.";
+    static title = "Random";
+    static def = {
+        display_name: "Random",
+        description: "Get a random number between two limits.",
+        usage: "Set min and max on the node, or wire them. There is a new number on every step in which it runs. Use Round for whole numbers.",
+        search_aliases: ["rand", "random number", "dice"],
+        keywords: ["random"],
+        properties: {
+            min: { default: 0, type: "number", description: "The lowest number." },
+            max: { default: 1, type: "number", description: "The highest number, which is never reached." },
+        },
+        inputs: [
+            { name: "min", type: "number", property: "min", tooltip: "The lowest number." },
+            { name: "max", type: "number", property: "max", tooltip: "The highest number." },
+        ],
+        outputs: [{ name: "value", type: "number", tooltip: "A random number." }],
+        examples: ["With min 1 and max 7, followed by Floor, it throws a die."],
+    };
 
     constructor() {
         this.addOutput("value", "number");
         this.addProperty("min", 0);
         this.addProperty("max", 1);
-        this.size = [80, 30];
+        for (const name of ["min", "max"]) addBoundInput(this, name);
+    }
+
+    onConfigure() {
+        // graphs saved before these settings had controls keep their layout
+        NodeDefinitions.dropLooseControls(this);
     }
 
     onExecute() {
@@ -216,10 +291,10 @@ class MathRand {
     }
 
     onGetInputs() {
-        return [
+        return missingInputs(this, [
             ["min", "number"],
             ["max", "number"],
-        ];
+        ]);
     }
 }
 LiteGraph.registerNodeType("math/rand", MathRand);
@@ -229,9 +304,25 @@ LiteGraph.registerNodeType("math/rand", MathRand);
 class MathNoise {
 
     static title = "Noise";
-    static keywords = ["perlin", "random"];
-    static desc = "Sample a continuous one-dimensional noise field.";
-    static usage = "Drive in with a changing coordinate. Seed shifts the sample location. Octaves, persistence and speed control detail. The same settings and coordinate reuse the session's noise table.";
+    static def = {
+        display_name: "Noise",
+        description: "Sample a continuous one-dimensional noise field.",
+        usage: "Drive in with a changing coordinate. Seed shifts the sample location. Octaves, persistence and speed control detail. The same settings and coordinate reuse the session's noise table.",
+        search_aliases: ["random curve", "wobble", "perlin 1d"],
+        keywords: ["perlin", "random"],
+        properties: {
+            min: { default: 0, description: "The lowest result." },
+            max: { default: 1, description: "The highest result." },
+            smooth: { default: true, description: "Ease between the random points instead of joining them with straight lines." },
+            seed: { default: 0, description: "Moves the sample position, for a different curve." },
+            octaves: { default: 1, description: "How many layers of finer noise to add." },
+            persistence: { default: 0.8, description: "How strong each finer layer is compared with the one before." },
+            speed: { default: 1, description: "Multiplies the input position." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "The position to sample, such as the time." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The noise at that position, between min and max." }],
+        examples: ["Connect Time in seconds to in: out wanders smoothly between min and max."],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -299,14 +390,25 @@ class MathNoise {
 
     static data = null;
 }
-LiteGraph.registerNodeType("math/noise", MathNoise);
 
 
 // generates spikes every random time
 class MathSpikes {
     static title = "Spikes";
-    static desc = "Generate smooth pulses at random time intervals.";
-    static usage = "Set min_time and max_time for the gap and duration for the pulse length, in seconds. The node advances with graph time.";
+    static def = {
+        display_name: "Random Pulses",
+        description: "Generate smooth pulses at random time intervals.",
+        usage: "Set min_time and max_time for the gap and duration for the pulse length, in seconds. The node advances with graph time.",
+        search_aliases: ["random pulse", "blink", "heartbeat"],
+        properties: {
+            min_time: { default: 1, description: "The shortest time between pulses, in seconds." },
+            max_time: { default: 2, description: "The longest time between pulses, in seconds." },
+            duration: { default: 0.2, description: "The length of a pulse, in seconds." },
+        },
+        inputs: [],
+        outputs: [{ name: "out", type: "number", tooltip: "0 between pulses, and up to 1 in the middle of a pulse." }],
+        examples: ["With min_time 1 and max_time 2, a short pulse starts every one to two seconds."],
+    };
     constructor() {
         this.addOutput("out", "number");
         this.addProperty("min_time", 1);
@@ -342,35 +444,56 @@ class MathSpikes {
         this.setOutputData(0, v);
     }
 }
-LiteGraph.registerNodeType("math/spikes", MathSpikes);
 
 
 // Math clamp
 class MathClamp {
 
+    static inputProperties = { min: "min", max: "max" };
+
     static title = "Clamp";
-    static keywords = ["limit", "constrain"];
-    static desc = "Limit a number to the saved bounds.";
-    static usage = "Connect in and set min and max. An absent input retains the last output.";
+    static def = {
+        display_name: "Clamp",
+        description: "Limit a number to a minimum and a maximum.",
+        usage: "Connect in. Set min and max on the node, or wire them. While in or a wired limit has no value, the last output stays. When min is above max, the result is max.",
+        keywords: ["limit", "constrain", "bound"],
+        properties: {
+            min: { default: 0, type: "number", description: "The lowest result." },
+            max: { default: 1, type: "number", description: "The highest result." },
+        },
+        inputs: [
+            { name: "in", type: "number", tooltip: "The number to limit." },
+            { name: "min", type: "number", property: "min", tooltip: "The lowest result." },
+            { name: "max", type: "number", property: "max", tooltip: "The highest result." },
+        ],
+        outputs: [{ name: "out", type: "number", tooltip: "The number, between min and max." }],
+        examples: [{ title: "Keep a value within 0 and 10", inputs: { in: 12, min: 0, max: 10 }, outputs: { out: 10 } }],
+    };
 
     constructor() {
         this.addInput("in", "number");
         this.addOutput("out", "number");
-        this.size = [80, 30];
-        this.addProperty("min", 0);
-        this.addProperty("max", 1);
+        for (const [index, name] of ["min", "max"].entries()) {
+            const { default: value, type, description } = MathClamp.def.properties[name];
+            this.addProperty(name, value, type, { tooltip: description });
+            this.addInput(name, type);
+            this.attachSlotWidget(true, index + 1, { widget: this.addWidget("number", name, value, null, { property: name, readsInput: true }) });
+        }
+    }
+
+    onConfigure() {
+        // graphs saved before the limits had inputs keep their one-row node
+        NodeDefinitions.dropLooseControls(this);
     }
 
     // MathClamp.filter = "shader";
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v == null) {
-            return;
-        }
-        v = Math.max(this.properties.min, v);
-        v = Math.min(this.properties.max, v);
-        this.setOutputData(0, v);
+        const value = this.getInputData(0);
+        const min = this.getInputOrProperty("min");
+        const max = this.getInputOrProperty("max");
+        if (value == null || min == null || max == null) return;
+        this.setOutputData(0, Math.min(max, Math.max(min, value)));
     }
 
     getCode() {
@@ -393,9 +516,23 @@ class MathLerp {
     static inputProperties = { f: "f" };
 
     static title = "Lerp";
-    static keywords = ["mix", "interpolate", "blend"];
-    static desc = "Interpolate linearly between two numbers.";
-    static usage = "Connect A and B. Use f of 0 for A and 1 for B. Values outside that range extrapolate.";
+    static def = {
+        display_name: "Lerp",
+        description: "Get a number between two numbers.",
+        usage: "f is how far to go: 0 gives A, 1 gives B and 0.5 is halfway. Values outside 0 and 1 continue in the same direction.",
+        search_aliases: ["linear interpolation", "between", "tween"],
+        keywords: ["mix", "interpolate", "blend"],
+        properties: {
+            f: { default: 0.5, type: "number", description: "How far from A to B, usually 0 to 1." },
+        },
+        inputs: [
+            { name: "A", type: "number", tooltip: "The number at f = 0." },
+            { name: "B", type: "number", tooltip: "The number at f = 1." },
+            { name: "f", type: "number", property: "f", tooltip: "How far from A to B." },
+        ],
+        outputs: [{ name: "out", type: "number", tooltip: "The number in between." }],
+        examples: [{ title: "Halfway", inputs: { A: 10, B: 20, f: 0.5 }, outputs: { out: 15 } }],
+    };
 
     constructor() {
         this.properties = { f: 0.5 };
@@ -403,6 +540,12 @@ class MathLerp {
         this.addInput("B", "number");
 
         this.addOutput("out", "number");
+        addBoundInput(this, "f", { step: 0.1 });
+    }
+
+    onConfigure() {
+        // graphs saved before these settings had controls keep their layout
+        NodeDefinitions.dropLooseControls(this);
     }
 
     onExecute() {
@@ -421,7 +564,7 @@ class MathLerp {
     }
 
     onGetInputs() {
-        return [["f", "number"]];
+        return missingInputs(this, [["f", "number"]]);
     }
 }
 LiteGraph.registerNodeType("math/lerp", MathLerp);
@@ -429,10 +572,17 @@ LiteGraph.registerNodeType("math/lerp", MathLerp);
 
 class MathAbs {
 
-    static title = "Abs";
-    static keywords = ["absolute"];
-    static desc = "Output the absolute value of a number.";
-    static usage = "Connect in. An absent input retains the last output.";
+    static title = "Abs"; // the catalog says Absolute; nodes saved without a title have room for this one
+    static def = {
+        display_name: "Absolute",
+        description: "Remove the sign of a number.",
+        usage: "Connect in. -5 and 5 both give 5. Without a value the last output stays.",
+        search_aliases: ["abs", "magnitude", "distance from zero"],
+        keywords: ["absolute"],
+        inputs: [{ name: "in", type: "number", tooltip: "The number." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The number without its sign." }],
+        examples: [{ title: "A negative number", inputs: { in: -5 }, outputs: { out: 5 } }],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -454,8 +604,15 @@ LiteGraph.registerNodeType("math/abs", MathAbs);
 class MathFloor {
 
     static title = "Floor";
-    static desc = "Round a number down to the next integer.";
-    static usage = "Connect in. Negative fractions round toward negative infinity. An absent input retains the last output.";
+    static def = {
+        display_name: "Floor",
+        description: "Round a number down to the next integer.",
+        usage: "2.9 becomes 2 and -2.1 becomes -3. Use Round for the nearest integer. Without a value the last output stays.",
+        search_aliases: ["round down", "integer part"],
+        inputs: [{ name: "in", type: "number", tooltip: "The number." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The integer below it." }],
+        examples: [{ title: "A negative number", inputs: { in: -2.1 }, outputs: { out: -3 } }],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -477,9 +634,16 @@ LiteGraph.registerNodeType("math/floor", MathFloor);
 // Math frac
 class MathFrac {
 
-    static title = "Frac";
-    static desc = "Output the signed remainder after division by one.";
-    static usage = "Connect in. A negative fraction keeps its sign. An absent input retains the last output.";
+    static title = "Frac"; // the catalog says Fraction; nodes saved without a title have room for this one
+    static def = {
+        display_name: "Fraction",
+        description: "Get the part of a number after the decimal point.",
+        usage: "2.25 gives 0.25. A negative number gives a negative fraction. Without a value the last output stays.",
+        search_aliases: ["frac", "decimals", "fractional part"],
+        inputs: [{ name: "in", type: "number", tooltip: "The number." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The part after the decimal point." }],
+        examples: [{ title: "2.25", inputs: { in: 2.25 }, outputs: { out: 0.25 } }],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -501,8 +665,19 @@ LiteGraph.registerNodeType("math/frac", MathFrac);
 class MathSmoothStep {
 
     static title = "Smoothstep";
-    static desc = "Ease a number between two edges with a cubic curve.";
-    static usage = "Connect in. Set A and B as the edges. For ascending edges, values below A produce 0 and values above B produce 1.";
+    static def = {
+        display_name: "Smoothstep",
+        description: "Ease a number between two edges with a cubic curve.",
+        usage: "Connect in. Set A and B as the edges. For ascending edges, values below A produce 0 and values above B produce 1.",
+        search_aliases: ["ease", "s curve", "fade between"],
+        properties: {
+            A: { default: 0, description: "The edge where the result is 0." },
+            B: { default: 1, description: "The edge where the result is 1." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "The number to ease." }],
+        outputs: [{ name: "out", type: "number", tooltip: "0 at A, 1 at B and a smooth curve between them." }],
+        examples: [{ title: "A quarter of the way", inputs: { in: 0.25 }, outputs: { out: 0.15625 } }],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -528,28 +703,45 @@ class MathSmoothStep {
         this.setOutputData(0, v);
     }
 }
-LiteGraph.registerNodeType("math/smoothstep", MathSmoothStep);
 
 
 class MathScale {
+    static inputProperties = { factor: "factor" };
 
     static title = "Scale";
-    static keywords = ["multiply"];
-    static desc = "Multiply a number by a saved factor.";
-    static usage = "Connect in and set factor. An absent input retains the last output.";
+    static def = {
+        display_name: "Scale",
+        description: "Multiply a number by a factor.",
+        usage: "Set factor on the node or wire it. Multiply does the same with two equal inputs. Without a value the last output stays.",
+        search_aliases: ["times factor", "gain"],
+        keywords: ["multiply"],
+        properties: {
+            factor: { default: 1, type: "number", description: "What to multiply by." },
+        },
+        inputs: [
+            { name: "in", type: "number", tooltip: "The number." },
+            { name: "factor", type: "number", property: "factor", tooltip: "What to multiply it by." },
+        ],
+        outputs: [{ name: "out", type: "number", tooltip: "The scaled number." }],
+        examples: [{ title: "Double", inputs: { in: 3, factor: 2 }, outputs: { out: 6 } }],
+    };
 
     constructor() {
         this.addInput("in", "number", { label: "" });
         this.addOutput("out", "number", { label: "" });
-        this.size = [80, 30];
         this.addProperty("factor", 1);
+        addBoundInput(this, "factor");
+    }
+
+    onConfigure() {
+        // graphs saved before these settings had controls keep their layout
+        NodeDefinitions.dropLooseControls(this);
     }
 
     onExecute() {
         var value = this.getInputData(0);
-        if (value != null) {
-            this.setOutputData(0, value * this.properties.factor);
-        }
+        const factor = this.getInputOrProperty("factor");
+        if (value != null && factor != null) this.setOutputData(0, value * factor);
     }
 }
 LiteGraph.registerNodeType("math/scale", MathScale);
@@ -557,9 +749,20 @@ LiteGraph.registerNodeType("math/scale", MathScale);
 
 class Gate {
 
-    static title = "Gate";
-    static desc = "Select one of two values using a condition.";
-    static usage = "Connect v to select A when truthy or B otherwise. The selected value passes through unchanged.";
+    static title = "Select";
+    static def = {
+        display_name: "Select",
+        description: "Choose between two values with a condition.",
+        usage: "While v is true the output is A, and otherwise B. The value passes unchanged. Use Selector for more than two values, and If to choose which event fires.",
+        search_aliases: ["gate", "ternary", "if else value", "choose value", "condition ? a : b"],
+        inputs: [
+            { name: "v", type: "boolean", tooltip: "The condition." },
+            { name: "A", type: 0, tooltip: "The value while it is true." },
+            { name: "B", type: 0, tooltip: "The value while it is false." },
+        ],
+        outputs: [{ name: "out", type: 0, tooltip: "A or B." }],
+        examples: [{ title: "Yes or no", inputs: { v: true, A: "yes", B: "no" }, outputs: { out: "yes" } }],
+    };
 
     constructor() {
         this.addInput("v", "boolean");
@@ -579,9 +782,19 @@ LiteGraph.registerNodeType("math/gate", Gate);
 class MathAverageFilter {
 
     static title = "Average";
-    static keywords = ["mean", "filter"];
-    static desc = "Average the latest samples in a rolling window.";
-    static usage = "Set samples to the window length. Unfilled positions count as zero. Resizing keeps the newest samples. The window is runtime state.";
+    static def = {
+        display_name: "Rolling Average",
+        description: "Average the latest samples in a rolling window.",
+        usage: "Set samples to the window length. Unfilled positions count as zero. Resizing keeps the newest samples. The window is runtime state.",
+        search_aliases: ["moving average", "running mean", "mean over time"],
+        keywords: ["mean", "filter"],
+        properties: {
+            samples: { default: 10, description: "How many samples to average." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "One sample per step." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The mean of the latest samples." }],
+        examples: ["With samples at 4 and a steady input of 8, out gives 2, 4, 6 and then stays at 8."],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -631,14 +844,23 @@ class MathAverageFilter {
         this.properties.samples = this._values.length;
     }
 }
-LiteGraph.registerNodeType("math/average", MathAverageFilter);
 
 
 class MathTendTo {
 
     static title = "TendTo";
-    static desc = "Move the output toward the current input on each execution.";
-    static usage = "Set factor to the fraction of the remaining difference to cover per execution. The first execution starts at the input value.";
+    static def = {
+        display_name: "Follow Value",
+        description: "Move the output toward the current input on each execution.",
+        usage: "Set factor to the fraction of the remaining difference to cover per execution. The first execution starts at the input value.",
+        search_aliases: ["ease to", "damp", "chase", "lag behind"],
+        properties: {
+            factor: { default: 0.1, description: "The part of the remaining difference to cover on each step, from 0 to 1." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "The value to move toward." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The current value on its way to the input." }],
+        examples: ["With factor 0.5 and an input that jumps from 0 to 8, out gives 4, 6, 7 and gets closer on every step."],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -662,7 +884,6 @@ class MathTendTo {
         this.setOutputData(0, this._value);
     }
 }
-LiteGraph.registerNodeType("math/tendTo", MathTendTo);
 
 
 class MathOperation {
@@ -670,9 +891,24 @@ class MathOperation {
 
     static resultType = "number,array,object";
     static title = "Operation";
-    static keywords = ["add", "subtract", "multiply", "divide", "plus", "minus", "sum", "power", "modulo"];
-    static desc = "Apply an arithmetic operator to a scalar or collection.";
-    static usage = "Set OP and supply A and B. For arrays or objects in A, apply the operator to each value using B. An array result reuses the same output buffer.";
+    static def = {
+        display_name: "Operation",
+        description: "Apply an arithmetic operator to a scalar or collection.",
+        usage: "Set OP and supply A and B. For arrays or objects in A, apply the operator to each value using B. An array result reuses the same output buffer. For two numbers, a dedicated node such as Multiply is simpler.",
+        keywords: ["add", "subtract", "multiply", "divide", "plus", "minus", "sum", "power", "modulo"],
+        properties: {
+            A: { default: 1, description: "The first operand while A is not wired." },
+            B: { default: 1, description: "The second operand while B is not wired." },
+            OP: { default: "+", type: "enum", values: ["+", "-", "*", "/", "%", "^", "max", "min"], description: "The operator." },
+        },
+        // widget: false: the node draws its operator, so the operands stay in Details
+        inputs: [
+            { name: "A", type: "number,array,object", property: "A", widget: false, tooltip: "A number, or a list or object of numbers." },
+            { name: "B", type: "number", property: "B", widget: false, tooltip: "The second operand." },
+        ],
+        outputs: [{ name: "=", type: "number,array,object", tooltip: "The result, in the shape of A." }],
+        examples: [{ title: "Double each item", inputs: { A: [1, 2, 3], B: 2 }, properties: { OP: "*" }, outputs: { "=": [2, 4, 6] } }],
+    };
 
     constructor() {
         this.addInput("A", "number,array,object");
@@ -798,23 +1034,151 @@ class MathOperation {
     // static size = [100, 60];
 }
 LiteGraph.registerNodeType("math/operation", MathOperation);
-LiteGraph.registerSearchboxExtra("math/operation", "MAX", {
-    properties: { OP: "max" },
-    title: "MAX()",
+
+// The dedicated operations: two numbers, one fixed operator, taken from Operation.
+LiteGraph.defineNodeType("math/multiply", {
+    display_name: "Multiply",
+    description: "Multiply two numbers.",
+    usage: "Set a factor on the node, or wire both. With A = 6 and B = 7 the product is 42. While a wired factor has no value, neither has the product.",
+    category: "math/arithmetic",
+    family: "math/operation",
+    search_aliases: ["product", "times", "*", "×"],
+    properties: {
+        A: { default: 1, type: "number", description: "The first factor while A is not wired." },
+        B: { default: 1, type: "number", description: "The second factor while B is not wired." },
+        on_invalid: { ...InvalidData.PROPERTY, description: "What to do when a factor is not a number. The fallback is the factor saved on the node." },
+    },
+    inputs: [
+        { name: "A", type: "number", property: "A", tooltip: "The first factor." },
+        { name: "B", type: "number", property: "B", tooltip: "The second factor." },
+    ],
+    outputs: [
+        { name: "Product", type: "number", tooltip: "A times B." },
+        { name: "valid", type: "boolean", optional: true, tooltip: "False while a factor is not a number." },
+        { name: "error", type: "string", optional: true, tooltip: "What is wrong, or an empty text." },
+    ],
+    examples: [{ title: "6 times 7", inputs: { A: 6, B: 7 }, outputs: { Product: 42 } }],
+    execution: { pure: true },
+}, {
+    onExecute() {
+        const a = this.getValidInput("A", { expected: "number" });
+        const b = this.getValidInput("B", { expected: "number" });
+        this.setOutputData(0, a === undefined || b === undefined ? undefined : MathOperation.funcs["*"](a, b));
+    },
 });
-LiteGraph.registerSearchboxExtra("math/operation", "MIN", {
-    properties: { OP: "min" },
-    title: "MIN()",
+
+
+// The other dedicated operations of Operation. Multiply above is the worked example of the pattern;
+// these differ only in the operator, the defaults and the words.
+for (const [type, title, OP, description, usage, [a, b], [tipA, tipB], output, aliases, result] of [
+    ["add", "Add", "+", "Add two numbers.", "Set a number on the node, or wire both. With A = 6 and B = 7 the sum is 13.",
+        [0, 0], ["The first number.", "The number to add."], "Sum", ["plus", "sum", "+"], 13],
+    ["subtract", "Subtract", "-", "Subtract one number from another.", "The result is A minus B. With A = 6 and B = 7 it is -1.",
+        [0, 0], ["The number to subtract from.", "The number to subtract."], "Difference", ["minus", "difference", "-"], -1],
+    ["divide", "Divide", "/", "Divide one number by another.", "The result is A divided by B. Dividing by 0 gives Infinity, or NaN for 0 / 0; Is Valid catches both.",
+        [1, 1], ["The number to divide.", "The divisor."], "Quotient", ["quotient", "ratio", "/", "÷"], 6 / 7],
+    ["modulo", "Modulo", "%", "Get the remainder of a division.", "The result is what is left of A after dividing by B, with the sign of A. A divisor of 0 gives NaN.",
+        [0, 1], ["The number to divide.", "The divisor."], "Remainder", ["remainder", "mod", "rest", "%"], 6],
+    ["power", "Power", "^", "Raise a number to a power.", "The result is A to the power of B. With B = 2 it is the square of A.",
+        [1, 1], ["The base.", "The exponent."], "Power", ["exponent", "pow", "square", "^", "**"], 279936],
+    ["minimum", "Minimum", "min", "Get the smaller of two numbers.", "Set a limit on the node, or wire both. The result is never above B, so B works as an upper limit for A.",
+        [0, 0], ["The first number.", "The second number."], "Minimum", ["min", "smallest", "lowest", "min()"], 6],
+    ["maximum", "Maximum", "max", "Get the larger of two numbers.", "Set a limit on the node, or wire both. The result is never below B, so B works as a lower limit for A.",
+        [0, 0], ["The first number.", "The second number."], "Maximum", ["max", "largest", "highest", "max()"], 7],
+]) {
+    defineDataNode(`math/${type}`, {
+        display_name: title, description, usage, category: "math/arithmetic", family: "math/operation", search_aliases: aliases,
+        inputs: [dataInput("A", "number", a, tipA), dataInput("B", "number", b, tipB)],
+        outputs: [{ name: output, type: "number", tooltip: description }],
+        examples: [{ title: `${title} 6 and 7`, inputs: { A: 6, B: 7 }, outputs: { [output]: result } }],
+    }, MathOperation.funcs[OP]);
+}
+
+// One number in, one number out.
+for (const [type, title, category, description, usage, aliases, compute, [input, result], extra] of [
+    ["increment", "Increment", "arithmetic", "Add 1 to a number.", "The result is the value plus 1. It does not count by itself: use Counter to count events.", ["++", "+1", "next"], (value) => value + 1, [6, 7]],
+    ["decrement", "Decrement", "arithmetic", "Subtract 1 from a number.", "The result is the value minus 1.", ["--", "-1", "previous number"], (value) => value - 1, [6, 5]],
+    ["negate", "Negate", "arithmetic", "Change the sign of a number.", "A positive number becomes negative and the other way around.", ["opposite", "invert sign", "-x"], (value) => -value, [6, -6]],
+    ["sign", "Sign", "arithmetic", "Tell whether a number is negative, zero or positive.", "The result is -1, 0 or 1.", ["direction", "signum"], Math.sign, [-6, -1]],
+    ["ceiling", "Ceiling", "rounding", "Round a number up to the next integer.", "2.1 becomes 3 and -2.9 becomes -2. Use Floor to round down.", ["ceil", "round up"], Math.ceil, [2.1, 3]],
+    ["square_root", "Square Root", "arithmetic", "Get the square root of a number.", "A negative number has no square root: it is invalid data, and the result is cleared.", ["sqrt", "root", "√"],
+        (value) => { if (value < 0) throw new DataProblem("a negative number has no square root"); return Math.sqrt(value); }, [9, 3], { validates: true }],
+    ["sine", "Sine", "trigonometry", "Get the sine of an angle in radians.", "Half a turn is π, about 3.1416. Multiply degrees by 0.0174533 to get radians.", ["sin", "sin()"], Math.sin, [0, 0], { family: "math/trigonometry" }],
+    ["cosine", "Cosine", "trigonometry", "Get the cosine of an angle in radians.", "Half a turn is π, about 3.1416. Multiply degrees by 0.0174533 to get radians.", ["cos", "cos()"], Math.cos, [0, 1], { family: "math/trigonometry" }],
+    ["tangent", "Tangent", "trigonometry", "Get the tangent of an angle in radians.", "Half a turn is π, about 3.1416. The result grows without limit near a quarter turn.", ["tan", "tan()"], Math.tan, [0, 0], { family: "math/trigonometry" }],
+]) {
+    defineDataNode(`math/${type}`, {
+        display_name: title, description, usage, category: `math/${category}`, search_aliases: aliases, ...extra,
+        inputs: [dataInput("value", "number", 0, category === "trigonometry" ? "The angle, in radians." : "The number.")],
+        outputs: [{ name: "result", type: "number", tooltip: description }],
+        examples: [{ title: `${title} of ${input}`, inputs: { value: input }, outputs: { result } }],
+    }, compute);
+}
+
+defineDataNode("math/round", {
+    display_name: "Round", category: "math/rounding", search_aliases: ["nearest", "decimals"],
+    description: "Round a number to the nearest integer or decimal place.",
+    usage: "Set decimals to 2 to turn 3.14159 into 3.14. A number exactly halfway rounds up, so 2.5 becomes 3 and -2.5 becomes -2. Use To Fixed to get text with a fixed number of decimals.",
+    inputs: [dataInput("value", "number", 0, "The number to round."), dataInput("decimals", "number", 0, "How many decimal places to keep, from 0 to 15.", { min: 0, max: 15, step: 10, precision: 0 })],
+    outputs: [{ name: "result", type: "number", tooltip: "The rounded number." }],
+    examples: [{ title: "Two decimals", inputs: { value: 3.14159, decimals: 2 }, outputs: { result: 3.14 } }],
+}, (value, decimals) => {
+    const factor = 10 ** Math.min(15, Math.max(0, Math.round(decimals) || 0));
+    const scaled = value * factor;
+    return Number.isFinite(scaled) ? Math.round(scaled) / factor : value;
 });
+
+defineDataNode("math/normalize", {
+    display_name: "Normalize", category: "math/range", search_aliases: ["percentage", "0 to 1", "inverse lerp"], family: "math/range",
+    validates: true,
+    description: "Express a number as its position between two limits, from 0 to 1.",
+    usage: "The result is 0 at min and 1 at max, and continues outside them; add Clamp to stay within 0 and 1. Equal limits are invalid data. Use Range to map to other limits.",
+    inputs: [dataInput("value", "number", 0, "The number to place."), dataInput("min", "number", 0, "The number that becomes 0."), dataInput("max", "number", 1, "The number that becomes 1.")],
+    outputs: [{ name: "result", type: "number", tooltip: "0 at min, 1 at max." }],
+    examples: [{ title: "Halfway", inputs: { value: 15, min: 10, max: 20 }, outputs: { result: 0.5 } }],
+}, (value, min, max) => {
+    if (min === max) throw new DataProblem("min and max are equal");
+    return (value - min) / (max - min);
+});
+
+defineDataNode("math/in_range", {
+    display_name: "In Range", category: "math/comparison", search_aliases: ["between", "within"],
+    description: "Test whether a number is between two limits.",
+    usage: "The limits count as inside. They can be in either order.",
+    inputs: [dataInput("value", "number", 0, "The number to test."), dataInput("min", "number", 0, "One limit."), dataInput("max", "number", 1, "The other limit.")],
+    outputs: [{ name: "result", type: "boolean", tooltip: "True from one limit to the other, both included." }],
+    examples: [{ title: "5 is within 0 and 10", inputs: { value: 5, min: 0, max: 10 }, outputs: { result: true } }],
+}, (value, min, max) => value >= Math.min(min, max) && value <= Math.max(min, max));
 
 
 class MathCompare {
     static inputProperties = { A: "A", B: "B" };
 
     static title = "Compare";
-    static keywords = ["equal", "greater", "less"];
-    static desc = "Compare two numeric operands.";
-    static usage = "Connect A and B or set their saved values. Add optional comparison outputs as needed.";
+    static def = {
+        display_name: "Compare",
+        description: "Compare two numbers in several ways at once.",
+        usage: "Set A and B in Details or wire them. Add an output for each test you need. For a single test, a node such as Greater Than is simpler.",
+        search_aliases: ["comparison"],
+        keywords: ["equal", "greater", "less"],
+        properties: {
+            A: { default: 0, type: "number", description: "The first number while A is not wired." },
+            B: { default: 0, type: "number", description: "The second number while B is not wired." },
+        },
+        inputs: [
+            { name: "A", type: "number", property: "A", widget: false, tooltip: "The first number." },
+            { name: "B", type: "number", property: "B", widget: false, tooltip: "The second number." },
+        ],
+        outputs: [
+            { name: "A==B", type: "boolean", tooltip: "True when they are equal." },
+            { name: "A!=B", type: "boolean", tooltip: "True when they are different." },
+            { name: "A>B", type: "boolean", optional: true, tooltip: "True when A is greater." },
+            { name: "A<B", type: "boolean", optional: true, tooltip: "True when A is less." },
+            { name: "A>=B", type: "boolean", optional: true, tooltip: "True when A is greater or equal." },
+            { name: "A<=B", type: "boolean", optional: true, tooltip: "True when A is less or equal." },
+        ],
+        examples: ["With A = 2 and B = 3, A==B gives false and A!=B gives true."],
+    };
 
     constructor() {
         this.addInput("A", "number");
@@ -871,38 +1235,32 @@ class MathCompare {
     }
 }
 LiteGraph.registerNodeType("math/compare", MathCompare);
-LiteGraph.registerSearchboxExtra("math/compare", "==", {
-    outputs: [["A==B", "boolean"]],
-    title: "A==B",
-});
-LiteGraph.registerSearchboxExtra("math/compare", "!=", {
-    outputs: [["A!=B", "boolean"]],
-    title: "A!=B",
-});
-LiteGraph.registerSearchboxExtra("math/compare", ">", {
-    outputs: [["A>B", "boolean"]],
-    title: "A>B",
-});
-LiteGraph.registerSearchboxExtra("math/compare", "<", {
-    outputs: [["A<B", "boolean"]],
-    title: "A<B",
-});
-LiteGraph.registerSearchboxExtra("math/compare", ">=", {
-    outputs: [["A>=B", "boolean"]],
-    title: "A>=B",
-});
-LiteGraph.registerSearchboxExtra("math/compare", "<=", {
-    outputs: [["A<=B", "boolean"]],
-    title: "A<=B",
-});
 
 
 class MathCondition {
     static inputProperties = { A: "A", B: "B" };
 
     static title = "Condition";
-    static desc = "Test a comparison or logical condition.";
-    static usage = "Connect A and B or set their saved values. Choose OP. The true and false outputs always carry complementary booleans.";
+    static def = {
+        display_name: "Condition",
+        description: "Compare two numbers with a test that you choose.",
+        usage: "Choose the test in Cond. and set A and B in Details or wire them. true has the result and false the opposite. For a fixed test, a node such as Greater Than is simpler.",
+        search_aliases: ["test numbers"],
+        properties: {
+            A: { default: 1, type: "number", description: "The first number while A is not wired." },
+            B: { default: 1, type: "number", description: "The second number while B is not wired." },
+            OP: { default: ">", type: "enum", values: [">", "<", "==", "!=", "<=", ">=", "||", "&&"], description: "The test." },
+        },
+        inputs: [
+            { name: "A", type: "number", property: "A", widget: false, tooltip: "The first number." },
+            { name: "B", type: "number", property: "B", widget: false, tooltip: "The second number." },
+        ],
+        outputs: [
+            { name: "true", type: "boolean", tooltip: "The result of the test." },
+            { name: "false", type: "boolean", tooltip: "The opposite." },
+        ],
+        examples: [{ title: "5 > 3", inputs: { A: 5, B: 3 }, outputs: { true: true, false: false } }],
+    };
 
     constructor() {
         this.addInput("A", "number");
@@ -929,39 +1287,24 @@ class MathCondition {
         const A = this.getInputOrProperty("A");
         const B = this.getInputOrProperty("B");
 
-        var result = true;
-        switch (this.properties.OP) {
-            case ">":
-                result = A > B;
-                break;
-            case "<":
-                result = A < B;
-                break;
-            case "==":
-                result = A == B;
-                break;
-            case "!=":
-                result = A != B;
-                break;
-            case "<=":
-                result = A <= B;
-                break;
-            case ">=":
-                result = A >= B;
-                break;
-            case "||":
-                result = Boolean(A || B);
-                break;
-            case "&&":
-                result = Boolean(A && B);
-                break;
-        }
-
+        const { OP } = this.properties;
+        const result = Object.hasOwn(MathCondition.funcs, OP) ? MathCondition.funcs[OP](A, B) : true;
         this.setOutputData(0, result);
         this.setOutputData(1, !result);
     }
 
     static values = [">", "<", "==", "!=", "<=", ">=", "||", "&&"];
+
+    static funcs = {
+        ">": (A, B) => A > B,
+        "<": (A, B) => A < B,
+        "==": (A, B) => A == B,
+        "!=": (A, B) => A != B,
+        "<=": (A, B) => A <= B,
+        ">=": (A, B) => A >= B,
+        "||": (A, B) => Boolean(A || B),
+        "&&": (A, B) => Boolean(A && B),
+    };
 
     static "@OP" = {
         type: "enum",
@@ -971,11 +1314,43 @@ class MathCondition {
 }
 LiteGraph.registerNodeType("math/condition", MathCondition);
 
+// The dedicated comparisons of Condition.
+for (const [type, title, OP, words, aliases, [a, b]] of [
+    ["equal", "Equal", "==", "equal to", ["equals", "same", "==", "="], [7, 7]],
+    ["not_equal", "Not Equal", "!=", "not equal to", ["different", "!=", "≠"], [6, 7]],
+    ["less_than", "Less Than", "<", "less than", ["smaller", "below", "<"], [6, 7]],
+    ["less_than_or_equal", "Less Than or Equal", "<=", "less than or equal to", ["at most", "<=", "≤"], [7, 7]],
+    ["greater_than", "Greater Than", ">", "greater than", ["bigger", "above", ">"], [7, 6]],
+    ["greater_than_or_equal", "Greater Than or Equal", ">=", "greater than or equal to", ["at least", ">=", "≥"], [7, 7]],
+]) {
+    defineDataNode(`math/${type}`, {
+        display_name: title, category: "math/comparison", family: "math/condition", search_aliases: aliases,
+        description: `Test whether one number is ${words} another.`,
+        usage: `The result is true when A is ${words} B. ${OP.length === 2 && "=!".includes(OP[0]) ? "This compares numbers; use Compare * for texts and other values." : "Set B on the node to use it as a threshold."}`,
+        inputs: [dataInput("A", "number", 0, "The number to test."), dataInput("B", "number", 0, "The number to compare with.")],
+        outputs: [{ name: "result", type: "boolean", tooltip: `True when A is ${words} B.` }],
+        examples: [{ title: `${a} ${OP} ${b}`, inputs: { A: a, B: b }, outputs: { result: true } }],
+    }, MathCondition.funcs[OP]);
+}
+
 
 class MathBranch {
-    static title = "Branch";
-    static desc = "Route a value to one of two data outputs.";
-    static usage = "Connect in and cond. The selected output receives the value and the other output receives null.";
+    static title = "Route";
+    static def = {
+        display_name: "Route",
+        description: "Send a value to one of two outputs.",
+        usage: "While cond is true the value goes to true, and otherwise to false. The other output gives null. To send an event one way or the other, use If. To choose between two values, use Select.",
+        search_aliases: ["branch", "split by condition", "route"],
+        inputs: [
+            { name: "in", type: 0, tooltip: "The value to send." },
+            { name: "cond", type: "boolean", tooltip: "The condition." },
+        ],
+        outputs: [
+            { name: "true", type: 0, tooltip: "The value while the condition is true." },
+            { name: "false", type: 0, tooltip: "The value while the condition is false." },
+        ],
+        examples: [{ title: "Condition is true", inputs: { in: 5, cond: true }, outputs: { true: 5, false: null } }],
+    };
     constructor() {
         this.addInput("in", 0);
         this.addInput("cond", "boolean");
@@ -1004,9 +1379,20 @@ class MathAccumulate {
     static inputProperties = { increment: "inc" };
 
     static title = "Accumulate";
-    static keywords = ["sum", "integrate"];
-    static desc = "Add an increment to a stored total on each execution.";
-    static usage = "Connect inc or use increment. The saved value carries the running total. An undefined increment skips the update.";
+    static def = {
+        display_name: "Accumulate",
+        description: "Add a number to a total on every step.",
+        usage: "Connect inc or set increment in Details. The total is saved with the graph; set value to 0 to start again. A wire without a value adds nothing.",
+        search_aliases: ["running total", "total", "counter"],
+        keywords: ["sum", "integrate"],
+        properties: {
+            increment: { default: 1, type: "number", description: "What to add while inc is not wired." },
+            value: { default: 0, type: "number", description: "The total so far." },
+        },
+        inputs: [{ name: "inc", type: "number", property: "increment", widget: false, tooltip: "What to add." }],
+        outputs: [{ name: "total", type: "number", tooltip: "The total so far." }],
+        examples: ["With increment 1, the total is the number of steps."],
+    };
 
     constructor() {
         this.addInput("inc", "number");
@@ -1032,9 +1418,31 @@ class MathTrigonometry {
     static inputProperties = { amplitude: "amplitude", offset: "offset" };
 
     static title = "Trigonometry";
-    static keywords = ["trig", "sin", "cos", "tan"];
-    static desc = "Calculate trigonometric and inverse trigonometric functions.";
-    static usage = "Connect v and add outputs as needed. Angles are in radians. Amplitude and offset scale and shift every result.";
+    static def = {
+        display_name: "Trigonometry",
+        description: "Calculate sine, cosine, tangent and their inverses.",
+        usage: "Connect an angle in radians to v and add the outputs you need. Every result is multiplied by amplitude and offset is added. For one function, Sine, Cosine or Tangent is simpler.",
+        search_aliases: ["asin", "acos", "atan", "arc"],
+        keywords: ["trig", "sin", "cos", "tan"],
+        properties: {
+            amplitude: { default: 1, type: "number", description: "What to multiply the results by." },
+            offset: { default: 0, type: "number", description: "What to add to the results." },
+        },
+        inputs: [
+            { name: "v", type: "number", tooltip: "The angle in radians, or the value for an inverse." },
+            { name: "amplitude", type: "number", property: "amplitude", widget: false, optional: true, tooltip: "What to multiply the results by." },
+            { name: "offset", type: "number", property: "offset", widget: false, optional: true, tooltip: "What to add to the results." },
+        ],
+        outputs: [
+            { name: "sin", type: "number", tooltip: "The sine." },
+            { name: "cos", type: "number", optional: true, tooltip: "The cosine." },
+            { name: "tan", type: "number", optional: true, tooltip: "The tangent." },
+            { name: "asin", type: "number", optional: true, tooltip: "The inverse sine, in radians." },
+            { name: "acos", type: "number", optional: true, tooltip: "The inverse cosine, in radians." },
+            { name: "atan", type: "number", optional: true, tooltip: "The inverse tangent, in radians." },
+        ],
+        examples: [{ title: "The sine of 0", inputs: { v: 0 }, outputs: { sin: 0 } }],
+    };
 
     constructor() {
         this.addInput("v", "number");
@@ -1102,18 +1510,6 @@ class MathTrigonometry {
     }
 }
 LiteGraph.registerNodeType("math/trigonometry", MathTrigonometry);
-LiteGraph.registerSearchboxExtra("math/trigonometry", "SIN()", {
-    outputs: [["sin", "number"]],
-    title: "SIN()",
-});
-LiteGraph.registerSearchboxExtra("math/trigonometry", "COS()", {
-    outputs: [["cos", "number"]],
-    title: "COS()",
-});
-LiteGraph.registerSearchboxExtra("math/trigonometry", "TAN()", {
-    outputs: [["tan", "number"]],
-    title: "TAN()",
-});
 
 
 // Trusted expression evaluation under the host script permission.
@@ -1121,9 +1517,24 @@ class MathFormula {
     static inputProperties = { x: "x", y: "y" };
 
     static title = "Formula";
-    static keywords = ["expression", "equation"];
-    static desc = "Evaluate a trusted JavaScript expression using x, y and graph time.";
-    static usage = "Enter an expression using x, y or TIME. The node evaluates only when LiteGraph.allow_scripts is enabled.";
+    static def = {
+        display_name: "Formula",
+        description: "Evaluate a trusted JavaScript expression using x, y and graph time.",
+        usage: "Enter an expression using x, y or TIME. The node evaluates only when LiteGraph.allow_scripts is enabled.",
+        search_aliases: ["expression", "equation", "calculate"],
+        keywords: ["expression", "equation"],
+        properties: {
+            x: { default: 1, description: "The value of x while its input is not connected." },
+            y: { default: 1, description: "The value of y while its input is not connected." },
+            formula: { default: "x+y", description: "A JavaScript expression with x, y and TIME." },
+        },
+        inputs: [
+            { name: "x", type: "number", property: "x", widget: false, tooltip: "The value of x in the formula." },
+            { name: "y", type: "number", property: "y", widget: false, tooltip: "The value of y in the formula." },
+        ],
+        outputs: [{ name: "", type: "number", tooltip: "The result of the formula." }],
+        examples: ["With LiteGraph.allow_scripts on, the formula x * y with x 3 and y 4 gives 12."],
+    };
 
     constructor() {
         this.addInput("x", "number", {nameLocked: true});
@@ -1188,186 +1599,34 @@ class MathFormula {
 
     static size = [160, 100];
 }
-LiteGraph.registerNodeType("math/formula", MathFormula);
 
-
-class Math3DVec2ToXY {
-
-    static title = "Vec2->XY";
-    static desc = "Split a vec2 into numeric components.";
-    static usage = "Connect a vec2 to publish x, y in order. Missing input clears the component outputs.";
-
-    constructor() {
-        this.addInput("vec2", "vec2");
-        this.addOutput("x", "number");
-        this.addOutput("y", "number");
-    }
-
-    onExecute() {
-        const vector = this.getInputData(0);
-        for (let i = 0; i < 2; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
-    }
-}
-LiteGraph.registerNodeType("math3d/vec2-to-xy", Math3DVec2ToXY);
-
-
-class Math3DXYToVec2 {
-    static inputProperties = { x: "x", y: "y" };
-
-    static title = "XY->Vec2";
-    static desc = "Build a vec2 from numeric components.";
-    static usage = "Connect x, y or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
-
-    constructor() {
-        this.addInputs([
-            ["x", "number"],
-            ["y", "number"],
-        ]);
-        this.addOutput("vec2", "vec2");
-        this.properties = { x: 0, y: 0 };
-        this._data = new Float32Array(2);
-    }
-
-    onExecute() {
-        const x = this.getInputOrProperty("x");
-        const y = this.getInputOrProperty("y");
-
-        var data = this._data;
-        data[0] = x;
-        data[1] = y;
-
-        this.setOutputData(0, data);
-    }
-}
-LiteGraph.registerNodeType("math3d/xy-to-vec2", Math3DXYToVec2);
-
-
-class Math3DVec3ToXYZ {
-
-    static title = "Vec3->XYZ";
-    static desc = "Split a vec3 into numeric components.";
-    static usage = "Connect a vec3 to publish x, y, z in order. Missing input clears the component outputs.";
-
-    constructor() {
-        this.addInput("vec3", "vec3");
-        this.addOutput("x", "number");
-        this.addOutput("y", "number");
-        this.addOutput("z", "number");
-    }
-
-    onExecute() {
-        const vector = this.getInputData(0);
-        for (let i = 0; i < 3; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
-    }
-}
-LiteGraph.registerNodeType("math3d/vec3-to-xyz", Math3DVec3ToXYZ);
-
-
-class Math3DXYZToVec3 {
-    static inputProperties = { x: "x", y: "y", z: "z" };
-
-    static title = "XYZ->Vec3";
-    static desc = "Build a vec3 from numeric components.";
-    static usage = "Connect x, y, z or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
-
-    constructor() {
-        this.addInputs([
-            ["x", "number"],
-            ["y", "number"],
-            ["z", "number"],
-        ]);
-        this.addOutput("vec3", "vec3");
-        this.properties = { x: 0, y: 0, z: 0 };
-        this._data = new Float32Array(3);
-    }
-
-    onExecute() {
-        const x = this.getInputOrProperty("x");
-        const y = this.getInputOrProperty("y");
-        const z = this.getInputOrProperty("z");
-
-        var data = this._data;
-        data[0] = x;
-        data[1] = y;
-        data[2] = z;
-
-        this.setOutputData(0, data);
-    }
-}
-LiteGraph.registerNodeType("math3d/xyz-to-vec3", Math3DXYZToVec3);
-
-
-class Math3DVec4ToXYZW {
-
-    static title = "Vec4->XYZW";
-    static desc = "Split a vec4 into numeric components.";
-    static usage = "Connect a vec4 to publish x, y, z, w in order. Missing input clears the component outputs.";
-
-    constructor() {
-        this.addInput("vec4", "vec4");
-        this.addOutput("x", "number");
-        this.addOutput("y", "number");
-        this.addOutput("z", "number");
-        this.addOutput("w", "number");
-    }
-
-    onExecute() {
-        const vector = this.getInputData(0);
-        for (let i = 0; i < 4; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
-    }
-}
-LiteGraph.registerNodeType("math3d/vec4-to-xyzw", Math3DVec4ToXYZW);
-
-
-class Math3DXYZWToVec4 {
-    static inputProperties = { x: "x", y: "y", z: "z", w: "w" };
-
-    static title = "XYZW->Vec4";
-    static desc = "Build a vec4 from numeric components.";
-    static usage = "Connect x, y, z, w or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
-
-    constructor() {
-        this.addInputs([
-            ["x", "number"],
-            ["y", "number"],
-            ["z", "number"],
-            ["w", "number"],
-        ]);
-        this.addOutput("vec4", "vec4");
-        this.properties = { x: 0, y: 0, z: 0, w: 0 };
-        this._data = new Float32Array(4);
-    }
-
-    onExecute() {
-        const x = this.getInputOrProperty("x");
-        const y = this.getInputOrProperty("y");
-        const z = this.getInputOrProperty("z");
-        const w = this.getInputOrProperty("w");
-
-        var data = this._data;
-        data[0] = x;
-        data[1] = y;
-        data[2] = z;
-        data[3] = w;
-
-        this.setOutputData(0, data);
-    }
-}
-LiteGraph.registerNodeType("math3d/xyzw-to-vec4", Math3DXYZWToVec4);
-
-// execution needs (Wave 6): pure nodes run on request in the ancestors model; rand, noise, spikes,
-// average, tendTo, accumulate and formula keep ALWAYS (state, time or scripts)
+// execution needs (Wave 6): pure nodes run on request in the ancestors model; rand and
+// accumulate keep ALWAYS (randomness or state)
 LiteGraph.declareNodeExecution([
     "math/converter", "math/bypass", "math/to_number", "math/range", "math/clamp", "math/lerp", "math/abs", "math/floor",
-    "math/frac", "math/smoothstep", "math/scale", "math/gate", "math/operation", "math/compare", "math/condition",
-    "math/branch", "math/trigonometry", "math3d/vec2-to-xy", "math3d/xy-to-vec2", "math3d/vec3-to-xyz",
-    "math3d/xyz-to-vec3", "math3d/vec4-to-xyzw", "math3d/xyzw-to-vec4",
-    "math/noise", // a noise table filled once: the same input gives the same output
+    "math/frac", "math/scale", "math/gate", "math/operation", "math/compare", "math/condition",
+    "math/branch", "math/trigonometry",
 ], { pure: true });
 // declaration pass (flows track): time- or history-based nodes advance once per step, never by a pull
-LiteGraph.declareNodeExecution(["math/average", "math/tendTo", "math/spikes", "math/accumulate"], { ticks: true });
-// volatile (FLW-02, flows step 4): randomness and time (formula's TIME); ON_REQUEST runs them once per call
+LiteGraph.declareNodeExecution(["math/accumulate"], { ticks: true });
+// volatile (FLW-02, flows step 4): randomness; ON_REQUEST runs them once per call
 // scope (a step, an event, a loop iteration, a Sequence output)
-LiteGraph.declareNodeExecution(["math/rand", "math/formula"], { pure: "volatile" });
+LiteGraph.declareNodeExecution(["math/rand"], { pure: "volatile" });
 
 LiteGraph.packs.close("litegraph/math");
+
+// signals, easing and formulas: useful, but not where a first graph starts
+LiteGraph.packs.open({ id: "litegraph/math-tools", version: LiteGraph.VERSION, title: "Math tools", description: "Noise, pulses, smoothing, rolling averages and formulas.", tags: ["math", "signal", "noise"], tier: "extended", builtin: true });
+LiteGraph.registerNodeType("math/average", MathAverageFilter);
+LiteGraph.registerNodeType("math/tendTo", MathTendTo);
+LiteGraph.registerNodeType("math/noise", MathNoise);
+LiteGraph.registerNodeType("math/spikes", MathSpikes);
+LiteGraph.registerNodeType("math/smoothstep", MathSmoothStep);
+LiteGraph.registerNodeType("math/formula", MathFormula);
+LiteGraph.declareNodeExecution([
+    "math/smoothstep",
+    "math/noise", // a noise table filled once: the same input gives the same output
+], { pure: true });
+LiteGraph.declareNodeExecution(["math/average", "math/tendTo", "math/spikes"], { ticks: true }); // history or time
+LiteGraph.declareNodeExecution(["math/formula"], { pure: "volatile" }); // may read TIME
+LiteGraph.packs.close("litegraph/math-tools");

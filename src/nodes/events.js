@@ -3,7 +3,7 @@ import { LGraphNode } from "../lgraphnode.js";
 
 // built-in pack: node types registered below belong to "litegraph/events" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/events", version: LiteGraph.VERSION, title: "Events", description: "Execution flow: triggers, sequences, timers, delays, counters, gates and filters that pass events between nodes.", tags: ["event", "flow"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/events", version: LiteGraph.VERSION, title: "Events", description: "Execution flow: triggers, sequences, timers, delays, counters, gates and filters that pass events between nodes.", tags: ["event", "flow"], tier: "essential", builtin: true });
 
 function editEventPorts(node, label, edit) {
     if (!node.graph) return edit();
@@ -17,10 +17,16 @@ function editEventPorts(node, label, edit) {
 class LogEvent {
 
     static title = "Log Event";
-    static tags = ["debug"];
-    static keywords = ["print"];
-    static desc = "Write an event payload to the host console.";
-    static usage = "Connect an event to event. The info log shows the payload and the debug log includes the action and delivery context.";
+    static def = {
+        display_name: "Log Event",
+        description: "Write what an event carries to the console.",
+        usage: "Connect an event. The payload is written as information; the details of the delivery are written at debug level.",
+        keywords: ["print"],
+        tags: ["debug"],
+        inputs: [{ name: "event", type: LiteGraph.ACTION, tooltip: "The event to write." }],
+        outputs: [],
+        examples: ["Connect the change output of a Counter to see each new count."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -37,11 +43,26 @@ LiteGraph.registerNodeType("events/log", LogEvent);
 // convert to Event if the value is true
 class TriggerEvent {
 
-    static title = "TriggerEvent";
-    static desc = "Emit true or false events from a condition and signal changes.";
-    static usage = "Connect if. With only_on_change enabled, the first sample establishes the baseline. Turn it off to emit the current branch on every execution.";
+    static title = "Trigger";
     // an event emitter cannot be ON_REQUEST: triggers are dropped while data is pulled (A4)
-    static def = { execution: { modes: [LiteGraph.ALWAYS, LiteGraph.ON_EVENT, LiteGraph.ON_TRIGGER, LiteGraph.NEVER] } };
+    static def = {
+        display_name: "Trigger",
+        description: "Fire events from a condition.",
+        usage: "Connect if. With only_on_change on, it fires when the condition changes, and the first value only sets the starting point. Turn it off to fire on every run.",
+        search_aliases: ["triggerevent", "condition to event"],
+        properties: {
+            only_on_change: { default: true, type: "boolean", description: "Fire only when the condition changes." },
+            tooltip: { default: "Triggers event if input evaluates to true", type: "string", description: "A note, kept for older graphs." },
+        },
+        inputs: [{ name: "if", type: "boolean", tooltip: "The condition." }],
+        outputs: [
+            { name: "true", type: LiteGraph.EVENT, tooltip: "Fires when the condition is true." },
+            { name: "change", type: LiteGraph.EVENT, tooltip: "Fires when the condition changed." },
+            { name: "false", type: LiteGraph.EVENT, tooltip: "Fires when the condition is false." },
+        ],
+        examples: ["Connect a comparison to if and a Log to true: it logs when the comparison becomes true."],
+        execution: { modes: [LiteGraph.ALWAYS, LiteGraph.ON_EVENT, LiteGraph.ON_TRIGGER, LiteGraph.NEVER] },
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -75,12 +96,23 @@ LiteGraph.registerNodeType("events/trigger", TriggerEvent);
 class EvSequence {
 
     static title = "Sequence";
-    static desc = "Dispatch an incoming event through the sequence outputs in order.";
     // its outputs fire now, in slot order, in every model (B4); each output is a branch with its own
     // call scope outside legacy, so pulled values are fresh per output (flows step 4)
     static def = {
+        display_name: "Sequence",
+        description: "Dispatch an incoming event through the sequence outputs in order.",
         execution: { emit: "immediate", branches: true },
-        usage: "Connect one event to an input; its outputs fire one after the other, top to bottom, before the next node runs.",
+        usage: "Connect an event to an input; the outputs fire one after the other, top to bottom, before the next node runs. A new port appears when the last one is used. Turn auto_slots off to add ports from the node menu only.",
+        keywords: ["order", "steps", "then"],
+        properties: {
+            layout: { default: "left-right", type: "enum", values: { "Left to right": "left-right", "Top to bottom": "top-bottom" }, description: "Where the ports are." },
+            auto_slots: { default: true, type: "boolean", description: "Add a free port when the last one is used, and remove spare ones." },
+        },
+        inputs: [{ name: "", type: LiteGraph.ACTION, tooltip: "Starts the sequence." }, { name: "", type: LiteGraph.ACTION, tooltip: "Starts the sequence." }],
+        outputs: [{ name: "", type: LiteGraph.EVENT, tooltip: "Fires first." }, { name: "", type: LiteGraph.EVENT, tooltip: "Fires after the one above." }],
+        // unnamed ports, told apart by position; the first two always stay
+        dynamic: { inputs: { type: LiteGraph.ACTION, pattern: "", min: 2 }, outputs: { type: LiteGraph.EVENT, pattern: "", min: 2 } },
+        examples: ["Connect a button to an input, a Counter to the first output and a Log to the second: the count is up to date when the Log runs."],
     };
     static preserveSlotIndices = true;
 
@@ -236,9 +268,20 @@ LiteGraph.registerNodeType("events/sequence", EvSequence);
 // Sequence of events
 class WaitAll {
 
-    static title = "WaitAll";
-    static desc = "Wait for an event on every action input.";
-    static usage = "Connect an event to each barrier input. The output forwards the payload of the final arrival and starts a fresh round. Use + to add another input.";
+    static title = "Wait All";
+    static def = {
+        display_name: "Wait All",
+        description: "Wait until an event arrived on every input.",
+        usage: "Connect an event to each input. When the last one arrives, the output fires with its payload and a new round starts. Use + for more inputs.",
+        search_aliases: ["waitall", "barrier", "join events", "all done"],
+        inputs: [
+            { name: "", type: LiteGraph.ACTION, tooltip: "One of the events to wait for." },
+            { name: "", type: LiteGraph.ACTION, tooltip: "One of the events to wait for." },
+        ],
+        outputs: [{ name: "", type: LiteGraph.EVENT, tooltip: "Fires when every input had an event." }],
+        dynamic: { inputs: { type: LiteGraph.ACTION, pattern: "", min: 2 } },
+        examples: ["Connect two loads to the inputs: the output fires once, when both are done."],
+    };
 
     constructor() {
         this.addInput("", LiteGraph.ACTION);
@@ -302,8 +345,28 @@ class Stepper {
     static inputProperties = { index: "index" };
 
     static title = "Stepper";
-    static desc = "Advance through numbered event outputs.";
-    static usage = "Send step to fire the selected event and advance, or reset to return to zero. A wired index selects the active output without overwriting the saved fallback.";
+    static def = {
+        display_name: "Stepper",
+        description: "Fire a different output on each step.",
+        usage: "Send step to fire the current output and move to the next; after the last it starts over. Send reset to go back to the first. A wire on index chooses the output. Use + for more outputs.",
+        search_aliases: ["cycle", "round robin", "next output"],
+        properties: {
+            index: { default: 0, type: "number", description: "The current position, from 0." },
+        },
+        inputs: [
+            { name: "index", type: "number", property: "index", widget: false, tooltip: "The position to go to." },
+            { name: "step", type: LiteGraph.ACTION, tooltip: "Fires the current output and moves on." },
+            { name: "reset", type: LiteGraph.ACTION, tooltip: "Goes back to the first." },
+        ],
+        outputs: [
+            { name: "index", type: "number", tooltip: "The current position, from 0." },
+            { name: "", type: LiteGraph.EVENT, tooltip: "Fires at its position." },
+            { name: "", type: LiteGraph.EVENT, tooltip: "Fires at its position." },
+            { name: "", type: LiteGraph.EVENT, tooltip: "Fires at its position." },
+        ],
+        dynamic: { outputs: { type: LiteGraph.EVENT, pattern: "", min: 2 } },
+        examples: ["Connect a button to step: three presses fire the three outputs in order."],
+    };
 
     constructor() {
         this.properties = { index: 0 };
@@ -378,8 +441,20 @@ LiteGraph.registerNodeType("events/stepper", Stepper);
 class FilterEvent {
 
     static title = "Filter Event";
-    static desc = "Forward event payloads that pass the configured filters.";
-    static usage = "Set equal_to, has_property or property_equal_to to filter incoming payloads. Blank fields disable their check. Null and undefined payloads are ignored.";
+    static def = {
+        display_name: "Filter Event",
+        description: "Pass on only the events whose payload matches.",
+        usage: "Fill in the tests in Details; empty ones are not used. equal_to compares the payload itself, has_property asks for a field, and property_equal_to compares that field. Events without a payload are dropped.",
+        search_aliases: ["only if", "match event"],
+        properties: {
+            equal_to: { default: "", type: "string", description: "Pass only a payload equal to this." },
+            has_property: { default: "", type: "string", description: "Pass only an object with this field." },
+            property_equal_to: { default: "", type: "string", description: "Pass only when that field equals this." },
+        },
+        inputs: [{ name: "event", type: LiteGraph.ACTION, tooltip: "The events to filter." }],
+        outputs: [{ name: "event", type: LiteGraph.EVENT, tooltip: "The events that match." }],
+        examples: ["Set equal_to to done to pass on only events that carry done."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -422,9 +497,22 @@ LiteGraph.registerNodeType("events/filter", FilterEvent);
 
 class EventBranch {
 
-    static title = "Branch";
-    static desc = "Route an event using a boolean condition.";
-    static usage = "Send an event to in. The node reads cond at delivery time and forwards the original payload through true or false.";
+    static title = "Branch Event";
+    static def = {
+        display_name: "Branch Event",
+        description: "Send an event one way or the other.",
+        usage: "Send an event to in. It goes out through true or false, depending on cond at that moment, with its payload. If does the same in the Logic pack. To choose between values, use Select.",
+        search_aliases: ["if event", "route event", "condition"],
+        inputs: [
+            { name: "in", type: LiteGraph.ACTION, tooltip: "The event to pass on." },
+            { name: "cond", type: "boolean", tooltip: "The condition." },
+        ],
+        outputs: [
+            { name: "true", type: LiteGraph.EVENT, tooltip: "Fires when the condition is true." },
+            { name: "false", type: LiteGraph.EVENT, tooltip: "Fires when the condition is false." },
+        ],
+        examples: ["Connect count >= 10 to cond to do something else from the tenth event on."],
+    };
 
     constructor() {
         this.addInput("in", LiteGraph.ACTION);
@@ -451,9 +539,26 @@ LiteGraph.registerNodeType("events/branch", EventBranch);
 class EventCounter {
 
     static title = "Counter";
-    static keywords = ["count"];
-    static desc = "Count increment and decrement events and publish the current count.";
-    static usage = "Send inc, dec or reset to update num. change carries the new count. Enable Count Exec. to increment on execution as well.";
+    static def = {
+        display_name: "Counter",
+        description: "Count events.",
+        usage: "Send inc to add 1, dec to subtract 1 and reset to go back to 0. num has the count before change fires. Turn on Count Exec. to count every run as well.",
+        search_aliases: ["tally", "number of events"],
+        keywords: ["count"],
+        properties: {
+            doCountExecution: { default: false, type: "boolean", description: "Also add 1 on every run." },
+        },
+        inputs: [
+            { name: "inc", type: LiteGraph.ACTION, tooltip: "Adds 1." },
+            { name: "dec", type: LiteGraph.ACTION, tooltip: "Subtracts 1." },
+            { name: "reset", type: LiteGraph.ACTION, tooltip: "Goes back to 0." },
+        ],
+        outputs: [
+            { name: "change", type: LiteGraph.EVENT, tooltip: "Fires when the count changed. It carries the count." },
+            { name: "num", type: "number", tooltip: "The current count." },
+        ],
+        examples: ["Connect a button to inc: num shows how often it was pressed."],
+    };
 
     constructor() {
         this.addInput("inc", LiteGraph.ACTION);
@@ -527,12 +632,23 @@ class DelayEvent {
     static inputProperties = { time_in_ms: "time_in_ms" };
 
     static title = "Delay";
-    static keywords = ["wait"];
-    static desc = "Deliver an event after a delay measured in graph time.";
     // counts time in the step loop: ALWAYS only (B7)
     static def = {
+        display_name: "Delay",
+        description: "Pass an event on after a while.",
+        usage: "Set time_in_ms. Each event waits on its own, in graph time, so the graph has to run. Use Debounce to pass on only the last of several events.",
+        search_aliases: ["sleep", "later", "timeout"],
+        keywords: ["wait"],
+        properties: {
+            time_in_ms: { default: 1000, type: "number", description: "How long to wait, in milliseconds." },
+        },
+        inputs: [
+            { name: "event", type: LiteGraph.ACTION, tooltip: "The event to delay." },
+            { name: "time_in_ms", type: "number", property: "time_in_ms", widget: false, optional: true, tooltip: "How long to wait, in milliseconds." },
+        ],
+        outputs: [{ name: "on_time", type: LiteGraph.EVENT, tooltip: "Fires after the wait, with the payload of the event." }],
+        examples: ["With 1000, an event comes out one second after it went in."],
         execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
-        usage: "Send an event to the input; on_time fires time_in_ms later, while the graph is running.",
     };
 
     constructor() {
@@ -592,11 +708,23 @@ class TimerEvent {
     static inputProperties = { interval: "interval" };
 
     static title = "Timer";
-    static keywords = ["interval", "clock", "tick"];
-    static desc = "Emit a tick at a configurable graph-time interval.";
     static def = {
+        display_name: "Timer",
+        description: "Fire an event again and again.",
+        usage: "Start the graph: on_tick fires at once and then every interval milliseconds. It is a good start for a flow that runs by itself.",
+        search_aliases: ["every", "repeat", "heartbeat"],
+        keywords: ["interval", "clock", "tick"],
+        properties: {
+            interval: { default: 1000, type: "number", description: "The time between two ticks, in milliseconds." },
+            event: { default: "tick", type: "string", description: "What each tick carries." },
+        },
+        inputs: [{ name: "interval", type: "number", property: "interval", widget: false, optional: true, tooltip: "The time between two ticks, in milliseconds." }],
+        outputs: [
+            { name: "on_tick", type: LiteGraph.EVENT, tooltip: "Fires on each tick. It carries the event setting." },
+            { name: "tick", type: "boolean", optional: true, tooltip: "True in the steps with a tick." },
+        ],
+        examples: ["With 1000, it fires once per second."],
         execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
-        usage: "Start the graph; on_tick fires every interval milliseconds. A start point for event flows.",
     };
 
     constructor() {
@@ -655,9 +783,24 @@ LiteGraph.registerNodeType("events/timer", TimerEvent);
 
 class SemaphoreEvent {
 
-    static title = "Semaphore Event";
-    static desc = "Route events through an open or closed gate.";
-    static usage = "Send green to open and red to close. go forwards its payload through continue or blocked. is_green reports the current gate state.";
+    static title = "Semaphore";
+    static def = {
+        display_name: "Semaphore",
+        description: "Let events through or stop them.",
+        usage: "Send green to open and red to close. While open, go comes out of continue, and otherwise out of blocked. It starts closed.",
+        search_aliases: ["gate", "open close", "traffic light", "enable"],
+        inputs: [
+            { name: "go", type: LiteGraph.ACTION, tooltip: "The event to let through." },
+            { name: "green", type: LiteGraph.ACTION, tooltip: "Opens it." },
+            { name: "red", type: LiteGraph.ACTION, tooltip: "Closes it." },
+        ],
+        outputs: [
+            { name: "continue", type: LiteGraph.EVENT, tooltip: "Fires when it is open." },
+            { name: "blocked", type: LiteGraph.EVENT, tooltip: "Fires when it is closed." },
+            { name: "is_green", type: "boolean", tooltip: "True while it is open." },
+        ],
+        examples: ["Connect a Start button to green and a Stop button to red to turn a flow on and off."],
+    };
 
     constructor() {
         this.addInput("go", LiteGraph.ACTION);
@@ -691,8 +834,18 @@ LiteGraph.registerNodeType("events/semaphore", SemaphoreEvent);
 class OnceEvent {
 
     static title = "Once";
-    static desc = "Forward one event per reset.";
-    static usage = "Send an event to in. Further events are ignored until reset or the Reset button unlocks the node.";
+    static def = {
+        display_name: "Once",
+        description: "Let only the first event through.",
+        usage: "Send an event to in. The next ones are dropped until reset, or the reset button, opens it again.",
+        search_aliases: ["first only", "one shot", "single"],
+        inputs: [
+            { name: "in", type: LiteGraph.ACTION, tooltip: "The event to let through." },
+            { name: "reset", type: LiteGraph.ACTION, tooltip: "Lets the next event through." },
+        ],
+        outputs: [{ name: "out", type: LiteGraph.EVENT, tooltip: "Fires for the first event." }],
+        examples: ["Connect it after a comparison to show a message only the first time."],
+    };
 
     constructor() {
         this.addInput("in", LiteGraph.ACTION);
@@ -719,8 +872,22 @@ LiteGraph.registerNodeType("events/once", OnceEvent);
 class DataStore {
 
     static title = "Data Store";
-    static desc = "Capture a data value when an assign event arrives.";
-    static usage = "Connect data and trigger assign or use Store. The data output holds the captured value. Turn off serialize to keep the value out of saved workflows.";
+    static def = {
+        display_name: "Data Store",
+        description: "Keep a value until an event replaces it.",
+        usage: "Connect data and send assign to keep its current value. The store button does the same. The value is saved with the graph; turn serialize off to leave it out.",
+        search_aliases: ["memory", "capture", "hold", "latch value"],
+        properties: {
+            data: { default: null, type: "object", description: "The kept value." },
+            serialize: { default: true, type: "boolean", description: "Save the value with the graph." },
+        },
+        inputs: [
+            { name: "data", type: 0, tooltip: "The value to keep." },
+            { name: "assign", type: LiteGraph.ACTION, tooltip: "Keeps the current value." },
+        ],
+        outputs: [{ name: "data", type: 0, tooltip: "The kept value." }],
+        examples: ["Connect a changing number to data and a button to assign: the output stays at the number of the last press."],
+    };
 
     constructor() {
         this.addInput("data", 0);
@@ -757,8 +924,21 @@ LiteGraph.registerNodeType("basic/data_store", DataStore);
 class EventSwitch {
 
     static title = "Switch";
-    static desc = "Emit an event when the selection changes.";
-    static usage = "Connect in or set the fallback property. Add and name outputs for cases. A selection without a matching output fires default.";
+    static def = {
+        display_name: "Switch",
+        description: "Fire the output that has the name of a value.",
+        usage: "Connect in or set it in Details. Add outputs from the node menu and give them the names of the cases. When the value changes, the matching output fires, or default when there is none.",
+        search_aliases: ["case", "select event", "match"],
+        properties: {
+            in: { default: null, type: "object", description: "The value while in is not wired." },
+        },
+        inputs: [{ name: "in", type: "string,number,boolean", tooltip: "The value to match." }],
+        outputs: [
+            { name: "default", type: LiteGraph.EVENT, tooltip: "Fires when no output matches." },
+            { name: "val", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the value equals the name of this output." },
+        ],
+        examples: ["Add outputs named red and blue: the text red fires the first one."],
+    };
 
     constructor() {
         this.addInput("in", "string,number,boolean", {param_bind: true});
@@ -811,6 +991,190 @@ class EventSwitch {
     }
 }
 LiteGraph.registerNodeType("events/switch", EventSwitch);
+
+// ---- changes, edges and pacing ----------------------------------------------------------------
+// Each of these starts fresh when the graph starts or the document is reopened: what it has seen is
+// runtime state of the instance, and is never saved. Data outputs are set before an event fires.
+
+// an event emitter cannot be ON_REQUEST: triggers are dropped while data is pulled
+const EMITTER_MODES = [LiteGraph.ALWAYS, LiteGraph.ON_EVENT, LiteGraph.ON_TRIGGER, LiteGraph.NEVER];
+
+LiteGraph.defineNodeType("events/change", {
+    display_name: "On Change",
+    description: "Fire an event when a value changes.",
+    usage: "The first value is remembered without an event; turn emit_first on to fire for it too. A wire without a value is ignored. An object counts as changed when it is another object, not when its content changes. Send reset to forget the last value.",
+    search_aliases: ["changed", "detect change", "value changed"],
+    properties: { emit_first: { default: false, type: "boolean", description: "Fire for the first value too." } },
+    inputs: [{ name: "value", type: 0, tooltip: "The value to follow." }, { name: "reset", type: LiteGraph.ACTION, tooltip: "Forgets the last value." }],
+    outputs: [
+        { name: "changed", type: LiteGraph.EVENT, tooltip: "Fires when the value changed. It carries the new value." },
+        { name: "value", type: 0, tooltip: "The current value." },
+        { name: "previous", type: 0, tooltip: "The value before the last change." },
+    ],
+    examples: ["Connect a slider to value and a Counter to changed: it counts how often the slider moved."],
+    execution: { modes: EMITTER_MODES },
+}, {
+    onExecute(_param, options) {
+        const value = this.getInputData(0);
+        if (value === undefined) return;
+        const first = !this._seen;
+        if (!first && Object.is(value, this._value)) return;
+        this.setOutputData(1, value);
+        this.setOutputData(2, this._value);
+        this._seen = true;
+        this._value = value;
+        if (!first || this.properties.emit_first) this.triggerSlot(0, value, null, options);
+    },
+    onAction(action) { if (action === "reset") this.forget(); },
+    onStart() { this.forget(); },
+    forget() {
+        this._seen = false;
+        this._value = undefined;
+    },
+});
+
+for (const [type, title, edge, from, aliases] of [
+    ["rising_edge", "Rising Edge", true, "false to true", ["became true", "on press"]],
+    ["falling_edge", "Falling Edge", false, "true to false", ["became false", "on release"]],
+]) {
+    LiteGraph.defineNodeType(`events/${type}`, {
+        display_name: title, search_aliases: aliases,
+        description: `Fire an event when a condition goes from ${from}.`,
+        usage: "Any value counts as true or false. The first value only sets the starting point, so a condition that is already there does not fire. Send reset to start again.",
+        inputs: [{ name: "condition", type: "boolean", tooltip: "The condition to follow." }, { name: "reset", type: LiteGraph.ACTION, tooltip: "Forgets the last condition." }],
+        outputs: [{ name: "edge", type: LiteGraph.EVENT, tooltip: `Fires when the condition goes from ${from}.` }],
+        examples: [`Compare a number with a limit and connect the result: the event fires once, when the limit is ${edge ? "reached" : "no longer reached"}.`],
+        execution: { modes: EMITTER_MODES },
+    }, {
+        onExecute(_param, options) {
+            const condition = Boolean(this.getInputData(0));
+            const fires = this._condition === !edge && condition === edge;
+            this._condition = condition;
+            if (fires) this.triggerSlot(0, condition, null, options);
+        },
+        onAction(action) { if (action === "reset") this._condition = undefined; },
+        onStart() { this._condition = undefined; },
+    });
+}
+
+LiteGraph.defineNodeType("events/toggle_state", {
+    display_name: "Toggle State",
+    description: "Keep a state that events turn on and off.",
+    usage: "Send toggle to switch it, or on and off to set it. changed fires only when the state is different, after the state output has it. The state starts at initial each time the graph starts.",
+    search_aliases: ["flip", "switch on and off", "latch", "flip flop"],
+    properties: { initial: { default: false, type: "boolean", description: "The state when the graph starts." } },
+    inputs: [
+        { name: "toggle", type: LiteGraph.ACTION, tooltip: "Switches the state." },
+        { name: "on", type: LiteGraph.ACTION, tooltip: "Turns it on." },
+        { name: "off", type: LiteGraph.ACTION, tooltip: "Turns it off." },
+    ],
+    outputs: [{ name: "changed", type: LiteGraph.EVENT, tooltip: "Fires when the state changed. It carries the new state." }, { name: "state", type: "boolean", tooltip: "The current state." }],
+    examples: ["Connect a button to toggle: the first press turns the state on, the next one off."],
+    execution: { modes: EMITTER_MODES },
+}, {
+    getState() { return this._state ?? Boolean(this.properties.initial); },
+    onExecute() { this.setOutputData(1, this.getState()); },
+    onAction(action, _param, options) {
+        const before = this.getState();
+        const state = action === "toggle" ? !before : action === "on" ? true : action === "off" ? false : before;
+        this._state = state;
+        this.setOutputData(1, state);
+        if (state !== before) this.triggerSlot(0, state, null, options);
+    },
+    onStart() { this._state = undefined; },
+});
+
+LiteGraph.defineNodeType("events/previous_value", {
+    display_name: "Previous Value",
+    description: "Get the value from the step before.",
+    usage: "The output is what the input had one step earlier. In the first step it has no value. Subtract it from the current value to see how fast something changes.",
+    search_aliases: ["last value", "one step delay", "history"],
+    inputs: [{ name: "value", type: 0, tooltip: "The value to follow." }],
+    outputs: [{ name: "previous", type: 0, tooltip: "The value of the step before." }],
+    examples: ["Feed 1, 2 and 3 in three steps: the output is empty, then 1, then 2."],
+    execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
+}, {
+    onExecute() {
+        this.setOutputData(0, this._previous);
+        this._previous = this.getInputData(0);
+    },
+    onStart() { this._previous = undefined; },
+});
+
+const PACED = { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] };
+/** a time in milliseconds from an input or its property; 0 when it is not usable */
+const milliseconds = (node, name) => Math.max(0, Number(node.getInputOrProperty(name)) || 0);
+
+LiteGraph.defineNodeType("events/debounce", {
+    display_name: "Debounce",
+    description: "Wait until events stop, then pass the last one on.",
+    usage: "Each event restarts the wait. When delay_ms milliseconds of graph time pass without another, the last event goes out. Send cancel to drop it. Stopping the graph drops it too.",
+    search_aliases: ["settle", "after typing", "wait for quiet"],
+    properties: { delay_ms: { default: 300, type: "number", min: 0, step: 100, precision: 0, unit: "ms", description: "The quiet time, in milliseconds." } },
+    inputs: [
+        { name: "event", type: LiteGraph.ACTION, tooltip: "The events to settle." },
+        { name: "delay_ms", type: "number", property: "delay_ms", tooltip: "The quiet time, in milliseconds." },
+        { name: "cancel", type: LiteGraph.ACTION, tooltip: "Drops the waiting event." },
+    ],
+    outputs: [{ name: "settled", type: LiteGraph.EVENT, tooltip: "Fires once after the last event, with its payload." }],
+    examples: ["With a delay of 300, five quick events give one, 300 ms after the fifth."],
+    execution: PACED,
+}, {
+    onAction(action, param) {
+        this._waiting = action === "event" ? { left: milliseconds(this, "delay_ms"), param } : null;
+    },
+    onExecute(_param, options) {
+        const waiting = this._waiting;
+        if (!waiting) return;
+        waiting.left -= this.graph.elapsed_time * 1000;
+        if (waiting.left > 0) return;
+        this._waiting = null; // before the event, which may send a new one here
+        this.triggerSlot(0, waiting.param, null, options);
+    },
+    onStop() { this._waiting = null; },
+});
+
+LiteGraph.defineNodeType("events/throttle", {
+    display_name: "Throttle",
+    description: "Pass on at most one event per interval.",
+    usage: "The first event goes out at once. Events in the next interval_ms milliseconds of graph time are dropped; turn trailing on to pass on the last of them when the interval ends. Send reset to accept the next event at once.",
+    search_aliases: ["rate limit", "limit events", "cooldown"],
+    properties: {
+        interval_ms: { default: 300, type: "number", min: 0, step: 100, precision: 0, unit: "ms", description: "The shortest time between two events, in milliseconds." },
+        trailing: { default: false, type: "boolean", description: "Pass on the last dropped event when the interval ends." },
+    },
+    inputs: [
+        { name: "event", type: LiteGraph.ACTION, tooltip: "The events to limit." },
+        { name: "interval_ms", type: "number", property: "interval_ms", tooltip: "The shortest time between two events, in milliseconds." },
+        { name: "reset", type: LiteGraph.ACTION, tooltip: "Accepts the next event at once." },
+    ],
+    outputs: [{ name: "event", type: LiteGraph.EVENT, tooltip: "At most one event per interval, with its payload." }],
+    examples: ["With an interval of 1000, a Timer of 100 ms gives about one event per second."],
+    execution: PACED,
+}, {
+    onAction(action, param, options) {
+        if (action === "reset") this.release();
+        else if (this._left > 0) this._held = { param };
+        else this.pass(param, options);
+    },
+    onExecute(_param, options) {
+        if (!(this._left > 0)) return;
+        this._left -= this.graph.elapsed_time * 1000;
+        if (this._left > 0) return;
+        const held = this._held;
+        this.release();
+        if (held && this.properties.trailing) this.pass(held.param, options);
+    },
+    pass(param, options) {
+        this._left = milliseconds(this, "interval_ms");
+        this.triggerSlot(0, param, null, options);
+    },
+    release() {
+        this._left = 0;
+        this._held = null;
+    },
+    onStop() { this.release(); },
+});
 
 // declaration pass (flows track): nodes that only react to events (no onExecute)
 LiteGraph.declareNodeExecution(["events/once", "events/waitAll", "events/filter", "events/log"], { default_mode: LiteGraph.ON_EVENT });

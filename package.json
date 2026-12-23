@@ -37,7 +37,7 @@
         "check": "node tools/run-scripts.mjs \"lint --quiet\" build check:types \"test --runInBand\" test:integration check:build check:classic check:browser \"check:execution-parity --if-browser\"",
         "check:types": "node tools/check-types.mjs",
         "check:browser": "node tools/browser/smoke.mjs",
-        "check:shaders": "node tools/browser/shader-authoring-probe.mjs",
+        "check:shaders": "node tools/browser/shader-authoring-probe.mjs && node tools/browser/texture-nodes-probe.mjs",
         "capture:examples": "node tools/browser/examples.mjs",
         "examples:build": "node tools/examples/build-examples.mjs",
         "check:execution-parity": "node tools/execution-parity/check.mjs",

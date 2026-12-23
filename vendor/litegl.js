@@ -6446,7 +6446,7 @@ class Texture {
 		Texture.setUploadOptions(options, gl);
 
 		try {
-			gl.texImage2D( gl.TEXTURE_2D, 0, this.format, this.format, this.type, image );
+			gl.texImage2D( gl.TEXTURE_2D, 0, this.internalFormat || this.format, this.format, this.type, image ); // WebGL 2 needs a sized format for floats
 			this.width = image.videoWidth || image.width;
 			this.height = image.videoHeight || image.height;
 			this.data = image;

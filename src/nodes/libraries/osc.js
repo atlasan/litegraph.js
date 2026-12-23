@@ -1,5 +1,5 @@
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/osc", version: LiteGraph.VERSION, title: "Browser OSC", description: "Messages and events over an OSC WebSocket bridge.", tags: ["osc", "network", "music"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/osc", version: LiteGraph.VERSION, title: "Browser OSC", description: "Messages and events over an OSC WebSocket bridge.", tags: ["osc", "network", "music"], tier: "specialist", builtin: true });
 
 // Load OSC-JS library for both browser and server
 LiteGraph.LibraryManager.registerLibrary({
@@ -15,8 +15,29 @@ LiteGraph.LibraryManager.registerLibrary({
 class OSCClientNode {
     static inputProperties = { address: "address", message: "message" };
     static title = "WS Client for OSCBridge";
-    static desc = "Exchange OSC messages through a WebSocket bridge.";
-    static def = { usage: "Set the bridge host and port. Set or wire an OSC address and message arguments, then trigger SEND." };
+    static def = {
+        display_name: "OSC Client",
+        description: "Exchange OSC messages through a WebSocket bridge.",
+        usage: "Set the bridge host and port. Set or wire an OSC address and message arguments, then trigger SEND.",
+        search_aliases: ["open sound control", "music control"],
+        properties: {
+            host: { default: "127.0.0.1", description: "The address of the bridge." },
+            port: { default: 8002, description: "The port of the bridge." },
+            address: { default: "/example", description: "The address while its input is not connected." },
+            auto_send_input: { default: false, description: "Saved for old graphs." },
+            message: { default: [], type: "array", description: "The values while their input is not connected." },
+        },
+        inputs: [
+            { name: "SEND", type: LiteGraph.ACTION, tooltip: "Sends the message." },
+            { name: "address", type: "string", property: "address", widget: false, tooltip: "The OSC address, such as /volume." },
+            { name: "message", type: "array", property: "message", widget: false, tooltip: "The list of values to send." },
+        ],
+        outputs: [
+            { name: "onReceived", type: LiteGraph.EVENT, tooltip: "Fires when a message arrives." },
+            { name: "dataRec", type: "object", tooltip: "The last message." },
+        ],
+        examples: ["Run OSC Bridge on a server and send [0.5] to /volume."],
+    };
 
     constructor() {
         this.libraries = ["osc-js"];

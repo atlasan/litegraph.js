@@ -22,6 +22,16 @@ class Scale extends LGraphNode {
     async onRemoved() { await Promise.resolve(); }
 }
 LiteGraph.registerNodeType('typed/scale', Scale);
+const Multiply = LiteGraph.defineNodeType('typed/multiply', {
+    display_name: 'Multiply',
+    properties: { A: { default: 1, type: 'number' } },
+    inputs: [{ name: 'A', type: 'number', property: 'A' }, { name: 'extra', type: 0, optional: true }],
+    outputs: [{ name: 'Product', type: 'number' }],
+}, { onExecute() { this.setOutputData(0, this.getInputOrProperty('A') * 2); } });
+const multiplied: LGraphNode = new Multiply();
+const differences: string[] = LiteGraph.checkNodeDefinition('typed/multiply');
+const factorDefault: unknown = LiteGraph.getNodeDefinition('typed/multiply')?.properties?.A.default;
+void [multiplied, differences, factorDefault];
 const graph = new LGraph();
 const node = LiteGraph.createNode<Scale>('typed/scale', 'Typed scale');
 if (!node) throw new Error('Unregistered type');

@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // The tree display lives in this pack. The node itself is part of Basics.
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/watch", version: LiteGraph.VERSION, title: "Watch", description: "The expandable tree display of basic/watch and the saved watch/value replacement.", tags: ["debug", "display"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/watch", version: LiteGraph.VERSION, title: "Watch", description: "The expandable tree display of basic/watch and the saved watch/value replacement.", tags: ["debug", "display"], tier: "essential", builtin: true });
 
 class WatchTreeView {
 

@@ -518,6 +518,28 @@ describe('the system clipboard (Ctrl+V)', () => {
     });
 });
 
+describe('host policy', () => {
+    const PASTE = 'LiteGraph.Interop.PasteDetection';
+    test('locked pasting covers Ctrl+V, the dialog and Interop.insert', () => {
+        LiteGraph.settings.set(PASTE, true);
+        removers.push(() => LiteGraph.settings.reset(PASTE));
+        jest.spyOn(canvas, 'showExecutionNotice').mockImplementation(() => null);
+        LiteGraph.profiles.attach(graph, { policy: { actions: { paste: false } } });
+        canvas.canvas.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true }));
+        const event = new dom.window.Event('paste', { cancelable: true });
+        event.clipboardData = { getData: () => redText };
+        document.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        const refused = Interop.insert(canvas, redText);
+        expect(refused).toMatchObject({ ok: false, inserted: false });
+        expect(codes(refused)).toContain('not-allowed');
+        const panel = showInteropImport(canvas, { text: redText });
+        [...panel.querySelectorAll('button')].find((entry) => entry.textContent === 'Add to graph').click();
+        expect(panel.textContent).toContain('The host does not allow pasting');
+        expect(graph._nodes).toHaveLength(0);
+    });
+});
+
 describe('dropped files', () => {
     beforeEach(() => { globalThis.FileReader = dom.window.FileReader; });
     afterEach(() => { delete globalThis.FileReader; });
@@ -554,6 +576,16 @@ describe('dropped files', () => {
         expect(opened).toEqual(['{"nodes":[],"links":[]}']);
         expect(await drop('flows.json', redText, host)).not.toBeNull();
         expect(opened).toHaveLength(1);
+    });
+
+    test.each([['create', 'Replace graph'], ['import', 'Replace graph'], ['create', 'Add to graph']])('a host policy without "%s" refuses "%s", says why, and keeps the graph', async (action, label) => {
+        const own = LiteGraph.createNode('own/source');
+        graph.add(own);
+        LiteGraph.profiles.attach(graph, { profile: 'all', policy: { actions: { [action]: false }, reason: 'Exam.' } });
+        const panel = await drop('flows.json', redText);
+        button(panel, label).click();
+        expect(graph._nodes).toEqual([own]);
+        expect(panel.textContent).toContain('The host does not allow');
     });
 
     test('LiteGraph.Interop.FileDrop off: nothing is offered', async () => {

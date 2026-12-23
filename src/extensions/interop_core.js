@@ -380,15 +380,18 @@ export const Interop = {
      * Reads a text and adds it to the graph a canvas shows, as one undo step.
      * @param {LGraphCanvas} canvas
      * @param {string|object} text - the text, or a result of `read`
-     * @param {{format?: string, pos?: number[], select?: boolean, keepSecrets?: boolean}} [options]
+     * @param {{format?: string, pos?: number[], select?: boolean, keepSecrets?: boolean, action?: string}} [options]
+     *   action: what the user does, for a host policy: "paste" (default), "drop" or "import"
      * @returns {object} the read result with `nodes` and `inserted`; `ok: false` leaves the graph as it was
      */
-    insert(canvas, text, { pos = canvas.graph_mouse, select = true, ...options } = {}) {
+    insert(canvas, text, { pos = canvas.graph_mouse, select = true, action = "paste", ...options } = {}) {
         const result = typeof text === "string" ? Interop.read(text, options) : text;
         if (!result.ok) return { ...result, nodes: [], inserted: false };
         if (canvas.read_only || !canvas.graph) {
             return { ...result, ok: false, nodes: [], inserted: false, issues: [...result.issues, interopIssue("error", "read-only", "The graph is read-only")] };
         }
+        const denied = interopDenied(canvas, action, result.format);
+        if (denied) return { ...result, ok: false, nodes: [], inserted: false, issues: [...result.issues, interopIssue("error", "not-allowed", denied)] };
         let nodes, skipped;
         canvas.graph.transact("interop.insert", () => {
             let groups;
@@ -500,6 +503,15 @@ function interopCheckFragment(data) {
 
 const interopCount = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+/** why the node profile or host policy refuses to add nodes of a format this way; "" when it does not */
+function interopDenied(canvas, action, format) {
+    const { profiles } = LiteGraph;
+    if (!profiles?.active) return "";
+    const context = { graph: canvas.graph, canvas };
+    const denied = [profiles.canPerform(action, context), profiles.canPerform("create", { ...context, type: INTEROP_TYPE + format })].find((decision) => !decision.allowed);
+    return denied?.reason ?? "";
+}
+
 /** Pastes what the system clipboard holds: a known foreign text, a LiteGraph fragment, else our own clipboard. */
 function interopPasteText(canvas, text, pos) {
     if (!canvas.graph || canvas.read_only) return;
@@ -574,10 +586,11 @@ function interopDropped(canvas, event) {
 /** Replaces the nodes and groups of the graph on screen with a read result, as one undo step. */
 function interopReplace(canvas, result) {
     const { graph } = canvas;
-    if (canvas.read_only || !result.ok) return Interop.insert(canvas, result);
+    // checked before anything is removed
+    if (canvas.read_only || !result.ok || interopDenied(canvas, "import", result.format)) return Interop.insert(canvas, result, { action: "import" });
     return graph.transact("interop.replace", () => {
         for (const item of [...graph._nodes, ...graph._groups]) graph.remove(item);
-        const done = Interop.insert(canvas, result, { pos: [0, 0], select: false });
+        const done = Interop.insert(canvas, result, { pos: [0, 0], select: false, action: "import" });
         canvas.fitGraph();
         return done;
     });
@@ -684,7 +697,7 @@ export function showInteropImport(canvas, { text = "", pos = [canvas.graph_mouse
         panel.close();
         canvas.canvas.focus?.();
     });
-    const buttons = [button("Add to graph", (read) => Interop.insert(canvas, read, { pos }))];
+    const buttons = [button("Add to graph", (read) => Interop.insert(canvas, read, { pos, action: name ? "drop" : "paste" }))];
     if (name) buttons.push(button("Replace graph", (read) => interopReplace(canvas, read)));
     check();
     let timer = null;

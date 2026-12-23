@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-03 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-12-22 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -31,6 +31,8 @@ Routine changes build into the ignored `.lg/local-build/` package. Refresh the t
 Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-dependency-free-core.md). Full release validation exercises minimal packed consumers on both Bun and Node.
 
 ## Current priorities
+
+**Node baseline and pack authoring** (`LG/dev_node_baseline`, plan accepted 2026-12-22; phases 1 and 2 implemented, [record](../executions/2026-12-22-node-baseline-authoring.md); phase 3, node profiles and host policy, implemented, [record](../executions/2026-12-23-node-profiles.md); phase 4, the pilot on Multiply, Operation, Clamp, Number, Sequence and JSON Parse with the invalid-data policy, implemented, [record](../executions/2026-12-23-node-baseline-pilot.md); phase 5, the Essential families, implemented, [record](../executions/2026-12-23-node-baseline-essential.md); phase 6, the remaining registrations, implemented, [record](../executions/2026-12-23-node-baseline-remaining.md); phase 7, discovery and teaching, implemented, [record](../executions/2026-12-23-node-baseline-discovery.md); phase 8, compatibility and release readiness, implemented, [record](../executions/2026-12-23-node-baseline-compatibility.md); merged into `LG/dev` on 2026-12-23). The [eight-phase plan](2026-12-22-node-baseline.md) expands Q4 and Q8 across all first-party packs. Start with the [inventory](2026-12-22-node-baseline-inventory.md) and verify the [authoring, host and migration contracts](2026-12-22-node-baseline-contracts.md) on a small pilot before converting whole families.
 
 **Merged priorities (proposed 2026-12-22):** [must-haves and quality of life across LiteGraph and nunuStudio](2026-12-22-merged-priorities.md). It supersedes the list below, which predates 0.18.3-rc.0–rc.3, reroutes, Link tools and host seams: M1 release rc.4/0.18.3 after an M2 large-graph baseline, M3 host contract stage 1, M4 activity link style and menu ids, then the quality-of-life slice.
 

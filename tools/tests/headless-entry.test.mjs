@@ -35,3 +35,25 @@ test('the golden lines follow the host clock, not the wall clock', () => {
   });
   assert.deepEqual(lines.at(-1).outputs['Running total'], [16.5]);
 });
+
+test('defineNodeType builds the same node, controls and saved values without widget classes', () => {
+  const code = `
+    for (const level of ['log', 'info', 'debug', 'warn']) console[level] = () => {};
+    const { LiteGraph, LGraph } = require(process.argv[1]);
+    LiteGraph.defineNodeType('t/n', { display_name: 'N',
+      properties: { a: { default: 1, type: 'number' }, m: { default: 'x', values: ['x', 'y'] }, s: 2 },
+      inputs: [{ name: 'a', type: 'number', property: 'a' }, { name: 'm', type: 'string', property: 'm' }, { name: 's', type: 'number', property: 's', widget: 'slider' }],
+      outputs: [{ name: 'out', type: 'number' }] }, { onExecute() { this.sum = this.getInputOrProperty('a') + this.getInputOrProperty('s'); } });
+    const graph = new LGraph(); const node = LiteGraph.createNode('t/n'); graph.add(node); node.setProperty('a', 5);
+    const loaded = new LGraph(JSON.parse(JSON.stringify(graph.serialize())))._nodes[0]; loaded.onExecute();
+    const saved = loaded.serialize();
+    process.stdout.write(JSON.stringify({ check: LiteGraph.checkNodeDefinition('t/n'), result: loaded.sum, inputs: saved.inputs, controls: loaded.widgets.map((w) => [w.name, w.type, w.value]), properties: saved.properties }));
+    process.exit(0);`;
+  const [headless, full] = ['build_node/litegraph.headless.cjs', 'build_node/litegraph.cjs'].map((bundle) => {
+    const result = spawnSync(process.execPath, ['-e', code, bundlePath(bundle)], { encoding: 'utf8', timeout: 30000 });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  });
+  assert.deepEqual(headless, full);
+  assert.deepEqual([headless.check, headless.result, headless.controls.map((c) => c[2]), headless.properties], [[], 7, [5, 'x', 2], { a: 5, m: 'x', s: 2 }]);
+});

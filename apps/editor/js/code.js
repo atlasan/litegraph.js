@@ -21,6 +21,12 @@ var editor = new Editor("main",{miniwindow:false});
 editor.graphcanvas.open_node_details_on_double_click = false;
 window.graphcanvas = editor.graphcanvas;
 loadStartupSettings(editor.graphcanvas);
+// `?profile=standard` (essential, all, empty or one a host defined): the packs this editor uses (LiteGraph.profiles)
+const startupProfile = new URLSearchParams(location.search).get("profile");
+if (startupProfile) {
+    try { LiteGraph.profiles.attach(editor.graph, { profile: startupProfile }); }
+    catch (error) { editor.graphcanvas.showExecutionNotice(error.message); }
+}
 
 /**
  * A host's settings file, as defaults (what the user changed still wins): `?settings=<url>` on the
@@ -139,6 +145,8 @@ window.addEventListener("load", (event) => {
     let pendingWorkflow, groups = [];
     const storage = DraftAutosave.defaultStorage();
     const notice = message => editor.graphcanvas.showExecutionNotice(message);
+    // the host policy, when one is set (LiteGraph.profiles); the refusal is shown on the canvas
+    const allowed = action => LiteGraph.profiles?.permits(action, graph, { canvas: editor.graphcanvas }) ?? true;
     const replace = () => !graph.isModified || window.confirm("Discard unsaved changes and open this workflow?");
     const reset = () => {
         if (!replace()) return;
@@ -167,6 +175,7 @@ window.addEventListener("load", (event) => {
                 return notice(`Could not open the workflow. The saved workflow is not readable (${error.message}).`);
             }
         }
+        if (!allowed(item.url ? "template" : "import")) return;
         // ask before fetching, so the answer applies to the graph as it is now
         if (!replace()) return;
         pendingWorkflow?.abort();
@@ -227,6 +236,7 @@ window.addEventListener("load", (event) => {
     const save = elem.querySelector("#save");
     let feedbackTimer;
     save.addEventListener("click", () => {
+        if (!allowed("export")) return;
         if (!storage) return notice("Browser storage is unavailable. Use Download to keep a copy.");
         const name = window.prompt("Save workflow in this browser", workflowName(graph))?.trim();
         if (!name) return;
@@ -246,6 +256,7 @@ window.addEventListener("load", (event) => {
     });
 
     elem.querySelector("#download").addEventListener("click", () => {
+        if (!allowed("export")) return;
         const name = workflowName(graph);
         const file = new Blob([serializeNamed(name)], { type: "application/json" });
         const url = URL.createObjectURL(file);

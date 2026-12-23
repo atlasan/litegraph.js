@@ -44,6 +44,9 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
+| 2026-12-22 | [Node baseline and pack authoring](2026-12-22-node-baseline.md) — eight phases and acceptance checks for all first-party families | implemented, all eight phases |
+| 2026-12-22 | [Node baseline inventory and proposed pack coverage](2026-12-22-node-baseline-inventory.md) — measured types, missing operations and family checks | accepted planning inventory |
+| 2026-12-22 | [Node baseline authoring, host controls and migration contracts](2026-12-22-node-baseline-contracts.md) — both authoring styles, pack profiles and compatibility | accepted design direction, API details proposed |
 | 2026-12-10 | [Native shader resource lifecycle follow-up](2026-12-10-native-shader-resource-lifecycle.md) | implemented in the compatibility checkpoint; [native recovery and actual N18 integration verified](../executions/2026-12-10-shader-integration.md); original topic preserved |
 | 2026-12-10 | [Node-base result and session policy ledger](2026-12-10-node-base-result-session-ledger.md) | proposed; measured old/current workflows, two maintainer choices, lifecycle and presentation dispositions |
 | 2026-12-10 | [Node-base compatibility consolidation after parallel work](2026-12-10-node-base-compatibility-consolidation.md) | in progress; [P0 verified](../executions/2026-12-10-basics-shared-compatibility.md) and [P1 host/protocol adapters verified](../executions/2026-12-10-network-host-compatibility.md), uncommitted; [NBC-3 and shader/host review](../executions/2026-12-10-node-base-follow-up.md) completed with explicit acceptance limits; result/session and GPU policies proposed |

@@ -285,6 +285,98 @@
       }
     },
     {
+      "id": "essential-data",
+      "file": "essentials/data-processing.json",
+      "title": "Data: filter, trim and join",
+      "description": "A list of people becomes a sentence: keep the adults, take their names, trim them and join them. Only Essential nodes.",
+      "category": "basics",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "essentials",
+        "list",
+        "text",
+        "json"
+      ],
+      "packs": [
+        "basic",
+        "lists",
+        "strings"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play or Step. The names of the adults appear in Result.",
+          "Change the value on Adults only to 10, or its operator to <, and look at Result again.",
+          "Edit the JSON in People. Text that is not JSON marks the node red and keeps the last list."
+        ],
+        "expected": "Result shows “2 adults: Ada, Cleo”."
+      }
+    },
+    {
+      "id": "essential-automation",
+      "file": "essentials/automation.json",
+      "title": "Automation: count, act once, reset",
+      "description": "A Timer drives a Counter. At five the result is emitted once, and at eight everything resets for the next round. Only Essential nodes.",
+      "category": "basics",
+      "profile": "blueprint",
+      "flow": "blueprint",
+      "tags": [
+        "essentials",
+        "events",
+        "counter",
+        "once"
+      ],
+      "packs": [
+        "events",
+        "math",
+        "logic",
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play. The Counter goes up with every tick of the Timer.",
+          "At 5 the event goes through Once, so Results goes up by one and stays there for 6 and 7.",
+          "At 8 the Counter and Once are reset, and the next round starts."
+        ],
+        "expected": "Results goes up by one in every round of eight ticks.",
+        "settings": [
+          "Timer → interval",
+          "At the threshold? → B",
+          "End of the round? → B"
+        ]
+      }
+    },
+    {
+      "id": "essential-reusable",
+      "file": "essentials/reusable-logic.json",
+      "title": "Reusable logic: multiply and limit",
+      "description": "One subgraph multiplies a number and limits the result to 0 and 100. It is used twice: with its own factor and with a wired one. Only Essential nodes.",
+      "category": "basics",
+      "profile": "comfy",
+      "flow": "dataflow",
+      "tags": [
+        "essentials",
+        "subgraph",
+        "math"
+      ],
+      "packs": [
+        "core",
+        "math",
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play or Step. The first copy uses the factor on the node, 3; the second one uses the wired factor.",
+          "Change Factor to 50: the second result stops at 100.",
+          "Double-click a copy to see the calculation. Both copies share it, and each keeps its own factor."
+        ],
+        "expected": "With 12 as the number, the results are 36 and 24."
+      }
+    },
+    {
       "id": "check-frame-value",
       "file": "ancestors/check_frame_value.JSON",
       "title": "Turnstile: an event chain reads fresh values",

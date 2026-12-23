@@ -1,6 +1,6 @@
 // built-in pack: node types registered below belong to "litegraph/nodejs-network" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/nodejs-network", version: LiteGraph.VERSION, title: "Node.js network", description: "Node.js servers: WebSocket, Socket.IO, OSC and UDP (runner and Node.js only).", tags: ["network", "node"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/nodejs-network", version: LiteGraph.VERSION, title: "Node.js network", description: "Node.js servers: WebSocket, Socket.IO, OSC and UDP (runner and Node.js only).", tags: ["network", "node"], tier: "specialist", builtin: true });
 
 // -- server only libraries --
 LiteGraph.LibraryManager.registerLibrary({
@@ -259,8 +259,33 @@ class BaseServer {
 // ----------------------------
 class WebSocketServer extends BaseServer {
     static title = "WebSocket Server";
-    static desc = "WebSocket server: receive, send, and broadcast messages.";
-    static def = { usage: "Set port and run the graph to listen. Incoming messages publish dataOut and fire onMessage. Enable broadcast to echo received messages to connected clients." };
+    static def = {
+        display_name: "WebSocket Server",
+        description: "WebSocket server: receive, send, and broadcast messages.",
+        usage: "Set port and run the graph to listen. Incoming messages publish dataOut and fire onMessage. Enable broadcast to echo received messages to connected clients.",
+        search_aliases: ["listen", "realtime server"],
+        properties: {
+            should_autoconnect: { default: true, description: "Start the server when the graph runs." },
+            retryTimeout: { default: 3000, description: "The time between tries to start, in milliseconds." },
+            retryLimit: { default: 0, description: "How often to try. 0 sets no limit." },
+            port: { default: 8010, description: "The port while its input is not connected." },
+            only_send_changes: { default: true, description: "Send only values that changed." },
+            broadcast: { default: true, description: "Send each message on to the clients." },
+        },
+        inputs: [
+            { name: "doSend", type: LiteGraph.ACTION, optional: true, tooltip: "Sends dataIn to all clients." },
+            { name: "dataIn", type: 0, optional: true, tooltip: "The value to send." },
+            { name: "port", type: "number", optional: true, tooltip: "The port to listen on." },
+        ],
+        outputs: [
+            { name: "onMessage", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when a message arrives." },
+            { name: "dataOut", type: 0, optional: true, tooltip: "The last message." },
+            { name: "status", type: "string", optional: true, tooltip: "The state of the server as text." },
+            { name: "onStarted", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the server starts." },
+            { name: "onStopped", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the server stops." },
+        ],
+        examples: ["Listen on port 8010 and connect WebSocket Client nodes to it."],
+    };
 
     constructor() {
         super();
@@ -482,8 +507,27 @@ LiteGraph.registerNodeReplacement({ old_type: "server/network/websocketserver", 
 // ======================
 class SocketIOServerNode extends BaseServer {
     static title = "Socket.io Server";
-    static desc = "Creates a Socket.io server for real-time communication.";
-    static def = { usage: "Set port and run the graph. Incoming Socket.IO events publish their data and are echoed to connected clients." };
+    static def = {
+        display_name: "Socket.IO Server",
+        description: "Creates a Socket.io server for real-time communication.",
+        usage: "Set port and run the graph. Incoming Socket.IO events publish their data and are echoed to connected clients.",
+        search_aliases: ["listen", "realtime server"],
+        properties: {
+            should_autoconnect: { default: true, description: "Start the server when the graph runs." },
+            retryTimeout: { default: 3000, description: "The time between tries to start, in milliseconds." },
+            retryLimit: { default: 0, description: "How often to try. 0 sets no limit." },
+            port: { default: 3030, description: "The port to listen on." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "onMessage", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when a message arrives." },
+            { name: "dataOut", type: 0, optional: true, tooltip: "The last message." },
+            { name: "status", type: "string", optional: true, tooltip: "The state of the server as text." },
+            { name: "onStarted", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the server starts." },
+            { name: "onStopped", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the server stops." },
+        ],
+        examples: ["Listen on port 3030 and connect Socket.IO Client nodes to it."],
+    };
 
     constructor() {
         super();
@@ -601,8 +645,33 @@ LiteGraph.registerNodeReplacement({ old_type: "nodejs/network/SocketIO_server", 
 // ======================
 class OSCBridge extends BaseServer {
     static title = "OSC Bridge";
-    static desc = "Creates an OSC bridge with configurable UDP and WebSocket properties";
-    static def = { usage: "Set the UDP and WebSocket endpoint settings, then run the graph to start forwarding between the transports." };
+    static def = {
+        display_name: "OSC Bridge",
+        description: "Pass OSC messages between UDP and WebSocket.",
+        usage: "Set the UDP and WebSocket endpoint settings, then run the graph to start forwarding between the transports.",
+        search_aliases: ["open sound control", "udp to websocket"],
+        properties: {
+            should_autoconnect: { default: true, description: "Start the server when the graph runs." },
+            retryTimeout: { default: 3000, description: "The time between tries to start, in milliseconds." },
+            retryLimit: { default: 0, description: "How often to try. 0 sets no limit." },
+            udpServer_host: { default: "localhost", description: "The address that receives UDP." },
+            udpServer_port: { default: 41234, description: "The port that receives UDP." },
+            udpServer_exclusive: { default: false, description: "Do not share the UDP port with other processes." },
+            udpClient_host: { default: "localhost", description: "The address to send UDP to." },
+            udpClient_port: { default: 41235, description: "The port to send UDP to." },
+            wsServer_host: { default: "localhost", description: "The address of the WebSocket server." },
+            wsServer_port: { default: 8002, description: "The port of the WebSocket server." },
+            receiver: { default: "ws", description: "Where messages sent by the server go: ws for the WebSocket clients or udp." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "dataOut", type: 0, optional: true, tooltip: "The last message." },
+            { name: "status", type: "string", optional: true, tooltip: "The state of the server as text." },
+            { name: "onStarted", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the server starts." },
+            { name: "onStopped", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the server stops." },
+        ],
+        examples: ["Run the bridge so a browser can control a music program that reads OSC."],
+    };
     static bindProperties = ["udpServer_host", "udpServer_port", "udpServer_exclusive", "udpClient_host", "udpClient_port", "wsServer_host", "wsServer_port", "receiver"];
 
     constructor() {
@@ -718,8 +787,33 @@ if (typeof LiteGraph !== "undefined") {
 // ======================
 class OSCServerNode extends BaseServer {
     static title = "OSC Server";
-    static desc = "Creates an OSC server";
-    static def = { usage: "Set open_host and open_port to receive OSC datagrams. Use start and stop to control the listener explicitly." };
+    static def = {
+        display_name: "OSC Server",
+        description: "Receive OSC messages.",
+        usage: "Set open_host and open_port to receive OSC datagrams. Use start and stop to control the listener explicitly.",
+        search_aliases: ["open sound control", "music control"],
+        properties: {
+            should_autoconnect: { default: true, description: "Start the server when the graph runs." },
+            retryTimeout: { default: 3000, description: "The time between tries to start, in milliseconds." },
+            retryLimit: { default: 0, description: "How often to try. 0 sets no limit." },
+            open_port: { default: 9001, description: "The port to listen on." },
+            open_host: { default: "localhost", description: "The address to listen on." },
+            send_port: { default: 9002, description: "The port to send to." },
+            send_host: { default: "localhost", description: "The address to send to." },
+        },
+        inputs: [
+            { name: "start", type: LiteGraph.ACTION, tooltip: "Starts the server." },
+            { name: "stop", type: LiteGraph.ACTION, tooltip: "Stops the server." },
+        ],
+        outputs: [
+            { name: "onMessage", type: LiteGraph.EVENT, tooltip: "Fires when a message arrives." },
+            { name: "dataOut", type: 0, tooltip: "The last message." },
+            { name: "status", type: "string", tooltip: "The state of the server as text." },
+            { name: "onStarted", type: LiteGraph.EVENT, tooltip: "Fires when the server starts." },
+            { name: "onStopped", type: LiteGraph.EVENT, tooltip: "Fires when the server stops." },
+        ],
+        examples: ["Listen on port 9001 and send values from an OSC app on your phone."],
+    };
     static bindProperties = ["open_host", "open_port", "send_host", "send_port"];
 
     constructor() {
@@ -822,8 +916,27 @@ if (typeof LiteGraph !== "undefined") {
 // ======================
 class UDPServerNode extends BaseServer {
     static title = "UDP Server";
-    static desc = "Receives data through UDP";
-    static def = { usage: "Set host and port, then run the graph to receive UDP datagrams. The node parses JSON when possible and otherwise publishes text." };
+    static def = {
+        display_name: "UDP Server",
+        description: "Receive UDP messages.",
+        usage: "Set host and port, then run the graph to receive UDP datagrams. The node parses JSON when possible and otherwise publishes text.",
+        search_aliases: ["datagram", "listen"],
+        properties: {
+            should_autoconnect: { default: true, description: "Start the server when the graph runs." },
+            retryTimeout: { default: 3000, description: "The time between tries to start, in milliseconds." },
+            retryLimit: { default: 0, description: "How often to try. 0 sets no limit." },
+            host: { default: "127.0.0.1", description: "The address to listen on." },
+            port: { default: 41234, description: "The port to listen on." },
+            auto_reconnect: { default: true, description: "Open the port again after an error." },
+            reconnectTimeout: { default: 5000, description: "The time before that, in milliseconds." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "onMessage", type: LiteGraph.EVENT, tooltip: "Fires when a message arrives." },
+            { name: "dataOut", type: 0, tooltip: "The last message." },
+        ],
+        examples: ["Send {\"speed\": 1} to port 41234: dataOut gives the object."],
+    };
     static bindProperties = ["host"];
 
     constructor() {

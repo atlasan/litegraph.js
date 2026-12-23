@@ -2,14 +2,29 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/graphics" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/graphics", version: LiteGraph.VERSION, title: "Graphics", description: "2D images and canvas drawing, colours, image fades and video or webcam frames.", tags: ["image", "2d", "draw"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/graphics", version: LiteGraph.VERSION, title: "Graphics", description: "2D images and canvas drawing, colours, image fades and video or webcam frames.", tags: ["image", "2d", "draw"], tier: "specialist", builtin: true });
 
 
 class GraphicsPlot {
 
     static title = "Plot";
-    static desc = "Plot recent numeric samples over time.";
-    static usage = "Connect A, B, C or D. Each input has its own trace. A collapsed node pauses sampling.";
+    static def = {
+        display_name: "Plot",
+        description: "Plot recent numeric samples over time.",
+        usage: "Connect A, B, C or D. Each input has its own trace. A collapsed node pauses sampling.",
+        search_aliases: ["graph", "chart", "oscilloscope"],
+        properties: {
+            scale: { default: 2, description: "The value at the top edge. The bottom edge is its negative." },
+        },
+        inputs: [
+            { name: "A", type: "Number", tooltip: "A number to draw as trace A." },
+            { name: "B", type: "Number", tooltip: "A number to draw as trace B." },
+            { name: "C", type: "Number", tooltip: "A number to draw as trace C." },
+            { name: "D", type: "Number", tooltip: "A number to draw as trace D." },
+        ],
+        outputs: [],
+        examples: ["Connect a sine wave to A to see it move across the node."],
+    };
 
     constructor() {
         this.addInput("A", "Number");
@@ -85,8 +100,18 @@ LiteGraph.registerNodeType("graphics/plot", GraphicsPlot);
 class GraphicsImage {
 
     static title = "Image";
-    static desc = "Load an image from a URL or a dropped file.";
-    static usage = "Set url or drop an image. The frame becomes available when the image has loaded. Dropped files must be selected again after reopening.";
+    static def = {
+        display_name: "Load Image",
+        description: "Load an image from a URL or a dropped file.",
+        usage: "Set url or drop an image. The frame becomes available when the image has loaded. Dropped files must be selected again after reopening.",
+        search_aliases: ["picture", "photo", "open image"],
+        properties: {
+            url: { default: "", description: "The address of the image." },
+        },
+        inputs: [],
+        outputs: [{ name: "frame", type: "image", tooltip: "The image, once it has loaded." }],
+        examples: ["Drop a picture on the node and connect frame to Frame to see it."],
+    };
 
     constructor() {
         this.addOutput("frame", "image");
@@ -213,9 +238,23 @@ LiteGraph.registerNodeType("graphics/image", GraphicsImage);
 class ColorPalette {
 
     static title = "Palette";
-    static desc = "Interpolate between saved RGB color stops.";
     static def = {
+        display_name: "Colour Palette",
+        description: "Interpolate between saved RGB color stops.",
         usage: "Set colorA through colorD and wire a factor from 0 to 1. Missing or non-numeric factors use 0.5. Empty or invalid stops are skipped. Color returns normalized RGB and Hex returns CSS rgba text.",
+        search_aliases: ["gradient", "color ramp", "mix colors"],
+        properties: {
+            colorA: { default: "#444444", type: "string", description: "The first colour. Empty skips it." },
+            colorB: { default: "#44AAFF", type: "string", description: "The second colour. Empty skips it." },
+            colorC: { default: "#44FFAA", type: "string", description: "The third colour. Empty skips it." },
+            colorD: { default: "#FFFFFF", type: "string", description: "The fourth colour. Empty skips it." },
+        },
+        inputs: [{ name: "f", type: "number", tooltip: "The position in the palette, from 0 to 1." }],
+        outputs: [
+            { name: "Color", type: "color", tooltip: "The colour as red, green and blue from 0 to 1." },
+            { name: "Hex", type: "string", tooltip: "The colour as CSS text." },
+        ],
+        examples: ["With f at 0 the result is colorA, and with f at 1 it is colorD."],
     };
 
     constructor() {
@@ -264,14 +303,20 @@ class ColorPalette {
         this.setOutputData(1, cssColor);
     }
 }
-LiteGraph.registerNodeType("color/palette", ColorPalette);
 
 
 class ImageFrame {
 
     static title = "Frame";
-    static desc = "Preview an image or canvas frame.";
-    static usage = "Connect a frame. Resize box fits the node to the source dimensions. View Image uses the host preview helper when available.";
+    static def = {
+        display_name: "Show Image",
+        description: "Preview an image or canvas frame.",
+        usage: "Connect a frame. Resize box fits the node to the source dimensions. View Image uses the host preview helper when available.",
+        search_aliases: ["preview image", "view picture"],
+        inputs: [{ name: "", type: "image,canvas", tooltip: "The image or canvas to show." }],
+        outputs: [],
+        examples: ["Connect the frame of Load Image to see the picture on the canvas."],
+    };
 
     constructor() {
         this.addInput("", "image,canvas");
@@ -339,8 +384,24 @@ function isDrawableImage(value) {
 class ImageFade {
 
     static title = "Image fade";
-    static desc = "Blend two images into one canvas.";
-    static usage = "Connect img1 and img2. A wired fade controls the second image's opacity. Width and height set the canvas dimensions.";
+    static def = {
+        display_name: "Fade Images",
+        description: "Blend two images into one canvas.",
+        usage: "Connect img1 and img2. A wired fade controls the second image's opacity. Width and height set the canvas dimensions.",
+        search_aliases: ["crossfade", "blend images"],
+        properties: {
+            fade: { default: 0.5, description: "How much of the second image shows while its input is not connected." },
+            width: { default: 512, description: "The width of the result in pixels." },
+            height: { default: 512, description: "The height of the result in pixels." },
+        },
+        inputs: [
+            { name: "img1", type: "image", tooltip: "The image below." },
+            { name: "img2", type: "image", tooltip: "The image on top." },
+            { name: "fade", type: "number", tooltip: "How much of the second image shows, from 0 to 1." },
+        ],
+        outputs: [{ name: "", type: "image", tooltip: "A canvas with both images." }],
+        examples: ["With fade at 0.5, both images show at half strength."],
+    };
 
     constructor() {
         this.addInputs([
@@ -354,13 +415,15 @@ class ImageFade {
 
     onAdded() {
         this.createCanvas();
-        var ctx = this.canvas.getContext("2d");
+        const ctx = this.canvas?.getContext("2d");
         if (!ctx) return;
         ctx.fillStyle = "#000";
         ctx.fillRect(0, 0, this.properties["width"], this.properties["height"]);
     }
 
     createCanvas() {
+        // a graph with this node also loads where nothing can be drawn, such as Node.js
+        if (!globalThis.document) return;
         this.canvas = document.createElement("canvas");
         this.canvas.width = this.properties["width"];
         this.canvas.height = this.properties["height"];
@@ -368,6 +431,7 @@ class ImageFade {
 
     onExecute() {
         if (!this.canvas) this.createCanvas();
+        if (!this.canvas) return;
         const { width, height } = this.properties;
         if (this.canvas.width !== Number(width)) this.canvas.width = width;
         if (this.canvas.height !== Number(height)) this.canvas.height = height;
@@ -410,8 +474,22 @@ LiteGraph.registerNodeType("graphics/imagefade", ImageFade);
 class ImageCrop {
 
     static title = "Crop";
-    static desc = "Draw a region of an image into a fixed-size canvas.";
-    static usage = "Set width, height, x, y and scale. The result is a reusable canvas. Missing input yields no frame.";
+    static def = {
+        display_name: "Crop Image",
+        description: "Draw a region of an image into a fixed-size canvas.",
+        usage: "Set width, height, x, y and scale. The result is a reusable canvas. Missing input yields no frame.",
+        search_aliases: ["cut image", "region"],
+        properties: {
+            width: { default: 256, description: "The width of the result in pixels." },
+            height: { default: 256, description: "The height of the result in pixels." },
+            x: { default: 0, description: "The left edge of the part to cut, in pixels." },
+            y: { default: 0, description: "The top edge of the part to cut, in pixels." },
+            scale: { default: 1, description: "How much the image is enlarged." },
+        },
+        inputs: [{ name: "", type: "image", tooltip: "The image to crop." }],
+        outputs: [{ name: "", type: "image", tooltip: "A canvas with the chosen part." }],
+        examples: ["Set width and height to 64 to cut a small square out of a larger picture."],
+    };
 
     constructor() {
         this.addInput("", "image");
@@ -425,6 +503,8 @@ class ImageCrop {
     }
 
     createCanvas() {
+        // a graph with this node also loads where nothing can be drawn, such as Node.js
+        if (!globalThis.document) return;
         this.canvas = document.createElement("canvas");
         this.canvas.width = this.properties["width"];
         this.canvas.height = this.properties["height"];
@@ -433,6 +513,7 @@ class ImageCrop {
     onExecute() {
         var input = this.getInputData(0);
         if (!this.canvas) this.createCanvas();
+        if (!this.canvas) return;
         const ctx = this.canvas.getContext("2d");
         if (!ctx) return;
         ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -493,8 +574,20 @@ LiteGraph.registerNodeType("graphics/cropImage", ImageCrop);
 class CanvasNode {
 
     static title = "Canvas";
-    static desc = "Provide a reusable 2D drawing canvas.";
-    static usage = "Set width and height. Enable autoclear for a fresh frame, or trigger clear to erase the canvas manually.";
+    static def = {
+        display_name: "Canvas",
+        description: "Provide a reusable 2D drawing canvas.",
+        usage: "Set width and height. Enable autoclear for a fresh frame, or trigger clear to erase the canvas manually.",
+        search_aliases: ["drawing surface", "2d canvas"],
+        properties: {
+            width: { default: 512, description: "The width in pixels." },
+            height: { default: 512, description: "The height in pixels." },
+            autoclear: { default: true, description: "Erase the canvas at the start of every step." },
+        },
+        inputs: [{ name: "clear", type: LiteGraph.ACTION, tooltip: "Erases the canvas." }],
+        outputs: [{ name: "", type: "canvas", tooltip: "The canvas to draw on." }],
+        examples: ["Connect it to Draw Rectangle, then to Frame to see the drawing."],
+    };
 
     constructor() {
         this.addInput("clear", LiteGraph.ACTION);
@@ -534,8 +627,25 @@ LiteGraph.registerNodeType("graphics/canvas", CanvasNode);
 class DrawImageNode {
 
     static title = "DrawImage";
-    static desc = "Draw an image into a shared canvas.";
-    static usage = "Connect canvas and img. Supply x, y and opacity. The node modifies the incoming canvas.";
+    static def = {
+        display_name: "Draw Image",
+        description: "Draw an image into a shared canvas.",
+        usage: "Connect canvas and img. Supply x, y and opacity. The node modifies the incoming canvas.",
+        search_aliases: ["paint image", "sprite"],
+        properties: {
+            x: { default: 0, description: "How far from the left edge, in pixels." },
+            y: { default: 0, description: "How far from the top edge, in pixels." },
+            opacity: { default: 1, description: "How solid the drawing is, from 0 to 1." },
+        },
+        inputs: [
+            { name: "canvas", type: "canvas", tooltip: "The canvas to draw on. It is changed." },
+            { name: "img", type: "image,canvas", tooltip: "The image to draw." },
+            { name: "x", type: "number", tooltip: "How far from the left edge, in pixels." },
+            { name: "y", type: "number", tooltip: "How far from the top edge, in pixels." },
+        ],
+        outputs: [],
+        examples: ["Connect a canvas and an image and set x to 100 to draw the image away from the left edge."],
+    };
 
     constructor() {
         this.addInput("canvas", "canvas");
@@ -575,8 +685,29 @@ LiteGraph.registerNodeType("graphics/drawImage", DrawImageNode);
 class DrawRectangleNode {
 
     static title = "DrawRectangle";
-    static desc = "Draw a filled rectangle into a shared canvas.";
-    static usage = "Connect canvas and set or wire x, y, w and h. Color and opacity affect the fill.";
+    static def = {
+        display_name: "Draw Rectangle",
+        description: "Draw a filled rectangle into a shared canvas.",
+        usage: "Connect canvas and set or wire x, y, w and h. Color and opacity affect the fill.",
+        search_aliases: ["box", "fill area"],
+        properties: {
+            x: { default: 0, description: "How far from the left edge, in pixels." },
+            y: { default: 0, description: "How far from the top edge, in pixels." },
+            w: { default: 10, description: "The width in pixels." },
+            h: { default: 10, description: "The height in pixels." },
+            color: { default: "white", description: "The fill colour, as CSS text." },
+            opacity: { default: 1, description: "How solid the drawing is, from 0 to 1." },
+        },
+        inputs: [
+            { name: "canvas", type: "canvas", tooltip: "The canvas to draw on. It is changed." },
+            { name: "x", type: "number", tooltip: "How far from the left edge, in pixels." },
+            { name: "y", type: "number", tooltip: "How far from the top edge, in pixels." },
+            { name: "w", type: "number", tooltip: "The width in pixels." },
+            { name: "h", type: "number", tooltip: "The height in pixels." },
+        ],
+        outputs: [],
+        examples: ["Set w and h to 50 and color to red to paint a red square."],
+    };
 
     constructor() {
         this.addInput("canvas", "canvas");
@@ -622,8 +753,23 @@ LiteGraph.registerNodeType("graphics/drawRectangle", DrawRectangleNode);
 class ImageVideo {
 
     static title = "Video";
-    static desc = "Play a video and expose its current frame and timing.";
-    static usage = "Set url. Wire a normalized t from 0 to 1 to seek and pause. The other outputs report seconds.";
+    static def = {
+        display_name: "Video",
+        description: "Play a video and expose its current frame and timing.",
+        usage: "Set url. Wire a normalized t from 0 to 1 to seek and pause. The other outputs report seconds.",
+        search_aliases: ["movie", "play video", "clip"],
+        properties: {
+            url: { default: "", description: "The address of the video." },
+            use_proxy: { default: true, description: "Load a video from another site through LiteGraph.proxy, when the host sets one." },
+        },
+        inputs: [{ name: "t", type: "number", tooltip: "A position from 0 to 1. While connected, the video pauses there." }],
+        outputs: [
+            { name: "frame", type: "image", tooltip: "The current picture of the video." },
+            { name: "t", type: "number", tooltip: "The current time in seconds." },
+            { name: "d", type: "number", tooltip: "The length in seconds." },
+        ],
+        examples: ["Set url to a video file and connect frame to Frame to watch it on the canvas."],
+    };
 
     constructor() {
         this.addInput("t", "number");
@@ -782,8 +928,26 @@ LiteGraph.registerNodeType("graphics/video", ImageVideo);
 class ImageWebcam {
 
     static title = "Webcam";
-    static desc = "Capture frames from the browser camera.";
-    static usage = "Run the graph to request camera permission. Optional outputs expose frame dimensions and stream events. Stopping or removing the node releases capture.";
+    static def = {
+        display_name: "Webcam",
+        description: "Capture frames from the browser camera.",
+        usage: "Run the graph to request camera permission. Optional outputs expose frame dimensions and stream events. Stopping or removing the node releases capture.",
+        search_aliases: ["camera", "capture video"],
+        properties: {
+            filterFacingMode: { default: false, description: "Use facingMode to choose the camera." },
+            facingMode: { default: "user", description: "Which camera to prefer: user (front) or environment (back)." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "Webcam", type: "image", tooltip: "The current picture of the camera." },
+            { name: "width", type: "number", optional: true, tooltip: "The width of the picture in pixels." },
+            { name: "height", type: "number", optional: true, tooltip: "The height of the picture in pixels." },
+            { name: "stream_ready", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the camera starts." },
+            { name: "stream_closed", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the camera stops." },
+            { name: "stream_error", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the camera cannot start, for example when permission is refused." },
+        ],
+        examples: ["Run the graph, allow the camera and connect Webcam to Frame to see yourself."],
+    };
 
     constructor() {
         this.addOutput("Webcam", "image");
@@ -957,3 +1121,8 @@ LiteGraph.registerNodeType("graphics/webcam", ImageWebcam);
 LiteGraph.declareCapabilities("graphics/", ["browser", "dom"]);
 
 LiteGraph.packs.close("litegraph/graphics");
+
+// colour values need no canvas or image
+LiteGraph.packs.open({ id: "litegraph/color", version: LiteGraph.VERSION, title: "Colour", description: "Colour values without an image: mix saved colours by a number.", tags: ["color"], tier: "extended", builtin: true });
+LiteGraph.registerNodeType("color/palette", ColorPalette);
+LiteGraph.packs.close("litegraph/color");

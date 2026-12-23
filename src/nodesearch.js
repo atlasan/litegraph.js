@@ -380,7 +380,7 @@ export class NodeSearch {
             return NodeSearch.normalize(LiteGraph.packs?.get?.(id)?.title ?? "").includes(NodeSearch.normalize(value));
         }, values: () => NodeSearch._definitionValues((def) => [def.pack?.id]) },
         t: { describe: "tag (also #tag)", match: (def, value) => (def.tags ?? []).some((tag) => tag === value || tag.startsWith(value)), values: () => NodeSearch._definitionValues((def) => def.tags ?? []) },
-        is: { describe: "flag: favorite, recent, deprecated, experimental, all", values: () => Object.keys(NodeSearch.QUERY_FLAGS), match: (def, value, context) => {
+        is: { describe: "flag: favorite, recent, deprecated, experimental, unsupported, all", values: () => Object.keys(NodeSearch.QUERY_FLAGS), match: (def, value, context) => {
             const flag = NodeSearch.resolveFlag(value);
             return flag ? NodeSearch.QUERY_FLAGS[flag](def, context) : false;
         } },
@@ -393,6 +393,8 @@ export class NodeSearch {
         recent: (def, context) => context.recent().has(def._searchKey ?? def.type),
         deprecated: (def) => !!def.deprecated,
         experimental: (def) => !!def.experimental,
+        // needs something this host lacks (see `offering`)
+        unsupported: (def) => !LiteGraph.isNodeTypeSupported(def.type),
         // lifts every definition filter: deprecated, experimental, packs outside the flavour
         all: () => true,
     });
@@ -763,6 +765,40 @@ export class NodeSearch {
         return true;
     }
 
+    /**
+     * The one rule for what an editor offers when a node is added: the search box, the palette, the
+     * Add Node menu and the wire suggestions all use it. A type is offered when it is not hidden,
+     * passes the definition filters (deprecated, experimental, the pack flavour), can run in this
+     * host (setting `LiteGraph.Search.ShowUnsupported`), belongs in the graph (its `filter`) and is
+     * allowed by the node profile and the host policy. `is:` flags of `query` lift what they name.
+     * @param {{graph?: object|null, canvas?: object|null, query?: object, anyGraph?: boolean}} [context]
+     *   `query` is a parsed query; `anyGraph` skips the check that the type belongs in the graph
+     * @returns {(type: string|object) => boolean} takes a type or a definition
+     */
+    offering({ graph = null, canvas = null, query, anyGraph = false } = {}) {
+        const root = graph ?? canvas?.graph ?? null;
+        const filter = canvas?.filter || root?.filter || null;
+        const asked = query ? this._queryPlan(query).asked : null;
+        const all = !!asked?.has("all");
+        const runtime = all || asked?.has("unsupported") || LiteGraph.settings?.get("LiteGraph.Search.ShowUnsupported") ? null : LiteGraph.getRuntimeCapabilities();
+        const profiles = LiteGraph.profiles?.active ? LiteGraph.profiles : null;
+        return (type) => {
+            const def = typeof type === "string" ? LiteGraph.getNodeDefinition(type) : type;
+            const ctor = LiteGraph.registered_node_types[def?.type];
+            // an item of a search provider without a node type of its own, such as a document's subgraph
+            if (!ctor) return !!def?._searchKey && (!profiles || profiles.offers(def.type, { graph: root, canvas, all }));
+            return this.passesFilters(def, query)
+                && (anyGraph || (ctor.filter ?? null) === filter)
+                && (!runtime || LiteGraph.isNodeTypeSupported(def.type, runtime))
+                && (!profiles || profiles.offers(def.type, { graph: root, canvas, all }));
+        };
+    }
+
+    /** Whether an editor offers one type here (see `offering`; use that for a list). */
+    offers(type, context) {
+        return this.offering(context)(type);
+    }
+
     // ---- text ------------------------------------------------------------------------------------
 
     /** lower case without accents ("Café" → "cafe"); keeps one character per character for ASCII */
@@ -852,12 +888,15 @@ export class NodeSearch {
         if (cached && cached.def === def) return cached;
         const value = NodeSearch._value;
         const lastSegment = def.type.includes("/") ? def.type.slice(def.type.lastIndexOf("/") + 1) : null;
+        // the title a node shows on the canvas also finds it when the listed name differs
+        const canvasTitle = def._searchKey ? null : LiteGraph.registered_node_types[def.type]?.title;
+        const oldName = typeof canvasTitle === "string" && canvasTitle && canvasTitle !== def.title ? [canvasTitle] : [];
         const entry = {
             def,
             fields: {
                 title: [value(def.title ?? def.type)],
                 type: [value(def.type), ...(lastSegment ? [value(lastSegment)] : [])],
-                aliases: (def.search_aliases ?? []).map(value),
+                aliases: [...(def.search_aliases ?? []), ...oldName].map(value),
                 tags: (def.tags ?? []).map(value),
                 keywords: (def.keywords ?? []).map(value),
                 category: def.category ? [value(def.category)] : [],
@@ -1066,9 +1105,11 @@ export class NodeSearch {
             const { term, mask, phrase } = item;
             let best = null;
             if (item.operator) {
-                // operator symbols match whole operators only: the title's, then the others (enum values, slots, presets)
+                // operator symbols match whole operators only: an alias that is the operator, the title's, then the others (enum values, slots, presets)
                 const title = entry.fields.title[0];
-                if (entry.titleOps.has(term)) {
+                if (entry.fields.aliases.some((alias) => alias.text === term)) {
+                    total += NODE_SEARCH_TIERS.exact * (weights.aliases ?? 0);
+                } else if (entry.titleOps.has(term)) {
                     const at = NodeSearch.operatorTokens(title.text).indexOf(term) >= 0 ? title.text.indexOf(term) : -1;
                     total += NODE_SEARCH_TIERS.word * (weights.title ?? 0);
                     if (at >= 0) ranges.push([at, at + term.length]);
@@ -1893,7 +1934,7 @@ export class NodeSearch {
                 node = provider.create(entry.item, { ...ctx, pos }) ?? null;
                 if (node && graph) {
                     node.pos = [pos[0], pos[1]];
-                    graph.add(node);
+                    if (!graph.add(node)) node = null; // refused by the node profile or the host policy
                 }
             }
         };
@@ -1909,7 +1950,11 @@ export class NodeSearch {
      */
     static applyPresetData(node, data) {
         if (!node || !data) return node;
-        if (data.properties) for (const name in data.properties) node.addProperty(name, data.properties[name]);
+        for (const name in data.properties) {
+            // a property the node has goes through its own checks, so its control follows
+            if (Object.hasOwn(node.properties ?? {}, name)) node.setProperty(name, data.properties[name]);
+            else node.addProperty(name, data.properties[name]);
+        }
         if (data.inputs) {
             node.inputs = [];
             for (const i in data.inputs) node.addInput(data.inputs[i][0], data.inputs[i][1]);

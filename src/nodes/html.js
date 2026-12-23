@@ -3,7 +3,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/html" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/html", version: LiteGraph.VERSION, title: "HTML", description: "DOM nodes: select elements, read and set attributes and content, listen to DOM events.", tags: ["html", "dom"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/html", version: LiteGraph.VERSION, title: "HTML", description: "DOM nodes: select elements, read and set attributes and content, listen to DOM events.", tags: ["html", "dom"], tier: "specialist", builtin: true });
 
 /** Attach a DOM overlay to the canvas displaying this node. */
 function nodeEmpower_htmlElement(node) {
@@ -89,8 +89,15 @@ function nodeEmpower_htmlElement(node) {
 export class DOMSelector {
 
     static title = "DOMSelector";
-    static desc = "Select the first element matching a CSS selector.";
-    static def = { usage: "Wire a selector. The result is null when no element matches and false for invalid CSS." };
+    static def = {
+        display_name: "Find Element",
+        description: "Select the first element matching a CSS selector.",
+        usage: "Wire a selector. The result is null when no element matches and false for invalid CSS.",
+        search_aliases: ["query selector", "css selector", "get element"],
+        inputs: [{ name: "selector", type: "string", tooltip: "A CSS selector, such as #title." }],
+        outputs: [{ name: "result", type: "htmlelement", tooltip: "The first element that matches, or null." }],
+        examples: ["The selector #title finds the element with the id title."],
+    };
 
     constructor() {
         this.addInput("selector", "string");
@@ -124,9 +131,19 @@ export class HtmlNode {
     static inputProperties = { html: "html" };
 
     static title = "Html Node";
+    static def = {
+        display_name: "Show HTML",
+        description: "Display trusted HTML inside a graph node.",
+        usage: "Set or wire html. The element output exposes the preview container while the node is attached to a canvas.",
+        search_aliases: ["html view", "embed", "web content"],
+        properties: {
+            html: { default: "", description: "The HTML while its input is not connected." },
+        },
+        inputs: [{ name: "html", type: "string,html", property: "html", widget: false, tooltip: "The HTML to show. Use only HTML you trust." }],
+        outputs: [{ name: "element", type: "htmlelement", tooltip: "The element that holds the content." }],
+        examples: ["The text <b>Hello</b> shows a bold word on the node."],
+    };
     static size = [210, 130];
-    static desc = "Display trusted HTML inside a graph node.";
-    static def = { usage: "Set or wire html. The element output exposes the preview container while the node is attached to a canvas." };
 
     constructor() {
         this.addInput("html", "string,html", {param_bind: true});
@@ -159,9 +176,21 @@ LiteGraph.registerNodeType("html/node_html", HtmlNode);
 
 export class JsonViewerNode{
     static title = "Json View";
+    static def = {
+        display_name: "Show JSON",
+        description: "Explore object values as a tree.",
+        usage: "Connect a value and expand its entries. Keys and values are displayed as text, and max_depth limits nesting.",
+        search_aliases: ["inspect object", "tree view"],
+        properties: {
+            html: { default: "", description: "Saved for old graphs." },
+            collapsed: { default: false, description: "Start with all entries closed." },
+            max_depth: { default: 3, description: "How many levels to show." },
+        },
+        inputs: [{ name: "value", type: 0, tooltip: "The value to show." }],
+        outputs: [],
+        examples: ["Connect the answer of an API to explore its fields."],
+    };
     static size = [210, 130];
-    static desc = "Explore object values as a tree.";
-    static def = { usage: "Connect a value and expand its entries. Keys and values are displayed as text, and max_depth limits nesting." };
     constructor() {
         this.addInput("value", 0);
         this.properties = { html: "", collapsed: false, max_depth: 3 }; // scale_content: false
@@ -261,8 +290,15 @@ function htmlJsonViewerHelper(value, expanded, maxDepth) {
 export class DOMSelectorAll {
 
     static title = "DOMSelectorAll";
-    static desc = "Select all elements matching a CSS selector.";
-    static def = { usage: "Wire a selector. A valid query returns a static NodeList. Invalid or missing selectors yield null." };
+    static def = {
+        display_name: "Find All Elements",
+        description: "Select all elements matching a CSS selector.",
+        usage: "Wire a selector. A valid query returns a static NodeList. Invalid or missing selectors yield null.",
+        search_aliases: ["query selector all", "css selector"],
+        inputs: [{ name: "selector", type: "string", tooltip: "A CSS selector, such as .item." }],
+        outputs: [{ name: "result", type: "array", tooltip: "The elements that match." }],
+        examples: ["The selector p finds every paragraph of the page."],
+    };
 
     constructor() {
         this.addInput("selector", "string");
@@ -316,8 +352,27 @@ export class HtmlEventListener {
     static inputProperties = { eventType: "eventType" };
 
     static title = "HTML Listener";
-    static desc = "Register a DOM event listener.";
-    static def = { usage: "Connect element, set or wire eventType, then trigger add_listener. Read last_event and current_event when on_event fires." };
+    static def = {
+        display_name: "Listen to Element",
+        description: "Register a DOM event listener.",
+        usage: "Connect element, set or wire eventType, then trigger add_listener. Read last_event and current_event when on_event fires.",
+        search_aliases: ["click event", "dom event", "add event listener"],
+        properties: {
+            eventType: { default: "", description: "The kind of event, such as click." },
+        },
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "add_listener", type: LiteGraph.ACTION, tooltip: "Starts listening." },
+        ],
+        outputs: [
+            { name: "listener", type: "htmlelement_listener", tooltip: "A handle for Stop Listening." },
+            { name: "on_event", type: LiteGraph.EVENT, tooltip: "Fires on every event." },
+            { name: "last_event", type: "", tooltip: "The latest event." },
+            { name: "current_event", type: "", tooltip: "The event while on_event fires." },
+            { name: "all_listeners", type: "[htmlelement_listener]", tooltip: "All handles made by this node." },
+        ],
+        examples: ["Find a button on the page, choose click and trigger add_listener: on_event fires on each click."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -383,8 +438,18 @@ LiteGraph.registerNodeType("html/event_listener", HtmlEventListener);
 export class HtmlEventListenerRemove {
 
     static title = "HTML Remove Listener";
-    static desc = "Remove a DOM event listener by its handle.";
-    static def = { usage: "Connect a listener handle and trigger remove_listener. Other registrations on the element stay in place." };
+    static def = {
+        display_name: "Stop Listening",
+        description: "Remove a DOM event listener by its handle.",
+        usage: "Connect a listener handle and trigger remove_listener. Other registrations on the element stay in place.",
+        search_aliases: ["remove event listener"],
+        inputs: [
+            { name: "listener", type: "htmlelement_listener", tooltip: "The handle from Listen to Element." },
+            { name: "remove_listener", type: LiteGraph.ACTION, tooltip: "Stops listening." },
+        ],
+        outputs: [{ name: "result", type: "boolean", tooltip: "True when it worked." }],
+        examples: ["Connect listener and trigger remove_listener when the element is no longer needed."],
+    };
 
     constructor() {
         this.addInput("listener", "htmlelement_listener");
@@ -428,8 +493,15 @@ function htmlUsesChecked(element) {
 export class HtmlValue {
 
     static title = "HTML GET Value";
-    static desc = "Read a control value or an element’s text.";
-    static def = { usage: "Connect an element. Checkboxes and radio buttons report their checked state." };
+    static def = {
+        display_name: "Get Element Value",
+        description: "Read a control value or an element’s text.",
+        usage: "Connect an element. Checkboxes and radio buttons report their checked state.",
+        search_aliases: ["read input", "form value", "text content"],
+        inputs: [{ name: "element", type: "htmlelement", tooltip: "The element." }],
+        outputs: [{ name: "result", type: "string", tooltip: "The value of a field, the state of a checkbox or the text of the element." }],
+        examples: ["Find an input field and connect it to read what was typed."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -458,8 +530,21 @@ export class HtmlValueSet {
     static inputProperties = { value: "value" };
 
     static title = "HTML SET Value";
-    static desc = "Set a control value or an element’s text.";
-    static def = { usage: "Connect an element and set or wire value. Checkboxes and radio buttons use its boolean value." };
+    static def = {
+        display_name: "Set Element Value",
+        description: "Set a control value or an element’s text.",
+        usage: "Connect an element and set or wire value. Checkboxes and radio buttons use its boolean value.",
+        search_aliases: ["write input", "change text"],
+        properties: {
+            value: { default: "", description: "The value while its input is not connected." },
+        },
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "value", type: "string", property: "value", widget: false, tooltip: "The new value." },
+        ],
+        outputs: [{ name: "result", type: "boolean", tooltip: "True when it worked." }],
+        examples: ["Connect a heading and set value to Hello to change its text."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -501,8 +586,27 @@ export class HtmlCreateElement {
     static inputProperties = { type: "type", content: "content", id: "id", class: "class" };
 
     static title = "HTML Create El";
-    static desc = "Create a detached HTML element.";
-    static def = { usage: "Set or wire type, content, id and class, then trigger create. Content is trusted HTML." };
+    static def = {
+        display_name: "Create Element",
+        description: "Create a detached HTML element.",
+        usage: "Set or wire type, content, id and class, then trigger create. Content is trusted HTML.",
+        search_aliases: ["new element", "add div"],
+        properties: {
+            type: { default: "", description: "The tag while its input is not connected." },
+            content: { default: "", description: "The HTML while its input is not connected." },
+            id: { default: "", description: "The id while its input is not connected." },
+            class: { default: "", description: "The CSS classes while their input is not connected." },
+        },
+        inputs: [
+            { name: "create", type: LiteGraph.ACTION, tooltip: "Creates the element." },
+            { name: "type", type: "string", property: "type", widget: false, tooltip: "The tag, such as div." },
+            { name: "content", type: "html", property: "content", widget: false, tooltip: "The HTML inside it. Use only HTML you trust." },
+            { name: "id", type: "string", property: "id", widget: false, tooltip: "Its id." },
+            { name: "class", type: "string", property: "class", widget: false, tooltip: "Its CSS classes." },
+        ],
+        outputs: [{ name: "element", type: "htmlelement", tooltip: "The new element. It is not on the page yet." }],
+        examples: ["Create a p with the content Hello, then place it with Append Element."],
+    };
 
     constructor() {
         this.addInput("create", LiteGraph.ACTION);
@@ -554,8 +658,19 @@ LiteGraph.registerNodeType("html/create_element", HtmlCreateElement);
 export class HtmlAppendChild {
 
     static title = "HTML Append Child";
-    static desc = "Append an element to a DOM parent.";
-    static def = { usage: "Connect parent and child, then trigger add. An invalid hierarchy returns false." };
+    static def = {
+        display_name: "Append Element",
+        description: "Append an element to a DOM parent.",
+        usage: "Connect parent and child, then trigger add. An invalid hierarchy returns false.",
+        search_aliases: ["add to page", "insert element"],
+        inputs: [
+            { name: "parent", type: "htmlelement", tooltip: "The element to add to." },
+            { name: "child", type: "htmlelement", tooltip: "The element to add." },
+            { name: "add", type: LiteGraph.ACTION, tooltip: "Adds the element." },
+        ],
+        outputs: [{ name: "result", type: "", tooltip: "True when it worked." }],
+        examples: ["Append a new paragraph to the body of the page to make it visible."],
+    };
 
     constructor() {
         this.addInput("parent", "htmlelement");
@@ -594,8 +709,18 @@ LiteGraph.registerNodeType("html/append_child", HtmlAppendChild);
 export class HtmlRemoveElement {
 
     static title = "HTML Remove element";
-    static desc = "Detach an element from its DOM parent.";
-    static def = { usage: "Connect element and trigger remove. The result is true when the element is detached from its parent." };
+    static def = {
+        display_name: "Remove Element",
+        description: "Detach an element from its DOM parent.",
+        usage: "Connect element and trigger remove. The result is true when the element is detached from its parent.",
+        search_aliases: ["delete element"],
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "remove", type: LiteGraph.ACTION, tooltip: "Removes the element from the page." },
+        ],
+        outputs: [{ name: "result", type: "", tooltip: "True when it worked." }],
+        examples: ["Remove a message after the user has read it."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -631,8 +756,27 @@ export class HtmlElementStyle {
     static inputProperties = { cssProperty: "cssProperty", cssValue: "cssValue" };
 
     static title = "HTML Css";
-    static desc = "Apply an inline CSS property to an element.";
-    static def = { usage: "Set or wire cssProperty and cssValue, then trigger apply. CSS names and custom properties use the native style API." };
+    static def = {
+        display_name: "Set Element Style",
+        description: "Apply an inline CSS property to an element.",
+        usage: "Set or wire cssProperty and cssValue, then trigger apply. CSS names and custom properties use the native style API.",
+        search_aliases: ["css", "style", "color element"],
+        properties: {
+            cssProperty: { default: "", description: "The name while its input is not connected." },
+            cssValue: { default: "", description: "The value while its input is not connected." },
+        },
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "apply", type: LiteGraph.ACTION, tooltip: "Applies the style." },
+            { name: "cssProperty", type: "string", property: "cssProperty", widget: false, optional: true, tooltip: "The name of the CSS property." },
+            { name: "cssValue", type: "", property: "cssValue", widget: false, optional: true, tooltip: "Its value." },
+        ],
+        outputs: [
+            { name: "result", type: "", tooltip: "True when it worked." },
+            { name: "some output", type: 0, optional: true, tooltip: "Not used. Kept for old graphs." },
+        ],
+        examples: ["Set cssProperty to color and cssValue to red, then trigger apply."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");

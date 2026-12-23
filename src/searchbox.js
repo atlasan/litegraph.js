@@ -570,14 +570,11 @@ export class NodeSearchBox {
 
     /** the definitions a browse lists: registered, not hidden, passing the definition filters and the canvas filter */
     _browsable() {
-        const filter = this.canvas.filter || this.canvas.graph?.filter;
+        const offered = this.search?.offering({ canvas: this.canvas });
         const out = [];
         for (const type of Object.keys(LiteGraph.registered_node_types)) {
             const def = LiteGraph.getNodeDefinition(type);
-            if (!def || def.hidden) continue;
-            if (filter && LiteGraph.registered_node_types[type]?.filter != filter) continue;
-            if (this.search && !this.search.passesFilters(def)) continue;
-            out.push(def);
+            if (def && !def.hidden && (offered?.(def) ?? true)) out.push(def);
         }
         return out;
     }
@@ -647,7 +644,8 @@ export class NodeSearchBox {
 
     _results(text, contexts) {
         const options = this.options;
-        const filter = this.canvas.filter || this.canvas.graph?.filter;
+        // is:all lifts what the profile hides, never what is off or what the host hides
+        const accept = this.search.offering({ canvas: this.canvas, query: NodeSearch.parseQuery(text.toLowerCase()) });
         return this.search.search(text.toLowerCase(), {
             context: contexts,
             contextMode: options.do_type_filter ? "filter" : "rank",
@@ -659,7 +657,7 @@ export class NodeSearchBox {
             providers: options.splice_link ? this._detachableProviders() : true,
             graph: this.canvas.graph,
             node: options.node_from ?? options.node_to ?? null,
-            accept: filter ? (def) => LiteGraph.registered_node_types[def.type]?.filter == filter : null,
+            accept,
         });
     }
 
@@ -693,7 +691,7 @@ export class NodeSearchBox {
         const resolve = (key) => {
             if (accepted.has(key)) return { kind: "result", name: key, def: LiteGraph.getNodeDefinition(key), result: { kind: "node", id: key, type: key, def: LiteGraph.getNodeDefinition(key), ranges: [], favorite: usage.isFavorite(key) } };
             const entry = this.search.resolveItem(key, { graph: this.canvas.graph });
-            if (!entry) return null;
+            if (!entry || !this.search.offers(entry.def, { canvas: this.canvas })) return null;
             const result = { kind: entry.provider.kind, id: entry.key, type: entry.def.type, def: entry.def, ranges: [], provider: entry.provider.id, item: entry.item, favorite: usage.isFavorite(key) };
             return { kind: "result", name: this._nameOf(result), def: entry.def, result };
         };
@@ -1021,7 +1019,11 @@ export class NodeSearchBox {
             }
             if (!splice && !(providerItem && node.graph)) {
                 node.pos = pos;
-                graph.add(node, false, { doProcessChange: false });
+                if (!graph.add(node, false, { doProcessChange: false })) node = null; // refused: the host was told why
+            }
+            if (!node) {
+                this.close();
+                return null;
             }
             if (extra?.data) NodeSearch.applyPresetData(node, extra.data);
             if (splice) {

@@ -80,6 +80,8 @@ UPDATE_EXAMPLE_SNAPSHOTS=1 node --test tools/tests/examples.test.mjs
 | Bypass: pass a value through | Step with ABS bypassed, then choose Always and Step | Output changes from -3 to 3 |
 | Slot icons: readable and compact | Compare glyph+text and glyph-only; right-click the socket | Original names/types remain available; watched value is 42 |
 
+Three workflows under **Basics** use only the Essential packs. They show filtering and joining data, counting with a timer and a reset, and one subgraph used twice.
+
 The source graphs are in `apps/editor/examples/essentials/`. Their manifest entries in `apps/editor/examples/index.json` carry `guide.steps`, `guide.expected` and `guide.settings`. The editor renders this metadata as plain text. Pack templates retain the existing `description` field.
 
 ## Verification
