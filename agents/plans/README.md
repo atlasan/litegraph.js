@@ -4,6 +4,8 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 **Start here:** the [roadmap](roadmap.md) has the current waves, the branch model and the open decisions.
 
+- 2026-12-23: [Read and write other node editors' graphs](2026-12-23-multi-format-interop.md) — proposed; paste, round trip, host nodes and conversion for Unreal, Node-RED, React Flow, Rete and others, in independent steps.
+
 - 2026-12-06: [Node base unification](2026-12-06-node-base.md) — accepted; shared API and Basics first, then remaining built-in categories.
 
 - 2026-12-06: [Shared node edits and Basics lifecycle proposal](2026-12-06-node-base-lifecycle.md) — proposed; coherent property commits, hydration, file/Watch/console/script lifecycle and compatibility choices.

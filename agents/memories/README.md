@@ -36,6 +36,7 @@ Template: [research](../_templates/research.md). Research that yields *ideas* go
 
 | Date | Record |
 |---|---|
+| 2026-12-23 | [Node editor formats](research/2026-12-23-node-editor-formats.md): Unreal, Node-RED, n8n, React Flow, Rete and others compared by ports, links, paste support and license, with parser probes on real samples |
 | 2026-12-06 | [Node behavior and authoring investigation](research/2026-12-06-node-authoring-investigation.md): all registrations, source/fixture/host coverage, lifecycle probes and compatibility ledger |
 | 2026-11-23 | [Flow debugger](research/2026-11-23-flow-debugger.md): how the synchronous engine can pause and step; native debug scheduler, record and replay, generators, Worker + `Atomics.wait` compared; hybrid recommended (FLW-16) |
 | 2026-11-22 | [Call scopes and pure nodes](research/2026-11-22-call-scopes-and-pure-nodes.md): when an on-request value is computed again; three options compared, scoped and versioned recommended, with tests |
