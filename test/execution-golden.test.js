@@ -7,6 +7,7 @@ import { jest } from '@jest/globals';
 import fs from 'node:fs';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
+import { ExecutionEngine } from '../src/execution.js';
 import '../src/nodes/base.js';
 import '../src/nodes/events.js';
 import '../src/nodes/logic.js';
@@ -51,6 +52,10 @@ beforeEach(() => {
     let seed = 42;
     jest.spyOn(Math, 'random').mockImplementation(() => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; });
     jest.spyOn(LiteGraph, 'getTime').mockImplementation(() => clock);
+    // the snapshots were recorded when a call id was a UUID, which drew 31 of these numbers: draw them
+    // still, so nodes that use Math.random see the recorded sequence
+    const newCallId = ExecutionEngine.newCallId;
+    jest.spyOn(ExecutionEngine, 'newCallId').mockImplementation(function (...args) { LiteGraph.uuidv4(); return newCallId.apply(this, args); });
     for (const level of ['info', 'debug', 'log', 'warn', 'error']) jest.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(() => { Object.assign(LiteGraph, saved); jest.restoreAllMocks(); });

@@ -6,6 +6,7 @@ import DefaultLibraryManager, {
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
+import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
 import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
@@ -192,6 +193,24 @@ void extensionNames; void firstExtension; void quickKeys;
     void [loaded, running, sameGraph, coreGraph, HeadlessLoader, new HeadlessLibraryManager()];
 }
 
+// the compile entry: a node type with its compiled form, a plan and a stepper
+{
+    class Twice extends LGraphNode {
+        static def = {
+            compile: { closure: (_node, io) => { const a = io.in(0), out = io.out(0); return (v) => { v[out] = v[a] * 2; }; } } satisfies CompiledForm<Twice>,
+        };
+    }
+    const graph = new LGraph();
+    const plan = compileGraph(graph);
+    if (plan.ok) { plan.step(0.5); const value: unknown = plan.value(1, 0); plan.flush(); void value; }
+    // @ts-expect-error a refused graph has no step
+    else plan.step(0.5);
+    const stepper = createCompiledStepper(graph, { mixed: true, onChange: ({ mode, compiled, compiledNodes, issues }) => void [mode === 'mixed', compiled, compiledNodes, issues.length] });
+    const mode: 'compiled' | 'mixed' | 'engine' = stepper.mode;
+    void [mode, stepper.runs(1)];
+    const running: boolean = stepper.step({ dt: 0.1 });
+    void [Twice, running];
+}
 // graphs of other node editors: pick formats, add one, read and write
 const interopIds: string[] = registerInterop({ only: ['node-red'] });
 const removeFormat: () => void = Interop.registerFormat({

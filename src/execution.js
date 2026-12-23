@@ -29,6 +29,8 @@ export const EVENT_DROP_REASONS = Object.freeze([
     "reentry", "refreshing", "no-handler", "mode", "stopped-queue", "max-passes", "max-depth", "cycle", "once-per-frame",
 ]);
 
+const NO_ORIGINS = Object.freeze([]);
+
 const RULE_DEFAULTS = Object.freeze({
     delivery: "deferred",
     refresh: "none",
@@ -48,6 +50,7 @@ export class ExecutionEngine {
     static _scope = null;
     static _callCount = 0;
     static _childCount = 0;
+    static _callIds = 0;
     /** nesting of actions and executions in non-legacy models (MaxEventDepth) */
     static _depth = 0;
     /** nesting of pulls (triggers fired while pulling are dropped as "refreshing") */
@@ -194,6 +197,12 @@ export class ExecutionEngine {
         return { id: parent ? `${parent.id}/${id}` : id, parent };
     }
 
+    /**
+     * The call id of a run, action or trigger outside any scope: `<node id>_<kind>_<n>`, unique in
+     * this process. A counter, not a UUID: `legacy` takes one per node run, and call ids are never saved.
+     */
+    static newCallId(node, kind) { return `${node.id}_${kind}_${(++this._callIds).toString(36)}`; }
+
     /** runs fn in a scope (null: in the current one) */
     static inScope(scope, fn) {
         if (!scope) return fn();
@@ -221,22 +230,26 @@ export class ExecutionEngine {
 
     /**
      * Whether a node's last run is still valid: no newer input data, no property edit (setProperty)
-     * and no graph change since; then either it ran in the current call scope, or it is
-     * deterministic and its property values are the ones it ran with (a direct write to
-     * `node.properties` is seen too).
+     * and no graph change since, and it was not bypassed or activated; then either it ran in the
+     * current call scope, or it is deterministic and its property values are the ones it ran with
+     * (a direct write to `node.properties` is seen too).
      */
     static isFresh(node) {
         const memo = node._exec_memo;
-        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version) return false;
+        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version || memo.bypassed !== (node.mode === LiteGraph.BYPASS)) return false;
         if (this.inputStamp(node) > memo.stamp) return false;
         if (memo.scope !== null && memo.scope === this._scope) return true;
         return memo.values !== undefined && this.sameValues(memo.values, node.properties);
     }
 
     static remember(node) {
-        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, values: undefined };
+        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, bypassed: node.mode === LiteGraph.BYPASS, values: undefined };
         // a deterministic node stays valid across calls: keep its property values to compare
-        if (this.isDeterministic(node)) memo.values = node.properties ? Object.values(node.properties) : null;
+        // (the last run's list again when nothing changed: it is never written to)
+        if (this.isDeterministic(node)) {
+            const last = node._exec_memo?.values;
+            memo.values = last !== undefined && this.sameValues(last, node.properties) ? last : node.properties ? Object.values(node.properties) : null;
+        }
         node._exec_memo = memo;
     }
 
@@ -293,7 +306,7 @@ export class ExecutionEngine {
      */
     static requestOrigins(node) {
         const graph = node.graph;
-        const origins = [];
+        let origins = NO_ORIGINS; // most turns pull nothing: allocate only when there is an origin
         for (const input of node.inputs ?? []) {
             if (input.link == null || input.type === LiteGraph.ACTION || input.type === LiteGraph.EVENT) continue;
             const link = graph.links[input.link];
@@ -304,7 +317,10 @@ export class ExecutionEngine {
             const firstValue = origin.mode === LiteGraph.ALWAYS && !origin._exec_memo && origin.onExecute && !this.declarationOf(origin)?.ticks
                 && !this.emitsEvents(origin);
             // a bypassed node is a wire: pulling through it refreshes what it passes on
-            if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || firstValue) origins.push(origin);
+            if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || firstValue) {
+                if (origins === NO_ORIGINS) origins = [];
+                origins.push(origin);
+            }
         }
         return origins;
     }
@@ -318,7 +334,7 @@ export class ExecutionEngine {
      * Pulls the ON_REQUEST data ancestors of a node: each runs at most once per frame or call,
      * unless one of its inputs has a newer data version. ALWAYS ancestors are never re-run.
      */
-    static pull(node, visiting = new Set()) {
+    static pull(node, visiting) {
         if (!node?.graph || !node.inputs) return;
         for (const origin of this.requestOrigins(node)) this.ensureFresh(origin, visiting);
     }
@@ -332,6 +348,7 @@ export class ExecutionEngine {
         } finally {
             visiting.delete(node);
         }
+        node.graph._compiled?.handOver(node); // src/compile/mixed.js
         if (this.isFresh(node)) return;
         const before = node._exec_memo;
         this._pulling++;
@@ -375,7 +392,7 @@ export class ExecutionEngine {
             const input = target.inputs?.[link.target_slot];
             // one call id: the scope id (finding 3); a node run outside any scope keeps a unique id
             const call = { ...options };
-            call.action_call ??= this._scope?.id ?? `${node.id}_act_${LiteGraph.uuidv4()}`;
+            call.action_call ??= this._scope?.id ?? this.newCallId(node, "act");
             if (this.isRefreshInput(input) && target.mode !== LiteGraph.BYPASS) { this.refresh(target); continue; }
             if (target.mode === LiteGraph.BYPASS) {
                 // a bypassed node is a wire: the event passes through now, in every model
@@ -418,7 +435,8 @@ export class ExecutionEngine {
                 node._strict_graph_frame = graph;
             }
         }
-        if (this._depth >= this.maxEventDepth) {
+        // the limit is at least 1: a node's own turn in the step (depth 0) needs no setting lookup
+        if (this._depth > 0 && this._depth >= this.maxEventDepth) {
             return this.drop(node, "max-depth", { setting: "LiteGraph.Execution.MaxEventDepth", message: `${node.type} ${node.id}: event chain deeper than ${this.maxEventDepth} (setting LiteGraph.Execution.MaxEventDepth)` });
         }
         return true;

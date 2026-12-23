@@ -11,10 +11,13 @@ const coreGraph: library.LGraph = new core.LGraph();
 void coreGraph.clearAsync();
 
 import headless = require('@litegraph/litegraph/headless');
+import compiled = require('@litegraph/litegraph/compile');
 const headlessGraph: library.LGraph = new headless.LGraph();
 headlessGraph.setClock({ now: () => 0 }).step({ dt: 0.125 });
 const headlessCanvas: typeof library.LGraphCanvas | null = headless.LiteGraph.LGraphCanvas;
 void headlessCanvas;
+const refusedOrPlan = compiled.compileGraph(headlessGraph);
+if (!refusedOrPlan.ok) for (const { node, reason } of refusedOrPlan.issues) void [node, reason.length];
 
 const socket = library.LiteGraph.createNode<library.WebSocketClientNode>('network/websocket')!;
 const dispose: () => void = socket.registerObjectDecoder('Packet', data => ({ value: data.value }));

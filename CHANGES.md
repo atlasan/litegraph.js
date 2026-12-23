@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Faster graph steps.** Under the `legacy` execution model a node run costs about a quarter of what it did, and under the default model about 20% less (numeric graph, Bun). [Record](agents/executions/2026-12-23-native-compilation.md)
+  * Call ids (`options.action_call`) made outside a call scope are now a counter (`12_exec_4f`), not a random UUID. They keep the `<node id>_<kind>_` prefix, are unique within the process and are never saved. They no longer draw from `Math.random` or `LiteGraph.setIdSource`.
+* **Compiled graphs.** The new entry `@litegraph/litegraph/compile` runs a graph that only computes as pre-resolved closures, with exactly the engine's values. `createCompiledStepper(graph)` compiles what it can, leaves the rest to the engine and follows edits; `compileGraph(graph)` gives the plan or every blocking node with its reason. Node types declare their form in `static def.compile`. Opt-in; the other entries carry none of it. [Guide](docs/guide.md#compiled-graphs) · [decision 0016](agents/memories/decisions/0016-compiled-execution.md)
+  * **Mixed graphs.** In a graph with events or other nodes that cannot be compiled, the engine runs those and the numeric parts between them run compiled, 3 to 7 times faster in the measured graphs. `stepper.mode` is `compiled`, `mixed` or `engine`; `{mixed: false}` turns it off. [Record](agents/executions/2026-12-23-mixed-graphs.md)
+* **Fixed: a node activated after a bypass stayed bypassed** until one of its inputs or properties changed, for nodes declared pure under the default execution model.
+* **Runner as an executable.** Compiled with Bun, the runner keeps its workflows in `LG_HOME`, or beside the executable, and reads no `.env`. From source nothing changes.
 * **Compatibility of the built-in nodes** (node baseline, phase 8). [What is kept and what is not verified](docs/compatibility.md#built-in-nodes) · [Record](agents/executions/2026-12-23-node-baseline-compatibility.md)
   * **Upgrade notes.**
     * Loading this version where an older LiteGraph is already loaded now stops with an error that names it. Two versions cannot share a page or process: they share one global `LiteGraph`.

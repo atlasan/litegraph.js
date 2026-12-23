@@ -15,12 +15,14 @@ beforeAll(async () => {
     flagValues = { ...LiteGraph._legacy_flag_values };
     class Num { constructor() { this.addOutput('n', 'number'); this.properties = { value: 5 }; this.runs = 0; } onExecute() { this.runs++; this.setOutputData(0, this.properties.value); } }
     class Double { constructor() { this.addInput('x', 'number'); this.addOutput('y', 'number'); this.runs = 0; } onExecute() { this.runs++; this.setOutputData(0, (this.getInputData(0) ?? 0) * 2); } }
+    class PureNum extends Num { static def = { execution: { pure: true } }; }
+    class Pure extends Double { static def = { execution: { pure: true } }; }
     class Mixed { constructor() { this.addInput('s', 'string'); this.addInput('n', 'number'); this.addOutput('out', 'number'); this.addOutput('label', 'boolean'); this.runs = 0; } onExecute() { this.runs++; } }
     class Sink { constructor() { this.addInput('v', 'number'); this.seen = []; } onExecute() { this.seen.push(this.getInputData(0)); } }
     class Emit { constructor() { this.addOutput('ev', LiteGraph.EVENT); } onExecute() {} }
     class Relay { constructor() { this.addInput('in', LiteGraph.ACTION); this.addOutput('out', LiteGraph.EVENT); this.actions = []; } onExecute() {} onAction(name, param) { this.actions.push(param); this.triggerSlot(0, param); } }
     class Act { constructor() { this.addInput('in', LiteGraph.ACTION); this.addInput('v', 'number'); this.seen = []; } onExecute() {} onAction(name, param) { this.seen.push([param, this.getInputData(1)]); } }
-    for (const [name, cls] of Object.entries({ num: Num, double: Double, mixed: Mixed, sink: Sink, emit: Emit, relay: Relay, act: Act })) {
+    for (const [name, cls] of Object.entries({ num: Num, double: Double, pure: Pure, purenum: PureNum, mixed: Mixed, sink: Sink, emit: Emit, relay: Relay, act: Act })) {
         LiteGraph.registerNodeType(`byp/${name}`, cls);
     }
 });
@@ -187,6 +189,23 @@ describe('pass-through', () => {
         emit.triggerSlot(0, 'go');
         expect(act.seen).toEqual([['go', 7]]);
         expect(dbl.runs).toBe(0);
+    });
+
+    test('an activated node runs again although its inputs did not change', () => {
+        const g = graph('ancestors');
+        const num = make(g, 'byp/purenum', LiteGraph.ON_REQUEST);
+        const scale = make(g, 'byp/pure', LiteGraph.ON_REQUEST); // its last run stays valid while nothing changes
+        const sink = make(g, 'byp/sink', LiteGraph.ALWAYS);
+        num.properties.value = 3;
+        num.connect(0, scale, 0);
+        scale.connect(0, sink, 0);
+        expect(ExecutionEngine.isDeterministic(scale)).toBe(true);
+        for (const mode of [LiteGraph.ON_REQUEST, LiteGraph.BYPASS, LiteGraph.ON_REQUEST]) {
+            scale.mode = mode;
+            g.runStep();
+            g.runStep();
+        }
+        expect(sink.seen).toEqual([6, 6, 3, 3, 6, 6]);
     });
 
     test('exec slots: a bypassed node forwards a trigger to onExecuted', () => {
