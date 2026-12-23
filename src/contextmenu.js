@@ -11,6 +11,8 @@ export class ContextMenu {
     * - ignore_item_callbacks: ignores the callback inside the item, it just calls the options.callback
     * - event: you can pass a MouseEvent, this way the ContextMenu appears in that position
     * - isCustomEvent: added to allow not default events
+    * - onClose: called once when the menu closes (chosen, dismissed or closeAll)
+    * An entry may have `onHover(over, value)`, called when the pointer enters and leaves it.
     *
     *   Rendering notes: This is only relevant to rendered graphs, and is rendered using HTML+CSS+JS.
     */
@@ -39,6 +41,7 @@ export class ContextMenu {
             root.className = this.options.className;
         }
         root.classList.add("litegraph","litecontextmenu","litemenubar-panel");
+        root.close = () => this.close(); // closeAll closes through close(), so options.onClose runs
         root.style.minWidth = "80px";
         root.style.minHeight = "10px";
         return root;
@@ -76,6 +79,18 @@ export class ContextMenu {
                 return true;
             }
         });
+        // The wheel scrolls a long menu and never reaches the canvas or page below it.
+        root.addEventListener("wheel", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const range = root.scrollHeight - root.clientHeight;
+            if (range <= 0) return;
+            const line = e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? root.clientHeight : 1;
+            const before = root.scrollTop;
+            root.scrollTop = Math.max(0, Math.min(range, before + e.deltaY * line));
+            // a submenu stays anchored to its entry, which just moved
+            if (root.scrollTop !== before) this.current_submenu?.close(e, true);
+        }, { passive: false });
         root.addEventListener("pointerenter", (_event) => {
             // LiteGraph.log?.("pointerevents: ContextMenu enter");
             if (root.closing_timer) {
@@ -164,8 +179,11 @@ export class ContextMenu {
             const items = selectable();
             const index = items.indexOf(selected);
             if (filter?.hidden && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
-                filter.value = event.key;
-                updateFilter();
+                if (this.options.onType) this.options.onType(event.key);
+                else {
+                    filter.value = event.key;
+                    updateFilter();
+                }
             } else if (event.key === "Escape" && filter?.value) {
                 filter.value = "";
                 updateFilter();
@@ -247,6 +265,9 @@ export class ContextMenu {
             root.style.transform = `scale(${Math.round(options.scale * 4) * 0.25})`;
             root.style.transformOrigin = "top left";
         }
+        // Fit the menu in the viewport before measuring it; a scaled menu needs the unscaled limit.
+        const scale = options.scale ? Math.round(options.scale * 4) * 0.25 || 1 : 1;
+        root.style.maxHeight = `${Math.max(40, (height - 8) / scale)}px`;
         const rect = root.getBoundingClientRect();
         const event = options.event;
         let left = options.left ?? ((event?.clientX ?? 10) - 10);
@@ -260,11 +281,13 @@ export class ContextMenu {
             top = anchor?.top ?? top;
         }
         left = Math.max(0, Math.min(left, width - rect.width - 4));
-        top = Math.max(0, Math.min(top, height - rect.height - 4));
+        top = Math.max(4, Math.min(top, height - rect.height - 4));
         this.top_original = top;
 
         root.style.left = `${left}px`;
         root.style.top = `${top}px`;
+        // whatever is left below the top edge scrolls (wheel, keyboard or scrollbar)
+        root.style.maxHeight = `${Math.max(40, (height - top - 4) / scale)}px`;
 
     }
 
@@ -292,6 +315,7 @@ export class ContextMenu {
         } else {
             element.innerHTML = value?.title ?? name;
             element.value = value;
+            if (value?.tooltip) element.title = value.tooltip;
 
             if (value) {
                 if (value.disabled) {
@@ -313,6 +337,8 @@ export class ContextMenu {
             if (value.className) {
                 element.className += " " + value.className;
             }
+            // stable item id (LiteGraph.menus): for host styling and tests
+            if (typeof value.id === "string") element.dataset.menuId = value.id;
             // execute element additional construction function
             if(typeof(value.callbacks_on_element_created)!=="undefined"){
                 if(typeof(value.callbacks_on_element_created)=="function"){
@@ -343,6 +369,11 @@ export class ContextMenu {
                 }
                 handleMenuItemClick.call(thisItem, event, ignore_parent_menu);
             };
+        }
+        // value.onHover(over, value): an entry can preview what it would do (the canvas highlights a link target)
+        if (!disabled && typeof value?.onHover === "function") {
+            element.addEventListener("pointerenter", () => value.onHover(true, value));
+            element.addEventListener("pointerleave", () => value.onHover(false, value));
         }
         if (!disabled && options.autoopen) {
             element.addEventListener("pointerenter",(event) => {
@@ -435,6 +466,10 @@ export class ContextMenu {
      * @param {boolean} [ignore_parent_menu=false] - Whether to ignore the parent menu when closing.
      */
     close(e, ignore_parent_menu) {
+        if (!this._closed) {
+            this._closed = true;
+            try { this.options.onClose?.(this); } catch (error) { LiteGraph.log_error("contextmenu", "onClose failed", error); }
+        }
         if (this.parentMenu) {
             this.parentMenu.lock = false;
             this.parentMenu.current_submenu = null;

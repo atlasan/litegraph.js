@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-11",
+  "base": "15a5343125dcfe8ee885da81f3e886b78ccfde6d",
+  "branch": "LG/dev",
+  "uncommitted": true,
+  "files": {
+    "package.json": "11ab3d07b4443c5a34a606623295a17b94f3de21998f0ddd0a0d41d9886dc32b",
+    "src/librarymanager.js": "fcbae3f7efcbd7c12c7c7a82caee66ce43abd4c5c77cec7a98e47ddd572728ae",
+    "src/litegraph.full.d.cts": "750b1a10ab8039a63c5aa1942503765ec4b7f829faad4e32df1c6a898696f7a2",
+    "src/nodes/glshaders.js": "9e8a2b3a02654c484430840ba6075eeabf71a5a456694338f2b2eaf38ebaa277",
+    "src/nodes/input.js": "317e85b0acdd26889a25a5d76f987fa4449e0e0d9ff9a791d1379e6b35a59981",
+    "src/nodes/libraries.js": "f03a9d8940b4d410cae6e6b6938e57658c929d0d1137fc2ae887764e0af4def5",
+    "src/nodes/litegraph_nodes.js": "2a32d5de258aa426df1a5bdc1be054bd1776dc460453f04e302a380edde801ea",
+    "src/nodes/network.js": "a3374a7ec72048bbc66453d7bea8bb18258280f38e873d847c75b062f4bb035f",
+    "src/nodes/nodejs_only/nodejs_sys.js": "f0950c0a082eb4c5e716b5f10fd58ab571f5fbd4488715cb46b2455d01a1196a",
+    "src/panels.js": "dbc9b86bdb828f5049238a7b657c0867e516e75a4e513080b0580e4401e39a60",
+    "src/subgraph.js": "bc67ae07fe6a8ba20da835bc6f0e2003692e2f70650100163920b895ad694f26",
+    "test/fixtures/node-base-compatibility/README.md": "9b2e8c7c66f24766e2189791bce176c49e0088550461eb726f466547da230321",
+    "test/fixtures/node-base-compatibility/console.json": "a54ec0914b015b06f9ab1caa92ca3992ad3aca32e6c920db7df3e1cc98fd751f",
+    "test/fixtures/node-base-compatibility/file-relative.json": "e2ed0f581693aabfbd9d394904b19bccee823c6debe5ffb997f1e6f0dadbf02f",
+    "test/fixtures/node-base-compatibility/generate.mjs": "df8530672e4c3cf7378dca89fb7850873fa6006e41f019f410a3962f6e41d7ab",
+    "test/fixtures/node-base-compatibility/script-c.json": "6a8afc0a3e4980a7d1bb55893f5412e84d153a5a8e32fffd4dbd21babed8a9a4",
+    "test/fixtures/node-base-compatibility/sys-defaults.json": "cfbb928ed7063125654a5b8c408470447360e37faf4d1e188a54822033e0625d",
+    "test/fixtures/node-base-compatibility/values.json": "b0524d59167dc61a4c83dfffc9bcdb61d39ef5eb3777cbece7f5376cea82ebd4",
+    "test/fixtures/node-base-compatibility/watch-displays.json": "43e55b036b2d31fe47f87a296fe244adbeb05b02d2ed6773ada77639e2aa3e2c",
+    "test/fixtures/node-base-compatibility/watch-migrations.json": "e497ecc0717e83da788d78aa0e2b07b9142d20cff4ad3e0ef7e12b86ecc33e7b",
+    "test/input-authoring.test.js": "b498d647da9dff130c907286b743ae5f0bf1c47de45a9c590cad079aa4e33ca5",
+    "test/introspection-authoring.test.js": "13db5dd669ab5e8932e0ec0d5addea41927b8b0dbcd9a84153cf04d6ba35f1b9",
+    "test/libraries-authoring.test.js": "a0229852c876fe6e2fb744578f4f4e5f2455ed9c039d51aca5eb0f7d1925043c",
+    "test/network-compatibility.test.js": "b65d140da6bcec1fa3fe409fd7bd687dd26ceef6c088d839a82f4431ebb4b9ae",
+    "test/node-base-compatibility.test.js": "23691ec14aa83f01d58bc8bf95f704f4f614a61d1dd7a78fba96074d3c5b47d0",
+    "test/shared-edit-compatibility.test.js": "a7470e243e6e56bc821f2660050f6aee66307da865a294b0beeab8953fba4a80",
+    "test/subgraph-resource-compatibility.test.js": "98e0e31256dbe2099d84aa2a36b6f26c5f71a1af5136fce5b660da3156310597",
+    "tools/browser/shader-authoring-probe.mjs": "91ec7cbca32ecd7d937a13467a905006e3c1dcf7dbd9d823a06988019580b419",
+    "tools/tests/library-manager.test.mjs": "8fa4bcadf5dbdaf210840df146dda4711caf5bbc78aa429a5a56f76b9ea61c50",
+    "tools/tests/litegl.test.mjs": "26102983b27c2250fbad9d1a05b9bb1d564d1199fb6be3b5e912786b8a8883e8",
+    "tools/tests/node-dependencies.test.mjs": "a341d44afbc871fc22d95e8a76ab952fe9fc57bcbf8ae0341b490cb275527c14",
+    "tools/tests/shader-graph.test.mjs": "67d2f8891e39d39cc5abb86c5f4582470e72d9357352f06276832a00e3e35692",
+    "tools/tests/sys-compatibility.test.mjs": "928a155f18c5b3d8bb1034e7d445cf1a27e1cef6e933823a8d40930d9686f580",
+    "tools/types/consumer.cts": "d13a4d1e5de4799e17ce0337fa32ffe2ffa347395ac459d216d2a8750687fef3",
+    "tools/types/consumer.mts": "4a1dec0898d681eadcde994946622b8c9369c6840ee097b55c2ea6d33abb974b",
+    "vendor/litegl.js": "81ee0ec0b6b6848244bf9c6fa8ff9c34c87e91350ac82688560cc6a348051ed8"
+  },
+  "preceding_host_candidate": {
+    "bundle_sha256": "e3f6a5fde8b5211aea6298b7a9dfb0a6f8be92c67f9208aad112df2c75bac405",
+    "existing_litegraph_shader_cases": 142,
+    "passed": 142,
+    "note": "Before the final nested cleanup failure-path fix; not relabeled as final-bundle acceptance."
+  },
+  "builds": {
+    "build/litegraph.full.js": "ad64c3694a645533eaefd62e3da9363acfe8128b54437d9bd450619adb348912",
+    "build/litegraph.mini.js": "5351ec0c08f211a3b0448de7b0fd19526c45e29e10fb08b4bdce9fc1b454c258",
+    "build/litegraph.full.mini.js": "6a29395ac123c300ecb518a86f31510bbda8c646fe5a91673b73641b823cf016",
+    "build/litegraph.js": "0088399e22b4bffbb9758c0441c75edab492249bfb66ecc5286810db055b89d8",
+    "build/litegraph_nodejs.full.js": "8f4552e363a1d2e2baf265a873a0cf597f8fe62cae72a8120716b4bcf5c9905a",
+    "build/litegraph.core.js": "9c371b1ade25c77c154508ddbeedf7de12a7f1142680b83714f8909ff7a88f32",
+    "build_node/litegraph_nodejs.full.cjs": "1f86b6cd6b590c83e37035c138bb9857fa086826d8e6fcc19d923ed581cd8337",
+    "build_node/litegraph.core.cjs": "e56fcadb06e1945582589be2198217e6cb1acea9ca76e959897e82ceaac57ea6",
+    "build_node/litegraph.full.mini.cjs": "981c5ffec8381d87321c521aca8aa26939f6e615efd1ea3bda32bc93f9c3d142",
+    "build_node/litegraph.full.cjs": "9f294e262b201d895dfe8640a85b66df25bff33fdd48f8a8b6a8ead959efdb11",
+    "build_node/litegraph.cjs": "ef62e1482e211e8c7a3b2d8cff3f544001800ea61e6aa71ce45c326328416db1",
+    "build_node/litegraph.mini.cjs": "48aa9e35eb25f80d3ba09ee5b0dffc597cf66be98f92411a3aa02f64a64883b1"
+  },
+  "verification": {
+    "full_gate": {
+      "jest_suites": 95,
+      "jest_tests": 1609,
+      "jest_snapshots": 46,
+      "integration_tests": 221,
+      "firefox_scenarios": 38,
+      "browser_node_parity_cases": 5,
+      "builds": 12,
+      "strict_types_package_classic": "pass"
+    },
+    "native_webgl_versions": [
+      1,
+      2
+    ],
+    "native_cases": "pixels, uniforms, invalid-graph recovery, feedback, cubemaps, round, repeated restoration, resize, context ownership, containing-subgraph detach/reinsert",
+    "final_host": {
+      "existing_litegraph_cases": 52,
+      "passed": 52,
+      "scope": "affected graph suite on exact final bundle; preceding full 142-case candidate is separate"
+    }
+  },
+  "host_base": "95cfdb41618156f73a3a515e7be9cdd7704c408d",
+  "topic_preserved": {
+    "src/nodes/glshaders.js": "0cfd995b05548fa21522efc9b82fb018569016cf161eee96d169af3ced0165d7",
+    "tools/tests/shader-graph.test.mjs": "8dc956d6af0ef7d65467fbffb2ba60397adfe0606579f320af6b1a985d66a2eb",
+    "tools/browser/shader-authoring-probe.mjs": "92c519d373a5314f0bee21d05ba1645f9fb6d1f80ef45c05a7ad87bab0f49b8f"
+  },
+  "host_source": {
+    "source/core/materials/ShaderGraphMaterial.js": "ca4d0b6df94382793644d73c6379ff68baa42959370a0dbf9dd473c31d21403c",
+    "source/core/materials/shader-material-nodes.js": "06a831697b9d52a8709778337fc45c4940da72ebab9bdfdad0640d3a75b0207c",
+    "source/lib/litegraph/README.md": "cd7830209c3e3865bc864b02ff5d25dc72a45f5336a573d1ef6a5d03c0e68e75",
+    "source/lib/litegraph/INTEGRATION-AUDIT.md": "b72c3c46a6a1ed15d0a8ff99c7f77a01181819b805f02a7bc9fc1f8223c17418",
+    "source/lib/litegraph/COMPATIBILITY.md": "1080c8fe90bc54fc8a03775f30aa2cb0c1ae641c3989d19cca2afab826f9c502",
+    "source/lib/litegraph/litegraph.mini.js": "5351ec0c08f211a3b0448de7b0fd19526c45e29e10fb08b4bdce9fc1b454c258"
+  },
+  "final_bundle_sha256": "5351ec0c08f211a3b0448de7b0fd19526c45e29e10fb08b4bdce9fc1b454c258"
+}

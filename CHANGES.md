@@ -1,10 +1,295 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
-# 0.18.1
+# Unreleased
+
+# 0.18.3-rc.5
+
+RC5 is `LG/dev` @ `e8f21597`: the reviewed node baseline with node profiles, compiled graphs, the headless entry, import and export for other node editors, host runtime contract stage 1, the diagnostics store, and text, number and settings editors. Some types moved to other packs: read the **Upgrade notes** in the node baseline sections before updating a host that picks packs by id. The [RC5 record](agents/executions/2026-12-23-release-rc5.md) has the release checks.
+
+* **Text and number editors.** One editor serves the canvas and Details: long text, single-line and single-word fields, length limits, and numbers with arithmetic previews and step controls. New Text nodes wrap and clip, with a choice of collapsed preview; saved ones keep whole lines. [Guide](docs/guide.md#editing-text-and-numbers) · [Record](agents/executions/2026-12-23-text-editors.md)
+* **Faster graph steps.** Under the `legacy` execution model a node run costs about a quarter of what it did, and under the default model about 20% less (numeric graph, Bun). [Record](agents/executions/2026-12-23-native-compilation.md)
+  * Call ids (`options.action_call`) made outside a call scope are now a counter (`12_exec_4f`), not a random UUID. They keep the `<node id>_<kind>_` prefix, are unique within the process and are never saved. They no longer draw from `Math.random` or `LiteGraph.setIdSource`.
+* **Compiled graphs.** The new entry `@litegraph/litegraph/compile` runs a graph that only computes as pre-resolved closures, with exactly the engine's values. `createCompiledStepper(graph)` compiles what it can, leaves the rest to the engine and follows edits; `compileGraph(graph)` gives the plan or every blocking node with its reason. Node types declare their form in `static def.compile`. Opt-in; the other entries carry none of it. [Guide](docs/guide.md#compiled-graphs) · [decision 0016](agents/memories/decisions/0016-compiled-execution.md)
+  * **Mixed graphs.** In a graph with events or other nodes that cannot be compiled, the engine runs those and the numeric parts between them run compiled, 3 to 7 times faster in the measured graphs. `stepper.mode` is `compiled`, `mixed` or `engine`; `{mixed: false}` turns it off. [Record](agents/executions/2026-12-23-mixed-graphs.md)
+* **Fixed: a node activated after a bypass stayed bypassed** until one of its inputs or properties changed, for nodes declared pure under the default execution model.
+* **Runner as an executable.** Compiled with Bun, the runner keeps its workflows in `LG_HOME`, or beside the executable, and reads no `.env`. From source nothing changes.
+* **Compatibility of the built-in nodes** (node baseline, phase 8). [What is kept and what is not verified](docs/compatibility.md#built-in-nodes) · [Record](agents/executions/2026-12-23-node-baseline-compatibility.md)
+  * **Upgrade notes.**
+    * Loading this version where an older LiteGraph is already loaded now stops with an error that names it. Two versions cannot share a page or process: they share one global `LiteGraph`.
+  * Registering node types is several times faster in Node.js. The library loads in about half the time, and faster than 0.18.3-rc.4 with fewer types.
+  * Fixed: a graph did not load when a node with an inner graph, such as Shader Graph, was of a missing type or a pack that is off. It loads as a placeholder and keeps that graph.
+  * Fixed: a graph with Crop Image or Fade Images did not load in Node.js.
+  * Fixed: a profile change that brings nodes back reported success when a listener had cancelled the reload. It now throws and keeps the old profile, as the other direction did.
+  * Fixed: a saved JSON Editor node lost its size on load.
+  * The default code of a new Audio Script node (`audio/script`) is the same in minified bundles and on Bun.
+  * `check:execution-parity` also compares the results of 140 node types in Firefox and Node.js.
+
+* **Finding and learning nodes** (node baseline, phase 7). Saved graphs are unchanged. [Tutorial](docs/node-packs.md) · [Record](agents/executions/2026-12-23-node-baseline-discovery.md)
+  * **Upgrade notes.**
+    * A new Const Number goes below 0. Its `min` was 0; saved nodes keep the value they were saved with. A saved node without `min`, from before that setting, also goes below 0 now.
+    * The search box and Add Node no longer list types this host cannot run, as the palette already did. `is:unsupported` finds them and the setting `LiteGraph.Search.ShowUnsupported` lists them. `LiteGraph.nodeSearch.search()` called from code is unchanged.
+    * Add Node shows the listed name of a type, such as Volume instead of Gain. The wire suggestions show names instead of type ids. Each has the description as its tooltip.
+    * A socket's hover card also says what the slot is for. `LiteGraph.Node.TooltipSlotHelp` turns that off.
+  * **Const Number:** `unsigned` keeps the value at 0 or above. Search also offers Integer, Unsigned Number and Unsigned Integer.
+  * **Tutorial:** [Build a node pack](docs/node-packs.md) writes one pack both ways, with an example graph, a page to try it (`/apps/node-pack/`) and tests.
+  * `LiteGraph.nodeSearch.offering({graph, canvas, query})` is the rule all four surfaces share, for menus of your own.
+  * Details shows the description of every property a node type describes, also for nodes written as a class.
+  * The generated node reference has a section per node, with its inputs, outputs, settings and examples.
+  * Fixed: a search preset set its properties without the node's own checks, so a control could keep the old limits. A wire suggestion with preset inputs added them as outputs.
+
+* **Every other built-in node reviewed** (node baseline, phase 6). Type ids, slots, defaults and saved graphs are unchanged. [Guide](docs/guide.md#packs-and-missing-nodes) · [Record](agents/executions/2026-12-23-node-baseline-remaining.md)
+  * **Upgrade notes.**
+    * Some types moved to other packs. A host that chooses packs by id should add `litegraph/browser` (File, Download, Alert), `litegraph/scripting` (Script, Evaluate, Method Widget, Event Function), `litegraph/math-tools`, `litegraph/object-tools` and `litegraph/color`. The six vector helpers moved from `litegraph/math` to `litegraph/math3d`.
+    * The `standard` profile still runs every pack, but its menus and search no longer offer the browser and scripting types. The `essential` profile does not run them. List the packs in the profile's `visible` or `enabled` to change that.
+    * `graph.checkCapabilities()` now also reports File, Download, Alert and Gamepad where the host lacks what they need.
+    * Scale/Offset and Warp now follow their saved `precision`, which they ignored. A graph that saved another value than the default gets that number format.
+  * Every bundled type has a full definition: description, use, typed slots and described properties.
+  * Fixed: Operation, Shader, Mix, Edges, LUT, Encode, Channels, Gradient, Depth Range, Kuwahara and xDoG textures failed at their first draw in the bundles.
+  * Fixed: Average Colour gave nothing unless a host called `onPreRenderExecute`. It now measures on each step; hosts that call it are served as before. Its fast mode also sampled only the first and last rows of the texture.
+  * Fixed: Texture Shader Graph with high precision and no alpha, and Canvas 2D textures with high precision on WebGL 2, gave a WebGL error.
+  * Fixed: the geometry nodes that register once WebGL is ready belong to `litegraph/geometry`; before, they had no pack.
+  * Fixed: a device sensor no longer starts when its permission arrives after the node was removed.
+  * Search finds a node by its canvas title too, when the listed name differs: Volume is also found as Gain.
+  * `LiteGraph.packs.open(id)` reopens a registered pack for types that register later.
+  * `bun run check:shaders` also draws every texture and effect node, in WebGL 1 and 2.
+* **Essential nodes** (node baseline, phase 5). 73 new types; graphs saved before keep their slots, layout and results. [Guide](docs/guide.md#essential-nodes-at-a-glance)
+  * **Upgrade notes.**
+    * The new ids are built in, for example `math/add`, `math/equal` and `string/trim`. A pack that registers its own type under one of them still replaces it. When that pack is absent, a document that used it now gets the built-in node, whose ports may differ, instead of a missing-node report.
+    * Some canvas titles are clearer, and saved nodes without their own title show the new one: Random (was Rand), Select (Gate), Route (`math/branch`, was Branch), Branch Event (`events/branch`), If (`logic/IF`). Search still finds the old names.
+    * The search entries MAX, MIN, SIN, COS, TAN and the comparison operators now add the dedicated type instead of a preset of Operation, Trigonometry or Condition. The wire menus do the same.
+  * New: dedicated arithmetic, comparisons and rounding; Null, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, JSON Stringify and Assert; text nodes such as Trim, Replace, Join and Format; Xor, All and Any; Make Object, Get Path and other object nodes; On Change, edges, Toggle State, Previous Value, Debounce and Throttle.
+  * New pack `litegraph/lists`: Make List, Sort, Filter by Field and ten more. They return new lists.
+  * Every Essential type has a full definition: description, use, example, typed slots and described properties.
+  * New Lerp, Range, Random, Scale, To Fixed, Split, Array[i] and Table nodes show their settings on the node. Saved ones keep their layout.
+  * The Scripting and Web pack flavours include the lists pack.
+  * A class made by `defineNodeType` inherits from `LGraphNode` instead of getting a copy of its methods, which makes registration faster.
+  * Three demos that use only Essential packs.
+* **Invalid data, Multiply and reviewed nodes** (node baseline, phase 4). Saved graphs keep their results. [Guide](docs/guide.md#invalid-data) · [Decision](agents/memories/decisions/0015-invalid-data-policy.md)
+  * **Upgrade notes.**
+    * A new JSON Parse node clears its object when the text is not JSON, and when there is no text. Nodes in graphs saved before keep the last object (`on_invalid: "keep"`) until you choose **Upgrade** in the node menu or call `graph.upgradeNodes()`. Code that creates `basic/jsonparse` and relies on the last object should set `on_invalid` to `"keep"`.
+    * `math/multiply` is now a built-in type. A pack that registers its own under that id still replaces it, and a document that needs such a pack no longer reports the type as missing.
+    * In the wire menu of a number output, `A*B` adds Multiply instead of Operation.
+  * An invalid-data policy, `recover` (default), `fallback` or `stop`, chosen by the node, the graph (`config.on_invalid_data`), the host (`policy.invalidData`) or the setting `LiteGraph.Execution.InvalidData`. Nodes use `getValidInput()` and `reportInvalidData()`. The root graph emits `invalid-data` and `invalid-data-cleared`, and `graph.diagnostics` lists the open problems. Multiply and JSON Parse follow it.
+  * `math/multiply`: two numbers, found by name, product, times, `*` and `×`. An operator given as a search alias now ranks above an operator in a title or a list of choices.
+  * Clamp has inputs and controls for `min` and `max`, over the same saved properties. JSON Parse gains `fallback` and the optional outputs `failed`, `valid` and `error`.
+  * `static upgrades` on a node class, with `graph.getNodeUpgrades()` and `graph.upgradeNodes()`, offers changed behavior to saved nodes.
+  * A node built by `defineNodeType` keeps its saved value while a wire drives the input.
+  * Registration fills the classic `desc` and `usage` statics from `static def` when a class has none.
+* **Node profiles and host policy** (node baseline, phase 3). Off until a host attaches one; existing hosts and graphs are unchanged. [Guide](docs/guide.md#node-profiles-and-host-policy)
+  * `LiteGraph.profiles.attach(graph, {profile, policy})` decides which packs a graph or a canvas uses and offers. Built-in profiles: `standard`, `essential`, `all`, `empty`. A type that is off loads as an inactive placeholder that keeps its values and links, and comes back when its pack is enabled.
+  * A host policy is final. It limits packs, locks packs or the whole profile, and denies actions (`create`, `delete`, `connect`, `edit`, `run`, …) in the graph and node methods, so menus, keys, paste, drop and search all follow it. `edit: false` makes a graph read-only.
+  * `LiteGraph.profiles.canPerform(action, {graph, canvas, type})` returns the decision with a reason for the user. The root graph emits `action-denied`.
+  * Pack manifests gain `tier` (essential, extended, specialist, development) and `requires.packs`. `getMissingNodes()` entries gain `blocked` when a type is registered but off.
+  * `configure` no longer copies `status`, `_subgraph_node`, `_configuring`, `_configureReason`, `_clearing`, `_removingNodes` and `_transaction` from a document onto the graph.
+* **Node baseline, phases 1 and 2.** Additive; existing nodes and packs are unchanged. [Plan](agents/plans/2026-12-22-node-baseline.md) · [Guide](docs/guide.md#two-ways-to-write-a-node)
+  * `LiteGraph.defineNodeType(type, def, methods)` registers a node from its definition: declared slots, properties and bound controls are built for you. Classes registered with `registerNodeType` publish the same definition.
+  * `LiteGraph.checkNodeDefinition(type)` lists where a node differs from its published definition, for the tests of a node pack.
+  * Definitions gain `properties`, `family`, `examples` and `dynamic`.
+  * `tools/node-inventory.mjs` accounts for every registered type, and checks that the 275 types from before this work keep their slots, defaults and results.
+* **Graphs of other node editors.** The optional module `@litegraph/litegraph/interop` (`build/litegraph.interop.js`, `.mini.js`; in no other bundle, registers nothing on load) reads text copied from other editors. [Plan](agents/plans/2026-12-23-multi-format-interop.md) · [Guide](docs/guide.md#graphs-of-other-node-editors)
+  * Node-RED flows are read, edited and written back; unchanged flows come back equal. Unreal Engine graphs are shown with titles, pins, default values, wires, reroutes and comments.
+  * Langflow and Flowise flows, and `{nodes, edges}` of any React Flow app, are read, edited and written back; unchanged flows come back equal. `reactFlowFormat(profile)` makes a format for another tool built on React Flow.
+  * Rete v1 and Drawflow graphs are read, edited and written back; unchanged files come back equal. Drawflow modules are groups, and bends in its wires are reroutes. A format can now read and write bends (`points` of an edge).
+  * BaklavaJS (versions 1 and 2), JSON Canvas (Obsidian's `.canvas`) and n8n graphs are read, edited and written back; unchanged files come back equal. Renaming or copying an n8n node also updates the wires and expressions that name it. A format's node can now carry a `color`, a `size` that is written back, and a text shown on it (`body`).
+  * `tools/convert-graph.mjs` (`lg convert`) converts files of these editors to LiteGraph files and back from the command line. [Guide](docs/guide.md#convert-files-on-the-command-line)
+  * `Interop.load(graph, text)` adds such a graph without a canvas, and `graph.insertFragment(fragment, pos)` does so for any fragment.
+  * Node-RED: credentials in plain fields such as `apiKey` are removed too, not only the `credentials` block.
+  * `registerInterop({only, except, canvas})`, `Interop.read` / `insert` / `write` / `detect`, and `Interop.registerFormat` for other formats. Canvas menu: Paste from another editor…, Copy as Node-RED…; node menu: Show original data.
+  * A [host policy](docs/guide.md#node-profiles-and-host-policy) covers these graphs too: `paste` for Ctrl+V and the dialog, `drop` for dropped files, `import` for Replace graph, and `create` for all of them.
+  * Credentials in pasted text are removed unless `LiteGraph.Interop.KeepSecrets` is on.
+  * Ctrl+V can paste such a graph straight from the system clipboard (`LiteGraph.Interop.PasteDetection`), and copying nodes can also write it (`LiteGraph.Interop.CopyToSystemClipboard`), so the newest copy wins. Both are off for library users and on in `editor_build.html`. Dropped `.json`, `.txt` and `.canvas` files with a foreign graph offer Add to graph or Replace graph (`LiteGraph.Interop.FileDrop`). Node menu: Copy as Node-RED….
+* **Clipboard and drop seams.** `canvas.addPasteKeyHandler`, `canvas.offerDroppedGraph`, and the canvas events `selection-copied` and `graph-text-dropped` (cancelable). [Guide](docs/guide.md#graphs-of-other-node-editors)
+* **Fixes found on the way.** Dropping several files on a node reads each of them, not the first one repeatedly. `canvas.insertFragment` returns `skipped`, the types it could not create, and logs a warning. The loader warns (`input-has-several-links`) when a document has several links into one input; they still load. A pasted or duplicated node keeps the size it was given; it went back to its default size.
+
+* **Headless entry.** `@litegraph/litegraph/headless` (ESM `build/litegraph.headless.js`, CommonJS `build_node/litegraph.headless.cjs`, types `src/litegraph.headless.d.ts` / `.d.cts`) loads and runs saved graphs without a canvas, DOM or editor module. It holds the graph classes, the loader, settings and the other registries, and the basic, events, math, math3d, string, logic and objects nodes. [Getting started](docs/getting-started.md#without-a-canvas) · [Plan](agents/plans/2026-12-22-merged-priorities.md) (M6)
+  * There `LiteGraph.LGraphCanvas`, `DragAndScale` and `ContextMenu` are `null`, there are no link routers or styles, widgets stay plain value objects that still save their values, and `registerWidgetType` ignores the class. The other entries are unchanged.
+  * `tools/fixtures/headless/` has a saved graph stepped on a host clock (`graph.setClock`, `graph.step`): the headless ESM and CommonJS bundles print the same lines as `litegraph.cjs` and `litegraph.full.js`.
+  * `check:types` checks declared against runtime exports for `./headless` (ESM and CommonJS) and for `./core` under `require`; `check:build` loads `./headless` both ways and fails if a canvas, DOM or editor class reaches the headless bundles.
+  * Internal: `evaluateMathExpression` moved from `src/widgets.js` to `src/valuetypes.js`. The bundles still export it.
+
+* **Table editors for map and list settings, and gestures in the shortcuts panel.** [Plan](agents/plans/2026-12-22-merged-priorities.md) (Q1, Q2)
+  * Options → Settings edits `LiteGraph.Canvas.QuickNodes` as a key → node type table (a node type picker, duplicate keys flagged and not saved, unknown types warned about), and `LiteGraph.Canvas.LinkStyles` and `LiteGraph.Canvas.HiddenLinkTypes` as ordered lists with add, move and remove. The stored value and settings files are the same JSON; **Edit as JSON** stays on each row. A setting asks for it with `editor: "map"` or `"list"` and `editorOptions` in its definition, so any other setting can use the same editors.
+  * The **Keyboard Shortcuts** panel (`?`) lists the pointer and hold gestures beside the key bindings (hold Space to pan, hold a key and click, Alt, Shift and Ctrl gestures, the reroute and wire gestures), searchable, with the setting that changes each and a mark when its extension is off. The rows are one table, `DEFAULT_GESTURES` in `src/keybindings.js`; hosts add rows with `LiteGraph.keybindings.gestures.add(rows)`. The guide's gesture tables are generated from it (`bun run docs:gestures`) and `check` fails when they drift.
+* **Host runtime contract, stage 1.** Additive APIs for engines that embed LiteGraph; without them nothing changes. [Plan](agents/plans/2026-12-07-host-runtime-contract.md) · [Guide](docs/guide.md#hosting-a-graph-in-an-engine)
+  * Host clock: `graph.setClock({now})`, `graph.now()` and `graph.step({dt, time, fixed_dt})`. Every inner graph reads the step's timing, so Timer and Delay count simulated time and roots on different clocks step independently without touching `LiteGraph.getTime`.
+  * Phases: `LiteGraph.registerPhase(name, {order, fixed})`, `def.execution.phases` with `onPhase(name, {dt, time})`, and `graph.runPhase(name)`. It enters subgraph instances, skips `graph/function` bodies and NEVER/BYPASS nodes. `LiteGraph.FixedStepper({rate, max_steps})` is a catch-up accumulator. `checkExecution` reports an unregistered phase (`unknown-phase`).
+  * Host context: `graph.host`, read through by inner graphs, and `node.getHost()`; never saved, ignored by `configure` and dropped by the loader.
+  * Error policy: the root's `config.on_error` is `stop` (default, as before), `isolate` (fault the node and skip it until `clearFault()` or restart, keep running) or `continue`. `node-error` carries `{policy, phase}`; `graph-stopped {reason}` fires once per stop.
+  * `graph.visitNodes(fn, {descend, skip_modes})` and `node.getOutputValue(slot)`.
+  * Host metadata: `def.meta.<namespace>` (or `LiteGraph.declareNodeMeta`) in `getNodeDefinition(type).meta`, `listNodeDefinitions({meta})`, `LiteGraph.getNodeSlots(type)`; `_propertiesForSerialization()` is a documented hook.
+  * Capability probes: `LiteGraph.registerCapability(name, {probe, description})`, with the built-ins registered the same way; `graph.checkCapabilities()` gives one issue per missing capability.
+* **Diagnostics store.** `graph.diagnostics` collects a document's problems and notes in one list for a host's diagnostics bar: entries `{code, severity, source, path, message, fix?}`, `report()`, `clear(source)`, `setProvider(source, fn)`, `refresh()` and the event `diagnostics-changed`. It is fed by `node-error`, `event-dropped`, `load-report` and dropped links, and by providers for missing nodes, execution checks and missing capabilities (one `info` per capability per document). Providers rerun after the document changes, so fixing a cause clears its entry; a missing node type that is registered again, or an isolated node, comes with a fix. Nothing is collected until a host reads `graph.diagnostics`. [Plan](agents/plans/2026-12-07-host-runtime-contract.md) (C4) · [Guide](docs/guide.md#hosting-a-graph-in-an-engine)
+* **Link activity and menu item ids for hosts.** [Plan](agents/plans/2026-12-22-merged-priorities.md) (M4)
+  * A built-in, opt-in `activity` link style: while a graph runs, a link lights up for a moment after an event passed through it or its value changed, and a link carrying `true` stays lit. Setting `LiteGraph.Canvas.LinkActivity` (off; on at High quality), with `.Duration`, `.Color` and `.HoldTrue`; or list `activity` in `canvas.link_styles`. It replaces the white event pulse. Off, it costs nothing; on, a stopped graph costs one check per link. `link.last_time` reads the last event time; `canvas.getLinkActivityValue(link)` picks the value compared.
+  * Built-in canvas and node menu items carry stable ids (`canvas.add-node`, `node.rename`, … [listed in the guide](docs/guide.md#links-and-the-view)); a `{command}` item contributed with `LiteGraph.menus.register` takes the command id. `LiteGraph.menus.hide(ids, {canvas})` hides items by id on one canvas or all. Labels and callbacks are unchanged. The menu element carries `data-menu-id`.
+
+# 0.18.3-rc.4
+
+RC4 is `LG/dev` @ `25d5b6e4`: reroute editing, Link tools named outputs and wire selection, drag pan and pan key, keyboard shortcuts, host customization seams H1–H4 and the drawing performance fixes with quality levels. The [RC4 record](agents/executions/2026-12-22-release-rc4.md) links release CI and the nunuStudio re-vendor checks.
+
+* **Host customization seams.** [Plan](agents/plans/2026-12-20-host-customization-seams.md)
+  * Hold-a-key-and-click quick nodes honour the node filter, as the canvas menu does: a key places nothing where the graph does not accept its type. `LiteGraph.Canvas.QuickNodes` can hold a map per filter (`{"shader": {"1": "shader/const"}}`). `quickNodeKeys(canvas)` returns the map that applies.
+  * `build/litegraph.extensions.js` and `.mini.js`: the bundled editor extensions as an ES module over the core bundle, registering nothing on load. `registerBundledExtensions({only, except, canvas})` picks them; package export `@litegraph/litegraph/extensions`.
+  * Selection changes carry a reason: `onSelectionChange(selected, {reason})` and `selection-changed {reason}` (`pointer`, `keyboard`, `context-menu`, `api`); `canvas.withSelectionReason(reason, fn)`.
+  * `canvas.setHighlight(owner, nodes, {color})`, `clearHighlight(owner)`, `getNodeHighlights(node)` and `revealNodes(nodes)`: outline nodes without selecting them, per owner, not saved.
+
+* **Link tools** adds [named outputs](docs/guide.md#named-outputs). Connect an input by name, rebind a wire, or move a name and all its links to another output. Ctrl-click toggles a wire and Ctrl+Alt-drag selects wires for hide, show, delete and endpoint navigation.
+
+* **Faster drawing with reroutes and link styles, and a drawing quality setting.** Zoomed in with Reroute editing, each reroute ring rebuilt the reroute map over every link, so a redraw scaled with reroutes × links (24 ms instead of 13 ms on 900 nodes and 119 reroutes); the map is now built once per redraw, and off-screen reroutes are skipped. Link styles get a per-frame `active(ctx)` check (`canvas.addLinkStyle(handler, {active})`), Link tools uses it, the default `labelled` style caches labels per type pair, and canvas hooks no longer copy their list on every call. `LiteGraph.Canvas.Quality` (`low`, `balanced` default, `high`) sets the visual aids at once, each still tunable; extensions extend it with `LiteGraph.addQualityOptions`. `bun run bench:draw` measures it in Firefox.
+* **More keyboard shortcuts.** Ctrl+G with nothing selected adds an empty group at the pointer (`LiteGraph.Canvas.GroupWithoutSelection`). Holding a key and clicking empty canvas places a node mapped to it, `1` to `5` by default (`LiteGraph.Canvas.QuickNodes`, editable, and `.Enabled`). Extensions can take presses on empty canvas with `canvas.addPressHandler("canvas", …)`.
+* **The view moves while you drag nodes.** Dragging nodes, reroutes or a group near or past the canvas edge pans the view, and holding Space during the drag pans with the pointer. The dragged items stay under the pointer and the drag stays one undo step. Settings: `LiteGraph.Canvas.DragPan.Enabled`, `.Distance`, `.Speed`, `.Acceleration` and `.SpacePan`, all on by default. `LiteGraph.Canvas.PanKey` (default `space`) can add Ctrl, Shift or Alt, held on its own, as a pan key, for touchpads the system turns off while a key is held. Link-drag edge panning shares the mechanism and now also speeds up past the edge, up to twice `LiteGraph.Canvas.LinkPan.MaxSpeed`; inside the canvas it behaves as before.
+
+* Dragging a group now moves the reroutes inside it, including shared points. Ctrl-drag still moves only the frame.
+
+* **Link tools** lets you name or hide a wire, open its menu from a badge and temporarily reveal hidden wires with Alt+L. Link names and visibility survive saving, pasting, reconnecting and ComfyUI 0.4 and 1.0 conversion.
+
+* **Groups when zoomed out, Edit group, multi-line text, search synonyms.** [Plan](agents/plans/2026-12-19-groups-text-and-search.md)
+  * Zoomed out, a press on a group's big overlay title moves the group (`LiteGraph.Group.TitleOverlayDrag`, on), and optionally a press on its body (`LiteGraph.Group.FarBodyDrag` below `LiteGraph.Group.FarZoom`, off).
+  * Right-clicking a group lists **Edit Group** and **Select nodes** first (`LiteGraph.Group.MenuPosition`). The group menu starts with **Edit group…**, a group panel with a multi-line title, colour, font size and properties.
+  * Group titles can have several lines (`LiteGraph.Group.MultilineTitle`, `TitleMaxLines`); `LiteGraph.canvasFillTextMultiline` keeps line breaks. Groups have `properties`, saved only when set.
+  * One title editor: node and group titles use the canvas prompt, in one undo step; a multi-line prompt adds lines with Enter and applies with Ctrl+Enter. `LiteGraph.Node.MultilineTitle` (off) makes node titles multi-line too.
+  * Multi-line text widgets can show several rows on the node (`options.lines`, `LiteGraph.Widget.TextLines`, default 1). Const String has a `multiline` property.
+  * Search tries synonyms for words with no direct match: *text* and *string*, *list* and *array*, *float* and *number*, *bool* and *toggle* (`LiteGraph.Search.Synonyms`, `NodeSearch.registerSynonyms`). A test keeps every core node described and tagged.
+
+* **`lg setup`: one place to check and fix the setup.** `./lg.sh setup` (`lg setup` on Windows, `bun run setup`, `npm run setup`; alias `doctor`) checks Bun, Node against `.nvmrc`, npm, Python, git, the dependencies against `package-lock.json`, the local build and Firefox, then offers each fix: the dependency install (Bun from the npm lockfile, else `npm ci`), the build, and the official Bun installer, which runs only after a yes. `--check` exits 1 when the gate cannot run, `--json` is for tools, `--yes` runs the automatic fixes and `--install-bun` adds the installer. The menu has a **Setup check**, and `lg start` and the menu point to `lg setup` when dependencies or Bun are missing. New scripts `editor:bun:watch` and `graphrunner:bun:watch` restart the servers with `bun --watch`. [Bun track](agents/plans/2026-12-19-bun-track.md)
+
+* **Custom outputs off by default.** **Create output**, **Expose as output** and output widgets need `LiteGraph.Node.CustomOutputs` (*Allow custom outputs and output widgets*) or `static allowCustomOutputs = true` on the node type; disabled entries name the setting. A computed output never offers a widget; one found in an older document is read-only and shows the output's value instead of replacing it. A custom event output gets a button that fires it, also after reloading. The node API (`exposeSlotValue`, `attachSlotWidget`) is unchanged.
+* **Color** widget node (`widget/color`): a colour picker that publishes a colour value and fires `change`; it is the default node for a colour input.
+* Long context menus fit the space below where they open (also when scaled) and scroll with the mouse wheel; the wheel over a menu no longer reaches the canvas.
+* The link menu opens on a right click as well as a left click on the link centre, with **Insert node…**, **Add reroute**, **Go to source**, **Go to target** and **Delete link**.
+* **Jump** ranks whole and leading title matches first, shows the group a node is in, and says how many matches are beyond the first 100.
+* **Bun is the default toolchain; npm and Node 22 remain supported.** Scripts that chain scripts (`check`, `check:all`, `check:fresh`, `check:classic`, `start`) run through `tools/run-scripts.mjs`, which keeps the package manager that started them, so `bun run check` stays on Bun and `npm run check` on npm (`LG_PM` overrides). The local CI runs `bun run check` when Bun is installed (`LG_CI_PM=npm` restores `npm run check`); the install stays `npm ci`. `package-lock.json` is the only lockfile: `bun install --frozen-lockfile --ignore-scripts` installs the same versions, and `bun.lock` is git-ignored. Docs lead with Bun commands. Jest, the node:test suite and the package check still run on Node. [Decision 0013](agents/memories/decisions/0013-bun-first-toolchain.md)
+
+* **Demos rebuilt.** The Basics, Flows, Audio and MIDI, Graphics, Editor-and-widgets and Network demos are richer scenarios with one visual language: a header note, titled colored sections that read left to right (controls, sources, logic, events, state, outside world, results), role-colored nodes and a guide with steps and an expected result for every demo. Among them: Counter panel, Coin flip, Times table, Turnstile, Calculator board, Signal lab, Savings plan, Order form, Welcome tour, Sound lab, Generative melody and Node features gallery. New: **Street lights at dusk**, **Synth voice with LFO** and **Canvas drawing**. Menu ids are unchanged. Four files frozen as legacy-profile compatibility fixtures stay byte-identical under a hidden Historical category; their rebuilt demos have new files.
+* The demos are authored in code (`tools/examples/`, `npm run examples:build`), which checks overlaps, frame size and one link per event output; `tools/examples/run-demo.mjs` prints what a demo's result nodes show after a headless run.
+* `apps/editor/js/demos.js` is refactored: the same nine `features/*` demo node types with the same slots, without the unused demo functions.
+* Operation and Condition nodes show a custom title instead of always showing `A + B`; the default title still shows the operator.
+
+* **Workflows menu.** The current editor's **Demo** menu and **Load** button become one **Workflows** menu: Empty, Demos, named browser saves under **My workflows** (delete with confirmation), and **Recovery** for the page backup and the last save. Saves keep the existing `litegraph.workflow:<name>` and `graphdemo_save` keys, so earlier saves still open. **Download** names the file after the workflow. Opening a workflow still asks before discarding changes, stops playback and closes stale reports and notices; an unreadable save shows a notice without touching the graph. The legacy editor keeps its Demo menu.
+* **Quick start** adds a connected example, node browsing, framing and organization. The pack generator wraps category groups across rows.
+* **Jump** (Alt+J) finds and frames groups, annotations and nodes. Drags align nodes and groups with visible guides (`LiteGraph.Canvas.SnapToItems`); Shift suppresses them.
+* The group header button opens a group menu instead of muting on click. **Mode for all nodes** remembers each node's prior mode and **Restore previous node modes** brings it back, also after saving and reopening. `toggleGroupMuted` is unchanged.
+* Search, Add Node and the Nodes palette leave out hidden nodes and hidden packs (`hidden: true` on a node `def` or a pack manifest). The editor's demo helpers live in a hidden `litegraph/editor-demos` pack.
+* Opening a subgraph with an event input or an input without a registered value editor no longer stops canvas rendering.
+* Space pans after clicking Play or Step, with a hand cursor while panning.
+* Empty automatic inputs show only their socket label, so Plot and other drawing nodes stay visible; hover the label and click **+** to set a value.
+* Link hover shows a card with the output name, type and a bounded value sample. Toggle, slider, colour and vector widgets fit narrow nodes, and the slider shows its value again when it has a label.
+
+* **Operator search.** `>`, `<=`, `!=`, `&&` and `a>b` match whole operators: Compare's presets, Condition (its OP values), titles and slot names; `>` no longer lists `->` conversions. Words such as *greater*, *less*, *not equal* and *and* find the same nodes, and *gives boolean* / *takes number* filter by slot type. `NodeSearch.OPERATORS` holds the vocabulary. Settings `LiteGraph.Search.Operators` and `LiteGraph.Search.TypeWords`.
+* **Tooltip profiles.** The node card can show on node hover, title hover, selected, selected + title hover or never (`LiteGraph.Node.TooltipMode`); widget and socket cards have their own switches. A short profile shows title, type and optionally the mode; an optional **?** in the title shows the full description. The link card can be switched off or take the shared style. Cards fit their text.
+* **Socket value cards.** Hovering a socket shows the same value card as a link's centre (name, type tag, coloured value, *no value yet* before a run), beside the socket. `LiteGraph.Node.SocketCard` `tooltip` restores the plain card.
+* **Interactive tooltip** (opt-in, `LiteGraph.Node.TooltipInteractive`): a card you can hover into, select text in and edit the title and description, one undo step each.
+* **Link drop choices.** A link dropped in empty space from a connected slot asks: a new node, or insert into one of its links, outlining the node an insert goes to. Shift-dragging a connected input onto another input asks: move, keep both, or cancel. `ContextMenu` gained `onClose` and per-entry `onHover`; `LinkConnector.dropOnNode` takes `{keepOriginal}`. Settings `LiteGraph.Canvas.LinkDropChoices`, `ReconnectChoice`.
+* **A moved link comes back when its menu is dismissed.** Dragging a link by its centre into empty space opens the new-node menu as before; closing it without connecting a node puts the link back, without an undo step. A connected node makes the move one undo step. `LiteGraph.Canvas.MovedLinkOnDismiss` `remove` keeps the link removed; `LinkConnector.dropOnEmpty({hold})` returns a `held` move to settle.
+* **Group title overlay** (opt-in, `LiteGraph.Group.TitleOverlay`): between two zoom levels, group titles are drawn over their nodes.
+* **Live mode visibility.** Nodes can be shown or hidden in Live mode (`flags.live`, saved), from the node menu, Details, or **Edit Live visibility** while live. Watch is shown by default (`static live`, setting `LiteGraph.Canvas.LiveClassDefaults`).
+* **Wire hit testing.** `canvas.hitTest(x, y)` says what is under a point: a slot, node, reroute, a link's centre marker, the wire itself (with the segment between reroutes and the position along it), a group, or empty canvas. Grab sizes are screen pixels at any zoom (`LiteGraph.Canvas.Reroute.WireHitRadius` 6, `HitRadius` 9). Pointer gestures are unchanged; this is step R1 of the [reroute plan](agents/plans/2026-12-19-reroutes-and-wire-editing.md).
+* **Drop a link on a reroute.** From an input, it is fed by the reroute's source through the reroute; from an output, every link through the reroute is rewired to it and keeps its route; a floating chain on an input becomes a link again. A ring and a hint show what the drop does, or why not (type, own source, self-feed); one undo step. `LinkConnector.planRerouteDrop`, `dropOnReroute`, `lastRefusal`.
+* **Reroute gestures.** A double click on a reroute selects its chain instead of removing it (`LiteGraph.Canvas.Reroute.DoubleClick` `remove` restores the old behaviour). Alt+click removes one reroute and keeps its links; Shift+Delete deletes the selection with the links through its reroutes (`litegraph.edit.deleteWithLinks`, `deleteSelected({withLinks})`). `LiteGraph.Canvas.Reroute.Drag` `link` makes a plain drag start a link and Shift-drag move. `canvas.selectRerouteChain(reroute)`.
+* **Waypoints while dragging a link.** Press R while dragging a link (or click empty canvas in click-to-connect) to drop a reroute and go on from it; the link runs through them in order, as one undo step, and Escape removes them. Released on empty space they stay as a floating chain, and a node picked from the release menu is routed through them. The release menu has **Add reroute here**. A moved link dropped on empty space now gives its reroutes to a node connected from the menu. `LiteGraph.Canvas.Reroute.Waypoints`, `canvas.addLinkWaypoint`, `LinkConnector.addWaypoint`, `graph.addFloatingLink`.
+* **Settings files.** `LiteGraph.settings.toJSON()` and `load(file)` write and read `.lgsettings.json` files: each value is checked (`settings.check`) and refused values are reported with a reason; `strict`, `prefix`, values kept for extensions not loaded yet, and `asDefaults` for a host's startup file. **Options → Settings** has **Export settings…**, **Import settings…** and **Reset settings…**. The editor loads `?settings=<url>` (same origin) as defaults. Example: `apps/editor/settings/classic-reroute-gestures.lgsettings.json`.
+* **Every setting is complete:** a tooltip, labelled choices and a number range for every setting of the core and the bundled extensions, a description for each toggleable extension (shown on its enable switch), and `test/settings-quality.test.js` to keep it so. Favourite and recent palette types are stored state and leave the Settings tab.
+* **Reroute editing is an extension.** The core keeps basic, compatible reroutes: load, save and draw (ComfyUI 0.4 and version 1), floating reroutes, a drag moves one, Shift-drag starts a link, a double click selects, and the link marker opens its menu or moves the target end. The advanced gestures and their `LiteGraph.Canvas.Reroute.*` settings move to the **Reroute editing** extension (`litegraph.reroutes`), on by default, so nothing changes until it is switched off (**Settings → Extensions**). `LiteGraph.Canvas.Reroute.DoubleClick` gains `none`. Extension enable switches now have a tooltip (the extension's description).
+* **Canvas interaction hooks** (experimental): `canvas.addPressHandler`, `addLinkDragKeyHandler`, `addClickConnectHandler`, `addLinkDropTarget`, `addContextMenuHandler`, `addOverlay`, `addReleaseSettler`, `addNodeDragEndHandler`, and the menu locations `link` and `link-release`, so extensions change pointer and link behaviour without patching the canvas.
+* **Every reroute gesture is a setting.** The key (`WaypointKey`, R; empty for none), the click-to-connect click (`ClickToConnectClick` `waypoint` / `end`), the wire double click (`WireDoubleClick`), the wire menu (`WireMenu`), Alt+click (`AltClick`), drops on reroutes (`DropOnReroute`), **Add reroute here** (`ReleaseMenuReroute`) and the route a menu node takes (`MenuNodeRoute`), all under `LiteGraph.Canvas.Reroute.*` with tooltips in the editor's Settings tab.
+* **Reroutes on a wire.** Drag a wire anywhere along it to add a reroute and bend it, in the segment you grabbed; a double click adds one; Alt+click deletes the link; a right click opens the link menu with **Add reroute here**. **Changed:** a plain drag on the link's centre marker adds a reroute instead of moving the link; Shift-drag moves the link, and `LiteGraph.Canvas.Reroute.WireDrag` `move-input` restores the old drag (`off` leaves wires to panning). `LiteGraph.Canvas.Reroute.NodeOnWire` `insert` (off by default) inserts a single unlinked node dropped on a wire. `graph.addReroute(pos, link, {segment})`, `canvas.insertRerouteOnWire`, `canvas.wireAt`.
+* **Fewer reroutes by accident (changed defaults).** A drag on a wire body now pans and selects like empty canvas; reroutes are added by a double click on a wire, or by dragging a link's centre marker, the only drag that makes one (`LiteGraph.Canvas.Reroute.WireDrag` `reroute` and `MarkerDrag` `move-input` give the earlier drags back). A link that runs through reroutes draws no centre marker: its reroutes are its handles (`LinkMarkers` `last` / `all`). Dragging a floating reroute starts a link through its whole chain, from or to the side it hangs from (`FloatingDrag` `connect-here` / `move`; `LinkConnector.startFromReroute(reroute, graph, {wholeChain})`). A right click on a reroute opens its link's menu with **Select chain** and **Remove reroute**, and hovering it shows the link card (`Menu`, `HoverCard`; `canvas.showRerouteMenu`, `getRerouteMenuOptions`).
+* **Auto-connect keeps existing links.** It uses inputs that have no link, never replaces one (`LiteGraph.AutoConnect.ReplaceLinks` restores replacing), and lets unconnected outputs pick first (`FreeOutputsFirst`, `ConnectedOutputs`). `graph.autoConnectNodes(from, to, {replace, freeOutputsFirst})` returns the links made; `node.connectByType` takes `doNotUseOccupied`.
+* **Group title overlay at every zoom out:** `LiteGraph.Group.TitleOverlayMinZoom` defaults to 0, so the titles stay when zoomed out all the way.
+* **Reroute drawing.** With Reroute editing on, a reroute is a ring with an arrow showing the flow; spline curves pass smoothly through reroutes instead of looping when a route turns back; hovering a reroute highlights its links along their whole path; a handle on a hovered ring starts a link through it; an unconnected reroute shows a hint. Settings `LiteGraph.Canvas.Reroute.Shape`, `RingSize`, `Tangents`, `ChainHover`, `Nub`, `FloatingHint`. Canvas hooks `addRerouteRenderer`, `addLinkPathDirections`; `LGraphCanvas.pathTangents`, `canvas.getRerouteFlow`, `canvas.over_reroute`; the spline router takes direction vectors (`vectorDirs`). A press on a reroute now uses the same grab distance as `hitTest` (`LiteGraph.Canvas.Reroute.HitRadius`, at least the drawn size). A floating chain of one reroute no longer draws a centre circle.
+* **Reroute commands.** **Straighten reroutes** (`Q`): the selected or hovered reroutes line up with their source, like Unreal's Q (`LiteGraph.Canvas.Reroute.StraightenTo` `target` for the input side), also in a reroute's menu; **Select the chains**; **Remove the reroutes on links** (links stay; shared reroutes stay for the other links); **Insert a reroute** (`R`) on the wire under the pointer. Commands `litegraph.reroute.*`; `graph.straightenReroutes(ids, {to})`, `graph.unrouteLinks(links)`.
+* **Legacy Reroute nodes run.** ComfyUI's `Reroute` node is a built-in pass-through node type (hidden from the add-node lists): documents made with it load, run (values and events, in the editor and the runner) and save unchanged; its output takes its source's type. **Convert to a native reroute** (node menu, command `litegraph.reroute.convertNodes`) and **Convert to a Reroute node** (reroute menu, `litegraph.reroute.convertToNodes`) turn them into native reroutes and back, keeping every route, as one undo step. `LiteGraph.Compat.RerouteNodesOnLoad` `convert` does it on load. `graph.convertRerouteNodes`, `graph.convertReroutesToNodes`, `RerouteNode`, `isRerouteNode`; menu location `reroute`.
+* **Settings reference and a wires guide.** [docs/settings.md](docs/settings.md) lists every setting of the core and the bundled extensions (id, name, type, default, values, tooltip, and the core or extension that defines it), generated from the registry by `npm run docs:settings`; a test fails when it is stale. The guide's new "Wires and reroutes" section gathers the reroute docs, with one table of every wire and reroute gesture, whether the core or the Reroute editing extension provides it, and its setting.
+* ComfyUI version 1 export writes subgraph definitions in the version 1 form too: top-level `reroutes` and `parentId` on links, instead of 0.4's `extra.reroutes` and `linkExtensions`.
+* **Faster snapping.** Alignment compares only nearby nodes and groups (`LiteGraph.Canvas.SnapRange`, `SnapMaxItems`), found through a grid: about 0.37 ms instead of 10.7 ms per pointer move on a 5000-node graph.
+* Connected sockets without a value yet keep their name instead of showing `undefined` or `null`, and their hover card says *no value yet*. A computed `null` still shows in the card. The Watch value display shows its input name until a value arrives.
+* Socket hover cards sit beside the socket, outside the node, so they no longer cover the hovered knob or widget; without room there they go above or below the hovered row. No node or link card is drawn while a context menu, such as the link insertion menu, is open.
+
+* Fixed side panels (Options, node panel) losing their title, search toolbar and tabs when a switch was toggled after scrolling down: the hidden switch input no longer scrolls the whole panel.
+
+* Fixed `bun run editor` and `npm run editor` failing with `ENOSPC` when the Linux file watch limit is exhausted.
+
+* **Live editor extension switches.** Auto Connect, Quick Connect, and Graph Status can be switched off and on from Options. Their graph and viewport contributions clean up independently. A shortcut assigned to an inactive extension uses the available default and restores its saved assignment on re-enable.
+* **Node Packs and View Tools.** Their live switches close each viewport's missing-nodes report or extension-owned minimap. Minimap visibility is restored from the saved preference on re-enable, and host-owned minimaps stay visible.
+
+# 0.18.3-rc.3
+
+RC3 marks the verified host dependency/render-check closure as a new linked checkpoint. Library package/runtime metadata and the host vendor are promoted together; previous release tags remain unchanged. The [RC3 closure](agents/executions/2026-12-14-rc3-closure.md) links full release CI and exact host build/save/reopen/export proof.
+
+## Host integration
+
+* [Post-RC2 host closure](agents/executions/2026-12-13-host-dependency-render-checks.md): resolve all 13 recorded production dependency findings, track the root lock and compile browser JSHint from patched sources. The standalone runtime remains byte-identical to RC2.
+* Calibrate only Portal/Star Wars software-rendering case budgets; the complete 163-case host gate now passes without a CLI timeout override or baseline/assertion changes. Production save/reopen and ZIP playback pass. RC0, RC1 and RC2 tags remain unchanged.
+* Review recent Tentone changes for selective integration; ISP/NodeScript removals are not imported.
+
+# 0.18.3-rc.2
+
+RC2 carries the post-RC1 loader compatibility repair and reference cleanup into a linked release checkpoint. Accepted current/legacy policies and saved graph topology remain unchanged.
+
+The [RC2 closure ledger](agents/executions/2026-12-13-rc2-closure.md) links full library release CI, the 277-file host publication and actual binary save/reopen/ZIP playback. It explicitly records two host render-case timing limits and the existing host dependency audit findings; it does not claim an all-green stock host suite or a clean host audit.
+
+## Fixed
+
+* **Host loader override compatibility:** the linked nunuStudio follow-up restores public `ObjectLoader.parseObject()` dispatch for projects and descendants while keeping canonical preflight before resources. Nested imports have independent choices and restore their outer scope on success or failure.
+
+## Documentation
+
+* The compatibility reference distinguishes historical proposals and tagged acceptance from the [post-RC1 follow-up](agents/executions/2026-12-12-loader-dispatch-followup.md). Kept configuration explicitly documents retained unused subgraph definitions. RC0 and RC1 tags remain unchanged.
+
+# 0.18.3-rc.1
+
+Production acceptance: the [RC1 closure ledger](agents/executions/2026-12-12-rc1-closure.md) links the host publication rebuild, canonical save/reopen and exported ZIP playback proof, with unchanged RC0 tags.
+
+## Fixed
+
+* **Kept graph ownership:** `configure(data, true)` retires replaced node owners, detaches old groups and clears obsolete lookup/link/route state before IDs are reused. Async cleanup remains observable through `whenIdle`, even when another owner throws. Graph identity, retained settings, clock and active scheduling remain intact; no Stop/Start callbacks are replayed. An obsolete pending start is canceled.
+* **Canonical host behavior policies:** the linked nunuStudio loader adopts profiles on shared, unused and local behavior definitions before resource construction, so save-before-Play and fresh playback preserve one deliberate choice. Explicit policies and input data are preserved.
+
+# 0.18.3-rc.0
+
+## Known limitations
+
+* The [independent completion review](agents/audits/2026-12-11-rc0-independent-review.md) identifies missing profile adoption for historical nunuStudio shared/local behavior definitions and older tracked host application outputs. The verified source-integration checkpoint does not close those paths.
+* The pre-existing `configure(data, true)` path can orphan displaced resource owners; it needs a separate compatibility review and cleanup repair.
 
 ## Added
 
+* **Versioned compatibility profiles (NBC-4/5):** document/node `litegraph_compatibility` markers preserve explicit current/legacy semantics through clone, nested/linked graphs and reopen. Ambiguous affected imports require a deliberate profile, with typed host/resolver APIs and an editor choice. The dry-run-first `tools/migrate-compatibility.mjs` adopts metadata without rewiring and keeps non-overwriting backups.
+* **Explicit graph owner disposal:** `LGraph.releaseResources()` releases owned resources without clearing saved nodes/interfaces; pending cleanup remains observable through `whenIdle`. Ordinary legacy network Stop retains its session; owner disposal/reconfiguration/removal always releases it and retires host callbacks.
+* **Historical output policies:** legacy Selector/Property Reader holds and Image's completed edit-to-step frame are explicit, while current defaults and stale-resource/security fixes remain. File/JSON/Script contracts are unchanged. Historical source fixtures, native image ownership and metadata-only bundled-example migration have compatibility coverage.
+
+* **Host-approved WebSocket objects:** `network/websocket.registerObjectDecoder(name, decode)` installs a synchronous, per-node converter with an idempotent disposer. Unknown markers still stay plain data; MIDIEvent remains built in. Converter failures/async results fall back safely, and registrations are not saved or cloned. Catalog entries add type-only `RemoteObjectDecoder`, `WebSocketClientNode` and `WebRTCNode` interfaces.
+
+* **Pack flavours:** `LiteGraph.packs.registerFlavor({id, title, description, packs})` names a selection of packs that the palette, the search box and the Add Node menu offer; the others stay registered and loadable, and `is:all` in a search lists them. Built-in flavours `all` (default), `scripting`, `media` and `web`; `setDefaultFlavor(id)` for hosts; the user's choice in `LiteGraph.Packs.Flavor`, and single packs turned on or off in `LiteGraph.Packs.Tunings` (`setOffered`). `isOffered`, `offersType`, `describeOffers`, `subscribeOffers`, `palette.offers`. [Host runtime contract](agents/plans/2026-12-07-host-runtime-contract.md) B5.
+
+* **Host seams from the nunuStudio audit:** `LiteGraph.palette.list`, `groups` and `searchGroups` take `graph` and then keep only the types whose `filter` equals the graph's, as the canvas menu does (`acceptsInGraph(type, graph)`). `LiteGraph.setIdSource(fn)` makes new graph, subgraph definition, slot and fragment ids reproducible for generators and tests. An automatic node replacement that drops a link now logs a `graph/load` warning naming the node and slot; `configured {replaced}` still lists them. [Host runtime contract](agents/plans/2026-12-07-host-runtime-contract.md) D4, C6 and C5.
+
+* **Node search learns undeclared slots safely:** the setting `LiteGraph.Search.ProbeSlots` (`safe` by default, `all`, `off`) lets the search box and the palette create one node of a type that declares no slots, once, to rank it for a dragged link. `safe` skips types with `audio`, `midi`, `network` or custom capabilities. Before, the box never did, so with the editor's type filter a dragged number offered 5 nodes instead of 85. `search`, `contextMatch`, `matchesQueryFilters` and `knownSlots` accept `probe: "safe"`; `NodeSearch.mayProbe`, `probeSetting`, `PROBE_SAFE_CAPABILITIES` and `packTitle`; `usage.subscribe(listener)`; `listSearchProviders()` entries gain `detachable`.
+
+* **Node search metadata:** node definitions have `tags` (shown labels) and `keywords` (hidden synonyms), from `static tags` / `static keywords`, `static def`, the pack manifest's `tags` and tags derived from the execution declaration and event slots. `LiteGraph.declareNodeSearch` adds them to registered types. The built-in packs and common nodes are tagged (for example *Lerp*: `mix`, `interpolate`). `getNodeSearchText` includes them; ranking uses them.
+* **Node search box:** rewritten as `NodeSearchBox` (`src/searchbox.js`); `showSearchBox` keeps its options, hooks and return value. Rows show the title with the matched letters, the category, slot types with the connecting slot marked, badges and a favourite star; a details pane shows description, usage and slots; the footer shows the count and the sort mode. The dragged link's type is a removable chip instead of two slot-type lists (`LiteGraph.Search.TypeSelects` brings the lists back). An empty query browses favourites, recents and categories. New keys: Shift+Enter (add and keep open), PageUp/PageDown, Ctrl+Home/End, Alt+1…9, Tab completion, Ctrl+D, →/← in categories. Listbox ARIA (`role=combobox`/`listbox`/`option`, `aria-activedescendant`). Settings `LiteGraph.Search.Limit` (100), `.Debounce` (60 ms, was 250), `.ShowDetails`, `.ShowSlots`, `.GroupBy`. The prefixes `c:`, `s:`, `p:` and `t:` list their values (`listQueryPrefixes`). `search()` gains several contexts, `contextMode: "rank"`, `generic`, `probe` and `accept`; `knownSlots(def)`.
+* **Node search providers:** `LiteGraph.nodeSearch.registerSearchProvider({id, kind, items, create | insert})` adds kinds of results that rank with node types (text, slot types, usage, sort). Built-in providers: `presets` (the search box extras of `registerSearchboxExtra`, now matched with the full query and ranked instead of listed first by substring) and `subgraphs` (the document's subgraph definitions, inserted as linked instances, connected to a dragged link). `search(text, {providers, graph})`; results gain `kind` and `id`; `providerItems`, `resolveItem`, `insertItem`, `NodeSearch.applyPresetData`.
+* **Node search ranking and usage:** results rank by favourites, recently inserted types and a frecency of insertions (`LiteGraph.nodeSearch.usage`: `record`, `toggleFavorite`, `count`, `frecency`, `clear`), on top of the text and slot scores; dragging from a node favours its category and pack, and deprecated or experimental types lose a little. Settings `LiteGraph.Search.Weights` (presets `balanced`, `strict`, `habit`), `LiteGraph.Search.Sort` (`relevance`, `az`, `category`, `recent`, `frequent`) and `LiteGraph.Search.RememberUsage`; counts in the hidden `LiteGraph.Search.Usage`. `configure({preset, weights, sort, halfLife})`, `registerRanker`, `rankState`, `rankBonus` and `sortResults` from code. The search box and the palette record insertions and share favourites and recents (the palette shows 12 of the 30 kept). Options → **Forget node search history** clears recents and counts.
+* **Node search query language:** `"phrases"`, exclusions with a leading `-` (`-vec3`, `-"to string"`, `-c:math3d`), `p:pack`, `#tag` / `t:tag`, `is:favorite|recent|deprecated|experimental` (the last two also show what the settings hide), and `i:` / `o:` alone for "has inputs / outputs". Filter values with spaces go in quotes. `LiteGraph.nodeSearch.registerQueryPrefix` adds prefixes and `listQueryPrefixes` lists them; `parseQuery` returns each token with its position. Queries without the new syntax parse as before.
+
+## Changed
+
+* **Node search polish:** letters in order (the subsequence tier) use the tightest match and must sit closer in words of up to 4 letters, so `add` no longer finds *Delay* or *Destination*. Highlighted letters follow the title as written when normalizing changes its length (Hangul, kana with voicing marks, ligatures). The search box returns near the pointer when its list gets shorter, outlines the row Enter adds, shows the details of the row under the pointer, shortens multi-type slot chips, keeps the footer's sort list readable and shows pack titles instead of ids. The open Nodes palette follows stars and recents set in the search box.
+* **Nodes palette search:** queries use the same ranking, sort and category or pack grouping as the canvas search box. Results are flat and ranked by relevance by default. Browsing with an empty query keeps the pack and category tree and Recent list.
+* **Node search box rows:** a row's text is no longer the node type: the type is in `data-type` (as before), the title and other parts are in child elements (`.lg-sb-title`, `.lg-sb-path`, …). At most 100 rows show by default (was unlimited), and an empty query browses favourites, recents and categories instead of listing every node.
+* **Node search matching:** forgiving and faster. Words split on camelCase and punctuation, initials match (`tuc` → *toUpperCase*), typos match (one edit from 4 letters, two from 8), and letters in order match last. Tags, keywords and the pack are searched with their own weights, and words in query order rank higher. Results carry the matched title ranges. The search keeps an entry per definition and caches slot types, so typing never constructs nodes. The setting `LiteGraph.Search.Fuzzy` and `LiteGraph.nodeSearch.configure({fuzzy, weights})` tune it. The ranking differs from 0.18: for example `trig` now finds *Trigonometry* before *TriggerEvent*.
+* **Node search while dragging a link:** results are graded by slot type (exact, multi-type member, related, wildcard; `NodeSearch.slotMatch`), with `LiteGraph.isValidConnection` as the guard. Wildcard nodes such as *Watch* are offered for a number output, ranked after exact types and marked generic, instead of in a separate pass; event outputs find action inputs. Inserting a result connects the slot the search found (a node with `*` and `number` inputs gets the link on `number`). `i:` / `o:` filters accept compatible slots the same way. `search(text, {context, fallback})` returns each result's `slot` and `group`. A word that matches only the category part of a type (`string` in `string/toFixed`) now scores as the category, and all words inside one title earn a bonus.
+
+
+## Added
+
+* Click a socket to pick up a wire and click again to connect or open the connection menu. Escape cancels, and Shift-click reconnect keeps the original wire in place until the drop. The default-on setting can be disabled for drag-only editing. Typing in the empty-drop connection menu opens compatible node search at the drop point.
+* The editor adds contextual shortcuts for the right-click menu, Details, fitting the graph, zooming, and panning. A searchable Keyboard Shortcuts panel supports rebinding, conflict confirmation, and restoring defaults. Registered commands emit `command-executed` on their canvas.
+
+* `npm run capture:examples` captures the visible examples through the local Firefox driver, with selectable editor pages, narrow-screen captures and a JSON workability report.
+
+* Preview nodes can opt into background drawing at overview zoom with `draw_background_in_overview`.
 * Automatic typed input widgets share their local value with Details and declared property bindings. Selected nodes can show or hide these editors or inherit the graph and editor preference. The math family preserves saved operands while wired, including when a wire carries `undefined`.
 
 * Restored the **legacy editor** with its original shell and a catalog of original and new upstream-compatible demos. Both editors link to each other from the toolbar. The minimal legacy editor and canvas embed example have their own pages.
@@ -15,12 +300,90 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 ## Changed
 
+* The Basics pack includes actionable per-node usage text and explicit class implementations for Length and Not. Saved type IDs, property names and port ordering are preserved.
+* Shared node slot readers handle invalid indices and detached connections safely; connection predicates consistently return booleans. Input type declarations include named lookups and nullable/legacy numeric results.
+
+* Socket and widget labels are visible by default at editing zoom, including on narrow nodes. Canvas options offer hover-only labels and separate overrides for near, midrange and overview zoom.
+
+* Connected socket values appear on hover by default, with tooltip-only, always-visible, and hidden modes. Open Details from the node menu or toolbar. Binding actions share compact, color-coded icons and tooltips across the inspector and menus. Socket, widget, and node tooltips share the existing canvas tooltip style and visibility, with adjustable font size, maximum width, and three style presets.
+
+* Full local CI verifies the dependency-free core against an installed tarball on Bun and Node, including graph persistence and missing optional integrations.
+
 * Number widgets support click-to-replace typing and wheel steps. Connected input rows dim their live values, and wired number and choice widgets hide their edit arrows. As the canvas zooms out, controls become compact editable widgets below 100%, with an optional centred node type at overview zoom. Tooltips stay readable at screen size, group titles show their full text on hover, and keyboard menu filters appear as you type. Settings control both thresholds, live previews, type colors and text shade.
 * Compact **Sequence** nodes start with two inputs and two outputs, add spare ports as connections change, and offer horizontal and vertical layouts. Collapsed base nodes show an editable primary widget or a value preview where available. Built-in nodes declare more specific data types. Event markers are smaller and dedicated execution arrows default to the node title, with placement and port controls in the node menu. Link labels are on by default and use the slot types at both ends. The canvas menu displays **Options**.
 
 ## Fixed
 
-* Bun release checks now isolate integration test files. The legacy random-console demo reproduces its recorded values, the built-in catalog starts with a clean registry, and the browser module fixture checks successful evaluation and errors on both runtimes.
+* **Node logger on Bun:** reject ancestor cycles before native JSON serialization so cyclic logs keep the existing invalid-JSON result promptly. Shared sibling references and `toJSON` formatting retain standard JSON behavior.
+
+* **Optional Socket.IO server security:** pin Engine.IO 6.6.13 for GHSA-c8pq-854x-25q2 (bounded polling request buffering). Core remains dependency-free; the existing ws 8.23.0 pin and host protocols are unchanged.
+
+* **Remaining node-base compatibility:** Libraries accept callback-only and Promise managers, suppress obsolete responses, report empty searches correctly, and retain the saved `load` port alongside the historical `register` action. Introspection keeps live graph references and guards recursive stepping. Containing-subgraph removal releases opted-in resources without deleting saved interfaces. Node Sys preserves linked false/zero, owns concurrent direct children through actual close, cancels detached observers, and repairs service status/discovery/fallback helpers. Existing port positions, property defaults, modes and ordinary Stop policies remain.
+
+* **Shader graph compatibility and ownership:** preserve saved dynamic ports/Uniform links and legacy Step value wiring; dedicated execution ports do not become uniforms. Correct GLSL function signatures, cubemap uniforms and stage helpers. Shader-owned programs/targets clean up on replacement/removal, while input textures stay borrowed. LiteGL rebuilds internal caches after native context restoration; repeated recovery and feedback are verified on WebGL 1/2. Successful native Shader edits retain program identity, and failed edits keep the prior program while freeing failed allocations.
+
+* **Gamepad host metadata compatibility:** restore the exact historical `zero`, `buttons`, `mapping`, `mapping_array` and hat constants on the registered node constructor. The 13-label host table remains separate from native button indices; native sampling, output ports and saved graphs keep the current fixes. The catalog adds a type-only `GamepadInputConstructor` interface.
+
+* WebRTC restores the Promise-returning `handleOffer` / `handleAnswer` host helpers as deprecated adapters to the guarded signaling queue (one warning per helper, no removal date). `setupDataChannel()` again accepts a host-assigned channel without arguments, keeps the same channel open and releases previously bound channels after host reassignment. SDP completion remains separate from ICE gathering; retired peers cannot publish late results.
+
+* Details no longer creates undo entries for property edits that are vetoed or normalize back to the current value. Accepted drag previews still form one undo step. Historical Basics workflows now cover saved ports and geometry, Script C, File sources and decoding, Console arguments, Watch migration/displays and shared editor compatibility.
+
+* Node search box: Enter or the arrows while an input method composes no longer add a node or move the selection; ← in a typed `c:` filter no longer clears it; a click on the details pane or footer no longer leaves the keyboard (and Esc) without a target; Ctrl+C and other keys that change no text keep the selected row; Alt+1…9 work with Option on macOS and use the rows of the text just typed; Ctrl+D acts on the first row like Enter; a star toggled while browsing moves the row between Favourites and Recent at once; Shift+Enter from a dragged input no longer moves the link from the first new node to the next; splicing into a link no longer offers subgraph definitions, which cannot be spliced; the node goes to the canvas centre on high-DPI screens when the box opens without a pointer event.
+* Node search: `is:favorite` and `is:recent` check presets and subgraphs by their own key; the same-pack ranking bonus applies (it compared pack objects); a search provider whose `items()` returns something that is not a list is skipped instead of breaking the search.
+
+* The node search dialog stays within the viewport at canvas zoom. Choosing a sort from its footer also updates the effective order when a host configured a sort override.
+* Query-dependent node search providers insert the item shown in the search box. Palette recents apply the row limit after filtering to registered node types.
+
+* WebGL texture and FX passes render through scratch space when a sampled texture also serves as the destination. Texture nodes that reuse an input still publish that texture, and Lens, FX and Vigneting keep their separate output textures. Bokeh keeps its previous texture alive until a replacement has rendered.
+
+* WebGL Texture accepts native image and DDS drops, reads its optional input regardless of the name output, and clears stale dimensions and previews when the source is missing. Color preserves its saved fallback when driven by channel inputs. Downsample keeps its previous result available through feedback and returns scratch textures to the pool after a failure.
+
+* Watch Tree clicks expand only the targeted branch and request a canvas redraw. Changing or disconnecting the input refreshes the tree without running the upstream node. Tree inspection uses the stored array length without invoking a proxy getter.
+
+* Interface controls keep saved values separate from wired inputs. Number, Knob and H.Slider record each drag as one edit. Button clears its pressed output on release or cancellation. Progress, Text and Panel handle degenerate ranges, multiline alignment and style edits.
+
+* HTML previews retain their child elements while markup is unchanged. Json View renders values as text and skips getters. DOM listeners belong to the node that registered them. HTML controls use checked state, CSS supports custom properties, and removing an attached element reports success.
+
+* Network requests publish before their completion events and discard obsolete responses. WebSocket honors reconnect timing and intentional disconnects. WebRTC exchanges offers and answers through its saved ports. Socket.IO and OSC clean up replaced clients, and Node listeners rebind after endpoint edits.
+
+* Audio routes disconnect independently and oscillators restart without losing their graph links. Source and Convolver ignore stale decode results. MediaSource stops all capture tracks on graph stop or removal. Audio Script honors script permission and passes audio through while disabled. Audio Signal clamps edge bins and clears missing data.
+
+* MIDI Input accepts browser-generated port IDs, publishes received data before dispatch and releases subscriptions on stop or removal. MIDI Output uses the correct packet length for short messages. Note processing preserves channels, MIDI File ignores obsolete loads, and MIDI Keys releases the pitch originally pressed.
+
+* Input Gamepad clears stale state when a controller disconnects and handles missing, blocked or partial Gamepad API data. Native button presses now fire the optional named events, and generic directional-pad and home events carry the correct names.
+
+* Color Palette handles single-stop palettes and clears both outputs when no usable stops remain. It skips malformed settings and interprets shorthand hex colors correctly. The legacy Hex output keeps its CSS rgba format.
+
+* Graphics Image and Video release replaced media, and Webcam releases capture even when permission resolves after stop or removal. Video accepts a seek to zero. Fade preserves the saved blend setting while wired, Crop clears old frames, and drawing nodes apply their saved style without changing the shared canvas settings.
+
+* Objects Evaluate enforces script permission. Method Widget clears its cached receiver results on disconnection. Property readers clear missing results, and JSON Editor+ supports root and sibling editing with own-property paths.
+
+* Strings To Fixed clamps out-of-range precision before formatting. To Table clears the table and row count when input is absent. String nodes have explicit usage and preserve their saved ports and execution modes.
+
+* Geometry keeps point normals aligned, preserves topology through transforms, refreshes extrusion on upstream revisions, enforces connection limits and clears stale mesh attributes. Geometry Eval honours the script permission and updates its revision when code is changed.
+
+* Math3D matrix and Euler conversion support the bundled gl-matrix signature and preserve LiteGL's rotation convention. Normalize handles zero vectors, Rotate Vec3 passes through when its quaternion is missing, Remap Range retains the last raw sample, and vector splitters clear component outputs on input loss.
+
+* Math Average advances its rolling window correctly and keeps recent samples when resized. Converter parses numeric text as a scalar, Range clamps descending intervals, and Condition always publishes booleans. Accumulate skips undefined increments, and Noise falls back to one octave for non-finite counts.
+
+* Logic boolean nodes read wired optional inputs by index and exclude execution ports. Selector publishes the selected value when it is undefined. Sequence retains precedence for a valid wired list during property edits. FOR and WHILE reject non-finite loop ranges or limits safely, and ForEach discards invalid invocations.
+
+* Events Trigger sends the current branch on every execution when change-only mode is off. WaitAll excludes dedicated exec ports from its barrier. Counter and Timer publish data before their events. Delay advances work queued during delivery on the next step. Data Store honours its serialize setting, even with transient cyclic data. WaitAll and Stepper port additions support undo.
+
+* Dropped File nodes reopen with a prompt to drop the file again. New saves keep the filename as metadata and leave the URL empty for older readers. File status tracks the active request through decoding, completion, failure and cancellation.
+
+* Basics Script checks permission before compiling or running. File discards superseded loads and returns dropped Blobs as Blobs. Watch handles cyclic values and accessors in its value, text and tree displays.
+* The property dialog uses the shared setter and bound widgets publish accepted values. Console supports opt-in action payload logging. Alert and Download cancel pending browser callbacks on removal.
+
+* Fixed numeric constant precision edits and maximum editor bounds, persistent array initialization/reset, stale array length/setter outputs, shallow comparison key checks and cross-type inequality. Global variables use `globalThis`, JSON constants ignore unrelated edits, empty Alert configuration is safe, and Script offers C as an optional input.
+
+* Search from the canvas context menu now opens node search on both right-click and `A`, and places the chosen node at the original pointer position.
+
+* Example guides dock clear of graph controls, narrow toolbars keep playback reachable, and canvas sizing uses one DPI implementation. Demo switching clears stale workflow panels/notices, stops playback and confirms unsaved changes; malformed local saves show a notice. All editor presets enable undo and restore their defaults when switched. The reverb example no longer contains dangling links. Sequence registration works before runtime initialization, and browser preset pages no longer load Node-only system modules.
+
+* **Network dependencies:** pin `ws` to 8.23.0 and override nested copies to the same version, addressing the automatic-pong memory exhaustion advisory throughout the Socket.IO and Engine.IO dependency tree. Upgrade Engine.IO to 6.6.12 to fix unhandled errors during invalid upgrades. Socket.IO polling and WebSocket event delivery and graph shutdown are checked on both Bun and Node.
+
+* Bun release checks now isolate integration test files. The legacy random-console demo reproduces its recorded values, the built-in catalog starts with a clean registry, and the browser module fixture checks successful evaluation and errors on both runtimes. `bun run check:bun` runs the native Bun integration suite and launcher after a local build. Requested Bun CI checks now fail the run on errors; example random and clock stubs cover only synchronous graph execution after browser setup.
 
 * **Linked subgraph persistence:** saving a root graph after an interface edit refreshes linked siblings before their ports, links and promoted values are serialized. Undo and redo from either the root or the open subgraph preserve moved ports, outer wires and instance-owned values. Renaming a promoted input updates the widget label and socket together.
 * **Workflow URL errors:** a failed, cancelled or timed-out request reports the error through the load callback and the editor's load report. The current graph stays open.
@@ -702,3 +1065,5 @@ This pre-release was prepared but never pushed or tagged; its content ships in 0
 ## Breaking
 
 * Integrated Atlasan's fork
+
+- Small nodes: configurable title truncation/reveal, content width threshold and widget bounds; per-canvas resize minimum supports opting into `[0, 0]` while retaining the default minimum.

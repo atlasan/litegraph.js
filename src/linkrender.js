@@ -7,7 +7,7 @@ import { LiteGraph } from "./litegraph.js";
  *   Built-in routers: "spline", "linear", "straight" (the classic `links_render_mode` values).
  * - `LinkStyleRegistry` (`LiteGraph.linkStyles`): how a link looks right now. Resolvers return
  *   `{visible, alpha, color, width, dash, label}` and compose in the order they are active.
- *   Built-in: "spotlight", "dim-by-type", "hidden", "labelled".
+ *   Built-in: "spotlight", "dim-by-type", "hidden", "labelled", "activity".
  *
  * Design reference: the RenderLink / link renderer split in Comfy-Org/litegraph.js (MIT); this is
  * an independent implementation.
@@ -17,8 +17,8 @@ export class RenderLink {
      * @param {object} options
      * @param {number[]} options.a - start point (graph space)
      * @param {number[]} options.b - end point
-     * @param {number} [options.startDir] - LiteGraph.RIGHT, LEFT, UP, DOWN, CENTER
-     * @param {number} [options.endDir]
+     * @param {number|number[]} [options.startDir] - LiteGraph.RIGHT, LEFT, UP, DOWN, CENTER, or a vector [x, y] for routers with `vectorDirs`
+     * @param {number|number[]} [options.endDir]
      * @param {object|null} [options.link] - the LLink drawn (null for a drag preview or a floating link)
      * @param {string|null} [options.color]
      * @param {string|number} [options.type] - the slot type
@@ -40,10 +40,17 @@ export class RenderLink {
     }
 }
 
-const linkDirUnit = (dir) => [
-    dir == LiteGraph.LEFT ? -1 : dir == LiteGraph.RIGHT ? 1 : 0,
-    dir == LiteGraph.UP ? -1 : dir == LiteGraph.DOWN ? 1 : 0,
-];
+const linkDirUnit = (dir) => {
+    // a direction vector [x, y] (routers with `vectorDirs`, e.g. tangents through reroutes)
+    if (Array.isArray(dir)) {
+        const len = Math.hypot(dir[0], dir[1]);
+        return len ? [dir[0] / len, dir[1] / len] : [1, 0];
+    }
+    return [
+        dir == LiteGraph.LEFT ? -1 : dir == LiteGraph.RIGHT ? 1 : 0,
+        dir == LiteGraph.UP ? -1 : dir == LiteGraph.DOWN ? 1 : 0,
+    ];
+};
 
 /** point at fraction t (0..1) of the length of a polyline */
 function linkPointOnPolyline(points, t) {
@@ -68,6 +75,87 @@ function linkPointOnPolyline(points, t) {
     return [points[points.length - 1][0], points[points.length - 1][1]];
 }
 
+/** points along a drawn segment: a polyline router's corners, else `samples` + 1 points of `point` */
+export function linkWirePoints(router, rl, samples = 24) {
+    if (typeof router?.polyline === "function") return router.polyline(rl).map((p) => [p[0], p[1]]);
+    if (typeof router?.point !== "function") return [[rl.a[0], rl.a[1]], [rl.b[0], rl.b[1]]];
+    const points = [];
+    for (let i = 0; i <= samples; i++) {
+        const p = router.point(rl, i / samples);
+        points.push([p[0], p[1]]);
+    }
+    return points;
+}
+
+/** [x, y, width, height] around a list of points */
+export function linkWireBox(points) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of points) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+    }
+    return [minX, minY, maxX - minX, maxY - minY];
+}
+
+/**
+ * Boxes around runs of `size` segments of a polyline, for linkNearestOnPolyline's `chunks`.
+ * @returns {{from: number, to: number, box: number[]}[]} segments from..to-1 end at points from+1..to
+ */
+export function linkWireChunks(points, size = 4) {
+    const chunks = [];
+    for (let from = 1; from < points.length; from += size) {
+        const to = Math.min(from + size, points.length);
+        chunks.push({ from, to, box: linkWireBox(points.slice(from - 1, to)) });
+    }
+    return chunks;
+}
+
+/**
+ * The point of a polyline nearest (x, y).
+ * @param {number[][]} points
+ * @param {number} x
+ * @param {number} y
+ * @param {{chunks?: object[], within?: number}} [options] - with chunks (linkWireChunks), only
+ *   runs whose box is within `within` of the point are searched (none: distance is Infinity).
+ *   Beyond `within`, `pos` is rough and `t` is NaN.
+ * @returns {{distance: number, pos: number[], t: number}} t: fraction of the polyline's length
+ */
+export function linkNearestOnPolyline(points, x, y, { chunks = null, within = Infinity } = {}) {
+    // squared distances while searching (hover runs this for every wire near the pointer)
+    let bestD2 = Infinity, bestI = 1, bestF = 0;
+    const runs = chunks ?? [{ from: 1, to: points.length, box: null }];
+    for (const run of runs) {
+        if (run.box) {
+            const [bx, by, bw, bh] = run.box;
+            if (x < bx - within || x > bx + bw + within || y < by - within || y > by + bh + within) continue;
+        }
+        for (let i = run.from; i < run.to; i++) {
+            const ax = points[i - 1][0], ay = points[i - 1][1];
+            const dx = points[i][0] - ax, dy = points[i][1] - ay;
+            const len2 = dx * dx + dy * dy;
+            let f = len2 ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0;
+            f = f < 0 ? 0 : f > 1 ? 1 : f;
+            const ex = ax + dx * f - x, ey = ay + dy * f - y;
+            const d2 = ex * ex + ey * ey;
+            if (d2 < bestD2) { bestD2 = d2; bestI = i; bestF = f; }
+        }
+    }
+    if (bestD2 === Infinity && points.length >= 2) return { distance: Infinity, pos: [points[0][0], points[0][1]], t: NaN };
+    if (bestD2 > within * within) return { distance: Math.sqrt(bestD2), pos: [points[bestI][0], points[bestI][1]], t: NaN }; // a miss: no position along the wire
+    if (points.length < 2) return { distance: Math.sqrt((points[0][0] - x) ** 2 + (points[0][1] - y) ** 2), pos: [points[0][0], points[0][1]], t: 0 };
+    const a = points[bestI - 1], b = points[bestI];
+    let total = 0, before = 0;
+    for (let i = 1; i < points.length; i++) {
+        const len = Math.sqrt((points[i][0] - points[i - 1][0]) ** 2 + (points[i][1] - points[i - 1][1]) ** 2);
+        if (i < bestI) before += len;
+        else if (i === bestI) before += len * bestF;
+        total += len;
+    }
+    return { distance: Math.sqrt(bestD2), pos: [a[0] + (b[0] - a[0]) * bestF, a[1] + (b[1] - a[1]) * bestF], t: total ? before / total : 0 };
+}
+
 /** a router that draws a polyline (its corner points) */
 const linkPolylineRouter = (polyline) => ({
     polyline,
@@ -84,6 +172,8 @@ const linkPolylineRouter = (polyline) => ({
 /** the built-in routers, as the classic render modes drew them */
 const LINK_BUILTIN_ROUTERS = {
     spline: {
+        /** startDir / endDir may be direction vectors [x, y] as well as LiteGraph.RIGHT… */
+        vectorDirs: true,
         controls(rl) {
             const dist = LiteGraph.distance(rl.a, rl.b);
             const s = linkDirUnit(rl.startDir);
@@ -196,7 +286,7 @@ const LINK_BUILTIN_STYLES = {
     },
     /** links with `link.hidden`, or of a type listed in `LiteGraph.Canvas.HiddenLinkTypes`, are not drawn */
     hidden(rl, ctx) {
-        if (rl.link?.hidden) return { visible: false };
+        if (rl.link?.hidden && !ctx.canvas?.revealHiddenLinks) return { visible: false };
         const types = ctx.hiddenTypes;
         return types?.length && types.includes(String(rl.type)) ? { visible: false } : null;
     },
@@ -207,19 +297,128 @@ const LINK_BUILTIN_STYLES = {
         const graph = canvas?.graph;
         const output = graph?.getNodeById(rl.link.origin_id)?.outputs?.[rl.link.origin_slot];
         const input = graph?.getNodeById(rl.link.target_id)?.inputs?.[rl.link.target_slot];
-        const types = (type) => {
-            if (type === LiteGraph.EVENT) return ["event"];
-            const tokens = String(type || "").split(/[|,]/).map((token) => token.trim().toLowerCase()).filter(Boolean);
-            return tokens.includes("*") ? [] : [...new Set(tokens)];
-        };
-        const from = types(output?.type);
-        const to = types(input?.type);
-        let candidates = from.length ? from : to;
-        if (from.length && to.length) candidates = from.filter((type) => to.includes(type));
-        else if (!output && !input) candidates = types(rl.type);
-        return candidates.length ? { label: candidates.join(" | ") } : null;
+        // the label depends only on the two slot types: computed once per pair (runs per link per redraw)
+        const key = output || input ? `${typeKey(output?.type)}\u0000${typeKey(input?.type)}` : `\u0001${typeKey(rl.type)}`;
+        let label = typeLabels.get(key);
+        if (label === undefined) {
+            const from = typeTokens(output?.type);
+            const to = typeTokens(input?.type);
+            let candidates = from.length ? from : to;
+            if (from.length && to.length) candidates = from.filter((type) => to.includes(type));
+            else if (!output && !input) candidates = typeTokens(rl.type);
+            label = candidates.length ? candidates.join(" | ") : null;
+            if (typeLabels.size > 1000) typeLabels.clear();
+            typeLabels.set(key, label);
+        }
+        return label === null ? null : { label };
     },
 };
+
+/** per-canvas memory of the "activity" style: link → {time, value, until} (no canvas: one shared map) */
+const linkActivityStates = new WeakMap();
+/** per-canvas (or per-graph without a canvas) record of the graph's step and trigger stamps */
+const linkActivityClocks = new WeakMap();
+const LINK_ACTIVITY_DEFAULTS = { duration: 500, color: "#75f8c6", holdTrue: true };
+/** the graph stepped within this many ms: data links are sampled */
+const LINK_ACTIVITY_RUNNING_MS = 1000;
+
+/**
+ * What the "activity" style needs for one frame, or false when nothing can be active: the graph
+ * has not stepped for a second, no event is recent and no pulse is fading. Asked once per frame
+ * (cached on the per-frame ctx), so a stopped graph costs one property check per link.
+ *
+ * Hosts may run the graph on their own clock (nunuStudio swaps `LiteGraph.getTime` during a step),
+ * so the graph's stamps (`last_update_time`, `_last_trigger_time`, `link._last_time`) are only
+ * compared with their previous values; every duration is measured on the drawing clock.
+ */
+function linkActivityFrame(ctx) {
+    const canvas = ctx.canvas;
+    const graph = canvas?.graph;
+    const now = LiteGraph.getTime();
+    const settings = LiteGraph.settings;
+    const read = (id, fallback) => (settings?.has?.(id) ? settings.get(id) : fallback);
+    const duration = Math.max(0, Number(read("LiteGraph.Canvas.LinkActivity.Duration", LINK_ACTIVITY_DEFAULTS.duration)) || 0);
+    let stepped = true;
+    let triggered = true;
+    const owner = canvas ?? graph;
+    if (graph && owner) {
+        let clock = linkActivityClocks.get(owner);
+        if (!clock || clock.graph !== graph) {
+            // first frame on this graph: a stamp is recent only when it is on the drawing clock
+            clock = { graph, step: graph.last_update_time, stepAt: -Infinity, trigger: graph._last_trigger_time, triggerAt: -Infinity };
+            if (clock.step && now - clock.step >= 0 && now - clock.step < LINK_ACTIVITY_RUNNING_MS) clock.stepAt = clock.step;
+            if (clock.trigger && now - clock.trigger >= 0 && now - clock.trigger < duration) clock.triggerAt = clock.trigger;
+            linkActivityClocks.set(owner, clock);
+        }
+        if (graph.last_update_time !== clock.step) { clock.step = graph.last_update_time; clock.stepAt = now; }
+        if (graph._last_trigger_time !== clock.trigger) { clock.trigger = graph._last_trigger_time; clock.triggerAt = now; }
+        stepped = now - clock.stepAt < LINK_ACTIVITY_RUNNING_MS;
+        triggered = now - clock.triggerAt < duration;
+    }
+    if (!stepped && !triggered && !(canvas?._link_activity_until > now)) return false;
+    let states = linkActivityStates;
+    if (canvas) states = canvas._link_activity_states ??= new WeakMap();
+    const width = canvas?.connections_width ?? 3;
+    const scale = canvas?.ds?.scale || 1;
+    return {
+        now,
+        duration,
+        stepped,
+        states,
+        holdTrue: read("LiteGraph.Canvas.LinkActivity.HoldTrue", LINK_ACTIVITY_DEFAULTS.holdTrue) !== false,
+        style: { color: read("LiteGraph.Canvas.LinkActivity.Color", LINK_ACTIVITY_DEFAULTS.color) || LINK_ACTIVITY_DEFAULTS.color, width: Math.max(width + 1, 2 / scale) },
+    };
+}
+
+/**
+ * The "activity" style (E1 of the host runtime contract): a link that carried an event
+ * (`link.last_time` changed) or a changed value (`link.data`, compared with the previous redraw)
+ * is drawn in `LiteGraph.Canvas.LinkActivity.Color`, a little wider, for `.Duration` ms; a link
+ * carrying `true` stays lit while the graph runs (`.HoldTrue`). `canvas.getLinkActivityValue(link)`
+ * gives the value compared (default `link.data`).
+ */
+function linkActivityStyle(rl, ctx) {
+    const link = rl.link;
+    if (!link) return null;
+    if (ctx.activity === undefined) ctx.activity = linkActivityFrame(ctx);
+    const frame = ctx.activity;
+    if (!frame) return null;
+    const { now, duration } = frame;
+    const time = link._last_time || 0;
+    const canvas = ctx.canvas;
+    let state = frame.states.get(link);
+    let value = state ? state.value : undefined;
+    if (frame.stepped) value = canvas?.getLinkActivityValue ? canvas.getLinkActivityValue(link) : link.data;
+    if (!state) {
+        // first sight: no previous value to compare; an event stamp counts only on the drawing clock
+        const recent = time && now - time >= 0 && now - time < duration;
+        frame.states.set(link, (state = { time, value, until: recent ? time + duration : 0 }));
+    } else {
+        if (time !== state.time) {
+            state.time = time;
+            if (time) state.until = now + duration;
+        }
+        if (frame.stepped && value !== state.value) {
+            state.value = value;
+            state.until = now + duration;
+        }
+    }
+    const until = state.until;
+    const hold = frame.holdTrue && frame.stepped && value === true;
+    if (!hold && !(until > now)) return null;
+    if (canvas && until > now && !(canvas._link_activity_until >= until)) canvas._link_activity_until = until;
+    return frame.style;
+}
+LINK_BUILTIN_STYLES.activity = linkActivityStyle;
+
+/** type-pair label cache for the "labelled" style */
+const typeLabels = new Map();
+const typeKey = (type) => (type === LiteGraph.EVENT ? "\u0002event" : String(type ?? ""));
+function typeTokens(type) {
+    if (type === LiteGraph.EVENT) return ["event"];
+    const tokens = String(type || "").split(/[|,]/).map((token) => token.trim().toLowerCase()).filter(Boolean);
+    return tokens.includes("*") ? [] : [...new Set(tokens)];
+}
 
 /**
  * Link style resolvers by name (`LiteGraph.linkStyles`). A resolver is
@@ -234,6 +433,25 @@ export class LinkStyleRegistry {
     constructor() {
         /** @type {Map<string, Function>} */
         this._resolvers = new Map(Object.entries(LINK_BUILTIN_STYLES));
+    }
+
+    /**
+     * Defines the settings of the built-in styles that have any (the "activity" style) and adds
+     * them to the drawing quality levels. Safe to call again.
+     * @param {object} lg - LiteGraph
+     */
+    static defineSettings(lg) {
+        const settings = lg?.settings;
+        if (!settings?.define || settings.has("LiteGraph.Canvas.LinkActivity")) return;
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity", name: "Highlight links that carried data recently", default: false,
+            tooltip: "While a graph runs, a link lights up for a moment after an event passed through it or its value changed, and a link carrying true stays lit. It replaces the white event pulse. Off: no cost while drawing." });
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity.Duration", name: "Link activity highlight duration", type: "number", default: LINK_ACTIVITY_DEFAULTS.duration, min: 50, max: 5000, step: 50, unit: "ms",
+            tooltip: "How long a link stays lit after it carried an event or a new value." });
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity.Color", name: "Link activity highlight colour", type: "color", default: LINK_ACTIVITY_DEFAULTS.color,
+            tooltip: "The colour of a link that carried data recently." });
+        settings.define({ id: "LiteGraph.Canvas.LinkActivity.HoldTrue", name: "Keep links carrying true lit", default: LINK_ACTIVITY_DEFAULTS.holdTrue,
+            tooltip: "While the graph runs, a link whose value is true stays lit, like a signal that is on. Off: it lights only when the value changes." });
+        lg.addQualityOptions?.({ "LiteGraph.Canvas.LinkActivity": { low: false, high: true } });
     }
 
     /** @returns {() => void} disposer */
@@ -278,11 +496,16 @@ export class LinkStyleRegistry {
                 continue;
             }
             if (!part) continue;
-            style ??= { visible: true, alpha: 1 };
-            if (part.visible === false) style.visible = false;
-            if (Number.isFinite(part.alpha)) style.alpha *= part.alpha;
-            for (const key of ["color", "width", "dash", "label"]) if (part[key] !== undefined) style[key] = part[key];
+            style = LinkStyleRegistry.compose(style, part);
         }
+        return style;
+    }
+
+    static compose(style, part) {
+        style ??= { visible: true, alpha: 1 };
+        if (part.visible === false) style.visible = false;
+        if (Number.isFinite(part.alpha)) style.alpha *= part.alpha;
+        for (const key of ["color", "width", "dash", "label"]) if (part[key] !== undefined) style[key] = part[key];
         return style;
     }
 }

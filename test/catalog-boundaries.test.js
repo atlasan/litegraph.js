@@ -74,6 +74,25 @@ describe('catalog cleanup (step 17)', () => {
         expect(watches[1].getExtraMenuOptions(null).map((o) => o?.content)).toContain('Toggle full');
         expect(watches[0].getExtraMenuOptions(null)).toEqual([]);
     });
+
+    test('the value watch shows its input name until a value arrives, then the value (null included)', () => {
+        const graph = new LGraph();
+        const src = make(graph, 'cb/src');
+        const watch = make(graph, 'basic/watch', 200, 0);
+        src.connect(0, watch, 0);
+        const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => ({ width: 10 })), set: (t, k, v) => { t[k] = v; return true; } });
+        watch.onDrawBackground(ctx, null, null, [0, 0]);
+        expect(watch.inputs[0].label).toBe(watch.inputs[0].name);
+        expect(watch.inputs[0].label).not.toBe('null');
+        src.properties.v = null;
+        graph.runStep(1);
+        watch.onDrawBackground(ctx, null, null, [0, 0]);
+        expect(watch.inputs[0].label).toBe('null');
+        src.properties.v = 2;
+        graph.runStep(1);
+        watch.onDrawBackground(ctx, null, null, [0, 0]);
+        expect(watch.inputs[0].label).toBe('2.000');
+    });
 });
 
 /** src → [r1 (outside), r2 (inside)] → mid → [r3 (inside), r4 (outside)] → sink; mid and r2, r3 inside the selection box */

@@ -56,6 +56,8 @@ lib_js_files = [
     "./src/callbackhandler.js",
     "./src/litegraph.js",
     "./src/execution.js",
+    "./src/diagnostics.js",
+    "./src/invaliddata.js",
     "./src/commands.js",
     "./src/keybindings.js",
     "./src/settings.js",
@@ -67,6 +69,7 @@ lib_js_files = [
     "./src/canvaspointer.js",
     "./src/linkconnector.js",
     "./src/reroute.js",
+    "./src/reroutenode.js",
     "./src/lgraph.js",
     "./src/lgraphcanvas.js",
     "./src/lgraphgroup.js",
@@ -80,7 +83,10 @@ lib_js_files = [
     "./src/valuetypes.js",
     "./src/panels.js",
     "./src/nodesearch.js",
+    "./src/searchbox.js",
     "./src/packs.js",
+    "./src/nodedefs.js",
+    "./src/profiles.js",
     "./src/executionstate.js",
     "./src/linkrender.js",
     "./src/minimap.js",
@@ -90,6 +96,7 @@ lib_js_files = [
 ]
 
 lib_nodes_files = [
+    "./src/nodes/datanodes.js",
     "./src/nodes/base.js",
     "./src/nodes/events.js",
     "./src/nodes/interface.js",
@@ -97,6 +104,7 @@ lib_nodes_files = [
     "./src/nodes/math.js",
     "./src/nodes/math3d.js",
     "./src/nodes/strings.js",
+    "./src/nodes/lists.js",
     "./src/nodes/logic.js",
     "./src/nodes/graphics.js",
     "./src/nodes/gltextures.js",
@@ -143,8 +151,23 @@ lib_extensions_files = [
     "./src/extensions/node_packs.js",
     "./src/extensions/view_tools.js",
     "./src/extensions/node_pin.js",
+    "./src/extensions/reroutes.js",
+    "./src/extensions/link_tools.js",
     "./src/extensions/graph_status.js",
     "./src/extensions/comfy_interop.js",
+    "./src/extensions/bundled.js",
+]
+
+# Graphs of other node editors (package export "./interop"). Optional and in no other bundle.
+lib_interop_files = [
+    "./src/extensions/interop_core.js",
+    "./src/extensions/interop_unreal.js",
+    "./src/extensions/interop_nodered.js",
+    "./src/extensions/interop_reactflow.js",
+    "./src/extensions/interop_nodemap.js",
+    "./src/extensions/interop_wirelist.js",
+    "./src/extensions/interop_n8n.js",
+    "./src/extensions/interop.js",
 ]
 
 static_inclusions = [
@@ -175,8 +198,92 @@ js_files_lists = [
     {
         "output_filename": "litegraph.core.js",
         "js_files": lib_js_files
-    }
+    },
+    # The editor extensions as an ES module over a core bundle, for hosts that load the core
+    # bundle themselves and keep the extensions out of their runtime. Registers nothing when
+    # loaded: call registerBundledExtensions. Browser ESM only.
+    {
+        "output_filename": "litegraph.extensions.js",
+        "js_files": lib_extensions_files,
+        "esm_core": "./litegraph.js",
+    },
+    {
+        "output_filename": "litegraph.extensions.mini.js",
+        "js_files": lib_extensions_files,
+        "esm_core": "./litegraph.mini.js",
+    },
+    # The same for graphs of other node editors: call registerInterop.
+    {
+        "output_filename": "litegraph.interop.js",
+        "js_files": lib_interop_files,
+        "esm_core": "./litegraph.js",
+    },
+    {
+        "output_filename": "litegraph.interop.mini.js",
+        "js_files": lib_interop_files,
+        "esm_core": "./litegraph.mini.js",
+    },
 ]
+
+# --- Headless entry (litegraph.headless.js / .cjs, package export "./headless") -------------------
+# Loads and runs saved graphs without a canvas, DOM or editor: the core modules minus the ones
+# below, and the node families that only compute. Derived from lib_js_files, so a new core module
+# joins the headless bundle unless it is listed here. src/litegraph.js reads the left-out names
+# with `typeof`; tools/check-build.mjs fails if one of these modules reaches the bundle.
+HEADLESS_EXCLUDED = [
+    "./src/contextmenu.js",
+    "./src/curveeditor.js",
+    "./src/dragandscale.js",
+    "./src/canvaspointer.js",
+    "./src/linkconnector.js",
+    "./src/lgraphcanvas.js",
+    "./src/widgets.js",
+    "./src/panels.js",
+    "./src/searchbox.js",
+    "./src/linkrender.js",
+    "./src/minimap.js",
+]
+lib_headless_nodes_files = [
+    "./src/nodes/datanodes.js",
+    "./src/nodes/base.js",
+    "./src/nodes/events.js",
+    "./src/nodes/math.js",
+    "./src/nodes/math3d.js",
+    "./src/nodes/strings.js",
+    "./src/nodes/lists.js",
+    "./src/nodes/logic.js",
+    "./src/nodes/objects.js",
+]
+js_files_lists.append({
+    "output_filename": "litegraph.headless.js",
+    "js_files": [f for f in lib_js_files if f not in HEADLESS_EXCLUDED] + lib_headless_nodes_files,
+})
+# --- end headless entry ----------------------------------------------------------------------------
+
+# Compiled execution (package export "./compile", decision 0016): no core module inside, it works on
+# the LiteGraph the page or process already loaded.
+js_files_lists.append({
+    "output_filename": "litegraph.compile.js",
+    "js_files": ["./src/compile/forms.js", "./src/compile/plan.js", "./src/compile/mixed.js"],
+    # what its modules share with each other is not public
+    "public": ["BUILTIN_COMPILED_FORMS", "compileGraph", "createCompiledStepper"],
+})
+
+# Core exports the extension sources import from other modules.
+EXTENSION_CORE_IMPORTS = ["LiteGraph", "LinkConnector", "SubgraphDefs"]
+
+
+def make_extensions_module(path, core):
+    """Imports the core bundle instead of the core modules and drops the side-effect registrations."""
+    with open(path, "r", encoding="utf-8") as f:
+        data = f.read()
+    data = re.sub(r'^registerExtension_\w+\(\);\s*$', '', data, flags=re.MULTILINE)
+    header = f'import {{ {", ".join(EXTENSION_CORE_IMPORTS)} }} from "{core}";\n'
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(header + data)
+
+# Shared by the node files only: their exports stay out of the bundles' public API.
+INTERNAL_MODULES = ["./src/nodes/datanodes.js"]
 
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"
@@ -190,6 +297,8 @@ def concatenate_js_files(js_files, output_filename, output_folder, remove_import
                 if remove_imports:
                     # Regular expression to match import statements at the beginning of a line
                     file_data = re.sub(r'^\s*import\s+[^"\'].*?;\s*\n', '', file_data, flags=re.MULTILINE)
+                if js_file in INTERNAL_MODULES:
+                    file_data, _ = strip_esm_exports(file_data)
                 concatenated_data += file_data + "\n"
                 print("\033[92mOK\033[0m")
         except FileNotFoundError:
@@ -203,6 +312,15 @@ def concatenate_js_files(js_files, output_filename, output_folder, remove_import
 
     if options["prettify"] and ".mini." not in output_filename:
         run_tool("js-beautify", output_path, "-r")
+
+def keep_public_exports(path, names):
+    """Drops `export` from every declaration that is not one of `names`."""
+    with open(path, "r", encoding="utf-8") as f:
+        data = f.read()
+    data = re.sub(r'(?m)^export\s+((?:class|function|const)\s+(\w+))',
+                  lambda match: match.group(0) if match.group(2) in names else match.group(1), data)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(data)
 
 def pack_js_files(input_filepath, output_filename, output_folder, minify=True):
     if minify:
@@ -365,11 +483,19 @@ def build(output):
         filename = entry["output_filename"]
         minify = options["minify"] and ".mini." in filename
         concatenate_js_files(entry["js_files"], filename, build_folder, remove_imports=True)
+        if "public" in entry:
+            keep_public_exports(build_folder / filename, entry["public"])
+        if "esm_core" in entry:
+            make_extensions_module(build_folder / filename, entry["esm_core"])
+            pack_js_files(build_folder / filename, filename, build_folder, minify=minify)
+            continue
         pack_js_files(build_folder / filename, filename, build_folder, minify=minify)
 
         node_filename = filename.replace(".js", ".cjs")
         concatenate_js_files(entry["js_files"], node_filename, build_node_folder, remove_imports=True)
         node_path = build_node_folder / node_filename
+        if "public" in entry:
+            keep_public_exports(node_path, entry["public"])
         reprocess_files_for_node(node_path, node_path)
         pack_js_files(node_path, node_filename, build_node_folder, minify=minify)
 

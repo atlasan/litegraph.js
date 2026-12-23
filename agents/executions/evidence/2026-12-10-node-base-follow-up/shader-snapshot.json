@@ -1,0 +1,13 @@
+{
+  "base": "15a5343125dcfe8ee885da81f3e886b78ccfde6d",
+  "topic_base": "46e86409f77e3abe748364a68212513801ab977e",
+  "files": {
+    "src/nodes/glshaders.js": "0cfd995b05548fa21522efc9b82fb018569016cf161eee96d169af3ced0165d7",
+    "tools/tests/shader-graph.test.mjs": "8dc956d6af0ef7d65467fbffb2ba60397adfe0606579f320af6b1a985d66a2eb",
+    "tools/browser/shader-authoring-probe.mjs": "92c519d373a5314f0bee21d05ba1645f9fb6d1f80ef45c05a7ad87bab0f49b8f"
+  },
+  "catalog_declaration_sha256": "80b4833193906fed296a508b21fba9f510d1a17e4a38df07911a92a215b310f5",
+  "host_base": "95cfdb41618156f73a3a515e7be9cdd7704c408d",
+  "current_dev_bundle_sha256": "6061fab57bbbe675714f75e6e6f32143d47775a1b37f4df3978d89388899877f",
+  "shader_overlay_bundle_sha256": "77dd6c687a8764bcc204431ccb81f2a814315be5519e97219916840f9cf6c3ad"
+}

@@ -1,6 +1,6 @@
 #!/bin/sh
 # litegraph launcher (Linux, macOS, WSL, Git Bash): runs tools/lg/lg.mjs on Bun, else Node.
-# LG_RUNTIME=bun|node picks one explicitly. ./lg.sh help lists the commands.
+# LG_RUNTIME=bun|node picks one explicitly. ./lg.sh setup checks and fixes the setup; ./lg.sh help lists the commands.
 LG_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
 LG_HELPER="$LG_ROOT/tools/lg/lg.mjs"
 
@@ -21,7 +21,7 @@ if [ -n "${LG_RUNTIME:-}" ]; then
 else
   echo "lg: neither Bun nor Node.js was found on PATH." >&2
 fi
-echo "    Install one of them, then run npm ci (or bun install) in $LG_ROOT:" >&2
-echo "      Bun:     https://bun.sh" >&2
-echo "      Node.js: https://nodejs.org (version 18 or newer)" >&2
+echo "    Install Bun (preferred) or Node.js, then run ./lg.sh setup in $LG_ROOT:" >&2
+echo "      Bun:     curl -fsSL https://bun.sh/install | bash   (https://bun.sh)" >&2
+echo "      Node.js: https://nodejs.org (version 22, as in .nvmrc; nvm install reads it)" >&2
 exit 127

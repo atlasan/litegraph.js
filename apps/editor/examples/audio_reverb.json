@@ -1,19 +1,19 @@
 {
- "id": "27a5e769-1e23-4dc2-849d-347c319c9af3",
- "revision": 1,
- "last_node_id": 8,
+ "id": "fd4acd6a-967f-59f2-a430-108b0680f8f2",
+ "revision": 0,
+ "last_node_id": 9,
  "last_link_id": 9,
  "nodes": [
   {
-   "id": 4,
-   "type": "widget/knob",
+   "id": 1,
+   "type": "widget/button",
    "pos": [
-    408,
-    59
+    54,
+    210
    ],
    "size": [
-    86,
-    100
+    110,
+    50
    ],
    "flags": {},
    "order": 0,
@@ -22,37 +22,168 @@
    "outputs": [
     {
      "name": "",
-     "type": "number",
+     "type": -1,
      "links": [
+      1
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Start",
+   "properties": {
+    "text": "▶ Play",
+    "font_size": 20,
+    "message": ""
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 2,
+   "type": "widget/button",
+   "pos": [
+    54,
+    300
+   ],
+   "size": [
+    110,
+    50
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      2
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Stop",
+   "properties": {
+    "text": "■ Stop",
+    "font_size": 20,
+    "message": ""
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "audio/source",
+   "pos": [
+    234,
+    230
+   ],
+   "size": [
+    145,
+    70
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "gain",
+     "type": "number",
+     "link": null
+    },
+    {
+     "name": "Play",
+     "type": -1,
+     "link": 1
+    },
+    {
+     "name": "Stop",
+     "type": -1,
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "audio",
+     "links": [
+      3,
       4
      ]
     }
    ],
-   "title": "Main",
+   "title": "Sample (loop)",
    "properties": {
-    "min": 0,
-    "max": 1,
-    "value": 0.21000000000000002,
-    "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "src": "demodata/audio.wav",
+    "gain": 0.5,
+    "loop": true,
+    "autoplay": false,
+    "playbackRate": 1
    },
-   "boxcolor": "rgba(128,128,128,1.0)"
+   "color": "#322",
+   "bgcolor": "#533",
+   "boxcolor": "#AA4"
+  },
+  {
+   "id": 4,
+   "type": "audio/convolver",
+   "pos": [
+    449,
+    390
+   ],
+   "size": [
+    152,
+    30
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "audio",
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "audio",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "title": "Hall (impulse)",
+   "properties": {
+    "impulse_src": "demodata/impulse.wav",
+    "normalize": true
+   },
+   "color": "#322",
+   "bgcolor": "#533"
   },
   {
    "id": 5,
    "type": "widget/knob",
    "pos": [
-    398,
-    350
+    449,
+    510
    ],
    "size": [
-    86,
-    100
+    90,
+    110
    ],
    "flags": {},
-   "order": 1,
+   "order": 2,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -64,36 +195,85 @@
      ]
     }
    ],
-   "title": "Reverb",
+   "title": "Dry",
    "properties": {
     "min": 0,
     "max": 1,
-    "value": 0.4099999999999999,
+    "value": 0.6,
     "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "precision": 2
    },
-   "boxcolor": "rgba(128,128,128,1.0)"
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 7,
-   "type": "audio/convolver",
+   "id": 6,
+   "type": "widget/knob",
    "pos": [
-    421,
-    253
+    449,
+    660
    ],
    "size": [
-    140,
-    31
+    90,
+    110
    ],
    "flags": {},
    "order": 3,
    "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "Wet",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0.5,
+    "color": "#7AF",
+    "precision": 2
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 7,
+   "type": "audio/mixer",
+   "pos": [
+    671,
+    310
+   ],
+   "size": [
+    116,
+    90
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
    "inputs": [
     {
-     "name": "in",
+     "name": "in1",
      "type": "audio",
+     "link": 4
+    },
+    {
+     "name": "in1 gain",
+     "type": "number",
+     "link": 5
+    },
+    {
+     "name": "in2",
+     "type": "audio",
+     "link": 6
+    },
+    {
+     "name": "in2 gain",
+     "type": "number",
      "link": 7
     }
    ],
@@ -107,103 +287,31 @@
     }
    ],
    "properties": {
-    "impulse_src": "demodata/impulse.wav",
-    "normalize": true
-   }
-  },
-  {
-   "id": 1,
-   "type": "audio/mixer",
-   "pos": [
-    655,
-    183
-   ],
-   "size": [
-    145,
-    94
-   ],
-   "flags": {},
-   "order": 4,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "in1",
-     "type": "audio",
-     "link": 0
-    },
-    {
-     "name": "in1 gain",
-     "type": "number",
-     "link": 4
-    },
-    {
-     "name": "in2",
-     "type": "audio",
-     "link": 8
-    },
-    {
-     "name": "in2 gain",
-     "type": "number",
-     "link": 5
-    }
-   ],
-   "outputs": [
-    {
-     "name": "out",
-     "type": "audio",
-     "links": [
-      3
-     ]
-    }
-   ],
-   "properties": {
     "gain1": 0.5,
-    "gain2": 0.8
-   }
+    "gain2": 0.5
+   },
+   "color": "#322",
+   "bgcolor": "#533"
   },
   {
-   "id": 3,
-   "type": "audio/destination",
+   "id": 8,
+   "type": "audio/dynamicsCompressor",
    "pos": [
-    911,
-    180
+    857,
+    310
    ],
    "size": [
-    141,
-    34
+    146.5959930419922,
+    30
    ],
    "flags": {},
-   "order": 5,
+   "order": 7,
    "mode": 0,
    "inputs": [
     {
      "name": "in",
      "type": "audio",
-     "link": 3
-    }
-   ],
-   "outputs": [],
-   "properties": {}
-  },
-  {
-   "id": 0,
-   "type": "audio/source",
-   "pos": [
-    195,
-    187
-   ],
-   "size": [
-    143,
-    30
-   ],
-   "flags": {},
-   "order": 2,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "gain",
-     "type": "number",
-     "link": null
+     "link": 8
     }
    ],
    "outputs": [
@@ -211,112 +319,193 @@
      "name": "out",
      "type": "audio",
      "links": [
-      0,
-      7
+      9
      ]
     }
    ],
+   "title": "Keep it safe",
    "properties": {
-    "src": "demodata/audio.wav",
-    "gain": 0.5,
-    "loop": true,
-    "autoplay": true,
-    "playbackRate": 1
+    "threshold": -24,
+    "knee": 40,
+    "ratio": 4,
+    "reduction": -20,
+    "attack": 0,
+    "release": 0.25
    },
-   "boxcolor": "#666"
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 9,
+   "type": "audio/destination",
+   "pos": [
+    1074,
+    310
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "audio",
+     "link": 9
+    }
+   ],
+   "outputs": [],
+   "title": "Speakers",
+   "properties": {},
+   "color": "#322",
+   "bgcolor": "#533"
   }
  ],
  "links": [
   [
-   0,
-   0,
-   0,
+   1,
    1,
    0,
-   null
+   3,
+   1,
+   -1
   ],
   [
-   1,
-   0,
-   0,
+   2,
    2,
    0,
-   null
+   3,
+   2,
+   -1
   ],
   [
    3,
-   1,
-   0,
    3,
    0,
-   null
+   4,
+   0,
+   "audio"
   ],
   [
    4,
-   4,
+   3,
    0,
-   1,
-   1,
-   null
+   7,
+   0,
+   "audio"
   ],
   [
    5,
    5,
    0,
+   7,
    1,
-   3,
-   null
+   "number"
   ],
   [
    6,
-   6,
+   4,
    0,
+   7,
    2,
-   1,
-   null
+   "audio"
   ],
   [
    7,
-   0,
+   6,
    0,
    7,
-   0,
-   null
+   3,
+   "number"
   ],
   [
    8,
    7,
    0,
-   1,
-   2,
-   null
+   8,
+   0,
+   "audio"
+  ],
+  [
+   9,
+   8,
+   0,
+   9,
+   0,
+   "audio"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Audio reverb: the source goes to the mixer dry and through a convolver (reverb). The knobs set the two gains. Press Play to start.",
+   "title": "Reverb hall. A convolver multiplies the sound by a recorded room response, so the sample seems to play in that hall. A compressor at the end keeps peaks in check. Press Play in the toolbar, then ▶ Play.",
    "bounding": [
-    195,
-    -81,
-    640,
-    80
+    40,
+    40,
+    1156,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Transport",
+   "bounding": [
+    40,
+    136,
+    138,
+    228
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Dry and hall into one mixer",
+   "bounding": [
+    220,
+    156,
+    581,
+    628
+   ],
+   "color": "#A88",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Out",
+   "bounding": [
+    843,
+    236,
+    353,
+    118
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
-  "execution": "ancestors"
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Reverb hall"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 8,
+  "lastNodeId": 9,
   "lastLinkId": 9,
-  "lastGroupId": 1,
+  "lastGroupId": 4,
   "lastRerouteId": 0
  }
 }

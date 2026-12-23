@@ -7,6 +7,7 @@ import { jest } from '@jest/globals';
 import fs from 'node:fs';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
+import { ExecutionEngine } from '../src/execution.js';
 import '../src/nodes/base.js';
 import '../src/nodes/events.js';
 import '../src/nodes/logic.js';
@@ -41,6 +42,9 @@ let clock;
 beforeAll(async () => {
     LiteGraph.initialize();
     await LiteGraph.LibraryManager.ready;
+    // the sa-subgraphs documents use a host's own math/add and math/multiply (ports a and b), missing
+    // types when these snapshots were frozen; the ones the math pack has now are other nodes
+    for (const type of ['math/add', 'math/multiply']) LiteGraph.unregisterNodeType(type);
     saved = Object.fromEntries(FLAGS.map((key) => [key, LiteGraph[key]]));
 });
 beforeEach(() => {
@@ -48,6 +52,10 @@ beforeEach(() => {
     let seed = 42;
     jest.spyOn(Math, 'random').mockImplementation(() => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; });
     jest.spyOn(LiteGraph, 'getTime').mockImplementation(() => clock);
+    // the snapshots were recorded when a call id was a UUID, which drew 31 of these numbers: draw them
+    // still, so nodes that use Math.random see the recorded sequence
+    const newCallId = ExecutionEngine.newCallId;
+    jest.spyOn(ExecutionEngine, 'newCallId').mockImplementation(function (...args) { LiteGraph.uuidv4(); return newCallId.apply(this, args); });
     for (const level of ['info', 'debug', 'log', 'warn', 'error']) jest.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(() => { Object.assign(LiteGraph, saved); jest.restoreAllMocks(); });
@@ -85,7 +93,8 @@ describe.each(Object.keys(PRESETS))('flag preset %s', (preset) => {
     test.each(Object.keys(documents))('%s', (name) => {
         Object.assign(LiteGraph, saved, PRESETS[preset], { throw_errors: false });
         const graph = new LGraph();
-        graph.configure(structuredClone(documents[name]));
+        // These shipped upstream fixtures predate the node-base policies.
+        graph.configure(structuredClone(documents[name]), false, {compatibilityProfile: "legacy"});
         graph.catch_errors = true;
         graph.starttime = graph.last_update_time = clock;
         const frames = {};

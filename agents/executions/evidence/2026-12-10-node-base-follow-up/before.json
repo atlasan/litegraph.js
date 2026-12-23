@@ -1,0 +1,18 @@
+{
+  "selector": [
+    "A",
+    "A"
+  ],
+  "propertyReader": [
+    "A",
+    "A"
+  ],
+  "imageAfterReplacementBeforeStep": "previous frame",
+  "imagePendingAfterStep": null,
+  "filePending": "A",
+  "fileStoppedLateResult": "B",
+  "socketStop": {
+    "closed": 0,
+    "retained": true
+  }
+}

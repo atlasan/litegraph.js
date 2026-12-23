@@ -127,10 +127,64 @@ describe('node palette (step 16)', () => {
         palette.toggleFavorite('math/operation');
         expect(palette.favorites()).toEqual([]);
 
-        for (let i = 0; i < 30; i++) palette.recordUse(i % 2 ? 'ly/src' : `x/${i}`);
+        const types = palette.definitions().map((def) => def.type).filter((type) => type !== 'ly/src');
+        for (const type of types.slice(0, palette.constructor.RECENT_LIMIT)) palette.recordUse(type);
+        palette.recordUse('ly/src');
+        palette.recordUse('ly/src');
         expect(palette.recent()[0]).toBe('ly/src');
         expect(palette.recent()).toHaveLength(LiteGraph.palette.constructor.RECENT_LIMIT);
         expect(palette.recent().filter((t) => t === 'ly/src')).toHaveLength(1);
+    });
+
+    test('palette searches use shared sort and grouping while browsing keeps the pack tree', () => {
+        const { palette, settings, nodeSearch } = LiteGraph;
+        class Zulu { static title = 'Zulu palette sample'; }
+        class Alpha { static title = 'Alpha palette sample'; }
+        class Deprecated { static def = { deprecated: true }; }
+        const types = ['pz/branch/zulu', 'pa/branch/alpha', 'pa/deprecated-palette-sample'];
+        for (const [type, ctor] of [[types[0], Zulu], [types[1], Alpha], [types[2], Deprecated]]) {
+            LiteGraph.registerNodeType(type, ctor);
+        }
+        try {
+            const query = '"palette sample"';
+            const ids = (groups) => groups.flatMap(({ items }) => items.map(({ type }) => type));
+            const packGroups = nodeSearch.groupResults([
+                { def: { type: 'first', pack: { id: 'one', title: 'Same' } } },
+                { def: { type: 'second', pack: { id: 'two', title: 'Same' } } },
+                { def: { type: 'third', pack: { id: 'one', title: 'Same' } } },
+            ], 'pack');
+            expect(packGroups.map(({ key, items }) => [key, items.map(({ def }) => def.type)]))
+                .toEqual([['pack:one', ['first', 'third']], ['pack:two', ['second']]]);
+            palette.recordUse(types[0]);
+            settings.set('LiteGraph.Search.Sort', 'recent');
+            settings.set('LiteGraph.Search.GroupBy', 'none');
+            expect(palette.searchGroups({ query })).toHaveLength(1);
+            expect(ids(palette.searchGroups({ query }))).toEqual(types.slice(0, 2));
+            settings.set('LiteGraph.Search.Sort', 'az');
+            settings.set('LiteGraph.Search.GroupBy', 'category');
+            const groups = palette.searchGroups({ query });
+            expect(groups.map(({ label }) => label)).toEqual(['pa', 'pz']);
+            expect(ids(groups)).toEqual([types[1], types[0]]);
+            palette.toggleFavorite(types[0], true);
+            expect(ids(palette.searchGroups({ query, favoritesOnly: true }))).toEqual([types[0]]);
+            expect(palette.list({ query: 'is:deprecated c:pa' }).map(({ type }) => type)).toContain(types[2]);
+            expect(palette.groups().flatMap(({ categories }) => categories.map(({ category }) => category))).toContain('pa/branch');
+        } finally {
+            settings.reset('LiteGraph.Search.Sort');
+            settings.reset('LiteGraph.Search.GroupBy');
+            for (const type of types) LiteGraph.unregisterNodeType(type);
+        }
+    });
+
+    test('provider keys and unregistered types do not take up palette recent slots', () => {
+        const palette = LiteGraph.palette;
+        const usage = LiteGraph.nodeSearch.usage;
+        palette.recordUse('ly/src');
+        palette.recordUse('ly/sink');
+        usage.record('ly/unregistered');
+        for (let i = 0; i < palette.constructor.RECENT_LIMIT; i++) usage.record(`presets:example-${i}`);
+        expect(palette.recent()).toEqual(['ly/sink', 'ly/src']);
+        expect(usage.recent()[0]).toBe(`presets:example-${palette.constructor.RECENT_LIMIT - 1}`);
     });
 
     test('preview from slots; insert is one undo step, selects and records; a drop on the canvas inserts', () => {

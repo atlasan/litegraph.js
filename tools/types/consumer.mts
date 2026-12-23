@@ -1,9 +1,14 @@
 import DefaultLibraryManager, {
-    LiteGraph, LiteGraphClass, LGraph, LGraphNode, Subgraph, LibraryManager,
+    LiteGraph, LiteGraphClass, LGraph, LGraphNode, Subgraph, LibraryManager, LGShaderContext,
     CallbackHandler, ContextMenu, CurveEditor, isBrowser, getRuntime, GraphLoader,
     type SerializedLLink,
+    type WebRTCNode, type WebSocketClientNode, type RemoteObjectDecoder, type GamepadInputConstructor,
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
+import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
+import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
+import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
     constructor() {
@@ -18,6 +23,16 @@ class Scale extends LGraphNode {
     async onRemoved() { await Promise.resolve(); }
 }
 LiteGraph.registerNodeType('typed/scale', Scale);
+const Multiply = LiteGraph.defineNodeType('typed/multiply', {
+    display_name: 'Multiply',
+    properties: { A: { default: 1, type: 'number' } },
+    inputs: [{ name: 'A', type: 'number', property: 'A' }, { name: 'extra', type: 0, optional: true }],
+    outputs: [{ name: 'Product', type: 'number' }],
+}, { onExecute() { this.setOutputData(0, this.getInputOrProperty('A') * 2); } });
+const multiplied: LGraphNode = new Multiply();
+const differences: string[] = LiteGraph.checkNodeDefinition('typed/multiply');
+const factorDefault: unknown = LiteGraph.getNodeDefinition('typed/multiply')?.properties?.A.default;
+void [multiplied, differences, factorDefault];
 const graph = new LGraph();
 const node = LiteGraph.createNode<Scale>('typed/scale', 'Typed scale');
 if (!node) throw new Error('Unregistered type');
@@ -105,3 +120,116 @@ const loadedOk: boolean = loaded.ok && !loaded.error;
 const loaderSummary: string = GraphLoader.formatReport(loaded.report);
 new LGraph().events.on('load-report', (event) => { const refused: boolean = !event.detail.ok; void refused; });
 void firstIssue; void loadedOk; void loaderSummary; void GraphLoader.DEFAULT_LIMITS.maxNodes;
+
+// Node-specific host adapters are instance interfaces, not runtime constructors.
+{
+    const socket = LiteGraph.createNode<WebSocketClientNode>('network/websocket')!;
+    const decode: RemoteObjectDecoder = data => {
+        if (typeof data.value !== 'number') throw new TypeError('Expected a number');
+        return { value: data.value };
+    };
+    const dispose: () => void = socket.registerObjectDecoder('Packet', decode);
+    dispose();
+    const peer = LiteGraph.createNode<WebRTCNode>('network/webrtc')!;
+    const task: Promise<void> = peer.handleOffer('{"type":"offer","sdp":"fixture"}');
+    const answerTask: Promise<void> = peer.applyDescription('{"type":"answer","sdp":"fixture"}', 'answer');
+    peer.setupDataChannel();
+    peer.setupDataChannel(peer.dataChannel);
+    void task; void answerTask;
+    // @ts-expect-error A document/string is not an executable host decoder.
+    socket.registerObjectDecoder('Packet', 'return value');
+    // @ts-expect-error Signaling descriptions are offers or answers.
+    peer.applyDescription('{}', 'response');
+}
+
+// Historical Gamepad metadata is reached through the registered node type.
+{
+    const gamepad = LiteGraph.getNodeType('input/gamepad') as GamepadInputConstructor;
+    const home: string = gamepad.buttons[12];
+    const button: number = gamepad.mapping[gamepad.mapping_array[0]];
+    const hat: number = gamepad.UP | gamepad.LEFT;
+    const neutral: Float32Array = gamepad.zero;
+    void home; void button; void hat; void neutral;
+}
+
+// Host codegen remains usable without native rendering; ownership cleanup is explicit.
+{
+    const context = new LGShaderContext();
+    context.addFunction('helper', 'float helper(float v) { return v; }', {fs: true});
+    const released: void = context.dispose();
+    void released;
+}
+
+const semanticGraph = new LGraph();
+semanticGraph.unmarkedCompatibilityProfile = 'legacy';
+semanticGraph.compatibilityResolver = request => request.profiles.includes('current') ? 'current' : null;
+semanticGraph.configure({nodes: [], links: []}, false, {compatibilityProfile: 'current'});
+const semanticProfile: 'legacy' | 'current' = semanticGraph.getCompatibilityProfile();
+const semanticCopy = LGraph.prepareCompatibility({nodes: [], links: []}, {compatibilityProfile: 'legacy'});
+void semanticProfile; void semanticCopy;
+// @ts-expect-error Unknown compatibility profiles must not compile.
+semanticGraph.configure({}, false, {compatibilityProfile: 'automatic'});
+
+// the extensions module: pick extensions, read the quick node keys
+const extensionNames: string[] = registerBundledExtensions({ except: ['litegraph.graph_status'] });
+const firstExtension: string = BUNDLED_EXTENSIONS[0].name;
+const quickKeys: Record<string, string> = quickNodeKeys(null);
+void extensionNames; void firstExtension; void quickKeys;
+
+// the headless entry: load a saved graph and step it on a host clock; canvas-side members may be null
+{
+    const headless = new HeadlessGraph();
+    const loaded = headless.configureValidated({ nodes: [], links: [] }, { source: 'typed' });
+    let now = 0;
+    headless.setClock({ now: () => now });
+    now += 125;
+    const running: boolean = headless.step();
+    const canvasClass = HeadlessLiteGraph.LGraphCanvas;
+    // @ts-expect-error LGraphCanvas may be null in a headless bundle
+    new canvasClass(document.createElement('canvas'), headless);
+    if (canvasClass) new canvasClass(document.createElement('canvas'), headless);
+    const sameGraph: LGraph = headless;
+    const coreGraph: LGraph = new CoreGraph();
+    void [loaded, running, sameGraph, coreGraph, HeadlessLoader, new HeadlessLibraryManager()];
+}
+
+// the compile entry: a node type with its compiled form, a plan and a stepper
+{
+    class Twice extends LGraphNode {
+        static def = {
+            compile: { closure: (_node, io) => { const a = io.in(0), out = io.out(0); return (v) => { v[out] = v[a] * 2; }; } } satisfies CompiledForm<Twice>,
+        };
+    }
+    const graph = new LGraph();
+    const plan = compileGraph(graph);
+    if (plan.ok) { plan.step(0.5); const value: unknown = plan.value(1, 0); plan.flush(); void value; }
+    // @ts-expect-error a refused graph has no step
+    else plan.step(0.5);
+    const stepper = createCompiledStepper(graph, { mixed: true, onChange: ({ mode, compiled, compiledNodes, issues }) => void [mode === 'mixed', compiled, compiledNodes, issues.length] });
+    const mode: 'compiled' | 'mixed' | 'engine' = stepper.mode;
+    void [mode, stepper.runs(1)];
+    const running: boolean = stepper.step({ dt: 0.1 });
+    void [Twice, running];
+}
+// graphs of other node editors: pick formats, add one, read and write
+const interopIds: string[] = registerInterop({ only: ['node-red'] });
+const removeFormat: () => void = Interop.registerFormat({
+    id: 'my-tool',
+    detect: (_text, json) => (json ? 1 : 0),
+    parse: (_text, _json, { issue }) => { issue('info', 'code', 'message'); return { nodes: [{ key: 'a', type: 't', title: 'T', pos: [0, 0], ports: [] }] }; },
+    write: (foreign) => JSON.stringify(foreign.nodes.map((node) => node.sourceKey)),
+});
+const removeTool: () => void = Interop.registerFormat(reactFlowFormat({ id: 'my-tool', title: 'My tool', knows: (item) => !!item.data?.mine, ports: () => [{ key: 'a', dir: 'in' }] }));
+void removeTool;
+const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
+const nextName: string | undefined = n8nFormat.newKey?.('Fetch', new Set(['Fetch']));
+void nextName;
+void [nextId, reteFormat.id];
+const interopLoaded: boolean = Interop.load(new LGraph(), '[]', { format: 'node-red', pos: [0, 0] }).inserted;
+void interopLoaded;
+declare const interopCanvas: Parameters<typeof Interop.insert>[0];
+const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !!on.graph);
+interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name.endsWith('.txt')) event.preventDefault(); });
+void stopPasteKeys;
+const interopRead: InteropReadResult = Interop.read('[]');
+void [interopIds, removeFormat, interopRead.issues[0]?.level];

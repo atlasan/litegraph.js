@@ -1,7 +1,10 @@
 import { jest } from '@jest/globals';
+import { JSDOM } from 'jsdom';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
+import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import { PackRegistry } from '../src/packs.js';
+import { nodePacksExtension } from '../src/extensions/node_packs.js';
 import '../src/nodes/base.js';
 import '../src/nodes/math.js';
 
@@ -36,6 +39,39 @@ afterEach(() => {
 
 const make = (graph, type, x = 0, y = 0) => { const n = LiteGraph.createNode(type); n.pos = [x, y]; graph.add(n); return n; };
 const acme = (extra = {}) => ({ id: 'acme', version: '1.2.0', requires: { litegraph: '>=0.10.0' }, ...extra });
+
+test('hidden nodes and packs stay loadable without appearing in search, menus or the palette', () => {
+    const category = 'pack-visibility';
+    const visible = category + '/public';
+    const internal = category + '/internal';
+    const classic = category + '/classic';
+    disposers.push(LiteGraph.packs.register(acme(), ({ registerNodeType }) => {
+        registerNodeType(visible, class PublicNode {});
+        registerNodeType(internal, class InternalNode { static def = { hidden: true, search_aliases: ['private-helper'] }; });
+        registerNodeType(classic, class ClassicNode { static skip_list = true; });
+    }));
+    const offered = () => {
+        const query = 'c:' + category;
+        const found = LiteGraph.nodeSearch.search(query).map(item => item.type);
+        expect(LiteGraph.palette.list({ category }).map(item => item.type)).toEqual(found);
+        expect(LiteGraph.palette.list({ query }).map(item => item.type)).toEqual(found);
+        expect(LiteGraph.getNodeTypesInCategory(category).map(cls => cls.type)).toEqual(found);
+        expect(LiteGraph.getNodeTypesCategories().includes(category)).toBe(found.length > 0);
+        return found;
+    };
+    expect(offered()).toEqual([visible]);
+    expect(LiteGraph.nodeSearch.search('private-helper')).toEqual([]);
+    LiteGraph.packs.register(acme({ hidden: true }));
+    expect(offered()).toEqual([]);
+    expect(LiteGraph.listNodeDefinitions({ category })).toHaveLength(3);
+    const graph = new LGraph();
+    const node = graph.add(LiteGraph.createNode(visible));
+    const copy = new LGraph(JSON.parse(JSON.stringify(graph.serialize())));
+    expect(copy.getMissingNodes()).toEqual([]);
+    expect(copy.getNodeById(node.id).type).toBe(visible);
+    LiteGraph.packs.register(acme({ hidden: false }));
+    expect(offered()).toEqual([visible]);
+});
 
 describe('version ranges', () => {
     test.each([
@@ -150,6 +186,74 @@ function documentWith(type, properties = { factor: 5, pack: 'acme', pack_ver: '0
 }
 
 describe('missing-nodes report (step 4)', () => {
+    test('Node Packs owns one report per viewport and releases its panel, graph listeners and actions', () => {
+        const dom = new JSDOM('<main><canvas></canvas><canvas></canvas></main>');
+        globalThis.window = dom.window;
+        globalThis.document = dom.window.document;
+        dom.window.HTMLCanvasElement.prototype.getContext = () => ({ measureText: text => ({ width: text.length * 6 }) });
+        const type = 'scoped/old';
+        const data = documentWith(type);
+        const graph = new LGraph();
+        graph.configure(data);
+        const canvases = [...document.querySelectorAll('canvas')].map(element => new LGraphCanvas(element, graph, { skip_render: true }));
+        const [first, second] = canvases;
+        const name = nodePacksExtension.name;
+        const setting = 'LiteGraph.Nodes.ShowMissingOnLoad';
+        const show = canvas => {
+            const result = LiteGraph.commands.execute('litegraph.nodes.showMissing', LiteGraph.commands.contextFor(canvas));
+            expect(result).toEqual({ executed: true, result: true });
+            return [...document.querySelectorAll('#missing-nodes-panel')].find(panel => panel.canvas === canvas);
+        };
+        LiteGraph.registerNodeType(type, OldScale); // the placeholder now has a replacement action
+        try {
+            const earlier = show(first);
+            const report = show(first);
+            const neighbor = show(second);
+            expect(earlier.isConnected).toBe(false);
+            expect(document.querySelectorAll('#missing-nodes-panel')).toHaveLength(2);
+            report.querySelector('.dialog-footer button').click();
+            expect(graph.getMissingNodes()).toHaveLength(0);
+
+            LiteGraph.unregisterNodeType(type);
+            graph.configure(data);
+            expect(report.isConnected).toBe(false);
+            expect(neighbor.isConnected).toBe(false);
+            expect(graph.events.has('configured')).toBe(false);
+            LiteGraph.registerNodeType(type, OldScale);
+            const attached = show(first);
+            const remaining = show(second);
+            const oldReplace = remaining.querySelector('.dialog-footer button');
+
+            first.setGraph(new LGraph(), true);
+            expect(attached.isConnected).toBe(false);
+            expect(remaining.isConnected).toBe(true);
+            LiteGraph.settings.set(setting, false);
+            LiteGraph.extensions.setEnabled(name, false);
+            expect(remaining.isConnected).toBe(false);
+            expect(graph.events.has('configured')).toBe(false);
+            oldReplace.click();
+            expect(graph.getMissingNodes()[0].type).toBe(type);
+            expect(LiteGraph.commands.has('litegraph.nodes.showMissing')).toBe(false);
+
+            LiteGraph.extensions.setEnabled(name, true);
+            expect(LiteGraph.settings.get(setting)).toBe(false);
+            expect(document.querySelector('#missing-nodes-panel')).toBeNull();
+            const reopened = show(second);
+            second.dispose();
+            expect(reopened.isConnected).toBe(false);
+            expect(graph.events.has('configured')).toBe(false);
+        } finally {
+            LiteGraph.extensions.setEnabled(name, true);
+            LiteGraph.settings.reset(`LiteGraph.Extensions.${name}.Enabled`);
+            LiteGraph.settings.reset(setting);
+            if (LiteGraph.registered_node_types[type]) LiteGraph.unregisterNodeType(type);
+            for (const canvas of canvases) canvas.dispose();
+            dom.window.close();
+            delete globalThis.window;
+            delete globalThis.document;
+        }
+    });
+
     test('stamp, index and ComfyUI sources; nested paths; one event on configure', () => {
         const data = documentWith('acme/old');
         disposers.push(LiteGraph.packs.index({ id: 'gone', version: '2.0.0', nodes: ['gone/node'] }));
@@ -258,6 +362,21 @@ describe('replacement mappings (step 5)', () => {
         const kept = new LGraph();
         kept.configure(documentWith('acme/old'));
         expect(kept.getMissingNodes().map((e) => e.type)).toEqual(['acme/old']);
+    });
+
+    test('an auto mapping that cannot place a linked slot warns on load (C5)', () => {
+        disposers.push(LiteGraph.packs.register(acme(), () => LiteGraph.registerNodeType('acme/scale', NewScale)));
+        disposers.push(LiteGraph.registerNodeReplacement({ old_type: 'acme/old', new_type: 'acme/scale', auto: true }));
+        const diagnostic = jest.spyOn(LiteGraph, 'logDiagnostic');
+        const loadWarnings = () => diagnostic.mock.calls.filter(([severity, source]) => severity === 'warn' && source === 'graph/load');
+        new LGraph().configure(documentWith('acme/old'));
+        expect(loadWarnings()).toHaveLength(1);
+        expect(loadWarnings()[0][2]).toMatch(/acme\/old → acme\/scale \(node \d+: input x, output y\)/);
+
+        diagnostic.mockClear();
+        disposers.push(LiteGraph.registerNodeReplacement({ ...mapping, auto: true }));
+        new LGraph().configure(documentWith('acme/old'));
+        expect(loadWarnings()).toHaveLength(0);
     });
 
     test('replaceNodes rebuilds placeholders whose type is registered later, and skips the rest', () => {

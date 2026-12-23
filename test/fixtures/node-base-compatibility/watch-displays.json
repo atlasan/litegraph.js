@@ -1,0 +1,129 @@
+{
+  "id": "compatibility-watch-displays",
+  "revision": 5,
+  "last_node_id": 3,
+  "last_link_id": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "basic/data",
+      "pos": [
+        20,
+        40
+      ],
+      "size": [
+        140,
+        32
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "data",
+          "type": "object,array,string,number,boolean",
+          "links": [
+            1,
+            2
+          ]
+        }
+      ],
+      "properties": {
+        "value": "{\"nested\":{\"count\":2}}"
+      }
+    },
+    {
+      "id": 2,
+      "type": "basic/watch",
+      "pos": [
+        260,
+        40
+      ],
+      "size": [
+        69.61000061035156,
+        30
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": 0,
+          "link": 1,
+          "label": ""
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "display": "text",
+        "font_family": "Courier",
+        "font_size": 18,
+        "clip": true
+      }
+    },
+    {
+      "id": 3,
+      "type": "basic/watch",
+      "pos": [
+        260,
+        220
+      ],
+      "size": [
+        69.61000061035156,
+        30
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": 0,
+          "link": 2,
+          "label": ""
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "display": "tree",
+        "clip_area": false
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "object,array,string,number,boolean"
+    ],
+    [
+      2,
+      1,
+      0,
+      3,
+      0,
+      "object,array,string,number,boolean"
+    ]
+  ],
+  "groups": [],
+  "config": {
+    "align_to_grid": true,
+    "links_ontop": false,
+    "execution": "legacy"
+  },
+  "extra": {},
+  "version": 0.4,
+  "litegraph_version": "0.18.1",
+  "litegraph_modes": 2,
+  "state": {
+    "lastNodeId": 3,
+    "lastLinkId": 2,
+    "lastGroupId": 0,
+    "lastRerouteId": 0
+  }
+}

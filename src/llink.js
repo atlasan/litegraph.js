@@ -25,11 +25,19 @@ export class LLink {
         this._pos = new Float32Array(2); // center
     }
 
+    /** When an event last passed through the link (LiteGraph.getTime() ms; 0: never or cleared). Read-only. */
+    get last_time() {
+        return this._last_time || 0;
+    }
+
     /**
      * Configure the link object with new data.
      * @param {Array|Object} o - An array or object containing link data to configure.
      */
     configure(o) {
+        delete this.hidden;
+        delete this.label;
+        Object.assign(this, LLink.presentation(o));
         if (o.constructor === Array) {
             this.id = o[0];
             this.origin_id = o[1];
@@ -46,6 +54,14 @@ export class LLink {
             this.target_slot = o.target_slot;
             if (o.parentId !== undefined && o.parentId !== null) this.parentId = o.parentId; // reroute nearest the target
         }
+    }
+
+    /** Only the presentation fields. Never spread a foreign record onto a live link. */
+    static presentation(link) {
+        const hidden = typeof link?.hidden === "boolean";
+        const label = typeof link?.label === "string";
+        if (!hidden && !label) return undefined;
+        return { ...(hidden && { hidden: link.hidden }), ...(label && { label: link.label }) };
     }
 
     /**

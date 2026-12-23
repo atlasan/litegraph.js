@@ -112,8 +112,15 @@ export class LibraryManager {
             };
         }
 
+        // Public dictionaries retain their Object prototype for host compatibility.
+        // Refuse the prototype setter key; other inherited-looking names can be
+        // registered safely as own entries rather than treated as existing libs.
+        if (typeof newLib.key !== "string" || !newLib.key.trim() || newLib.key === "__proto__") {
+            throw new TypeError("Library key must be a non-empty string other than __proto__");
+        }
+
         // If already registered, merge configurations.
-        if (this.libraries_known[newLib.key]) {
+        if (Object.hasOwn(this.libraries_known, newLib.key)) {
             const existing = this.libraries_known[newLib.key];
             // Merge arrays using a Set to ensure uniqueness.
             existing.localPaths = Array.from(new Set([...existing.localPaths, ...newLib.localPaths]));
@@ -165,7 +172,7 @@ export class LibraryManager {
             callback?.(this.libraries_loaded[key]);
             return this.libraries_loaded[key];
         }
-        if (!this.loading_promises[key]) {
+        if (!Object.hasOwn(this.loading_promises, key)) {
             this.libraries_to_load.push(key);
             this.libraries_state[key] = "loading";
             this.loading_promises[key] = Promise.resolve().then(async () => {
@@ -367,7 +374,7 @@ export class LibraryManager {
 
     // **Unload a library**
     unloadLibrary(key) {
-        if (!this.libraries_known[key]) {
+        if (!Object.hasOwn(this.libraries_known, key)) {
             console.error(`Library ${key} not registered.`);
             return;
         }
@@ -393,7 +400,7 @@ export class LibraryManager {
 
     // **Get the state of a library**
     getLibraryState(key) {
-        return this.libraries_state[key] || false;
+        return Object.hasOwn(this.libraries_state, key) ? this.libraries_state[key] : false;
     }
 
     /**
@@ -446,7 +453,7 @@ export class LibraryManager {
             console.warn('npmInstall is only supported in Node.js or Bun environments.');
             return;
         }
-        if (!this.libraries_known[libKey]) {
+        if (!Object.hasOwn(this.libraries_known, libKey)) {
             console.error(`Library ${libKey} not registered.`);
             return;
         }

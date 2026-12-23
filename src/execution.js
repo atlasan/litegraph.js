@@ -29,6 +29,8 @@ export const EVENT_DROP_REASONS = Object.freeze([
     "reentry", "refreshing", "no-handler", "mode", "stopped-queue", "max-passes", "max-depth", "cycle", "once-per-frame",
 ]);
 
+const NO_ORIGINS = Object.freeze([]);
+
 const RULE_DEFAULTS = Object.freeze({
     delivery: "deferred",
     refresh: "none",
@@ -48,6 +50,7 @@ export class ExecutionEngine {
     static _scope = null;
     static _callCount = 0;
     static _childCount = 0;
+    static _callIds = 0;
     /** nesting of actions and executions in non-legacy models (MaxEventDepth) */
     static _depth = 0;
     /** nesting of pulls (triggers fired while pulling are dropped as "refreshing") */
@@ -194,6 +197,12 @@ export class ExecutionEngine {
         return { id: parent ? `${parent.id}/${id}` : id, parent };
     }
 
+    /**
+     * The call id of a run, action or trigger outside any scope: `<node id>_<kind>_<n>`, unique in
+     * this process. A counter, not a UUID: `legacy` takes one per node run, and call ids are never saved.
+     */
+    static newCallId(node, kind) { return `${node.id}_${kind}_${(++this._callIds).toString(36)}`; }
+
     /** runs fn in a scope (null: in the current one) */
     static inScope(scope, fn) {
         if (!scope) return fn();
@@ -221,22 +230,26 @@ export class ExecutionEngine {
 
     /**
      * Whether a node's last run is still valid: no newer input data, no property edit (setProperty)
-     * and no graph change since; then either it ran in the current call scope, or it is
-     * deterministic and its property values are the ones it ran with (a direct write to
-     * `node.properties` is seen too).
+     * and no graph change since, and it was not bypassed or activated; then either it ran in the
+     * current call scope, or it is deterministic and its property values are the ones it ran with
+     * (a direct write to `node.properties` is seen too).
      */
     static isFresh(node) {
         const memo = node._exec_memo;
-        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version) return false;
+        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version || memo.bypassed !== (node.mode === LiteGraph.BYPASS)) return false;
         if (this.inputStamp(node) > memo.stamp) return false;
         if (memo.scope !== null && memo.scope === this._scope) return true;
         return memo.values !== undefined && this.sameValues(memo.values, node.properties);
     }
 
     static remember(node) {
-        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, values: undefined };
+        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, bypassed: node.mode === LiteGraph.BYPASS, values: undefined };
         // a deterministic node stays valid across calls: keep its property values to compare
-        if (this.isDeterministic(node)) memo.values = node.properties ? Object.values(node.properties) : null;
+        // (the last run's list again when nothing changed: it is never written to)
+        if (this.isDeterministic(node)) {
+            const last = node._exec_memo?.values;
+            memo.values = last !== undefined && this.sameValues(last, node.properties) ? last : node.properties ? Object.values(node.properties) : null;
+        }
         node._exec_memo = memo;
     }
 
@@ -293,7 +306,7 @@ export class ExecutionEngine {
      */
     static requestOrigins(node) {
         const graph = node.graph;
-        const origins = [];
+        let origins = NO_ORIGINS; // most turns pull nothing: allocate only when there is an origin
         for (const input of node.inputs ?? []) {
             if (input.link == null || input.type === LiteGraph.ACTION || input.type === LiteGraph.EVENT) continue;
             const link = graph.links[input.link];
@@ -304,7 +317,10 @@ export class ExecutionEngine {
             const firstValue = origin.mode === LiteGraph.ALWAYS && !origin._exec_memo && origin.onExecute && !this.declarationOf(origin)?.ticks
                 && !this.emitsEvents(origin);
             // a bypassed node is a wire: pulling through it refreshes what it passes on
-            if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || firstValue) origins.push(origin);
+            if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || firstValue) {
+                if (origins === NO_ORIGINS) origins = [];
+                origins.push(origin);
+            }
         }
         return origins;
     }
@@ -318,7 +334,7 @@ export class ExecutionEngine {
      * Pulls the ON_REQUEST data ancestors of a node: each runs at most once per frame or call,
      * unless one of its inputs has a newer data version. ALWAYS ancestors are never re-run.
      */
-    static pull(node, visiting = new Set()) {
+    static pull(node, visiting) {
         if (!node?.graph || !node.inputs) return;
         for (const origin of this.requestOrigins(node)) this.ensureFresh(origin, visiting);
     }
@@ -332,6 +348,7 @@ export class ExecutionEngine {
         } finally {
             visiting.delete(node);
         }
+        node.graph._compiled?.handOver(node); // src/compile/mixed.js
         if (this.isFresh(node)) return;
         const before = node._exec_memo;
         this._pulling++;
@@ -375,7 +392,7 @@ export class ExecutionEngine {
             const input = target.inputs?.[link.target_slot];
             // one call id: the scope id (finding 3); a node run outside any scope keeps a unique id
             const call = { ...options };
-            call.action_call ??= this._scope?.id ?? `${node.id}_act_${LiteGraph.uuidv4()}`;
+            call.action_call ??= this._scope?.id ?? this.newCallId(node, "act");
             if (this.isRefreshInput(input) && target.mode !== LiteGraph.BYPASS) { this.refresh(target); continue; }
             if (target.mode === LiteGraph.BYPASS) {
                 // a bypassed node is a wire: the event passes through now, in every model
@@ -418,7 +435,8 @@ export class ExecutionEngine {
                 node._strict_graph_frame = graph;
             }
         }
-        if (this._depth >= this.maxEventDepth) {
+        // the limit is at least 1: a node's own turn in the step (depth 0) needs no setting lookup
+        if (this._depth > 0 && this._depth >= this.maxEventDepth) {
             return this.drop(node, "max-depth", { setting: "LiteGraph.Execution.MaxEventDepth", message: `${node.type} ${node.id}: event chain deeper than ${this.maxEventDepth} (setting LiteGraph.Execution.MaxEventDepth)` });
         }
         return true;
@@ -521,6 +539,8 @@ export class ExecutionEngine {
             branches: !!raw.branches,
             loop: !!raw.loop,
             immediate_inputs: Object.freeze(Array.isArray(raw.immediate_inputs) ? [...raw.immediate_inputs] : []),
+            // the host phases the node runs in (A2, LiteGraph.registerPhase): onPhase(name, context)
+            phases: Object.freeze(Array.isArray(raw.phases) ? [...new Set(raw.phases.filter((p) => typeof p === "string" && p))] : []),
         });
     }
 
@@ -640,6 +660,9 @@ export class ExecutionEngine {
                     if (decl?.pure && !decl.volatile && model === "ancestors" && node.mode === LiteGraph.ALWAYS) {
                         add(node, "pure-always", `${node.type}: a pure node in ALWAYS mode runs every frame; ON_REQUEST runs it only when needed`);
                     }
+                    for (const phase of decl?.phases ?? []) {
+                        if (!LiteGraph.phases?.has(phase)) add(node, "unknown-phase", `${node.type}: declares the phase "${phase}", which is not registered (LiteGraph.registerPhase)`);
+                    }
                     if (decl?.loop) {
                         for (const input of node.inputs ?? []) {
                             if (input.link == null || this.isEventType(input.type)) continue;
@@ -676,3 +699,57 @@ ExecutionEngine.registerModel("event", {
     description: "Events are delivered immediately, without refreshing data.",
     delivery: "immediate",
 });
+
+/**
+ * A fixed-step accumulator for hosts (A2): `advance(dt, fn)` adds the frame's time and calls
+ * `fn(step_dt, time)` once per whole fixed step, catching up at most `max_steps` per frame; the
+ * time beyond that is dropped (`dropped`, in seconds, for the last frame).
+ */
+export class FixedStepper {
+    constructor({ rate = 60, max_steps = 5 } = {}) {
+        if (!(rate > 0) || !Number.isFinite(rate)) throw new TypeError("FixedStepper: rate must be a positive number of steps per second");
+        if (!Number.isInteger(max_steps) || max_steps < 1) throw new TypeError("FixedStepper: max_steps must be a positive integer");
+        this.rate = rate;
+        this.step_dt = 1 / rate;
+        this.max_steps = max_steps;
+        this.accumulator = 0;
+        /** the fixed time: whole steps taken, in seconds */
+        this.time = 0;
+        this.dropped = 0;
+    }
+
+    /**
+     * @param {number} dt - seconds since the last frame
+     * @param {(step_dt: number, time: number) => void} fn
+     * @returns {number} the steps taken
+     */
+    advance(dt, fn) {
+        this.accumulator += Number.isFinite(dt) && dt > 0 ? dt : 0;
+        const fixed = this.step_dt;
+        let steps = 0;
+        while (this.accumulator + 1e-10 >= fixed && steps < this.max_steps) {
+            this.time += fixed;
+            this.accumulator -= fixed;
+            steps++;
+            fn?.(fixed, this.time);
+        }
+        this.dropped = 0;
+        if (this.accumulator >= fixed) {
+            const kept = this.accumulator % fixed;
+            this.dropped = this.accumulator - kept;
+            this.accumulator = kept;
+        }
+        return steps;
+    }
+
+    /** @returns {number} 0..1: how far the time is into the next fixed step (for interpolation) */
+    get alpha() {
+        return Math.min(1, Math.max(0, this.accumulator / this.step_dt));
+    }
+
+    reset() {
+        this.accumulator = 0;
+        this.time = 0;
+        this.dropped = 0;
+    }
+}

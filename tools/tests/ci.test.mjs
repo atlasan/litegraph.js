@@ -8,13 +8,23 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest, parseAudit, parseComfy, parseFresh, runId, summaryLine,
-  overallResult, renderMarkdown, commentCommand, githubCommand, githubState, shellQuote, UsageError,
+  overallResult, renderMarkdown, commentCommand, githubCommand, githubState, shellQuote, UsageError, EXTRA_STEPS, checkStep, ciPackageManager,
 } from '../ci/core.mjs';
 import { main, runMany, listRuns, findRun } from '../ci/ci.mjs';
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'litegraph-ci-'));
 test.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
 const posix = process.platform !== 'win32';
+
+test('check step: Bun when installed, npm otherwise, LG_CI_PM decides', () => {
+  assert.equal(ciPackageManager({}, { bun: '1.5.0' }), 'bun');
+  assert.equal(ciPackageManager({}, { bun: null }), 'npm');
+  assert.equal(ciPackageManager({ LG_CI_PM: 'npm' }, { bun: '1.5.0' }), 'npm');
+  assert.equal(ciPackageManager({ LG_CI_PM: 'bun' }, {}), 'bun');
+  assert.throws(() => ciPackageManager({ LG_CI_PM: 'yarn' }, {}), UsageError);
+  assert.deepEqual(checkStep('bun'), { name: 'check', title: 'bun run check', command: ['bun', 'run', 'check'] });
+  assert.deepEqual(checkStep().command, ['npm', 'run', 'check']);
+});
 
 /** Captures main()'s output. */
 function capture() {
@@ -119,6 +129,26 @@ test('summary line, result and report.md', () => {
   extras.result = overallResult(extras.steps);
   assert.equal(extras.result, 'pass', 'an advisory failure does not fail the run');
   assert.equal(summaryLine(extras), 'Local-CI: pass f944f3d node22.23.4 jest 1016/1016 int 151/151 fresh ok audit 0 pack 9/9 comfy skip bun 150/151 (advisory)');
+
+  const packed = extras.steps.find(step => step.name === 'pack');
+  packed.counts.runtimes = { bun: { passed: 11, total: 11 }, node: { passed: 10, total: 11 } };
+  packed.status = 'fail';
+  extras.result = overallResult(extras.steps);
+  assert.equal(extras.result, 'fail');
+  assert.match(summaryLine(extras), /pack bun 11\/11, node 10\/11/);
+  assert.match(renderMarkdown(extras), /bun 11\/11, node 10\/11 checks/);
+  packed.status = 'pass';
+  packed.counts.runtimes.node.passed = 11;
+
+  // Current Bun checks are required; old advisory reports still render above.
+  assert.equal(EXTRA_STEPS.bun.advisory, false);
+  extras.steps.at(-1).advisory = EXTRA_STEPS.bun.advisory;
+  extras.result = overallResult(extras.steps);
+  assert.equal(extras.result, 'fail', 'a Bun regression must fail the requested CI run');
+  assert.match(summaryLine(extras), /bun 150\/151 failed: bun$/);
+  const requiredBun = renderMarkdown({ ...extras, summary: summaryLine(extras) });
+  assert.match(requiredBun, /1 failing/);
+  assert.doesNotMatch(requiredBun, /advisory/);
 
   const stale = sampleReport();
   stale.steps[3] = { ...stale.steps[3], status: 'fail', counts: { ok: false, files: ['build/litegraph.js'] } };

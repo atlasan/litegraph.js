@@ -1,0 +1,12 @@
+{"step":1,"time":0,"outputs":{"Time":[0,0],"Time x 2":[0],"Running total":[0],"Wave":[0],"Phase text":["0"]}}
+{"step":2,"time":0.125,"outputs":{"Time":[125,0.125],"Time x 2":[0.25],"Running total":[0.25],"Wave":[0.5],"Phase text":["1"]}}
+{"step":3,"time":0.25,"outputs":{"Time":[250,0.25],"Time x 2":[0.5],"Running total":[0.75],"Wave":[1],"Phase text":["1"]}}
+{"step":4,"time":0.375,"outputs":{"Time":[375,0.375],"Time x 2":[0.75],"Running total":[1.5],"Wave":[1.5],"Phase text":["2"]}}
+{"step":5,"time":0.5,"outputs":{"Time":[500,0.5],"Time x 2":[1],"Running total":[2.5],"Wave":[2],"Phase text":["2"]}}
+{"step":6,"time":0.625,"outputs":{"Time":[625,0.625],"Time x 2":[1.25],"Running total":[3.75],"Wave":[2.5],"Phase text":["3"]}}
+{"step":7,"time":0.75,"outputs":{"Time":[750,0.75],"Time x 2":[1.5],"Running total":[5.25],"Wave":[3],"Phase text":["3"]}}
+{"step":8,"time":0.875,"outputs":{"Time":[875,0.875],"Time x 2":[1.75],"Running total":[7],"Wave":[3.5],"Phase text":["4"]}}
+{"step":9,"time":1,"outputs":{"Time":[1000,1],"Time x 2":[2],"Running total":[9],"Wave":[4],"Phase text":["4"]}}
+{"step":10,"time":1.125,"outputs":{"Time":[1125,1.125],"Time x 2":[2.25],"Running total":[11.25],"Wave":[4.5],"Phase text":["5"]}}
+{"step":11,"time":1.25,"outputs":{"Time":[1250,1.25],"Time x 2":[2.5],"Running total":[13.75],"Wave":[5],"Phase text":["5"]}}
+{"step":12,"time":1.375,"outputs":{"Time":[1375,1.375],"Time x 2":[2.75],"Running total":[16.5],"Wave":[5.5],"Phase text":["6"]}}

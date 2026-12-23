@@ -2,11 +2,12 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/audio" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/audio", version: LiteGraph.VERSION, title: "Audio", description: "Web Audio: sources, oscillators, filters, gain, delay, reverb, analysers and the destination, wired as an audio graph.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/audio", version: LiteGraph.VERSION, title: "Audio", description: "Web Audio: sources, oscillators, filters, gain, delay, reverb, analysers and the destination, wired as an audio graph.", tags: ["audio", "sound"], tier: "specialist", builtin: true });
 
 class LGAudio {
 
-    static audios_connected = {};
+    static audios_connected = new WeakMap();
+    static audio_links = new WeakMap();
 
     // Assigns `value` to audionode[name] without throwing: AudioParams only take
     // finite numbers, and some fields are read-only or range-checked by the browser.
@@ -31,173 +32,82 @@ class LGAudio {
     }
 
     static getAudioContext() {
-        if (!this._audio_context) {
-            window.AudioContext = window.AudioContext || window.webkitAudioContext;
-            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","init _audio_context",window.AudioContext);
-            if (!window.AudioContext) {
-                LiteGraph.logDiagnostic("error", "litegraph/audio", "AudioContext not supported by browser");
-                return null;
-            }
-            try {
-                this._audio_context = new AudioContext();
-            }catch(e){
-                LiteGraph.logDiagnostic("error", "litegraph/audio", "LGAudio","_audio_context failed",this._audio_context);
-                this._audio_context = false;
-            }
-            if(this._audio_context) {
-                this._audio_context.onmessage = function (msg) {
-                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "msg", msg);
-                };
-                this._audio_context.onended = function (msg) {
-                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "ended", msg);
-                };
-                this._audio_context.oncomplete = function (msg) {
-                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "complete", msg);
-                };
-            }
-        }
-
-        // in case it crashes
-        // if(this._audio_context.state == "suspended")
-        //	this._audio_context.resume();
-        return this._audio_context;
-    }
-
-    static connect(audionodeA, audionodeB) {
+        if (this._audio_context && this._audio_context.state !== "closed") return this._audio_context;
+        const host = globalThis.window ?? globalThis;
+        const Context = host.AudioContext ?? host.webkitAudioContext;
+        if (!Context) return null;
         try {
-            audionodeA.connect(audionodeB);
-            this.audios_connected[audionodeA] = audionodeB;
-            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:","audioNodesConnected", audionodeA, audionodeB);
-        } catch (err) {
-            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGraphAudio:","connect", err);
+            return this._audio_context = new Context();
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "Could not create an audio context", error);
+            return null;
         }
     }
 
-    static disconnect(audionodeA, audionodeB) {
+    static connect(source, target) {
+        if (!source || !target) return false;
+        let targets = LGAudio.audios_connected.get(source);
+        if (!targets) LGAudio.audios_connected.set(source, targets = new Map());
+        const count = targets.get(target) ?? 0;
         try {
-            if(this.audios_connected[audionodeA]){
-                audionodeA.disconnect(audionodeB);
-                this.audios_connected[audionodeA] = false;
-                LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:","audioNodesDisconnected", audionodeA, audionodeB);
-            }else{
-                LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGraphAudio:","Not disconnecting unexisting connection",this.audios_connected, audionodeA, audionodeB);
-            }
-        } catch (err) {
-            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGraphAudio:","disconnect", err);
+            if (!count) source.connect(target);
+            targets.set(target, count + 1);
+            return true;
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "Could not connect audio nodes", error);
+            return false;
         }
+    }
+
+    static disconnect(source, target) {
+        const targets = LGAudio.audios_connected.get(source);
+        const count = targets?.get(target);
+        if (!count) return;
+        if (count > 1) {
+            targets.set(target, count - 1);
+            return;
+        }
+        targets.delete(target);
+        try {
+            source.disconnect(target);
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "Could not disconnect audio nodes", error);
+        }
+    }
+
+    static setLinkConnection(graph, link, connected) {
+        if (!link) return;
+        const route = LGAudio.audio_links.get(link);
+        if (!connected) {
+            if (route) {
+                LGAudio.audio_links.delete(link);
+                LGAudio.disconnect(route.source, route.target);
+            }
+            return;
+        }
+        if (route) return;
+        const origin = graph?.getNodeById(link.origin_id);
+        const destination = graph?.getNodeById(link.target_id);
+        if (origin?.outputs?.[link.origin_slot]?.type !== "audio" || !destination) return;
+        const source = origin.getAudioNodeInOutputSlot ? origin.getAudioNodeInOutputSlot(link.origin_slot) : origin.audionode;
+        const target = destination.getAudioNodeInInputSlot ? destination.getAudioNodeInInputSlot(link.target_slot) : destination.audionode;
+        if (LGAudio.connect(source, target)) LGAudio.audio_links.set(link, { source, target });
     }
 
     static changeAllAudiosConnections(node, connect) {
-        if (node.inputs) {
-            for (let i = 0; i < node.inputs.length; ++i) {
-                let input = node.inputs[i];
-                let link_info = node.graph.links[input.link];
-                if (!link_info) {
-                    continue;
-                }
-
-                let origin_node = node.graph.getNodeById(link_info.origin_id);
-                let origin_audionode = null;
-                if (origin_node.getAudioNodeInOutputSlot) {
-                    origin_audionode = origin_node.getAudioNodeInOutputSlot(link_info.origin_slot);
-                } else {
-                    origin_audionode = origin_node.audionode;
-                }
-
-                let target_audionode = null;
-                if (node.getAudioNodeInInputSlot) {
-                    target_audionode = node.getAudioNodeInInputSlot(i);
-                } else {
-                    target_audionode = node.audionode;
-                }
-
-                if (connect) {
-                    LGAudio.connect(origin_audionode, target_audionode);
-                } else {
-                    LGAudio.disconnect(origin_audionode, target_audionode);
-                }
-            }
+        const graph = node.graph;
+        if (!graph) return;
+        for (const input of node.inputs ?? []) {
+            LGAudio.setLinkConnection(graph, graph.links[input.link], connect);
         }
-
-        if (node.outputs) {
-            for (let i = 0; i < node.outputs.length; ++i) {
-                let output = node.outputs[i];
-                for (let j = 0; j < output.links.length; ++j) {
-                    let link_info = node.graph.links[output.links[j]];
-                    if (!link_info) {
-                        continue;
-                    }
-
-                    let origin_audionode = null;
-                    if (node.getAudioNodeInOutputSlot) {
-                        origin_audionode = node.getAudioNodeInOutputSlot(i);
-                    } else {
-                        origin_audionode = node.audionode;
-                    }
-
-                    let target_node = node.graph.getNodeById(link_info.target_id);
-                    let target_audionode = null;
-                    if (target_node.getAudioNodeInInputSlot) {
-                        target_audionode = target_node.getAudioNodeInInputSlot(link_info.target_slot);
-                    } else {
-                        target_audionode = target_node.audionode;
-                    }
-
-                    if (connect) {
-                        LGAudio.connect(origin_audionode, target_audionode);
-                    } else {
-                        LGAudio.disconnect(origin_audionode, target_audionode);
-                    }
-                }
-            }
+        for (const output of node.outputs ?? []) {
+            for (const link of output.links ?? []) LGAudio.setLinkConnection(graph, graph.links[link], connect);
         }
     }
 
-
-    // used by many nodes
-    static onConnectionsChange(connection, slot, connected, link_info) {
-        LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange",connection, slot, connected, link_info);
-
-        // only process the outputs events
-        if (connection != LiteGraph.OUTPUT) {
-            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange","skip checking INPUT"); // inputs are handled by the output side
-            return;
-        }
-
-        var target_node = null;
-        if (link_info) {
-            target_node = this.graph.getNodeById(link_info.target_id);
-        }
-
-        if (!target_node) {
-            LiteGraph.logDiagnostic("warn", "litegraph/audio", "LGAudio","onConnectionsChange","no target_node");
-            return;
-        }
-
-        // get origin audionode
-        var local_audionode = null;
-        if (this.getAudioNodeInOutputSlot) {
-            local_audionode = this.getAudioNodeInOutputSlot(slot);
-        } else {
-            local_audionode = this.audionode;
-        }
-
-        // get target audionode
-        var target_audionode = null;
-        if (target_node.getAudioNodeInInputSlot) {
-            target_audionode = target_node.getAudioNodeInInputSlot(link_info.target_slot);
-        } else {
-            target_audionode = target_node.audionode;
-        }
-
-        // do the connection/disconnection
-        if (connected) {
-            LGAudio.connect(local_audionode, target_audionode);
-            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange","CONNECT");
-        } else {
-            LGAudio.disconnect(local_audionode, target_audionode);
-            LiteGraph.logDiagnostic("trace", "litegraph/audio", "LGAudio","onConnectionsChange","DISCONNECT");
-        }
+    // Only the output callback owns the native route, even though both endpoints are notified.
+    static onConnectionsChange(connection, _slot, connected, link) {
+        if (connection === LiteGraph.OUTPUT) LGAudio.setLinkConnection(this.graph, link, connected);
     }
 
     // this function helps creating wrappers to existing classes
@@ -217,59 +127,71 @@ class LGAudio {
         };
 
         class_object.prototype.onConnectionsChange = LGAudio.onConnectionsChange;
-        class_object.prototype.onConfigure = function(that){
-            LiteGraph.logDiagnostic("trace", "litegraph/audio", that.type,that.id,"audio node configured");
-        };
     }
 
     // contains the samples decoded of the loaded audios in AudioBuffer format
     static cached_audios = {};
 
-    static loadSound(url, on_complete, on_error) {
-        if (LGAudio.cached_audios[url] && url.includes("blob:")) {
-            if (on_complete) {
-                on_complete(LGAudio.cached_audios[url]);
-            }
-            return;
-        }
-
-        if (LGAudio.onProcessAudioURL) {
-            url = LGAudio.onProcessAudioURL(url);
-        }
-
-        // load new sample
-        var request = new XMLHttpRequest();
-        request.open("GET", url, true);
-        request.responseType = "arraybuffer";
-
-        var context = LGAudio.getAudioContext();
-
-        // Decode asynchronously
-        request.onload = function () {
-            LiteGraph.logDiagnostic("trace", "litegraph/audio", "AudioSource loaded");
-            context.decodeAudioData(
-                request.response,
-                function (buffer) {
-                    LiteGraph.logDiagnostic("trace", "litegraph/audio", "AudioSource decoded");
-                    LGAudio.cached_audios[url] = buffer;
-                    if (on_complete) {
-                        on_complete(buffer);
-                    }
-                },
-                onError,
-            );
+    static loadSound(url, onComplete, onError) {
+        let settled = false;
+        const done = buffer => {
+            if (settled) return;
+            settled = true;
+            if (!url.startsWith("blob:")) LGAudio.cached_audios[url] = buffer;
+            onComplete?.(buffer);
         };
-        request.send();
-
-        function onError(err) {
-            LiteGraph.logDiagnostic("warn", "litegraph/audio", "Audio loading sample error:", err);
-            if (on_error) {
-                on_error(err);
-            }
+        const fail = error => {
+            if (settled) return;
+            settled = true;
+            LiteGraph.logDiagnostic("warn", "litegraph/audio", "Could not load audio", error);
+            onError?.(error);
+        };
+        try {
+            if (LGAudio.onProcessAudioURL) url = String(LGAudio.onProcessAudioURL(url));
+            const context = LGAudio.getAudioContext();
+            if (!context) throw new Error("AudioContext is unavailable");
+            const request = new XMLHttpRequest();
+            request.open("GET", url, true);
+            request.responseType = "arraybuffer";
+            request.onload = () => {
+                if ((request.status && (request.status < 200 || request.status >= 300)) || !request.response) {
+                    fail(new Error("Audio request failed with status " + request.status));
+                    return;
+                }
+                try {
+                    const decoding = context.decodeAudioData(request.response, done, fail);
+                    decoding?.then(done, fail);
+                } catch (error) {
+                    fail(error);
+                }
+            };
+            request.onerror = request.ontimeout = fail;
+            request.send();
+            return request;
+        } catch (error) {
+            fail(error);
+            return null;
         }
-
-        return request;
     }
+
+    static cancelNodeLoad(node) {
+        node._audioLoad = null;
+        node._request?.abort();
+        node._request = null;
+    }
+
+    static loadNodeSound(node, url, onComplete, onError) {
+        LGAudio.cancelNodeLoad(node);
+        const load = node._audioLoad = {};
+        const finish = callback => value => {
+            if (node._audioLoad !== load) return;
+            node._audioLoad = node._request = null;
+            callback(value);
+        };
+        const request = LGAudio.loadSound(url, finish(onComplete), finish(onError));
+        if (node._audioLoad === load) node._request = request;
+    }
+
 }
 
 
@@ -277,7 +199,33 @@ class LGAudioSource {
     static inputProperties = { src: "src", gain: "gain", playbackRate: "playbackRate" };
 
     static title = "Source";
-    static desc = "Plays an audio file";
+    static def = {
+        display_name: "Audio File",
+        description: "Decode and play an audio file.",
+        usage: "Set src or drop a file. Enable autoplay or trigger Play. Stop ends the active voices. The optional buffer output carries decoded samples.",
+        search_aliases: ["play sound", "sample", "music"],
+        properties: {
+            src: { default: "", description: "The address of the audio file." },
+            gain: { default: 0.5, description: "The volume while its input is not connected." },
+            loop: { default: true, description: "Start again at the end." },
+            autoplay: { default: true, description: "Start when the graph runs." },
+            playbackRate: { default: 1, description: "The speed. 1 is normal, 2 is twice as fast." },
+        },
+        inputs: [
+            { name: "gain", type: "number", property: "gain", widget: false, tooltip: "How loud the sound is." },
+            { name: "playbackRate", type: "number", property: "playbackRate", widget: false, optional: true, tooltip: "The speed. 1 is normal, 2 is twice as fast." },
+            { name: "src", type: "string", property: "src", widget: false, optional: true, tooltip: "The address of the audio file." },
+            { name: "Play", type: LiteGraph.ACTION, optional: true, tooltip: "Starts the sound." },
+            { name: "Stop", type: LiteGraph.ACTION, optional: true, tooltip: "Stops the sound." },
+        ],
+        outputs: [
+            { name: "out", type: "audio", tooltip: "The sound." },
+            { name: "buffer", type: "audiobuffer", optional: true, tooltip: "The decoded samples." },
+            { name: "start", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the sound starts." },
+            { name: "ended", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the sound ends." },
+        ],
+        examples: ["Set src to a sound file and connect out to Speakers."],
+    };
 
     constructor() {
         this.properties = {
@@ -304,13 +252,10 @@ class LGAudioSource {
         this.audionode.graphnode = this;
         this.audionode.gain.value = this.properties.gain;
 
-        // debug
-        if (this.properties.src) {
-            this.loadSound(this.properties.src);
-        }
     }
 
     onAdded(graph) {
+        if (this.properties.src && this._effectiveSrc === undefined) this.loadSound(this.properties.src);
         if (graph.status === LiteGraph.LGraph.STATUS_RUNNING) {
             this.onStart();
         }
@@ -340,22 +285,26 @@ class LGAudioSource {
     }
 
     onRemoved() {
-        this.stopAllSounds();
-        if (this._dropped_url) {
-            URL.revokeObjectURL(this._url);
+        this.stopAllSounds(false);
+        LGAudio.cancelNodeLoad(this);
+        this.releaseDroppedFile();
+        this._audiobuffer = null;
+        this._effectiveSrc = undefined;
+    }
+
+    stopAllSounds(notify = true) {
+        const playing = this._audionodes.splice(0);
+        this._last_sourcenode = null;
+        for (const source of playing) {
+            if (!notify) source.onended = null;
+            source.disconnect(this.audionode);
+            source.stop();
         }
     }
 
-    stopAllSounds() {
-        // iterate and stop
-        for (var i = 0; i < this._audionodes.length; ++i) {
-            if (this._audionodes[i].started) {
-                this._audionodes[i].started = false;
-                this._audionodes[i].stop();
-            }
-            // this._audionodes[i].disconnect( this.audionode );
-        }
-        this._audionodes.length = 0;
+    releaseDroppedFile() {
+        if (this._dropped_url) URL.revokeObjectURL(this._dropped_url);
+        this._dropped_url = null;
     }
 
     pauseAllSounds() {
@@ -377,6 +326,7 @@ class LGAudioSource {
                 }
                 if (input.name == "gain") LGAudio.setNodeValue(this.audionode, "gain", v);
                 else if (input.name == "src") {
+                    if (v === "" && this._dropped_url && !this.isInputConnected(i) && !Object.hasOwn(input, "localValue")) v = this._dropped_url;
                     if (v !== this._effectiveSrc) this.loadSound(v);
                 } else if (input.name == "playbackRate") {
                     for (let j = 0; j < this._audionodes.length; ++j) {
@@ -389,7 +339,7 @@ class LGAudioSource {
         if (this.outputs) {
             for (let i = 0; i < this.outputs.length; ++i) {
                 let output = this.outputs[i];
-                if (output.name == "buffer" && this._audiobuffer) {
+                if (output.name == "buffer") {
                     this.setOutputData(i, this._audiobuffer);
                 }
             }
@@ -397,17 +347,13 @@ class LGAudioSource {
     }
 
     onAction(event) {
-        if (this._audiobuffer) {
-            if (event == "Play") {
-                this.playBuffer(this._audiobuffer);
-            } else if (event == "Stop") {
-                this.stopAllSounds();
-            }
-        }
+        if (event === "Stop") this.stopAllSounds();
+        else if (event === "Play" && this._audiobuffer) this.playBuffer(this._audiobuffer);
     }
 
     onPropertyChanged(name, value) {
         if (name == "src") {
+            this.releaseDroppedFile();
             this.loadSound(value);
         } else if (name == "gain") {
             LGAudio.setNodeValue(this.audionode, "gain", value);
@@ -419,69 +365,57 @@ class LGAudioSource {
     }
 
     playBuffer(buffer) {
-        var that = this;
-        var context = LGAudio.getAudioContext();
-
-        // create a new audionode (this is mandatory, AudioAPI doesnt like to reuse old ones)
-        var audionode = context.createBufferSource(); // create a AudioBufferSourceNode
-        this._last_sourcenode = audionode;
-        audionode.graphnode = this;
-        audionode.buffer = buffer;
-        audionode.loop = this.properties.loop;
-        LGAudio.setNodeValue(audionode, "playbackRate", this.getInputOrProperty("playbackRate"));
-        this._audionodes.push(audionode);
-        audionode.connect(this.audionode); // connect to gain
-
-        this._audionodes.push(audionode);
-
-        this.trigger("start");
-
-        audionode.onended = function () {
-            // console.log?.("ended!");
-            that.trigger("ended");
-            // remove
-            var index = that._audionodes.indexOf(audionode);
-            if (index != -1) {
-                that._audionodes.splice(index, 1);
+        const context = LGAudio.getAudioContext();
+        const source = context.createBufferSource();
+        source.graphnode = this;
+        source.buffer = buffer;
+        source.loop = this.properties.loop;
+        LGAudio.setNodeValue(source, "playbackRate", this.getInputOrProperty("playbackRate"));
+        source.connect(this.audionode);
+        const graph = this.graph;
+        source.onended = () => {
+            source.onended = null;
+            const index = this._audionodes.indexOf(source);
+            if (index !== -1) {
+                this._audionodes.splice(index, 1);
+                source.disconnect(this.audionode);
             }
+            if (this._last_sourcenode === source) this._last_sourcenode = this._audionodes.at(-1) ?? null;
+            if (this.graph === graph) this.trigger("ended");
         };
-
-        if (!audionode.started) {
-            audionode.started = true;
-            audionode.start();
-        }
-        return audionode;
+        source.start();
+        this._last_sourcenode = source;
+        this._audionodes.push(source);
+        this.trigger("start");
+        return source;
     }
 
     loadSound(url) {
         this._effectiveSrc = url;
-        var that = this;
-
-        // kill previous load
-        if (this._request) {
-            this._request.abort();
-            this._request = null;
-        }
-
-        this._audiobuffer = null; // points to the audiobuffer once the audio is loaded
+        LGAudio.cancelNodeLoad(this);
+        this.stopAllSounds(false);
+        this._audiobuffer = null;
         this._loading_audio = false;
-
-        if (!url) {
+        this.boxcolor = LiteGraph.NODE_DEFAULT_BOXCOLOR;
+        if (typeof url !== "string" || !url) {
+            this.setDirtyCanvas(true);
             return;
         }
 
-        this._request = LGAudio.loadSound(url, (buffer) => {
-            this.boxcolor = LiteGraph.NODE_DEFAULT_BOXCOLOR;
-            that._audiobuffer = buffer;
-            that._loading_audio = false;
-            // if is playing, then play it
-            if (that.graph && that.graph.status === LiteGraph.LGraph.STATUS_RUNNING) {
-                that.onStart();
-            } // this controls the autoplay already
-        });
-
         this._loading_audio = true;
         this.boxcolor = "#AA4";
+        this.setDirtyCanvas(true);
+        LGAudio.loadNodeSound(this, url, buffer => {
+            this.boxcolor = LiteGraph.NODE_DEFAULT_BOXCOLOR;
+            this._audiobuffer = buffer;
+            this._loading_audio = false;
+            this.setDirtyCanvas(true);
+            if (this.graph?.status === LiteGraph.LGraph.STATUS_RUNNING) this.onStart();
+        }, () => {
+            this._loading_audio = false;
+            this.boxcolor = "#FAA";
+            this.setDirtyCanvas(true);
+        });
     }
 
     onGetInputs() {
@@ -502,13 +436,14 @@ class LGAudioSource {
     }
 
     onDropFile(file) {
-        if (this._dropped_url) {
-            URL.revokeObjectURL(this._dropped_url);
-        }
-        var url = URL.createObjectURL(file);
-        this.properties.src = url;
-        this.loadSound(url);
-        this._dropped_url = url;
+        const previous = this.properties.src;
+        this.setProperty("src", "");
+        if (this.properties.src !== "") return false;
+        this.releaseDroppedFile();
+        this._dropped_url = URL.createObjectURL(file);
+        this.loadSound(this._dropped_url);
+        if (previous) this.graph?.onGraphChanged({ action: "Drop audio file", doSave: true });
+        return true;
     }
 
     static supported_extensions = ["wav", "ogg", "mp3"];
@@ -524,12 +459,27 @@ class LGAudioMediaSource {
     static inputProperties = { gain: "gain" };
 
     static title = "MediaSource";
-    static desc = "Plays microphone";
+    static def = {
+        display_name: "Microphone",
+        description: "Capture sound from the microphone.",
+        usage: "Run the graph to request permission. The optional Play and Stop actions unmute and mute input. Stopping the graph releases capture.",
+        search_aliases: ["mic", "record", "audio input"],
+        properties: {
+            gain: { default: 0.5, description: "The volume while its input is not connected." },
+        },
+        inputs: [
+            { name: "gain", type: "number", property: "gain", widget: false, tooltip: "How loud the sound is." },
+            { name: "playbackRate", type: "number", optional: true, tooltip: "Has no effect on a live microphone." },
+            { name: "Play", type: LiteGraph.ACTION, optional: true, tooltip: "Unmutes the microphone." },
+            { name: "Stop", type: LiteGraph.ACTION, optional: true, tooltip: "Mutes the microphone." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The sound of the microphone." }],
+        examples: ["Run the graph, allow the microphone and connect out to Analyser to see your voice."],
+    };
 
     constructor() {
         this.properties = { gain: 0.5 };
 
-        this._audionodes = [];
         this._media_stream = null;
 
         this.addOutput("out", "audio");
@@ -549,96 +499,89 @@ class LGAudioMediaSource {
     }
 
     onStart() {
-        if (this._media_stream == null && !this._waiting_confirmation) {
-            this.openStream();
-        }
+        this._paused = false;
+        this._captureFailed = false;
+        this.updateGain();
+        this.openStream();
     }
 
     onStop() {
-        this.audionode.gain.value = 0;
+        this.onPause();
+        this.closeStream();
     }
 
     onPause() {
-        this.audionode.gain.value = 0;
+        this._paused = true;
+        this.updateGain();
     }
 
     onUnpause() {
-        this.audionode.gain.value = this.properties.gain;
+        this._paused = false;
+        this.updateGain();
     }
 
     onRemoved() {
-        this.audionode.gain.value = 0;
-        if (this.audiosource_node) {
-            this.audiosource_node.disconnect(this.audionode);
-            this.audiosource_node = null;
-        }
-        if (this._media_stream) {
-            var tracks = this._media_stream.getTracks();
-            if (tracks.length) {
-                tracks[0].stop();
-            }
-        }
+        this.onStop();
     }
 
-    openStream() {
-        if (!navigator.mediaDevices) {
-            LiteGraph.logDiagnostic("warn", "audio/media_source", "Media capture is unavailable in this browser");
+    closeStream() {
+        this._capture = null;
+        if (this.audiosource_node) this.audiosource_node.disconnect(this.audionode);
+        this.audiosource_node = null;
+        for (const track of this._media_stream?.getTracks() ?? []) track.stop();
+        this._media_stream = null;
+    }
+
+    async openStream() {
+        if (this._capture || this._media_stream || this._captureFailed) return;
+        const media = globalThis.navigator?.mediaDevices;
+        if (typeof media?.getUserMedia !== "function") {
+            this._captureFailed = true;
+            LiteGraph.logDiagnostic("warn", "audio/media_source", "Media capture is unavailable");
             return;
         }
-
-        this._waiting_confirmation = true;
-
-        // Not showing vendor prefixes.
-        navigator.mediaDevices
-            .getUserMedia({ audio: true, video: false })
-            .then(this.streamReady.bind(this))
-            .catch(onFailSoHard);
-
-        var that = this;
-        function onFailSoHard(err) {
-            LiteGraph.logDiagnostic("warn", "audio/media_source", "Media rejected", err);
-            that._media_stream = false;
-            that.boxcolor = "red";
+        const capture = this._capture = {};
+        try {
+            const stream = await media.getUserMedia({ audio: true, video: false });
+            if (this._capture !== capture) {
+                for (const track of stream.getTracks()) track.stop();
+                return;
+            }
+            this._media_stream = stream;
+            this.audiosource_node = LGAudio.getAudioContext().createMediaStreamSource(stream);
+            this.audiosource_node.graphnode = this;
+            this.audiosource_node.connect(this.audionode);
+            this._capture = null;
+            this.boxcolor = "white";
+            this.setDirtyCanvas(true);
+        } catch (error) {
+            if (this._capture !== capture) return;
+            this.closeStream();
+            this._captureFailed = true;
+            this.boxcolor = "red";
+            this.setDirtyCanvas(true);
+            LiteGraph.logDiagnostic("warn", "audio/media_source", "Could not capture audio", error);
         }
-    }
-
-    streamReady(localMediaStream) {
-        this._media_stream = localMediaStream;
-        // this._waiting_confirmation = false;
-
-        // init context
-        if (this.audiosource_node) {
-            this.audiosource_node.disconnect(this.audionode);
-        }
-        var context = LGAudio.getAudioContext();
-        this.audiosource_node = context.createMediaStreamSource(localMediaStream);
-        this.audiosource_node.graphnode = this;
-        this.audiosource_node.connect(this.audionode);
-        this.boxcolor = "white";
     }
 
     onExecute() {
-        if (this._media_stream == null && !this._waiting_confirmation) {
-            this.openStream();
-        }
-
-        if (!this._muted) LGAudio.setNodeValue(this.audionode, "gain", this.getInputOrProperty("gain"));
+        this.openStream();
+        this.updateGain();
     }
 
     onAction(event) {
-        if (event == "Play") {
-            this._muted = false;
-            LGAudio.setNodeValue(this.audionode, "gain", this.getInputOrProperty("gain"));
-        } else if (event == "Stop") {
-            this._muted = true;
-            this.audionode.gain.value = 0;
-        }
+        if (event === "Play") this._muted = false;
+        else if (event === "Stop") this._muted = true;
+        else return;
+        this.updateGain();
     }
 
     onPropertyChanged(name, value) {
-        if (name == "gain") {
-            LGAudio.setNodeValue(this.audionode, "gain", value);
-        }
+        if (name === "gain") this.updateGain(value);
+    }
+
+    updateGain(value = this.getInputOrProperty("gain")) {
+        LGAudio.setNodeValue(this.audionode, "gain", this._paused || this._muted ? 0 : value);
     }
 
     onGetInputs() {
@@ -658,7 +601,29 @@ class LGAudioAnalyser {
     static inputProperties = { minDecibels: "minDecibels", maxDecibels: "maxDecibels", smoothingTimeConstant: "smoothingTimeConstant" };
 
     static title = "Analyser";
-    static desc = "Audio Analyser";
+    static def = {
+        display_name: "Audio Analyser",
+        description: "Sample the spectrum and waveform of an audio input.",
+        usage: "Connect an audio source. The freqs and samples ports reuse byte arrays.",
+        search_aliases: ["spectrum", "fft", "waveform"],
+        properties: {
+            fftSize: { default: 2048, description: "The number of samples per reading, a power of two." },
+            minDecibels: { default: -100, description: "The level that gives 0." },
+            maxDecibels: { default: -10, description: "The level that gives 255." },
+            smoothingTimeConstant: { default: 0.5, description: "How slowly the spectrum changes, from 0 to 1." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to measure." },
+            { name: "minDecibels", type: "number", property: "minDecibels", widget: false, optional: true, tooltip: "The level that gives 0." },
+            { name: "maxDecibels", type: "number", property: "maxDecibels", widget: false, optional: true, tooltip: "The level that gives 255." },
+            { name: "smoothingTimeConstant", type: "number", property: "smoothingTimeConstant", widget: false, optional: true, tooltip: "How slowly the spectrum changes, from 0 to 1." },
+        ],
+        outputs: [
+            { name: "freqs", type: "array", tooltip: "The level of each frequency, from 0 to 255." },
+            { name: "samples", type: "array", tooltip: "The shape of the wave, from 0 to 255." },
+        ],
+        examples: ["Connect freqs to Audio Display to see the sound as bars."],
+    };
 
     constructor() {
         this.properties = {
@@ -748,7 +713,21 @@ class LGAudioGain {
     static inputProperties = { gain: "gain" };
 
     static title = "Gain";
-    static desc = "Audio gain";
+    static def = {
+        display_name: "Volume",
+        description: "Scale the input audio signal.",
+        usage: "Connect audio to in and set or wire gain. A gain of 1 leaves the signal unchanged.",
+        search_aliases: ["gain", "loudness", "amplify"],
+        properties: {
+            gain: { default: 1, description: "The amount while its input is not connected." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "gain", type: "number", property: "gain", widget: false, tooltip: "How much to multiply the sound by." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["A gain of 0.5 makes the sound quieter; 0 makes it silent."],
+    };
 
     constructor() {
         // default
@@ -781,7 +760,19 @@ LiteGraph.registerNodeType("audio/gain", LGAudioGain);
 class LGAudioConvolver {
 
     static title = "Convolver";
-    static desc = "Convolves the signal (used for reverb)";
+    static def = {
+        display_name: "Reverb",
+        description: "Apply an impulse response to an audio signal.",
+        usage: "Set impulse_src or drop an audio file. Normalize controls impulse response normalization.",
+        search_aliases: ["echo", "room", "impulse response"],
+        properties: {
+            impulse_src: { default: "", description: "The address of a recording of the room." },
+            normalize: { default: true, description: "Keep the loudness similar for different recordings." },
+        },
+        inputs: [{ name: "in", type: "audio", tooltip: "The sound to change." }],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Use the recording of a clap in a church to place a voice there."],
+    };
 
     constructor() {
         // default
@@ -795,57 +786,58 @@ class LGAudioConvolver {
         this.addOutput("out", "audio");
     }
 
-    onRemoved() {
-        if (this._dropped_url) {
-            URL.revokeObjectURL(this._dropped_url);
+    onAdded() {
+        if (this.properties.impulse_src && !this._audioLoad && !this.audionode.buffer) {
+            this.loadImpulse(this.properties.impulse_src);
         }
     }
 
+    onRemoved() {
+        LGAudio.cancelNodeLoad(this);
+        this.releaseDroppedFile();
+        this._impulse_buffer = this.audionode.buffer = null;
+    }
+
+    releaseDroppedFile() {
+        if (this._dropped_url) URL.revokeObjectURL(this._dropped_url);
+        this._dropped_url = null;
+    }
+
     onPropertyChanged(name, value) {
-        if (name == "impulse_src") {
+        if (name === "impulse_src") {
+            this.releaseDroppedFile();
             this.loadImpulse(value);
-        } else if (name == "normalize") {
-            this.audionode.normalize = value;
         }
     }
 
     onDropFile(file) {
-        if (this._dropped_url) {
-            URL.revokeObjectURL(this._dropped_url);
-        }
+        const previous = this.properties.impulse_src;
+        this.setProperty("impulse_src", "");
+        if (this.properties.impulse_src !== "") return false;
+        this.releaseDroppedFile();
         this._dropped_url = URL.createObjectURL(file);
-        this.properties.impulse_src = this._dropped_url;
         this.loadImpulse(this._dropped_url);
+        if (previous) this.graph?.onGraphChanged({ action: "Drop audio impulse", doSave: true });
+        return true;
     }
 
     loadImpulse(url) {
-        var that = this;
-
-        // kill previous load
-        if (this._request) {
-            this._request.abort();
-            this._request = null;
-        }
-
-        this._impulse_buffer = null;
+        LGAudio.cancelNodeLoad(this);
+        this._impulse_buffer = this.audionode.buffer = null;
         this._loading_impulse = false;
+        if (typeof url !== "string" || !url) return;
 
-        if (!url) {
-            return;
-        }
-
-        // load new sample
-        this._request = LGAudio.loadSound(url, inner);
         this._loading_impulse = true;
-
-        // Decode asynchronously
-        function inner(buffer) {
-            that._impulse_buffer = buffer;
-            that.audionode.buffer = buffer;
-            LiteGraph.logDiagnostic("trace", "audio/convolver", "Impulse signal set");
-            that._loading_impulse = false;
-        }
+        LGAudio.loadNodeSound(this, url, buffer => {
+            this._loading_impulse = false;
+            this._impulse_buffer = this.audionode.buffer = buffer;
+            this.setDirtyCanvas(true);
+        }, () => {
+            this._loading_impulse = false;
+            this.setDirtyCanvas(true);
+        });
     }
+
 }
 LGAudio.createAudioNodeWrapper(LGAudioConvolver);
 LiteGraph.registerNodeType("audio/convolver", LGAudioConvolver);
@@ -855,7 +847,31 @@ class LGAudioDynamicsCompressor {
     static inputProperties = { threshold: "threshold", knee: "knee", ratio: "ratio", attack: "attack", release: "release" };
 
     static title = "DynamicsCompressor";
-    static desc = "Dynamics Compressor";
+    static def = {
+        display_name: "Compressor",
+        description: "Reduce the level of louder parts of an audio signal.",
+        usage: "Connect an audio source and configure threshold, knee, ratio, attack and release.",
+        search_aliases: ["limiter", "even loudness"],
+        properties: {
+            threshold: { default: -50, description: "The level in decibels above which the sound gets quieter." },
+            knee: { default: 40, description: "How gently the effect starts, in decibels." },
+            ratio: { default: 12, description: "How strongly loud parts are lowered." },
+            reduction: { default: -20, description: "Saved for old graphs. The browser sets it." },
+            attack: { default: 0, description: "How fast it reacts, in seconds." },
+            release: { default: 0.25, description: "How fast it lets go, in seconds." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "threshold", type: "number", property: "threshold", widget: false, optional: true, tooltip: "The level in decibels above which the sound gets quieter." },
+            { name: "knee", type: "number", property: "knee", widget: false, optional: true, tooltip: "How gently the effect starts, in decibels." },
+            { name: "ratio", type: "number", property: "ratio", widget: false, optional: true, tooltip: "How strongly loud parts are lowered." },
+            { name: "reduction", type: "number", optional: true, tooltip: "Saved for old graphs. The browser sets it." },
+            { name: "attack", type: "number", property: "attack", widget: false, optional: true, tooltip: "How fast it reacts, in seconds." },
+            { name: "release", type: "number", property: "release", widget: false, optional: true, tooltip: "How fast it lets go, in seconds." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Place it before Speakers to keep loud sounds from standing out."],
+    };
 
     constructor() {
         // default
@@ -940,7 +956,24 @@ class LGAudioMixer {
     static inputProperties = { gain1: "in1 gain", gain2: "in2 gain" };
 
     static title = "Mixer";
-    static desc = "Audio mixer";
+    static def = {
+        display_name: "Audio Mixer",
+        description: "Combine two audio inputs with separate gain controls.",
+        usage: "Connect in1 and in2 and set their levels with the matching gain inputs.",
+        search_aliases: ["combine sounds", "mix audio"],
+        properties: {
+            gain1: { default: 0.5, description: "The first volume while its input is not connected." },
+            gain2: { default: 0.5, description: "The second volume while its input is not connected." },
+        },
+        inputs: [
+            { name: "in1", type: "audio", tooltip: "The first sound." },
+            { name: "in1 gain", type: "number", property: "gain1", widget: false, tooltip: "How loud the first sound is." },
+            { name: "in2", type: "audio", tooltip: "The second sound." },
+            { name: "in2 gain", type: "number", property: "gain2", widget: false, tooltip: "How loud the second sound is." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Mix a voice at 1 with music at 0.3."],
+    };
 
     constructor() {
         // default
@@ -1016,7 +1049,28 @@ class LGAudioADSR {
     static inputProperties = { A: "A", D: "D", S: "S", R: "R" };
 
     static title = "ADSR";
-    static desc = "Audio envelope";
+    static def = {
+        display_name: "Envelope",
+        description: "Apply an attack, decay, sustain and release envelope to audio.",
+        usage: "Wire gate. A, D and R are times in seconds. S is the sustain level.",
+        search_aliases: ["adsr", "fade in", "fade out", "note shape"],
+        properties: {
+            A: { default: 0.1, description: "The time to full volume, in seconds." },
+            D: { default: 0.1, description: "The time to the sustain level, in seconds." },
+            S: { default: 0.1, description: "The level while the gate stays true, from 0 to 1." },
+            R: { default: 0.1, description: "The time to silence, in seconds." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "gate", type: "boolean", tooltip: "Starts the envelope when true and releases it when false." },
+            { name: "A", type: "number", property: "A", widget: false, optional: true, tooltip: "The time to full volume, in seconds." },
+            { name: "D", type: "number", property: "D", widget: false, optional: true, tooltip: "The time to the sustain level, in seconds." },
+            { name: "S", type: "number", property: "S", widget: false, optional: true, tooltip: "The level while the gate stays true, from 0 to 1." },
+            { name: "R", type: "number", property: "R", widget: false, optional: true, tooltip: "The time to silence, in seconds." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Connect a Button to gate for a tone that fades after you let go."],
+    };
 
     constructor() {
         // default
@@ -1047,16 +1101,19 @@ class LGAudioADSR {
         var S = this.getInputOrProperty("S");
         var R = this.getInputOrProperty("R");
 
-        if ([A, D, S, R].some((value) => !Number.isFinite(value))) return;
         if (!this.gate && current_gate) {
+            if ([A, D, S].some(value => !Number.isFinite(value))) return;
+            A = Math.max(0, A);
+            D = Math.max(0, D);
             gain.cancelScheduledValues(0);
             gain.setValueAtTime(0, now);
             gain.linearRampToValueAtTime(1, now + A);
             gain.linearRampToValueAtTime(S, now + A + D);
         } else if (this.gate && !current_gate) {
+            const release = Number.isFinite(R) ? Math.max(0, R) : 0;
             gain.cancelScheduledValues(0);
             gain.setValueAtTime(gain.value, now);
-            gain.linearRampToValueAtTime(0, now + R);
+            gain.linearRampToValueAtTime(0, now + release);
         }
 
         this.gate = current_gate;
@@ -1079,7 +1136,21 @@ class LGAudioDelay {
     static inputProperties = { delayTime: "time" };
 
     static title = "Delay";
-    static desc = "Audio delay";
+    static def = {
+        display_name: "Audio Delay",
+        description: "Delay an audio signal.",
+        usage: "Set delayTime or wire time in seconds. The native delay line supports up to ten seconds.",
+        search_aliases: ["echo", "later"],
+        properties: {
+            delayTime: { default: 0.5, description: "The time while its input is not connected." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "time", type: "number", property: "delayTime", widget: false, tooltip: "How long to wait, in seconds, up to 10." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["Mix a sound with a copy delayed by 0.3 seconds for an echo."],
+    };
 
     constructor() {
         // default
@@ -1107,7 +1178,26 @@ class LGAudioBiquadFilter {
     static inputProperties = { frequency: "frequency", detune: "detune", Q: "Q" };
 
     static title = "BiquadFilter";
-    static desc = "Audio filter";
+    static def = {
+        display_name: "Audio Filter",
+        description: "Shape the frequencies of an audio signal.",
+        usage: "Choose a filter type and set or wire frequency, detune and Q.",
+        search_aliases: ["lowpass", "highpass", "equalizer", "eq"],
+        properties: {
+            frequency: { default: 350, description: "The frequency in hertz." },
+            detune: { default: 0, description: "Fine tuning in hundredths of a semitone." },
+            Q: { default: 1, description: "How narrow the filter is." },
+            type: { default: "lowpass", type: "enum", values: ["lowpass", "highpass", "bandpass", "lowshelf", "highshelf", "peaking", "notch", "allpass"], description: "The kind of filter." },
+        },
+        inputs: [
+            { name: "in", type: "audio", tooltip: "The sound to change." },
+            { name: "frequency", type: "number", property: "frequency", widget: false, optional: true, tooltip: "The frequency in hertz." },
+            { name: "detune", type: "number", property: "detune", widget: false, optional: true, tooltip: "Fine tuning in hundredths of a semitone." },
+            { name: "Q", type: "number", property: "Q", widget: false, optional: true, tooltip: "How narrow the filter is." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["A lowpass at 500 hertz makes music sound as if it plays next door."],
+    };
 
     constructor() {
         // default
@@ -1167,7 +1257,24 @@ class LGAudioOscillatorNode {
     static inputProperties = { frequency: "frequency", detune: "detune", type: "type" };
 
     static title = "Oscillator";
-    static desc = "Oscillator";
+    static def = {
+        display_name: "Oscillator",
+        description: "Generate a continuous waveform.",
+        usage: "Start the graph to play the oscillator. Set or wire frequency, detune and waveform type.",
+        search_aliases: ["tone", "synth", "sine wave", "beep"],
+        properties: {
+            frequency: { default: 440, description: "The frequency in hertz." },
+            detune: { default: 0, description: "Fine tuning in hundredths of a semitone." },
+            type: { default: "sine", type: "enum", values: ["sine", "square", "sawtooth", "triangle", "custom"], description: "The shape of the wave." },
+        },
+        inputs: [
+            { name: "frequency", type: "number", property: "frequency", widget: false, optional: true, tooltip: "The frequency in hertz." },
+            { name: "detune", type: "number", property: "detune", widget: false, optional: true, tooltip: "Fine tuning in hundredths of a semitone." },
+            { name: "type", type: "string", property: "type", widget: false, optional: true, tooltip: "The shape of the wave: sine, square, sawtooth or triangle." },
+        ],
+        outputs: [{ name: "out", type: "audio", tooltip: "The tone." }],
+        examples: ["A sine of 440 hertz is the note A used for tuning."],
+    };
 
     constructor() {
         // default
@@ -1197,22 +1304,37 @@ class LGAudioOscillatorNode {
         this.addOutput("out", "audio");
     }
 
+    onAdded(graph) {
+        if (graph.status === LiteGraph.LGraph.STATUS_RUNNING) this.onStart();
+    }
+
     onStart() {
-        if (!this.audionode.started) {
-            this.audionode.started = true;
-            try {
-                this.audionode.start();
-            } catch (error) {
-                LiteGraph.logDiagnostic("warn", "audio/oscillator", error);
+        if (this._oscillatorStarted) return;
+        if (this._oscillatorUsed) {
+            LGAudio.changeAllAudiosConnections(this, false);
+            this.audionode = LGAudio.getAudioContext().createOscillator();
+            for (const name of ["frequency", "detune", "type"]) {
+                LGAudio.setNodeValue(this.audionode, name, this.properties[name]);
             }
+            LGAudio.changeAllAudiosConnections(this, true);
+        }
+        this.onExecute();
+        try {
+            this.audionode.start();
+            this._oscillatorUsed = this._oscillatorStarted = true;
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "audio/oscillator", "Could not start oscillator", error);
         }
     }
 
     onStop() {
-        if (this.audionode.started) {
-            this.audionode.started = false;
-            this.audionode.stop();
-        }
+        if (!this._oscillatorStarted) return;
+        this._oscillatorStarted = false;
+        this.audionode.stop();
+    }
+
+    onRemoved() {
+        this.onStop();
     }
 
     onPause() {
@@ -1224,16 +1346,9 @@ class LGAudioOscillatorNode {
     }
 
     onExecute() {
-        if (!this.inputs || !this.inputs.length) {
-            return;
-        }
-
-        for (var i = 0; i < this.inputs.length; ++i) {
-            var input = this.inputs[i];
-            var v = this.getInputOrProperty(input.name);
-            if (v != null) {
-                LGAudio.setNodeValue(this.audionode, input.name, v);
-            }
+        for (const { name } of this.inputs ?? []) {
+            const value = this.getInputOrProperty(name);
+            if (value != null) LGAudio.setNodeValue(this.audionode, name, value);
         }
     }
 
@@ -1253,7 +1368,22 @@ class LGAudioVisualization {
     static inputProperties = { mark: "mark" };
 
     static title = "Visualization";
-    static desc = "Audio Visualization";
+    static def = {
+        display_name: "Audio Display",
+        description: "Display byte samples as a waveform or bars.",
+        usage: "Wire data from an Analyser. Use mark to highlight a frequency in a spectrum.",
+        search_aliases: ["show spectrum", "waveform view"],
+        properties: {
+            continuous: { default: true, description: "Draw one line instead of bars." },
+            mark: { default: -1, description: "The frequency to mark while its input is not connected, or -1 for none." },
+        },
+        inputs: [
+            { name: "data", type: "array", tooltip: "The values to draw, such as those of Analyser." },
+            { name: "mark", type: "number", property: "mark", widget: false, tooltip: "A frequency to mark with a line." },
+        ],
+        outputs: [],
+        examples: ["Connect samples of Audio Analyser to see the wave."],
+    };
 
     constructor() {
         this.properties = {
@@ -1269,56 +1399,45 @@ class LGAudioVisualization {
 
     onExecute() {
         this._last_buffer = this.getInputData(0);
+        this._mark = this.getInputOrProperty("mark");
+        this._sampleRate = this._mark >= 0 ? LGAudio.getAudioContext()?.sampleRate : null;
         this.setDirtyCanvas(true, false);
     }
 
     onDrawForeground(ctx) {
-        if (!this._last_buffer) {
-            return;
-        }
-
-        var buffer = this._last_buffer;
-
-        // delta represents how many samples we advance per pixel
-        var delta = buffer.length / this.size[0];
-        var h = this.size[1];
+        const buffer = this._last_buffer;
+        if (!buffer?.length) return;
+        const [width, height] = this.size;
+        if (!Number.isFinite(width) || width <= 0) return;
+        const columns = Math.min(Math.ceil(width), 4096);
+        const delta = buffer.length / columns;
 
         ctx.fillStyle = "black";
-        ctx.fillRect(0, 0, this.size[0], this.size[1]);
+        ctx.fillRect(0, 0, width, height);
         ctx.strokeStyle = "white";
         ctx.beginPath();
-        var x = 0;
-
-        if (this.properties.continuous) {
-            ctx.moveTo(x, h);
-            for (let i = 0; i < buffer.length; i += delta) {
-                ctx.lineTo(x, h - (buffer[i | 0] / 255) * h);
-                x++;
-            }
-        } else {
-            for (let i = 0; i < buffer.length; i += delta) {
-                ctx.moveTo(x + 0.5, h);
-                ctx.lineTo(x + 0.5, h - (buffer[i | 0] / 255) * h);
-                x++;
+        if (this.properties.continuous) ctx.moveTo(0, height);
+        for (let column = 0; column < columns; column++) {
+            const x = column * width / columns;
+            const y = height - (buffer[Math.floor(column * delta)] / 255) * height;
+            if (this.properties.continuous) ctx.lineTo(x, y);
+            else {
+                ctx.moveTo(x + 0.5, height);
+                ctx.lineTo(x + 0.5, y);
             }
         }
         ctx.stroke();
 
-        const mark = this.getInputOrProperty("mark");
-        if (mark != null && mark >= 0) {
-            var samplerate = LGAudio.getAudioContext().sampleRate;
-            var binfreq = samplerate / buffer.length;
-            x = (2 * (mark / binfreq)) / delta;
-            if (x >= this.size[0]) {
-                x = this.size[0] - 1;
-            }
+        if (this._mark != null && this._mark >= 0 && this._sampleRate) {
+            const x = Math.min(width - 1, 2 * this._mark * width / this._sampleRate);
             ctx.strokeStyle = "red";
             ctx.beginPath();
-            ctx.moveTo(x, h);
+            ctx.moveTo(x, height);
             ctx.lineTo(x, 0);
             ctx.stroke();
         }
     }
+
 }
 LiteGraph.registerNodeType("audio/visualization", LGAudioVisualization);
 
@@ -1327,7 +1446,22 @@ class LGAudioBandSignal {
     static inputProperties = { band: "band" };
 
     static title = "Signal";
-    static desc = "extract the signal of some frequency";
+    static def = {
+        display_name: "Frequency Level",
+        description: "Extract the level at a frequency from a byte spectrum.",
+        usage: "Connect Analyser freqs and set or wire band in hertz. Amplitude scales the result.",
+        search_aliases: ["beat detection", "band level", "react to music"],
+        properties: {
+            band: { default: 440, description: "The frequency while its input is not connected." },
+            amplitude: { default: 1, description: "Multiplies the result." },
+        },
+        inputs: [
+            { name: "freqs", type: "array", tooltip: "The spectrum from Analyser." },
+            { name: "band", type: "number", property: "band", widget: false, optional: true, tooltip: "The frequency to read, in hertz." },
+        ],
+        outputs: [{ name: "signal", type: "number", tooltip: "The level at that frequency." }],
+        examples: ["Read 60 hertz and connect signal to a size to make it move with the bass."],
+    };
 
     constructor() {
         // default
@@ -1341,32 +1475,24 @@ class LGAudioBandSignal {
     }
 
     onExecute() {
-        this._freqs = this.getInputData(0);
-        if (!this._freqs) {
+        const frequencies = this.getInputData(0);
+        const band = this.getInputOrProperty("band");
+        if (!frequencies?.length || band == null) {
+            this.setOutputData(0, band == null ? band : null);
             return;
         }
-
-        var band = this.getInputOrProperty("band");
-        if (band == null) return this.setOutputData(0, band);
-
-        var samplerate = LGAudio.getAudioContext().sampleRate;
-        var binfreq = samplerate / this._freqs.length;
-        var index = 2 * (band / binfreq);
-        var v = 0;
-        if (index < 0) {
-            v = this._freqs[0];
+        const sampleRate = LGAudio.getAudioContext()?.sampleRate;
+        const position = 2 * (Number(band) / (sampleRate / frequencies.length));
+        if (Number.isNaN(position)) {
+            this.setOutputData(0, null);
+            return;
         }
-        if (index >= this._freqs.length) {
-            v = this._freqs[this._freqs.length - 1];
-        } else {
-            var pos = index | 0;
-            var v0 = this._freqs[pos];
-            var v1 = this._freqs[pos + 1];
-            var f = index - pos;
-            v = v0 * (1 - f) + v1 * f;
-        }
-
-        this.setOutputData(0, (v / 255) * this.properties.amplitude);
+        const index = LiteGraph.clamp(position, 0, frequencies.length - 1);
+        const left = Math.floor(index);
+        const right = Math.min(left + 1, frequencies.length - 1);
+        const weight = index - left;
+        const sample = frequencies[left] * (1 - weight) + frequencies[right] * weight;
+        this.setOutputData(0, (sample / 255) * this.properties.amplitude);
     }
 
     onGetInputs() {
@@ -1379,32 +1505,32 @@ LiteGraph.registerNodeType("audio/signal", LGAudioBandSignal);
 class LGAudioScript {
 
     static title = "Script";
-    static desc = "apply script to signal";
 
     constructor() {
-        if (!LGAudioScript.default_code) {
-            var code = LGAudioScript.default_function.toString();
-            var index = code.indexOf("{") + 1;
-            var index2 = code.lastIndexOf("}");
-            LGAudioScript.default_code = code.substr(index, index2 - index);
-        }
-
         // default
         this.properties = { code: LGAudioScript.default_code };
 
         // create node
         var ctx = LGAudio.getAudioContext();
-        if (ctx.createScriptProcessor) {
+        this._usesProcessor = typeof ctx.createScriptProcessor === "function";
+        if (this._usesProcessor) {
             this.audionode = ctx.createScriptProcessor(4096, 1, 1);
         } else { // buffer size, input channels, output channels
             LiteGraph.logDiagnostic("warn", "audio/script", "ScriptProcessorNode deprecated");
             this.audionode = ctx.createGain(); // bypass audio
         }
 
-        this.processCode();
-        if (!LGAudioScript._bypass_function) {
-            LGAudioScript._bypass_function = this.audionode.onaudioprocess;
-        }
+        this._processAudio = event => {
+            if (LiteGraph.allow_scripts) {
+                if (this._compiledCode !== this.properties.code) this.processCode();
+                if (this._callback) {
+                    this._callback.call(this.audionode, event);
+                    return;
+                }
+            }
+            LGAudioScript.passThrough(event);
+        };
+        if (this._usesProcessor) this.audionode.onaudioprocess = LGAudioScript.passThrough;
 
         // slots
         this.addInput("in", "audio");
@@ -1412,60 +1538,65 @@ class LGAudioScript {
     }
 
     onAdded(graph) {
-        if (graph.status == LiteGraph.LGraph.STATUS_RUNNING) {
-            this.audionode.onaudioprocess = this._callback;
-        }
+        if (graph.status === LiteGraph.LGraph.STATUS_RUNNING) this.onStart();
     }
 
     onStart() {
-        this.audionode.onaudioprocess = this._callback;
+        if (this._usesProcessor) this.audionode.onaudioprocess = this._processAudio;
     }
 
     onStop() {
-        this.audionode.onaudioprocess = LGAudioScript._bypass_function;
+        if (this._usesProcessor) this.audionode.onaudioprocess = LGAudioScript.passThrough;
     }
 
     onPause() {
-        this.audionode.onaudioprocess = LGAudioScript._bypass_function;
+        this.onStop();
     }
 
     onUnpause() {
-        this.audionode.onaudioprocess = this._callback;
+        this.onStart();
     }
 
     onExecute() {
-        // nothing! because we need an onExecute to receive onStart... fix that
+        // Keep the node scheduled so graph lifecycle hooks are delivered.
     }
 
     onRemoved() {
-        this.audionode.onaudioprocess = LGAudioScript._bypass_function;
+        this.onStop();
+        this._callback = null;
+        this._compiledCode = undefined;
     }
 
     processCode() {
+        this._callback = null;
+        this._compiledCode = undefined;
+        if (!this._usesProcessor || !LiteGraph.allow_scripts || typeof this.properties.code !== "string") return;
+        this._compiledCode = this.properties.code;
         try {
-            var func = new Function("properties", this.properties.code);
-            this._script = new func(this.properties);
-            this._old_code = this.properties.code;
-            this._callback = this._script.onaudioprocess;
-        } catch (err) {
-            LiteGraph.logDiagnostic("error", "audio/script", "Error in onaudioprocess code", err);
-            this._callback = LGAudioScript._bypass_function;
-            this.audionode.onaudioprocess = this._callback;
+            const build = new Function("properties", this._compiledCode);
+            const script = new build(this.properties);
+            if (typeof script.onaudioprocess === "function") this._callback = script.onaudioprocess;
+        } catch (error) {
+            LiteGraph.logDiagnostic("error", "audio/script", "Error in onaudioprocess code", error);
         }
     }
 
-    onPropertyChanged(name, value) {
-        if (name == "code") {
-            this.properties.code = value;
-            this.processCode();
-            if (this.graph && this.graph.status == LiteGraph.LGraph.STATUS_RUNNING) {
-                this.audionode.onaudioprocess = this._callback;
-            }
+    onPropertyChanged(name) {
+        if (name === "code") this.processCode();
+    }
+
+    static passThrough(event) {
+        const { inputBuffer, outputBuffer } = event;
+        for (let channel = 0; channel < outputBuffer.numberOfChannels; channel++) {
+            const output = outputBuffer.getChannelData(channel);
+            if (channel < inputBuffer.numberOfChannels) output.set(inputBuffer.getChannelData(channel));
+            else output.fill(0);
         }
     }
 
-    static default_function() {
-        this.onaudioprocess = function (audioProcessingEvent) {
+    // plain text, so a bundler or another engine cannot change what a new node saves
+    static default_code = `
+        this.onaudioprocess = function(audioProcessingEvent) {
             // The input buffer is the song we loaded earlier
             var inputBuffer = audioProcessingEvent.inputBuffer;
 
@@ -1474,9 +1605,7 @@ class LGAudioScript {
 
             // Loop through the output channels (in this case there is only one)
             for (
-                var channel = 0;
-                channel < outputBuffer.numberOfChannels;
-                channel++
+                var channel = 0; channel < outputBuffer.numberOfChannels; channel++
             ) {
                 var inputData = inputBuffer.getChannelData(channel);
                 var outputData = outputBuffer.getChannelData(channel);
@@ -1488,8 +1617,21 @@ class LGAudioScript {
                 }
             }
         };
-    }
+    `;
     "@code" = { widget: "code", type: "code" };
+
+    static def = {
+        display_name: "Audio Script",
+        description: "Process audio with trusted JavaScript.",
+        usage: "Set code to provide an onaudioprocess callback. Processing requires LiteGraph.allow_scripts. Without it, audio passes through.",
+        search_aliases: ["custom audio", "process samples"],
+        properties: {
+            code: { default: LGAudioScript.default_code, description: "JavaScript code that sets this.onaudioprocess." },
+        },
+        inputs: [{ name: "in", type: "audio", tooltip: "The sound to change." }],
+        outputs: [{ name: "out", type: "audio", tooltip: "The resulting sound." }],
+        examples: ["With LiteGraph.allow_scripts on, copy each input sample times 0.5 to halve the volume."],
+    };
 }
 LGAudio.createAudioNodeWrapper(LGAudioScript);
 LiteGraph.registerNodeType("audio/script", LGAudioScript);
@@ -1498,7 +1640,15 @@ LiteGraph.registerNodeType("audio/script", LGAudioScript);
 class LGAudioDestination {
 
     static title = "Destination";
-    static desc = "Audio output";
+    static def = {
+        display_name: "Speakers",
+        description: "Send a signal to the AudioContext output.",
+        usage: "Connect the final audio signal to in. The browser controls device selection and playback permissions.",
+        search_aliases: ["audio output", "play audio", "headphones"],
+        inputs: [{ name: "in", type: "audio", tooltip: "The sound to play." }],
+        outputs: [],
+        examples: ["Connect Oscillator to hear its tone."],
+    };
 
     constructor() {
         this.audionode = LGAudio.getAudioContext().destination;

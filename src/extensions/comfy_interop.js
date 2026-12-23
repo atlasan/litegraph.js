@@ -230,6 +230,34 @@ export const ComfyInterop = {
         if (reroutes) data.reroutes = reroutes;
         delete extra.reroutes;
         delete extra.linkExtensions;
+        // definitions take the version 1 form too: top-level reroutes, parentId on each link
+        for (const definition of definitions) {
+            const defExtra = definition.extra;
+            if (!defExtra?.reroutes && !defExtra?.linkExtensions) continue;
+            const defParents = new Map((defExtra.linkExtensions ?? []).map((e) => [e.id, e.parentId]));
+            definition.links = (definition.links ?? []).map((link) => {
+                const id = Array.isArray(link) ? link[0] : link?.id;
+                const out = Array.isArray(link)
+                    ? { id, origin_id: link[1], origin_slot: link[2], target_id: link[3], target_slot: link[4], type: link[5] }
+                    : { ...link };
+                if (defParents.has(id)) out.parentId = defParents.get(id);
+                return out;
+            });
+            if (defExtra.reroutes) definition.reroutes = defExtra.reroutes;
+            delete defExtra.reroutes;
+            delete defExtra.linkExtensions;
+            if (!Object.keys(defExtra).length) delete definition.extra;
+        }
+        // Each definition owns an independent link ID space.
+        for (const holder of [data, ...definitions]) {
+            const table = holder.extra?.linkPresentation;
+            if (!table) continue;
+            for (const link of holder.links ?? []) {
+                if (!link || Array.isArray(link)) continue;
+                Object.assign(link, LiteGraph.LLink.presentation(table[link.id]), LiteGraph.LLink.presentation(link));
+            }
+            delete holder.extra.linkPresentation;
+        }
         delete data.last_node_id;
         delete data.last_link_id;
         data.version = 1;

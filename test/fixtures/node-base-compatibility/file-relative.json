@@ -1,0 +1,125 @@
+{
+  "id": "compatibility-file-relative",
+  "revision": 4,
+  "last_node_id": 3,
+  "last_link_id": 1,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "basic/file",
+      "pos": [
+        20,
+        40
+      ],
+      "size": [
+        140,
+        62
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "url",
+          "type": "string",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "file",
+          "type": "string,number,boolean,array,object,arraybuffer,blob",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "url": "assets/report.json",
+        "type": "json"
+      }
+    },
+    {
+      "id": 2,
+      "type": "basic/cast",
+      "pos": [
+        260,
+        40
+      ],
+      "size": [
+        79.61000061035156,
+        30
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "in",
+          "type": 0,
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": 0,
+          "links": null
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": 3,
+      "type": "basic/string",
+      "pos": [
+        20,
+        180
+      ],
+      "size": [
+        180,
+        32
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "string",
+          "type": "string",
+          "links": null
+        }
+      ],
+      "properties": {
+        "value": "assets/override.json"
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "string,number,boolean,array,object,arraybuffer,blob"
+    ]
+  ],
+  "groups": [],
+  "config": {
+    "align_to_grid": true,
+    "links_ontop": false,
+    "execution": "legacy"
+  },
+  "extra": {},
+  "version": 0.4,
+  "litegraph_version": "0.18.1",
+  "litegraph_modes": 2,
+  "state": {
+    "lastNodeId": 3,
+    "lastLinkId": 1,
+    "lastGroupId": 0,
+    "lastRerouteId": 0
+  }
+}

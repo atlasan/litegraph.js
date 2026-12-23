@@ -553,7 +553,7 @@
    "font_size": 16
   }
  ],
- "config": {
+ "config": {"litegraph_compatibility": {"version": 1, "profile": "legacy"},
   "execution": "ancestors"
  },
  "extra": {},

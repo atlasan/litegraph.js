@@ -2,10 +2,26 @@
 import { LiteGraph } from "../litegraph.js";
 
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/device", version: LiteGraph.VERSION, title: "Device", description: "Browser information and device orientation.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/device", version: LiteGraph.VERSION, title: "Device", description: "Browser information and device orientation.", tags: ["device", "sensor"], tier: "specialist", builtin: true });
 
 class MobileOrientationNode {
-    static desc = "Reports calibrated device orientation angles in the browser.";
+    static def = {
+        display_name: "Device Orientation",
+        description: "Read how a phone or tablet is turned.",
+        usage: "Open the page on a device with motion sensors and allow them. The angles stay 0 until the first reading arrives.",
+        search_aliases: ["gyroscope", "tilt", "motion sensor"],
+        properties: {
+            enabled: { default: true, description: "Listen to the sensor." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "alpha", type: "number", tooltip: "The turn around the vertical axis, in degrees." },
+            { name: "beta", type: "number", tooltip: "The tilt forward and back, in degrees." },
+            { name: "gamma", type: "number", tooltip: "The tilt left and right, in degrees." },
+        ],
+        examples: ["Connect gamma to the position of an object to steer it by tilting the phone."],
+    };
+
     constructor() {
         this.addOutput("alpha", "number");
         this.addOutput("beta", "number");
@@ -30,11 +46,8 @@ class MobileOrientationNode {
     // }
 
     onAdded() {
+        this._stopped = false;
         this.requestPermission();
-    }
-
-    onRemoved() {
-        this.stopListening();
     }
 
     onStart() {
@@ -44,6 +57,11 @@ class MobileOrientationNode {
     }
 
     onStop() {
+        this.stopListening();
+    }
+
+    onRemoved() {
+        this._stopped = true; // a permission answer that arrives later must not start it again
         this.stopListening();
     }
 
@@ -62,7 +80,7 @@ class MobileOrientationNode {
             DeviceOrientationEvent.requestPermission()
                 .then((response) => {
                     if (response === "granted") {
-                        this.startListening();
+                        if (!this._stopped) this.startListening();
                     } else {
                         LiteGraph.logDiagnostic("warn", "Device/MobileOrientation", "DeviceOrientation permission denied");
                     }
@@ -151,7 +169,16 @@ LiteGraph.registerNodeType("Device/MobileOrientation", MobileOrientationNode);
 
 
 class DeviceInfoNode {
-    static desc = "Reports the browser and device information exposed by the current host.";
+    static def = {
+        display_name: "Browser Information",
+        description: "Read the platform, the browser and whether it is a phone.",
+        usage: "Read info once; it does not change while the page is open. Browsers can report another name, so do not use it for security.",
+        search_aliases: ["user agent", "platform", "mobile"],
+        inputs: [],
+        outputs: [{ name: "info", type: "DeviceInfo|object", tooltip: "An object with platform, browser and mobile." }],
+        examples: ["Connect info to Get Path with mobile to choose a smaller layout."],
+    };
+
     constructor() {
         this.addOutput("info", "DeviceInfo|object");
         this.output = this.getDeviceInfo();

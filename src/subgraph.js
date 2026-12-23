@@ -37,7 +37,14 @@ function subgraphDropUnusedReroutes(graph, ids) {
 export class Subgraph {
 
     static title = "Subgraph";
-    static desc = "Graph inside a node";
+    static def = {
+        display_name: "Subgraph",
+        description: "A graph inside a node.",
+        usage: "Double-click it to go inside, and add Input and Output nodes there: each one becomes a slot of this node. To reuse nodes you already have, select them and convert them to a subgraph. Copies share one definition and keep their own state.",
+        search_aliases: ["group", "nested graph", "reusable", "component"],
+        dynamic: { inputs: { type: 0, pattern: "the Input nodes inside", min: 0 }, outputs: { type: 0, pattern: "the Output nodes inside", min: 0 } },
+        examples: ["Put Multiply and Clamp inside with an Input and an Output: the node multiplies and limits its input wherever you use it."],
+    };
 
     constructor() {
 
@@ -167,10 +174,18 @@ export class Subgraph {
     }
 
     onRemoved() {
-        // Removing a subgraph must release nested resources while retaining its
-        // configuration for undo or reinsertion.
-        if (this.subgraph.status === LiteGraph.LGraph.STATUS_RUNNING) this.subgraph.stop();
-        else this.subgraph.sendEventToAllNodes("onStop", undefined, null);
+        const errors = [];
+        try {
+            if (this.subgraph.status === LiteGraph.LGraph.STATUS_RUNNING) this.subgraph.stop();
+            else this.subgraph.sendEventToAllNodes("onStop", undefined, null);
+        } catch (error) { errors.push(error); }
+        try { this.subgraph.releaseResources(); }
+        catch (error) { errors.push(error); }
+        const cleanup = this.subgraph.whenIdle();
+        this.graph?._trackCleanup(cleanup);
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new AggregateError(errors, "Subgraph detach cleanup failed");
+        return cleanup;
     }
 
     onDrawBackground(ctx, graphcanvas, canvas, pos) {
@@ -1021,13 +1036,13 @@ export class Subgraph {
                 const key = `${link.origin_id}:${link.origin_slot}`;
                 const target = graph.getNodeById(link.target_id);
                 const entry = incoming.get(key) ?? { origin: link.origin_id, slot: link.origin_slot, type: linkType(link), name: target?.inputs?.[link.target_slot]?.name || "in", targets: [] };
-                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id });
+                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id, style: LiteGraph.LLink.presentation(link) });
                 incoming.set(key, entry);
             } else if (fromIn && !toIn) {
                 const key = `${link.origin_id}:${link.origin_slot}`;
                 const origin = graph.getNodeById(link.origin_id);
                 const entry = outgoing.get(key) ?? { origin: link.origin_id, slot: link.origin_slot, type: linkType(link), name: origin?.outputs?.[link.origin_slot]?.name || "out", targets: [] };
-                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id });
+                entry.targets.push({ node: link.target_id, slot: link.target_slot, link: link.id, style: LiteGraph.LLink.presentation(link) });
                 outgoing.set(key, entry);
             }
         }
@@ -1068,6 +1083,7 @@ export class Subgraph {
         const insideBox = (point) => point.pos[0] >= box[0] && point.pos[0] <= box[2] && point.pos[1] >= box[1] && point.pos[1] <= box[3];
         for (const link of internal) {
             const created = copies.get(link.origin_id).connect(link.origin_slot, copies.get(link.target_id), link.target_slot);
+            if (created) Object.assign(created, LiteGraph.LLink.presentation(link));
             const chain = chainOf.get(link.id);
             if (created && chain?.length) subgraphAppendReroutes(inner, created, chain.map((point) => point.pos));
         }
@@ -1092,6 +1108,7 @@ export class Subgraph {
             let outerPart = null;
             for (const target of entry.targets) {
                 const created = io.connect(0, copies.get(target.node), target.slot);
+                if (created) Object.assign(created, target.style);
                 const chain = chainOf.get(target.link) ?? [];
                 const split = chain.findIndex(insideBox);
                 const inside = split === -1 ? [] : chain.slice(split);
@@ -1129,6 +1146,7 @@ export class Subgraph {
                 const node = graph.getNodeById(target.node);
                 if (!node || slot === -1) continue;
                 const outer = this.connect(slot, node, target.slot);
+                if (outer) Object.assign(outer, target.style);
                 const outside = chain.slice(split);
                 if (outer && outside.length && graph.reroutes.has(outside[outside.length - 1].id)) {
                     const first = graph.reroutes.get(outside[0].id);
@@ -1161,12 +1179,12 @@ export class Subgraph {
         const outerSource = new Map(); // input name -> {node, slot}
         this.inputs?.forEach((input) => {
             const link = input.link != null ? graph.links[input.link] : null;
-            if (link) outerSource.set(input.name, { node: graph.getNodeById(link.origin_id), slot: link.origin_slot, parentId: link.parentId });
+            if (link) outerSource.set(input.name, { node: graph.getNodeById(link.origin_id), slot: link.origin_slot, parentId: link.parentId, style: LiteGraph.LLink.presentation(link) });
         });
         const outerTargets = new Map(); // output name -> [{node, slot}]
         this.outputs?.forEach((output) => {
             outerTargets.set(output.name, (output.links ?? []).map((id) => graph.links[id]).filter(Boolean)
-                .map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot, chain: graph.getRerouteChain(link).map((reroute) => reroute.id) })));
+                .map((link) => ({ node: graph.getNodeById(link.target_id), slot: link.target_slot, style: LiteGraph.LLink.presentation(link), chain: graph.getRerouteChain(link).map((reroute) => reroute.id) })));
         });
 
         // copies in the parent graph, laid out where the subgraph node was
@@ -1199,7 +1217,7 @@ export class Subgraph {
             const target = inner.getNodeById(link.target_id);
             const source = sourceOf(link);
             if (!source?.node) continue;
-            const route = { before: source.parentId, points: innerPoints(link), innerLink: link.id };
+            const route = { style: LiteGraph.LLink.presentation(link), before: source.parentId, points: innerPoints(link), innerLink: link.id };
             if (isOutput(target)) {
                 for (const outer of outerTargets.get(target.properties.name) ?? []) {
                     if (outer.node) plan.push([source, outer, { ...route, after: outer.chain }]);
@@ -1215,6 +1233,8 @@ export class Subgraph {
         for (const [source, target, route] of plan) {
             const created = source.node.connect(source.slot, target.node, target.slot);
             if (!created) continue;
+            // At a collapsed boundary the most specific (downstream) override wins per field.
+            Object.assign(created, source.style, route.style, target.style);
             // the outside chain before the subgraph input (kept objects)
             if (route.before !== undefined && graph.reroutes.has(route.before)) created.parentId = route.before;
             // the inner chain, created once per inner link
@@ -1244,7 +1264,15 @@ export class Subgraph {
 export class GraphInput {
 
     static title = "Input";
-    static desc = "Input of the graph";
+    static def = {
+        display_name: "Input",
+        description: "Bring a value into a subgraph.",
+        usage: "Use it inside a subgraph. Its Name becomes an input of the subgraph node. Choose the type. When it feeds an input with a control, that control appears on the subgraph node; otherwise Value is used while nothing is connected outside.",
+        search_aliases: ["graph input", "parameter"],
+        inputs: [],
+        outputs: [{ name: "", type: "number", tooltip: "The value from outside. Its type follows the type setting." }],
+        examples: ["Name it factor to get an input called factor on the subgraph node."],
+    };
 
     constructor() {
 
@@ -1435,7 +1463,15 @@ export class GraphInput {
 export class GraphOutput {
 
     static title = "Output";
-    static desc = "Output of the graph";
+    static def = {
+        display_name: "Output",
+        description: "Send a value out of a subgraph.",
+        usage: "Use it inside a subgraph. Its Name becomes an output of the subgraph node.",
+        search_aliases: ["graph output", "result"],
+        inputs: [{ name: "", type: "", tooltip: "The value to send out." }],
+        outputs: [],
+        examples: ["Name it total and connect a sum to get an output called total on the subgraph node."],
+    };
 
     constructor() {
 
@@ -1619,11 +1655,20 @@ export class GraphOutput {
 export class NodeFunction extends Subgraph {
 
     static title = "Function";
-    static desc = "Calls a subgraph definition";
+    /** its inner graph runs only when called: phases and `visitNodes({descend: "instances"})` skip it */
+    static runsOnCall = true;
     // runs only on call: ON_EVENT for new nodes outside legacy (Wave 6)
     static def = {
-        execution: { default_mode: 1 }, // LiteGraph.ON_EVENT (litegraph.js is not initialized yet here)
-        usage: "Pick a subgraph definition; each event on call pushes the inputs, runs the inner graph once and fires done with the outputs set.",
+        display_name: "Function",
+        description: "Run a subgraph once for each event.",
+        usage: "Choose a subgraph definition in function; its inputs and outputs appear below call and done. Each event on call runs the inner graph once, and done fires when the outputs are set. Between calls it does nothing, and it keeps its own state.",
+        search_aliases: ["call subgraph", "procedure", "routine"],
+        // -1 and 1: LiteGraph.ACTION, EVENT and ON_EVENT (litegraph.js is not initialized yet here)
+        inputs: [{ name: "call", type: -1, tooltip: "Runs the inner graph once." }],
+        outputs: [{ name: "done", type: -1, tooltip: "Fires when the outputs are set." }],
+        dynamic: { inputs: { type: 0, pattern: "the inputs of the definition", min: 0 }, outputs: { type: 0, pattern: "the outputs of the definition", min: 0 } },
+        examples: ["Choose a definition that adds two numbers, and connect a button to call: each press updates the sum."],
+        execution: { default_mode: 1 },
     };
 
     constructor() {

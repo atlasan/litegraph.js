@@ -22,6 +22,7 @@ function usableReplacement(node) {
 
 const rootOf = (ctx) => ctx.graph?.rootGraph ?? ctx.graph ?? null;
 const replaceableCount = (report) => report.filter((entry) => entry.available || entry.replacement?.available).reduce((n, entry) => n + entry.count, 0);
+const reportsByCanvas = new WeakMap();
 
 /**
  * Shows the missing-nodes report of `graph` (default: the canvas root graph) in a canvas panel,
@@ -30,10 +31,19 @@ const replaceableCount = (report) => report.filter((entry) => entry.available ||
  */
 export function showMissingNodesPanel(canvas, graph = canvas?.graph?.rootGraph ?? canvas?.graph, report = graph?.getMissingNodes?.() ?? []) {
     if (!canvas?.canvas?.parentNode || typeof document === "undefined" || !report.length) return null;
+    reportsByCanvas.get(canvas)?.close();
     canvas.closePanels?.();
     const panel = canvas.createPanel("Missing nodes", { closable: true, window: canvas.getCanvasWindow?.() });
     panel.id = "missing-nodes-panel";
     panel.classList.add("settings");
+    const close = () => panel.close();
+    panel.addDisposer(canvas.onHook?.("onClear", close));
+    panel.addDisposer(canvas.events?.on("canvas-graph-changed", close));
+    panel.addDisposer(canvas.events?.on("disposed", close));
+    panel.addDisposer(graph?.events?.on("configured", close));
+    panel.addDisposer(() => {
+        if (reportsByCanvas.get(canvas) === panel) reportsByCanvas.delete(canvas);
+    });
     const describe = (entry) => {
         const pack = entry.pack
             ? `${escapeHtml(entry.pack.id)}${entry.pack.version ? "@" + escapeHtml(entry.pack.version) : ""} <i>(${escapeHtml(entry.pack.source === "stamp" ? "saved with the node" : entry.pack.source === "index" ? (entry.pack.installed ? "installed, not active" : "known pack, not installed") : "ComfyUI pack")})</i>`
@@ -59,7 +69,7 @@ export function showMissingNodesPanel(canvas, graph = canvas?.graph?.rootGraph ?
     refresh(report);
     const count = replaceableCount(report);
     if (count) {
-        const button = panel.addButton(`Replace ${count} node${count > 1 ? "s" : ""}`, () => {
+        const replace = () => {
             const result = graph.replaceNodes();
             canvas.setDirty?.(true, true);
             refresh(graph.getMissingNodes());
@@ -67,16 +77,23 @@ export function showMissingNodesPanel(canvas, graph = canvas?.graph?.rootGraph ?
             panel.addHTML(`<span class='separator'></span><span class='node_desc'>Replaced ${result.replaced.length} node${result.replaced.length === 1 ? "" : "s"} (undo restores them).`
                 + (dropped.length ? ` Links the replacement has no slot for were removed: ${dropped.join(", ")}.` : "") + "</span>");
             button.remove?.();
-        });
+        };
+        const button = panel.addButton(`Replace ${count} node${count > 1 ? "s" : ""}`, replace);
+        panel.addDisposer(() => button.removeEventListener("click", replace));
     }
     canvas.canvas.parentNode.appendChild(panel);
+    reportsByCanvas.set(canvas, panel);
     return panel;
 }
 
 export const nodePacksExtension = {
     name: "litegraph.node_packs",
+    label: "Node Packs",
+    description: "Missing nodes: a report panel, Replace missing nodes, and Replace node in the node menu. Off: missing nodes still load as placeholders and save unchanged; the panel and commands are gone.",
+    toggleable: true,
     settings: [
-        { id: "LiteGraph.Nodes.ShowMissingOnLoad", name: "Show the missing-nodes panel when a document with missing node types loads (Editor)", default: true },
+        { id: "LiteGraph.Nodes.ShowMissingOnLoad", name: "Show the missing-nodes panel when a document with missing node types loads (Editor)", default: true,
+            tooltip: "Lists the node types the document uses that are not registered, with a replacement when one is known. Off: the panel opens only from Show missing nodes." },
     ],
     commands: [
         {
@@ -114,6 +131,7 @@ export const nodePacksExtension = {
         },
     ],
     setup(ctx) {
+        ctx.onCanvas(canvas => () => reportsByCanvas.get(canvas)?.close());
         ctx.menus.register("node", (menuCtx) => usableReplacement(menuCtx.node) ? [null, { command: "litegraph.nodes.replace" }] : []);
     },
 };

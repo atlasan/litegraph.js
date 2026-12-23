@@ -175,3 +175,21 @@ test('describeLibraries lists the manifest; probeLibraries reports missing npm p
     assert.equal(globalThis.__probePath, undefined);
     assert.equal((await manager.probeLibraries(['nope']))[0].error, 'not registered');
 });
+
+test('registry keys preserve public dictionary prototypes without inheriting phantom libraries/promises', async () => {
+    const manager = new LibraryManager();
+    const prototype = Object.getPrototypeOf(manager.libraries_known);
+    assert.throws(() => manager.registerLibrary({ key: '__proto__' }), /Library key/);
+    assert.throws(() => manager.registerLibrary({ key: '' }), /Library key/);
+    assert.equal(Object.getPrototypeOf(manager.libraries_known), prototype);
+    assert.equal(manager.getLibraryState('constructor'), false);
+    for (const key of ['constructor', 'toString']) {
+        manager.registerLibrary({ key });
+        let count = 0;
+        manager.loadServerLibrary = async () => { count++; return ['fixture']; };
+        assert.deepEqual(await manager.loadLibrary(key), ['fixture']);
+        assert.equal(count, 1);
+        assert.equal(manager.getLibraryState(key), 'loaded');
+    }
+    assert.equal(Object.getPrototypeOf(manager.loading_promises), Object.prototype);
+});

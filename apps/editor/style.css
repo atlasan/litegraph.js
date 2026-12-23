@@ -309,3 +309,9 @@ textarea {
     right: 0;
     border: 1px solid #aaa;
 }
+
+.lg-demo-list .lg-workflow-row button { white-space: normal; }
+.lg-demo-list .lg-workflow-row { display: flex; align-items: center; gap: 4px; }
+.lg-demo-list .lg-workflow-row button:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lg-demo-list .lg-workflow-row button:last-child { width: 28px; text-align: center; color: #b6c3d6; }
+.lg-demo-list .lg-workflow-row button:last-child:hover { background: #803748; color: white; }

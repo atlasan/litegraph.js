@@ -1,5 +1,5 @@
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/osc", version: LiteGraph.VERSION, title: "Browser OSC", description: "Messages and events over an OSC WebSocket bridge.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/osc", version: LiteGraph.VERSION, title: "Browser OSC", description: "Messages and events over an OSC WebSocket bridge.", tags: ["osc", "network", "music"], tier: "specialist", builtin: true });
 
 // Load OSC-JS library for both browser and server
 LiteGraph.LibraryManager.registerLibrary({
@@ -15,7 +15,29 @@ LiteGraph.LibraryManager.registerLibrary({
 class OSCClientNode {
     static inputProperties = { address: "address", message: "message" };
     static title = "WS Client for OSCBridge";
-    static desc = "Send and receive OSC messages via and WebSocket Bridge.";
+    static def = {
+        display_name: "OSC Client",
+        description: "Exchange OSC messages through a WebSocket bridge.",
+        usage: "Set the bridge host and port. Set or wire an OSC address and message arguments, then trigger SEND.",
+        search_aliases: ["open sound control", "music control"],
+        properties: {
+            host: { default: "127.0.0.1", description: "The address of the bridge." },
+            port: { default: 8002, description: "The port of the bridge." },
+            address: { default: "/example", description: "The address while its input is not connected." },
+            auto_send_input: { default: false, description: "Saved for old graphs." },
+            message: { default: [], type: "array", description: "The values while their input is not connected." },
+        },
+        inputs: [
+            { name: "SEND", type: LiteGraph.ACTION, tooltip: "Sends the message." },
+            { name: "address", type: "string", property: "address", widget: false, tooltip: "The OSC address, such as /volume." },
+            { name: "message", type: "array", property: "message", widget: false, tooltip: "The list of values to send." },
+        ],
+        outputs: [
+            { name: "onReceived", type: LiteGraph.EVENT, tooltip: "Fires when a message arrives." },
+            { name: "dataRec", type: "object", tooltip: "The last message." },
+        ],
+        examples: ["Run OSC Bridge on a server and send [0.5] to /volume."],
+    };
 
     constructor() {
         this.libraries = ["osc-js"];
@@ -37,79 +59,74 @@ class OSCClientNode {
         this.addProperty("message", [], "array");
 
         this._osc = null;
-        this._socket = null;
-        this._last_sent_data = null;
-        this._last_received_data = null;
     }
 
-    onPropertyChanged(name, _value) {
-        if (name === "host" || name === "port") {
-            this.connectOSC();
-        }
+    onPropertyChanged(name, _value, previous) {
+        if (previous !== undefined && this._osc && (name === "host" || name === "port")) this.connectOSC();
     }
 
     onExecute() {
-        if (!this._osc && this.properties.host) {
-            this.connectOSC();
-        }
+        if (!this._osc && this.properties.host) this.connectOSC();
     }
 
     connectOSC() {
-        if (!LiteGraph.isBrowser()) return;
-
-        if (!this._osc) {
-            this._osc = new OSC(); //new OSC(new OSC.WebsocketClientPlugin({host: this.properties.host, port: this.properties.port}));
-        }
-
-        if (this._socket) {
-            this._socket.close();
-        }
-
-        this.boxcolor = "#00F";
-
-        this._osc.open({host: this.properties.host, port: this.properties.port});
-
-        this._osc.on("open", () => {
-            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Connected to OSC WebSocket server");
-            this.boxcolor = "#0F0";
-        });
-
-        this._osc.on("message", (msg) => {
-            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Received OSC message:", msg);
-            this._last_received_data = msg;
-            this.setOutputData(1, msg);
-            this.triggerSlot(0, msg);
-        });
-
-        this._osc.on("close", () => {
-            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Disconnected from OSC server");
-            this.boxcolor = "#FF0";
-        });
-
-        this._osc.on("error", (error) => {
-            LiteGraph.logDiagnostic("error", "browser/network/osc_client", "OSC WebSocket error:", error);
+        const OSC = LiteGraph.getGlobalVariable("OSC");
+        if (!LiteGraph.isBrowser() || typeof OSC !== "function") return;
+        this.closeOSC();
+        if (!this.properties.host) return;
+        try {
+            const client = this._osc = new OSC();
+            client.on("open", () => {
+                if (this._osc === client) this.boxcolor = "#0F0";
+            });
+            client.on("*", message => {
+                if (this._osc !== client) return;
+                this.setOutputData(1, message);
+                this.triggerSlot(0, message);
+            });
+            client.on("close", () => {
+                if (this._osc === client) this.boxcolor = "#FF0";
+            });
+            client.on("error", error => {
+                if (this._osc !== client) return;
+                this.boxcolor = "#F00";
+                LiteGraph.logDiagnostic("warn", "browser/network/osc_client", "OSC WebSocket error", error);
+            });
+            this.boxcolor = "#00F";
+            client.open({ host: this.properties.host, port: this.properties.port });
+        } catch (error) {
+            this.closeOSC();
             this.boxcolor = "#F00";
-        });
-    }
-
-    onAction(action, param) {
-        if (!this._osc) return;
-
-        if (action === "SEND") {
-            const address = this.getInputOrProperty("address");
-            const message = this.getInputOrProperty("message") || [];
-
-            let oscMessage = null;
-            if(Array.isArray(message)){
-                oscMessage = new OSC.Message(address, ...message);
-            }else{
-                oscMessage = new OSC.Message(address, message);
-            }
-            this._osc.send(oscMessage);
-
-            LiteGraph.logDiagnostic("trace", "browser/network/osc_client", "Sent OSC message:", oscMessage);
+            LiteGraph.logDiagnostic("warn", "browser/network/osc_client", "Could not open OSC WebSocket", error);
         }
     }
+
+    closeOSC() {
+        const client = this._osc;
+        this._osc = null;
+        client?.close();
+    }
+
+    onStop() {
+        this.closeOSC();
+    }
+
+    onRemoved() {
+        this.closeOSC();
+    }
+
+    onAction(action) {
+        if (!this._osc || action !== "SEND") return;
+        const OSC = LiteGraph.getGlobalVariable("OSC");
+        const address = this.getInputOrProperty("address");
+        const message = this.getInputOrProperty("message") || [];
+        try {
+            this._osc.send(new OSC.Message(address, ...(Array.isArray(message) ? message : [message])));
+        } catch (error) {
+            LiteGraph.logDiagnostic("warn", "browser/network/osc_client", "Could not send OSC message", error);
+        }
+    }
+
 }
 
 // Register for LiteGraph

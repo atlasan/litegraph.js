@@ -1,0 +1,8 @@
+{
+  "checked": [
+    "legacy: gain/wired undefined/fallback/reopen; counter publication/options/runtime reset; gate falsy payloads; cached draw",
+    "ancestors: gain/wired undefined/fallback/reopen; counter publication/options/runtime reset; gate falsy payloads; cached draw",
+    "request: reverse completion; ignored abort after removal; transient resource exclusion"
+  ],
+  "limits": "Deterministic source-level examples, no browser/host or complete mode matrix."
+}

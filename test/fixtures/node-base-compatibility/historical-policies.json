@@ -1,0 +1,288 @@
+{
+  "source": "c19e52f4",
+  "sourceHashes": {
+    "src/lgraph.js": "172c3f5fb367ed29f04cf1492f51087baf39783f0be736b0eaa9956a1e8c189e",
+    "src/lgraphnode.js": "7e3957e9b997484ae9b7635e2ca002297f720259d47c917b18670f4829cbc8f3",
+    "src/nodes/logic.js": "77815797554c88ad5f97b7e4b341121381fbffa632cd23e1f7b0e0ef88ca720c",
+    "src/nodes/objects.js": "6496edbfbca8070520656cc7e6c02f9ebc5646924d5ef5f50fc0043695d103e0",
+    "src/nodes/graphics.js": "bc33c3e543dabe1f0b29e6e70d4384467333106471e2c78eb3f8e6ecb767b71f",
+    "src/nodes/network.js": "0186670cfc2342ef63cb61c3d1caa40c0f78be25d67a3755a60b28a549977fde"
+  },
+  "document": {
+    "id": "nbc-historical-policies",
+    "revision": 5,
+    "last_node_id": 5,
+    "last_link_id": 0,
+    "nodes": [
+      {
+        "id": 1,
+        "type": "logic/selector",
+        "pos": [
+          100,
+          80
+        ],
+        "size": [
+          87.3759994506836,
+          110
+        ],
+        "flags": {},
+        "order": 0,
+        "mode": 5,
+        "inputs": [
+          {
+            "name": "sel",
+            "type": "number",
+            "link": null
+          },
+          {
+            "name": "A",
+            "link": null
+          },
+          {
+            "name": "B",
+            "link": null
+          },
+          {
+            "name": "C",
+            "link": null
+          },
+          {
+            "name": "D",
+            "link": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "out",
+            "links": null
+          }
+        ],
+        "properties": {}
+      },
+      {
+        "id": 2,
+        "type": "objects/get_property",
+        "pos": [
+          350,
+          80
+        ],
+        "size": [
+          140,
+          32
+        ],
+        "flags": {},
+        "order": 1,
+        "mode": 0,
+        "inputs": [
+          {
+            "name": "obj",
+            "type": "object",
+            "link": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "property",
+            "type": 0,
+            "links": null
+          }
+        ],
+        "properties": {
+          "value": "value"
+        }
+      },
+      {
+        "id": 3,
+        "type": "graphics/image",
+        "pos": [
+          600,
+          80
+        ],
+        "size": [
+          79.61000061035156,
+          30
+        ],
+        "flags": {},
+        "order": 2,
+        "mode": 0,
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "frame",
+            "type": "image",
+            "links": null
+          }
+        ],
+        "properties": {
+          "url": ""
+        },
+        "boxcolor": "#F95"
+      },
+      {
+        "id": 4,
+        "type": "network/websocket",
+        "pos": [
+          850,
+          80
+        ],
+        "size": [
+          168.44000244140625,
+          90
+        ],
+        "flags": {},
+        "order": 3,
+        "mode": 0,
+        "inputs": [
+          {
+            "name": "msg_w_data",
+            "type": -1,
+            "link": null,
+            "nameLocked": true,
+            "removable": false
+          },
+          {
+            "name": "DATA_1",
+            "type": 0,
+            "link": null,
+            "nameLocked": false,
+            "removable": true
+          },
+          {
+            "name": "EV_1",
+            "type": -1,
+            "link": null,
+            "nameLocked": false,
+            "removable": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "onReceived",
+            "type": -1,
+            "links": null
+          },
+          {
+            "name": "dataRec",
+            "type": 0,
+            "links": null,
+            "nameLocked": true,
+            "removable": false
+          },
+          {
+            "name": "DATA_1",
+            "type": 0,
+            "links": null,
+            "nameLocked": false,
+            "removable": true
+          },
+          {
+            "name": "EV_1",
+            "type": -1,
+            "links": null,
+            "nameLocked": false,
+            "removable": true
+          }
+        ],
+        "properties": {
+          "url": "ws://127.0.0.1:8010",
+          "room": null,
+          "auto_send_input": false,
+          "only_send_changes": true,
+          "runOnServerToo": false,
+          "auto_reconnect": true,
+          "reconnectInterval": 3000
+        }
+      },
+      {
+        "id": 5,
+        "type": "network/webrtc",
+        "pos": [
+          1100,
+          80
+        ],
+        "size": [
+          132.9080047607422,
+          90
+        ],
+        "flags": {},
+        "order": 4,
+        "mode": 0,
+        "inputs": [
+          {
+            "name": "send",
+            "type": -1,
+            "link": null
+          },
+          {
+            "name": "data",
+            "type": 0,
+            "link": null
+          },
+          {
+            "name": "offer",
+            "type": "string",
+            "link": null
+          },
+          {
+            "name": "answer",
+            "type": "string",
+            "link": null
+          }
+        ],
+        "outputs": [
+          {
+            "name": "offer",
+            "type": "string",
+            "links": null
+          },
+          {
+            "name": "answer",
+            "type": "string",
+            "links": null
+          },
+          {
+            "name": "received",
+            "type": -1,
+            "links": null
+          },
+          {
+            "name": "data",
+            "type": 0,
+            "links": null
+          }
+        ],
+        "properties": {
+          "signalingServer": "",
+          "stunServer": "",
+          "turnServer": "",
+          "username": "",
+          "credential": ""
+        }
+      }
+    ],
+    "links": [],
+    "groups": [],
+    "config": {
+      "align_to_grid": true,
+      "links_ontop": false,
+      "execution": "ancestors"
+    },
+    "extra": {},
+    "version": 0.4,
+    "litegraph_version": "0.18.1",
+    "litegraph_modes": 2,
+    "state": {
+      "lastNodeId": 5,
+      "lastLinkId": 0,
+      "lastGroupId": 0,
+      "lastRerouteId": 0
+    }
+  },
+  "expected": {
+    "selectorMissing": "A",
+    "propertyMissing": "A",
+    "stopCloses": 0,
+    "imageBeforeStepHold": true,
+    "imagePendingStepNull": true
+  }
+}

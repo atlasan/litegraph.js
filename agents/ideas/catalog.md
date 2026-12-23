@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-11-27 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-23 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -27,7 +27,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-09 | Touch and mobile gestures on `CanvasPointer` (pinch zoom, long-press menu, touch-sized hit areas) | P10 P9 | core | M | — | seed | Retires `editor_mobile.html` defaults |
 | X-10 | Runner health and metrics endpoint (runs, step time, worker memory) | P8 | proto | S | — | seed | Fold into X-01 `/features` |
 | X-11 | Node property presets: named value sets per node type, stored as a setting | P10 | ext | S | — | seed | 2025 improvements ledger |
-| X-12 | Settings export, import and profiles on `LiteGraph.settings` | P10 | ext | S | — | seed | 2025 improvements ledger |
+| X-12 | Settings files and profiles on `LiteGraph.settings`: validated export / import, startup files, named profiles ([card](cards/X-12-settings-files-and-profiles.md)) | P10 | ext | S | — | partly done in R5c: settings files, startup defaults, Export / Import ([record](../executions/2026-12-19-reroutes-r5c.md)); named profiles open | 2025 improvements ledger; FLW-08 |
 | X-13 | Movable, dockable and configurable panels: floating and docked panels, stacks and tabs, saved layouts, built on `PanelHost` | P10 | core | M | ref | seed | Follow-up of the [panels and widgets plan](../plans/2026-11-22-panels-options-node-details.md); CFY-47 |
 | X-14 | Mixed-value inspector for nodes, groups and reroutes with one edit transaction | P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-15 | Graph document tabs with independent draft, dirty state and resource ownership | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
@@ -37,6 +37,10 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-19 | Editor conversion between widget and input slot with link and fallback preservation | P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-20 | Virtual links with explicit scope, diagnostics and serialization | P10 | core | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-21 | Remote pack discovery with provenance and explicit install boundaries | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
+| X-22 | Canvas interaction hooks for extensions: press handlers per hit kind, link-drag keys, drop targets, menu providers, overlays ([card](cards/X-22-canvas-interaction-hooks.md)) | P10 | core | M | — | done (experimental) in R5b ([record](../executions/2026-12-19-reroutes-r5b.md)) | Reroute decision R-F; X-09 |
+| X-23 | Multi-format interop: paste, open, round-trip and convert graphs of Unreal, Node-RED, React Flow, Rete and others through one optional format registry ([plan](../plans/2026-12-23-multi-format-interop.md)) | P10 P3 P5 P8 | ext | L | adapt | promoted | X-05, X-06, CFY-35, 3D-01, 3D-08, USE-11; [research](../memories/research/2026-12-23-node-editor-formats.md) |
+| X-25 | Compiled execution plan: an eligible graph becomes pre-resolved closures, opt-in, falling back to the engine ([plan](../plans/2026-12-23-native-compilation.md) A3 to A6) | P8 P10 | core | L | — | promoted | X-06, FLW models |
+| X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-25 |
 
 ## Census of litegraph users (`USE`)
 
@@ -50,7 +54,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | USE-04 | Publish a saved graph as an endpoint or MCP tool | P7 P8 | runtime | M | ref | sketched |
 | USE-05 | Editor / manager / runner application split | P8 | app | M | ref | seed |
 | USE-06 | Node reference generated from the registry, searchable by agents (→ FLW-23) | P9 P10 | ext | S | ref | promoted |
-| USE-07 | Recent-nodes palette | P10 | ext | S | ref | seed |
+| USE-07 | Recent-nodes palette ([node search plan](../plans/2026-12-04-node-search.md), usage store) | P10 | ext | S | ref | promoted |
 | USE-08 | Code-generation targets (LangGraph, JS, server steps) | P6 P7 P8 | io | L | adapt | seed |
 | USE-09 | Headless-browser smoke test of built bundles in the gate (done with Firefox through WebDriver BiDi: [plan](../plans/2026-11-25-browser-smoke.md)) | P10 | runtime | S | none | promoted |
 | USE-10 | Domain-object slot type and host-plugin embedding | P6 | core | M | none | seed |
@@ -272,7 +276,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | BUN-12 | Capability grants replacing the denylist | P8 P10 | core | M | — | sketched |
 | BUN-13 | Versioned sub-process call | P8 | node | M | — | seed |
 | BUN-14 | Gateways, error boundary and compensation | P8 | node | M | ref | sketched |
-| BUN-15 | Single-binary runner (`bun build --compile`) | P8 | app | M | — | sketched |
+| BUN-15 | Single-binary runner (`bun build --compile`): runner and worker entry points, embedded bundle and pages, a data root ([card](cards/BUN-15-single-executables.md), [Bun track](../plans/2026-12-19-bun-track.md#single-executables-bun-build---compile) phase 4) | P8 | app | M | — | investigated |
 | BUN-16 | Runtime adapter interface (Node and Bun) | P8 P10 | runtime | M | — | sketched |
 | BUN-17 | `sql/*` family on `Bun.SQL` | P6 P8 | node | M | — | seed |
 | BUN-18 | Redis and S3 nodes | P8 | node | S | — | seed |
@@ -280,6 +284,12 @@ These ideas recur across several areas, so each one also absorbs related area id
 | BUN-20 | Browser automation nodes | P8 | node | M | — | seed |
 | BUN-21 | Export to Actions-style YAML or an OS schedule | P8 | io | M | — | seed |
 | BUN-22 | BPMN XML import and export | P8 | io | XL | ref | seed |
+| BUN-23 | Portable app roots: `LG_HOME`, else beside a compiled binary, else the repository; run-directly guards that accept `/$bunfs` entries ([Bun track](../plans/2026-12-19-bun-track.md) phase 2) | P10 P8 | runtime | S | — | sketched |
+| BUN-24 | Release executables: per-target `bun build --compile` in local CI `--compile`, SHA-256 sums, size limit, license notices ([card](cards/BUN-15-single-executables.md), phase 5) | P8 P10 | app | M | — | sketched |
+| BUN-25 | Gate suites on `bun test` when Bun runs the gate, `node --test` under npm, same counts; measured slower as a whole (22.9 s vs 13 s, [Bun track](../plans/2026-12-19-bun-track.md) phase 6) | P10 | runtime | S | — | parked |
+| BUN-26 | `Bun.serve` path for the editor server on Bun (static files, WebSocket), Express on Node; `bun --hot` for page code (phase 7) | P10 | app | M | — | seed |
+| BUN-27 | `bun:sqlite` workflow store for the runner (saved runs, history) with a JSON-file fallback on Node | P8 | runtime | M | — | seed |
+| BUN-28 | Ahead-of-time executables with `bun compile` (Bun 1.5): 26 ms start and 85 MB, but slower steps than the JIT build; host platform only ([plan](../plans/2026-12-23-native-compilation.md) B2) | P8 P10 | app | S | — | investigated |
 
 ## Execution flows (`FLW`)
 
@@ -302,7 +312,7 @@ From the [execution flows](landscape/execution-flows.md) area and the [event flo
 | FLW-13 | Cook on demand: dirty propagation, cook only what an observed output needs, "needs cook" and "time dependent" badges | P2 P6 | core | L | ref | seed | Houdini, TouchDesigner; extends the Wave 6 memo |
 | FLW-14 | Loop pitfall lint: warn when a volatile source feeds a loop's count or collection | P9 | core | S | ref | promoted | UE ForEach pitfall; FLW-01 card; [plan](../plans/2026-11-25-call-scopes.md) |
 | FLW-15 | Functions vs macros: `graph/function` (one exec in, no latent nodes) against an inlined macro subgraph (several exec pins, latent allowed) | P3 P9 | core | M | ref | seed | Wave 3 subgraphs |
-| FLW-16 | Flow debugger: exec breakpoints, step, pin watches, animated exec wires, cook counts and times | P10 P9 | ext | L | ref | seed | USE-34, USE-42 |
+| FLW-16 | Flow debugger: exec breakpoints, step, pin watches, animated exec wires, cook counts and times ([card](cards/FLW-16-flow-debugger.md)) | P10 P9 | ext | L | ref | investigated | USE-34, USE-42; [research](../memories/research/2026-11-23-flow-debugger.md) |
 | FLW-17 | Signature cache with a per-node fingerprint hook (NaN = always rerun) | P1 P6 | core | M | ref | seed | CFY-29; ComfyUI design, re-implemented |
 | FLW-18 | Lazy inputs: a node asks for an input only when it needs it | P1 P6 | core | M | ref | seed | ComfyUI, Blender lazy functions |
 | FLW-19 | Zones: paired frame nodes for loops, caches and per-frame state | P2 P3 | ext | L | ref | seed | Blender zones, vvvv regions |
@@ -340,12 +350,15 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | LCH-01 | Cross-OS launcher: `lg.sh` / `lg.bat` → one JS helper on Bun or Node; start, stop, restart, status, info, open, logs and a menu ([card](cards/LCH-01-cross-os-launcher.md)) | P10 P9 | app | M | — | promoted |
 | LCH-02 | Process state: pid and port records, HTTP health checks, a log per app, in a git-ignored state folder | P10 | app | S | — | promoted |
 | LCH-03 | Bun as an optional runtime for the apps (`--runtime`, `LG_RUNTIME`); npm scripts stay on Node | P10 P8 | runtime | S | — | promoted |
-| LCH-04 | `lg doctor`: runtimes, `node_modules`, free ports, build freshness, runner opt-ins in effect | P10 | app | S | — | seed |
+| LCH-04 | `lg setup` / `lg doctor`: Bun, Node against `.nvmrc`, npm, Python, git, dependencies against the lock, local build, Firefox; guided fixes, `--check`, `--json`, `--yes`, `--install-bun` ([Bun track](../plans/2026-12-19-bun-track.md) phase 1); free ports and runner opt-ins still open | P10 P9 | app | S | — | promoted |
 | LCH-05 | `lg logs <app>` (follow mode later) | P10 | app | S | — | promoted |
-| LCH-06 | The launcher as a single executable (`bun build --compile`) | P10 | app | S | — | seed |
+| LCH-06 | The launcher as a single executable (`bun build --compile`); prototype: 161 MB, needs BUN-23 first ([card](cards/BUN-15-single-executables.md), phase 3) | P10 | app | S | — | investigated |
 | LCH-07 | Launcher profiles: apps, ports and runner opt-ins per named profile | P10 P8 | app | S | — | seed |
 | LCH-08 | Shell completions (bash, zsh, fish, PowerShell) | P10 | app | S | — | seed |
-| LCH-09 | Watch mode in the launcher (`node --watch` / `bun --watch`) replacing nodemon | P10 | app | S | — | seed |
+| LCH-09 | Watch mode in the launcher (`node --watch` / `bun --watch`) replacing nodemon; `editor:bun:watch` and `graphrunner:bun:watch` scripts exist ([Bun track](../plans/2026-12-19-bun-track.md)) | P10 | app | S | — | sketched |
+| LCH-10 | First-run hints: the menu and `lg start` point to `lg setup` when dependencies or Bun are missing ([Bun track](../plans/2026-12-19-bun-track.md) phase 1) | P10 P9 | app | S | — | promoted |
+| LCH-11 | `lg setup --fix-node`: install and select the `.nvmrc` Node through nvm or fnm, after a yes | P10 P9 | app | S | — | seed |
+| LCH-12 | Bun install cache for local CI clones, `npm ci` staying the reference install | P10 | app | S | — | seed |
 
 ## Groups, notes and reroutes (`GRP`)
 
@@ -359,7 +372,7 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | GRP-04 | Group styling: palette colour, title font and size, alignment, kind (frame, note, region) | P10 | core | S | — | seed |
 | GRP-05 | Groups as comments: multiline text or sanitized markdown body, a mode that captures no nodes | P10 P9 | ext | S | — | seed |
 | GRP-06 | Better drag and resize: handles on every edge and corner, snapping, fit to nodes, locked groups | P10 | core | M | ref | seed |
-| GRP-07 | Reroute audit: ComfyUI 0.4 and 1.0 round trips, legacy `Reroute` nodes, reroutes in subgraphs, tests | P10 | core | S | adapt | seed |
+| GRP-07 | Reroute audit: ComfyUI 0.4 and 1.0 round trips, legacy `Reroute` nodes, reroutes in subgraphs, tests | P10 | core | S | adapt | promoted: [plan](../plans/2026-12-19-reroutes-and-wire-editing.md), R0–R9 done; [extension split](../plans/2026-12-19-reroutes-extension-and-settings-files.md) |
 | GRP-08 | Group actions: collapse, select contents, convert to subgraph, align contents | P10 | ext | M | ref | seed |
 
 ## Human feedback: examples, nodes and authoring (`HMD`)
@@ -375,4 +388,12 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | HMD-05 | Optional slot `label_icon`, icon+text or compact icon-only labels, name/type disclosure ([card](cards/HMD-05-slot-label-icons.md)); bounded first pass ([plan](../plans/2026-11-23-hmd-usability-first-pass.md)) | P9 P10 | core | M | — | promoted |
 | HMD-06 | Editor/runner auto workflow generator: add all nodes from sections/packs, propose organization/descriptions/metadata, seed and refresh starter workflows ([card](cards/HMD-06-workflow-builder-runner.md)); bounded first pass ([plan](../plans/2026-11-23-hmd-usability-first-pass.md)) | P9 P10 | app | L | — | promoted |
 | HMD-07 | Shared native, SVG and emoji icon contract for nodes, slots and app surfaces ([card](cards/HMD-07-shared-icons.md)); bounded first pass ([plan](../plans/2026-11-23-hmd-usability-first-pass.md)) | P9 P10 | core | M | — | promoted |
-| HMD-08 | Fit or restore the viewport when opening an example ([follow-ups](landscape/remaining-platform-gaps.md)) | P9 P10 | app | S | — | sketched |
+| HMD-08 | Fit examples with guides clear of controls and readable narrow-canvas zoom ([verification](../executions/2026-12-02-example-workability.md)) | P9 P10 | app | S | — | promoted |
+| HMD-09 | Tooltip profiles: per-kind triggers (hover, title hover, selected, selected + title hover), short or full content, a **?** help hotspot, shared styles for node, widget, socket and link tooltips, optional interactive card ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | L | — | promoted |
+| HMD-10 | Link drop choices: always offer a new node and insertion into the link under the pointer, highlight the target while hovering; Shift-click reconnect asks move, keep both or cancel ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | M | — | promoted |
+| HMD-11 | Group title overlay drawn over member nodes between configurable zoom levels ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | S | — | promoted |
+| HMD-12 | Per-node Live mode visibility, saved in `flags`, with class defaults for display nodes, toggleable while live ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | M | — | promoted |
+| HMD-13 | Symbol-aware node search: whole operator tokens, an operator vocabulary from OP values, presets and optional outputs, word aliases ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | M | — | promoted |
+| HMD-14 | Socket values that were never computed keep the socket label; hover cards avoid the hovered element and open menus ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | S | — | promoted |
+| HMD-15 | Node families and class hierarchy: operator tables, search variants, documented base classes; greater/less discoverable ([card](cards/HMD-15-node-class-hierarchy.md), [plan](../plans/2026-12-18-node-class-hierarchy.md)) | P9 P10 | core | L | — | sketched |
+| HMD-16 | Editor feedback 2026-12-19: wheel-scrolled menus that fit small screens, custom outputs and output widgets off by default (event outputs fire from a button), a Color widget node, the current link menu on right click, Jump ranking for large graphs ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)) | P9 P10 | core | M | — | done |

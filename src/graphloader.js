@@ -12,8 +12,10 @@ import { LiteGraph } from "./litegraph.js";
  *   `on[A-Z]…` callbacks and known runtime fields. Other unknown keys are kept for round trips.
  * - Malformed links (bad entries, duplicate ids) are errors; links naming unknown nodes or slots
  *   past the stored slots, and slot references to missing links, are warnings (configure() keeps
- *   them inert). `repair: true` removes all of them and the slot references to them, resets
- *   malformed slot data and clamps bad coordinates. Bounds and refused types are never repaired.
+ *   them inert). Two links into one input are a warning and kept: both deliver events, but the input
+ *   names only one. `repair: true` removes the malformed and dangling ones and the slot references
+ *   to them, resets malformed slot data and clamps bad coordinates. Bounds and refused types are
+ *   never repaired.
  * - `allowType(type, {path, node})` is asked about every node type (not about instances of a
  *   subgraph definition; the definition's own nodes are asked about). `false` or a string refuses.
  *
@@ -58,10 +60,10 @@ const GRAPH_RUNTIME = new Set(["list_of_graphcanvas", "status", "subgraphs", "ro
     "globaltime", "runningtime", "fixedtime", "fixedtime_lapse", "elapsed_time", "last_update_time", "starttime", "catch_errors",
     "history", "nodes_executing", "nodes_actioning", "node_ancestorsCalculated", "nodes_executedAction", "inputs", "outputs",
     "ancestorsCall", "initialization_error", "events", "savedVersion", "execution_timer_id", "errors_in_execution",
-    "execution_time", "supported_types", "filter", "config_defaults"]);
+    "execution_time", "supported_types", "filter", "config_defaults", "unmarkedCompatibilityProfile", "compatibilityResolver", "host"]);
 /** node keys the loader reads as document structure (never dropped) */
 const NODE_KEYS = new Set(["id", "type", "pos", "size", "flags", "order", "mode", "inputs", "outputs", "title", "properties",
-    "widgets_values", "color", "bgcolor", "boxcolor", "shape", "subgraph"]);
+    "widgets_values", "color", "bgcolor", "boxcolor", "shape", "subgraph", "litegraph_compatibility"]);
 /** runtime fields of a node instance that a document must not set */
 const NODE_RUNTIME = new Set(["graph", "widgets", "widget", "widgets_up", "connections", "ready", "initialization_state",
     "initialization_error", "wrong_environment", "loading_lib", "libraries", "requiredLibraries", "executionEnvironment",
@@ -597,6 +599,12 @@ class Validation {
         const clean = this.value(link, path, 0, extra);
         if (clean === undefined) return undefined;
         valid.add(id);
+        if (target) {
+            const taken = (target.linked ??= new Map());
+            if (taken.has(entry.target_slot)) {
+                this.warn("input-has-several-links", path, `link ${entry.id} goes into input ${entry.target_slot} of node ${entry.target_id}, which link ${taken.get(entry.target_slot)} already uses`, extra);
+            } else taken.set(entry.target_slot, entry.id);
+        }
         return clean;
     }
 
@@ -648,10 +656,17 @@ export const GraphLoader = {
     /** declares the loader settings on a settings registry (LiteGraph.setupPlatform calls it) */
     defineSettings(settings) {
         for (const [key, [id, name]] of Object.entries(LIMIT_SETTINGS)) {
-            if (!settings.has(id)) settings.define({ id, name, type: "number", default: DEFAULT_LIMITS[key] });
+            if (!settings.has(id)) {
+                settings.define({ id, name, type: "number", default: DEFAULT_LIMITS[key], min: 0, max: Number.MAX_SAFE_INTEGER, step: 1,
+                    tooltip: `${name}. A larger document is refused, with the limit named in the report, before anything is created (the editor's open and drop, graph.load, the runner). Raise it for documents you trust; the default is ${DEFAULT_LIMITS[key]}.` });
+            }
         }
         if (!settings.has("LiteGraph.Loader.OnOpen")) {
-            settings.define({ id: "LiteGraph.Loader.OnOpen", name: "Check opened and dropped graph files", type: "combo", options: ["repair", "strict", "off"], default: "repair",
+            settings.define({ id: "LiteGraph.Loader.OnOpen", name: "Check opened and dropped graph files", type: "combo", options: [
+                { text: "Repair: fix what is safe, refuse the rest", value: "repair" },
+                { text: "Strict: refuse any problem", value: "strict" },
+                { text: "Off: load as is (trusted files only)", value: "off" },
+            ], default: "repair",
                 tooltip: "repair: refuse oversized files, drop runtime-only fields and remove malformed links. strict: refuse any problem. off: load as before (trusted files only)." });
         }
     },

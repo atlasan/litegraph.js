@@ -1,19 +1,19 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 114,
- "last_node_id": 7,
- "last_link_id": 8,
+ "id": "2386ea1f-fcf0-5fc8-aacb-2a8077c9992a",
+ "revision": 0,
+ "last_node_id": 12,
+ "last_link_id": 15,
  "nodes": [
   {
    "id": 1,
    "type": "widget/button",
    "pos": [
-    40,
-    170
+    54,
+    210
    ],
    "size": [
-    110,
-    50
+    124,
+    56
    ],
    "flags": {},
    "order": 0,
@@ -36,19 +36,21 @@
    "title": "Run",
    "properties": {
     "text": "Run",
-    "font_size": 24,
+    "font_size": 22,
     "message": ""
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 2,
-   "type": "widget/button",
+   "type": "widget/number",
    "pos": [
-    40,
-    280
+    54,
+    360
    ],
    "size": [
-    110,
+    130,
     50
    ],
    "flags": {},
@@ -58,122 +60,109 @@
    "outputs": [
     {
      "name": "",
-     "type": -1,
-     "links": [
-      6
-     ]
-    },
-    {
-     "name": "",
-     "type": "boolean",
-     "links": null
-    }
-   ],
-   "title": "Reset",
-   "properties": {
-    "text": "Reset",
-    "font_size": 20,
-    "message": ""
-   }
-  },
-  {
-   "id": 3,
-   "type": "widget/number",
-   "pos": [
-    40,
-    390
-   ],
-   "size": [
-    80,
-    60
-   ],
-   "flags": {},
-   "order": 2,
-   "mode": 0,
-   "inputs": [],
-   "outputs": [
-    {
-     "name": "",
      "type": "number",
      "links": [
-      5
+      4
      ]
     }
    ],
    "title": "Limit",
    "properties": {
-    "min": -1000,
-    "max": 1000,
+    "min": 0,
+    "max": 50,
     "value": 5,
     "step": 1
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 4,
-   "type": "logic/CycleWHILE",
+   "id": 3,
+   "type": "events/sequence",
    "pos": [
-    280,
-    170
+    254,
+    210
    ],
    "size": [
-    160,
-    102
+    48,
+    42
    ],
-   "flags": {},
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
    "order": 3,
-   "mode": 1,
+   "mode": 0,
    "inputs": [
     {
-     "name": "do",
+     "name": "",
      "type": -1,
-     "link": 1
+     "link": 1,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
-     "name": "condition",
-     "type": "boolean",
-     "link": 2
-    },
-    {
-     "name": "break",
+     "name": "",
      "type": -1,
-     "link": null
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     }
    ],
    "outputs": [
     {
-     "name": "do",
+     "name": "",
      "type": -1,
      "links": [
-      3
-     ]
+      2
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
-     "name": "index",
-     "type": "number",
-     "links": null
-    },
-    {
-     "name": "completed",
+     "name": "",
      "type": -1,
      "links": [
-      7
-     ]
+      5
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     }
    ],
+   "title": "Reset, then loop",
    "properties": {
-    "cycleLimit": 999,
-    "checkOnStart": true
-   }
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
   },
   {
-   "id": 5,
+   "id": 4,
    "type": "events/counter",
    "pos": [
-    520,
-    190
+    476,
+    390
    ],
    "size": [
-    146,
+    140,
     102
    ],
    "flags": {},
@@ -183,7 +172,7 @@
     {
      "name": "inc",
      "type": -1,
-     "link": 3
+     "link": 8
     },
     {
      "name": "dec",
@@ -193,7 +182,7 @@
     {
      "name": "reset",
      "type": -1,
-     "link": 6
+     "link": 2
     }
    ],
    "outputs": [
@@ -206,25 +195,29 @@
      "name": "num",
      "type": "number",
      "links": [
-      4,
-      8
+      3,
+      9,
+      15
      ]
     }
    ],
+   "title": "Count",
    "properties": {
     "doCountExecution": false
-   }
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
   },
   {
-   "id": 6,
-   "type": "math/compare",
+   "id": 5,
+   "type": "math/condition",
    "pos": [
-    280,
-    370
+    254,
+    390
    ],
    "size": [
-    142,
-    70
+    152,
+    82
    ],
    "flags": {},
    "order": 5,
@@ -233,74 +226,353 @@
     {
      "name": "A",
      "type": "number",
-     "link": 4
+     "link": 3
     },
     {
      "name": "B",
      "type": "number",
-     "link": 5
+     "link": 4
     }
    ],
    "outputs": [
     {
-     "name": "A==B",
-     "type": "boolean",
-     "links": null
-    },
-    {
-     "name": "A!=B",
-     "type": "boolean",
-     "links": null
-    },
-    {
-     "name": "A<B",
+     "name": "true",
      "type": "boolean",
      "links": [
-      2
+      6
      ]
+    },
+    {
+     "name": "false",
+     "type": "boolean",
+     "links": null
     }
    ],
-   "title": "Counter < Limit",
+   "title": "count < limit?",
    "properties": {
-    "A": 0,
-    "B": 0
-   }
+    "A": 1,
+    "B": 1,
+    "OP": "<"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 7,
-   "type": "basic/watch",
+   "id": 6,
+   "type": "logic/CycleWHILE",
    "pos": [
-    760,
-    190
+    476,
+    210
    ],
    "size": [
-    107,
-    50
+    157,
+    102
    ],
    "flags": {},
    "order": 6,
+   "mode": 1,
+   "inputs": [
+    {
+     "name": "do",
+     "type": -1,
+     "link": 5
+    },
+    {
+     "name": "condition",
+     "type": "boolean",
+     "link": 6
+    },
+    {
+     "name": "break",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "do",
+     "type": -1,
+     "links": [
+      7
+     ]
+    },
+    {
+     "name": "index",
+     "type": "number",
+     "links": null
+    },
+    {
+     "name": "completed",
+     "type": -1,
+     "links": [
+      14
+     ]
+    }
+   ],
+   "title": "WHILE below",
+   "properties": {
+    "cycleLimit": 999,
+    "checkOnStart": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 7,
+   "type": "events/sequence",
+   "pos": [
+    703,
+    210
+   ],
+   "size": [
+    48,
+    42
+   ],
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": -1,
+     "link": 7,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      8
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      12
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "title": "Loop body",
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 8,
+   "type": "basic/string",
+   "pos": [
+    703,
+    590
+   ],
+   "size": [
+    140,
+    60
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      10
+     ]
+    }
+   ],
+   "title": "\"Round \"",
+   "properties": {
+    "value": "Round "
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 9,
+   "type": "string/toString",
+   "pos": [
+    703,
+    700
+   ],
+   "size": [
+    145,
+    30
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": 0,
+     "link": 9
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      11
+     ]
+    }
+   ],
+   "title": "count as text",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 10,
+   "type": "string/concatenate",
+   "pos": [
+    918,
+    630
+   ],
+   "size": [
+    105.14199829101562,
+    50
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "string",
+     "link": 10
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "link": 11
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "title": "Round N",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 11,
+   "type": "basic/console",
+   "pos": [
+    1093,
+    230
+   ],
+   "size": [
+    145,
+    50
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 1,
+   "inputs": [
+    {
+     "name": "log",
+     "type": -1,
+     "link": 12
+    },
+    {
+     "name": "msg",
+     "type": 0,
+     "link": 13
+    }
+   ],
+   "outputs": [],
+   "title": "Log the round",
+   "properties": {
+    "msg": "",
+    "include_payload": false
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 12,
+   "type": "basic/watch",
+   "pos": [
+    1093,
+    340
+   ],
+   "size": [
+    122,
+    30
+   ],
+   "flags": {},
+   "order": 11,
    "mode": 3,
    "inputs": [
     {
      "name": "value",
      "type": 0,
-     "link": 8,
+     "link": 15,
      "label": ""
     },
     {
      "name": "onTrigger",
      "type": -1,
-     "link": 7,
+     "link": 14,
      "removable": true,
      "nameLocked": true,
      "exec": "trigger"
     }
    ],
    "outputs": [],
-   "title": "Rounds",
+   "title": "Rounds run",
    "properties": {
     "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
@@ -308,63 +580,119 @@
    1,
    1,
    0,
-   4,
+   3,
    0,
    -1
   ],
   [
    2,
-   6,
-   2,
+   3,
+   0,
    4,
+   2,
+   -1
+  ],
+  [
+   3,
+   4,
+   1,
+   5,
+   0,
+   "number"
+  ],
+  [
+   4,
+   2,
+   0,
+   5,
+   1,
+   "number"
+  ],
+  [
+   5,
+   3,
+   1,
+   6,
+   0,
+   -1
+  ],
+  [
+   6,
+   5,
+   0,
+   6,
    1,
    "boolean"
   ],
   [
-   3,
-   4,
-   0,
-   5,
-   0,
-   -1
-  ],
-  [
-   4,
-   5,
-   1,
-   6,
-   0,
-   "number"
-  ],
-  [
-   5,
-   3,
-   0,
-   6,
-   1,
-   "number"
-  ],
-  [
-   6,
-   2,
-   0,
-   5,
-   2,
-   -1
-  ],
-  [
    7,
-   4,
-   2,
+   6,
+   0,
    7,
-   1,
+   0,
    -1
   ],
   [
    8,
-   5,
-   1,
    7,
+   0,
+   4,
+   0,
+   -1
+  ],
+  [
+   9,
+   4,
+   1,
+   9,
+   0,
+   "number"
+  ],
+  [
+   10,
+   8,
+   0,
+   10,
+   0,
+   "string"
+  ],
+  [
+   11,
+   9,
+   0,
+   10,
+   1,
+   "string"
+  ],
+  [
+   12,
+   7,
+   1,
+   11,
+   0,
+   -1
+  ],
+  [
+   13,
+   10,
+   0,
+   11,
+   1,
+   "string"
+  ],
+  [
+   14,
+   6,
+   2,
+   12,
+   1,
+   -1
+  ],
+  [
+   15,
+   4,
+   1,
+   12,
    0,
    "number"
   ]
@@ -372,30 +700,84 @@
  "groups": [
   {
    "id": 1,
-   "title": "WHILE loop. Click Run: while Counter < Limit, the loop fires \"do\", which adds one to the Counter. The condition is pulled fresh before every round, so the loop stops at the limit; \"completed\" shows the count in the Watch. Reset and Run again, or change the limit. \"cycleLimit\" (999) stops a loop that never ends.",
+   "title": "WHILE loop. Run first resets Count, then starts WHILE. Before every round WHILE reads its condition, and “count < limit” is pulled fresh, so the loop sees each new count. The body adds one and logs the round. No Play needed.",
    "bounding": [
     40,
-    20,
-    760,
-    80
+    40,
+    1212,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Inputs",
+   "bounding": [
+    40,
+    136,
+    158,
+    288
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Loop and state",
+   "bounding": [
+    240,
+    136,
+    525,
+    370
+   ],
+   "color": "#a1309b",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Text for the log",
+   "bounding": [
+    689,
+    516,
+    348,
+    228
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Output",
+   "bounding": [
+    1079,
+    156,
+    173,
+    228
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "ancestors"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "WHILE loop: count up to a limit"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 7,
-  "lastLinkId": 8,
-  "lastGroupId": 1,
+  "lastNodeId": 12,
+  "lastLinkId": 15,
+  "lastGroupId": 5,
   "lastRerouteId": 0
  }
 }

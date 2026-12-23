@@ -1,0 +1,789 @@
+{
+ "id": "67104163-3b47-550f-af1f-f84fd2f4600a",
+ "revision": 0,
+ "last_node_id": 16,
+ "last_link_id": 16,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "basic/string",
+   "pos": [
+    54,
+    330
+   ],
+   "size": [
+    330,
+    60
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      2
+     ]
+    }
+   ],
+   "title": "Profile JSON",
+   "properties": {
+    "value": "{\"name\":\"Ada\",\"born\":1815,\"city\":\"London\",\"skills\":[\"math\",\"poetry\",\"engines\"]}"
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 2,
+   "type": "widget/button",
+   "pos": [
+    54,
+    210
+   ],
+   "size": [
+    124,
+    56
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      1
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Parse",
+   "properties": {
+    "text": "Parse",
+    "font_size": 22,
+    "message": ""
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "basic/jsonparse",
+   "pos": [
+    454,
+    250
+   ],
+   "size": [
+    140,
+    82
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "parse",
+     "type": -1,
+     "link": 1
+    },
+    {
+     "name": "json",
+     "type": "string",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "done",
+     "type": -1,
+     "links": [
+      3
+     ]
+    },
+    {
+     "name": "object",
+     "type": "object,array,string,number,boolean",
+     "links": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      14
+     ]
+    }
+   ],
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 4,
+   "type": "basic/watch",
+   "pos": [
+    886,
+    210
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 3,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 4,
+     "label": "value"
+    },
+    {
+     "name": "onTrigger",
+     "type": -1,
+     "link": 3,
+     "removable": true,
+     "nameLocked": true,
+     "exec": "trigger"
+    }
+   ],
+   "outputs": [],
+   "title": "Original",
+   "properties": {
+    "display": "auto"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 5,
+   "type": "objects/get_property",
+   "pos": [
+    454,
+    510
+   ],
+   "size": [
+    140,
+    32
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "litegraph_compatibility": {
+    "version": 1,
+    "profile": "current"
+   },
+   "inputs": [
+    {
+     "name": "obj",
+     "type": "object",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "property",
+     "type": 0,
+     "links": [
+      10
+     ]
+    }
+   ],
+   "title": "name",
+   "properties": {
+    "value": "name"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 6,
+   "type": "objects/get_property",
+   "pos": [
+    454,
+    610
+   ],
+   "size": [
+    140,
+    32
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "litegraph_compatibility": {
+    "version": 1,
+    "profile": "current"
+   },
+   "inputs": [
+    {
+     "name": "obj",
+     "type": "object",
+     "link": 6
+    }
+   ],
+   "outputs": [
+    {
+     "name": "property",
+     "type": 0,
+     "links": [
+      11
+     ]
+    }
+   ],
+   "title": "born",
+   "properties": {
+    "value": "born"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 7,
+   "type": "objects/get_property",
+   "pos": [
+    454,
+    710
+   ],
+   "size": [
+    140,
+    32
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "litegraph_compatibility": {
+    "version": 1,
+    "profile": "current"
+   },
+   "inputs": [
+    {
+     "name": "obj",
+     "type": "object",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "property",
+     "type": 0,
+     "links": [
+      9
+     ]
+    }
+   ],
+   "title": "skills",
+   "properties": {
+    "value": "skills"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 8,
+   "type": "basic/array[]",
+   "pos": [
+    664,
+    710
+   ],
+   "size": [
+    115,
+    50
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "array",
+     "type": "array,table,string",
+     "link": 9
+    },
+    {
+     "name": "index",
+     "type": "number",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "",
+     "links": [
+      12
+     ]
+    }
+   ],
+   "title": "skills[1]",
+   "properties": {
+    "index": 1
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 9,
+   "type": "objects/object_keys",
+   "pos": [
+    454,
+    810
+   ],
+   "size": [
+    140,
+    30
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "obj",
+     "type": "object",
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "keys",
+     "type": "array",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "title": "keys",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 10,
+   "type": "basic/watch",
+   "pos": [
+    886,
+    510
+   ],
+   "size": [
+    78,
+    30
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 10,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Name",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 11,
+   "type": "basic/watch",
+   "pos": [
+    886,
+    610
+   ],
+   "size": [
+    78,
+    30
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 11,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Born",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 12,
+   "type": "basic/watch",
+   "pos": [
+    886,
+    710
+   ],
+   "size": [
+    137,
+    30
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 12,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Second skill",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 13,
+   "type": "basic/watch",
+   "pos": [
+    886,
+    810
+   ],
+   "size": [
+    260,
+    40
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 13,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Keys",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 14,
+   "type": "basic/data",
+   "pos": [
+    54,
+    970
+   ],
+   "size": [
+    260,
+    80
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "data",
+     "type": "object,array,string,number,boolean",
+     "links": [
+      15
+     ]
+    }
+   ],
+   "title": "Update",
+   "properties": {
+    "value": "{\"city\":\"Paris\",\"verified\":true}"
+   },
+   "color": "#232",
+   "bgcolor": "#353",
+   "boxcolor": "#AEA"
+  },
+  {
+   "id": 15,
+   "type": "objects/merge_objects",
+   "pos": [
+    664,
+    990
+   ],
+   "size": [
+    152,
+    82
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "object",
+     "link": 14
+    },
+    {
+     "name": "B",
+     "type": "object",
+     "link": 15
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "object",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "title": "Merge (B wins)",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 16,
+   "type": "basic/watch",
+   "pos": [
+    886,
+    990
+   ],
+   "size": [
+    300,
+    60
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 16,
+     "label": "value"
+    }
+   ],
+   "outputs": [],
+   "title": "Merged copy",
+   "properties": {
+    "display": "auto"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   0,
+   3,
+   0,
+   -1
+  ],
+  [
+   2,
+   1,
+   0,
+   3,
+   1,
+   "string"
+  ],
+  [
+   3,
+   3,
+   0,
+   4,
+   1,
+   -1
+  ],
+  [
+   4,
+   3,
+   1,
+   4,
+   0,
+   "object,array,string,number,boolean"
+  ],
+  [
+   5,
+   3,
+   1,
+   5,
+   0,
+   "object"
+  ],
+  [
+   6,
+   3,
+   1,
+   6,
+   0,
+   "object"
+  ],
+  [
+   7,
+   3,
+   1,
+   7,
+   0,
+   "object"
+  ],
+  [
+   8,
+   3,
+   1,
+   9,
+   0,
+   "object"
+  ],
+  [
+   9,
+   7,
+   0,
+   8,
+   0,
+   "array,table,string"
+  ],
+  [
+   10,
+   5,
+   0,
+   10,
+   0,
+   0
+  ],
+  [
+   11,
+   6,
+   0,
+   11,
+   0,
+   0
+  ],
+  [
+   12,
+   8,
+   0,
+   12,
+   0,
+   ""
+  ],
+  [
+   13,
+   9,
+   0,
+   13,
+   0,
+   "array"
+  ],
+  [
+   14,
+   3,
+   1,
+   15,
+   0,
+   "object"
+  ],
+  [
+   15,
+   14,
+   0,
+   15,
+   1,
+   "object"
+  ],
+  [
+   16,
+   15,
+   0,
+   16,
+   0,
+   "object"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Objects and JSON. Parse turns the text into an object when you click it; everything to the right reads from that object. Press Play, click Parse, then edit the JSON and parse again.",
+   "bounding": [
+    40,
+    40,
+    1160,
+    66
+   ],
+   "color": "#3f789e",
+   "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Text in, object out",
+   "bounding": [
+    40,
+    136,
+    1160,
+    268
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Read",
+   "bounding": [
+    440,
+    436,
+    720,
+    428
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Merge an update",
+   "bounding": [
+    40,
+    896,
+    1160,
+    190
+   ],
+   "color": "#b06634",
+   "font_size": 18
+  }
+ ],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
+ },
+ "extra": {
+  "workflowName": "Objects and JSON"
+ },
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.3",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 16,
+  "lastLinkId": 16,
+  "lastGroupId": 4,
+  "lastRerouteId": 0
+ }
+}

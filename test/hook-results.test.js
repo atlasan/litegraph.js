@@ -90,6 +90,24 @@ const menu = (entries) => {
 };
 const drawCalls = (canvas, fn) => { const ctx = recorder(); fn(ctx); return ctx.calls; };
 
+test('overview background drawing is opt-in per expanded node', () => {
+    const { canvas, node, other } = setup();
+    canvas.ds.scale = 0.4;
+    node.draw_background_in_overview = true;
+    node.onDrawBackground = jest.fn();
+    other.onDrawBackground = jest.fn();
+    canvas.drawNode(node, recorder());
+    canvas.drawNode(other, recorder());
+    expect(node.onDrawBackground).toHaveBeenCalledTimes(1);
+    expect(other.onDrawBackground).not.toHaveBeenCalled();
+    node.flags.collapsed = true;
+    canvas.drawNode(node, recorder());
+    expect(node.onDrawBackground).toHaveBeenCalledTimes(1);
+    canvas.ds.scale = 1;
+    canvas.drawNode(other, recorder());
+    expect(other.onDrawBackground).toHaveBeenCalledTimes(1);
+});
+
 /**
  * name: [hook, where its default lives ('node' | 'canvas'), driver(env) => observable, list?]
  * The driver runs the site once; the observable is compared with the run without a result.

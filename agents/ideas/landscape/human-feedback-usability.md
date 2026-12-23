@@ -42,3 +42,17 @@ Each card records the design, related ideas, open questions and a bounded experi
 ## Consideration order, not a delivery plan
 
 **[I]** First inventory examples and common-node friction (HMD-01/03); try one explained example and an adaptive-watch sketch (HMD-02/04). Agree a shared icon representation before slot-specific rendering (HMD-07 → HMD-05). Use selected node definitions and pack metadata to probe the starter-workflow generator in the existing editor/runner (HMD-06). The [first-pass plan](../../plans/2026-11-23-hmd-usability-first-pass.md) now selects the accepted subset; the remaining contracts stay deferred.
+
+## Feedback of 2026-12-18
+
+Direct human feedback with editor screenshots: tooltips, link drops, group titles, Live mode, symbol search and node families. Requests, code findings and a proposed order are in the [editor feedback plan](../../plans/2026-12-18-editor-feedback-tooltips-links-search.md) and the [node families plan](../../plans/2026-12-18-node-class-hierarchy.md).
+
+| Idea | Consideration |
+|---|---|
+| HMD-09 | Tooltip profiles, triggers, shared styles, optional interactive card |
+| HMD-10 | Link drop choices and reconnect options |
+| HMD-11 | Group title overlay at medium zoom |
+| HMD-12 | Per-node Live mode visibility |
+| HMD-13 | Symbol-aware node search |
+| HMD-14 | Unset socket values and hover card placement (bugs) |
+| [HMD-15](../cards/HMD-15-node-class-hierarchy.md) | Node families and class hierarchy |

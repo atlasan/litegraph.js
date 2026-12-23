@@ -13,7 +13,7 @@ export const EXTRA_STEPS = {
   audit: { title: 'npm audit --omit=dev', advisory: false },
   pack: { title: 'npm pack, installed with --omit=optional, entries checked', advisory: false },
   comfy: { title: 'ComfyUI probes (experiments/comfy-interop, when present)', advisory: false },
-  bun: { title: 'Bun: bun test --isolate tools/tests and the launcher', advisory: true },
+  bun: { title: 'Bun: bun test --isolate tools/tests and the launcher', advisory: false },
 };
 
 /** The steps the GitHub workflow runs (.github/workflows/validate.yml), in its order. */
@@ -23,9 +23,27 @@ export const CORE_STEPS = [
   { name: 'snapshot', title: 'Verify the build left the milestone snapshot untouched', command: ['git', 'diff', 'HEAD', '--exit-code', '--stat', '--', 'build', 'build_node'] },
 ];
 
+/**
+ * The check step for a package manager. The install stays `npm ci`: package-lock.json is the only lockfile (decision 0013).
+ * `bun run check` is the default when Bun is installed; the GitHub workflow runs `npm run check`.
+ */
+export function checkStep(pm = 'npm') {
+  return { name: 'check', title: `${pm} run check`, command: [pm, 'run', 'check'] };
+}
+
+/** The package manager for the check step: LG_CI_PM (bun or npm), else Bun when it is installed, else npm. */
+export function ciPackageManager(env = {}, versions = {}) {
+  const chosen = env.LG_CI_PM;
+  if (chosen) {
+    if (!['bun', 'npm'].includes(chosen)) throw new UsageError(`LG_CI_PM must be bun or npm (got "${chosen}")`);
+    return chosen;
+  }
+  return versions.bun ? 'bun' : 'npm';
+}
+
 export class UsageError extends Error {}
 
-export const HELP = `Usage: node tools/ci/ci.mjs [command] [refs...] [options]   (npm run ci:local -- ..., lg ci ...)
+export const HELP = `Usage: bun run ci:local [command] [refs...] [options]   (npm run ci:local -- ..., node tools/ci/ci.mjs ..., lg ci ...)
 
 Commands:
   run [refs...]          check out each ref (default HEAD) into a clean clone under .lg/ci/work/ and
@@ -54,7 +72,8 @@ Other options:
   --repo OWNER/NAME      github, comment: the repository (default: gh's, from the git remote)
   --keep N               clean: runs to keep; --all removes every run
 
-Settings (environment): LG_CI_DIR (.lg/ci), LG_CI_GH (the gh executable), LG_CI_JOBS.
+Settings (environment): LG_CI_DIR (.lg/ci), LG_CI_GH (the gh executable), LG_CI_JOBS,
+  LG_CI_PM (bun or npm: runs the check step; default bun when installed, else npm; the install is always npm ci).
 Reports: .lg/ci/runs/<sha>-<time>/ with report.json, report.md, summary.txt and logs/.`;
 
 /** Parses `ci.mjs [command] [args] [options]`. */
@@ -223,6 +242,10 @@ export function runId(shortSha, date = new Date()) {
 
 const pair = (counts) => (counts ? `${counts.passed}/${counts.total}` : 'n/a');
 
+function packedCounts(counts) {
+  return counts.runtimes ? Object.entries(counts.runtimes).map(([name, count]) => name + ' ' + pair(count)).join(', ') : pair(counts);
+}
+
 /**
  * The one-line proof, usable as a commit trailer:
  * `Local-CI: pass f944f3d node22.23.4 jest 1016/1016 int 151/151 fresh ok`.
@@ -244,9 +267,9 @@ export function summaryLine(report) {
     if (s.status === 'skip' || waiting(s)) { parts.push(`${name} ${s.status === 'skip' ? 'skip' : '…'}`); continue; }
     let detail = s.status === 'pass' ? 'ok' : 'FAIL';
     if (name === 'audit' && s.counts) detail = `${s.counts.vulnerabilities}`;
-    if (name === 'pack' && s.counts) detail = `${s.counts.passed}/${s.counts.total}`;
+    if (name === 'pack' && s.counts) detail = packedCounts(s.counts);
     if (name === 'comfy' && s.counts?.schema) detail = `${s.counts.schema.passed}/${s.counts.schema.total}`;
-    if (name === 'bun' && s.counts) detail = `${s.counts.passed}/${s.counts.total}${s.status === 'pass' ? '' : ' (advisory)'}`;
+    if (name === 'bun' && s.counts) detail = `${s.counts.passed}/${s.counts.total}${s.status !== 'pass' && s.advisory ? ' (advisory)' : ''}`;
     parts.push(`${name} ${detail}`);
   }
   if (report.result !== 'pass') {
@@ -278,9 +301,9 @@ function stepDetail(step) {
     case 'snapshot': return c.ok ? 'The milestone snapshot was untouched' : `changed: ${c.files.join(', ')}`;
     case 'fresh': return c.ok ? 'build/ and build_node/ match the sources' : `differs: ${c.files.join(', ')}`;
     case 'audit': return `${c.vulnerabilities} vulnerabilities`;
-    case 'pack': return `${pair(c)} checks; ${c.files ?? '?'} files, ${c.size ?? '?'}`;
+    case 'pack': return `${packedCounts(c)} checks; ${c.files ?? '?'} files, ${c.size ?? '?'}`;
     case 'comfy': return [c.schema && `schema ${pair(c.schema)}`, c.content && `${c.content.differing} of ${c.content.total} fixtures with a content difference`].filter(Boolean).join('; ');
-    case 'bun': return `bun test ${pair(c)}${c.failed ? ` (${c.failed} failing; advisory)` : ''}${c.launcher ? `, launcher ${c.launcher}` : ''}`;
+    case 'bun': return `bun test ${pair(c)}${c.failed ? ` (${c.failed} failing${step.advisory ? '; advisory' : ''})` : ''}${c.launcher ? `, launcher ${c.launcher}` : ''}`;
     default: return '';
   }
 }
@@ -308,6 +331,7 @@ export function renderMarkdown(report) {
   lines.push(`- **Subject** ${report.subject}`);
   lines.push(`- **Host** ${report.host.platform} ${report.host.release} ${report.host.arch}, ${report.host.cpus} CPUs`);
   lines.push(`- **Runtimes** Node ${v.node}, npm ${v.npm}, Python ${v.python ?? 'n/a'}, git ${v.git ?? 'n/a'}, Bun ${v.bun ?? 'n/a'}`);
+  if (report.packageManager) lines.push(`- **Package manager** \`${report.packageManager} run check\` after \`npm ci --ignore-scripts\``);
   lines.push(`- **Run** \`${report.id}\`, ${report.startedAt} to ${report.finishedAt ?? '…'} (${seconds(report.durationMs)}), runner \`${report.runner.commit.slice(0, 12)}\`${report.runner.changed ? ' with uncommitted tools/ci changes' : ''} (\`tools/ci/ci.mjs\` sha256 \`${report.runner.sha256.slice(0, 16)}\`)`);
   lines.push(`- **Logs** (sha256): ${report.steps.filter((s) => s.logSha256).map((s) => `\`${s.log}\` \`${s.logSha256.slice(0, 16)}\``).join(', ')}`);
   lines.push('');

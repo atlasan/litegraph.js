@@ -1,5 +1,6 @@
 import { LiteGraph } from "./litegraph.js";
 import { LGraphCanvas } from "./lgraphcanvas.js";
+import { evaluateMathExpression } from "./valuetypes.js";
 
 /**
  * Canvas widgets as classes, one per type, replacing the two `switch (w.type)` blocks that used
@@ -65,6 +66,28 @@ export class BaseWidget {
     }
 }
 
+// Draws a widget's value right-aligned and its label left-aligned between `left` and `right`.
+// The value comes first: the label gets up to half the room the value needs and shortens with an
+// ellipsis, so narrow nodes keep their labels; the full label and value are in the hover tooltip.
+function drawWidgetText(widget, ctx, env, left, right, baseline, value, color = env.colors.text) {
+    const room = right - left;
+    if (room <= 0) return;
+    const raw = String(value ?? "");
+    const name = env.show_label ? String(widget.label || widget.name || "") : "";
+    const label = name && name !== raw ? LGraphCanvas.fitText(ctx, name, room - Math.min(ctx.measureText(raw).width, room * 0.5) - 4) : "";
+    if (label) {
+        ctx.fillStyle = env.colors.secondary;
+        ctx.textAlign = "left";
+        ctx.fillText(label, left, baseline);
+    }
+    const text = LGraphCanvas.fitText(ctx, raw, room - (label ? ctx.measureText(label).width + 4 : 0));
+    if (text) {
+        ctx.fillStyle = color;
+        ctx.textAlign = "right";
+        ctx.fillText(text, right, baseline);
+    }
+}
+
 export class ButtonWidget extends BaseWidget {
     draw(ctx, node, widget_width, y, H, env) {
         const margin = env.margin;
@@ -78,7 +101,7 @@ export class ButtonWidget extends BaseWidget {
         if (env.show_text) {
             ctx.textAlign = "center";
             ctx.fillStyle = env.colors.text;
-            if (env.show_label) ctx.fillText(this.label || this.name, widget_width * 0.5, y + H * 0.7);
+            if (env.show_label) ctx.fillText(LGraphCanvas.fitText(ctx, this.label || this.name || "", widget_width - 2 * margin - 8), widget_width * 0.5, y + H * 0.7);
         }
     }
 
@@ -86,6 +109,15 @@ export class ButtonWidget extends BaseWidget {
         if (event.type !== "pointerdown") return;
         if (this.callback) {
             setTimeout(() => this.callback(this, env.canvas, env.node, env.pos, event), 20);
+        }
+        // the button of an event output fires that output
+        const node = env.node;
+        const output = node?.getOutputFromWidget?.(this);
+        if (output?.type === LiteGraph.EVENT) {
+            setTimeout(() => {
+                const index = node.outputs?.indexOf(output) ?? -1;
+                if (index >= 0) node.triggerSlot(index, null);
+            }, 20);
         }
         this.clicked = true;
         env.canvas.dirty_canvas = true;
@@ -99,15 +131,14 @@ export class ToggleWidget extends BaseWidget {
         if (env.show_text && !this.disabled) ctx.stroke();
         ctx.fillStyle = this.value ? "#89A" : "#333";
         ctx.beginPath();
-        ctx.arc(widget_width - margin * 2, y + H * 0.5, H * 0.36, 0, Math.PI * 2);
+        const radius = Math.min(H * 0.36, Math.max(0, (widget_width - margin * 2) / 2 - 2));
+        const center = widget_width - margin - radius - 3;
+        ctx.arc(center, y + H * 0.5, radius, 0, Math.PI * 2);
         ctx.fill();
         if (env.show_text) {
-            ctx.fillStyle = env.colors.secondary;
-            const label = this.label || this.name;
-            if (label != null && env.show_label) ctx.fillText(label, margin * 2, y + H * 0.7);
-            ctx.fillStyle = this.value ? env.colors.text : env.colors.secondary;
-            ctx.textAlign = "right";
-            ctx.fillText(this.value ? this.options.on || "on" : this.options.off || "off", widget_width - 40, y + H * 0.7);
+            const state = this.value ? this.options.on || "on" : this.options.off || "off";
+            drawWidgetText(this, ctx, env, margin + 6, center - radius - 5, y + H * 0.7, state,
+                this.value ? env.colors.text : env.colors.secondary);
         }
     }
 
@@ -136,15 +167,8 @@ export class SliderWidget extends BaseWidget {
             ctx.fillRect(margin + marker_nvalue * (widget_width - margin * 2), y, 2, H);
         }
         if (env.show_text) {
-            ctx.textAlign = "center";
-            ctx.fillStyle = env.colors.text;
-            if (env.show_label) {
-                ctx.fillText(
-                    this.label || this.name + "  " + LiteGraph.formatNumber(this.value, options.precision != null ? options.precision : 3),
-                    widget_width * 0.5,
-                    y + H * 0.7,
-                );
-            }
+            drawWidgetText(this, ctx, env, margin + 5, widget_width - margin - 5, y + H * 0.7,
+                LiteGraph.formatNumber(this.value, options.precision ?? 3));
         }
     }
 
@@ -166,28 +190,26 @@ export class SliderWidget extends BaseWidget {
 
 /** Shared drawing of number and combo widgets: arrows, label and right-aligned value. */
 function drawArrowsAndLabel(widget, ctx, widget_width, y, H, env, valueText) {
-    const margin = env.margin;
-    if (!env.linked) BaseWidget.drawPill(ctx, widget_width, y, H, env);
+    const margin = Math.min(env.margin, widget_width * 0.1);
+    if (!env.linked) BaseWidget.drawPill(ctx, widget_width, y, H, { ...env, margin });
     if (!env.show_text) return;
     if (!widget.disabled && !env.linked) ctx.stroke();
     ctx.fillStyle = env.colors.text;
+    const inset = Math.min(16, widget_width * 0.14);
     if (!widget.disabled && !env.linked) {
         ctx.beginPath();
-        ctx.moveTo(margin + 16, y + 5);
-        ctx.lineTo(margin + 6, y + H * 0.5);
-        ctx.lineTo(margin + 16, y + H - 5);
+        ctx.moveTo(margin + inset, y + 5);
+        ctx.lineTo(margin + 4, y + H * 0.5);
+        ctx.lineTo(margin + inset, y + H - 5);
         ctx.fill();
         ctx.beginPath();
-        ctx.moveTo(widget_width - margin - 16, y + 5);
-        ctx.lineTo(widget_width - margin - 6, y + H * 0.5);
-        ctx.lineTo(widget_width - margin - 16, y + H - 5);
+        ctx.moveTo(widget_width - margin - inset, y + 5);
+        ctx.lineTo(widget_width - margin - 4, y + H * 0.5);
+        ctx.lineTo(widget_width - margin - inset, y + H - 5);
         ctx.fill();
     }
-    ctx.fillStyle = env.colors.secondary;
-    if (env.show_label) ctx.fillText(widget.label || widget.name, env.linked ? margin : margin * 2 + 5, y + H * 0.7);
-    ctx.fillStyle = env.colors.text;
-    ctx.textAlign = "right";
-    ctx.fillText(valueText, widget_width - (env.linked ? margin : margin * 2 + 20), y + H * 0.7);
+    const start = env.linked ? margin : margin + inset + 3;
+    drawWidgetText(widget, ctx, env, start, widget_width - start, y + H * 0.7, valueText);
 }
 
 export class NumberWidget extends BaseWidget {
@@ -226,7 +248,7 @@ export class NumberWidget extends BaseWidget {
                     // typed values respect the widget range like drag and arrows do (Comfy c5db2d8)
                     if (!String(typed).trim() || !Number.isFinite(value)) return;
                     env.changed(this, LGraphCanvas.clampWidgetNumber(value, options), old_value);
-                }, event);
+                }, event, { ...options, type: "number" });
                 dialog?.querySelector?.(".value")?.select();
             }
         }
@@ -293,47 +315,84 @@ export class ComboWidget extends BaseWidget {
     }
 }
 
+/**
+ * A string value. One line by default. With `options.multiline` it is edited in a text box, and it
+ * shows `options.lines` rows (default: setting LiteGraph.Widget.TextLines, 1): the label on the
+ * first row and the wrapped text below, line breaks kept.
+ */
 export class TextWidget extends BaseWidget {
+
+    /** rows shown: 1 unless the widget is multi-line */
+    getTextRows() {
+        if (!this.options?.multiline) return 1;
+        let rows = Number(this.options.lines);
+        if (!(rows > 0)) {
+            try { rows = Number(LiteGraph.settings?.get?.("LiteGraph.Widget.TextLines") ?? 1); } catch { rows = 1; }
+        }
+        return Math.max(1, Math.min(40, Math.floor(rows) || 1));
+    }
+
+    // a multi-line widget reports its height; a one-line one has no computeSize, as before
+    get computeSize() {
+        if (this._ownComputeSize) return this._ownComputeSize;
+        return this.getTextRows() > 1 ? this._computeTextSize : undefined;
+    }
+    set computeSize(fn) {
+        Object.defineProperty(this, "_ownComputeSize", { value: fn, writable: true, configurable: true, enumerable: false });
+    }
+    _computeTextSize(width) {
+        const H = LiteGraph.NODE_WIDGET_HEIGHT;
+        return [Math.max(width || 0, LiteGraph.NODE_WIDTH ?? 140), this.getTextRows() * H];
+    }
+
     draw(ctx, node, widget_width, y, H, env) {
         const margin = env.margin;
+        const rows = this.getTextRows();
+        if (rows > 1) return this._drawRows(ctx, widget_width, y, H, rows, env);
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (!env.show_text) return;
         if (!this.disabled) ctx.stroke();
+        drawWidgetText(this, ctx, env, margin + 6, widget_width - margin - 6, y + H * 0.7, this.value);
+    }
+
+    _drawRows(ctx, widget_width, y, H, rows, env) {
+        const margin = env.margin;
+        const height = rows * H;
+        const left = margin + 6, right = widget_width - margin - 6;
+        ctx.textAlign = "left";
+        ctx.strokeStyle = env.colors.outline;
+        ctx.fillStyle = env.colors.background;
+        ctx.beginPath();
+        if (env.show_text && ctx.roundRect) ctx.roundRect(margin, y, widget_width - margin * 2, height, [Math.min(8, H * 0.5)]);
+        else ctx.rect(margin, y, widget_width - margin * 2, height);
+        ctx.fill();
+        if (!env.show_text) return;
+        if (!this.disabled) ctx.stroke();
+        let top = y + H * 0.7;
+        let room = rows;
+        const label = env.show_label ? String(this.label || this.name || "") : "";
+        if (label) {
+            ctx.fillStyle = env.colors.secondary;
+            ctx.fillText(LGraphCanvas.fitText(ctx, label, right - left), left, top);
+            top += H;
+            room -= 1;
+        }
         ctx.save();
         ctx.beginPath();
-        ctx.rect(margin, y, widget_width - margin * 2, H);
+        ctx.rect(margin, y, widget_width - margin * 2, height);
         ctx.clip();
-        ctx.fillStyle = env.colors.secondary;
-        const label = this.label || this.name;
-        let label_width = 0;
-        if (label != null && env.show_label) {
-            ctx.fillText(label, margin * 2, y + H * 0.7);
-            label_width = ctx.measureText(String(label)).width + margin * 2;
-        }
         ctx.fillStyle = env.colors.text;
-        ctx.textAlign = "right";
-        // show as much of the value as fits beside the label
-        const value_width = widget_width - margin * 4 - label_width;
-        ctx.fillText(LGraphCanvas.fitText(ctx, String(this.value), value_width), widget_width - margin * 2, y + H * 0.7);
+        LiteGraph.canvasFillTextMultiline(ctx, String(this.value ?? ""), left, top, right - left, H, Math.max(1, room));
         ctx.restore();
     }
 
     onPointer(event, env) {
         if (event.type != "pointerdown") return;
         const old_value = this.value;
-        env.canvas.prompt("Value", this.value, (typed) => env.changed(this, typed, old_value), event, this.options ? this.options.multiline : false);
+        const info = this.options?.property && env.node?.getPropertyInfo(this.options.property);
+        env.canvas.prompt(this.label || this.name || "Value", this.value,
+            typed => env.changed(this, typed, old_value), event, { ...info, ...this.options, type: "string" });
     }
-}
-
-/** Draws the label on the left of a pill; returns the x where the value area starts. */
-function drawWidgetLabel(widget, ctx, y, H, env) {
-    const margin = env.margin;
-    const label = widget.label || widget.name;
-    if (label == null || !env.show_label || !env.show_text) return margin * 2;
-    ctx.fillStyle = env.colors.secondary;
-    ctx.textAlign = "left";
-    ctx.fillText(String(label), margin * 2, y + H * 0.7);
-    return margin * 3 + ctx.measureText(String(label)).width;
 }
 
 /**
@@ -346,8 +405,8 @@ export class ColorWidget extends BaseWidget {
         const margin = env.margin;
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (env.show_text && !this.disabled) ctx.stroke();
-        const swatch_w = Math.min(48, widget_width * 0.3);
-        const sx = widget_width - margin * 2 - swatch_w;
+        const swatch_w = Math.min(48, widget_width * 0.3, Math.max(0, widget_width - 2 * margin - 12));
+        const sx = widget_width - margin - 6 - swatch_w;
         ctx.save();
         ctx.fillStyle = "#555";
         ctx.fillRect(sx, y + 3, swatch_w, H - 6);
@@ -355,18 +414,14 @@ export class ColorWidget extends BaseWidget {
         ctx.fillRect(sx, y + 3, swatch_w, H - 6);
         ctx.restore();
         if (!env.show_text) return;
-        const start = drawWidgetLabel(this, ctx, y, H, env);
-        ctx.fillStyle = env.colors.text;
-        ctx.textAlign = "right";
-        const room = sx - margin - start;
-        ctx.fillText(LGraphCanvas.fitText(ctx, String(this.value ?? ""), room), sx - margin, y + H * 0.7);
+        drawWidgetText(this, ctx, env, margin + 6, sx - 5, y + H * 0.7, this.value);
     }
 
     onPointer(event, env) {
         if (event.type !== "pointerdown" || this.options.read_only) return;
         const old_value = env.old_value;
         const swatch_w = Math.min(48, env.widget_width * 0.3);
-        const onSwatch = env.x > env.widget_width - swatch_w - 40;
+        const onSwatch = env.x >= env.widget_width - swatch_w - (this._autoInputSlot ? 2 : 15) - 6;
         const doc = env.ref_window?.document ?? (typeof document !== "undefined" ? document : null);
         const hex = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.exec(String(this.value ?? ""));
         if (onSwatch && doc) {
@@ -415,8 +470,14 @@ export class VectorWidget extends BaseWidget {
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (env.show_text && !this.disabled) ctx.stroke();
         if (!env.show_text) return;
-        drawWidgetLabel(this, ctx, y, H, env);
         const { size, start, cell } = VectorWidget.layout(this, ctx, widget_width, env);
+        const label = env.show_label ? LGraphCanvas.fitText(ctx, String(this.label || this.name || ""), start - env.margin * 2 - 5) : "";
+        if (label) {
+            ctx.fillStyle = env.colors.secondary;
+            ctx.textAlign = "left";
+            ctx.fillText(label, env.margin * 2, y + H * 0.7);
+        }
+        if (cell <= 2) return;
         const values = Array.isArray(this.value) ? this.value : [];
         const precision = this.options.precision ?? 3;
         for (let i = 0; i < size; ++i) {
@@ -519,66 +580,3 @@ export function widgetImplementation(widget, types = LiteGraph.widget_types) {
 /** The classes defaultWidgetTypes() registers (a changed `type` on their instances is followed). */
 const BUILTIN_WIDGET_CLASSES = new Set([ButtonWidget, ToggleWidget, SliderWidget, NumberWidget, ComboWidget, TextWidget, ColorWidget, VectorWidget]);
 
-/**
- * Evaluates arithmetic typed into a number field: numbers, + - * / % **, parentheses, unary signs,
- * and the constants pi and e. Anything else returns NaN (nothing is executed).
- * @param {string} text
- * @returns {number}
- */
-export function evaluateMathExpression(text) {
-    const source = String(text ?? "").trim();
-    if (!source) return NaN;
-    const tokens = source.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\*\*|[-+*/%()]|pi|e|\s+|./gi)
-        ?.filter((token) => !/^\s+$/.test(token)) ?? [];
-    let index = 0;
-    const peek = () => tokens[index];
-    const take = () => tokens[index++];
-    const fail = () => { throw new SyntaxError("not an arithmetic expression"); };
-    const primary = () => {
-        const token = take();
-        if (token === undefined) fail();
-        if (token === "(") {
-            const value = sum();
-            if (take() !== ")") fail();
-            return value;
-        }
-        if (/^pi$/i.test(token)) return Math.PI;
-        if (/^e$/i.test(token)) return Math.E;
-        if (/^(\d|\.\d)/.test(token)) return Number(token);
-        return fail();
-    };
-    const unary = () => {
-        if (peek() === "-") { take(); return -unary(); }
-        if (peek() === "+") { take(); return unary(); }
-        return power();
-    };
-    const power = () => {
-        const base = primary();
-        if (peek() === "**") { take(); return base ** unary(); }
-        return base;
-    };
-    const product = () => {
-        let value = unary();
-        while (["*", "/", "%"].includes(peek())) {
-            const op = take();
-            const right = unary();
-            value = op === "*" ? value * right : op === "/" ? value / right : value % right;
-        }
-        return value;
-    };
-    const sum = () => {
-        let value = product();
-        while (peek() === "+" || peek() === "-") {
-            const op = take();
-            const right = product();
-            value = op === "+" ? value + right : value - right;
-        }
-        return value;
-    };
-    try {
-        const value = sum();
-        return index === tokens.length ? value : NaN;
-    } catch {
-        return NaN;
-    }
-}

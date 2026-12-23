@@ -1,0 +1,169 @@
+--- a/source/core/materials/shader-material-nodes.js
++++ b/source/core/materials/shader-material-nodes.js
+@@ -373,134 +373,15 @@
+ 		}
+ 	};
+ 
+-	const stageFunctions = new WeakMap();
+ 	function functionCode(context, name, code, destinations)
+ 	{
+-		let added = stageFunctions.get(context._codeparts);
+-		if (!added) {stageFunctions.set(context._codeparts, added = new Set());}
+-		for (const stage in destinations)
+-		{
+-			const key = stage + ":" + name;
+-			if (!added.has(key)) {context.addCode("functions", code, {[stage]: true});}
+-			added.add(key);
+-		}
+-	}
+-
++		context.addFunction(name, code, destinations);
++	}
+ 
+ 	// Let companion node modules share the per-stage dedupe and the simplex functions.
+ 	shaders.materialFunctionCode = functionCode;
+ 	shaders.materialSimplexGLSL = simplexGLSL;
+ 
+-	const generic = "T";
+-	const unary = [[generic, "value"]];
+-	const binary = [[generic, "a"], [generic, "b"]];
+-	const signatures = {
+-		atan2: {glsl: "atan", params: [[generic, "y"], [generic, "x"]]},
+-		clamp: {params: [[generic, "value"], [generic, "min", "0.0"], [generic, "max"]]},
+-		mix: {params: [...binary, [generic, "weight"]]},
+-		step: {params: [[generic, "edge"], [generic, "value"]], typeFrom: 1},
+-		smoothstep: {params: [[generic, "edge 0", "0.0"], [generic, "edge 1"], [generic, "value"]], typeFrom: 2},
+-		length: {params: unary, result: "float"},
+-		distance: {params: binary, result: "float"},
+-		dot: {params: binary, result: "float"},
+-		cross: {params: [["vec3", "a"], ["vec3", "b"]], result: "vec3"},
+-		reflect: {params: [[generic, "incident"], [generic, "normal"]]},
+-		refract: {params: [[generic, "incident"], [generic, "normal"], ["float", "eta"]]},
+-		round: {params: unary, glsl: "lgRound"}
+-	};
+-	for (const name of "radians degrees sin cos tan asin acos atan exp log exp2 log2 sqrt inversesqrt abs sign floor ceil fract normalize".split(" "))
+-	{
+-		signatures[name] = {params: unary};
+-	}
+-	for (const name of "pow mod min max".split(" ")) {signatures[name] = {params: binary};}
+-
+-	const functionNames = Object.keys(signatures).sort();
+-	const functionNode = shaderType("math/func").prototype;
+-	const configureFunctionNode = functionNode.configure;
+-	const legacyStep = (node) => {return node.properties.func === "step" && node.inputs[2] && node.inputs[2].link !== null && node.inputs[2].link !== undefined;};
+-	function syncFunctionSlots(node, name, preserveLinks = false)
+-	{
+-		const signature = Object.hasOwn(signatures, name) && signatures[name];
+-		if (!signature) {return;}
+-		const params = signature.params;
+-		// Remove extra slots from the end to preserve the positions of the remaining links.
+-		while (node.inputs.length > params.length)
+-		{
+-			const last = node.inputs.length - 1;
+-			if (preserveLinks && node.inputs[last].link !== null && node.inputs[last].link !== undefined) {break;}
+-			node.removeInput(last);
+-		}
+-		for (const [index, [, label]] of params.entries())
+-		{
+-			if (node.inputs[index]) {node.inputs[index].name = label;}
+-			else {node.addInput(label, valueTypes);}
+-		}
+-		// Older modern graphs put the value on a third step port. Keep its existing link.
+-		if (legacyStep(node))
+-		{
+-			node.inputs[1].name = "unused legacy input";
+-			node.inputs[2].name = "value";
+-		}
+-		const widget = node.widgets.find(({name}) => {return name === "func";});
+-		widget.value = name;
+-		widget.options.values = functionNames;
+-	}
+-
+-	functionNode.onAdded = function() { syncFunctionSlots(this, this.properties.func); };
+-	functionNode.configure = function(info)
+-	{
+-		this.configuringFunction = true;
+-		try
+-		{
+-			return configureFunctionNode.call(this, info);
+-		}
+-		finally
+-		{
+-			delete this.configuringFunction;
+-			syncFunctionSlots(this, this.properties.func, true);
+-		}
+-	};
+-	functionNode.onPropertyChanged = function(property, value)
+-	{
+-		if (property === "func" && !this.configuringFunction) {syncFunctionSlots(this, value);}
+-		if (this.graph) {this.graph._version++;}
+-	};
+-	functionNode.onGetCode = function(context)
+-	{
+-		if (!this.shader_destination || !this.isOutputConnected(0)) {return;}
+-		const name = this.properties.func;
+-		const signature = Object.hasOwn(signatures, name) && signatures[name];
+-		if (!signature) {throw new Error("Unsupported GLSL function: " + name);}
+-		const {params, glsl = name, typeFrom = 0} = signature;
+-		const oldStep = legacyStep(this);
+-		const inputs = params.map((_, index) =>
+-		{
+-			const slot = oldStep && index === 1 ? 2 : index;
+-			return {expression: shaders.getInputLinkID(this, slot), type: this.getInputData(slot) || "float"};
+-		});
+-		const firstGeneric = inputs.find(({expression}, slot) => {return expression && params[slot][0] === generic;});
+-		const genericType = inputs[typeFrom].expression && inputs[typeFrom].type ||
+-            firstGeneric && firstGeneric.type || "float";
+-		const args = params.map(([type, , fallback = "1.0"], index) =>
+-		{
+-			const {expression, type: source} = inputs[index];
+-			const target = type === generic ? genericType : type;
+-			const value = expression || fallback;
+-			if (target === source) {return value;}
+-			if (target === "float") {return scalar(value, source);}
+-			if (source.startsWith("vec") && Number(source.slice(3)) > Number(target.slice(3)))
+-			{
+-				return value + "." + "xyzw".slice(0, Number(target.slice(3)));
+-			}
+-			return LiteGraph.convertVarToGLSLType(value, source, target);
+-		});
+-		if (name === "round")
+-		{
+-			const overloads = valueTypes.split(",").map((type) => {return `${type} lgRound(${type} v) { return floor(v + ${type}(0.5)); }`;});
+-			functionCode(context, glsl, overloads.join("\n"), this.shader_destination);
+-		}
+-		emit(this, context, signature.result || genericType, `${glsl}(${args.join(", ")})`);
+-	};
+ 
+ 	function Time() { this.addOutput("out", "float"); }
+ 	Time.title = "Time";
+@@ -700,14 +581,6 @@
+ 		emit(this, context, "vec4", `lgSamplePlanarReflection(v_pos, ${distortion}, ${fallback})`);
+ 	};
+ 
+-	const uniform = shaderType("input/uniform").prototype;
+-	const compileUniform = uniform.onGetCode;
+-	uniform.onGetCode = function(context)
+-	{
+-		if (this.properties.type !== "cubemap") {return compileUniform.call(this, context);}
+-		context.addUniform("u_" + this.properties.name, "samplerCube");
+-		this.setOutputData(0, "samplerCube");
+-	};
+ 
+ 	// Older registries use unprefixed shader names. Keep their logic nodes intact.
+ 	const fragmentInputs = new Set(["pos", "normal"]);
+--- a/source/core/materials/ShaderGraphMaterial.js
++++ b/source/core/materials/ShaderGraphMaterial.js
+@@ -257,12 +257,6 @@
+ 		this.sceneFog = false;
+ 	}
+ 
+-	addFunction(name, code)
+-	{
+-		// Three.js uses GLSL ES 3, where round already exists.
+-		if (name !== "round") super.addFunction(name, code);
+-	}
+-
+ 	addCode(hook, code, destinations)
+ 	{
+ 		if (!destinations || Object.keys(destinations).length)

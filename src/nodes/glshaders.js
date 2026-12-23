@@ -1,11 +1,12 @@
 import { LiteGraph } from "../litegraph.js";
+import { LGraphNode } from "../lgraphnode.js";
 import { GL } from "../../vendor/litegl.js";
 // `gl` is the global WebGL context that litegl's GL.create sets (the bundles use it the same way)
 import { LGraphTexture } from "./gltextures.js";
 
 // built-in pack: node types registered below belong to "litegraph/glshaders" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/glshaders", version: LiteGraph.VERSION, title: "WebGL shaders", description: "Shader graph: nodes that generate GLSL code for a texture shader (constants, inputs, math, texture sampling, output).", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/glshaders", version: LiteGraph.VERSION, title: "WebGL shaders", description: "Shader graph: nodes that generate GLSL code for a texture shader (constants, inputs, math, texture sampling, output).", tags: ["shader", "glsl", "webgl"], tier: "specialist", builtin: true });
 
 var SHADERNODES_COLOR = "#345";
 
@@ -37,7 +38,7 @@ var GLSL_functions_desc = {
     asin: "T asin(T x)",
     acos: "T acos(T x)",
     atan: "T atan(T x)",
-    atan2: "T atan(T x,T y)",
+    atan2: "T atan(T y,T x)",
     pow: "T pow(T x,T y)",
     exp: "T exp(T x)",
     log: "T log(T x)",
@@ -56,15 +57,15 @@ var GLSL_functions_desc = {
     max: "T max(T x,T y)",
     clamp: "T clamp(T x,T minVal = 0.0,T maxVal = 1.0)",
     mix: "T mix(T x,T y,T a)", // "T mix(T x,T y,float a)"
-    step: "T step(T edge, T edge2, T x)", // "T step(float edge, T x)"
+    step: "T step(T edge,T x)", // "T step(float edge, T x)"
     smoothstep: "T smoothstep(T edge, T edge2, T x)", // "T smoothstep(float edge, T x)"
     length: "float length(T x)",
     distance: "float distance(T p0, T p1)",
     normalize: "T normalize(T x)",
     dot: "float dot(T x,T y)",
     cross: "vec3 cross(vec3 x,vec3 y)",
-    reflect: "vec3 reflect(vec3 V,vec3 N)",
-    refract: "vec3 refract(vec3 V,vec3 N, float IOR)",
+    reflect: "T reflect(T V,T N)",
+    refract: "T refract(T V,T N,float IOR)",
 };
 
 // parse them
@@ -98,7 +99,7 @@ function parseGLSLDescriptions() {
             func: func_name,
             params: params,
         };
-        GLSL_functions_name.push(func_name);
+        GLSL_functions_name.push(i);
         // console.log?.( GLSL_functions[i] );
     }
 }
@@ -115,12 +116,14 @@ function registerShaderNode(type, node_ctor) {
     };
     node_ctor.prototype.propagateDestination =
         function propagateDestination(dest_name) {
+            this.shader_destination ??= {};
+            if (this.shader_destination[dest_name]) return;
             this.shader_destination[dest_name] = true;
             if (this.inputs)
                 for (var i = 0; i < this.inputs.length; ++i) {
                     var origin_node = this.getInputNode(i);
                     if (origin_node)
-                        origin_node.propagateDestination(dest_name);
+                        origin_node.propagateDestination?.(dest_name);
                 }
         };
     if (!node_ctor.prototype.onPropertyChanged)
@@ -340,6 +343,26 @@ var convertVarToGLSLType = (LiteGraph.convertVarToGLSLType =
     });
 
 // used to host a shader body
+// Catalog bundles can run against an older host-provided LiteGL. Programs
+// constructed here receive source strings, so their compiled stages are owned.
+function releaseShaderProgram(shader) {
+    if (!shader) return;
+    if (typeof shader.delete === "function") {
+        shader.delete();
+        return;
+    }
+    const context = shader.gl;
+    if (context?._current_shader === shader) {
+        context.useProgram?.(null);
+        context._current_shader = null;
+    }
+    if (shader.program && (!context?.isProgram || context.isProgram(shader.program))) context?.deleteProgram?.(shader.program);
+    for (const stage of [shader.vs_shader, shader.fs_shader]) {
+        if (stage && (!context?.isShader || context.isShader(stage))) context?.deleteShader?.(stage);
+    }
+    shader.program = shader.vs_shader = shader.fs_shader = null;
+}
+
 export class LGShaderContext {
     constructor() {
         // to store the code template
@@ -352,6 +375,7 @@ export class LGShaderContext {
         this.extra = {}; // to store custom info from the nodes (like if this shader supports a feature, etc)
 
         this._functions = {};
+        this._stageFunctions = Object.create(null);
         this._uniforms = {};
         this._codeparts = {};
         this._uniform_value = null;
@@ -360,6 +384,7 @@ export class LGShaderContext {
     clear() {
         this._uniforms = {};
         this._functions = {};
+        this._stageFunctions = Object.create(null);
         this._codeparts = {};
         this._uniform_value = null;
         this.extra = {};
@@ -373,8 +398,17 @@ export class LGShaderContext {
         }
     }
 
-    addFunction(name, code) {
-        this._functions[name] = code;
+    addFunction(name, code, destinations) {
+        if (!destinations) {
+            this._functions[name] = code;
+            return;
+        }
+        for (const stage of Object.keys(destinations)) {
+            const functions = this._stageFunctions[stage] ??= new Set();
+            if (functions.has(name)) continue;
+            functions.add(name);
+            this.addCode("functions", code, { [stage]: true });
+        }
     }
 
     addCode(hook, code, destinations) {
@@ -427,12 +461,13 @@ export class LGShaderContext {
 
     // replaces blocks using the vs and fs template and returns the final codes
     computeShaderCode(graph) {
-        var blocks = this.computeCodeBlocks(graph);
-        var vs_code = GL.Shader.replaceCodeUsingContext(
+        const blocks = this.computeCodeBlocks(graph);
+        if (!blocks) return null;
+        var vs_code = LGraphTexture.replaceCode(
             this.vs_template,
             blocks,
         );
-        var fs_code = GL.Shader.replaceCodeUsingContext(
+        var fs_code = LGraphTexture.replaceCode(
             this.fs_template,
             blocks,
         );
@@ -444,52 +479,57 @@ export class LGShaderContext {
 
     // generates the shader code from the template and the
     computeShader(graph, shader) {
-        var finalcode = this.computeShaderCode(graph);
-        LiteGraph.logDiagnostic("trace", "litegraph/glshaders", finalcode.vs_code, finalcode.fs_code);
-
-        if (!LiteGraph.catch_exceptions) {
-            this._shader_error = true;
-            if (shader)
-                shader.updateShader(finalcode.vs_code, finalcode.fs_code);
-            else shader = new GL.Shader(finalcode.vs_code, finalcode.fs_code);
-            this._shader_error = false;
-            return shader;
-        }
-
+        let finalcode;
         try {
-            if (shader)
-                shader.updateShader(finalcode.vs_code, finalcode.fs_code);
+            finalcode = this.computeShaderCode(graph);
+            if (!finalcode) throw new Error("Shader graph has no fragment output");
+            LiteGraph.logDiagnostic("trace", "litegraph/glshaders", finalcode.vs_code, finalcode.fs_code);
+            if (shader) shader.updateShader(finalcode.vs_code, finalcode.fs_code);
             else shader = new GL.Shader(finalcode.vs_code, finalcode.fs_code);
             this._shader_error = false;
             return shader;
-        } catch (err) {
-            if (!this._shader_error) {
-                LiteGraph.logDiagnostic("error", "litegraph/glshaders", err);
-                if (err.indexOf("Fragment shader") != -1)
-                    LiteGraph.logDiagnostic("trace", "litegraph/glshaders", finalcode.fs_code
-                        .split("\n")
-                        .map(function (v, i) {
-                            return i + ".- " + v;
-                        })
-                        .join("\n"));
-                else
-                    LiteGraph.logDiagnostic("trace", "litegraph/glshaders", finalcode.vs_code);
-            }
+        } catch (error) {
+            const firstError = !this._shader_error;
             this._shader_error = true;
+            if (!LiteGraph.catch_exceptions) throw error;
+            if (firstError) {
+                LiteGraph.logDiagnostic("error", "litegraph/glshaders", error);
+                if (finalcode) {
+                    const source = String(error).includes("Fragment shader") ? finalcode.fs_code : finalcode.vs_code;
+                    LiteGraph.logDiagnostic("trace", "litegraph/glshaders", source
+                        .split("\n").map((line, index) => (index + 1) + ".- " + line).join("\n"));
+                }
+            }
             return null;
         }
     }
 
+    /** Release the program cached/owned by getShader, not codegen-only host resources. */
+    dispose() {
+        releaseShaderProgram(this._shader);
+        this._shader = null;
+        this._shaderGraph = null;
+        this._shaderGeneration = null;
+    }
+
     getShader(graph) {
-        // if graph not changed?
-        if (this._shader && this._shader._version == graph._version)
-            return this._shader;
+        const context = globalThis.gl;
+        if (!context || context.isContextLost?.()) return null;
+        const generation = context.context_generation || 0;
+        const valid = this._shader?.program && (context.context_generation !== undefined ||
+            !context.isProgram || context.isProgram(this._shader.program));
+        const current = this._shader?.gl === context && valid &&
+            this._shaderGeneration === generation ? this._shader : null;
+        if (this._shader && !current) this.dispose();
+        if (current && !this._shader_error && this._shaderGraph === graph && current._version === graph._version)
+            return current;
 
-        // compile shader
-        var shader = this.computeShader(graph, this._shader);
+        const shader = this.computeShader(graph, this._shader_error ? null : current);
         if (!shader) return null;
-
+        if (shader !== this._shader) this.dispose();
         this._shader = shader;
+        this._shaderGraph = graph;
+        this._shaderGeneration = generation;
         shader._version = graph._version;
         return shader;
     }
@@ -501,8 +541,8 @@ export class LGShaderContext {
         for (var i in this._uniform_value) {
             var v = this._uniform_value[i];
             if (v == null) continue;
-            if (v.constructor === Function) uniforms[i] = v.call(this, param);
-            else if (v.constructor === GL.Texture) {
+            if (typeof v === "function") uniforms[i] = v.call(this, param);
+            else if (GL.Texture && v.constructor === GL.Texture) {
                 // todo...
             } else uniforms[i] = v;
         }
@@ -513,7 +553,41 @@ export class LGShaderContext {
 // Let classic-script hosts compile a shader graph into their own material template.
 LGShaders.ShaderContext = LGShaderContext;
 
-// applies a shader graph to texture, it can be uses as an example
+const shaderUniformDefaults = {
+    number: 0,
+    float: 0,
+    vec2: new Float32Array(2),
+    vec3: new Float32Array(3),
+    vec4: new Float32Array(4),
+    mat3: new Float32Array(9),
+    mat4: new Float32Array(16),
+};
+
+function shaderSamplerType(type) {
+    if (type === "texture" || type === "sampler2D") return gl.TEXTURE_2D;
+    if (type === "cubemap" || type === "samplerCube") return gl.TEXTURE_CUBE_MAP;
+    return null;
+}
+
+function defaultShaderSample(type) {
+    if (type === gl.TEXTURE_2D) return GL.Texture.getWhiteTexture();
+    const white = new Uint8Array([255, 255, 255, 255]);
+    return gl.textures[":shader-white-cubemap"] ??= new GL.Texture(1, 1, {
+        texture_type: type,
+        pixel_data: Array(6).fill(white),
+    });
+}
+
+// Release an owned target through its original context, even when another
+// context is current. Native loss has already freed handles from its old epoch.
+function releaseShaderTexture(texture) {
+    const context = texture?.gl;
+    if (!texture?.handler || !context) return;
+    if (!context.isTexture || context.isTexture(texture.handler)) context.deleteTexture(texture.handler);
+    texture.handler = null;
+}
+
+// Applies a shader graph to a texture.
 class LGraphShaderGraph {
     constructor() {
         // before inputs
@@ -584,7 +658,22 @@ class LGraphShaderGraph {
     };
 
     static title = "ShaderGraph";
-    static desc = "Builds a shader using a graph";
+    static def = {
+        display_name: "Shader Graph",
+        description: "Render a texture from a nested shader graph.",
+        usage: "Edit the shader graph and connect a texture or uniform values. Width and height of 0 use the input texture or viewport.",
+        search_aliases: ["node shader", "visual shader", "glsl graph"],
+        properties: {
+            width: { default: 0, description: "The width in pixels. 0 uses the input or the viewport." },
+            height: { default: 0, description: "The height in pixels. 0 uses the input or the viewport." },
+            alpha: { default: false, description: "Keep transparency in the result." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more." },
+        },
+        inputs: [{ name: "in", type: "texture", tooltip: "A texture the inner graph can read." }],
+        outputs: [{ name: "out", type: "texture", tooltip: "The resulting texture." }],
+        examples: ["Open the inner graph and connect a colour to FragColor to fill the texture."],
+    };
+    static preserveSlotIndices = true;
     static input_node_type = "input/uniform";
     static output_node_type = "output/fragcolor";
     static title_color = SHADERNODES_COLOR;
@@ -593,11 +682,29 @@ class LGraphShaderGraph {
         o.subgraph = this.subgraph.serialize();
     }
 
-    onConfigure(o) {
-        this.subgraph.configure(o.subgraph);
+    onConfigure() {
+        this.releaseResources();
+    }
+
+    onRemoved() {
+        this.releaseResources();
+    }
+
+    // Internal containing-subgraph detach path; ordinary Stop retains the frame.
+    _releaseResources() { this.releaseResources(); }
+
+    releaseResources() {
+        releaseShaderTexture(this._texture);
+        this._texture = null;
+        this._context.dispose();
+        this.setOutputData(0, undefined);
     }
 
     onExecute() {
+        if (gl.isContextLost?.()) {
+            this.setOutputData(0, undefined);
+            return;
+        }
         if (!this.isOutputConnected(0)) return;
 
         // read input texture
@@ -618,45 +725,62 @@ class LGraphShaderGraph {
             intex,
         );
 
+        const shader = this.getShader();
+        if (!shader) {
+            this.setOutputData(0, undefined);
+            return;
+        }
+
+        // three-channel float targets cannot be drawn to
+        const format = this.properties.alpha || type !== gl.UNSIGNED_BYTE ? gl.RGBA : gl.RGB;
         var texture = this._texture;
         if (
             !texture ||
             texture.width != w ||
             texture.height != h ||
-            texture.type != type
+            texture.type != type ||
+            texture.format !== format ||
+            texture.gl !== gl ||
+            this._textureGeneration !== (gl.context_generation || 0)
         ) {
+            const previous = texture;
             texture = this._texture = new GL.Texture(w, h, {
                 type: type,
-                format: this.alpha ? gl.RGBA : gl.RGB,
+                format,
                 filter: gl.LINEAR,
             });
+            this._textureGeneration = gl.context_generation || 0;
+            releaseShaderTexture(previous);
         }
 
-        var shader = this.getShader(this.subgraph);
-        if (!shader) return;
-
-        var uniforms = this._uniforms;
+        const uniforms = this._uniforms = {};
         this._context.fillUniforms(uniforms);
 
-        var tex_slot = 0;
-        if (this.inputs)
-            for (var i = 0; i < this.inputs.length; ++i) {
-                var input = this.inputs[i];
-                var data = this.getInputData(i);
-                if (input.type == "texture") {
-                    if (!data) data = GL.Texture.getWhiteTexture();
-                    data = data.bind(tex_slot++);
-                }
-
-                if (data != null) uniforms["u_" + input.name] = data;
+        const samples = [];
+        let textureUnit = 0;
+        for (const [index, input] of (this.inputs ?? []).entries()) {
+            if (LGraphNode.isExecSlot(input) || input.type === LiteGraph.ACTION) continue;
+            const name = "u_" + input.name;
+            const data = this.getInputData(index);
+            const sampleType = shaderSamplerType(input.type);
+            if (sampleType) {
+                const sample = data?.constructor === GL.Texture && data.texture_type === sampleType
+                    ? data : defaultShaderSample(sampleType);
+                samples.push(sample);
+                uniforms[name] = sample.bind(textureUnit++);
+            } else if (data != null) {
+                uniforms[name] = data;
+            } else if (Object.hasOwn(shaderUniformDefaults, input.type)) {
+                uniforms[name] = shaderUniformDefaults[input.type];
             }
+        }
 
         var mesh = GL.Mesh.getScreenQuad();
 
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
 
-        texture.drawTo(function () {
+        LGraphTexture._drawToTexture(texture, samples, () => {
             shader.uniforms(uniforms);
             shader.draw(mesh);
         });
@@ -667,6 +791,10 @@ class LGraphShaderGraph {
 
     // add input node inside subgraph
     onInputAdded(slot_info) {
+        // Connected slots are reported again by configure. The saved subgraph owns their Uniform nodes.
+        if (slot_info.link != null || slot_info.not_subgraph_input || LGraphNode.isExecSlot(slot_info)) return;
+        const existing = this.subgraph.findNodesByType("shader::input/uniform");
+        if (existing.some(node => node.properties.name === slot_info.name)) return;
         var subnode = LiteGraph.createNode("shader::input/uniform");
         subnode.setProperty("name", slot_info.name);
         subnode.setProperty("type", slot_info.type);
@@ -675,6 +803,7 @@ class LGraphShaderGraph {
 
     // remove all
     onInputRemoved(slot, slot_info) {
+        if (slot_info.not_subgraph_input || LGraphNode.isExecSlot(slot_info) || this.inputs.some(input => input.name === slot_info.name)) return;
         var nodes = this.subgraph.findNodesByType("shader::input/uniform");
         for (var i = 0; i < nodes.length; ++i) {
             var node = nodes[i];
@@ -774,8 +903,9 @@ class LGraphShaderGraph {
             {
                 content: "Print Code",
                 callback: function () {
-                    var code = that._context.computeShaderCode();
-                    LiteGraph.logDiagnostic("trace", "texture/shaderGraph", code.vs_code, code.fs_code);
+                    const code = that._context.computeShaderCode(that.subgraph);
+                    if (code) LiteGraph.logDiagnostic("trace", "texture/shaderGraph", code.vs_code, code.fs_code);
+                    else LiteGraph.logDiagnostic("warn", "texture/shaderGraph", "Shader graph has no fragment output");
                 },
             },
         ];
@@ -802,7 +932,19 @@ class LGraphShaderUniform {
     }
 
     static title = "Uniform";
-    static desc = "Input data for the shader";
+    static def = {
+        display_name: "Shader Uniform",
+        description: "Read a value that the outer graph passes to the shader.",
+        usage: "Set name and type to match an input of the Shader Graph node. An unknown type adds nothing to the shader. Use it inside a Shader Graph.",
+        search_aliases: ["shader input", "parameter"],
+        properties: {
+            name: { default: "", description: "The name of the input, without u_." },
+            type: { default: "", description: "The GLSL type. Empty looks it up by name." },
+        },
+        inputs: [],
+        outputs: [{ name: "out", type: "", tooltip: "The value of the uniform." }],
+        examples: ["Name it speed with type float to read the input speed."],
+    };
 
     getTitle() {
         if (this.properties.name && this.flags.collapsed)
@@ -811,8 +953,9 @@ class LGraphShaderUniform {
     }
 
     onPropertyChanged() {
-        this.outputs[0].name =
-            this.properties.type + " " + this.properties.name;
+        const { type, name } = this.properties;
+        this.outputs[0].name = type || name ? type + " " + name : "out";
+        if (this.graph) this.graph._version++;
     }
 
     onGetCode(context) {
@@ -821,12 +964,13 @@ class LGraphShaderUniform {
         var type = this.properties.type;
         if (!type) {
             if (!context.onGetPropertyInfo) return;
-            var info = context.onGetPropertyInfo(this.property.name);
+            var info = context.onGetPropertyInfo(this.properties.name);
             if (!info) return;
             type = info.type;
         }
         if (type == "number") type = "float";
         else if (type == "texture") type = "sampler2D";
+        else if (type == "cubemap") type = "samplerCube";
         if (LGShaders.GLSL_types.indexOf(type) == -1) return;
 
         context.addUniform("u_" + this.properties.name, type);
@@ -847,7 +991,19 @@ class LGraphShaderAttribute {
     }
 
     static title = "Attribute";
-    static desc = "Input data from mesh attribute";
+    static def = {
+        display_name: "Shader Attribute",
+        description: "Read a value that belongs to each point of the surface.",
+        usage: "Keep the name coord for the position on the texture. Other names need geometry that provides them. Use it inside a Shader Graph.",
+        search_aliases: ["uv", "texture coordinates", "varying"],
+        properties: {
+            name: { default: "coord", description: "The name of the attribute." },
+            type: { default: "vec2", description: "Its GLSL type." },
+        },
+        inputs: [],
+        outputs: [{ name: "out", type: "vec2", tooltip: "The value at this pixel." }],
+        examples: ["Connect coord to uv of Sampler2D to read a texture as it is."],
+    };
 
     getTitle() {
         return "att. " + this.properties.name;
@@ -886,7 +1042,21 @@ class LGraphShaderSampler2D {
     }
 
     static title = "Sampler2D";
-    static desc = "Reads a pixel from a texture";
+    static def = {
+        display_name: "Shader Sample Texture",
+        description: "Read the colour of a texture at a position.",
+        usage: "Connect a texture uniform to tex. Without uv, it reads the position of the current pixel. Use it inside a Shader Graph.",
+        search_aliases: ["texture2D", "read pixel"],
+        inputs: [
+            { name: "tex", type: "sampler2D", tooltip: "The texture to read." },
+            { name: "uv", type: "vec2", tooltip: "The position to read, from 0 to 1." },
+        ],
+        outputs: [
+            { name: "rgba", type: "vec4", tooltip: "The colour with alpha." },
+            { name: "rgb", type: "vec3", tooltip: "The colour without alpha." },
+        ],
+        examples: ["Add a small offset to uv to read the pixel beside the current one."],
+    };
 
     onGetCode(context) {
         if (!this.shader_destination) return;
@@ -922,7 +1092,6 @@ registerShaderNode("texture/sampler2D", LGraphShaderSampler2D);
 
 
 class LGraphShaderConstant {
-    static desc = "A shader constant of a chosen GLSL type.";
     constructor() {
         this.addOutput("", "float");
 
@@ -939,6 +1108,19 @@ class LGraphShaderConstant {
     }
 
     static title = "const";
+    static def = {
+        display_name: "Shader Constant",
+        description: "A shader constant of a chosen GLSL type.",
+        usage: "Choose a type and set its value. The output takes that type. Use it inside a Shader Graph.",
+        search_aliases: ["fixed value", "shader number"],
+        properties: {
+            type: { default: "float", description: "The GLSL type of the value." },
+            value: { default: 0, description: "The value." },
+        },
+        inputs: [],
+        outputs: [{ name: "", type: "float", tooltip: "The value." }],
+        examples: ["A float of 0.5 makes a value for the middle of a range."],
+    };
 
     getTitle() {
         if (this.flags.collapsed)
@@ -1108,7 +1290,6 @@ registerShaderNode("const/const", LGraphShaderConstant);
 
 
 class LGraphShaderVec2 {
-    static desc = "Builds or splits a vec2 in the shader graph.";
     constructor() {
         this.addInput("xy", "vec2");
         this.addInput("x", "float");
@@ -1121,6 +1302,27 @@ class LGraphShaderVec2 {
     }
 
     static title = "vec2";
+    static def = {
+        display_name: "Shader Vector 2",
+        description: "Builds or splits a vec2 in the shader graph.",
+        usage: "Connect whole vectors or single components; later inputs replace earlier ones. Components without a connection use the settings. Use it inside a Shader Graph.",
+        search_aliases: ["make vec2", "split vec2"],
+        properties: {
+            x: { default: 0, description: "The first component while nothing sets it." },
+            y: { default: 0, description: "The second component while nothing sets it." },
+        },
+        inputs: [
+            { name: "xy", type: "vec2", tooltip: "Both components." },
+            { name: "x", type: "float", tooltip: "The first component." },
+            { name: "y", type: "float", tooltip: "The second component." },
+        ],
+        outputs: [
+            { name: "xy", type: "vec2", tooltip: "Both components." },
+            { name: "x", type: "float", tooltip: "The first component." },
+            { name: "y", type: "float", tooltip: "The second component." },
+        ],
+        examples: ["Connect a value to x and read xy to build a position."],
+    };
     static varmodes = ["xy", "x", "y"];
 
     onPropertyChanged() {
@@ -1169,7 +1371,6 @@ registerShaderNode("const/vec2", LGraphShaderVec2);
 
 
 class LGraphShaderVec3 {
-    static desc = "Builds or splits a vec3 in the shader graph.";
     constructor() {
         this.addInput("xyz", "vec3");
         this.addInput("x", "float");
@@ -1190,6 +1391,36 @@ class LGraphShaderVec3 {
     }
 
     static title = "vec3";
+    static def = {
+        display_name: "Shader Vector 3",
+        description: "Builds or splits a vec3 in the shader graph.",
+        usage: "Connect whole vectors or single components; later inputs replace earlier ones. Components without a connection use the settings. Use it inside a Shader Graph.",
+        search_aliases: ["make vec3", "split vec3"],
+        properties: {
+            x: { default: 0, description: "The first component while nothing sets it." },
+            y: { default: 0, description: "The second component while nothing sets it." },
+            z: { default: 0, description: "The third component while nothing sets it." },
+        },
+        inputs: [
+            { name: "xyz", type: "vec3", tooltip: "All components." },
+            { name: "x", type: "float", tooltip: "The first component." },
+            { name: "y", type: "float", tooltip: "The second component." },
+            { name: "z", type: "float", tooltip: "The third component." },
+            { name: "xy", type: "vec2", tooltip: "The first two components." },
+            { name: "xz", type: "vec2", tooltip: "The first and third components." },
+            { name: "yz", type: "vec2", tooltip: "The second and third components." },
+        ],
+        outputs: [
+            { name: "xyz", type: "vec3", tooltip: "All components." },
+            { name: "x", type: "float", tooltip: "The first component." },
+            { name: "y", type: "float", tooltip: "The second component." },
+            { name: "z", type: "float", tooltip: "The third component." },
+            { name: "xy", type: "vec2", tooltip: "The first two components." },
+            { name: "xz", type: "vec2", tooltip: "The first and third components." },
+            { name: "yz", type: "vec2", tooltip: "The second and third components." },
+        ],
+        examples: ["Set the components to a colour and connect xyz to FragColor."],
+    };
     static varmodes = ["xyz", "x", "y", "z", "xy", "xz", "yz"];
 
     onPropertyChanged() {
@@ -1245,7 +1476,6 @@ registerShaderNode("const/vec3", LGraphShaderVec3);
 
 
 class LGraphShaderVec4 {
-    static desc = "Builds or splits a vec4 in the shader graph.";
     constructor() {
         this.addInput("xyzw", "vec4");
         this.addInput("xyz", "vec3");
@@ -1269,6 +1499,40 @@ class LGraphShaderVec4 {
     }
 
     static title = "vec4";
+    static def = {
+        display_name: "Shader Vector 4",
+        description: "Builds or splits a vec4 in the shader graph.",
+        usage: "Connect whole vectors or single components; later inputs replace earlier ones. Components without a connection use the settings. Read w through zw. Use it inside a Shader Graph.",
+        search_aliases: ["make vec4", "split vec4"],
+        properties: {
+            x: { default: 0, description: "The first component while nothing sets it." },
+            y: { default: 0, description: "The second component while nothing sets it." },
+            z: { default: 0, description: "The third component while nothing sets it." },
+            w: { default: 0, description: "The fourth component while nothing sets it." },
+        },
+        inputs: [
+            { name: "xyzw", type: "vec4", tooltip: "All components." },
+            { name: "xyz", type: "vec3", tooltip: "The first three components." },
+            { name: "x", type: "float", tooltip: "The first component." },
+            { name: "y", type: "float", tooltip: "The second component." },
+            { name: "z", type: "float", tooltip: "The third component." },
+            { name: "w", type: "float", tooltip: "The fourth component." },
+            { name: "xy", type: "vec2", tooltip: "The first two components." },
+            { name: "yz", type: "vec2", tooltip: "The second and third components." },
+            { name: "zw", type: "vec2", tooltip: "The last two components." },
+        ],
+        outputs: [
+            { name: "xyzw", type: "vec4", tooltip: "All components." },
+            { name: "xyz", type: "vec3", tooltip: "The first three components." },
+            { name: "x", type: "float", tooltip: "The first component." },
+            { name: "y", type: "float", tooltip: "The second component." },
+            { name: "z", type: "float", tooltip: "The third component." },
+            { name: "xy", type: "vec2", tooltip: "The first two components." },
+            { name: "yz", type: "vec2", tooltip: "The second and third components." },
+            { name: "zw", type: "vec2", tooltip: "The last two components." },
+        ],
+        examples: ["Set the components to a colour and connect xyzw to FragColor."],
+    };
     static varmodes = [
         "xyzw",
         "xyz",
@@ -1339,7 +1603,15 @@ class LGraphShaderFragColor {
     }
 
     static title = "FragColor";
-    static desc = "Pixel final color";
+    static def = {
+        display_name: "Shader Output Colour",
+        description: "Set the colour of the pixel.",
+        usage: "Connect the final value of the shader. A number gives a grey, and a vec3 gets full alpha. Every shader needs one. Use it inside a Shader Graph.",
+        search_aliases: ["output", "pixel color", "fragment color"],
+        inputs: [{ name: "color", type: "float,vec2,vec3,vec4", tooltip: "The colour of the pixel." }],
+        outputs: [],
+        examples: ["Connect rgba of Sampler2D to copy a texture."],
+    };
 
     onGetCode(context) {
         var link_name = getInputLinkID(this, 0);
@@ -1384,7 +1656,6 @@ registerShaderNode( "output/discard", LGraphShaderDiscard );
 
 
 class LGraphShaderOperation {
-    static desc = "An arithmetic operation between two values in the shader graph.";
     constructor() {
         this.addInput("A", LGShaders.ALL_TYPES);
         this.addInput("B", LGShaders.ALL_TYPES);
@@ -1397,6 +1668,21 @@ class LGraphShaderOperation {
     }
 
     static title = "Operation";
+    static def = {
+        display_name: "Shader Operation",
+        description: "An arithmetic operation between two values in the shader graph.",
+        usage: "Choose the operation. Both values should have the same type, or one of them can be a float. Use it inside a Shader Graph.",
+        search_aliases: ["add", "multiply", "shader math"],
+        properties: {
+            operation: { default: "*", description: "The operation between A and B." },
+        },
+        inputs: [
+            { name: "A", type: "float,vec2,vec3,vec4", tooltip: "The first value." },
+            { name: "B", type: "float,vec2,vec3,vec4", tooltip: "The second value." },
+        ],
+        outputs: [{ name: "out", type: "", tooltip: "The result." }],
+        examples: ["Multiply a colour by 0.5 to darken it."],
+    };
     static operations = ["+", "-", "*", "/"];
 
     getTitle() {
@@ -1472,130 +1758,111 @@ registerShaderNode("math/operation", LGraphShaderOperation);
 
 
 class LGraphShaderFunc {
-    static desc = "Applies a GLSL function (floor, sin, abs, ...) in the shader graph.";
+    static title = "Func";
+    static def = {
+        display_name: "Shader Function",
+        description: "Apply a GLSL function to scalar or vector inputs.",
+        usage: "Select a function to see its arguments. Unwired inputs use the defaults shown in the graph.",
+        search_aliases: ["sin", "floor", "mix", "glsl function"],
+        properties: {
+            func: { default: "floor", type: "enum", values: ["radians", "degrees", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "pow", "exp", "log", "exp2", "log2", "sqrt", "inversesqrt", "abs", "sign", "floor", "round", "ceil", "fract", "mod", "min", "max", "clamp", "mix", "step", "smoothstep", "length", "distance", "normalize", "dot", "cross", "reflect", "refract"], description: "The GLSL function." },
+        },
+        inputs: [{ name: "x", type: "float,vec2,vec3,vec4", tooltip: "The first argument of the function." }],
+        outputs: [{ name: "out", type: "", tooltip: "The result." }],
+        examples: ["Choose fract to keep the part of a number after the point."],
+    };
+    static preserveSlotIndices = true;
+
     constructor() {
-        this.addInput("A", LGShaders.ALL_TYPES);
-        this.addInput("B", LGShaders.ALL_TYPES);
         this.addOutput("out", "");
-        this.properties = {func: "floor"};
-        this._current = "floor";
-        this.addWidget(
-            "combo",
-            "func",
-            this.properties.func, {
-                property: "func",
-                values: GLSL_functions_name,
-            },
-        );
+        this.addProperty("func", "floor", "enum", { values: GLSL_functions_name });
+        this.addWidget("combo", "func", this.properties.func, {
+            property: "func",
+            values: GLSL_functions_name,
+        });
+        this._syncInputs();
     }
 
-    static title = "Func";
+    _hasLegacyStepValue() {
+        return this.properties.func === "step" && this.inputs?.[2]?.link != null;
+    }
+
+    _syncInputs(preserveLinks = false) {
+        const name = this.properties.func;
+        if (!Object.hasOwn(GLSL_functions, name)) return;
+        const { params } = GLSL_functions[name];
+        while (this.inputs?.length > params.length) {
+            const index = this.inputs.length - 1;
+            if (preserveLinks && this.inputs[index].link != null) break;
+            this.removeInput(index);
+        }
+        for (const [index, param] of params.entries()) {
+            const label = param.name + (param.value != null ? ` (${param.value})` : "");
+            if (this.inputs?.[index]) this.inputs[index].name = label;
+            else this.addInput(label, LGShaders.ALL_TYPES);
+        }
+        if (this._hasLegacyStepValue()) {
+            this.inputs[1].name = "unused legacy input";
+            this.inputs[2].name = "x";
+        }
+    }
+
+    configure(info) {
+        // Both property assignment and restored ports belong to the same hydration pass.
+        this._configuringFunction = true;
+        try {
+            return LGraphNode.prototype.configure.call(this, info);
+        } finally {
+            this._configuringFunction = false;
+            this._syncInputs(true);
+        }
+    }
 
     onPropertyChanged(name, value) {
-        if (this.graph) {
-            this.graph._version++;
-        }
-        if (name == "func") {
-            var func_desc = GLSL_functions[value];
-            if (!func_desc)
-                return;
-
-            // remove extra inputs
-            for (let i = func_desc.params.length; i < this.inputs.length; ++i)
-                this.removeInput(i);
-
-            // add and update inputs
-            for (let i = 0; i < func_desc.params.length; ++i) {
-                var p = func_desc.params[i];
-                if (this.inputs[i])
-                    this.inputs[i].name =
-                        p.name + (p.value ? " (" + p.value + ")" : "");
-                else this.addInput(p.name, LGShaders.ALL_TYPES);
-            }
-        }
+        if (name !== "func") return;
+        if (this._configuringFunction) return;
+        if (!Object.hasOwn(GLSL_functions, value)) return false;
+        this._syncInputs();
+        if (this.graph) this.graph._version++;
     }
 
     getTitle() {
-        if (this.flags.collapsed)
-            return this.properties.func;
-        else
-            return "Func";
+        return this.flags.collapsed ? this.properties.func : "Func";
     }
 
     onGetCode(context) {
-        if (!this.shader_destination)
-            return;
-
-        if (!this.isOutputConnected(0))
-            return;
-
-        var inlinks = [];
-        for (let i = 0; i < 3; ++i)
-            inlinks.push({
-                name: getInputLinkID(this, i),
-                type: this.getInputData(i) || "float",
-            });
-
-        var outlink = getOutputLinkID(this, 0);
-        if (!outlink)
-            // not connected
-            return;
-
-        var func_desc = GLSL_functions[this.properties.func];
-        if (!func_desc)
-            return;
-
-        // func_desc
-        var base_type = inlinks[0].type;
-        var return_type = func_desc.return_type;
-        if (return_type == "T")
-            return_type = base_type;
-
-        var params = [];
-        for (let i = 0; i < func_desc.params.length; ++i) {
-            var p = func_desc.params[i];
-            var param_code = inlinks[i].name;
-            if (param_code == null) {
-                // not plugged
-                param_code = p.value != null ? p.value : "(1.0)";
-                inlinks[i].type = "float";
-            }
-            if (
-                (p.type == "T" && inlinks[i].type != base_type) ||
-                (p.type != "T" && inlinks[i].type != base_type)
-            )
-                param_code = convertVarToGLSLType(
-                    param_code,
-                    inlinks[i].type,
-                    base_type,
-                );
-            params.push(param_code);
-        }
-        context.addFunction(
-            "round",
-            "float round(float v){ return floor(v+0.5); }\nvec2 round(vec2 v){ return floor(v+vec2(0.5));}\nvec3 round(vec3 v){ return floor(v+vec3(0.5));}\nvec4 round(vec4 v){ return floor(v+vec4(0.5)); }\n",
-        );
-        context.addCode(
-            "code",
-            return_type +
-                " " +
-                outlink +
-                " = " +
-                func_desc.func +
-                "(" +
-                params.join(",") +
-                ");",
-            this.shader_destination,
-        );
-
-        this.setOutputData(0, return_type);
+        const output = getOutputLinkID(this, 0);
+        if (!output || !this.shader_destination) return;
+        const name = this.properties.func;
+        if (!Object.hasOwn(GLSL_functions, name)) throw new Error(`Unsupported GLSL function: ${name}`);
+        const { params, func, return_type: result } = GLSL_functions[name];
+        const legacyStep = this._hasLegacyStepValue();
+        const inputs = params.map((param, index) => {
+            const slot = legacyStep && index === 1 ? 2 : index;
+            return { code: getInputLinkID(this, slot), type: this.getInputData(slot) || "float", param };
+        });
+        const preferred = inputs[name === "step" || name === "smoothstep" ? params.length - 1 : 0];
+        const genericType = (preferred?.code && preferred.type) ||
+            inputs.find(input => input.code && input.param.type === "T")?.type || "float";
+        const args = inputs.map(({ code, type, param }) => {
+            const target = param.type === "T" ? genericType : param.type;
+            if (!code) return target === "float" ? param.value ?? "1.0" : `${target}(${param.value ?? "1.0"})`;
+            return varToTypeGLSL(code, type, target);
+        });
+        const resultType = result === "T" ? genericType : result;
+        const functionName = name === "round" ? "lgRound" : func;
+        if (name === "round") context.addFunction(functionName, LGraphShaderFunc.roundSource, this.shader_destination);
+        context.addCode("code", `${resultType} ${output} = ${functionName}(${args.join(", ")});`, this.shader_destination);
+        this.setOutputData(0, resultType);
     }
+
+    static roundSource = GLSL_types_const.map(type =>
+        `${type} lgRound(${type} v) { return floor(v + ${type}(0.5)); }`).join("\n");
 }
 registerShaderNode("math/func", LGraphShaderFunc);
 
 
 class LGraphShaderSnippet {
-    static desc = "Runs a short GLSL expression on inputs A and B and writes C.";
     constructor() {
         this.addInput("A", LGShaders.ALL_TYPES);
         this.addInput("B", LGShaders.ALL_TYPES);
@@ -1612,6 +1879,22 @@ class LGraphShaderSnippet {
     }
 
     static title = "Snippet";
+    static def = {
+        display_name: "Shader Snippet",
+        description: "Runs a short GLSL expression on inputs A and B and writes C.",
+        usage: "Write a GLSL statement that sets C, and choose the type of C. A and B are 1.0 while not connected. Use it inside a Shader Graph.",
+        search_aliases: ["glsl code", "custom shader"],
+        properties: {
+            code: { default: "C = A+B", description: "The GLSL code." },
+            type: { default: "vec4", description: "The type of C." },
+        },
+        inputs: [
+            { name: "A", type: "float,vec2,vec3,vec4", tooltip: "The first value." },
+            { name: "B", type: "float,vec2,vec3,vec4", tooltip: "The second value." },
+        ],
+        outputs: [{ name: "C", type: "vec4", tooltip: "The value of C." }],
+        examples: ["The code C = A * A squares the input."],
+    };
 
     onPropertyChanged(name, value) {
         if (this.graph)
@@ -1693,12 +1976,20 @@ registerShaderNode("utils/snippet", LGraphShaderSnippet);
 
 
 class LGraphShaderRand {
-    static desc = "A random float per fragment in the shader graph.";
     constructor() {
         this.addOutput("out", "float");
     }
 
     static title = "Rand";
+    static def = {
+        display_name: "Shader Random",
+        description: "A random number that changes on every draw.",
+        usage: "All pixels of one draw get the same number, from 0 to 1. Use Shader Noise for a value that differs per pixel. Use it inside a Shader Graph.",
+        search_aliases: ["random", "flicker"],
+        inputs: [],
+        outputs: [{ name: "out", type: "float", tooltip: "The random number." }],
+        examples: ["Multiply a colour by it for a flickering light."],
+    };
 
     onGetCode(context) {
         if (!this.shader_destination || !this.isOutputConnected(0))
@@ -1723,7 +2014,6 @@ registerShaderNode("input/rand", LGraphShaderRand);
 // noise
 // https://gist.github.com/patriciogonzalezvivo/670c22f3966e662d2f83
 class LGraphShaderNoise {
-    static desc = "Value or simplex noise of a coordinate in the shader graph.";
     constructor() {
         this.addInput("out", LGShaders.ALL_TYPES);
         this.addInput("scale", "float");
@@ -1742,6 +2032,22 @@ class LGraphShaderNoise {
     static NOISE_TYPES = ["noise", "rand"];
 
     static title = "noise";
+    static def = {
+        display_name: "Shader Noise",
+        description: "A smooth noise value for each position.",
+        usage: "The first input is the position, by default that of the pixel. A larger scale gives a finer pattern. The type setting is saved but does not change the result. Use it inside a Shader Graph.",
+        search_aliases: ["simplex noise", "random pattern"],
+        properties: {
+            type: { default: "noise", description: "Saved for old graphs. Both choices give simplex noise." },
+            scale: { default: 1, description: "How fine the pattern is." },
+        },
+        inputs: [
+            { name: "out", type: "float,vec2,vec3,vec4", tooltip: "The position to sample." },
+            { name: "scale", type: "float", tooltip: "How fine the pattern is. The shader uses the setting instead of this input." },
+        ],
+        outputs: [{ name: "out", type: "float", tooltip: "The noise." }],
+        examples: ["A scale of 10 gives about ten blobs across the texture."],
+    };
 
     onGetCode(context) {
         if (!this.shader_destination || !this.isOutputConnected(0))
@@ -1932,12 +2238,20 @@ registerShaderNode("math/noise", LGraphShaderNoise);
 
 
 class LGraphShaderTime {
-    static desc = "The shader's time uniform, in seconds.";
     constructor() {
         this.addOutput("out", "float");
     }
 
     static title = "Time";
+    static def = {
+        display_name: "Shader Time",
+        description: "The time in seconds, for animated shaders.",
+        usage: "It counts from when the page opened and keeps running. Use it inside a Shader Graph.",
+        search_aliases: ["animate", "clock"],
+        inputs: [],
+        outputs: [{ name: "out", type: "float", tooltip: "The time in seconds." }],
+        examples: ["Connect it to Shader Function with sin for a value that moves up and down."],
+    };
 
     onGetCode(context) {
         if (!this.shader_destination || !this.isOutputConnected(0))
@@ -1960,13 +2274,21 @@ registerShaderNode("input/time", LGraphShaderTime);
 
 
 class LGraphShaderDither {
-    static desc = "Ordered dithering of a value in the shader graph.";
     constructor() {
         this.addInput("in", "T");
         this.addOutput("out", "float");
     }
 
     static title = "Dither";
+    static def = {
+        display_name: "Shader Dither",
+        description: "Turn a grey value into a pattern of black and white pixels.",
+        usage: "Connect a value from 0 to 1. The result is 0 or 1, in an 8 by 8 pattern that looks grey from a distance. Use it inside a Shader Graph.",
+        search_aliases: ["bayer", "halftone", "pattern"],
+        inputs: [{ name: "in", type: "T", tooltip: "The value, from 0 to 1." }],
+        outputs: [{ name: "out", type: "float", tooltip: "0 or 1." }],
+        examples: ["A value of 0.5 gives a checked pattern."],
+    };
 
     onGetCode(context) {
         if (!this.shader_destination || !this.isOutputConnected(0))
@@ -2022,7 +2344,6 @@ registerShaderNode("math/dither", LGraphShaderDither);
 
 
 class LGraphShaderRemap {
-    static desc = "Remaps a value from one range to another in the shader graph.";
     constructor() {
         this.addInput("", LGShaders.ALL_TYPES);
         this.addOutput("", "");
@@ -2051,6 +2372,21 @@ class LGraphShaderRemap {
     }
 
     static title = "Remap";
+    static def = {
+        display_name: "Shader Remap",
+        description: "Remaps a value from one range to another in the shader graph.",
+        usage: "Set the range of the input and the range of the result. Values outside are not limited. Use it inside a Shader Graph.",
+        search_aliases: ["map range", "scale range"],
+        properties: {
+            min_value: { default: 0, description: "The low end of the input range." },
+            max_value: { default: 1, description: "The high end of the input range." },
+            min_value2: { default: 0, description: "The low end of the result range." },
+            max_value2: { default: 1, description: "The high end of the result range." },
+        },
+        inputs: [{ name: "", type: "float,vec2,vec3,vec4", tooltip: "The value to map." }],
+        outputs: [{ name: "", type: "", tooltip: "The value in the new range." }],
+        examples: ["Map -1 to 1 onto 0 to 1 to show a sine wave as a brightness."],
+    };
 
     onPropertyChanged() {
         if (this.graph)

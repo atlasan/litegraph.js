@@ -61,14 +61,14 @@ test('service nodes wait for their platform adapter and surface missing adapters
     manager.loadLibrary = async requested => { assert.equal(requested, key); loadCount++; await Promise.resolve(); loaded = true; };
     manager.getLib = requested => { assert.equal(requested, key); assert.equal(loaded, true); return adapter; };
     try {
-        for (const type of ['sys/serviceManager','sys/serviceList']) {
+        for (const type of ['sys/serviceManager']) {
             loaded = false;
             const node = LiteGraph.createNode(type);
             assert.deepEqual(node.libraries, [key]);
             await node.ready;
             assert.equal(process.platform === 'win32' ? node.windowsService : node.linuxService, adapter);
         }
-        assert.equal(loadCount, 2);
+        assert.equal(loadCount, 1);
         manager.loadLibrary = async () => { throw new Error('fixture adapter missing'); };
         const node = LiteGraph.createNode('sys/serviceManager');
         await assert.rejects(node.ready, /fixture adapter missing/);

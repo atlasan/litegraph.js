@@ -1,0 +1,582 @@
+{
+  "format": "litegraph-node-inventory",
+  "version": 1,
+  "packs": {
+    "litegraph/core": {
+      "tier": "essential",
+      "disposition": "keep"
+    },
+    "litegraph/basic": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Essential types reviewed: full definitions; values and validation added."
+    },
+    "litegraph/events": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions; edges, change, toggle, debounce and throttle added."
+    },
+    "litegraph/math": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Essential types reviewed: full definitions; the dedicated operations added."
+    },
+    "litegraph/strings": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions; trim, replace, join, format and tests added."
+    },
+    "litegraph/lists": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Added after the baseline: list operations that return new lists."
+    },
+    "litegraph/logic": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions; Xor, All and Any added."
+    },
+    "litegraph/objects": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Essential types reviewed: full definitions; Make Object and Get Path added. Evaluation, invocation and editors have their own packs."
+    },
+    "litegraph/interface": {
+      "tier": "extended",
+      "disposition": "keep",
+      "evidence": "tested",
+      "note": "Reviewed: full definitions."
+    },
+    "litegraph/math3d": {
+      "tier": "extended",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions. Eight types need gl-matrix loaded before the pack; without it the bundle registers thirteen.",
+      "evidence": "tested"
+    },
+    "litegraph/math-tools": {
+      "tier": "extended",
+      "disposition": "keep",
+      "evidence": "tested",
+      "note": "Reviewed: full definitions. Noise, pulses, smoothing and formulas, split from litegraph/math."
+    },
+    "litegraph/object-tools": {
+      "tier": "extended",
+      "disposition": "keep",
+      "evidence": "tested",
+      "note": "Reviewed: full definitions. Editors and inspectors, split from litegraph/objects."
+    },
+    "litegraph/color": {
+      "tier": "extended",
+      "disposition": "keep",
+      "evidence": "tested",
+      "note": "Reviewed: full definitions. No host requirement; split from litegraph/graphics."
+    },
+    "litegraph/scripting": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "tested",
+      "note": "Reviewed: full definitions. Runs text as code or calls live objects, behind allow_scripts; split from litegraph/basic and litegraph/objects."
+    },
+    "litegraph/browser": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Files, downloads and alerts, split from litegraph/basic. A real download and alert dialog are not checked."
+    },
+    "litegraph/watch": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Support pack: displays for basic/watch, no types."
+    },
+    "litegraph/others": {
+      "tier": "essential",
+      "disposition": "keep",
+      "note": "Support pack: default suggestions per wire type, no types."
+    },
+    "litegraph/graphics": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Images and canvases are tested; a real camera and video playback are not."
+    },
+    "litegraph/gltextures": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Rendering is checked on one Firefox and GPU; the camera and other GPUs are not."
+    },
+    "litegraph/glshaders": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Compiled and drawn on one Firefox and GPU only."
+    },
+    "litegraph/geometry": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Twelve types; five register once LiteGL is available. Drawing needs camera matrices from the host and is not checked."
+    },
+    "litegraph/glfx": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Checked on one Firefox and GPU only."
+    },
+    "litegraph/midi": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Messages and files use stand-ins; a real MIDI device and synthesizer are not checked."
+    },
+    "litegraph/audio": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Routing uses a stand-in; audible output and a real microphone are not checked. Audio nodes make an AudioContext when created."
+    },
+    "litegraph/network": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Clients use local or stand-in servers; WebRTC between browsers and TURN are not checked."
+    },
+    "litegraph/socketio": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Uses a stand-in; a hosted Socket.IO server is not checked."
+    },
+    "litegraph/html": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "tested",
+      "note": "Reviewed: full definitions. Browser fixtures cover the overlays."
+    },
+    "litegraph/input": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "evidence": "controlled",
+      "note": "Reviewed: full definitions. Uses a stand-in; a real controller is not checked."
+    },
+    "litegraph/libraries": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions. Loads remote code; stays behind the library permission. The CDN itself is not checked.",
+      "evidence": "controlled"
+    },
+    "litegraph/meta": {
+      "tier": "development",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions. Reflection on LiteGraph itself.",
+      "evidence": "tested"
+    },
+    "litegraph/nodejs-network": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions. Node.js only; denied by the runner policy unless the host opts in. WebSocket and UDP are tested on this computer; OSC traffic is not.",
+      "evidence": "controlled"
+    },
+    "litegraph/nodejs-process": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions. Node.js only; denied by the runner policy unless the host opts in.",
+      "evidence": "tested"
+    },
+    "litegraph/nodejs-sys": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "note": "Reviewed: full definitions. Node.js only; denied by the runner policy unless the host opts in. Services, native system facts and process lists use stand-ins.",
+      "evidence": "controlled"
+    }
+  },
+  "types": {
+    "Reroute": {
+      "tier": "compatibility",
+      "note": "Opens ComfyUI documents; hidden. Links have their own reroutes. Remove only when loading converts it for everyone.",
+      "disposition": "deprecate"
+    },
+    "basic/CompareValues": {
+      "disposition": "keep",
+      "note": "Reviewed. Its help says when to use Equal, Compare or Condition instead."
+    },
+    "basic/length": {
+      "disposition": "keep",
+      "note": "Reviewed. Length of a text, list or object, found from text and list searches."
+    },
+    "basic/array_length": {
+      "disposition": "keep",
+      "note": "Reviewed. Lists only; its help names basic/length."
+    },
+    "basic/jsonparse": {
+      "disposition": "keep",
+      "note": "Reviewed. New nodes clear the object after malformed text (on_invalid); graphs saved before keep the last result until upgraded."
+    },
+    "math/operation": {
+      "disposition": "derive",
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
+    },
+    "math/multiply": {
+      "disposition": "keep",
+      "note": "Added after the baseline: the dedicated multiplication of math/operation."
+    },
+    "basic/const": {
+      "disposition": "keep",
+      "note": "Reviewed. Its editor stops at 0 by default (min); changing that default is an open choice."
+    },
+    "events/sequence": {
+      "disposition": "keep",
+      "note": "Reviewed. Declares how its ports grow."
+    },
+    "math/compare": {
+      "disposition": "derive",
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
+    },
+    "math/condition": {
+      "disposition": "derive",
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
+    },
+    "math/trigonometry": {
+      "disposition": "derive",
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
+    },
+    "math/clamp": {
+      "disposition": "keep",
+      "note": "Reviewed. min and max are inputs over the same saved properties; graphs saved before keep one input."
+    },
+    "math/range": {
+      "disposition": "keep",
+      "note": "Reviewed. Findable as Remap; graphs saved before keep one input."
+    },
+    "math/branch": {
+      "disposition": "keep",
+      "note": "Reviewed. Titled Route: one value to one of two outputs."
+    },
+    "math/gate": {
+      "disposition": "keep",
+      "note": "Reviewed. Titled Select: one of two values to one output."
+    },
+    "math/bypass": {
+      "tier": "compatibility",
+      "note": "Pass-through kept for saved graphs; a link reroute or mode Bypass replaces it. Remove only with a node replacement that keeps its links.",
+      "disposition": "deprecate"
+    }
+  },
+  "unbundled": {
+    "Device/MobileOrientation": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/device.js",
+      "note": "Reviewed: full definition. Imported by the debug editor only; in no bundle. A real sensor is not checked.",
+      "evidence": "controlled"
+    },
+    "Device/BrowserInfo": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/device.js",
+      "note": "Reviewed: full definition. Imported by the debug editor only; in no bundle. A real sensor is not checked.",
+      "evidence": "controlled"
+    },
+    "browser/network/osc_client": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/libraries/osc.js",
+      "note": "Reviewed: full definition. Loaded on request; in no bundle. Uses a stand-in; OSC traffic is not checked.",
+      "evidence": "controlled"
+    },
+    "threejs/object": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/mesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/light": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/camera": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/scene": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/renderer": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/canvas": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/primitive_mesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/add_object": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/material": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/texture": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/transform": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/LoadModel": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/ExportModel": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/FindObjectAtPosition": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/GetBounds": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/CheckCollision": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/LerpVec3": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/LerpTransform": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/ObjectPropertiesGet": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "threejs/ObjectPropertiesSet": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/threejs.js",
+      "note": "Needs three.js; loaded by the debug editor only and in no bundle. No test runs it. Bundle it only with an owner and tests; remove it when a separate three.js pack replaces it.",
+      "evidence": "source-only"
+    },
+    "geometry/toGeometry": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Reviewed: full definition. Bundled, but registered only once LiteGL is available. Drawing is not checked.",
+      "evidence": "controlled"
+    },
+    "geometry/toMesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Reviewed: full definition. Bundled, but registered only once LiteGL is available. Drawing is not checked.",
+      "evidence": "controlled"
+    },
+    "geometry/render_mesh": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Reviewed: full definition. Bundled, but registered only once LiteGL is available. Drawing is not checked.",
+      "evidence": "controlled"
+    },
+    "geometry/mesh_primitive": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Reviewed: full definition. Bundled, but registered only once LiteGL is available. Drawing is not checked.",
+      "evidence": "controlled"
+    },
+    "geometry/render_points": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/geometry.js",
+      "note": "Reviewed: full definition. Bundled, but registered only once LiteGL is available. Drawing is not checked.",
+      "evidence": "controlled"
+    },
+    "mysql/connection": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Needs a MySQL driver the package does not depend on. No test runs it against a database. Bundle it only with an owner and tests; otherwise move it to its own package.",
+      "evidence": "source-only"
+    },
+    "mysql/query": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Needs a MySQL driver the package does not depend on. No test runs it against a database. Bundle it only with an owner and tests; otherwise move it to its own package.",
+      "evidence": "source-only"
+    },
+    "mysql/insert": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Needs a MySQL driver the package does not depend on. No test runs it against a database. Bundle it only with an owner and tests; otherwise move it to its own package.",
+      "evidence": "source-only"
+    },
+    "mysql/update": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Needs a MySQL driver the package does not depend on. No test runs it against a database. Bundle it only with an owner and tests; otherwise move it to its own package.",
+      "evidence": "source-only"
+    },
+    "mysql/delete": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Needs a MySQL driver the package does not depend on. No test runs it against a database. Bundle it only with an owner and tests; otherwise move it to its own package.",
+      "evidence": "source-only"
+    },
+    "mysql/transaction": {
+      "tier": "specialist",
+      "disposition": "keep",
+      "source": "src/nodes/nodejs_only/nodejs_mysql.js",
+      "note": "Needs a MySQL driver the package does not depend on. No test runs it against a database. Bundle it only with an owner and tests; otherwise move it to its own package.",
+      "evidence": "source-only"
+    },
+    "features/widgets": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/shape": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/slots": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/properties_editor": {
+      "tier": "demo",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Teaching example in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/largeinput_editor": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/largeoutput_editor": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/many_slots": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/many_halfA_slots": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/many_halfB_slots": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/js/demos.js",
+      "note": "Stress case in the hidden editor-demos pack. Saved examples use it; remove it with them.",
+      "evidence": "tested"
+    },
+    "features/test_callbacks": {
+      "tier": "development",
+      "disposition": "keep",
+      "source": "apps/editor/editor_debug.html",
+      "note": "Callback probe of the debug editor. Remove it with that page.",
+      "evidence": "tested"
+    }
+  }
+}

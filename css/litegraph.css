@@ -24,6 +24,8 @@
     z-index: 10;
     max-height: calc(100vh - 8px);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }
 
 .litegraph.litecontextmenu.dark {
@@ -229,6 +231,163 @@
     cursor: pointer;
     background-color: white;
     color: black;
+}
+
+/* NODE SEARCH BOX (src/searchbox.js) ******
+ * Uses the --lg-panel-* variables when an ancestor defines them (see SIDE PANELS), else the
+ * fallbacks below. The 0.18 classes (litesearchbox, lite-search-item, selected, generic_type,
+ * not_in_filter, searchbox_extra) stay on the same elements. */
+
+.litegraph.litesearchbox.lg-searchbox {
+    position: fixed;
+    width: min(640px, calc(100vw - 16px));
+    max-height: min(520px, calc(100vh - 16px));
+    display: flex;
+    flex-direction: column;
+    padding: 6px;
+    box-sizing: border-box;
+    background: var(--lg-panel-bg, #232425);
+    color: var(--lg-panel-fg, #d0d0d0);
+    font: var(--lg-panel-font, 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif);
+    border: 1px solid var(--lg-panel-border, #141414);
+    border-radius: var(--lg-panel-radius, 6px);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    z-index: 1000;
+}
+.lg-searchbox .lg-sb-head { display: flex; align-items: center; gap: 6px; }
+.lg-searchbox .lg-sb-head .name { min-width: 0; padding-left: 4px; color: var(--lg-panel-muted, #8a8a8a); }
+.lg-searchbox .lg-sb-field {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 2px 4px;
+    background: var(--lg-panel-input-bg, #18191a);
+    border: 1px solid var(--lg-panel-input-border, #3a3b3d);
+    border-radius: 4px;
+}
+.lg-searchbox .lg-sb-field:focus-within { border-color: var(--lg-panel-accent, #6f9bd1); }
+.litegraph.litesearchbox.lg-searchbox .lg-sb-field input {
+    flex: 1;
+    min-width: 120px;
+    margin: 0;
+    padding: 3px 2px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    border: 0;
+    outline: none;
+}
+.lg-searchbox .lg-sb-chips { display: contents; }
+.lg-searchbox .lg-sb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 2px 0 6px;
+    border: 1px solid var(--lg-panel-accent, #6f9bd1);
+    border-radius: 10px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+.lg-searchbox .lg-sb-chip-remove,
+.lg-searchbox .lg-sb-star,
+.lg-searchbox .close_searchbox {
+    background: none;
+    border: 0;
+    color: var(--lg-panel-muted, #8a8a8a);
+    cursor: pointer;
+    font: inherit;
+    padding: 0 4px;
+}
+.litegraph.litesearchbox.lg-searchbox .close_searchbox {
+    margin: 0;
+    min-height: 0;
+    padding: 2px 6px;
+    background: none;
+    border-radius: 4px;
+    font-size: 14px;
+}
+.lg-searchbox .lg-sb-chip-remove:hover,
+.lg-searchbox .lg-sb-star:hover,
+.lg-searchbox .close_searchbox:hover { color: var(--lg-panel-fg, #d0d0d0); }
+.lg-searchbox .lg-sb-body { display: flex; gap: 6px; min-height: 0; flex: 1; margin-top: 6px; }
+.litegraph.litesearchbox.lg-searchbox .helper { flex: 1.9; min-width: 0; max-height: none; margin: 0; overflow-x: hidden; overflow-y: auto; }
+.lg-searchbox .lg-sb-group {
+    padding: 6px 6px 2px;
+    color: var(--lg-panel-muted, #8a8a8a);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.litegraph.lg-searchbox .lite-search-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.litegraph.lg-searchbox .lite-search-item:hover { background: var(--lg-panel-hover, #2f3032); color: inherit; }
+.litegraph.lg-searchbox .lite-search-item.selected { background: var(--lg-panel-accent, #6f9bd1); color: var(--lg-panel-accent-fg, #0d1420); }
+.litegraph.lg-searchbox .lite-search-item.lg-sb-default { box-shadow: inset 2px 0 0 var(--lg-panel-accent, #6f9bd1); }
+.litegraph.lg-searchbox .lite-search-item.generic_type .lg-sb-title,
+.litegraph.lg-searchbox .lite-search-item.lg-sb-other .lg-sb-title { font-style: italic; opacity: 0.8; }
+.litegraph.lg-searchbox .lite-search-item.not_in_filter .lg-sb-title { font-style: italic; color: #c9a0a0; }
+.lg-searchbox .lg-sb-icon { width: 1.2em; flex: none; text-align: center; }
+.lg-searchbox .lg-sb-main { display: flex; flex-direction: column; min-width: 80px; flex: 1 1 40%; }
+.lg-searchbox .lg-sb-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-searchbox .lg-sb-title mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.lg-searchbox .lg-sb-path { font-size: 11px; opacity: 0.65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-searchbox .lg-sb-slots { display: flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 11px; }
+.lg-searchbox .lg-sb-side { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
+.lg-searchbox .lg-sb-slot { flex: 0 1 auto; min-width: 3.2em; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; border: 1px solid var(--lg-panel-line, #4a4b4d); border-radius: 3px; opacity: 0.85; }
+.lg-searchbox .lg-sb-slot.lg-sb-more { flex: none; min-width: 0; border-style: dashed; }
+.lg-searchbox .lg-sb-slot.lg-sb-slot-link { border-width: 2px; font-weight: 700; opacity: 1; }
+.lg-searchbox .lg-sb-arrow { flex: none; opacity: 0.5; }
+.lg-searchbox .lg-sb-badges { display: flex; gap: 3px; flex: none; }
+.lg-searchbox .lg-sb-badge { padding: 0 5px; border-radius: 8px; font-size: 10px; background: rgba(127, 127, 127, 0.25); white-space: nowrap; }
+.lg-searchbox .lg-sb-deprecated { background: rgba(160, 50, 50, 0.6); }
+.lg-searchbox .lg-sb-experimental { background: rgba(140, 115, 30, 0.6); }
+.lg-searchbox .lite-search-item.selected .lg-sb-star { color: inherit; }
+.lg-searchbox .lg-sb-details {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding: 6px 8px;
+    background: var(--lg-panel-bg-raised, #2b2c2e);
+    border-radius: 4px;
+    font-size: 12px;
+}
+.lg-searchbox .lg-sb-d-title { font-weight: 700; font-size: 13px; }
+.lg-searchbox .lg-sb-d-type { display: block; margin: 2px 0 6px; font: var(--lg-panel-mono, 12px ui-monospace, monospace); opacity: 0.7; overflow-wrap: anywhere; }
+.lg-searchbox .lg-sb-d-desc, .lg-searchbox .lg-sb-d-usage { margin: 0 0 6px; }
+.lg-searchbox .lg-sb-d-usage { opacity: 0.8; }
+.lg-searchbox .lg-sb-d-slots { margin-bottom: 6px; }
+.lg-searchbox .lg-sb-d-label { display: block; color: var(--lg-panel-muted, #8a8a8a); font-size: 11px; }
+.lg-searchbox .lg-sb-d-meta { color: var(--lg-panel-muted, #8a8a8a); font-size: 11px; }
+.lg-searchbox .lg-sb-footer { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--lg-panel-muted, #8a8a8a); white-space: nowrap; }
+.lg-searchbox .lg-sb-count { flex: none; }
+.lg-searchbox .lg-sb-hints { flex: 1 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.lg-searchbox .lg-sb-hints kbd { font: inherit; padding: 0 3px; border: 1px solid var(--lg-panel-line, #4a4b4d); border-radius: 3px; }
+.litegraph.litesearchbox.lg-searchbox select {
+    flex: none;
+    margin: 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 1px 4px;
+    background: var(--lg-panel-input-bg, #18191a);
+    color: inherit;
+    border: 1px solid var(--lg-panel-input-border, #3a3b3d);
+    border-radius: 3px;
+    font: inherit;
+}
+@media (max-width: 600px) {
+    .lg-searchbox .lg-sb-details, .lg-searchbox .lg-sb-hints, .lg-searchbox .lg-sb-slots { display: none; }
 }
 
 /* DIALOGs ******/
@@ -708,6 +867,7 @@
  * The former classes (.property, .property_name, .property_value, .bool-on, .settings) stay on
  * the same elements. */
 
+.graphdialog.value-editor,
 .litegraph.dialog.lg-panel {
     --lg-panel-bg: #232425;
     --lg-panel-bg-raised: #2b2c2e;
@@ -727,7 +887,9 @@
     --lg-panel-font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
     --lg-panel-mono: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --lg-panel-label-width: 40%;
+}
 
+.litegraph.dialog.lg-panel {
     display: flex;
     flex-direction: column;
     background: var(--lg-panel-bg);
@@ -810,6 +972,7 @@
 .litegraph.dialog.lg-panel .lg-help-btn:hover,
 .litegraph.dialog.lg-panel .lg-reset:hover { color: #fff; background: var(--lg-panel-hover); }
 .litegraph.dialog.lg-panel .lg-icon-btn.active { color: var(--lg-panel-accent-fg); background: var(--lg-panel-accent); }
+.graphdialog.value-editor button:focus-visible,
 .litegraph.dialog.lg-panel button:focus-visible,
 .litegraph.dialog.lg-panel .lg-input:focus-visible,
 .litegraph.dialog.lg-panel summary:focus-visible {
@@ -902,6 +1065,8 @@
     flex: none;
 }
 .litegraph.dialog.lg-panel .dialog-footer:empty { display: none; }
+.litegraph.dialog.lg-panel .dialog-footer button:disabled { opacity: 0.45; cursor: default; }
+.graphdialog.value-editor button,
 .litegraph.dialog.lg-panel .btn,
 .litegraph.dialog.lg-panel .lg-btn {
     border: 1px solid var(--lg-panel-input-border);
@@ -912,10 +1077,56 @@
     font: inherit;
     cursor: pointer;
 }
+.graphdialog.value-editor button:hover,
 .litegraph.dialog.lg-panel .btn:hover,
 .litegraph.dialog.lg-panel .lg-btn:hover { background: var(--lg-panel-hover); color: #fff; }
 .litegraph.dialog.lg-panel .btn.delete { margin-left: auto; }
 .litegraph.dialog.lg-panel .btn.delete:hover { background: var(--lg-panel-danger); border-color: var(--lg-panel-danger); color: #000; }
+
+/* Keep editing controls at screen size regardless of graph zoom. */
+.litegraph .graphdialog.value-editor,
+.graphdialog.value-editor {
+    transform: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "label label close" "field field apply" "hint hint hint";
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    width: min(320px, 100%);
+    max-height: 100%;
+    overflow: auto;
+    padding: 8px 12px 12px;
+    border-radius: var(--lg-panel-radius);
+    background: var(--lg-panel-bg);
+    color: var(--lg-panel-fg);
+    border: 1px solid var(--lg-panel-border);
+    font: var(--lg-panel-font);
+    z-index: 11;
+}
+.graphdialog.value-editor .name { grid-area: label; min-width: 0; font: inherit; font-weight: 600; overflow-wrap: anywhere; }
+.graphdialog.value-editor button { margin: 0; padding: 4px 10px; }
+.graphdialog.value-editor .apply { grid-area: apply; background: var(--lg-panel-accent); color: var(--lg-panel-accent-fg); }
+.graphdialog.value-editor .cancel { grid-area: close; justify-self: end; padding: 2px 6px; background: transparent; color: var(--lg-panel-muted); border: 0; }
+.graphdialog.value-editor .apply:hover { filter: brightness(1.12); }
+.graphdialog.value-editor button:disabled { opacity: 0.5; cursor: default; }
+.graphdialog.value-editor .value { grid-area: field; margin: 0; user-select: text; }
+.graphdialog.value-editor .hint { grid-area: hint; color: var(--lg-panel-muted); font-size: 12px; overflow-wrap: anywhere; }
+.graphdialog.value-editor .hint:empty { display: none; }
+.graphdialog.value-editor [aria-invalid=true] ~ .hint { color: var(--lg-panel-danger); }
+.graphdialog.value-editor.multiline {
+    grid-template-areas: "label label close" "field field field" "hint hint apply";
+    width: min(520px, 100%);
+}
+.graphdialog.value-editor.multiline .value { height: min(32vh, 300px); min-height: 6em; resize: vertical; }
+.graphdialog.value-editor.numeric {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "label label label close" "minus field plus apply" "hint hint hint hint";
+    font-variant-numeric: tabular-nums;
+}
+.graphdialog.value-editor .decrease { grid-area: minus; }
+.graphdialog.value-editor .increase { grid-area: plus; }
+.graphdialog.value-editor.numeric .value { text-align: right; }
 
 /* sections */
 .litegraph.dialog.lg-panel .lg-section { border-bottom: 1px solid var(--lg-panel-line); }
@@ -1022,7 +1233,8 @@
 .litegraph.dialog.lg-panel .lg-readonly-row .property_name { opacity: 0.85; }
 .litegraph.dialog.lg-panel .lg-experimental .lg-label::after { content: " β"; color: var(--lg-panel-accent); }
 
-/* editors */
+/* Shared canvas value editors and Details fields */
+.graphdialog.value-editor .value,
 .litegraph.dialog.lg-panel .lg-input {
     box-sizing: border-box;
     width: 100%;
@@ -1034,11 +1246,30 @@
     border-radius: 4px;
     font: inherit;
 }
+.graphdialog.value-editor .value:hover,
 .litegraph.dialog.lg-panel .lg-input:hover { border-color: #55575a; }
+.graphdialog.value-editor .value:focus,
 .litegraph.dialog.lg-panel .lg-input:focus { border-color: var(--lg-panel-accent); outline: none; }
 .litegraph.dialog.lg-panel .lg-input[readonly],
 .litegraph.dialog.lg-panel .lg-input:disabled { opacity: 0.65; }
 .litegraph.dialog.lg-panel select.lg-input { padding: 3px 4px; }
+.litegraph.dialog.lg-panel .lg-multiline > .property_name + .property_value {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-top: 5px;
+}
+.litegraph.dialog.lg-panel .lg-multiline .lg-row-tail { grid-column: 2 / -1; grid-row: 1; }
+.graphdialog.value-editor.multiline .value,
+.litegraph.dialog.lg-panel .lg-multiline .lg-textarea { line-height: 1.45; padding: 6px 8px; user-select: text; }
+.litegraph.dialog.lg-panel .lg-multiline .lg-readonly {
+    display: block;
+    white-space: pre-wrap;
+    max-height: 240px;
+    overflow: auto;
+    user-select: text;
+}
+.graphdialog.value-editor:not(.multiline) textarea.value,
+.litegraph.dialog.lg-panel textarea.lg-input:not(.lg-textarea) { resize: none; white-space: pre; overflow: hidden; }
 .litegraph.dialog.lg-panel .lg-textarea { resize: vertical; min-height: 26px; }
 .litegraph.dialog.lg-panel .lg-mono { font: var(--lg-panel-mono); }
 .litegraph.dialog.lg-panel .lg-readonly { color: var(--lg-panel-fg); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -1052,8 +1283,10 @@
 .litegraph.dialog.lg-panel .lg-range { flex: 1; min-width: 60px; accent-color: var(--lg-panel-accent); }
 .litegraph.dialog.lg-panel .lg-input-short { width: 64px; flex: none; text-align: right; }
 .litegraph.dialog.lg-panel .lg-combo { display: flex; flex-direction: column; gap: 4px; }
-.litegraph.dialog.lg-panel .lg-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.litegraph.dialog.lg-panel .lg-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* position: relative keeps the hidden input inside the scrolling content; positioned against the panel,
+   focusing it scrolled the whole panel and hid its header, toolbar and tabs */
+.litegraph.dialog.lg-panel .lg-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.litegraph.dialog.lg-panel .lg-switch input { position: absolute; left: 0; top: 50%; margin: 0; opacity: 0; width: 1px; height: 1px; }
 .litegraph.dialog.lg-panel .lg-switch-track {
     position: relative;
     width: 30px;
@@ -1231,3 +1464,145 @@
 
 .litecontextmenu .context-menu-filter[hidden],
 .litecontextmenu .litemenu-entry[hidden] { display: none; }
+
+/* Shared binding symbols for the inspector and socket menus. */
+.lg-bind-input { --lg-binding-icon: '⇥'; --lg-binding-color: #9dcaff; }
+.lg-bind-output { --lg-binding-icon: '↗'; --lg-binding-color: #91dbbd; }
+.lg-bind-widget { --lg-binding-icon: '▣'; --lg-binding-color: #cbb8ff; }
+.lg-bind-property { --lg-binding-icon: '↔'; --lg-binding-color: #f0c992; }
+.litegraph .lg-binding-button::before,
+.litecontextmenu .litemenu-entry[class*='lg-bind-']::before {
+    content: var(--lg-binding-icon);
+    color: var(--lg-binding-color);
+    font: 600 14px/1 system-ui, sans-serif;
+}
+.litecontextmenu .litemenu-entry[class*='lg-bind-']::before { display: inline-block; width: 20px; }
+.litegraph.dialog.lg-panel .lg-row-tail { align-items: center; gap: 3px; }
+.litegraph.dialog.lg-panel .lg-slot-actions { display: inline-flex; gap: 2px; }
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+}
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button:hover:not(:disabled),
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button:focus-visible { background: var(--lg-panel-hover); border-color: var(--lg-panel-input-border); }
+.litegraph.dialog.lg-panel .lg-btn.lg-binding-button.lg-bind-active {
+    background: color-mix(in srgb, var(--lg-binding-color) 16%, transparent);
+    opacity: 1;
+}
+.litecontextmenu .litemenu-entry.lg-bind-active::before { opacity: 1; }
+.litegraph.dialog.lg-panel .lg-expose-all { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; padding: 2px 12px; color: var(--lg-panel-muted); }
+
+/* Keyboard shortcut editor shares the Options/Details panel shell. */
+.litegraph.dialog.lg-shortcuts .lg-shortcut-tools {
+    flex: none;
+    padding: 8px;
+    border-bottom: 1px solid var(--lg-panel-border);
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-search {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 6px 8px;
+    color: inherit;
+    background: var(--lg-panel-input-bg);
+    border: 1px solid var(--lg-panel-input-border);
+    border-radius: 4px;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-status {
+    margin: 6px 0 0;
+    line-height: 1.4;
+    color: inherit;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-actions:not(:empty) { margin-top: 6px; }
+.litegraph.dialog.lg-shortcuts .lg-shortcut-category {
+    margin: 0;
+    padding: 7px 10px 4px;
+    color: var(--lg-panel-accent);
+    font-size: 0.9em;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    flex-wrap: wrap;
+    min-height: 30px;
+    padding: 3px 10px;
+    border-bottom: 1px solid var(--lg-panel-border);
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-keys {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: auto;
+}
+.litegraph.dialog.lg-shortcuts .lg-shortcut-unbound { opacity: 0.75; }
+.litegraph.dialog.lg-shortcuts .lg-gesture-keys { padding: 2px 6px; font: inherit; border: 1px solid var(--lg-panel-input-border); border-radius: 4px; background: var(--lg-panel-input-bg); }
+.litegraph.dialog.lg-shortcuts .lg-gesture-category { margin-top: 6px; }
+.litegraph.dialog.lg-shortcuts .lg-shortcut-keys .btn,
+.litegraph.dialog.lg-shortcuts .lg-shortcut-actions .btn { padding: 3px 6px; }
+.litegraph.dialog.lg-shortcuts .lg-shortcut-search:focus-visible,
+.litegraph.dialog.lg-shortcuts button:focus-visible { outline: 2px solid var(--lg-panel-accent); outline-offset: -2px; }
+
+.lg-jump { position: fixed; z-index: 1000; box-sizing: border-box; width: min(360px, 96vw); padding: 8px; border: 1px solid #536174; border-radius: 8px; background: #20252d; color: #e0e5ed; box-shadow: 0 8px 30px #0008; font: 13px/1.45 system-ui, sans-serif; }
+.lg-jump input { width: 100%; padding: 7px; color: inherit; background: #141920; border: 1px solid #6784a4; border-radius: 4px; }
+.lg-jump > div { max-height: min(38vh, 360px); overflow: auto; margin-top: 6px; }
+.lg-jump button { display: block; width: 100%; text-align: left; padding: 6px 9px; color: inherit; font: inherit; border: none; border-radius: 4px; background: none; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-jump small { display: block; color: #a7bdd3; }
+.lg-jump button.active { background: #334e6b; }
+.lg-jump button:hover { background: #405b75; }
+.lg-jump .lg-jump-more { padding: 6px 9px; color: #a7bdd3; font-size: 12px; font-style: italic; }
+
+/* Interactive node tooltip (setting LiteGraph.Node.TooltipInteractive) */
+.lg-tooltip-card {
+    position: fixed;
+    z-index: 30;
+    max-width: 300px;
+    min-width: 180px;
+    padding: 8px 10px;
+    border: 1px solid #485260;
+    border-radius: 6px;
+    background: #191e27;
+    color: #e0e5ed;
+    font: 12px system-ui, sans-serif;
+    box-shadow: 0 3px 9px rgba(0, 0, 0, 0.42);
+    user-select: text;
+}
+.lg-tooltip-card .lg-tooltip-title { font-weight: 600; margin-bottom: 2px; }
+.lg-tooltip-card .lg-tooltip-type { color: #9aa6b6; font-size: 11px; margin-bottom: 6px; }
+.lg-tooltip-card .lg-tooltip-body { white-space: pre-wrap; margin-bottom: 6px; }
+.lg-tooltip-card .lg-tooltip-input { display: block; box-sizing: border-box; width: 100%; margin-bottom: 6px; font: inherit; }
+.lg-tooltip-card button { margin-right: 6px; font: inherit; }
+
+/* Structured map and list editors of Options → Settings (key → value rows, ordered lists). */
+.litegraph.dialog.lg-panel .lg-structured { display: flex; flex-direction: column; gap: 4px; min-width: 0; width: 100%; }
+.litegraph.dialog.lg-panel .lg-struct-rows { display: flex; flex-direction: column; gap: 3px; }
+.litegraph.dialog.lg-panel .lg-struct-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-input { box-sizing: border-box; min-width: 0; width: auto; flex: 1 1 auto; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-struct-key { flex: 0 0 5.5em; font-family: monospace; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-struct-item { font-family: monospace; }
+.litegraph.dialog.lg-panel .lg-struct-fixed-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.75; font-family: monospace; }
+.litegraph.dialog.lg-panel .lg-struct-flag { flex: 0 0 1.2em; text-align: center; cursor: help; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-icon-btn { flex: none; padding: 1px 5px; }
+.litegraph.dialog.lg-panel .lg-struct-row .lg-icon-btn:disabled { opacity: 0.3; }
+.litegraph.dialog.lg-panel .lg-struct-row.lg-invalid .lg-input { border-color: #d9534f; }
+.litegraph.dialog.lg-panel .lg-struct-row.lg-invalid .lg-struct-flag { color: #d9534f; }
+.litegraph.dialog.lg-panel .lg-struct-row.lg-warn .lg-struct-flag { color: #e0a030; }
+.litegraph.dialog.lg-panel .lg-struct-foot { display: flex; gap: 6px; flex-wrap: wrap; }
+.litegraph.dialog.lg-panel .lg-struct-message:empty { display: none; }
+.litegraph.dialog.lg-panel .lg-struct-message { font-size: 0.9em; opacity: 0.85; }
+.litegraph.dialog.lg-panel .lg-struct-message.lg-struct-error { color: #d9534f; opacity: 1; }
+.litegraph.dialog.lg-panel .lg-struct-raw { width: 100%; box-sizing: border-box; }
+/* the table takes the whole row width, under its label */
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="map"],
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="map"] .property_value,
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] .property_value { grid-column: 1 / -1; grid-row: 2; }
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="map"] .lg-row-tail,
+.litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] .lg-row-tail { grid-column: 2; grid-row: 1; }
