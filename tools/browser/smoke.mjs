@@ -112,7 +112,14 @@ async function main() {
         browser = await launchFirefox({ ...found, log: (line) => debug(`firefox: ${line}`) });
         debug(`firefox ${browser.capabilities.browserVersion} ready in ${Date.now() - started} ms`);
 
+        // requests that have not finished: id -> tab, so a step can leave a page without cancelling them
+        const pending = new Map();
+        const settled = async (tab) => {
+            for (const end = Date.now() + 15000; [...pending.values()].includes(tab) && Date.now() < end;) await new Promise((resolve) => { setTimeout(resolve, 50); });
+        };
         browser.onEvent(({ method, params }) => {
+            if (method === 'network.beforeRequestSent') pending.set(params.request.request, params.context);
+            else if (method === 'network.responseCompleted' || method === 'network.fetchError') pending.delete(params.request.request);
             if (method === 'log.entryAdded') {
                 const text = params.text ?? params.args?.map((arg) => arg.value).join(' ') ?? '';
                 debug(`page ${params.type}/${params.level}: ${text.slice(0, 300)}`);
@@ -130,7 +137,7 @@ async function main() {
                 if (url.startsWith(origin) && !url.endsWith('/favicon.ico')) pageErrors.push(`request failed: ${url.slice(origin.length)}: ${params.errorText}`);
             }
         });
-        await browser.send('session.subscribe', { events: ['log.entryAdded', 'network.responseCompleted', 'network.fetchError'] });
+        await browser.send('session.subscribe', { events: ['log.entryAdded', 'network.beforeRequestSent', 'network.responseCompleted', 'network.fetchError'] });
         const { contexts } = await browser.send('browsingContext.getTree', {});
         const context = contexts[0].context;
         await browser.send('browsingContext.setViewport', { context, viewport: VIEWPORT });
@@ -1446,6 +1453,7 @@ async function main() {
                             LiteGraph.actionHistory_enabled && sequence.inputs.length === 2 && sequence.outputs.length === 2;
                     })()` });
                     expect(response.type === 'success' && response.result.value === true, `preset base flow failed: ${page}: ${JSON.stringify(response)}`);
+                    await settled(tab); // libraries from the CDN: leaving now would cancel them and log errors
                 }
             } finally { await browser.send('browsingContext.close', { context: tab }).catch(() => {}); }
         });
