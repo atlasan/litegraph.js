@@ -526,7 +526,7 @@ this.addWidget("number", "Size", 4, null, { min: 1, max: 64, step: 1, socket: tr
 | `number` | Drag or type a number. Arithmetic is allowed, through a safe parser |
 | `slider` | A number with a slider |
 | `combo` (alias `enum`) | Choose from `values` (an array or a `{label: value}` object) |
-| `text` (alias `string`) | Short text |
+| `text` (alias `string`) | A compact preview with a [single-line or multiline editor](#editing-text-and-numbers) |
 | `toggle` (alias `boolean`) | On / off |
 | `button` | Runs its callback |
 | `color` | A swatch and its text. Click the swatch to open the colour picker (the alpha suffix is kept), or the label to type any CSS colour |
@@ -539,6 +539,29 @@ this.addWidget("number", "Size", 4, null, { min: 1, max: 64, step: 1, socket: tr
 **Widget input:** `socket: true` (or `node.addWidgetInput(widget)`) puts an input on the widget's row. While that input is linked, the widget is disabled and `node.getWidgetValue(widget)` returns the linked value.
 
 **Custom types:** extend `BaseWidget`, implement `draw(ctx, node, width, y, H, env)` and `onPointer(event, env)`, then call `LiteGraph.registerWidgetType("mytype", MyWidget)`.
+
+### Editing text and numbers
+
+Double-click the body of **Text** (`widget/text`) to edit its saved value. Open **Details** for its display settings. A connected input supplies the displayed value and makes the field read-only. Disconnect it to return to the saved value.
+
+* **Layout** starts with **Wrap lines** and **Clip to node** on. Resize the node to reflow the text. An ellipsis marks hidden content. Turn off clipping to let lines extend below the node, or turn off both options for unrestricted lines. Explicit line breaks and legacy `\n` escapes work in every mode.
+* **Collapsed text** defaults to a one-line preview. Choose the first line, the node title, or the title and value together. The collapsed node only draws its header.
+* **Appearance** controls the font, size, color and glow. **Numbers** sets the decimal places for numeric inputs.
+
+In **Text**, **Const String** and multiline fields, press Enter to insert a line and Ctrl+Enter or ⌘+Enter to apply. Escape cancels. Details also applies edits on blur. Automatic text fields start compact and expand when you paste multiple lines, press Shift+Enter or exceed 80 characters. Long text in Details grows to a scrollable, resizable field. Selecting, copying, pasting and undoing text work inside the editor.
+
+Number popups select the current value for replacement and preview the result of expressions such as `2*8+1`. Use the − and + buttons or the arrow keys to step. Shift multiplies the step by ten and Alt divides it by ten. Enter applies the result. Invalid expressions keep the editor open.
+
+Node authors can set `multiline` to `true` or `false` to force a mode. `singleWord` disallows whitespace and takes precedence over multiline. `maxLength` uses the browser's UTF-16 length limit. These options constrain editing and leave incoming wire data unchanged.
+
+```js
+this.addProperty("notes", "", "string", { multiline: true });
+this.addWidget("text", "Key", "", null, { singleWord: true, maxLength: 32 });
+canvas.prompt("Label", label, save, event, { multiline: false, maxLength: 60 });
+canvas.prompt("Speed", speed, save, event, { type: "number", min: 0, max: 10, step: 0.25 });
+```
+
+The fifth argument of `canvas.prompt` still accepts the original multiline boolean. A custom display can set `autoInputWidget: false` and `showValue: false` on its input to avoid duplicate controls and connected previews. Implement `getCollapsedText()` to supply a summary in the collapsed header.
 
 ## Value types
 
@@ -1224,7 +1247,7 @@ Hover over a socket to see its label, type, and live value. Connected values app
 
 Properties and widgets in **Details** use compact binding buttons. Blue marks input, green marks output, and violet marks widget. Hover over each button for its action and current status. The right-click **Slots and widgets** menu uses the same icons and labels.
 
-Collapsed base nodes can show a live value preview. Nodes such as constants and toggles keep their primary widget in the title bar, where you can still edit the value. Click the collapse control to see the complete node again.
+Collapsed base nodes can show a live value preview. Numeric constants and toggles keep their primary widget in the title bar, where you can still edit the value. Multiline text uses a single-line preview. Click the collapse control to see the complete node again.
 
 Hover over a node to read its built-in description and usage. Use **Details** or **Appearance → Edit tooltip** to save a custom note with that node. Node, widget, and socket tooltips share the same appearance and visibility settings. In **Options → Settings**, search for **tooltip**. Choose **Classic**, **Neutral**, or **High contrast**, and adjust the font size and maximum width in screen pixels. The visibility setting offers `hover`, `selected` (only on hovered selected nodes), and `off`. Inline socket values have a separate display setting. Turn off `LiteGraph.Node.TooltipUsage` to show descriptions without usage notes.
 

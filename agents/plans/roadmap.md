@@ -64,6 +64,8 @@ The 0.18.1 Bun integration suite passes all 185 tests with per-file isolation, i
 
 **Texture Preview at overview zoom.** nunuStudio’s Graph Debug fits the texture graph at 40% zoom. Its Texture Preview opts into background drawing with `draw_background_in_overview` so the thumbnail stays visible below the compact-widget threshold.
 
+The [text and number editors](../../docs/guide.md#editing-text-and-numbers) support multiline editing and per-field limits in Details and on the canvas. Text nodes wrap and clip by default and offer four collapsed summaries. Number popups preview expressions and use the field's step and range.
+
 The [typed inputs as widgets plan](2026-11-29-input-widgets.md) records the shared value contract, optional property exposure, and the audit of all 25 base-pack nodes.
 
 The release includes automatic typed input editors, reviewed base and math bindings, and registry-wide compatibility checks. [Peer review and rollout plan](2026-11-29-automatic-input-widget-review.md)

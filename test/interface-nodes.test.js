@@ -5,6 +5,7 @@ import { LGraph } from '../src/lgraph.js';
 import { LGraphNode } from '../src/lgraphnode.js';
 import { CanvasPointer } from '../src/canvaspointer.js';
 import { jest } from '@jest/globals';
+import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import '../src/nodes/interface.js';
 
 beforeAll(() => { LiteGraph.initialize(); });
@@ -195,15 +196,23 @@ test('Progress and Text draw finite positions and preserve newline and alignment
     const text = LiteGraph.createNode('widget/text');
     text.setProperty('value', 'one\r\ntwo\\nthree');
     text.setProperty('align', 'center');
-    const context = { fillText: jest.fn() };
-    text.onDrawForeground(context);
-    expect(context.fillText.mock.calls.map(([line, x]) => [line, x])).toEqual(
+    expect(drawDisplay(text).rows.map(({ text: line, x }) => [line, x])).toEqual(
         ['one', 'two', 'three'].map(line => [line, text.size[0] / 2]),
     );
     text.setProperty('value', 5);
     text.setProperty('decimals', 500);
-    expect(() => text.onDrawForeground(context)).not.toThrow();
-    expect(context.fillText.mock.calls.at(-1)[0]).toBe((5).toFixed(100));
+    text.setProperty('wrap', false);
+    text.setProperty('clip', false);
+    expect(drawDisplay(text).text).toEqual([(5).toFixed(100)]);
+});
+
+test('Text saved before wrapping existed keeps whole lines and its collapsed title', () => {
+    const node = LiteGraph.createNode('widget/text');
+    node.configure({ size: [60, 30], properties: { value: 'one two three\nfour', font: 'Arial', fontsize: 18, color: '#AAA', align: 'left', glowSize: 0, decimals: 1 } });
+    expect(drawDisplay(node)).toMatchObject({ clip: null, text: ['one two three', 'four'] });
+    expect(node.getCollapsedText()).toBe('Text');
+    node.configure({ ...node.serialize(), properties: { ...node.properties, wrap: true, clip: true } });
+    expect(node.properties).toMatchObject({ wrap: true, clip: true });
 });
 
 test('Panel uses edited colors, height and border radius on the next draw', () => {
@@ -221,4 +230,82 @@ test('Panel uses edited colors, height and border radius on the next draw', () =
     expect(ctx.createLinearGradient).toHaveBeenLastCalledWith(0, 0, 0, 150);
     expect(addColorStop).toHaveBeenCalledWith(0, '#123456');
     expect(ctx.roundRect).toHaveBeenLastCalledWith(0, 0, 199, 149, 8);
+});
+
+function drawDisplay(node) {
+    const rows = [];
+    let clip = null;
+    let rect;
+    const ctx = {
+        save() {}, restore() {}, beginPath() {},
+        rect(...args) { rect = args; },
+        clip() { clip = rect; },
+        measureText(text) { return { width: Array.from(text).length * 10 }; },
+        fillText(text, x, y) { rows.push({ text, x, y, align: this.textAlign, blur: this.shadowBlur }); },
+    };
+    node.onDrawForeground(ctx);
+    return { clip, rows, text: rows.map(row => row.text) };
+}
+
+test('Text wraps by width, preserves hard breaks, and marks hidden lines without resizing', () => {
+    const node = LiteGraph.createNode('widget/text');
+    node.size = [120, 52];
+    node.properties.value = 'one two three\r\nfour\n\nfive\\nsix';
+    expect(drawDisplay(node)).toMatchObject({ clip: [0, 0, 120, 52], text: ['one two', 'three…'] });
+    expect(Array.from(node.size)).toEqual([120, 52]);
+    node.size = [180, 132];
+    expect(drawDisplay(node).text).toEqual(['one two three', 'four', '', 'five', 'six']);
+    node.size = [120, 52];
+    node.properties.clip = false;
+    expect(drawDisplay(node)).toMatchObject({ clip: null, text: ['one two', 'three', 'four', '', 'five', 'six'] });
+    node.properties.wrap = false;
+    expect(drawDisplay(node).text[0]).toBe('one two three');
+    node.properties.clip = true;
+    expect(drawDisplay(node).text[0]).toBe('one two…');
+});
+
+test('Text breaks long tokens between graphemes and aligns each line inside the node', () => {
+    const node = LiteGraph.createNode('widget/text');
+    node.size = [90, 90];
+    Object.assign(node.properties, { value: 'abcd👋🏽efg', align: 'center', glowSize: -22 });
+    const { rows } = drawDisplay(node);
+    expect(rows.map(row => row.text)).toEqual(['abcd', '👋🏽efg']);
+    expect(rows[0]).toMatchObject({ x: 45, align: 'center', blur: 0 });
+    expect(rows[1].y).toBeGreaterThan(rows[0].y);
+    node.properties.align = 'right';
+    expect(drawDisplay(node).rows[0]).toMatchObject({ x: 70, align: 'right' });
+});
+
+test('loaded Text draws one live value, including when collapsed, and restores the local text', () => {
+    const graph = new LGraph();
+    const source = LiteGraph.createNode('widget/number');
+    const node = LiteGraph.createNode('widget/text');
+    graph.add(source);
+    graph.add(node);
+    node.configure({ inputs: [{ name: '', type: 0, link: null }], properties: { value: 'saved', decimals: 2 } });
+    node.flags.autoInputWidgets = true;
+    expect(node.getAutoInputWidget(node.inputs[0])).toBeNull();
+    source.connect(0, node, 0);
+    source.setOutputData(0, 12.345);
+    expect(drawDisplay(node).text).toEqual(['12.35']);
+    const canvas = Object.create(LGraphCanvas.prototype);
+    canvas.showsConnectedValues = () => true;
+    expect(canvas.drawConnectedSlotValue({}, node, node.inputs[0], true, 0)).toBe(false);
+    node.properties.clip = false;
+    node.flags.collapsed = true;
+    source.setOutputData(0, 0);
+    expect(drawDisplay(node).rows).toEqual([]);
+    expect(canvas.getCollapsedNodeText(node)).toBe('0.00');
+    node.disconnectInput(0);
+    expect(canvas.getCollapsedNodeText(node)).toBe('saved');
+});
+
+test('collapsed Text offers a summary, the first line, the title or both', () => {
+    const node = LiteGraph.createNode('widget/text', 'Status');
+    node.properties.value = 'OK\nReady';
+    const canvas = Object.create(LGraphCanvas.prototype);
+    for (const [mode, expected] of [['preview', 'OK Ready'], ['first line', 'OK'], ['title', 'Status'], ['title + value', 'Status · OK Ready']]) {
+        node.properties.collapsedText = mode;
+        expect(canvas.getCollapsedNodeText(node)).toBe(expected);
+    }
 });

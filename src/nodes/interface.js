@@ -298,6 +298,13 @@ class WidgetNumber {
         return Number.isFinite(precision) ? LiteGraph.clamp(Math.trunc(precision), 0, 10) : 0;
     }
 
+    onGetPropertyInfo(name) {
+        if (name === "value") {
+            const { min, max, step } = this.properties;
+            return { type: "number", min, max, step };
+        }
+    }
+
     onPropertyChanged(name, value) {
         if (this.compactWidget && ["min", "max", "step"].includes(name)) this.compactWidget.options[name] = value;
     }
@@ -689,75 +696,177 @@ class WidgetProgress {
 LiteGraph.registerNodeType("widget/progress", WidgetProgress);
 
 
+// Keep grapheme clusters together when an identifier or a word is wider than the node.
+const textSegments = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter() : null;
+const textPadding = 20;
+
+function* textCharacters(text) {
+    if (!textSegments) yield* text;
+    else for (const part of textSegments.segment(text)) yield part.segment;
+}
+
+function layoutWidgetText(ctx, text, width, maxLines, wrap) {
+    const lines = [];
+    const clip = Number.isFinite(maxLines);
+    const fits = line => ctx.measureText(line).width <= width;
+    const ellipsis = line => {
+        let prefix = "";
+        for (const char of textCharacters(line)) {
+            if (!fits(prefix + char + "…")) break;
+            prefix += char;
+        }
+        return prefix.trimEnd() + "…";
+    };
+    // Stop at the first hidden row. A live input may contain a very long document.
+    for (const paragraph of text.split("\n", clip ? maxLines + 1 : undefined)) {
+        if (lines.length === maxLines) {
+            lines[maxLines - 1] = ellipsis(lines[maxLines - 1]);
+            break;
+        }
+        if (!wrap || fits(paragraph)) {
+            lines.push(clip && !wrap && !fits(paragraph) ? ellipsis(paragraph) : paragraph);
+            continue;
+        }
+        let line = "";
+        for (const char of textCharacters(paragraph)) {
+            if (line && !fits(line + char)) {
+                if (lines.length + 1 === maxLines) {
+                    lines.push(ellipsis(line));
+                    return lines;
+                }
+                const split = /\s/.test(char) ? line.length : line.lastIndexOf(" ");
+                lines.push(split > 0 ? line.slice(0, split).trimEnd() : line);
+                line = split > 0 ? line.slice(split).trimStart() : "";
+                if (/\s/.test(char)) continue;
+            }
+            line += char;
+        }
+        lines.push(line);
+    }
+    return lines;
+}
+
 class WidgetText {
     static inputProperties = { value: "" };
-
     static title = "Text";
     static desc = "Display a text or numeric value.";
-    static def = { usage: "Connect a value or set the saved text. Use decimals to format numbers and align to position the text." };
-
+    static def = { usage: "Double-click to edit multiline text or connect a value. Resize to reflow the text. Turn off clip to let it extend outside the node. Use decimals to format numbers." };
     constructor() {
-        this.addInput("", 0);
-        this.properties = {
-            value: "...",
-            font: "Arial",
-            fontsize: 18,
-            color: "#AAA",
-            align: "left",
-            glowSize: 0,
-            decimals: 1,
-        };
+        this.addInput("", 0, { autoInputWidget: false, showValue: false });
+        this.size = [240, 92];
+        this.addProperty("value", "...", "text", { label: "Text", multiline: true });
+        this.addProperty("wrap", true, "boolean", { section: "Layout", label: "Wrap lines", tooltip: "Wrap long lines to the node width" });
+        this.addProperty("clip", true, "boolean", { section: "Layout", label: "Clip to node", tooltip: "Keep text and glow inside the node" });
+        this.addProperty("align", "left", "enum", { section: "Layout", label: "Alignment", values: ["left", "center", "right"] });
+        this.addProperty("collapsedText", "preview", "enum", {
+            section: "Layout", label: "Collapsed text", values: ["preview", "first line", "title", "title + value"],
+        });
+        this.addProperty("font", "Arial", "string", { section: "Appearance", label: "Font", multiline: false });
+        this.addProperty("fontsize", 16, "number", { section: "Appearance", label: "Font size", min: 1, step: 1 });
+        this.addProperty("color", "#dddddd", "string", { section: "Appearance", label: "Color", editor: "color", multiline: false });
+        this.addProperty("glowSize", 0, "number", { section: "Appearance", label: "Glow", min: 0 });
+        this.addProperty("decimals", 1, "int", { section: "Numbers", label: "Decimal places", min: 0, max: 100 });
     }
 
-    // A scheduled display pulls its upstream ON_REQUEST nodes before it redraws.
+    onConfigure(data) {
+        // Text saved before wrapping existed keeps its look: whole lines, not cut at the node.
+        const saved = data?.properties;
+        if (saved && !Object.hasOwn(saved, "wrap") && !Object.hasOwn(saved, "clip")) {
+            this.properties.wrap = this.properties.clip = false;
+            this.properties.collapsedText = "title";
+        }
+        // Old documents can replace the input. The body already displays its value.
+        const input = this.inputs.find(slot => slot.name === "");
+        if (input) {
+            input.autoInputWidget = false;
+            input.showValue = false;
+        }
+    }
+
+    displayText() {
+        const value = this.getInputOrProperty("", "value");
+        if (typeof value === "number") return value.toFixed(Math.max(0, Math.min(100, Number(this.properties.decimals) || 0)));
+        if (typeof value === "string") return value.replace(/\r\n?|\\n/g, "\n");
+        return typeof value === "boolean" ? String(value) : "";
+    }
+
+    getCollapsedText() {
+        const mode = this.properties.collapsedText;
+        if (mode === "title") return this.title;
+        const text = this.displayText();
+        const value = mode === "first line" ? text.split("\n", 1)[0] : text;
+        const preview = value.trim().replace(/\s+/g, " ") || "(empty)";
+        const summary = mode === "title + value" ? this.title + " · " + preview : preview;
+        return summary.length > 80 ? summary.slice(0, 79) + "…" : summary;
+    }
+
     onExecute() {
         this.setDirtyCanvas(true);
     }
 
-    getTextLines() {
-        const value = this.getInputOrProperty("", "value");
-        if (typeof value !== "string" && typeof value !== "number") return [];
-        const text = typeof value === "number" ? value.toFixed(widgetDecimals(this.properties.decimals)) : value;
-        return text.split(/\r\n|[\r\n]|\\n/);
+    onDblClick(event, _pos, canvas) {
+        if (this.inputs.some(slot => slot.name === "" && slot.link != null)) return;
+        canvas.showEditPropertyValue(this, "value", { event });
+        return true;
+    }
+
+    // Leave room for controls and extra sockets explicitly exposed in Details.
+    displayTop() {
+        const rows = this.widgets?.length || this.inputs.some(slot => slot.name && this._takesSlotRow(true, slot)) ||
+            this.outputs?.some(slot => this._takesSlotRow(false, slot));
+        return rows ? this.computeSize()[1] : 0;
     }
 
     onDrawForeground(ctx) {
-        const lines = this.getTextLines();
-        const { color, align, font, glowSize } = this.properties;
-        const fontsize = Number(this.properties.fontsize);
-        if (!Number.isFinite(fontsize) || fontsize <= 0) return;
-
+        if (this.flags?.collapsed) return;
+        const { font, fontsize, color, align, glowSize, wrap, clip } = this.properties;
+        const size = Math.max(1, Number(fontsize) || 16);
+        const lineHeight = Math.ceil(size * 1.25);
+        const [width, height] = this.size;
+        const available = Math.max(1, width - 2 * textPadding);
+        ctx.save();
+        const top = this.displayTop();
+        if (clip && top >= height) { ctx.restore(); return; }
+        const maxLines = clip ? Math.max(1, Math.floor((height - top - 8) / lineHeight)) : Infinity;
+        const text = this.displayText();
+        if (clip) {
+            ctx.beginPath();
+            ctx.rect(0, top, width, height - top);
+            ctx.clip();
+        }
+        ctx.font = size + "px " + font;
         ctx.fillStyle = color;
-        ctx.shadowColor = glowSize ? color : "transparent";
+        ctx.textAlign = align === "right" || align === "center" ? align : "left";
+        ctx.textBaseline = "middle";
+        ctx.shadowColor = glowSize > 0 ? color : "transparent";
         ctx.shadowOffsetX = ctx.shadowOffsetY = 0;
-        ctx.shadowBlur = Number(glowSize) || 0;
-        ctx.textAlign = align;
-        ctx.font = fontsize + "px " + font;
-        const x = align === "center" ? this.size[0] * 0.5 : align === "left" || align === "start" ? 15 : this.size[0] - 15;
-        for (const [index, text] of lines.entries()) ctx.fillText(text, x, fontsize * (index + 0.85));
-        ctx.shadowColor = "transparent";
-        ctx.textAlign = "left";
-        this.last_ctx = ctx;
+        ctx.shadowBlur = Math.max(0, Number(glowSize) || 0);
+
+        const last = this._layout;
+        if (!last || last.text !== text || last.font !== ctx.font || last.available !== available ||
+            last.wrap !== wrap || last.maxLines !== maxLines) {
+            this._layout = { text, font: ctx.font, available, wrap, maxLines,
+                lines: layoutWidgetText(ctx, text, available, maxLines, wrap) };
+        }
+        const x = align === "center" ? width / 2 : align === "right" ? width - textPadding : textPadding;
+        const y = top + Math.min(Math.max(0, height - top) / 2, 6 + lineHeight / 2);
+        this._layout.lines.forEach((line, index) => ctx.fillText(line, x, y + index * lineHeight));
+        ctx.restore();
     }
 
     resize() {
-        const ctx = this.last_ctx;
-        const lines = this.getTextLines();
-        const fontsize = Number(this.properties.fontsize);
-        if (!ctx || !lines.length || !Number.isFinite(fontsize) || fontsize <= 0) return;
-
+        const ctx = this.getDefaultCanvas()?.ctx;
+        if (!ctx) return;
+        const size = Math.max(1, Number(this.properties.fontsize) || 16);
+        const lines = this.displayText().split("\n");
         ctx.save();
-        ctx.font = fontsize + "px " + this.properties.font;
+        const top = this.displayTop();
+        ctx.font = size + "px " + this.properties.font;
         const width = lines.reduce((max, line) => Math.max(max, ctx.measureText(line).width), 0);
         ctx.restore();
-        this.setSize([width + 20, 4 + lines.length * fontsize]);
+        this.setSize([Math.max(LiteGraph.NODE_MIN_WIDTH, Math.ceil(width) + 2 * textPadding), top + 12 + lines.length * Math.ceil(size * 1.25)]);
+        this.setDirtyCanvas(true, true);
     }
-
-    static widgets = [
-        { name: "resize", text: "Resize box", type: "button" },
-        { name: "led_text", text: "LED", type: "minibutton" },
-        { name: "normal_text", text: "Normal", type: "minibutton" },
-    ];
 }
 LiteGraph.registerNodeType("widget/text", WidgetText);
 

@@ -867,6 +867,7 @@
  * The former classes (.property, .property_name, .property_value, .bool-on, .settings) stay on
  * the same elements. */
 
+.graphdialog.value-editor,
 .litegraph.dialog.lg-panel {
     --lg-panel-bg: #232425;
     --lg-panel-bg-raised: #2b2c2e;
@@ -886,7 +887,9 @@
     --lg-panel-font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
     --lg-panel-mono: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --lg-panel-label-width: 40%;
+}
 
+.litegraph.dialog.lg-panel {
     display: flex;
     flex-direction: column;
     background: var(--lg-panel-bg);
@@ -969,6 +972,7 @@
 .litegraph.dialog.lg-panel .lg-help-btn:hover,
 .litegraph.dialog.lg-panel .lg-reset:hover { color: #fff; background: var(--lg-panel-hover); }
 .litegraph.dialog.lg-panel .lg-icon-btn.active { color: var(--lg-panel-accent-fg); background: var(--lg-panel-accent); }
+.graphdialog.value-editor button:focus-visible,
 .litegraph.dialog.lg-panel button:focus-visible,
 .litegraph.dialog.lg-panel .lg-input:focus-visible,
 .litegraph.dialog.lg-panel summary:focus-visible {
@@ -1061,6 +1065,7 @@
     flex: none;
 }
 .litegraph.dialog.lg-panel .dialog-footer:empty { display: none; }
+.graphdialog.value-editor button,
 .litegraph.dialog.lg-panel .btn,
 .litegraph.dialog.lg-panel .lg-btn {
     border: 1px solid var(--lg-panel-input-border);
@@ -1071,10 +1076,56 @@
     font: inherit;
     cursor: pointer;
 }
+.graphdialog.value-editor button:hover,
 .litegraph.dialog.lg-panel .btn:hover,
 .litegraph.dialog.lg-panel .lg-btn:hover { background: var(--lg-panel-hover); color: #fff; }
 .litegraph.dialog.lg-panel .btn.delete { margin-left: auto; }
 .litegraph.dialog.lg-panel .btn.delete:hover { background: var(--lg-panel-danger); border-color: var(--lg-panel-danger); color: #000; }
+
+/* Keep editing controls at screen size regardless of graph zoom. */
+.litegraph .graphdialog.value-editor,
+.graphdialog.value-editor {
+    transform: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "label label close" "field field apply" "hint hint hint";
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    width: min(320px, 100%);
+    max-height: 100%;
+    overflow: auto;
+    padding: 8px 12px 12px;
+    border-radius: var(--lg-panel-radius);
+    background: var(--lg-panel-bg);
+    color: var(--lg-panel-fg);
+    border: 1px solid var(--lg-panel-border);
+    font: var(--lg-panel-font);
+    z-index: 11;
+}
+.graphdialog.value-editor .name { grid-area: label; min-width: 0; font: inherit; font-weight: 600; overflow-wrap: anywhere; }
+.graphdialog.value-editor button { margin: 0; padding: 4px 10px; }
+.graphdialog.value-editor .apply { grid-area: apply; background: var(--lg-panel-accent); color: var(--lg-panel-accent-fg); }
+.graphdialog.value-editor .cancel { grid-area: close; justify-self: end; padding: 2px 6px; background: transparent; color: var(--lg-panel-muted); border: 0; }
+.graphdialog.value-editor .apply:hover { filter: brightness(1.12); }
+.graphdialog.value-editor button:disabled { opacity: 0.5; cursor: default; }
+.graphdialog.value-editor .value { grid-area: field; margin: 0; user-select: text; }
+.graphdialog.value-editor .hint { grid-area: hint; color: var(--lg-panel-muted); font-size: 12px; overflow-wrap: anywhere; }
+.graphdialog.value-editor .hint:empty { display: none; }
+.graphdialog.value-editor [aria-invalid=true] ~ .hint { color: var(--lg-panel-danger); }
+.graphdialog.value-editor.multiline {
+    grid-template-areas: "label label close" "field field field" "hint hint apply";
+    width: min(520px, 100%);
+}
+.graphdialog.value-editor.multiline .value { height: min(32vh, 300px); min-height: 6em; resize: vertical; }
+.graphdialog.value-editor.numeric {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "label label label close" "minus field plus apply" "hint hint hint hint";
+    font-variant-numeric: tabular-nums;
+}
+.graphdialog.value-editor .decrease { grid-area: minus; }
+.graphdialog.value-editor .increase { grid-area: plus; }
+.graphdialog.value-editor.numeric .value { text-align: right; }
 
 /* sections */
 .litegraph.dialog.lg-panel .lg-section { border-bottom: 1px solid var(--lg-panel-line); }
@@ -1181,7 +1232,8 @@
 .litegraph.dialog.lg-panel .lg-readonly-row .property_name { opacity: 0.85; }
 .litegraph.dialog.lg-panel .lg-experimental .lg-label::after { content: " β"; color: var(--lg-panel-accent); }
 
-/* editors */
+/* Shared canvas value editors and Details fields */
+.graphdialog.value-editor .value,
 .litegraph.dialog.lg-panel .lg-input {
     box-sizing: border-box;
     width: 100%;
@@ -1193,11 +1245,30 @@
     border-radius: 4px;
     font: inherit;
 }
+.graphdialog.value-editor .value:hover,
 .litegraph.dialog.lg-panel .lg-input:hover { border-color: #55575a; }
+.graphdialog.value-editor .value:focus,
 .litegraph.dialog.lg-panel .lg-input:focus { border-color: var(--lg-panel-accent); outline: none; }
 .litegraph.dialog.lg-panel .lg-input[readonly],
 .litegraph.dialog.lg-panel .lg-input:disabled { opacity: 0.65; }
 .litegraph.dialog.lg-panel select.lg-input { padding: 3px 4px; }
+.litegraph.dialog.lg-panel .lg-multiline > .property_name + .property_value {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-top: 5px;
+}
+.litegraph.dialog.lg-panel .lg-multiline .lg-row-tail { grid-column: 2 / -1; grid-row: 1; }
+.graphdialog.value-editor.multiline .value,
+.litegraph.dialog.lg-panel .lg-multiline .lg-textarea { line-height: 1.45; padding: 6px 8px; user-select: text; }
+.litegraph.dialog.lg-panel .lg-multiline .lg-readonly {
+    display: block;
+    white-space: pre-wrap;
+    max-height: 240px;
+    overflow: auto;
+    user-select: text;
+}
+.graphdialog.value-editor:not(.multiline) textarea.value,
+.litegraph.dialog.lg-panel textarea.lg-input:not(.lg-textarea) { resize: none; white-space: pre; overflow: hidden; }
 .litegraph.dialog.lg-panel .lg-textarea { resize: vertical; min-height: 26px; }
 .litegraph.dialog.lg-panel .lg-mono { font: var(--lg-panel-mono); }
 .litegraph.dialog.lg-panel .lg-readonly { color: var(--lg-panel-fg); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

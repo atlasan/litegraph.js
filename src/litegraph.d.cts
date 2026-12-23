@@ -27,6 +27,8 @@ export interface INodeSlot {
     /** Optional display-only glyph or emoji; never interpreted as a URL or markup. */
     label_icon?: string;
     label_mode?: "text" | "icon+text" | "icon";
+    /** Set to false when the node body already displays this socket's connected value. */
+    showValue?: boolean;
     dir?:
         | typeof LiteGraph.UP
         | typeof LiteGraph.RIGHT
@@ -1137,6 +1139,8 @@ export declare class LGraphNode {
     /** sets the execution status; null clears it */
     setExecutionStatus(status: ExecutionStatus | null, message?: string): ExecutionStateMessage | null;
     getTitle(): string;
+    /** Optional custom summary in place of a collapsed control. */
+    getCollapsedText?(): string;
     /** sets the value of a property */
     setProperty(name: string, value: any): void;
     /** sets the output data */
@@ -2478,7 +2482,17 @@ export declare class LGraphCanvas {
         value: any,
         callback: Function,
         event?: any,
-        multiline?: boolean
+        options?: boolean | {
+            type?: "number" | "int" | "string" | "text";
+            multiline?: boolean;
+            singleWord?: boolean;
+            maxLength?: number;
+            placeholder?: string;
+            min?: number;
+            max?: number;
+            step?: number;
+            unit?: string;
+        }
     ): HTMLDivElement;
     /** opens the node search box (NodeSearchBox) and returns its dialog element (also `search_box`) */
     showSearchBox(event?: MouseEvent | null, options?: NodeSearchBoxOptions): (HTMLElement & { close(restoreFocus?: boolean): void; searchBox: NodeSearchBox }) | null;
