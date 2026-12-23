@@ -6,6 +6,7 @@ import DefaultLibraryManager, {
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
+import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -179,4 +180,21 @@ void extensionNames; void firstExtension; void quickKeys;
     const sameGraph: LGraph = headless;
     const coreGraph: LGraph = new CoreGraph();
     void [loaded, running, sameGraph, coreGraph, HeadlessLoader, new HeadlessLibraryManager()];
+}
+
+// the compile entry: a node type with its compiled form, a plan and a stepper
+{
+    class Twice extends LGraphNode {
+        static def = {
+            compile: { closure: (_node, io) => { const a = io.in(0), out = io.out(0); return (v) => { v[out] = v[a] * 2; }; } } satisfies CompiledForm<Twice>,
+        };
+    }
+    const graph = new LGraph();
+    const plan = compileGraph(graph);
+    if (plan.ok) { plan.step(0.5); const value: unknown = plan.value(1, 0); plan.flush(); void value; }
+    // @ts-expect-error a refused graph has no step
+    else plan.step(0.5);
+    const stepper = createCompiledStepper(graph, { onChange: ({ compiled, issues }) => void [compiled, issues.length] });
+    const running: boolean = stepper.step({ dt: 0.1 });
+    void [Twice, running];
 }

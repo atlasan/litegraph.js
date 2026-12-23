@@ -273,6 +273,42 @@ LiteGraph.getNodeDefinition("events/timer").execution;  // { ticks: true, modes:
 - A new node of a declared type gets its model's default mode when it is added; a loaded node keeps its stored mode.
 - `graph.checkExecution()` returns `{model, issues}`: an invalid model or mode, a `ticks` node that is not stepped (also inside a non-ALWAYS subgraph node), an ON_REQUEST event emitter, a loop without a body, a pure node left ALWAYS, and a loop input that comes from a volatile ON_REQUEST node (`volatile-loop-input`: the loop reads it once, while a body that reads it again gets a new value per iteration). A root graph emits `execution-check {report}` after loading when someone listens; the setting `LiteGraph.Node.ExecutionBadge` (on in the Editor) shows the issues as node badges.
 
+### Compiled graphs
+
+A graph that only computes can run as a compiled plan: closures with every slot resolved in advance, no engine work per node. `@litegraph/litegraph/compile` is a separate entry; load it beside any other one. It uses no `eval`, so it works with scripts disabled.
+
+```js
+import { LGraph } from "@litegraph/litegraph/headless";
+import { createCompiledStepper } from "@litegraph/litegraph/compile";
+
+const stepper = createCompiledStepper(graph, {
+    onChange: ({ compiled, issues }) => console.log(compiled ? "compiled" : issues),
+});
+stepper.step({ dt: 1 / 60 }); // instead of graph.step
+stepper.value(node, 0);       // the current value of an output
+stepper.flush();              // write the values back, for the editor or a save
+```
+
+The stepper runs the engine while a graph cannot be compiled, and switches by itself after an edit. `compileGraph(graph)` gives the plan alone: `{ok, issues, step(time), value, flush, isCurrent}`. It skips the check for edits in every step, which is several times faster; call `isCurrent()` yourself after anything may have changed.
+
+**What compiles.** The whole graph or nothing: `issues` lists every blocking node with its reason. Most Math nodes, the vector nodes of Math3D, the pure Logic nodes, constants, simple controls, Watch and subgraphs compile (`BUILTIN_COMPILED_FORMS` lists the types). A graph with connected events, On Event or On Trigger nodes, execution hooks, step listeners, promoted subgraph widgets, inputs bound to a property or a feedback loop stays on the engine.
+
+**What differs.** Values are exactly the engine's. Until `flush()`, links and outputs keep their old data and a Watch shows its old value. Execution state, `execution-step` and the call counters are not updated. An error in a node reaches the caller of `step`, with the node as `error.node`; `config.on_error` does not apply.
+
+**Your own node types** declare their form next to `onExecute`, and it must set the same values:
+
+```js
+class Twice {
+    static def = { compile: { closure(node, io) {
+        const a = io.in(0), out = io.out(0);  // positions in the value array
+        return (values) => { values[out] = values[a] * 2; };
+    } } };
+    onExecute() { this.setOutputData(0, this.getInputData(0) * 2); }
+}
+```
+
+`io.inOr(name)` is `getInputOrProperty`, `io.widget(name)` is `getWidgetValue`, and `io.keep(slot)` is an output that a step may leave as it was. A property read while compiling stays fixed until an edit; list the properties the node writes itself in `state`. Throw to refuse the node with a reason. A subclass that overrides `onExecute` needs its own form.
+
 ### Loops
 
 FOR, ForEach and WHILE deliver their body immediately in every model but `legacy`, fire `completed` when done, and stop within the loop on `break`. Each iteration is a call scope. Under `ancestors`, compute the loop's data with pure ON_REQUEST nodes: deterministic ones re-run only when the loop changed their inputs, volatile ones (`math/rand`) once per iteration.

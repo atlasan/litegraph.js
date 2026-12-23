@@ -41,7 +41,7 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/; npm run graphrunner on Node
 | `bun run check:all` | `check` plus the milestone snapshot comparison |
 | `bun run ci:local` | The [local CI](#local-ci): the workflow's steps in a clean clone of a commit, with a proof report. Run it before a merge into `LG/dev` or a PR to `master` |
 | `bun run ci:github` | The switch for the GitHub workflow (off by default): `status`, `on`, `off` |
-| `bun run check:types` | Strict ESM and CJS consumers against the published declarations, plus export parity with the built modules: each entry's ESM and CommonJS declarations, `./core` and `./headless` included |
+| `bun run check:types` | Strict ESM and CJS consumers against the published declarations, plus export parity with the built modules: each entry's ESM and CommonJS declarations, `./core`, `./headless` and `./compile` included |
 | `bun run check:build` | Every local bundle loads and runs a graph; the package contents, the exports map and each entry in ESM and CommonJS; the headless bundles hold no class from a `HEADLESS_EXCLUDED` module and run with no canvas side. Included in `check` |
 | `bun run lint` | ESLint, with warnings (the gate fails on errors only) |
 | `bun run docs` | JSDoc from `src/` into [docs/api](api/index.html); the plugin `docs/jsdoc-ts-types.cjs` turns TypeScript-style types JSDoc cannot parse into `function` / `Object` / `*` and keeps the original in the description |
@@ -234,9 +234,10 @@ Review the snapshot changes with the milestone. After the milestone commit exist
 | `@litegraph/litegraph/core` | Graph classes only, initialized and ready for registration |
 | `@litegraph/litegraph/node` | Adds Node-only nodes (`sys`, `process`, `network`); CommonJS under both import styles |
 | `@litegraph/litegraph/headless` | Graph classes and the compute nodes without the canvas, DOM and editor modules; runs saved graphs on a host clock |
+| `@litegraph/litegraph/compile` | [Compiled execution](guide.md#compiled-graphs); holds no core, works on the LiteGraph loaded beside it |
 | `build/litegraph.js` | Browser bundle |
 
-The `.`, `./core`, `./headless` and `./node` entries support ESM and CommonJS (`moduleResolution: "NodeNext"`). Prefer named imports: the historical ESM default export is `LibraryManager`.
+The `.`, `./core`, `./headless`, `./compile` and `./node` entries support ESM and CommonJS (`moduleResolution: "NodeNext"`). Prefer named imports: the historical ESM default export is `LibraryManager`.
 
 Importing directly from `src/` requires initialization after the classes load (`src/init_litegraph.js`). Bundles initialize themselves.
 

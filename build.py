@@ -230,6 +230,13 @@ js_files_lists.append({
 })
 # --- end headless entry ----------------------------------------------------------------------------
 
+# Compiled execution (package export "./compile", decision 0015): no core module inside, it works on
+# the LiteGraph the page or process already loaded.
+js_files_lists.append({
+    "output_filename": "litegraph.compile.js",
+    "js_files": ["./src/compile/forms.js", "./src/compile/plan.js"],
+})
+
 # Core exports the extension sources import from other modules.
 EXTENSION_CORE_IMPORTS = ["LiteGraph", "LinkConnector", "SubgraphDefs"]
 

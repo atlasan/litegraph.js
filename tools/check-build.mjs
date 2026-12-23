@@ -30,7 +30,11 @@ for (const dir of ['build', 'build_node']) {
     assert.equal(syntax.status, 0, syntax.stderr);
     // the extensions module imports its core bundle and registers nothing until asked
     const extensions = file.startsWith('litegraph.extensions.');
-    const code = extensions
+    // the compile entry holds no core: it works on the LiteGraph loaded beside it
+    const compile = file.startsWith('litegraph.compile.');
+    const code = compile
+      ? `const load = async (url) => { const m = await import(url); return m.default ?? m; }; const c = await load(${JSON.stringify(pathToFileURL(target).href)}); await import(${JSON.stringify(pathToFileURL(path.join(root, dir, file.replace('compile', 'headless'))).href)}); const g = new LiteGraph.LGraph(); const n = LiteGraph.createNode('math/tendTo'); g.add(n); const plan = c.compileGraph(g); if (!plan.ok) throw Error(JSON.stringify(plan.issues)); plan.step(0); if (plan.value(n) !== 0) throw Error('value');`
+      : extensions
       ? `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const core = await import(${JSON.stringify(pathToFileURL(path.join(root, dir, file.replace('extensions.', ''))).href)}); const lg = core.LiteGraph; if (m.BUNDLED_EXTENSIONS.some((def) => lg.extensions.has(def.name))) throw Error('registered on load'); const names = m.registerBundledExtensions({ except: ['litegraph.graph_status'] }); if (!names.includes('litegraph.reroutes') || names.includes('litegraph.graph_status') || !lg.extensions.has('litegraph.link_tools')) throw Error('registerBundledExtensions');`
       : `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const lg=m.LiteGraph || m.default?.LiteGraph; if(!lg?.LGraph || !lg.registered_node_types['graph/subgraph']) throw Error('Missing initialized exports'); const g=new lg.LGraph(); g.runStep(); g.clear();`;
     const smoke = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, encoding: 'utf8', timeout: 20000 });
@@ -49,7 +53,7 @@ assert.ifError(packed.error);
 assert.equal(packed.status, 0, packed.stderr);
 const files = JSON.parse(packed.stdout)[0].files.map((entry) => entry.path);
 assert.ok(files.includes('build_node/litegraph.cjs'));
-for (const file of ['src/litegraph.d.ts', 'src/litegraph.d.cts', 'src/litegraph.full.d.cts', 'src/litegraph.core.d.ts', 'src/litegraph.node.d.cts', 'src/litegraph.headless.d.ts', 'src/litegraph.headless.d.cts']) assert.ok(files.includes(file), `Missing declaration: ${file}`);
+for (const file of ['src/litegraph.d.ts', 'src/litegraph.d.cts', 'src/litegraph.full.d.cts', 'src/litegraph.core.d.ts', 'src/litegraph.node.d.cts', 'src/litegraph.headless.d.ts', 'src/litegraph.headless.d.cts', 'src/litegraph.compile.d.ts', 'src/litegraph.compile.d.cts']) assert.ok(files.includes(file), `Missing declaration: ${file}`);
 assert.ok(files.includes('build_node/litegraph_nodejs.full.cjs'));
 for (const code of ["const m=require('@litegraph/litegraph'); if(!m.LiteGraph) throw Error('CJS entry');", "import {LiteGraph} from '@litegraph/litegraph'; if(!LiteGraph) throw Error('ESM entry');"]) {
   const result = spawnSync(process.execPath, [code.startsWith('import') ? '--input-type=module' : '--input-type=commonjs', '-e', code], { cwd: root, encoding: 'utf8' });

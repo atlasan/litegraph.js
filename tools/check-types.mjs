@@ -60,6 +60,8 @@ await checkExports('src/litegraph.extensions.d.ts', 'build/litegraph.extensions.
 await checkExports('src/litegraph.d.cts', 'build_node/litegraph.core.cjs');
 await checkExports('src/litegraph.headless.d.ts', 'build/litegraph.headless.js');
 await checkExports('src/litegraph.headless.d.cts', 'build_node/litegraph.headless.cjs');
+await checkExports('src/litegraph.compile.d.ts', 'build/litegraph.compile.js');
+await checkExports('src/litegraph.compile.d.cts', 'build_node/litegraph.compile.cjs');
 
 // every typed event emitted in src/ is declared in one of the event maps
 const declarations = fs.readFileSync(path.join(root, 'src/litegraph.d.cts'), 'utf8');
