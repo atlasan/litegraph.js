@@ -158,6 +158,15 @@ lib_extensions_files = [
     "./src/extensions/bundled.js",
 ]
 
+# Graphs of other node editors (package export "./interop"). Optional and in no other bundle.
+lib_interop_files = [
+    "./src/extensions/interop_core.js",
+    "./src/extensions/interop_unreal.js",
+    "./src/extensions/interop_nodered.js",
+    "./src/extensions/interop_reactflow.js",
+    "./src/extensions/interop.js",
+]
+
 static_inclusions = [
 ]
 
@@ -198,6 +207,17 @@ js_files_lists = [
     {
         "output_filename": "litegraph.extensions.mini.js",
         "js_files": lib_extensions_files,
+        "esm_core": "./litegraph.mini.js",
+    },
+    # The same for graphs of other node editors: call registerInterop.
+    {
+        "output_filename": "litegraph.interop.js",
+        "js_files": lib_interop_files,
+        "esm_core": "./litegraph.js",
+    },
+    {
+        "output_filename": "litegraph.interop.mini.js",
+        "js_files": lib_interop_files,
         "esm_core": "./litegraph.mini.js",
     },
 ]

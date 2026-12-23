@@ -12,8 +12,10 @@ import { LiteGraph } from "./litegraph.js";
  *   `on[A-Z]…` callbacks and known runtime fields. Other unknown keys are kept for round trips.
  * - Malformed links (bad entries, duplicate ids) are errors; links naming unknown nodes or slots
  *   past the stored slots, and slot references to missing links, are warnings (configure() keeps
- *   them inert). `repair: true` removes all of them and the slot references to them, resets
- *   malformed slot data and clamps bad coordinates. Bounds and refused types are never repaired.
+ *   them inert). Two links into one input are a warning and kept: both deliver events, but the input
+ *   names only one. `repair: true` removes the malformed and dangling ones and the slot references
+ *   to them, resets malformed slot data and clamps bad coordinates. Bounds and refused types are
+ *   never repaired.
  * - `allowType(type, {path, node})` is asked about every node type (not about instances of a
  *   subgraph definition; the definition's own nodes are asked about). `false` or a string refuses.
  *
@@ -597,6 +599,12 @@ class Validation {
         const clean = this.value(link, path, 0, extra);
         if (clean === undefined) return undefined;
         valid.add(id);
+        if (target) {
+            const taken = (target.linked ??= new Map());
+            if (taken.has(entry.target_slot)) {
+                this.warn("input-has-several-links", path, `link ${entry.id} goes into input ${entry.target_slot} of node ${entry.target_id}, which link ${taken.get(entry.target_slot)} already uses`, extra);
+            } else taken.set(entry.target_slot, entry.id);
+        }
         return clean;
     }
 

@@ -436,6 +436,18 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
 - [Feature map](../memories/research/ecosystem-study/2026-12-20-comfyui-litegraph-feature-map.md#links-and-routing) L4, L5 and L8. Core owns undoable label and visibility edits, persistence and transfer. ComfyInterop translates object fields. The optional [Link tools extension](../../src/extensions/link_tools.js) owns menus, badge stacks and temporary reveal. See [model tests](../../test/link-presentation.test.js) and [canvas tests](../../test/link-tools.test.js).
 - L6 and L7 implemented in Link tools. Graph-local output aliases support typed input rebinding and moving an entire fan-out. Ctrl-click and Ctrl+Alt-drag select wires for batch actions and endpoint navigation. Core exposes socket menu contributions, box selection handlers and rectangle hit testing. [Guide](../../docs/guide.md#named-outputs) · [Firefox scenario](../../tools/browser/smoke.mjs).
 
+## Multi-format interop track
+
+Read, show, edit and write graphs of other node editors through one optional extension bundle ([plan](2026-12-23-multi-format-interop.md), accepted 2026-12-23; [seam audit](../audits/2026-12-23-graph-io-seams.md); [format survey](../memories/research/2026-12-23-node-editor-formats.md)). It runs beside the release work and changes no default behaviour.
+
+| Milestone | Content | Status |
+|---|---|---|
+| I1 | Groundwork, shared extension, Unreal view, Node-RED round trip | done ([record](../executions/2026-12-23-interop-first-slice.md)) |
+| I2 | Ctrl+V from the system clipboard, Copy as…, file drop | done ([record](../executions/2026-12-23-interop-clipboard.md)); Ctrl+V in Chromium needs one try by hand |
+| I3 | React Flow, Langflow, Flowise; Rete v1, Drawflow, BaklavaJS, JSON Canvas, n8n; Unreal write-back; command-line converter | React Flow, Langflow and Flowise done ([record](../executions/2026-12-23-interop-react-flow.md)); the rest next, each format independent |
+| I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | planned |
+| I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
+
 ## Host customization seams track
 
 - [Plan](2026-12-20-host-customization-seams.md), done on `LG/dev_host_customization` (2026-12-20). These seams came up when nunuStudio moved to LG/dev:

@@ -1738,6 +1738,45 @@
       }
     },
     {
+      "id": "other-editors",
+      "file": "features/other-editors.json",
+      "title": "Graphs of other node editors",
+      "description": "Paste graphs of Node-RED, Langflow, Flowise, React Flow or Unreal Engine, and copy all but Unreal back.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "clipboard",
+        "interop"
+      ],
+      "packs": [
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Copy this Node-RED flow: [{\"id\":\"a1\",\"type\":\"inject\",\"name\":\"Start\",\"x\":100,\"y\":60,\"wires\":[[\"b1\"]]},{\"id\":\"b1\",\"type\":\"debug\",\"name\":\"Show\",\"x\":300,\"y\":60,\"wires\":[]}]",
+          "Click empty canvas and press Ctrl+V. To read the report first, right-click and choose Paste from another editor instead.",
+          "Rename Start with a double click on its title. Right-click empty canvas and choose Copy as Node-RED: the text has the new name.",
+          "Copied nodes from an Unreal Engine Blueprint paste the same way; they are shown, but not written back yet.",
+          "Drop a Langflow or Flowise file on empty canvas and choose Add to graph. Change a title or a setting, then right-click and choose Copy as Langflow or Copy as Flowise."
+        ],
+        "expected": "Two linked nodes appear. They keep their data and do not run; the native nodes beside them still do.",
+        "settings": [
+          "Options → Settings → Extensions → Other editors",
+          "Options → Settings → search “credentials”"
+        ],
+        "extensions": [
+          "litegraph.interop",
+          "litegraph.interop.flowise",
+          "litegraph.interop.langflow",
+          "litegraph.interop.node-red",
+          "litegraph.interop.react-flow",
+          "litegraph.interop.unreal"
+        ]
+      }
+    },
+    {
       "id": "objects-json-historical",
       "file": "basics/objects_json.json",
       "title": "Objects and JSON",

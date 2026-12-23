@@ -1285,12 +1285,63 @@ LiteGraph.registerExtension({
 - **Canvas interaction hooks** (experimental). An extension can take part in what the pointer and keys do, before the core's basic behaviour. Each `canvas.add…` call returns a disposer (pass it to `scope.addDisposer`); handlers run by `{order}` (default 0), then registration, and a throwing handler is logged and skipped. The Reroute editing extension is built only on these.
   - `addPressHandler(kind, handler)`: a press on a `reroute`, a `wire`, a link's `marker` (the `hitTest` result with `pos`) or empty `canvas` (with `pos` and the `group` whose body is under it, or null); return true after setting `canvas.pointer` handlers (`onClick`, `onDoubleClick`, `onDragStart`, `finally`) to claim it.
   - `addLinkDragKeyHandler(handler)`: a key while a link is dragged (keybindings are paused then). `addClickConnectHandler(handler)`: a click while click-to-connect holds a wire.
+  - `addPasteKeyHandler(handler)`: the Paste command, run by a key, before LiteGraph's own clipboard is pasted. Return true to take over: the key keeps its browser default, so the document gets a `paste` event with the system clipboard. The events `selection-copied` and `graph-text-dropped` (cancelable: skip opening the file) cover the other two ways in and out; a host that opens dropped files itself calls `canvas.offerDroppedGraph(file, pos, open)`.
   - `addLinkDropTarget({hover, drop, draw})`: something other than a node that a dragged link can be dropped on; `canvas._linkDropTarget` holds the hovered one.
   - `addContextMenuHandler(handler)`: a right click outside nodes, before the canvas menu. `addOverlay(draw)`: draws over the links and reroutes, in graph space.
   - `addReleaseSettler(handler)`: routes the links made from the menus of a link released on empty space. `addNodeDragEndHandler(handler)`: the end of a node drag, inside its undo step.
   - `addBoxSelectionHandler((rect, event) => boolean)` receives a normalized graph-space Ctrl-drag rectangle. Return true to claim it. `linksInRectangle(rect)` checks the same sampled routes as pointer hit testing and returns each visible link once.
   - Menu locations `slot` (standard socket menu with `ctx.node` and `ctx.slot`), `link` (the link menu; `ctx.at` is the clicked point and segment) `link-release` (the menu of a link released on empty space; `ctx.dropped`) and `reroute` (the menu of a reroute; `ctx.reroute`, `ctx.links`; once, even when the reroute is shared) take menu contributions like `canvas` and `node`.
 - **Link release.** A `link-dropped-on-empty` listener can use `canvas.tryLinkReleaseAction(event, action)`. A priority-ordered listener can claim the drop by offering an available action or choosing `"none"`. An unavailable action leaves the drop open for later listeners or the canvas fallback. Other listeners still receive the event. [Callback order](callbacks.md#hooks-and-typed-events-at-the-same-point)
+
+## Graphs of other node editors
+
+The optional module `@litegraph/litegraph/interop` (`build/litegraph.interop.js`, or `.mini.js` over `litegraph.mini.js`) reads graphs copied from other node editors, shows them, and writes some of them back. No other bundle contains it, and it registers nothing until asked:
+
+```js
+import { registerInterop, Interop } from "@litegraph/litegraph/interop";
+registerInterop();                       // or { only: ["node-red"] }, { except: ["unreal"] }
+
+const result = Interop.insert(canvas, text);       // one undo step; result.ok, .issues, .nodes
+const { text: flows } = Interop.write(graph, { format: "node-red" });
+```
+
+| Format | Read | Write |
+|---|---|---|
+| Node-RED (`node-red`): flow JSON, whole files or a copied selection | yes | yes. Unchanged flows are written back equal; edits to titles, settings, places, wires and on/off are included, and copied nodes get new ids |
+| Langflow (`langflow`): exported flows | yes | yes, equal when unchanged; titles, notes, settings, places and wires are included |
+| Flowise (`flowise`): exported chatflows and agentflows | yes | yes, as Langflow |
+| React Flow (`react-flow`): `{nodes, edges}` of any app built on it | yes; ports the nodes do not state come from the wires | yes, as Langflow |
+| Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
+
+- **In the editor:** right-click the canvas → **Paste from another editor…**, paste, check the report, **Add to graph**. **Copy as Node-RED…** (or Langflow, Flowise, React Flow) appears once the graph has nodes of that format; it writes the selected ones, or all of them. A node's menu has **Show original data** and the same copy command. `editor_build.html` has this turned on.
+- **Ctrl+V:** with `LiteGraph.Interop.PasteDetection` on, Ctrl+V looks at the system clipboard. A graph it recognises lands at the pointer; notes such as removed credentials show as a notice, and a text it cannot read opens the dialog. Anything else pastes LiteGraph's own copy. Text fields and Ctrl+Shift+V work as before.
+- **Copy:** with `LiteGraph.Interop.CopyToSystemClipboard` on, copied nodes also go to the system clipboard as text. Turn it on together with paste detection: then the newest copy always wins, and nodes can be pasted into LiteGraph on another site, where they are checked like an opened file.
+- **Defaults:** both are off for library users and on in `editor_build.html`. A host turns them on for its users with `LiteGraph.settings.load({litegraph_settings: 1, values: {"LiteGraph.Interop.PasteDetection": true, "LiteGraph.Interop.CopyToSystemClipboard": true}}, {asDefaults: true})`.
+- **Dropped files:** a `.json` or `.txt` file with a recognised graph, dropped on empty canvas, opens the dialog with **Add to graph** and **Replace graph** (each one undo step). Other files open as before. `LiteGraph.Interop.FileDrop` (on) turns this off.
+- **These nodes do not run.** Every node of a format has the type `interop/<format>`. What the other editor called it and its original data are in `node.interop`, saved with the graph; its own settings are in `node.properties`. A graph opened without the module keeps them as missing nodes.
+- **Several wires into one input:** a LiteGraph input holds one link, so such an input gets one slot per wire, and writing joins them again.
+- **Reports:** what cannot be shown as it was is listed in `issues` (`{level, code, message, node?}`): wires to nodes that were not copied, wires from a node to itself, guessed inputs.
+- **Flows with a name or view** (Langflow, Flowise, React Flow) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
+- **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them.
+- **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
+- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow` or `flowise`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
+- **An app built on React Flow** needs only a profile that says where its titles, ports and settings are. Everything left out works as in React Flow:
+
+```js
+import { reactFlowFormat } from "@litegraph/litegraph/interop";
+Interop.registerFormat(reactFlowFormat({
+    id: "my-tool", title: "My tool", certainty: 0.95,
+    knows: (node) => node.type === "myNode",                       // recognises the tool's files
+    name: (node) => node.data.caption,
+    rename: (node, title) => { node.data.caption = title; },
+    ports: (node) => node.data.sockets.map((s) => ({ key: s.id, dir: s.isInput ? "in" : "out", name: s.name })),
+}));
+```
+
+Limits of these three formats: they have no on/off state here, so a disabled node is written as it was; Langflow files from before 1.0 are read, and a wire redrawn in one is written in the current style; a Langflow component's code is kept with the original data and is neither shown as a setting nor run.
+
+For ComfyUI workflows use `ComfyInterop` in the full and extensions bundles.
 
 ## Changes, saved state and execution state
 
@@ -1579,7 +1630,7 @@ profiles.canPerform("create", { graph, type: "network/http" });
 |---|---|
 | `create`, `delete`, `clone`, `connect`, `expose` | The matching graph and node methods, from any menu, key or script |
 | `edit` | Property, mode and other changes, undo, and every action in the row above plus paste, drop and templates: the graph is read-only |
-| `paste`, `drop` | Pasting and dropping on a canvas |
+| `paste`, `drop` | Pasting and dropping on a canvas, also [graphs of other editors](#graphs-of-other-node-editors) |
 | `import` | Opening documents: `graph.configureValidated()`, `graph.load()` and dropped files |
 | `run` | Every start, step and event; use it for a graph that must not run |
 | `trigger` | Actions started by hand while the graph is stopped |

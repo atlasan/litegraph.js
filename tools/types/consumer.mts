@@ -6,6 +6,7 @@ import DefaultLibraryManager, {
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
+import { registerInterop, reactFlowFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -190,3 +191,20 @@ void extensionNames; void firstExtension; void quickKeys;
     const coreGraph: LGraph = new CoreGraph();
     void [loaded, running, sameGraph, coreGraph, HeadlessLoader, new HeadlessLibraryManager()];
 }
+
+// graphs of other node editors: pick formats, add one, read and write
+const interopIds: string[] = registerInterop({ only: ['node-red'] });
+const removeFormat: () => void = Interop.registerFormat({
+    id: 'my-tool',
+    detect: (_text, json) => (json ? 1 : 0),
+    parse: (_text, _json, { issue }) => { issue('info', 'code', 'message'); return { nodes: [{ key: 'a', type: 't', title: 'T', pos: [0, 0], ports: [] }] }; },
+    write: (foreign) => JSON.stringify(foreign.nodes.map((node) => node.sourceKey)),
+});
+const removeTool: () => void = Interop.registerFormat(reactFlowFormat({ id: 'my-tool', title: 'My tool', knows: (item) => !!item.data?.mine, ports: () => [{ key: 'a', dir: 'in' }] }));
+void removeTool;
+declare const interopCanvas: Parameters<typeof Interop.insert>[0];
+const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !!on.graph);
+interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name.endsWith('.txt')) event.preventDefault(); });
+void stopPasteKeys;
+const interopRead: InteropReadResult = Interop.read('[]');
+void [interopIds, removeFormat, interopRead.issues[0]?.level];

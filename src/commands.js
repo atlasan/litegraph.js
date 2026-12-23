@@ -76,7 +76,7 @@ export class CommandRegistry {
         };
         add("edit.selectAll", "Select all nodes", "selection", canvas, ({ canvas }) => canvas.selectNodes(), ["ctrl+a", "meta+a"]);
         add("edit.copy", "Copy selection", "edit", canvas, ({ canvas }) => canvas.copyToClipboard(), ["ctrl+c", "meta+c"]);
-        add("edit.paste", "Paste", "edit", editable, ({ canvas }) => canvas.pasteFromClipboard(false), ["ctrl+v", "meta+v"]);
+        add("edit.paste", "Paste", "edit", editable, ({ canvas, event }) => canvas._offerPasteKey(event) || canvas.pasteFromClipboard(false), ["ctrl+v", "meta+v"]);
         add("edit.pasteLinked", "Paste with incoming links", "edit", editable, ({ canvas }) => canvas.pasteFromClipboard(true), ["ctrl+shift+v", "meta+shift+v"]);
         add("edit.delete", "Delete selection", "edit", editable, ({ canvas }) => canvas.deleteSelected(), ["delete"]);
         add("edit.backspace", "Delete selection (when Backspace deletion is enabled)", "edit", (ctx) => editable(ctx) && litegraph.backspace_delete, ({ canvas }) => canvas.deleteSelected(), ["backspace"]);
