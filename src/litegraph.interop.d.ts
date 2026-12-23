@@ -21,7 +21,12 @@ export interface InteropNode {
     type: string;
     title: string;
     pos: [number, number];
+    /** in LiteGraph units */
     size?: [number, number];
+    /** of the title bar */
+    color?: string;
+    /** the property whose text is shown in the node, as in a note */
+    body?: string;
     ports: InteropPort[];
     /** the node's own settings, editable in the graph */
     properties?: Record<string, unknown>;
@@ -53,6 +58,8 @@ export interface InteropWriteNode {
     pos: [number, number];
     /** the position it was read with */
     original?: [number, number];
+    /** the new size, when the node was read with one and it changed */
+    resized?: [number, number];
     properties: Record<string, unknown>;
     disabled: boolean;
     raw?: unknown;
@@ -140,6 +147,12 @@ export declare const reteFormat: InteropFormat;
 export declare const interopReteExtension: ExtensionDefinition;
 export declare const drawflowFormat: InteropFormat;
 export declare const interopDrawflowExtension: ExtensionDefinition;
+export declare const baklavaFormat: InteropFormat;
+export declare const interopBaklavaExtension: ExtensionDefinition;
+export declare const jsonCanvasFormat: InteropFormat;
+export declare const interopJsonCanvasExtension: ExtensionDefinition;
+export declare const n8nFormat: InteropFormat;
+export declare const interopN8nExtension: ExtensionDefinition;
 
 /** A node or edge as React Flow stores it, with the tool's own fields. */
 export interface ReactFlowNode { id: string; type?: string; position?: { x: number; y: number }; data?: any; [key: string]: any }
@@ -186,5 +199,5 @@ export declare const interopLangflowExtension: ExtensionDefinition;
 export declare const interopFlowiseExtension: ExtensionDefinition;
 /** The formats this module brings. */
 export declare const INTEROP_EXTENSIONS: ExtensionDefinition[];
-/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
+/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas", "n8n"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
 export declare function registerInterop(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];

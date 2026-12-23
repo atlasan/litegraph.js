@@ -268,6 +268,9 @@ export class LGraphNode {
             }
         });
 
+        // a restored size is a chosen one: adding the node to a graph (as a paste does) keeps it
+        if (info.size) LGraphNode._default_sizes.delete(this.size);
+
         if (!info.title) {
             this.title = this.constructor.title;
         }

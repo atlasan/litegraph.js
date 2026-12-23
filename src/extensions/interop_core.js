@@ -7,7 +7,8 @@ import { LiteGraph } from "../litegraph.js";
  *   pure functions: no canvas, no DOM. They live in their own modules (interop_unreal.js, …).
  * - A **foreign graph** is an in-memory description, never saved:
  *   `{nodes, edges, groups}` with
- *   node `{key, type, title, pos, size?, ports, properties?, raw?, disabled?, reroute?}`,
+ *   node `{key, type, title, pos, size?, color?, body?, ports, properties?, raw?, disabled?, reroute?}`
+ *   (`body`: the property whose text is shown in the node),
  *   port `{key, dir: "in"|"out", name, type, label?, multi?}`,
  *   edge `{from: {node, port}, to: {node, port}, points?: [[x, y], …]}` (bends, from source to target) and
  *   group `{key, title, bounding, color?, raw?}`. `raw` is the format's own: it comes back to `write`.
@@ -29,6 +30,9 @@ const INTEROP_PASTE_WAIT = 500; // ms for the browser's paste event before our o
 const INTEROP_TYPE = "interop/";
 const INTEROP_LIKELY = 0.5; // the least detection score that counts as recognised
 const INTEROP_MAX_ISSUES = 200;
+const INTEROP_BODY_TEXT = 4000; // characters of a note that are looked at to show it
+const INTEROP_BODY_LINE = 16;
+const INTEROP_BODY_SCALE = 0.4; // below this zoom a note's text is not drawn
 const INTEROP_SECRET = /(^token|api[-_]?key|password|passwd|secret|(access|auth|bearer|refresh)[-_]?token|private[-_]?key|credentials?)$/i;
 
 const interopFormats = new Map();
@@ -45,6 +49,28 @@ function interopReporter(issues) {
         if (issues.length < INTEROP_MAX_ISSUES) issues.push(interopIssue(level, code, message, node));
         else if (issues.length === INTEROP_MAX_ISSUES) issues.push(interopIssue("info", "more-issues", "More issues are not listed"));
     };
+}
+
+/** the lines of a text that fit a box; words longer than a line are cut */
+function interopWrap(ctx, text, width, limit) {
+    const lines = [];
+    for (const paragraph of text.slice(0, INTEROP_BODY_TEXT).split("\n")) {
+        let line = "";
+        for (let word of paragraph.trimEnd().split(" ")) {
+            const next = line ? `${line} ${word}` : word;
+            if (ctx.measureText(next).width <= width) {
+                line = next;
+                continue;
+            }
+            if (line) lines.push(line);
+            if (lines.length >= limit) return lines;
+            while (word.length > 1 && ctx.measureText(word).width > width) word = word.slice(0, Math.floor(word.length * 0.8));
+            line = word;
+        }
+        lines.push(line);
+        if (lines.length >= limit) break;
+    }
+    return lines.slice(0, limit);
 }
 
 /** the node class of one format; made on registration, when LGraphNode exists */
@@ -67,6 +93,25 @@ function interopNodeClass(format) {
 
         onSerialize(o) {
             o.interop = LiteGraph.cloneObject(this.interop);
+        }
+
+        /** the text of a note or card, plain, in the space under the slots */
+        onDrawForeground(ctx, canvas) {
+            const { body } = this.interop;
+            const text = body && this.properties?.[body];
+            if (typeof text !== "string" || !text || this.flags?.collapsed || canvas.ds.scale < INTEROP_BODY_SCALE) return;
+            const top = Math.max(this.inputs?.length ?? 0, this.outputs?.length ?? 0) * LiteGraph.NODE_SLOT_HEIGHT + 6;
+            const [width, height] = [this.size[0] - 20, this.size[1] - top - 4];
+            const limit = Math.floor(height / INTEROP_BODY_LINE);
+            if (limit < 1 || width < 20) return;
+            ctx.save();
+            ctx.font = `${LiteGraph.NODE_SUBTEXT_SIZE}px Arial`;
+            ctx.textAlign = "left";
+            ctx.fillStyle = LiteGraph.NODE_TEXT_COLOR;
+            const cached = this._interop_lines;
+            if (!cached || cached.text !== text || cached.width !== width || cached.limit !== limit) this._interop_lines = { text, width, limit, lines: interopWrap(ctx, text, width, limit) };
+            this._interop_lines.lines.forEach((line, i) => ctx.fillText(line, 10, top + (i + 0.75) * INTEROP_BODY_LINE));
+            ctx.restore();
         }
 
         /** a wire dropped on a used port that takes several goes to a free slot of the same port */
@@ -142,10 +187,11 @@ function interopBuild(format, foreign, report) {
         const pos = [node.pos[0] * scale[0], node.pos[1] * scale[1]];
         nodes.push({
             id: nodes.length + 1, type: INTEROP_TYPE + format.id, title: String(node.title || node.type), pos,
-            ...(node.size ? { size: [...node.size] } : {}),
+            ...(node.size ? { size: [...node.size] } : {}), ...(node.color ? { color: node.color } : {}),
             flags: {}, order: nodes.length, mode: node.disabled ? LiteGraph.NEVER : LiteGraph.ALWAYS,
             inputs: slots.inputs, outputs: slots.outputs, properties: node.properties ?? {},
             interop: { type: node.type, key: node.key, title: String(node.title || node.type), pos: [...node.pos], at: pos,
+                ...(node.size ? { size: [...node.size] } : {}), ...(node.body ? { body: node.body } : {}),
                 ...(node.raw !== undefined ? { raw: node.raw } : {}) },
         });
         index.set(node.key, place);
@@ -262,6 +308,7 @@ function interopExtract(format, graph, nodes, groups, report) {
             const data = LiteGraph.cloneObject(node.interop);
             return { key: keyOf.get(node.id), sourceKey: data.key, type: data.type, title: node.title, retitled: node.title !== data.title,
                 pos: position(node.pos, data), properties: LiteGraph.cloneObject(node.properties ?? {}), disabled: node.mode === LiteGraph.NEVER,
+                ...(data.size && [0, 1].some((axis) => Math.abs(node.size[axis] - data.size[axis]) >= 1) ? { resized: [0, 1].map((axis) => Math.round(node.size[axis] / scale[axis])) } : {}),
                 raw: data.raw, outputs: (node.outputs ?? []).map((output) => output.interop_port), original: data.pos };
         }),
         edges: [],
@@ -316,6 +363,27 @@ export const Interop = {
     /** @returns {Array<{id: string, title: string, support: {import: number, export: number}}>} */
     formats() {
         return interopSorted().map(({ id, title, support }) => ({ id, title, support: { ...support } }));
+    },
+
+    /**
+     * The part of a JSON file that `test` accepts: the file itself, or an entry one level inside it.
+     * @returns {{path: string|number|null, graph: object, more: number}|null} more: how many others there are
+     */
+    _find(json, test) {
+        if (test(json)) return { path: null, graph: json, more: 0 };
+        if (!json || typeof json !== "object") return null;
+        const paths = Object.keys(json).filter((key) => test(json[key]));
+        return paths.length ? { path: paths[0], graph: json[paths[0]], more: paths.length - 1 } : null;
+    },
+
+    /** the first line of a note, without Markdown or HTML marks */
+    _headline: (text) => String(text ?? "").replace(/<[^>]*>/g, " ").split("\n").map((line) => line.replace(/^[#>*\s-]+/, "").replace(/[*_`\s]+$/, "").trim()).find(Boolean)?.slice(0, 60) ?? "",
+
+    /** a note whose first line now reads `title`; null when the line cannot be found */
+    _retitle(text, title) {
+        const old = Interop._headline(text);
+        const at = old ? String(text).indexOf(old) : -1;
+        return at === -1 ? null : `${text.slice(0, at)}${title}${text.slice(at + old.length)}`;
     },
 
     /** does a field name say that it holds a credential? */
@@ -431,6 +499,7 @@ export const Interop = {
             // moves are measured from where things really landed: the graph may snap nodes to its grid
             for (const node of nodes) {
                 node.interop.at = [...node.pos];
+                if (node.interop.size) node.interop.size = [...node.size];
                 for (const input of node.inputs ?? []) {
                     if (!input.interop_points) continue;
                     canvas.graph.getRerouteChain(canvas.graph.links[input.link]).forEach((reroute, i) => {
@@ -802,7 +871,7 @@ export const interopExtension = {
         { id: INTEROP_COPY, name: "Copy also writes the system clipboard", default: false, type: "boolean",
             tooltip: "On: copied nodes also go to the system clipboard as text, so Ctrl+V always finds the newest copy, also in another browser or site. Off: they stay in LiteGraph's own clipboard." },
         { id: INTEROP_DROP, name: "Dropped files may be graphs of other editors", default: true, type: "boolean",
-            tooltip: "On: a dropped .json or .txt file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other." },
+            tooltip: "On: a dropped .json, .txt or .canvas file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other." },
     ],
     commands: [
         {

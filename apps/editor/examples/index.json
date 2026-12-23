@@ -1741,7 +1741,7 @@
       "id": "other-editors",
       "file": "features/other-editors.json",
       "title": "Graphs of other node editors",
-      "description": "Paste graphs of Node-RED, Langflow, Flowise, React Flow, Rete, Drawflow or Unreal Engine, and copy all but Unreal back.",
+      "description": "Paste graphs of Node-RED, n8n, Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, JSON Canvas or Unreal Engine, and copy all but Unreal back.",
       "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
@@ -1759,7 +1759,7 @@
           "Click empty canvas and press Ctrl+V. To read the report first, right-click and choose Paste from another editor instead.",
           "Rename Start with a double click on its title. Right-click empty canvas and choose Copy as Node-RED: the text has the new name.",
           "Copied nodes from an Unreal Engine Blueprint paste the same way; they are shown, but not written back yet.",
-          "Drop a file of Langflow, Flowise, React Flow, Rete v1 or Drawflow on empty canvas and choose Add to graph. Change a setting, then right-click and choose Copy as with the name of that editor."
+          "Drop a file of n8n, Langflow, Flowise, React Flow, Rete v1, Drawflow, BaklavaJS or Obsidian (.canvas) on empty canvas and choose Add to graph. Change a setting, then right-click and choose Copy as with the name of that editor."
         ],
         "expected": "Two linked nodes appear. They keep their data and do not run; the native nodes beside them still do.",
         "settings": [
@@ -1768,9 +1768,12 @@
         ],
         "extensions": [
           "litegraph.interop",
+          "litegraph.interop.baklava",
           "litegraph.interop.drawflow",
           "litegraph.interop.flowise",
+          "litegraph.interop.json-canvas",
           "litegraph.interop.langflow",
+          "litegraph.interop.n8n",
           "litegraph.interop.node-red",
           "litegraph.interop.react-flow",
           "litegraph.interop.rete",

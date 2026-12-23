@@ -165,6 +165,8 @@ lib_interop_files = [
     "./src/extensions/interop_nodered.js",
     "./src/extensions/interop_reactflow.js",
     "./src/extensions/interop_nodemap.js",
+    "./src/extensions/interop_wirelist.js",
+    "./src/extensions/interop_n8n.js",
     "./src/extensions/interop.js",
 ]
 

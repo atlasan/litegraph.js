@@ -3180,7 +3180,7 @@ export class LGraphCanvas {
     checkDropItem(e) {
         for (const dropped of e.dataTransfer.files) {
             const extension = LGraphCanvas.getFileExtension(dropped.name);
-            if (["json", "txt"].includes(extension) && !LiteGraph.node_types_by_file_extension[extension]) {
+            if (["json", "txt", "canvas"].includes(extension) && !LiteGraph.node_types_by_file_extension[extension]) {
                 this.offerDroppedGraph(dropped, [e.canvasX, e.canvasY]);
             }
         }
