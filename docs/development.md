@@ -328,7 +328,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 
 ### Shader acceptance
 
-For `glshaders.js`, native LiteGL resource changes or a host shader migration, run `bun run check:shaders` in addition to the required `bun run check` (or their `npm run` forms). It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.
+For `gltextures.js`, `glfx.js`, `glshaders.js`, native LiteGL resource changes or a host shader migration, run `bun run check:shaders` in addition to the required `bun run check` (or their `npm run` forms). It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. It then draws every texture and effect node with each number format it offers, except the camera node. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.
 
 ### Session and retention compatibility acceptance
 

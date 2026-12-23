@@ -103,8 +103,14 @@ LiteGraph.registerNodeType("math/converter", Converter);
 class Bypass {
 
     static title = "Bypass";
-    static desc = "Pass a value through generic ports.";
-    static usage = "Connect in to out through this node to bridge type declarations. The value is not converted or copied.";
+    static def = {
+        description: "Pass a value through generic ports.",
+        usage: "Connect in to out through this node to bridge type declarations. The value is not converted or copied.",
+        search_aliases: ["pass through"],
+        inputs: [{ name: "in", type: 0, tooltip: "Any value." }],
+        outputs: [{ name: "out", type: 0, tooltip: "The same value." }],
+        examples: [{ title: "The value is unchanged", inputs: { in: 5 }, outputs: { out: 5 } }],
+    };
 
     constructor() {
         this.addInput("in");
@@ -298,9 +304,25 @@ LiteGraph.registerNodeType("math/rand", MathRand);
 class MathNoise {
 
     static title = "Noise";
-    static keywords = ["perlin", "random"];
-    static desc = "Sample a continuous one-dimensional noise field.";
-    static usage = "Drive in with a changing coordinate. Seed shifts the sample location. Octaves, persistence and speed control detail. The same settings and coordinate reuse the session's noise table.";
+    static def = {
+        display_name: "Noise",
+        description: "Sample a continuous one-dimensional noise field.",
+        usage: "Drive in with a changing coordinate. Seed shifts the sample location. Octaves, persistence and speed control detail. The same settings and coordinate reuse the session's noise table.",
+        search_aliases: ["random curve", "wobble", "perlin 1d"],
+        keywords: ["perlin", "random"],
+        properties: {
+            min: { default: 0, description: "The lowest result." },
+            max: { default: 1, description: "The highest result." },
+            smooth: { default: true, description: "Ease between the random points instead of joining them with straight lines." },
+            seed: { default: 0, description: "Moves the sample position, for a different curve." },
+            octaves: { default: 1, description: "How many layers of finer noise to add." },
+            persistence: { default: 0.8, description: "How strong each finer layer is compared with the one before." },
+            speed: { default: 1, description: "Multiplies the input position." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "The position to sample, such as the time." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The noise at that position, between min and max." }],
+        examples: ["Connect Time in seconds to in: out wanders smoothly between min and max."],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -368,14 +390,25 @@ class MathNoise {
 
     static data = null;
 }
-LiteGraph.registerNodeType("math/noise", MathNoise);
 
 
 // generates spikes every random time
 class MathSpikes {
     static title = "Spikes";
-    static desc = "Generate smooth pulses at random time intervals.";
-    static usage = "Set min_time and max_time for the gap and duration for the pulse length, in seconds. The node advances with graph time.";
+    static def = {
+        display_name: "Random Pulses",
+        description: "Generate smooth pulses at random time intervals.",
+        usage: "Set min_time and max_time for the gap and duration for the pulse length, in seconds. The node advances with graph time.",
+        search_aliases: ["random pulse", "blink", "heartbeat"],
+        properties: {
+            min_time: { default: 1, description: "The shortest time between pulses, in seconds." },
+            max_time: { default: 2, description: "The longest time between pulses, in seconds." },
+            duration: { default: 0.2, description: "The length of a pulse, in seconds." },
+        },
+        inputs: [],
+        outputs: [{ name: "out", type: "number", tooltip: "0 between pulses, and up to 1 in the middle of a pulse." }],
+        examples: ["With min_time 1 and max_time 2, a short pulse starts every one to two seconds."],
+    };
     constructor() {
         this.addOutput("out", "number");
         this.addProperty("min_time", 1);
@@ -411,7 +444,6 @@ class MathSpikes {
         this.setOutputData(0, v);
     }
 }
-LiteGraph.registerNodeType("math/spikes", MathSpikes);
 
 
 // Math clamp
@@ -633,8 +665,19 @@ LiteGraph.registerNodeType("math/frac", MathFrac);
 class MathSmoothStep {
 
     static title = "Smoothstep";
-    static desc = "Ease a number between two edges with a cubic curve.";
-    static usage = "Connect in. Set A and B as the edges. For ascending edges, values below A produce 0 and values above B produce 1.";
+    static def = {
+        display_name: "Smoothstep",
+        description: "Ease a number between two edges with a cubic curve.",
+        usage: "Connect in. Set A and B as the edges. For ascending edges, values below A produce 0 and values above B produce 1.",
+        search_aliases: ["ease", "s curve", "fade between"],
+        properties: {
+            A: { default: 0, description: "The edge where the result is 0." },
+            B: { default: 1, description: "The edge where the result is 1." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "The number to ease." }],
+        outputs: [{ name: "out", type: "number", tooltip: "0 at A, 1 at B and a smooth curve between them." }],
+        examples: [{ title: "A quarter of the way", inputs: { in: 0.25 }, outputs: { out: 0.15625 } }],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -660,7 +703,6 @@ class MathSmoothStep {
         this.setOutputData(0, v);
     }
 }
-LiteGraph.registerNodeType("math/smoothstep", MathSmoothStep);
 
 
 class MathScale {
@@ -740,9 +782,19 @@ LiteGraph.registerNodeType("math/gate", Gate);
 class MathAverageFilter {
 
     static title = "Average";
-    static keywords = ["mean", "filter"];
-    static desc = "Average the latest samples in a rolling window.";
-    static usage = "Set samples to the window length. Unfilled positions count as zero. Resizing keeps the newest samples. The window is runtime state.";
+    static def = {
+        display_name: "Rolling Average",
+        description: "Average the latest samples in a rolling window.",
+        usage: "Set samples to the window length. Unfilled positions count as zero. Resizing keeps the newest samples. The window is runtime state.",
+        search_aliases: ["moving average", "running mean", "mean over time"],
+        keywords: ["mean", "filter"],
+        properties: {
+            samples: { default: 10, description: "How many samples to average." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "One sample per step." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The mean of the latest samples." }],
+        examples: ["With samples at 4 and a steady input of 8, out gives 2, 4, 6 and then stays at 8."],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -792,14 +844,23 @@ class MathAverageFilter {
         this.properties.samples = this._values.length;
     }
 }
-LiteGraph.registerNodeType("math/average", MathAverageFilter);
 
 
 class MathTendTo {
 
     static title = "TendTo";
-    static desc = "Move the output toward the current input on each execution.";
-    static usage = "Set factor to the fraction of the remaining difference to cover per execution. The first execution starts at the input value.";
+    static def = {
+        display_name: "Follow Value",
+        description: "Move the output toward the current input on each execution.",
+        usage: "Set factor to the fraction of the remaining difference to cover per execution. The first execution starts at the input value.",
+        search_aliases: ["ease to", "damp", "chase", "lag behind"],
+        properties: {
+            factor: { default: 0.1, description: "The part of the remaining difference to cover on each step, from 0 to 1." },
+        },
+        inputs: [{ name: "in", type: "number", tooltip: "The value to move toward." }],
+        outputs: [{ name: "out", type: "number", tooltip: "The current value on its way to the input." }],
+        examples: ["With factor 0.5 and an input that jumps from 0 to 8, out gives 4, 6, 7 and gets closer on every step."],
+    };
 
     constructor() {
         this.addInput("in", "number");
@@ -823,7 +884,6 @@ class MathTendTo {
         this.setOutputData(0, this._value);
     }
 }
-LiteGraph.registerNodeType("math/tendTo", MathTendTo);
 
 
 class MathOperation {
@@ -1457,9 +1517,24 @@ class MathFormula {
     static inputProperties = { x: "x", y: "y" };
 
     static title = "Formula";
-    static keywords = ["expression", "equation"];
-    static desc = "Evaluate a trusted JavaScript expression using x, y and graph time.";
-    static usage = "Enter an expression using x, y or TIME. The node evaluates only when LiteGraph.allow_scripts is enabled.";
+    static def = {
+        display_name: "Formula",
+        description: "Evaluate a trusted JavaScript expression using x, y and graph time.",
+        usage: "Enter an expression using x, y or TIME. The node evaluates only when LiteGraph.allow_scripts is enabled.",
+        search_aliases: ["expression", "equation", "calculate"],
+        keywords: ["expression", "equation"],
+        properties: {
+            x: { default: 1, description: "The value of x while its input is not connected." },
+            y: { default: 1, description: "The value of y while its input is not connected." },
+            formula: { default: "x+y", description: "A JavaScript expression with x, y and TIME." },
+        },
+        inputs: [
+            { name: "x", type: "number", property: "x", widget: false, tooltip: "The value of x in the formula." },
+            { name: "y", type: "number", property: "y", widget: false, tooltip: "The value of y in the formula." },
+        ],
+        outputs: [{ name: "", type: "number", tooltip: "The result of the formula." }],
+        examples: ["With LiteGraph.allow_scripts on, the formula x * y with x 3 and y 4 gives 12."],
+    };
 
     constructor() {
         this.addInput("x", "number", {nameLocked: true});
@@ -1524,186 +1599,34 @@ class MathFormula {
 
     static size = [160, 100];
 }
-LiteGraph.registerNodeType("math/formula", MathFormula);
 
-
-class Math3DVec2ToXY {
-
-    static title = "Vec2->XY";
-    static desc = "Split a vec2 into numeric components.";
-    static usage = "Connect a vec2 to publish x, y in order. Missing input clears the component outputs.";
-
-    constructor() {
-        this.addInput("vec2", "vec2");
-        this.addOutput("x", "number");
-        this.addOutput("y", "number");
-    }
-
-    onExecute() {
-        const vector = this.getInputData(0);
-        for (let i = 0; i < 2; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
-    }
-}
-LiteGraph.registerNodeType("math3d/vec2-to-xy", Math3DVec2ToXY);
-
-
-class Math3DXYToVec2 {
-    static inputProperties = { x: "x", y: "y" };
-
-    static title = "XY->Vec2";
-    static desc = "Build a vec2 from numeric components.";
-    static usage = "Connect x, y or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
-
-    constructor() {
-        this.addInputs([
-            ["x", "number"],
-            ["y", "number"],
-        ]);
-        this.addOutput("vec2", "vec2");
-        this.properties = { x: 0, y: 0 };
-        this._data = new Float32Array(2);
-    }
-
-    onExecute() {
-        const x = this.getInputOrProperty("x");
-        const y = this.getInputOrProperty("y");
-
-        var data = this._data;
-        data[0] = x;
-        data[1] = y;
-
-        this.setOutputData(0, data);
-    }
-}
-LiteGraph.registerNodeType("math3d/xy-to-vec2", Math3DXYToVec2);
-
-
-class Math3DVec3ToXYZ {
-
-    static title = "Vec3->XYZ";
-    static desc = "Split a vec3 into numeric components.";
-    static usage = "Connect a vec3 to publish x, y, z in order. Missing input clears the component outputs.";
-
-    constructor() {
-        this.addInput("vec3", "vec3");
-        this.addOutput("x", "number");
-        this.addOutput("y", "number");
-        this.addOutput("z", "number");
-    }
-
-    onExecute() {
-        const vector = this.getInputData(0);
-        for (let i = 0; i < 3; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
-    }
-}
-LiteGraph.registerNodeType("math3d/vec3-to-xyz", Math3DVec3ToXYZ);
-
-
-class Math3DXYZToVec3 {
-    static inputProperties = { x: "x", y: "y", z: "z" };
-
-    static title = "XYZ->Vec3";
-    static desc = "Build a vec3 from numeric components.";
-    static usage = "Connect x, y, z or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
-
-    constructor() {
-        this.addInputs([
-            ["x", "number"],
-            ["y", "number"],
-            ["z", "number"],
-        ]);
-        this.addOutput("vec3", "vec3");
-        this.properties = { x: 0, y: 0, z: 0 };
-        this._data = new Float32Array(3);
-    }
-
-    onExecute() {
-        const x = this.getInputOrProperty("x");
-        const y = this.getInputOrProperty("y");
-        const z = this.getInputOrProperty("z");
-
-        var data = this._data;
-        data[0] = x;
-        data[1] = y;
-        data[2] = z;
-
-        this.setOutputData(0, data);
-    }
-}
-LiteGraph.registerNodeType("math3d/xyz-to-vec3", Math3DXYZToVec3);
-
-
-class Math3DVec4ToXYZW {
-
-    static title = "Vec4->XYZW";
-    static desc = "Split a vec4 into numeric components.";
-    static usage = "Connect a vec4 to publish x, y, z, w in order. Missing input clears the component outputs.";
-
-    constructor() {
-        this.addInput("vec4", "vec4");
-        this.addOutput("x", "number");
-        this.addOutput("y", "number");
-        this.addOutput("z", "number");
-        this.addOutput("w", "number");
-    }
-
-    onExecute() {
-        const vector = this.getInputData(0);
-        for (let i = 0; i < 4; i++) this.setOutputData(i, vector == null ? vector : vector[i]);
-    }
-}
-LiteGraph.registerNodeType("math3d/vec4-to-xyzw", Math3DVec4ToXYZW);
-
-
-class Math3DXYZWToVec4 {
-    static inputProperties = { x: "x", y: "y", z: "z", w: "w" };
-
-    static title = "XYZW->Vec4";
-    static desc = "Build a vec4 from numeric components.";
-    static usage = "Connect x, y, z, w or use their saved values. The output reuses a Float32Array, so copy it before retaining a snapshot.";
-
-    constructor() {
-        this.addInputs([
-            ["x", "number"],
-            ["y", "number"],
-            ["z", "number"],
-            ["w", "number"],
-        ]);
-        this.addOutput("vec4", "vec4");
-        this.properties = { x: 0, y: 0, z: 0, w: 0 };
-        this._data = new Float32Array(4);
-    }
-
-    onExecute() {
-        const x = this.getInputOrProperty("x");
-        const y = this.getInputOrProperty("y");
-        const z = this.getInputOrProperty("z");
-        const w = this.getInputOrProperty("w");
-
-        var data = this._data;
-        data[0] = x;
-        data[1] = y;
-        data[2] = z;
-        data[3] = w;
-
-        this.setOutputData(0, data);
-    }
-}
-LiteGraph.registerNodeType("math3d/xyzw-to-vec4", Math3DXYZWToVec4);
-
-// execution needs (Wave 6): pure nodes run on request in the ancestors model; rand, noise, spikes,
-// average, tendTo, accumulate and formula keep ALWAYS (state, time or scripts)
+// execution needs (Wave 6): pure nodes run on request in the ancestors model; rand and
+// accumulate keep ALWAYS (randomness or state)
 LiteGraph.declareNodeExecution([
     "math/converter", "math/bypass", "math/to_number", "math/range", "math/clamp", "math/lerp", "math/abs", "math/floor",
-    "math/frac", "math/smoothstep", "math/scale", "math/gate", "math/operation", "math/compare", "math/condition",
-    "math/branch", "math/trigonometry", "math3d/vec2-to-xy", "math3d/xy-to-vec2", "math3d/vec3-to-xyz",
-    "math3d/xyz-to-vec3", "math3d/vec4-to-xyzw", "math3d/xyzw-to-vec4",
-    "math/noise", // a noise table filled once: the same input gives the same output
+    "math/frac", "math/scale", "math/gate", "math/operation", "math/compare", "math/condition",
+    "math/branch", "math/trigonometry",
 ], { pure: true });
 // declaration pass (flows track): time- or history-based nodes advance once per step, never by a pull
-LiteGraph.declareNodeExecution(["math/average", "math/tendTo", "math/spikes", "math/accumulate"], { ticks: true });
-// volatile (FLW-02, flows step 4): randomness and time (formula's TIME); ON_REQUEST runs them once per call
+LiteGraph.declareNodeExecution(["math/accumulate"], { ticks: true });
+// volatile (FLW-02, flows step 4): randomness; ON_REQUEST runs them once per call
 // scope (a step, an event, a loop iteration, a Sequence output)
-LiteGraph.declareNodeExecution(["math/rand", "math/formula"], { pure: "volatile" });
+LiteGraph.declareNodeExecution(["math/rand"], { pure: "volatile" });
 
 LiteGraph.packs.close("litegraph/math");
+
+// signals, easing and formulas: useful, but not where a first graph starts
+LiteGraph.packs.open({ id: "litegraph/math-tools", version: LiteGraph.VERSION, title: "Math tools", description: "Noise, pulses, smoothing, rolling averages and formulas.", tags: ["math", "signal", "noise"], tier: "extended", builtin: true });
+LiteGraph.registerNodeType("math/average", MathAverageFilter);
+LiteGraph.registerNodeType("math/tendTo", MathTendTo);
+LiteGraph.registerNodeType("math/noise", MathNoise);
+LiteGraph.registerNodeType("math/spikes", MathSpikes);
+LiteGraph.registerNodeType("math/smoothstep", MathSmoothStep);
+LiteGraph.registerNodeType("math/formula", MathFormula);
+LiteGraph.declareNodeExecution([
+    "math/smoothstep",
+    "math/noise", // a noise table filled once: the same input gives the same output
+], { pure: true });
+LiteGraph.declareNodeExecution(["math/average", "math/tendTo", "math/spikes"], { ticks: true }); // history or time
+LiteGraph.declareNodeExecution(["math/formula"], { pure: "volatile" }); // may read TIME
+LiteGraph.packs.close("litegraph/math-tools");

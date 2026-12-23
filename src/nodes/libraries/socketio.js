@@ -17,8 +17,32 @@ LiteGraph.LibraryManager.registerLibrary({
 
 class LGSocketIO {
     static title = "Socket.IO Client";
-    static desc = "Send and receive named Socket.IO events.";
-    static def = { usage: "Set url, eventOut and dataOut, then trigger SEND. Incoming events publish their name and payload separately." };
+    static def = {
+        display_name: "Socket.IO Client",
+        description: "Send and receive named Socket.IO events.",
+        usage: "Set url, eventOut and dataOut, then trigger SEND. Incoming events publish their name and payload separately.",
+        search_aliases: ["realtime", "named events"],
+        properties: {
+            url: { default: "http://127.0.0.1:3030", description: "The address of the server." },
+            room: { default: null, description: "The room to join." },
+            auto_send_input: { default: false, description: "Send when a connected value changes." },
+            only_send_changes: { default: true, description: "Send only values that changed." },
+            runOnServerToo: { default: false, description: "Also connect when the graph runs in Node.js." },
+            eventOut: { default: "message", type: "string", description: "The name while its input is not connected." },
+            dataOut: { default: "", type: "string", description: "The data while its input is not connected." },
+        },
+        inputs: [
+            { name: "SEND", type: LiteGraph.ACTION, tooltip: "Sends eventOut with dataOut." },
+            { name: "eventOut", type: "string", tooltip: "The name of the event to send." },
+            { name: "dataOut", type: "string", tooltip: "The data to send." },
+        ],
+        outputs: [
+            { name: "onReceived", type: LiteGraph.EVENT, tooltip: "Fires when an event arrives." },
+            { name: "eventIn", type: 0, tooltip: "The name of the event." },
+            { name: "dataIn", type: 0, tooltip: "The data of the event." },
+        ],
+        examples: ["Send the event message to a chat server and read its answers from dataIn."],
+    };
 
     constructor() {
         this.libraries = ["io"];

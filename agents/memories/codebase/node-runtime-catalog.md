@@ -1,8 +1,12 @@
 # Built-in node runtime and dependency map
 
-> **Updated** 2026-12-11 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `40e2ac96` (committed compatibility source)
+> **Updated** 2026-12-23 · **Kind** reference · **Status** living · **Base** `LG/dev` @ `40e2ac96` (committed compatibility source)
 
 This is a family-level maintenance map, not a claim that every node has been executed. Registration, construction, readiness, execution, and resource cleanup are separate checks.
+
+## Evidence per pack
+
+[`tools/node-inventory.json`](../../../tools/node-inventory.json) records `evidence` for every non-Essential pack and unbundled type: `tested`, `controlled` (stand-ins, or one browser and GPU) or `source-only` (`threejs/*`, `mysql/*`). Its notes name what is not checked. The table below gives the runtime needs of each family. Packs follow needs, not id prefixes: see [the split packs](../../../docs/guide.md#packs-and-missing-nodes).
 
 ## Entry points
 
@@ -20,7 +24,7 @@ Current investigation: Node 22.23.4 observes 247 main types and 265 Node-full ty
 | `math/*`, `string/*`, `logic/*`, `color/*` ([math](../../../src/nodes/math.js), [strings](../../../src/nodes/strings.js), [logic](../../../src/nodes/logic.js)) | Ordinary arithmetic/string/boolean operations need no external libraries. Formula and loop nodes execute user-controlled logic. | Focused core and tester fixtures pass; generic scenarios do not prove every contract. In-page testing cannot terminate a synchronous loop. |
 | `math3d/*`, `geometry/*` ([math3d](../../../src/nodes/math3d.js), [geometry](../../../src/nodes/geometry.js)) | Some split/join operations are plain JavaScript; matrix/quaternion paths require gl-matrix globals; some geometry paths use LiteGL. | Tester loads `editor/js/libs/gl-matrix-min.js`. Runner warns when absent. Pure-node runner checks do not validate 3D/GPU behavior. |
 | `widget/*`, `graphics/*`, `input/gamepad` ([interface](../../../src/nodes/interface.js), [graphics](../../../src/nodes/graphics.js), [input](../../../src/nodes/input.js)) | Canvas/DOM/image/video/gamepad APIs; webcam paths need media-device permission and devices. | Slider/toggle/text and canvas interactions have browser evidence. Hardware/media paths remain unverified. |
-| `texture/*`, `shader::*`, `fx/*` ([textures](../../../src/nodes/gltextures.js), [shaders](../../../src/nodes/glshaders.js), [effects](../../../src/nodes/glfx.js)) | WebGL context, LiteGL, related globals/assets; some paths use camera/video. | Registration/parsing is not rendering or GPU compatibility evidence. |
+| `texture/*`, `shader::*`, `fx/*` ([textures](../../../src/nodes/gltextures.js), [shaders](../../../src/nodes/glshaders.js), [effects](../../../src/nodes/glfx.js)) | WebGL context, LiteGL, related globals/assets; some paths use camera/video. | `check:shaders` draws every texture and effect node in Firefox with WebGL 1 and 2, on one GPU. The camera and other GPUs are not covered. |
 | `audio/*` ([audio](../../../src/nodes/audio.js)) | Web Audio/AudioContext, assets, and sometimes media-input permissions. Constructors can acquire audio resources. | Device/audio lifecycle and output remain unverified. |
 | `midi/*` ([midi](../../../src/nodes/midi.js)) | I/O requires Web MIDI/devices; file/player paths have parser/synth dependencies. Pure event transforms have narrower requirements. | Registration is not a device or playback test. |
 | `network/*` ([network](../../../src/nodes/network.js), [Socket.IO](../../../src/nodes/libraries/socketio.js)) | WebSocket, XMLHttpRequest/fetch, WebRTC, Socket.IO and endpoints; host API availability differs. | Named server-side loopback paths below are covered; external services and browser WebRTC remain unverified. |
@@ -39,7 +43,7 @@ The Events pass includes the 13 `events/*` registrations and `basic/data_store` 
 
 The Logic pass covers all 10 `logic/*` registrations in `src/nodes/logic.js`. It distinguishes data and execution ports for selectors and boolean operations, and guards malformed loop ranges and invocations. [Logic audit](../../audits/2026-12-06-logic-authoring.md) [Logic regressions](../../../test/logic-authoring.test.js)
 
-The Math pass covers 24 `math/*` registrations in `src/nodes/math.js`. That file also registers six `math3d/*` vector helpers. The Math3D pass covers those six helpers plus 15 types in `src/nodes/math3d.js`. The two Euler input nodes support both the bundled gl-matrix and LiteGL signatures while preserving their host rotation order. Quaternion-to-Euler still needs a host `quat.toEuler` helper. [Math3D audit](../../audits/2026-12-06-math3d-authoring.md) [Math3D regressions](../../../test/math3d-authoring.test.js) [Math audit](../../audits/2026-12-06-math-authoring.md) [Math regressions](../../../test/math-authoring.test.js)
+The Math pass covers 24 `math/*` registrations in `src/nodes/math.js`. The Math3D pass covers 21 types in `src/nodes/math3d.js`, six of them vector helpers that need no gl-matrix. Eight need gl-matrix loaded before the bundle; they do not register later. The two Euler input nodes support both the bundled gl-matrix and LiteGL signatures while preserving their host rotation order. Quaternion-to-Euler still needs a host `quat.toEuler` helper. [Math3D audit](../../audits/2026-12-06-math3d-authoring.md) [Math3D regressions](../../../test/math3d-authoring.test.js) [Math audit](../../audits/2026-12-06-math-authoring.md) [Math regressions](../../../test/math-authoring.test.js)
 
 The Geometry pass covers seven eagerly registered types and five deferred LiteGL types in `src/nodes/geometry.js`. Plain gl-matrix is sufficient for the tested instance and transform math. Mesh conversion has a CPU-buffer fixture and late registration is covered separately. [Geometry audit](../../audits/2026-12-06-geometry-authoring.md) [Geometry tests](../../../test/geometry-authoring.test.js)
 
@@ -49,7 +53,7 @@ The Objects pass covers all ten `objects/*` registrations in `src/nodes/objects.
 
 The Graphics pass covers the ten `graphics/*` registrations in `src/nodes/graphics.js`. Image and Video release replaced media, Webcam owns its pending permission request and capture tracks, and Draw Image and Draw Rectangle preserve shared context settings. Fade, Crop and Canvas reuse their output canvases. [Graphics audit](../../audits/2026-12-07-graphics-authoring.md) [Graphics tests](../../../test/graphics-authoring.test.js)
 
-Palette is the only `color/*` registration and belongs to the Graphics pack in `src/nodes/graphics.js`. It evaluates RGB stops without browser APIs. `Color` is a fresh array and the legacy `Hex` slot publishes CSS rgba text. [Color audit](../../audits/2026-12-07-color-authoring.md) [Color tests](../../../test/color-authoring.test.js)
+Palette is the only `color/*` registration and has its own pack, `litegraph/color`, in `src/nodes/graphics.js`. It evaluates RGB stops without browser APIs. `Color` is a fresh array and the legacy `Hex` slot publishes CSS rgba text. [Color audit](../../audits/2026-12-07-color-authoring.md) [Color tests](../../../test/color-authoring.test.js)
 
 Gamepad is the only `input/*` registration. It polls the host Gamepad API per scheduled step, publishes neutral data when the API or device is unavailable and derives button edges from successive samples. It preserves the numeric hat masks and per-node stick buffers. [Input audit](../../audits/2026-12-07-input-authoring.md) [Input tests](../../../test/input-authoring.test.js)
 

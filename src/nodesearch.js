@@ -852,12 +852,15 @@ export class NodeSearch {
         if (cached && cached.def === def) return cached;
         const value = NodeSearch._value;
         const lastSegment = def.type.includes("/") ? def.type.slice(def.type.lastIndexOf("/") + 1) : null;
+        // the title a node shows on the canvas also finds it when the listed name differs
+        const canvasTitle = def._searchKey ? null : LiteGraph.registered_node_types[def.type]?.title;
+        const oldName = typeof canvasTitle === "string" && canvasTitle && canvasTitle !== def.title ? [canvasTitle] : [];
         const entry = {
             def,
             fields: {
                 title: [value(def.title ?? def.type)],
                 type: [value(def.type), ...(lastSegment ? [value(lastSegment)] : [])],
-                aliases: (def.search_aliases ?? []).map(value),
+                aliases: [...(def.search_aliases ?? []), ...oldName].map(value),
                 tags: (def.tags ?? []).map(value),
                 keywords: (def.keywords ?? []).map(value),
                 category: def.category ? [value(def.category)] : [],

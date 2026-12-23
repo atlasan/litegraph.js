@@ -4,7 +4,15 @@ LiteGraph.packs.open({ id: "litegraph/nodejs-process", version: LiteGraph.VERSIO
 
 class NodeProcessInfo {
     static title = "Process info";
-    static desc = "Information about the Node.js process and host: platform, memory, uptime.";
+    static def = {
+        display_name: "Process Information",
+        description: "Read facts about the running Node.js process and its computer.",
+        usage: "Read info while the graph runs. It holds the platform, the memory use and the running time. It works only in Node.js or Bun.",
+        search_aliases: ["node version", "memory", "uptime"],
+        inputs: [],
+        outputs: [{ name: "info", type: "object", tooltip: "An object with the facts." }],
+        examples: ["Connect info to Get Path with platform to choose a command for the system."],
+    };
     constructor() {
         this.runtime = "node";
         this.libraries = ["os"];

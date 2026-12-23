@@ -120,6 +120,7 @@ function LargeInputNode() {
     this.size = [200, 410];
 }
 LargeInputNode.title = "Large Input Node";
+LargeInputNode.desc = "Twenty inputs, to test scrolling, copying and pasting.";
 
 /** Twenty outputs. */
 function LargeOutputNode() {
@@ -127,6 +128,7 @@ function LargeOutputNode() {
     this.size = [200, 410];
 }
 LargeOutputNode.title = "Large Output Node";
+LargeOutputNode.desc = "Twenty outputs, to test scrolling, copying and pasting.";
 
 // slot types in the order saved workflows expect; the name of each slot is its type
 const MANY_INPUTS = ["_event_", "array", "boolean", "number", "object", "string", "vec2", "vec3", "vec4", "audio", "canvas", "geometry", "image", "mat4", "quat", "table"];
@@ -150,18 +152,21 @@ function ManySlotsNode() {
     typedSlots(this, MANY_INPUTS, MANY_OUTPUTS);
 }
 ManySlotsNode.title = "ManySlots Node";
+ManySlotsNode.desc = "One slot of every common type, to test which links they accept.";
 
 /** The first half of ManySlots. */
 function ManyHalfASlotsNode() {
     typedSlots(this, MANY_INPUTS.slice(0, 8), MANY_OUTPUTS.slice(0, 8));
 }
 ManyHalfASlotsNode.title = "ManyHalfASlots Node";
+ManyHalfASlotsNode.desc = "The first half of ManySlots.";
 
 /** The second half of ManySlots (outputs added first, as saved workflows expect). */
 function ManyHalfBSlotsNode() {
     typedSlots(this, MANY_INPUTS.slice(8), MANY_OUTPUTS.slice(8), false);
 }
 ManyHalfBSlotsNode.title = "ManyHalfBSlots Node";
+ManyHalfBSlotsNode.desc = "The second half of ManySlots.";
 
 LiteGraph.packs.register({
     id: "litegraph/editor-demos", version: LiteGraph.VERSION, title: "Editor demos",

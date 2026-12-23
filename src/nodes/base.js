@@ -278,8 +278,19 @@ class ConstantFile {
     static inputProperties = { url: "url" };
 
     static title = "Const File";
-    static desc = "Load text, JSON, an ArrayBuffer or a Blob from a URL.";
-    static usage = "Connect url or set the url property; choose the response format with type. Dropped files must be selected again after reopening. Loading is asynchronous.";
+    static def = {
+        display_name: "Load File",
+        description: "Load text, JSON, an ArrayBuffer or a Blob from a URL.",
+        usage: "Connect url or set the url property; choose the response format with type. Dropped files must be selected again after reopening. Loading is asynchronous.",
+        search_aliases: ["read file", "open file", "fetch text", "import json"],
+        properties: {
+            url: { default: "", description: "The address of the file." },
+            type: { default: "text", description: "How to read the content: text, json, arraybuffer or blob." },
+        },
+        inputs: [{ name: "url", type: "string", property: "url", widget: false, tooltip: "The address of the file. Used instead of the setting while connected." }],
+        outputs: [{ name: "file", type: "string,number,boolean,array,object,arraybuffer,blob", tooltip: "The loaded content, in the format chosen in type." }],
+        examples: ["Set url to data.json and type to json: file gives the parsed value once it has loaded."],
+    };
 
     constructor() {
         this.addInput("url", "string");
@@ -445,7 +456,6 @@ class ConstantFile {
     };
 }
 ConstantFile.prototype.setValue = ConstantNumber.prototype.setValue;
-LiteGraph.registerNodeType("basic/file", ConstantFile);
 
 
 // to store json objects
@@ -1043,8 +1053,21 @@ function cancelBrowserActions(node) {
 class DownloadData {
 
     static title = "Download";
-    static desc = "Download the current data as a browser file.";
-    static usage = "Connect data and trigger download or press Download. Strings are saved directly; other values use JSON. Requires a browser.";
+    static def = {
+        display_name: "Download File",
+        description: "Download the current data as a browser file.",
+        usage: "Connect data and trigger download or press Download. Strings are saved directly; other values use JSON. Requires a browser.",
+        search_aliases: ["save file", "export json"],
+        properties: {
+            filename: { default: "data.json", description: "The name of the saved file." },
+        },
+        inputs: [
+            { name: "data", type: 0, tooltip: "The value to save. Text is saved as it is, other values as JSON." },
+            { name: "download", type: LiteGraph.ACTION, tooltip: "Starts the download." },
+        ],
+        outputs: [],
+        examples: ["Connect an object, set filename to settings.json and press Download."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -1109,7 +1132,6 @@ class DownloadData {
         return this.title;
     }
 }
-LiteGraph.registerNodeType("basic/download", DownloadData);
 
 
 // Watch a value in the editor
@@ -1539,9 +1561,19 @@ LiteGraph.registerNodeType("basic/console", Console);
 class Alert {
 
     static title = "Alert";
+    static def = {
+        display_name: "Alert",
+        description: "Show a browser alert in response to an action.",
+        usage: "Set msg or edit Text, then trigger the action input. Requires a browser.",
+        search_aliases: ["message box", "popup", "dialog"],
+        properties: {
+            msg: { default: "", description: "The text of the alert." },
+        },
+        inputs: [{ name: "", type: LiteGraph.ACTION, tooltip: "Shows the alert." }],
+        outputs: [],
+        examples: ["Set msg to Done and connect the event of a Button: each press shows the message."],
+    };
     static tags = ["debug"];
-    static desc = "Show a browser alert in response to an action.";
-    static usage = "Set msg or edit Text, then trigger the action input. Requires a browser.";
 
     constructor() {
         this.mode = LiteGraph.ON_EVENT;
@@ -1568,15 +1600,28 @@ class Alert {
 
     static color = "#510";
 }
-LiteGraph.registerNodeType("basic/alert", Alert);
 
 
 // Executes simple code
 class NodeScript {
 
     static title = "Script";
-    static desc = "Execute opt-in JavaScript with a 256-character source limit.";
-    static usage = "Set onExecute to a function body using A, B, optional C, DATA and node. Requires LiteGraph.allow_scripts and trusted code; this is not a sandbox.";
+    static def = {
+        display_name: "Script",
+        description: "Execute opt-in JavaScript with a 256-character source limit.",
+        usage: "Set onExecute to a function body using A, B, optional C, DATA and node. Requires LiteGraph.allow_scripts and trusted code; this is not a sandbox.",
+        search_aliases: ["javascript", "code", "custom function"],
+        properties: {
+            onExecute: { default: "return A;", description: "The body of the function. It can use A, B, C, DATA and node." },
+        },
+        inputs: [
+            { name: "A", type: 0, tooltip: "A value the code reads as A." },
+            { name: "B", type: 0, tooltip: "A value the code reads as B." },
+            { name: "C", type: 0, optional: true, tooltip: "A value the code reads as C." },
+        ],
+        outputs: [{ name: "out", type: 0, tooltip: "What the code returns." }],
+        examples: ["With LiteGraph.allow_scripts on, the code return A + B; adds the two inputs."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -1657,7 +1702,6 @@ class NodeScript {
 
     static widgets_info = { onExecute: { type: "code" } };
 }
-LiteGraph.registerNodeType("basic/script", NodeScript);
 
 
 class GenericCompare {
@@ -1849,7 +1893,6 @@ defineDataNode("basic/assert", {
 LiteGraph.declareNodeExecution(["basic/array_length", "basic/array[]", "basic/table[][]", "basic/cast", "basic/CompareValues"], { pure: true });
 // declaration pass (flows track): constants and conversions are pure; alert only reacts to events
 LiteGraph.declareNodeExecution(["basic/const", "basic/boolean", "basic/string", "basic/data", "basic/array", "basic/length", "basic/not"], { pure: true });
-LiteGraph.declareNodeExecution(["basic/alert"], { default_mode: LiteGraph.ON_EVENT });
 // volatile (FLW-02, flows step 4): they read time or outside state; ON_REQUEST runs them once per call
 // scope (a step, an event, a loop iteration, a Sequence output)
 LiteGraph.declareNodeExecution(["basic/time"], { pure: "volatile" });
@@ -1859,3 +1902,19 @@ LiteGraph.declareNodeExecution(["basic/time"], { pure: "volatile" });
 // basic/console, basic/download, basic/jsonparse, basic/data_store, basic/watch.
 
 LiteGraph.packs.close("litegraph/basic");
+
+// these need a browser, not only data: they have their own pack, and keep their saved type names
+LiteGraph.packs.open({ id: "litegraph/browser", version: LiteGraph.VERSION, title: "Browser files and dialogs", description: "Load a file, download data and show a browser alert.", tags: ["browser", "file", "dialog"], tier: "specialist", builtin: true });
+LiteGraph.registerNodeType("basic/file", ConstantFile);
+LiteGraph.registerNodeType("basic/download", DownloadData);
+LiteGraph.registerNodeType("basic/alert", Alert);
+LiteGraph.declareNodeExecution(["basic/alert"], { default_mode: LiteGraph.ON_EVENT });
+// what these node types need from the runtime (see LiteGraph.declareCapabilities)
+LiteGraph.declareCapabilities("basic/file", ["network"]);
+LiteGraph.declareCapabilities(["basic/download", "basic/alert"], ["browser", "dom"]);
+LiteGraph.packs.close("litegraph/browser");
+
+// code and live objects: src/nodes/objects.js adds to this pack
+LiteGraph.packs.open({ id: "litegraph/scripting", version: LiteGraph.VERSION, title: "Scripting", description: "Run trusted JavaScript and call methods on live objects. Code runs only while LiteGraph.allow_scripts is on.", tags: ["script", "code"], tier: "specialist", builtin: true });
+LiteGraph.registerNodeType("basic/script", NodeScript);
+LiteGraph.packs.close("litegraph/scripting");

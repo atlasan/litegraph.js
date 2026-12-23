@@ -7,8 +7,15 @@ LiteGraph.packs.open({ id: "litegraph/objects", version: LiteGraph.VERSION, titl
 
 class objProperties {
     static title = "OBJ props";
-    static desc = "List an object's own enumerable keys.";
-    static usage = "Connect obj. Reads the current keys on execution and outputs an empty list when no object is available.";
+    static def = {
+        display_name: "List Properties",
+        description: "List an object's own enumerable keys.",
+        usage: "Connect obj. Reads the current keys on execution and outputs an empty list when no object is available.",
+        search_aliases: ["object keys", "property names"],
+        inputs: [{ name: "obj", type: "object", tooltip: "The object to read." }],
+        outputs: [{ name: "properties", type: "array", tooltip: "The names of its own fields." }],
+        examples: [{ title: "The fields of an object", inputs: { obj: { a: 1, b: 2 } }, outputs: { properties: ["a", "b"] } }],
+    };
 
     constructor() {
         this.addInput("obj", "object");
@@ -28,12 +35,21 @@ class objProperties {
         this.setOutputData(0, keys);
     }
 }
-LiteGraph.registerNodeType("objects/properties", objProperties);
 
 class objPropertyWidget {
     static title = "Obj Prop widget";
-    static desc = "Select and read a property from a wired object.";
-    static usage = "Connect obj and choose a key in the widget. The output follows that property and clears when the source is removed.";
+    static def = {
+        display_name: "Pick Property",
+        description: "Select and read a property from a wired object.",
+        usage: "Connect obj and choose a key in the widget. The output follows that property and clears when the source is removed.",
+        search_aliases: ["select property", "read field", "choose key"],
+        properties: {
+            prop: { default: 0, description: "The name of the chosen field." },
+        },
+        inputs: [{ name: "obj", type: "object", tooltip: "The object to read." }],
+        outputs: [{ name: "value", type: "*", tooltip: "The value of the chosen field." }],
+        examples: [{ title: "Read one field", inputs: { obj: { a: 1, b: 2 } }, properties: { prop: "b" }, outputs: { value: 2 } }],
+    };
 
     constructor() {
         this.addInput("obj", "object");
@@ -78,13 +94,30 @@ class objPropertyWidget {
         return this.flags.collapsed ? this.properties.prop : this.title;
     }
 }
-LiteGraph.registerNodeType("objects/property_widget", objPropertyWidget);
 
 class objMethodWidget {
 
     static title = "Obj Method widget";
-    static desc = "Select and call a method on a wired object.";
-    static usage = "Refresh lists method names. Select a method, wire its arguments and trigger execute. A class changes that port to new. The return value is published before executed fires.";
+    static def = {
+        display_name: "Call Method",
+        description: "Select and call a method on a wired object.",
+        usage: "Refresh lists method names. Select a method, wire its arguments and trigger execute. A class changes that port to new. The return value is published before executed fires.",
+        search_aliases: ["invoke method", "call function", "object function"],
+        properties: {
+            method: { default: null, description: "The name of the method to call." },
+        },
+        inputs: [
+            { name: "obj", type: "object", tooltip: "The object that has the method." },
+            { name: "refresh", type: LiteGraph.ACTION, tooltip: "Reads the list of methods again." },
+            { name: "execute", type: LiteGraph.ACTION, tooltip: "Calls the method." },
+        ],
+        outputs: [
+            { name: "executed", type: LiteGraph.EVENT, tooltip: "Fires after the call." },
+            { name: "method", type: "function", tooltip: "The method itself." },
+            { name: "return", type: "*", tooltip: "What the method returned." },
+        ],
+        examples: ["Connect a list as obj, choose the method pop and trigger execute: return gives the item it removed."],
+    };
 
     constructor() {
         // this.addInput("onTrigger", LiteGraph.ACTION);
@@ -220,14 +253,23 @@ class objMethodWidget {
         }];
     }
 }
-LiteGraph.registerNodeType("objects/method_widget", objMethodWidget);
 
 
 // eval a Global object
 class objEvalGlo {
     static title = "Eval Obj";
-    static desc = "Evaluate a trusted expression to obtain an object.";
-    static usage = "Set obj_eval to a JavaScript expression using DATA or node if needed. The result is null unless LiteGraph.allow_scripts is enabled.";
+    static def = {
+        display_name: "Evaluate Object",
+        description: "Evaluate a trusted expression to obtain an object.",
+        usage: "Set obj_eval to a JavaScript expression using DATA or node if needed. The result is null unless LiteGraph.allow_scripts is enabled.",
+        search_aliases: ["javascript", "global object", "expression"],
+        properties: {
+            obj_eval: { default: "window", description: "The JavaScript expression." },
+        },
+        inputs: [],
+        outputs: [{ name: "obj", type: "object", tooltip: "The result of the expression, or null while scripts are off." }],
+        examples: ["With LiteGraph.allow_scripts on, the expression document.location gives the address object of the page."],
+    };
     static widgets_info = { obj_eval: { type: "code" } };
 
     constructor() {
@@ -281,15 +323,24 @@ class objEvalGlo {
         this.setOutputData(0, value);
     }
 }
-LiteGraph.registerNodeType("objects/evaluate", objEvalGlo);
 
 
 // eval a Global object
 class EventAsFunction {
 
     static title = "Event Function";
-    static desc = "Expose a function that emits an event when called.";
-    static usage = "Read fun to obtain the callback. Calling it fires executed. Call arguments are not forwarded.";
+    static def = {
+        display_name: "Function to Event",
+        description: "Expose a function that emits an event when called.",
+        usage: "Read fun to obtain the callback. Calling it fires executed. Call arguments are not forwarded.",
+        search_aliases: ["callback", "handler", "function event"],
+        inputs: [],
+        outputs: [
+            { name: "fun", type: "function", tooltip: "A function that other code can call." },
+            { name: "executed", type: LiteGraph.EVENT, tooltip: "Fires each time the function is called." },
+        ],
+        examples: ["Give fun to a library that expects a callback: executed fires whenever the library calls it."],
+    };
 
     constructor() {
         this.size = [60, 30];
@@ -316,7 +367,6 @@ class EventAsFunction {
     }
 
 }
-LiteGraph.registerNodeType("objects/event_function", EventAsFunction);
 
 
 class ObjectProperty {
@@ -482,8 +532,20 @@ LiteGraph.registerNodeType("objects/merge_objects", MergeObjects);
 
 class ObjectEditorNode {
     static title = "JSON Editor+";
-    static desc = "Edit JSON and inspect nested properties.";
-    static usage = "Enter JSON, choose a property and edit its value. Trigger set to apply the edit. The blank property selection edits the document root.";
+    static def = {
+        display_name: "JSON Editor",
+        description: "Edit JSON and inspect nested properties.",
+        usage: "Enter JSON, choose a property and edit its value. Trigger set to apply the edit. The blank property selection edits the document root.",
+        search_aliases: ["edit json", "object editor"],
+        properties: {
+            value: { default: "{}", description: "The JSON text." },
+            selectedProp: { default: "", description: "The path of the chosen property. Empty means the whole document." },
+            propValue: { default: "", description: "The new value for the chosen property." },
+        },
+        inputs: [{ name: "set", type: LiteGraph.ACTION, tooltip: "Writes propValue to the chosen property." }],
+        outputs: [{ name: "data", type: "object", tooltip: "The edited value." }],
+        examples: ["Enter {\"speed\": 1}, choose speed, set the value to 5 and trigger set: data gives {\"speed\": 5}."],
+    };
 
     constructor() {
         this.addInput("set", LiteGraph.ACTION);
@@ -687,7 +749,6 @@ class ObjectEditorNode {
     }
 }
 
-LiteGraph.registerNodeType("objects/json_editor", ObjectEditorNode);
 
 // ---- plain data: these return new objects and read own properties only ------------------------
 
@@ -786,3 +847,17 @@ defineDataNode("objects/get_path", {
 // Side effects, kept ALWAYS: objects/set_property, objects/merge_objects.
 
 LiteGraph.packs.close("litegraph/objects");
+
+// editors and inspectors with their own controls
+LiteGraph.packs.open({ id: "litegraph/object-tools", version: LiteGraph.VERSION, title: "Object tools", description: "Pick a property from a list, list the keys of an object and edit JSON on the node.", tags: ["object", "json", "editor"], tier: "extended", builtin: true });
+LiteGraph.registerNodeType("objects/properties", objProperties);
+LiteGraph.registerNodeType("objects/property_widget", objPropertyWidget);
+LiteGraph.registerNodeType("objects/json_editor", ObjectEditorNode);
+LiteGraph.packs.close("litegraph/object-tools");
+
+// code and live objects, with basic/script (src/nodes/base.js)
+LiteGraph.packs.open({ id: "litegraph/scripting", version: LiteGraph.VERSION, title: "Scripting", description: "Run trusted JavaScript and call methods on live objects. Code runs only while LiteGraph.allow_scripts is on.", tags: ["script", "code"], tier: "specialist", builtin: true });
+LiteGraph.registerNodeType("objects/method_widget", objMethodWidget);
+LiteGraph.registerNodeType("objects/evaluate", objEvalGlo);
+LiteGraph.registerNodeType("objects/event_function", EventAsFunction);
+LiteGraph.packs.close("litegraph/scripting");

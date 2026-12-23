@@ -3,6 +3,21 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Every other built-in node reviewed** (node baseline, phase 6). Type ids, slots, defaults and saved graphs are unchanged. [Guide](docs/guide.md#packs-and-missing-nodes) · [Record](agents/executions/2026-12-23-node-baseline-remaining.md)
+  * **Upgrade notes.**
+    * Some types moved to other packs. A host that chooses packs by id should add `litegraph/browser` (File, Download, Alert), `litegraph/scripting` (Script, Evaluate, Method Widget, Event Function), `litegraph/math-tools`, `litegraph/object-tools` and `litegraph/color`. The six vector helpers moved from `litegraph/math` to `litegraph/math3d`.
+    * The `standard` profile still runs every pack, but its menus and search no longer offer the browser and scripting types. The `essential` profile does not run them. List the packs in the profile's `visible` or `enabled` to change that.
+    * `graph.checkCapabilities()` now also reports File, Download, Alert and Gamepad where the host lacks what they need.
+    * Scale/Offset and Warp now follow their saved `precision`, which they ignored. A graph that saved another value than the default gets that number format.
+  * Every bundled type has a full definition: description, use, typed slots and described properties.
+  * Fixed: Operation, Shader, Mix, Edges, LUT, Encode, Channels, Gradient, Depth Range, Kuwahara and xDoG textures failed at their first draw in the bundles.
+  * Fixed: Average Colour gave nothing unless a host called `onPreRenderExecute`. It now measures on each step; hosts that call it are served as before. Its fast mode also sampled only the first and last rows of the texture.
+  * Fixed: Texture Shader Graph with high precision and no alpha, and Canvas 2D textures with high precision on WebGL 2, gave a WebGL error.
+  * Fixed: the geometry nodes that register once WebGL is ready belong to `litegraph/geometry`; before, they had no pack.
+  * Fixed: a device sensor no longer starts when its permission arrives after the node was removed.
+  * Search finds a node by its canvas title too, when the listed name differs: Volume is also found as Gain.
+  * `LiteGraph.packs.open(id)` reopens a registered pack for types that register later.
+  * `bun run check:shaders` also draws every texture and effect node, in WebGL 1 and 2.
 * **Essential nodes** (node baseline, phase 5). 73 new types; graphs saved before keep their slots, layout and results. [Guide](docs/guide.md#essential-nodes-at-a-glance)
   * **Upgrade notes.**
     * The new ids are built in, for example `math/add`, `math/equal` and `string/trim`. A pack that registers its own type under one of them still replaces it. When that pack is absent, a document that used it now gets the built-in node, whose ports may differ, instead of a missing-node report.

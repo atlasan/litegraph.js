@@ -183,11 +183,18 @@ export class PackRegistry {
 
     /**
      * Starts attributing node registrations to a pack (built-in node files use this; most code
-     * should use {@link register}). Pair it with {@link close}.
-     * @param {object} manifest
+     * should use {@link register}). Pair it with {@link close}. The id of a registered pack opens it
+     * again, for types that register later (once a library has loaded).
+     * @param {object|string} manifest - a manifest, or the id of a registered pack
      * @returns {object} the normalized manifest
      */
     open(manifest) {
+        if (typeof manifest === "string") {
+            const entry = this._packs.get(manifest);
+            if (!entry) throw new Error(`Unknown pack: ${manifest}`);
+            this._open.push(manifest);
+            return entry.manifest;
+        }
         const normalized = this._add(manifest);
         this._open.push(normalized.id);
         return normalized;
@@ -606,19 +613,22 @@ const BUILTIN_FLAVORS = [
     {
         id: "scripting", title: "Scripting",
         description: "Events, logic, math, strings, lists and objects, without devices, DOM, media or network.",
-        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/lists", "litegraph/objects", "litegraph/watch"],
+        packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/strings", "litegraph/lists", "litegraph/objects", "litegraph/watch",
+            "litegraph/math-tools", "litegraph/object-tools", "litegraph/scripting", "litegraph/browser"],
     },
     {
         id: "media", title: "Media",
         description: "Scripting plus audio, MIDI, images, WebGL textures, shaders and effects, and geometry.",
         packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/math3d", "litegraph/watch",
+            "litegraph/math-tools", "litegraph/color", "litegraph/scripting", "litegraph/browser",
             "litegraph/audio", "litegraph/midi", "litegraph/graphics", "litegraph/gltextures", "litegraph/glshaders", "litegraph/glfx", "litegraph/geometry", "litegraph/input"],
     },
     {
         id: "web", title: "Web",
         description: "Scripting plus interface widgets, HTML, network, Socket.IO and libraries.",
         packs: ["litegraph/core", "litegraph/basic", "litegraph/events", "litegraph/logic", "litegraph/math", "litegraph/strings", "litegraph/lists", "litegraph/objects", "litegraph/watch",
-            "litegraph/interface", "litegraph/html", "litegraph/network", "litegraph/socketio", "litegraph/libraries"],
+            "litegraph/math-tools", "litegraph/object-tools", "litegraph/scripting", "litegraph/browser",
+            "litegraph/math3d", "litegraph/interface", "litegraph/html", "litegraph/network", "litegraph/socketio", "litegraph/libraries"],
     },
 ];
 

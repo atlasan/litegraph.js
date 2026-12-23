@@ -1477,7 +1477,18 @@ LiteGraph.getNodeDefinition("acme/filter").pack; // { id: "acme-audio", version:
 LiteGraph.packs.index([{ id: "far", version: "3.0.0", nodes: ["far/thing"] }]); // known, not installed
 ```
 
-- **Built-in packs:** every built-in node file is a builtin pack `litegraph/<family>` (`litegraph/math`, …), with a `description`.
+- **Built-in packs:** the built-in nodes are builtin packs `litegraph/<family>` (`litegraph/math`, …), each with a `description`, a `tier` and, for most specialist packs, the `capabilities` it needs. `LiteGraph.packs.describe()` lists them.
+- **Packs by need:** nodes that need more than their neighbours have a pack of their own, while their type ids stay as they were:
+
+| Pack | Types | Why it is separate |
+|---|---|---|
+| `litegraph/browser` | `basic/file`, `basic/download`, `basic/alert` | Needs a browser or the network |
+| `litegraph/scripting` | `basic/script`, `objects/evaluate`, `objects/method_widget`, `objects/event_function` | Runs text as code or calls live objects |
+| `litegraph/math-tools` | `math/average`, `math/formula`, `math/noise`, `math/smoothstep`, `math/spikes`, `math/tendTo` | Extended, not needed in every graph |
+| `litegraph/object-tools` | `objects/json_editor`, `objects/properties`, `objects/property_widget` | Editors and inspectors |
+| `litegraph/color` | `color/palette` | Plain data; the other graphics nodes need a canvas |
+
+- **Adding to a pack later:** a pack that registers more types once a library has loaded wraps that code in `LiteGraph.packs.open("my-pack")` and `LiteGraph.packs.close()`, so the late types belong to it too.
 - **Provenance:** new nodes of non-builtin packs get `properties.pack` and `properties.pack_ver`; a loaded node keeps what it was saved with.
 - **Missing types:** a node of an unregistered type loads as a placeholder that saves back unchanged. `graph.getMissingNodes()` lists them by type, with the pack they come from (stamp, index, or ComfyUI's `cnr_id`) and a registered replacement. The root graph emits `missing-nodes {report, reason}` after loading, and the Editor shows the report.
 - **Replacements as data:**

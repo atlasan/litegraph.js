@@ -149,7 +149,27 @@ LiteGraph.LibraryManager.registerLibrary({
  */
 class SysUtil_InfoNode {
     static title = "System Info";
-    static desc = "Get OS, CPU, Memory, Uptime, Disk, Network, and system details";
+    static def = {
+        display_name: "System Information",
+        description: "Read facts about the computer: system, processor, memory, disk and network.",
+        usage: "Trigger refresh to read them; onRefresh fires when they are ready. Disk and network values need extra libraries. It works only in Node.js or Bun.",
+        search_aliases: ["cpu", "memory", "disk usage", "hostname"],
+        inputs: [{ name: "refresh", type: LiteGraph.ACTION, tooltip: "Reads the facts." }],
+        outputs: [
+            { name: "onRefresh", type: LiteGraph.EVENT, tooltip: "Fires when the facts are ready." },
+            { name: "info", type: "object", tooltip: "An object with all facts." },
+            { name: "os", type: "string", optional: true, tooltip: "The operating system." },
+            { name: "cpuModel", type: "string", optional: true, tooltip: "The name of the processor." },
+            { name: "memoryUsage", type: "string", optional: true, tooltip: "How much memory is in use." },
+            { name: "uptime", type: "number", optional: true, tooltip: "How long the computer has been on." },
+            { name: "hostname", type: "string", optional: true, tooltip: "The name of the computer." },
+            { name: "ipAddress", type: "string", optional: true, tooltip: "The network address." },
+            { name: "cpuLoad", type: "number", optional: true, tooltip: "How busy the processor is." },
+            { name: "diskUsage", type: "string", optional: true, tooltip: "How full the disk is." },
+            { name: "networkSpeed", type: "string", optional: true, tooltip: "The network traffic." },
+        ],
+        examples: ["Refresh every minute with a Timer and show cpuLoad on a Progress Bar."],
+    };
 
     constructor() {
         this.runtime = "node";
@@ -246,7 +266,24 @@ LiteGraph.registerNodeType("sys/info", SysUtil_InfoNode);
  */
 class SysUtil_ProcessListNode {
     static title = "Process List";
-    static desc = "Lists running processes with CPU and Memory usage";
+    static def = {
+        display_name: "List Processes",
+        description: "List the running programs with their processor and memory use.",
+        usage: "Trigger refresh; onRefresh fires when the list is ready. Set filterByName to keep only matching names. It needs the ps-list library. It works only in Node.js or Bun.",
+        search_aliases: ["running programs", "task manager"],
+        properties: {
+            filterByName: { default: "", description: "The text while its input is not connected." },
+        },
+        inputs: [
+            { name: "refresh", type: LiteGraph.ACTION, tooltip: "Reads the list." },
+            { name: "filterByName", type: "string", tooltip: "Keep only programs with this text in their name." },
+        ],
+        outputs: [
+            { name: "onRefresh", type: LiteGraph.EVENT, tooltip: "Fires when the list is ready." },
+            { name: "processes", type: "array", tooltip: "One object per program." },
+        ],
+        examples: ["Filter by node to find the running Node.js programs."],
+    };
 
     constructor() {
         this.runtime = "node";
@@ -318,7 +355,35 @@ LiteGraph.registerNodeType("sys/processList", SysUtil_ProcessListNode);
 
 class SysUtil_RunCommandNode {
     static title = "Run Command";
-    static desc = "Executes a shell command and returns the output.";
+    static def = {
+        display_name: "Run Command",
+        description: "Run a command of the system shell.",
+        usage: "Trigger run. By default the command stops after timeout and a new run stops the one before. Turn keepRunning on for a program that stays open. Never build the command from text you do not trust. It works only in Node.js or Bun.",
+        search_aliases: ["shell", "terminal", "execute program"],
+        properties: {
+            command: { default: "", description: "The command while its input is not connected." },
+            timeout: { default: 12000, description: "The longest time to run, in milliseconds." },
+            keepRunning: { default: false, description: "Let the program run without a time limit." },
+            killPrevious: { default: true, description: "Stop the previous run first." },
+        },
+        inputs: [
+            { name: "run", type: LiteGraph.ACTION, tooltip: "Runs the command." },
+            { name: "command", type: "string", tooltip: "The command line." },
+            { name: "timeout", type: "number", tooltip: "The longest time to run, in milliseconds." },
+            { name: "keepRunning", type: "boolean", tooltip: "Let the program run without a time limit." },
+            { name: "killPrevious", type: "boolean", tooltip: "Stop the previous run first." },
+        ],
+        outputs: [
+            { name: "stdout", type: "string", tooltip: "The text the program wrote." },
+            { name: "stderr", type: "string", tooltip: "The error text it wrote." },
+            { name: "exitCode", type: "number", tooltip: "The code it ended with. 0 usually means success." },
+            { name: "processInstance", type: "object", tooltip: "The running process." },
+            { name: "onData", type: LiteGraph.EVENT, tooltip: "Fires when text arrives." },
+            { name: "onClose", type: LiteGraph.EVENT, tooltip: "Fires when the program ends." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it fails." },
+        ],
+        examples: ["The command node --version gives the version in stdout."],
+    };
 
     constructor() {
         this.runtime = "node";
@@ -636,7 +701,25 @@ class SysUtil_FileBaseNode {
 
 class SysUtil_FileReadNode extends SysUtil_FileBaseNode {
     static title = "File read";
-    static desc = "Reads a text file on the host (Node.js), then fires onSuccess or onError.";
+    static def = {
+        display_name: "Read File",
+        description: "Read a text file on the computer that runs the graph.",
+        usage: "Set filePath and trigger do. Then onSuccess or onError fires. The path is read from the folder where the program started unless it is complete. It works only in Node.js or Bun.",
+        search_aliases: ["open file", "load text"],
+        properties: {
+            filePath: { default: "", description: "The path while its input is not connected." },
+        },
+        inputs: [
+            { name: "do", type: LiteGraph.ACTION, tooltip: "Starts the work." },
+            { name: "filePath", type: "string", tooltip: "The path of the file." },
+        ],
+        outputs: [
+            { name: "onSuccess", type: LiteGraph.EVENT, tooltip: "Fires when it worked." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it failed." },
+            { name: "fileContent", type: "string", tooltip: "The text of the file." },
+        ],
+        examples: ["Read settings.json and connect fileContent to JSON Parse."],
+    };
     constructor() {
         super("Read File", "Reads content from a file.");
         this.addOutput("fileContent", "string");
@@ -658,7 +741,26 @@ LiteGraph.registerNodeType("sys/fileRead", SysUtil_FileReadNode);
 
 class SysUtil_FileWriteNode extends SysUtil_FileBaseNode {
     static title = "File write";
-    static desc = "Writes text to a file on the host (Node.js), then fires onSuccess or onError.";
+    static def = {
+        display_name: "Write File",
+        description: "Write text to a file on the computer that runs the graph.",
+        usage: "Set filePath and content and trigger do. A file with that name is replaced. Then onSuccess or onError fires. The path is read from the folder where the program started unless it is complete. It works only in Node.js or Bun.",
+        search_aliases: ["save file", "store text"],
+        properties: {
+            filePath: { default: "", description: "The path while its input is not connected." },
+            content: { default: "", description: "The text while its input is not connected." },
+        },
+        inputs: [
+            { name: "do", type: LiteGraph.ACTION, tooltip: "Starts the work." },
+            { name: "filePath", type: "string", tooltip: "The path of the file." },
+            { name: "content", type: "string", tooltip: "The text to write." },
+        ],
+        outputs: [
+            { name: "onSuccess", type: LiteGraph.EVENT, tooltip: "Fires when it worked." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it failed." },
+        ],
+        examples: ["Write a result to result.txt when an event arrives."],
+    };
     constructor() {
         super("Write File", "Writes content to a file.");
         this.addInput("content", "string", { param_bind: true });
@@ -681,7 +783,24 @@ LiteGraph.registerNodeType("sys/fileWrite", SysUtil_FileWriteNode);
 
 class SysUtil_FileDeleteNode extends SysUtil_FileBaseNode {
     static title = "File delete";
-    static desc = "Deletes a file on the host (Node.js), then fires onSuccess or onError.";
+    static def = {
+        display_name: "Delete File",
+        description: "Delete a file on the computer that runs the graph.",
+        usage: "Set filePath and trigger do. The file is removed at once and cannot be brought back. Then onSuccess or onError fires. The path is read from the folder where the program started unless it is complete. It works only in Node.js or Bun.",
+        search_aliases: ["remove file"],
+        properties: {
+            filePath: { default: "", description: "The path while its input is not connected." },
+        },
+        inputs: [
+            { name: "do", type: LiteGraph.ACTION, tooltip: "Starts the work." },
+            { name: "filePath", type: "string", tooltip: "The path of the file." },
+        ],
+        outputs: [
+            { name: "onSuccess", type: LiteGraph.EVENT, tooltip: "Fires when it worked." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it failed." },
+        ],
+        examples: ["Delete a temporary file after its last use."],
+    };
     constructor() {
         super("Delete File", "Deletes a file.");
     }
@@ -706,7 +825,25 @@ LiteGraph.registerNodeType("sys/fileDelete", SysUtil_FileDeleteNode);
 
 class SysUtil_FileExistsNode extends SysUtil_FileBaseNode {
     static title = "File exists";
-    static desc = "Checks whether a file exists on the host (Node.js), then fires onSuccess or onError.";
+    static def = {
+        display_name: "File Exists",
+        description: "Check whether a file exists on the computer that runs the graph.",
+        usage: "Set filePath and trigger do, then read exists. onSuccess fires in both cases, because the check itself worked. It works only in Node.js or Bun.",
+        search_aliases: ["check file", "find file"],
+        properties: {
+            filePath: { default: "", description: "The path while its input is not connected." },
+        },
+        inputs: [
+            { name: "do", type: LiteGraph.ACTION, tooltip: "Starts the work." },
+            { name: "filePath", type: "string", tooltip: "The path of the file." },
+        ],
+        outputs: [
+            { name: "onSuccess", type: LiteGraph.EVENT, tooltip: "Fires when it worked." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it failed." },
+            { name: "exists", type: "boolean", tooltip: "True when the file exists." },
+        ],
+        examples: ["Check for settings.json before you read it."],
+    };
     constructor() {
         super("File Exists", "Checks if a file exists.");
         this.addOutput("exists", "boolean");
@@ -728,7 +865,25 @@ LiteGraph.registerNodeType("sys/fileExists", SysUtil_FileExistsNode);
 
 class SysUtil_FileListNode extends SysUtil_FileBaseNode {
     static title = "File list";
-    static desc = "Lists the files of a host folder (Node.js), then fires onSuccess or onError.";
+    static def = {
+        display_name: "List Folder",
+        description: "List the names in a folder on the computer that runs the graph.",
+        usage: "Set filePath to a folder and trigger do. Then onSuccess or onError fires. The path is read from the folder where the program started unless it is complete. It works only in Node.js or Bun.",
+        search_aliases: ["directory", "list files", "folder contents"],
+        properties: {
+            filePath: { default: "", description: "The path while its input is not connected." },
+        },
+        inputs: [
+            { name: "do", type: LiteGraph.ACTION, tooltip: "Starts the work." },
+            { name: "filePath", type: "string", tooltip: "The path of the folder." },
+        ],
+        outputs: [
+            { name: "onSuccess", type: LiteGraph.EVENT, tooltip: "Fires when it worked." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it failed." },
+            { name: "fileList", type: "array", tooltip: "The names of the files and folders inside." },
+        ],
+        examples: ["List a folder of images and go through the names with For Each."],
+    };
     constructor() {
         super("List Directory", "Lists files in a directory.");
         this.addOutput("fileList", "array");
@@ -763,7 +918,39 @@ LiteGraph.LibraryManager.loadLibrary("child_process");
 
 class SysUtil_ProcessControlNode {
     static title = "Process Control";
-    static desc = "Controls system processes: Start, Kill, Restart, Check Status";
+    static def = {
+        display_name: "Control Program",
+        description: "Start, stop and restart a program, and read what it writes.",
+        usage: "Set processCommand and args and trigger start. Use this for a program that keeps running. It gets the environment of the graph and the values in envVars. It works only in Node.js or Bun.",
+        search_aliases: ["spawn", "start program", "kill process"],
+        properties: {
+            processCommand: { default: "", description: "The program while its input is not connected." },
+            args: { default: [], description: "The arguments while their input is not connected." },
+            envVars: { default: {}, description: "The variables while their input is not connected." },
+        },
+        inputs: [
+            { name: "start", type: LiteGraph.ACTION, tooltip: "Starts the program." },
+            { name: "kill", type: LiteGraph.ACTION, tooltip: "Stops the program." },
+            { name: "restart", type: LiteGraph.ACTION, tooltip: "Stops and starts it again." },
+            { name: "processCommand", type: "string", tooltip: "The program to start." },
+            { name: "args", type: "array", tooltip: "A list of arguments." },
+            { name: "envVars", type: "object", tooltip: "Extra environment variables, as an object." },
+        ],
+        outputs: [
+            { name: "processInstance", type: "object", tooltip: "The running process." },
+            { name: "stdout", type: "string", tooltip: "The text it wrote." },
+            { name: "stderr", type: "string", tooltip: "The error text it wrote." },
+            { name: "status", type: "string", tooltip: "Its state as text." },
+            { name: "exitCode", type: "number", tooltip: "The code it ended with." },
+            { name: "onStarted", type: LiteGraph.EVENT, tooltip: "Fires when it starts." },
+            { name: "onStopped", type: LiteGraph.EVENT, tooltip: "Fires when it stops." },
+            { name: "onRestarted", type: LiteGraph.EVENT, tooltip: "Fires when it was restarted." },
+            { name: "onSuccess", type: LiteGraph.EVENT, tooltip: "Fires when it ends without an error." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it fails." },
+            { name: "onDataUpdate", type: LiteGraph.EVENT, tooltip: "Fires when text arrives." },
+        ],
+        examples: ["Start node with the argument server.js and stop it with kill."],
+    };
 
     constructor() {
         this.runtime = "node";
@@ -935,7 +1122,30 @@ LiteGraph.registerNodeType("sys/processControl", SysUtil_ProcessControlNode);
 
 class SysUtil_LogNode {
     static title = "Log";
-    static desc = "Structured logging with console styling and optional file writing.";
+    static def = {
+        display_name: "Write Log",
+        description: "Write a message to the console, and to a file if you want.",
+        usage: "Trigger log with a message. Turn logToFile on to add each line to filePath. It works only in Node.js or Bun.",
+        search_aliases: ["logger", "log file", "debug output"],
+        properties: {
+            message: { default: "log message", type: "string", description: "The message while its input is not connected." },
+            level: { default: "info", type: "enum", values: ["info", "warn", "error", "debug"], description: "How important the message is." },
+            truncateConsoleOutput: { default: true, type: "boolean", description: "Shorten long messages on the console." },
+            truncateLength: { default: 500, type: "number", description: "The longest text on the console." },
+            logToFile: { default: false, type: "boolean", description: "Also write to the file." },
+            filePath: { default: "logs/system.log", type: "string", description: "The path of the log file." },
+        },
+        inputs: [
+            { name: "log", type: LiteGraph.ACTION, tooltip: "Writes the message." },
+            { name: "message", type: "*", tooltip: "The message." },
+            { name: "filePath", type: "string", tooltip: "The path of the log file." },
+        ],
+        outputs: [
+            { name: "onLogged", type: LiteGraph.EVENT, tooltip: "Fires after the message was written." },
+            { name: "formattedLog", type: "string", tooltip: "The line with its time and level." },
+        ],
+        examples: ["Log the exit code of Run Command with the level error."],
+    };
 
     constructor() {
         this.runtime = "node";
@@ -1068,7 +1278,30 @@ LiteGraph.registerNodeType("sys/log", SysUtil_LogNode);
 
 class SysUtil_ServiceManagerNode {
     static title = "Service Manager";
-    static desc = "Manages system services (start, stop, restart) across Windows and Linux";
+    static def = {
+        display_name: "Control Service",
+        description: "Start, stop or restart a system service on Windows or Linux.",
+        usage: "Set serviceName and trigger an action. The account that runs the graph needs the rights for it, and the node needs the library node-windows or node-linux-systemd. It works only in Node.js or Bun.",
+        search_aliases: ["systemd", "windows service", "daemon"],
+        properties: {
+            serviceName: { default: "", description: "The name while its input is not connected." },
+        },
+        inputs: [
+            { name: "start", type: LiteGraph.ACTION, tooltip: "Starts the service." },
+            { name: "stop", type: LiteGraph.ACTION, tooltip: "Stops the service." },
+            { name: "restart", type: LiteGraph.ACTION, tooltip: "Restarts the service." },
+            { name: "serviceName", type: "string", tooltip: "The name of the service." },
+        ],
+        outputs: [
+            { name: "serviceStatus", type: "string", tooltip: "The state of the service." },
+            { name: "responseLog", type: "string", tooltip: "The answer of the system." },
+            { name: "onStarted", type: LiteGraph.EVENT, tooltip: "Fires when it has started." },
+            { name: "onStopped", type: LiteGraph.EVENT, tooltip: "Fires when it has stopped." },
+            { name: "onRestarted", type: LiteGraph.EVENT, tooltip: "Fires when it was restarted." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when the action fails." },
+        ],
+        examples: ["Restart nginx after you write a new settings file."],
+    };
 
     constructor() {
         this.runtime = "node";
@@ -1208,7 +1441,25 @@ LiteGraph.registerNodeType("sys/serviceManager", SysUtil_ServiceManagerNode);
 
 class SysUtil_ServiceListNode {
     static title = "Service List";
-    static desc = "Lists system services on Windows and Linux";
+    static def = {
+        display_name: "List Services",
+        description: "List the services of a Windows or Linux system.",
+        usage: "Trigger refresh; onListed fires when the list is ready. Set filter to keep only matching names. It works only in Node.js or Bun.",
+        search_aliases: ["systemd services", "windows services"],
+        properties: {
+            filter: { default: "", description: "The text while its input is not connected." },
+        },
+        inputs: [
+            { name: "refresh", type: LiteGraph.ACTION, tooltip: "Reads the list." },
+            { name: "filter", type: "string", tooltip: "Keep only services with this text in their name." },
+        ],
+        outputs: [
+            { name: "services", type: "array", tooltip: "The services." },
+            { name: "onListed", type: LiteGraph.EVENT, tooltip: "Fires when the list is ready." },
+            { name: "onError", type: LiteGraph.EVENT, tooltip: "Fires when it fails." },
+        ],
+        examples: ["Filter by ssh to see whether remote access is running."],
+    };
 
     constructor() {
         this.runtime = "node";

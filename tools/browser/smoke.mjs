@@ -1816,7 +1816,7 @@ async function main() {
                 const result = JSON.parse(response.result.value);
                 expect(result.known && !/audio|▸/i.test(result.essential) && !result.palette.includes('audio/gain') &&
                     result.inactive.join() === 'audio/gain:profile' && result.kept === 0.25 && result.restored === 1 && result.back === 0.25 &&
-                    /gain/i.test(result.all) && !result.all.includes('▸') && result.nodes === 2 && result.readOnly && result.notice === 'The host does not allow deleting nodes. Viewer.',
+                    /^Volume/.test(result.all) && !result.all.includes('▸') && result.nodes === 2 && result.readOnly && result.notice === 'The host does not allow deleting nodes. Viewer.',
                     `node profile failed: ${JSON.stringify(result)}`);
             } finally {
                 await browser.send('browsingContext.close', { context: tab }).catch(() => {});

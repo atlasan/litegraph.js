@@ -27,8 +27,33 @@ function closeWebRTCChannels(node, keep) {
 
 class LGWebSocket {
     static title = "WS Client";
-    static desc = "Exchange data and events over a WebSocket.";
-    static def = { usage: "Set url and run the graph. Use actions to send messages, or enable auto_send_input to publish changed input data. Optional room names filter incoming messages." };
+    static def = {
+        display_name: "WebSocket Client",
+        description: "Exchange data and events over a WebSocket.",
+        usage: "Set url and run the graph. Use actions to send messages, or enable auto_send_input to publish changed input data. Optional room names filter incoming messages.",
+        search_aliases: ["realtime", "live connection", "socket"],
+        properties: {
+            url: { default: "ws://127.0.0.1:8010", description: "The address of the server, starting with ws:// or wss://." },
+            room: { default: null, description: "Only messages with this name are read. Empty reads all." },
+            auto_send_input: { default: false, description: "Send connected values on each step." },
+            only_send_changes: { default: true, description: "Send a value only when it changed." },
+            runOnServerToo: { default: false, description: "Also connect when the graph runs in Node.js." },
+            auto_reconnect: { default: true, description: "Connect again after the connection is lost." },
+            reconnectInterval: { default: 3000, description: "The time between tries, in milliseconds." },
+        },
+        inputs: [
+            { name: "msg_w_data", type: LiteGraph.ACTION, tooltip: "Sends the value it carries." },
+            { name: "DATA_1", type: 0, tooltip: "A value to send." },
+            { name: "EV_1", type: LiteGraph.ACTION, tooltip: "Sends an event with this name." },
+        ],
+        outputs: [
+            { name: "onReceived", type: LiteGraph.EVENT, tooltip: "Fires when a message arrives." },
+            { name: "dataRec", type: 0, tooltip: "The last message." },
+            { name: "DATA_1", type: 0, tooltip: "The last value sent to this slot." },
+            { name: "EV_1", type: LiteGraph.EVENT, tooltip: "Fires when this event arrives." },
+        ],
+        examples: ["Point two browsers at the same server and send a slider value from one to the other."],
+    };
 
     constructor() {
         this.size = [60, 20];
@@ -297,8 +322,25 @@ class HTTPRequestNode {
     static inputProperties = { url: "url" };
 
     static title = "HTTP Request";
-    static desc = "Request a URL and publish its response text.";
-    static def = { usage: "Set or wire url, then trigger request or click Fetch. Read data when ready fires. Add the optional error event to handle failures." };
+    static def = {
+        display_name: "HTTP Request",
+        description: "Request a URL and publish its response text.",
+        usage: "Set or wire url, then trigger request or click Fetch. Read data when ready fires. Add the optional error event to handle failures.",
+        search_aliases: ["fetch", "api", "get url", "download text"],
+        properties: {
+            url: { default: "", description: "The address while its input is not connected." },
+        },
+        inputs: [
+            { name: "request", type: LiteGraph.ACTION, tooltip: "Starts the request." },
+            { name: "url", type: "string", property: "url", widget: false, tooltip: "The address to read." },
+        ],
+        outputs: [
+            { name: "ready", type: LiteGraph.EVENT, tooltip: "Fires when the answer has arrived." },
+            { name: "data", type: "string", tooltip: "The answer as text." },
+            { name: "error", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the request fails." },
+        ],
+        examples: ["Request a JSON address and connect data to JSON Parse to read its fields."],
+    };
 
     constructor() {
         this.addInput("request", LiteGraph.ACTION);
@@ -374,8 +416,32 @@ LiteGraph.registerNodeType("network/httprequest", HTTPRequestNode);
 
 class WebRTCNode {
     static title = "WebRTC";
-    static desc = "Exchange data with a WebRTC peer.";
-    static def = { usage: "Wire one peer’s offer to the other peer’s offer input, then wire its answer back. Optional STUN and TURN settings support connections beyond the local network." };
+    static def = {
+        display_name: "WebRTC Peer",
+        description: "Exchange data with a WebRTC peer.",
+        usage: "Wire one peer’s offer to the other peer’s offer input, then wire its answer back. Optional STUN and TURN settings support connections beyond the local network.",
+        search_aliases: ["peer to peer", "direct connection"],
+        properties: {
+            signalingServer: { default: "", description: "Saved for the host. The node does not connect to it." },
+            stunServer: { default: "", description: "The address of a STUN server, which finds your public address." },
+            turnServer: { default: "", description: "The address of a TURN server, which relays the data." },
+            username: { default: "", description: "The user name for the TURN server." },
+            credential: { default: "", description: "The password for the TURN server. It is saved with the graph." },
+        },
+        inputs: [
+            { name: "send", type: LiteGraph.ACTION, tooltip: "Sends the value of data." },
+            { name: "data", type: 0, tooltip: "The value to send." },
+            { name: "offer", type: "string", tooltip: "The offer of the other peer." },
+            { name: "answer", type: "string", tooltip: "The answer of the other peer." },
+        ],
+        outputs: [
+            { name: "offer", type: "string", tooltip: "The offer to give to the other peer." },
+            { name: "answer", type: "string", tooltip: "The answer to give back." },
+            { name: "received", type: LiteGraph.EVENT, tooltip: "Fires when a value arrives." },
+            { name: "data", type: 0, tooltip: "The last value received." },
+        ],
+        examples: ["Copy the offer of one peer to another computer and its answer back to connect them."],
+    };
 
     constructor() {
         this.size = [100, 60];

@@ -23,6 +23,9 @@ export const BASELINE_FILE = path.join(ROOT, 'tools/fixtures/node-baseline.json'
 
 export const TIERS = ['essential', 'extended', 'specialist', 'demo', 'development', 'compatibility'];
 export const DISPOSITIONS = ['keep', 'improve', 'move', 'derive', 'deprecate'];
+// How far the runtime behaviour is checked: by tests that run the real thing, by tests that use
+// stand-ins for a device or service (its note says what is not checked), or not at all.
+export const EVIDENCE = ['tested', 'controlled', 'source-only'];
 
 // ---- values ---------------------------------------------------------------------------------
 
@@ -290,6 +293,7 @@ export function reconcile(inventory, LiteGraph, sources = sourceRegistrations())
     for (const [id, entry] of Object.entries(inventory.packs)) {
         if (!LiteGraph.packs.get(id)) problems.push(`${id}: inventory pack is not in the bundle`);
         if (!TIERS.includes(entry.tier)) problems.push(`${id}: unknown tier ${entry.tier}`);
+        if (entry.tier !== 'essential' && !EVIDENCE.includes(entry.evidence)) problems.push(`${id}: say how its behaviour is checked (${EVIDENCE.join(', ')})`);
     }
     for (const [type, files] of Object.entries(sources)) {
         if (!registered.includes(type) && !inventory.unbundled[type]) problems.push(`${type}: registered in ${files.join(', ')} but in no bundle and not in the inventory`);
@@ -297,6 +301,7 @@ export function reconcile(inventory, LiteGraph, sources = sourceRegistrations())
     for (const [type, entry] of Object.entries(inventory.unbundled)) {
         if (!sources[type]) problems.push(`${type}: unbundled entry without a source registration`);
         else if (!sources[type].includes(entry.source)) problems.push(`${type}: source is ${sources[type].join(', ')}, not ${entry.source}`);
+        if (!EVIDENCE.includes(entry.evidence)) problems.push(`${type}: say how its behaviour is checked (${EVIDENCE.join(', ')})`);
         if (!entry.note) problems.push(`${type}: an unbundled type needs a note that explains it`);
     }
     return problems;

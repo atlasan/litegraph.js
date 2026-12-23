@@ -3535,7 +3535,7 @@ export declare class PackRegistry {
     /** registers a pack; node types registered by setup belong to it; refused when incompatible unless LiteGraph.Packs.AllowIncompatible */
     register(manifest: PackManifest, setup?: (ctx: { manifest: Readonly<PackManifest>; registerNodeType: (type: string, cls: Function) => void }) => unknown): () => void;
     /** attributes registrations to a pack until close (built-in node files) */
-    open(manifest: PackManifest): Readonly<PackManifest>;
+    open(manifest: PackManifest | string): Readonly<PackManifest>;
     close(id?: string): void;
     unregister(id: string): boolean;
     /** known packs that are not installed (metadata only) */
