@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Faster graph steps.** Under the `legacy` execution model a node run costs about a quarter of what it did, and under the default model about 20% less (numeric graph, Bun). [Record](agents/executions/2026-12-23-native-compilation.md)
+  * Call ids (`options.action_call`) made outside a call scope are now a counter (`12_exec_4f`), not a random UUID. They keep the `<node id>_<kind>_` prefix, are unique within the process and are never saved. They no longer draw from `Math.random` or `LiteGraph.setIdSource`.
+* **Runner as an executable.** Compiled with Bun, the runner keeps its workflows in `LG_HOME`, or beside the executable, and reads no `.env`. From source nothing changes.
+
 * **Headless entry.** `@litegraph/litegraph/headless` (ESM `build/litegraph.headless.js`, CommonJS `build_node/litegraph.headless.cjs`, types `src/litegraph.headless.d.ts` / `.d.cts`) loads and runs saved graphs without a canvas, DOM or editor module. It holds the graph classes, the loader, settings and the other registries, and the basic, events, math, math3d, string, logic and objects nodes. [Getting started](docs/getting-started.md#without-a-canvas) · [Plan](agents/plans/2026-12-22-merged-priorities.md) (M6)
   * There `LiteGraph.LGraphCanvas`, `DragAndScale` and `ContextMenu` are `null`, there are no link routers or styles, widgets stay plain value objects that still save their values, and `registerWidgetType` ignores the class. The other entries are unchanged.
   * `tools/fixtures/headless/` has a saved graph stepped on a host clock (`graph.setClock`, `graph.step`): the headless ESM and CommonJS bundles print the same lines as `litegraph.cjs` and `litegraph.full.js`.

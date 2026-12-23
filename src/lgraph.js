@@ -2109,7 +2109,7 @@ export class LGraph {
                 continue;
             }
             if (typeof node.onTrigger === "function") node._dispatchEvent(() => node.onTrigger(value));
-            else if (node.onExecute) node.doExecute(value, { action_call: `${node.id}_trigg_${LiteGraph.uuidv4()}` });
+            else if (node.onExecute) node.doExecute(value, { action_call: ExecutionEngine.newCallId(node, "trigg") });
         }
     }
 

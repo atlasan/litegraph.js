@@ -124,6 +124,15 @@ Measured on Linux x64, Bun 1.5.0 and Node 22.23.4 ([plan](../agents/plans/2026-1
 
 A snap Firefox (Ubuntu) gets its throwaway profile under `~/snap/firefox/common/`, because it cannot see the host's `/tmp`. Firefox is closed through BiDi `browser.close` first, signals only as a fallback. A run takes about 15 s, about half of it Firefox starting.
 
+## Native compilation audit
+
+`bun run check:native` (or `npm run check:native`) builds the headless entry and the runner with Bun's packaging and ahead-of-time compilers. It checks that every build gives the golden output, and that the compiled runner runs a graph and still refuses a foreign Host, a foreign Origin and a denied node type. Then it compares compiler findings, file sizes, start time and step time with `tools/native/baseline.json`. It needs a local build and Bun 1.5 or newer, takes about a minute, and is not part of the gate.
+
+- `--quick` skips the timings. `--upstream` also asks the npm registry for the latest Bun version. `--update-baseline` stores the new values.
+- Timings are ratios. When the load is above the CPU count they are reported but not judged or stored.
+- Reports go to `.lg/native/` (`report.md`, `history.jsonl`).
+- `bun run plan:native` prints the progress of the [native compilation plan](../agents/plans/2026-12-23-native-compilation.md).
+
 ## Draw benchmark
 
 `bun run bench:draw` (or `npm run bench:draw`) measures redraw, pan and pointer-move cost in a real Firefox on a 900-node, 1,189-link graph: the core alone, with all bundled extensions, and with 119 reroutes, at zoom 0.35 and 1. It uses the local build, so run `bun run build` first. `--base <ref>` adds the milestone bundle committed at that ref (for example `--base v0.18.3-rc.3`); `--runs <n>` repeats each page load (default 3); each value is the fastest of eight batches. Times depend on the machine, so the budget is a ratio: no case may cost more than `--budget` (default `1.25`) times the core redraw at the same zoom, and the exit code is 1 when one does. It is not part of the gate, because timings are noisy; run it before a release and after changes to drawing or pointer paths.
