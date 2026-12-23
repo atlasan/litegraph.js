@@ -75,12 +75,23 @@ LiteGraph.registerNodeType("events/trigger", TriggerEvent);
 class EvSequence {
 
     static title = "Sequence";
-    static desc = "Dispatch an incoming event through the sequence outputs in order.";
     // its outputs fire now, in slot order, in every model (B4); each output is a branch with its own
     // call scope outside legacy, so pulled values are fresh per output (flows step 4)
     static def = {
+        display_name: "Sequence",
+        description: "Dispatch an incoming event through the sequence outputs in order.",
         execution: { emit: "immediate", branches: true },
-        usage: "Connect one event to an input; its outputs fire one after the other, top to bottom, before the next node runs.",
+        usage: "Connect an event to an input; the outputs fire one after the other, top to bottom, before the next node runs. A new port appears when the last one is used. Turn auto_slots off to add ports from the node menu only.",
+        keywords: ["order", "steps", "then"],
+        properties: {
+            layout: { default: "left-right", type: "enum", values: { "Left to right": "left-right", "Top to bottom": "top-bottom" }, description: "Where the ports are." },
+            auto_slots: { default: true, type: "boolean", description: "Add a free port when the last one is used, and remove spare ones." },
+        },
+        inputs: [{ name: "", type: LiteGraph.ACTION, tooltip: "Starts the sequence." }, { name: "", type: LiteGraph.ACTION, tooltip: "Starts the sequence." }],
+        outputs: [{ name: "", type: LiteGraph.EVENT, tooltip: "Fires first." }, { name: "", type: LiteGraph.EVENT, tooltip: "Fires after the one above." }],
+        // unnamed ports, told apart by position; the first two always stay
+        dynamic: { inputs: { type: LiteGraph.ACTION, pattern: "", min: 2 }, outputs: { type: LiteGraph.EVENT, pattern: "", min: 2 } },
+        examples: ["Connect a button to an input, a Counter to the first output and a Log to the second: the count is up to date when the Log runs."],
     };
     static preserveSlotIndices = true;
 

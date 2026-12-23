@@ -1159,6 +1159,8 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Group.TitleOverlayMinZoom", name: "Group title overlay from zoom", type: "number", default: 0, min: 0, max: 4, step: 0.05, tooltip: "The title overlay shows from this zoom level up (smaller numbers are further zoomed out). 0: at every zoom out, however far." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverlayMaxZoom", name: "Group title overlay up to zoom", type: "number", default: 0.6, min: 0, max: 4, step: 0.05, tooltip: "The title overlay shows up to this zoom level; zoomed in further, the normal group title shows." });
             this.settings.define({ id: "LiteGraph.Subgraph.PasteLinked", name: "Pasted or duplicated subgraphs share their definition", default: true, tooltip: "Pasted or duplicated subgraph nodes share one definition, so an edit inside one changes all of them. Off: each copy gets its own definition." });
+            // the last word when neither the node, the document nor the host chose (src/invaliddata.js)
+            this.settings.define({ id: "LiteGraph.Execution.InvalidData", name: "When a node gets data it cannot use", type: "combo", options: [{ text: "Clear its result and go on", value: "recover" }, { text: "Use its fallback value", value: "fallback" }, { text: "Stop the graph", value: "stop" }], default: "recover", tooltip: "recover: the node publishes nothing until it gets a usable value; fallback: it goes on with its documented replacement; stop: the graph stops. A graph (config.on_invalid_data) or a node (on_invalid) can choose for itself, within what the host allows." });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventDepth", name: "Deepest nesting of actions and executions in one event chain", default: 256, type: "number", min: 1, max: 100000, step: 1, tooltip: "An event chain (actions that trigger actions) nested deeper than this is stopped and reported, so a loop cannot freeze the page." });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventPasses", name: "Passes that deliver queued inner events at a subgraph or function boundary", default: 64, type: "number", min: 1, max: 100000, step: 1, tooltip: "Events sent inside a subgraph or function are delivered in passes; after this many passes with events still queued, the rest are dropped and reported." });
             this.settings.define({ id: "LiteGraph.Execution.AllowAnyMode", name: "Allow node modes their type declares invalid", default: false, tooltip: "Each node type declares the modes it supports under each execution model; others are refused with the reason. On: any mode is accepted, for experiments." });
@@ -1467,6 +1469,12 @@ export class LiteGraphClass {
 
         if (!base_class.title) {
             base_class.title = classname;
+        }
+        // hosts from before definitions read the help from the class
+        if (Object.hasOwn(base_class, "def") && base_class.def && Object.isExtensible(base_class)) {
+            for (const [field, text] of [["desc", base_class.def.description], ["usage", base_class.def.usage]]) {
+                if (typeof text === "string" && !Object.hasOwn(base_class, field)) base_class[field] = text;
+            }
         }
 
         const propertyDescriptors = Object.getOwnPropertyDescriptors(LGraphNode.prototype);

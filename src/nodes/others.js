@@ -52,7 +52,7 @@ LiteGraph.slot_types_default_out["boolean"] = [
 ];
 LiteGraph.slot_types_default_out["number"] = [
     "basic/watch",
-    { node: "math/operation", properties: { OP: "*" }, title: "A*B" },
+    { node: "math/multiply", title: "A*B" },
     { node: "math/operation", properties: { OP: "/" }, title: "A/B" },
     { node: "math/operation", properties: { OP: "+" }, title: "A+B" },
     { node: "math/operation", properties: { OP: "-" }, title: "A-B" },

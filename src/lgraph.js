@@ -11,6 +11,7 @@ import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine } from "./execution.js";
 import { GraphLoader } from "./graphloader.js";
 import { GraphDiagnostics } from "./diagnostics.js";
+import { InvalidData } from "./invaliddata.js";
 
 /**
  * LGraph is the class that contain a full graph. We instantiate one and add nodes to it, and then we can run the execution loop.
@@ -606,6 +607,7 @@ export class LGraph {
         this.initialization_error = null;
         // a restart clears the faults the isolate policy set (A4)
         if (this._faults?.size) this.clearFaults();
+        if (!this._subgraph_node) InvalidData.clearGraph(this);
         // and the runtime diagnostics of the last run (C4)
         this._diagnostics?._started();
 
@@ -666,7 +668,7 @@ export class LGraph {
      */
     _reportNodeError(error, { policy, phase } = {}) {
         const failing = this._failingNode(error);
-        this._emit("node-error", { error, node: failing, path: failing?.getPath() ?? null, policy: policy ?? this.getErrorPolicy(), phase: phase ?? null });
+        this._emit("node-error", { error, node: failing, path: failing?.getPath() ?? null, policy: policy ?? (error?.stops_graph ? "stop" : this.getErrorPolicy()), phase: phase ?? null });
         if (failing?.graph && failing.execution_state?.status !== "error") {
             failing.graph.reportExecutionState(failing, "error", { message: error?.message ?? String(error) });
         }
@@ -809,6 +811,20 @@ export class LGraph {
         return policy === "isolate" || policy === "continue" ? policy : "stop";
     }
 
+    /**
+     * What the nodes of this document do with data they cannot use, unless they choose themselves
+     * (see InvalidData): the root graph's `config.on_invalid_data`, within what the host allows.
+     * @returns {"recover"|"fallback"|"stop"}
+     */
+    getInvalidDataPolicy() {
+        return InvalidData.policyOf(this);
+    }
+
+    /** @returns {object[]} the nodes of this document that have invalid data now (`node.getInvalidData()`) */
+    getInvalidDataNodes() {
+        return InvalidData.nodesOf(this);
+    }
+
     /** the node an error names (the innermost failing node), or null */
     _failingNode(error) {
         return typeof error?.node?.getPath === "function" ? error.node : null;
@@ -822,7 +838,7 @@ export class LGraph {
     _handleNodeError(error, node, phase) {
         const root = this.rootGraph;
         const policy = root.getErrorPolicy();
-        if (policy === "stop") return false;
+        if (policy === "stop" || error?.stops_graph) return false;
         if (error && typeof error === "object" && !error.node) {
             try { error.node = node; } catch { /* a frozen error keeps its fields */ }
         }
@@ -1070,7 +1086,8 @@ export class LGraph {
             this.errors_in_execution = true;
             this._reportNodeError(error, { phase: "step" });
             try { this.stop({ reason: "error", error, node: this._failingNode(error) }); } catch (cleanupError) { LiteGraph.log_error("Graph error cleanup failed", cleanupError); }
-            if (do_not_catch_errors || LiteGraph.throw_errors) throw error;
+            // an error that must stop the document goes on to the outer graph
+            if (do_not_catch_errors || LiteGraph.throw_errors || (parent && error?.stops_graph)) throw error;
             LiteGraph.log_warn("lgraph", "Error during execution", error);
         } finally {
             LiteGraph._dispatch_depth--;
@@ -2532,6 +2549,48 @@ export class LGraph {
             }
         }
         return { replaced, skipped };
+    }
+
+    /**
+     * Upgrades the nodes of this document could take: behaviour that changed since they were saved,
+     * and that they keep until someone asks (a class's `static upgrades`). Changes nothing.
+     * @param {{filter?: (node: object, upgrade: object) => boolean, deep?: boolean}} [options]
+     * @returns {Array<{node: object, path: string, type: string, id: string, description: string}>}
+     */
+    getNodeUpgrades({ filter, deep = true } = {}) {
+        const found = [];
+        this.visitNodes((node) => {
+            for (const upgrade of node.constructor.upgrades ?? []) {
+                if (!upgrade.applies(node) || (filter && !filter(node, upgrade))) continue;
+                found.push({ node, path: node.getPath(), type: node.type, id: upgrade.id, description: upgrade.description });
+            }
+        }, { descend: deep ? "all" : "none" });
+        return found;
+    }
+
+    /**
+     * Applies upgrades, as one undo step per graph. Applying them again finds nothing to do.
+     * @param {{filter?: (node: object, upgrade: object) => boolean, deep?: boolean}} [options] - as getNodeUpgrades
+     * @returns {Array<{path: string, type: string, id: string}>} what was applied
+     */
+    upgradeNodes(options) {
+        const applied = [];
+        const graphs = new Map();
+        for (const item of this.getNodeUpgrades(options)) {
+            if (!graphs.has(item.node.graph)) graphs.set(item.node.graph, []);
+            graphs.get(item.node.graph).push(item);
+        }
+        for (const [graph, items] of graphs) {
+            graph.transact("Upgrade nodes", () => {
+                for (const { node, path, type, id } of items) {
+                    const upgrade = node.constructor.upgrades.find((entry) => entry.id === id);
+                    upgrade.apply(node);
+                    if (!upgrade.applies(node)) applied.push({ path, type, id });
+                }
+                graph.onGraphChanged({ action: "Upgrade nodes", doSave: true });
+            }, { rollback: true });
+        }
+        return applied;
     }
 
     /** Applies `auto` replacement mappings while configuring (no undo step, no revision change). */

@@ -11574,6 +11574,13 @@ export class LGraphCanvas {
             else if (extra !== r) LiteGraph.log_warn("getExtraMenuOptions", "not array", extra);
         }
 
+        for (const upgrade of node.constructor.upgrades ?? []) {
+            if (!upgrade.applies(node)) continue;
+            options.push({ id: "node.upgrade", content: `Upgrade: ${upgrade.title}`, title: upgrade.description, callback: () => {
+                node.graph?.upgradeNodes({ filter: (target, entry) => target === node && entry === upgrade, deep: false });
+                this.setDirty(true, true);
+            } });
+        }
         if (node.clonable !== false) {
             options.push({
                 id: "node.clone",

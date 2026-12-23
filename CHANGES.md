@@ -3,6 +3,17 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Invalid data, Multiply and reviewed nodes** (node baseline, phase 4). Saved graphs keep their results. [Guide](docs/guide.md#invalid-data) · [Decision](agents/memories/decisions/0015-invalid-data-policy.md)
+  * **Upgrade notes.**
+    * A new JSON Parse node clears its object when the text is not JSON, and when there is no text. Nodes in graphs saved before keep the last object (`on_invalid: "keep"`) until you choose **Upgrade** in the node menu or call `graph.upgradeNodes()`. Code that creates `basic/jsonparse` and relies on the last object should set `on_invalid` to `"keep"`.
+    * `math/multiply` is now a built-in type. A pack that registers its own under that id still replaces it, and a document that needs such a pack no longer reports the type as missing.
+    * In the wire menu of a number output, `A*B` adds Multiply instead of Operation.
+  * An invalid-data policy, `recover` (default), `fallback` or `stop`, chosen by the node, the graph (`config.on_invalid_data`), the host (`policy.invalidData`) or the setting `LiteGraph.Execution.InvalidData`. Nodes use `getValidInput()` and `reportInvalidData()`. The root graph emits `invalid-data` and `invalid-data-cleared`, and `graph.diagnostics` lists the open problems. Multiply and JSON Parse follow it.
+  * `math/multiply`: two numbers, found by name, product, times, `*` and `×`. An operator given as a search alias now ranks above an operator in a title or a list of choices.
+  * Clamp has inputs and controls for `min` and `max`, over the same saved properties. JSON Parse gains `fallback` and the optional outputs `failed`, `valid` and `error`.
+  * `static upgrades` on a node class, with `graph.getNodeUpgrades()` and `graph.upgradeNodes()`, offers changed behavior to saved nodes.
+  * A node built by `defineNodeType` keeps its saved value while a wire drives the input.
+  * Registration fills the classic `desc` and `usage` statics from `static def` when a class has none.
 * **Node profiles and host policy** (node baseline, phase 3). Off until a host attaches one; existing hosts and graphs are unchanged. [Guide](docs/guide.md#node-profiles-and-host-policy)
   * `LiteGraph.profiles.attach(graph, {profile, policy})` decides which packs a graph or a canvas uses and offers. Built-in profiles: `standard`, `essential`, `all`, `empty`. A type that is off loads as an inactive placeholder that keeps its values and links, and comes back when its pack is enabled.
   * A host policy is final. It limits packs, locks packs or the whole profile, and denies actions (`create`, `delete`, `connect`, `edit`, `run`, …) in the graph and node methods, so menus, keys, paste, drop and search all follow it. `edit: false` makes a graph read-only.

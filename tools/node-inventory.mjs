@@ -92,6 +92,13 @@ function samplesFor({ name, type }) {
 const ALSO_CAPTURED = new Set(['basic/array_append', 'basic/jsonparse', 'basic/length', 'basic/object', 'basic/set_array',
     'objects/get_property', 'objects/merge_objects', 'objects/object_keys', 'objects/set_property']);
 
+// Types whose new nodes differ on purpose, as an older graph saved them: their results are captured
+// as that graph loads, which is what must not change.
+const SAVED_BEFORE = {
+    'basic/jsonparse': { properties: {} }, // no on_invalid
+    'math/clamp': { properties: { min: 0, max: 1 }, inputs: [{ name: 'in', type: 'number', link: null }] }, // no inputs for the limits
+};
+
 /** Types whose result depends only on their inputs and settings, so it can be frozen. */
 export function isResultCaptured(LiteGraph, type) {
     if (ALSO_CAPTURED.has(type)) return true;
@@ -128,6 +135,7 @@ export function captureResults({ LiteGraph, LGraph }, type, properties = {}) {
     const create = () => {
         const node = LiteGraph.createNode(type);
         new LGraph().add(node);
+        if (SAVED_BEFORE[type]) node.configure(structuredClone(SAVED_BEFORE[type]));
         for (const [key, value] of Object.entries(properties)) node.setProperty(key, value);
         return node;
     };
@@ -224,7 +232,7 @@ export function compareBaseline(before, after) {
 /** Literal registrations in a source text, without commented-out ones. */
 export function scanRegistrations(text) {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    return [...code.matchAll(/registerNodeType\(\s*["'`]([^"'`]+)["'`]\s*[,)]/g)].map((match) => match[1]);
+    return [...code.matchAll(/(?:registerNodeType|defineNodeType)\(\s*["'`]([^"'`]+)["'`]\s*[,)]/g)].map((match) => match[1]);
 }
 
 /** Every literal registration under src/ and apps/editor, as {type: [files]}. */

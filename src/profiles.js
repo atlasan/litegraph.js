@@ -1,10 +1,12 @@
+import { InvalidData } from "./invaliddata.js";
+
 /**
  * Node profiles and host policy (`LiteGraph.profiles`): which packs a graph or a canvas may use,
  * which of them it offers, and what the host locks.
  *
  * - A **profile** is data: `{id, title, enabled, visible, extends}`. `enabled` and `visible` list
  *   pack selectors. An omitted field inherits (from `extends`, else every pack); an empty list stays empty.
- * - A **host policy** is an immutable upper bound: `{enabled, visible, locked, actions, profile, reason}`.
+ * - A **host policy** is an immutable upper bound: `{enabled, visible, locked, actions, profile, invalidData, reason}`.
  *   Nothing a profile, a setting or a document says goes past it.
  * - A type of a pack that is not enabled is never created. When a document has one, it loads as an
  *   inactive placeholder that keeps its values and links, and comes back when the pack is enabled.
@@ -23,6 +25,9 @@
  * Selectors: `*`, a pack id, a prefix (`"acme/"`), `tier:essential` (also `extended`, `specialist`,
  * `development`), `unpacked` (types registered outside any pack), and any of them after `!` to
  * leave out. Order does not matter: `!` wins.
+ *
+ * `invalidData: {allow, default}` in a policy bounds what nodes do with data they cannot use (see
+ * InvalidData); one allowed choice is a lock.
  *
  * Profiles govern LiteGraph's actions. They do not isolate JavaScript the page already runs, and
  * the runner's own checks (Origin, Host, node policy, script lockdown) do not depend on them.
@@ -95,7 +100,7 @@ function normalizeProfile(profile) {
 
 function normalizeHostPolicy(policy, fallbackProfile) {
     if (!policy || typeof policy !== "object" || Array.isArray(policy)) throw new TypeError("a host policy must be an object");
-    const known = ["enabled", "visible", "locked", "actions", "profile", "reason"];
+    const known = ["enabled", "visible", "locked", "actions", "profile", "invalidData", "reason"];
     // a misspelt restriction must not pass as "no restriction"
     for (const key of Object.keys(policy)) if (!known.includes(key)) throw new TypeError(`host policy: unknown field "${key}" (known: ${known.join(", ")})`);
     if (policy.actions !== undefined && (!policy.actions || typeof policy.actions !== "object" || Array.isArray(policy.actions))) {
@@ -108,12 +113,23 @@ function normalizeHostPolicy(policy, fallbackProfile) {
         actions[action] = allowed;
     }
     const profile = policy.profile ?? fallbackProfile;
+    const { invalidData } = policy;
+    if (invalidData !== undefined) {
+        const choices = [...InvalidData.POLICIES, "keep"];
+        const isList = Array.isArray(invalidData?.allow);
+        if (!invalidData || typeof invalidData !== "object" || Object.keys(invalidData).some((key) => key !== "allow" && key !== "default") ||
+            (invalidData.allow !== undefined && (!isList || !invalidData.allow.some((choice) => InvalidData.POLICIES.includes(choice)) || invalidData.allow.some((choice) => !choices.includes(choice)))) ||
+            (invalidData.default !== undefined && (!InvalidData.POLICIES.includes(invalidData.default) || (isList && !invalidData.allow.includes(invalidData.default))))) {
+            throw new TypeError(`host policy: invalidData must be {allow, default}: allow lists some of ${choices.join(", ")} (not only keep), and default is one it allows`);
+        }
+    }
     return Object.freeze({
         enabled: profileSelectors(policy.enabled, "host policy: enabled"),
         visible: profileSelectors(policy.visible, "host policy: visible"),
         locked: typeof policy.locked === "boolean" ? policy.locked : profileSelectors(policy.locked, "host policy: locked") ?? false,
         actions: Object.freeze(actions),
         profile: profile === undefined || typeof profile === "string" ? profile : normalizeProfile(profile),
+        invalidData: invalidData && Object.freeze({ allow: invalidData.allow && Object.freeze([...invalidData.allow]), default: invalidData.default }),
         reason: typeof policy.reason === "string" ? policy.reason : "",
     });
 }
@@ -585,6 +601,17 @@ export class NodeProfiles {
         graph?.rootGraph._emit("action-denied", { action, type: type ?? null, code, reason });
         if (NodeProfiles.isCanvas(target)) target.showExecutionNotice?.(reason);
         else graph?.sendActionToCanvas("showExecutionNotice", [reason]);
+    }
+
+    /** what the host lets nodes do with invalid data: {allow?, default?}, the page's policy first, or null */
+    invalidDataRule(graph) {
+        const rules = this._policiesOf(graph).map((policy) => policy.invalidData).filter(Boolean);
+        if (rules.length < 2) return rules[0] ?? null;
+        const [page, own] = rules;
+        // the graph's own policy can only narrow the page's
+        const both = page.allow && own.allow ? page.allow.filter((choice) => own.allow.includes(choice)) : page.allow ?? own.allow;
+        const allow = both?.some((choice) => choice !== "keep") === false ? page.allow : both;
+        return { allow, default: own.default ?? page.default };
     }
 
     /** the reason running is blocked (LGraph.getExecutionBlockReason), or null */

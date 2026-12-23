@@ -159,11 +159,23 @@
     },
     "basic/jsonparse": {
       "disposition": "improve",
-      "note": "Keeps the last result after malformed text. The new default needs an explicit upgrade."
+      "note": "Reviewed. New nodes clear the object after malformed text (on_invalid); graphs saved before keep the last result until upgraded."
     },
     "math/operation": {
       "disposition": "derive",
-      "note": "Configurable parent of the dedicated operation types."
+      "note": "Reviewed. Configurable parent of the dedicated operation types."
+    },
+    "math/multiply": {
+      "disposition": "keep",
+      "note": "Added after the baseline: the dedicated multiplication of math/operation."
+    },
+    "basic/const": {
+      "disposition": "improve",
+      "note": "Reviewed. Its editor stops at 0 by default (min); changing that default is an open choice."
+    },
+    "events/sequence": {
+      "disposition": "keep",
+      "note": "Reviewed. Declares how its ports grow."
     },
     "math/compare": {
       "disposition": "derive",
@@ -179,7 +191,7 @@
     },
     "math/clamp": {
       "disposition": "improve",
-      "note": "Expose min and max as inputs over the same saved properties."
+      "note": "Reviewed. min and max are inputs over the same saved properties; graphs saved before keep one input."
     },
     "math/range": {
       "disposition": "improve",

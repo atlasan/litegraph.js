@@ -1823,6 +1823,67 @@ async function main() {
             }
         });
 
+        await step('find, wire, edit, save and reopen the baseline nodes', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/editor/editor_build.html', wait: 'complete' });
+                const response = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    const { LiteGraph } = await import('/src/litegraph.js');
+                    const until = async (check) => { for (let i = 0; i < 100 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 20)); return check(); };
+                    const result = {};
+                    graph.stop();
+                    graph.clear();
+                    // search for the symbol, and insert the first result with Enter
+                    graphcanvas.showSearchBox();
+                    const input = document.querySelector('.litesearchbox input');
+                    input.value = '*';
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    const first = () => document.querySelector('.litesearchbox .lite-search-item')?.textContent ?? '';
+                    await until(() => first().includes('Multiply'));
+                    result.first = first().slice(0, 40);
+                    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+                    await until(() => graph._nodes.length === 1);
+                    const node = graph._nodes[0];
+                    result.type = node?.type;
+                    const add = (type, x, y) => { const other = LiteGraph.createNode(type); other.pos = [x, y]; graph.add(other); return other; };
+                    node.pos = [400, 200];
+                    const number = add('basic/const', 100, 200), reader = add('basic/watch', 700, 200), clamp = add('math/clamp', 400, 400);
+                    node.connect(0, reader, 0);
+                    node.setProperty('A', 6);
+                    node.setProperty('B', 7);
+                    graphcanvas.draw(true, true);
+                    const read = (target = graph) => { target.runStep(); return target.getNodeById(reader.id).getInputData(0); };
+                    result.local = read();
+                    number.setProperty('value', 0);
+                    number.connect(0, node, 1);
+                    result.wired = [read(), node.properties.B];
+                    // the controls sit inside the node, one row each
+                    graphcanvas.draw(true, true);
+                    result.fits = [node, clamp].every((item) => item.widgets.length === 2 && item.size[1] >= item.computeSize()[1] && item.size[0] >= item.computeSize()[0]);
+                    result.menu = graphcanvas.getNodeMenuOptions(node).some((entry) => entry?.id === 'node.upgrade');
+                    graph.configure(JSON.parse(JSON.stringify(graph.serialize())));
+                    const again = graph.getNodeById(node.id);
+                    again.disconnectInput(1);
+                    result.reopened = [read(), again.inputs.length, again.widgets.length];
+                    // an old JSON Parse offers its upgrade in the node menu
+                    const old = add('basic/jsonparse', 100, 500);
+                    old.configure({ properties: {} });
+                    const entry = graphcanvas.getNodeMenuOptions(old).find((item) => item?.id === 'node.upgrade');
+                    entry?.callback();
+                    result.upgraded = [entry?.content, old.properties.on_invalid, graphcanvas.getNodeMenuOptions(old).some((item) => item?.id === 'node.upgrade')];
+                    graphcanvas.draw(true, true);
+                    return JSON.stringify(result);
+                })()` });
+                if (response.type === 'exception') throw new StepFailure(`the baseline nodes threw: ${response.exceptionDetails.text}`);
+                const result = JSON.parse(response.result.value);
+                expect(result.first.includes('Multiply') && result.type === 'math/multiply' && result.local === 42 && result.wired.join() === '0,7' && result.fits &&
+                    !result.menu && result.reopened.join() === '42,2,2' && result.upgraded[0]?.startsWith('Upgrade: ') && result.upgraded[1] === 'inherit' && result.upgraded[2] === false,
+                    `baseline nodes failed: ${JSON.stringify(result)}`);
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
+            }
+        });
+
         await step('open both minimal editor examples', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {

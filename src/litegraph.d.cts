@@ -785,6 +785,14 @@ export declare class LGraph {
     host: unknown;
     /** the root config.on_error policy (A4) */
     getErrorPolicy(): ErrorPolicy;
+    /** what this document's nodes do with data they cannot use: config.on_invalid_data within what the host allows (see InvalidData) */
+    getInvalidDataPolicy(): Exclude<InvalidDataPolicy, 'keep'>;
+    /** the nodes of this document that have invalid data now */
+    getInvalidDataNodes(): LGraphNode[];
+    /** behaviour changes these saved nodes could take (a class's static upgrades); changes nothing */
+    getNodeUpgrades(options?: NodeUpgradeOptions): { node: LGraphNode; path: string; type: string; id: string; description: string }[];
+    /** applies them, one undo step per graph; a second call finds nothing to do */
+    upgradeNodes(options?: NodeUpgradeOptions): { path: string; type: string; id: string }[];
     /** nodes faulted under the isolate policy in this document */
     getFaultedNodes(): LGraphNode[];
     /** clears every fault in this document; returns how many */
@@ -1242,6 +1250,17 @@ export declare class LGraphNode {
     getHost<T = unknown>(): T | null;
     /** the fault the isolate error policy set, or null (A4) */
     readonly fault: Readonly<{ error: unknown; phase: string | null; time: number }> | null;
+    /** the value an input falls back to when its wire goes: the saved property, also while the wire drives it */
+    getLocalInputValue<T = any>(name: string, property?: string): T | undefined;
+    /** the value of an input or its saved property; undefined when it is missing, or not usable under the invalid-data policy */
+    getValidInput<T = any>(name: string, options: ValidInputOptions<T>): T | undefined;
+    /** reports data this node cannot use and applies the policy; returns the replacement to go on with, or undefined */
+    reportInvalidData<T = any>(issue: { slot?: string; expected?: string; reason?: string; fallback?: T }): T | undefined;
+    /** the data is valid again, for one slot or for all */
+    clearInvalidData(slot?: string): void;
+    /** what this node reported and has not cleared */
+    getInvalidData(): InvalidDataIssue[];
+    getInvalidDataPolicy(): InvalidDataPolicy;
     /** clears an isolate fault: the node runs again; true when it was faulted */
     clearFault(): boolean;
     /** selects the properties serialize saves (a documented hook): return a new object without transient keys (B1) */
@@ -1726,6 +1745,10 @@ export interface LGraphEventMap {
     /** node: the innermost failing node (also inside subgraphs); path: its LGraphNode.getPath() */
     /** policy: the error policy that handled it (A4); phase: "step", "execute", "action" or a phase name */
     "node-error": { error: unknown; node: LGraphNode | null; path: string | null; policy: ErrorPolicy; phase: string | null };
+    /** a node got data it cannot use (root graph); a repeat of the same problem emits nothing */
+    "invalid-data": { node: LGraphNode; path: string | null } & InvalidDataIssue;
+    /** the node got a usable value for that slot again (root graph) */
+    "invalid-data-cleared": { node: LGraphNode; path: string | null; slot: string };
     /** once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) */
     "graph-stopped": { reason: 'stop' | 'error' | string; error?: unknown; node: LGraphNode | null };
     /** an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit */
@@ -3308,6 +3331,58 @@ export interface CapabilityEntry { name: string; probe: () => boolean; descripti
 export interface PhaseEntry { name: string; order: number; fixed: boolean; description: string }
 /** What a node error does (A4, root config.on_error). */
 export type ErrorPolicy = 'stop' | 'isolate' | 'continue';
+/** What a node does with data it cannot use; `keep` is for old documents of a type that kept its last result. */
+export type InvalidDataPolicy = 'recover' | 'fallback' | 'stop' | 'keep';
+export interface InvalidDataIssue {
+    readonly slot: string; readonly expected: string;
+    /** a sentence part for the user; it never quotes the value */
+    readonly reason: string;
+    readonly policy: InvalidDataPolicy;
+    /** the fallback was used */
+    readonly substituted: boolean;
+}
+export interface ValidInputOptions<T = any> {
+    /** number, string, boolean, array or object; other words need `accept` */
+    expected: string;
+    /** the saved property (default: the input's name) */
+    property?: string;
+    accept?: (value: any) => boolean;
+    /** the replacement under the fallback policy (default: the saved property) */
+    fallback?: T;
+    reason?: string;
+}
+/** A behaviour change a saved node can take (`static upgrades` of its class). */
+export interface NodeUpgrade {
+    id: string;
+    /** the menu entry, after "Upgrade: " */
+    title: string;
+    description: string;
+    applies(node: LGraphNode): boolean;
+    apply(node: LGraphNode): void;
+}
+export interface NodeUpgradeOptions { filter?: (node: LGraphNode, upgrade: NodeUpgrade) => boolean; deep?: boolean }
+/** The invalid-data policy: what nodes do with data they cannot use (see LGraphNode.getValidInput and reportInvalidData). */
+export declare class InvalidData {
+    static readonly POLICIES: readonly InvalidDataPolicy[];
+    /** labels and values of an `on_invalid` property */
+    static readonly CHOICES: Readonly<Record<string, string>>;
+    /** the `on_invalid` property, for a definition's `properties` */
+    static readonly PROPERTY: Readonly<Record<string, unknown>>;
+    static policyOf(target: LGraph | LGraphNode): InvalidDataPolicy;
+    static read(node: LGraphNode, name: string, options: ValidInputOptions): any;
+    static report(node: LGraphNode, issue: { slot?: string; expected?: string; reason?: string; fallback?: unknown }): any;
+    static clear(node: LGraphNode, slot?: string): void;
+    static listOf(node: LGraphNode): InvalidDataIssue[];
+    static nodesOf(graph: LGraph): LGraphNode[];
+    static describe(node: LGraphNode, issue: InvalidDataIssue): string;
+}
+/** Raised under the `stop` policy; it stops the graph under every `config.on_error`. */
+export declare class InvalidDataError extends Error {
+    constructor(node: LGraphNode, issue: InvalidDataIssue);
+    node: LGraphNode;
+    issue: InvalidDataIssue;
+    readonly stops_graph: true;
+}
 /** One missing runtime capability in a document (B2, graph.checkCapabilities). */
 export interface CapabilityIssue { code: 'missing-capability'; severity: 'info'; capability: string; description: string; node: LGraphNode; nodes: LGraphNode[]; paths: string[]; message: string }
 /** A fixed-step accumulator (A2): advance(dt, fn) calls fn once per whole step, at most max_steps per frame. */
@@ -3693,6 +3768,8 @@ export declare class NodeDefinitions {
     static hasEditor(LiteGraph: object, type: string): boolean;
     static editorOf(LiteGraph: object, slot: NodeSlotDefinition, info?: NodePropertyDefinition): string | null;
     static build(LiteGraph: object, node: LGraphNode, def: NodeTypeDefinition): void;
+    /** for onConfigure of a class that gained bound inputs: drops the controls an older saved node has no input for */
+    static dropLooseControls(node: LGraphNode): void;
     static optionalSlots(list?: readonly NodeSlotDefinition[]): [string, string | number][] | null;
     static createClass(LiteGraph: object, type: string, def: NodeTypeDefinition, methods?: NodeTypeMethods): new (title?: string) => LGraphNode;
     static freeze<T>(value: T): Readonly<T>;
@@ -3721,6 +3798,8 @@ export interface NodeHostPolicy {
     actions?: Partial<Record<NodeProfileAction, boolean>>;
     /** the profile of the locked packs, and of targets that choose none */
     profile?: string | NodeProfile;
+    /** what nodes may do with data they cannot use; one allowed choice is a lock */
+    invalidData?: { allow?: readonly InvalidDataPolicy[]; default?: Exclude<InvalidDataPolicy, 'keep'> };
     /** added to every refusal */
     reason?: string;
 }

@@ -88,13 +88,14 @@ LiteGraph.defineNodeType("acme/multiply", {
   outputs: [{ name: "Product", type: "number" }],
 }, {
   onExecute() {
-    const a = this.getInputOrProperty("A"), b = this.getInputOrProperty("B");
-    this.setOutputData(0, a == null || b == null ? undefined : a * b);
+    const a = this.getValidInput("A", { expected: "number" });
+    const b = this.getValidInput("B", { expected: "number" });
+    this.setOutputData(0, a === undefined || b === undefined ? undefined : a * b);
   },
 });
 ```
 
-- An input with `property` edits that property on the node. A connected wire takes precedence, and the local value returns when it is disconnected. `widget: false` hides the control and `widget: "slider"` picks one.
+- An input with `property` edits that property on the node. A connected wire takes precedence, and the local value returns when it is disconnected. Read the input (`getValidInput`, `getInputOrProperty`), not `this.properties`: an incoming value never replaces the saved one. `widget: false` hides the control and `widget: "slider"` picks one.
 - A property is a default value, or `{default, type, description, ...editor options}` such as `min`, `max`, `step` and `values`. Each node gets its own copy of an array or object default.
 - `optional: true` offers a slot in the slot menus instead of building it.
 - `methods.setup(title)` runs once, after the declared parts exist.
@@ -103,6 +104,40 @@ LiteGraph.defineNodeType("acme/multiply", {
 **Manual.** Write a class, build everything in its constructor and describe it in `static def`. Use this for custom construction, drawing or slots that change. `family` names the configurable type a fixed variant comes from, and `dynamic: {inputs: {type, pattern, min}}` says how a slot list grows.
 
 **Check either one in your tests.** `LiteGraph.checkNodeDefinition(type)` creates one node and lists where it differs from its definition: slot names, order and types, property defaults and bound controls. An empty list means they match. [`test/define-node-type.test.js`](../test/define-node-type.test.js) builds Multiply both ways and compares them.
+
+**Changing a node that saved graphs use.** Keep the slot order and names, and add new inputs at the end. If a class builds bound inputs that older graphs do not have, call `NodeDefinitions.dropLooseControls(this)` in `onConfigure`: the old node keeps its layout and the setting stays in Details, where it can be exposed. If the behavior changes, let old nodes keep theirs and offer the change:
+
+```js
+static upgrades = [{
+  id: "json-parse-clear-invalid",
+  title: "clear the object when the text is not JSON",       // the node menu shows "Upgrade: …"
+  description: "Text that is not JSON clears the object, instead of keeping the last one.",
+  applies: (node) => node.properties.on_invalid === "keep",
+  apply: (node) => node.setProperty("on_invalid", "inherit"),
+}];
+```
+
+`graph.getNodeUpgrades({filter, deep})` lists what a document could take, and `graph.upgradeNodes({filter, deep})` applies it, as one undo step per graph. Both work without an editor. The file changes when you save it, and applying upgrades again finds nothing.
+
+### Invalid data
+
+A node may get data it cannot use: a word where it needs a number, or text that is not JSON. The **invalid-data policy** says what happens then.
+
+| Policy | The node | The graph |
+|---|---|---|
+| `recover` (default) | Publishes `undefined` and fires no success event | Goes on; the problem is reported once and clears with the next valid value |
+| `fallback` | Uses its documented replacement; without a valid one it recovers | Goes on; the substitution is reported |
+| `stop` | Publishes `undefined` | Stops, whatever `config.on_error` says. `node-error` names the node and its path |
+
+The first of these that the host allows decides: the node's `on_invalid` property, `graph.config.on_invalid_data` on the root graph (saved with it), the host policy's `invalidData.default`, then the setting `LiteGraph.Execution.InvalidData`. A host bounds the choice with `policy: { invalidData: { allow: ["recover", "stop"], default: "recover" } }`; one allowed policy is a lock ([host policy](#node-profiles-and-host-policy)).
+
+- **`node.getValidInput(name, {expected, property, accept, fallback, reason})`** reads an input, or its saved property when nothing is wired. `expected` is `number`, `string`, `boolean`, `array` or `object`, or any words together with an `accept(value)` function. It returns `undefined` when there is nothing to use. The fallback is the value saved on the node unless you pass one. `NaN` counts as a number.
+- **`node.reportInvalidData({slot, expected, reason, fallback})`** is for other checks, such as parsing. It returns the replacement, or `undefined`. Call `node.clearInvalidData(slot)` when the data is good again. `reason` is shown to the user, so never put the value in it. Outside a step or an event, for example after a download, `stop` stops the graph without throwing.
+- **A wire that carries `null` or `undefined` is not invalid.** The node is waiting: it publishes nothing and reports nothing.
+- **Handling it in the graph:** a node that offers the optional outputs `valid` (boolean) and `error` (string) gets them filled in. Add the property with `on_invalid: InvalidData.PROPERTY`.
+- **Watching it:** the root graph emits `invalid-data` and `invalid-data-cleared`, `graph.diagnostics` lists the open problems, and `graph.getInvalidDataNodes()` returns the nodes.
+
+An exception in a node's code is not invalid data; it follows `config.on_error`. Multiply and JSON Parse use the policy today. Other built-in nodes keep their behavior until their family is reviewed.
 
 ### Node authoring contracts
 
@@ -144,6 +179,8 @@ The property dialog and bound widgets both call `setProperty`. A widget change e
 
 | Node | Behavior |
 |---|---|
+| JSON Parse | `on_invalid` says what malformed text does: clear the object (default), use `fallback` (JSON text), stop the graph, or keep the last object. `done` fires when there is an object, also a fallback. The optional output `failed` fires when there is none. Missing or empty text clears the object and reports nothing. Graphs saved before this setting keep the last object until upgraded from the node menu. |
+| Const Number | Precision, step and bounds limit editing, not the output. The control stops at 0 until `min` is lowered in Details. |
 | Script | Checks `LiteGraph.allow_scripts` at compilation and execution. After a source edit, the next permitted execution compiles the saved source. A disabled or failed run retains the last published output. |
 | File | A URL or format change supersedes the pending request. The last successful result remains available while its replacement loads. A newly dropped file saves its name with an empty URL. Reopening asks for another drop and outputs `null`. Connected URLs override the local source, and entering a URL replaces it. Older workflows with only a URL field, including relative URLs, load as before. |
 | Watch | Value, text and tree displays inspect bounded data. Cycles and accessors have visible markers. Text offers undoable size controls and a copy command when the browser exposes clipboard writing. |
@@ -202,6 +239,7 @@ function frame(dt) {
   |---|---|---|
   | `node-error` | `node-error`; an isolated node gets the fix "Clear fault" | `clearFault`/`clearFaults`, the next `start`, the node is removed, another document loads |
   | `event-dropped` | `event-dropped`, one per node and reason (`count` counts repeats; a muted target's drops are not kept) | the next `start`, the node is removed, another document loads |
+  | `invalid-data` | `invalid-data`, one per node and input; an error under `stop`, else a warning | the node gets a usable value, the next `start`, the node is removed, another document loads |
   | `load` | `load-report` (`configureValidated`, `load`, drops) and links `configured` dropped when a replacement could not place them | another document loads (undo and redo keep them) |
   | `missing-nodes` | provider: `getMissingNodes`, one error per type; a fix when the type or its replacement is registered | the provider stops returning it |
   | `execution` | provider: `getExecutionBlockReason` (error) and `checkExecution` (warnings) | same |
@@ -400,6 +438,8 @@ WaitAll and Stepper record the + button as one undoable port edit. As with other
 
 | Node | Behavior to account for when authoring a graph |
 |---|---|
+| Multiply | Two numbers, each set on the node or wired. A factor that is not a number follows the [invalid-data policy](#invalid-data). Search finds it as product, times, `*` and `×`. Use Operation for lists, objects or another operator. |
+| Clamp | `min` and `max` are inputs with a control. While `in` or a wired limit has no value, the last output stays. When `min` is above `max`, the result is `max`. Graphs saved before the limits had inputs keep a one-row node. |
 | Converter | Add a named numeric or vector output. Text is parsed as one scalar. Collections supply components, and a scalar vector conversion fills the remaining components with zero. |
 | Range | Use `out` for extrapolation and `clamped` to stay between the destination bounds. The destination can descend. |
 | Compare and Condition | Compare provides separate numeric comparisons. Condition selects one operator and publishes complementary booleans, including for logical operators. |
@@ -1462,6 +1502,7 @@ profiles.canPerform("create", { graph, type: "network/http" });
 - **Selectors:** `*`, a pack id, a prefix (`"acme/"`), `tier:essential` (also `extended`, `specialist`, `development`, from the manifest's `tier`), and `unpacked` for types registered outside any pack. `!` before one leaves it out, in any order. Subgraphs (`litegraph/core`) always load unless the policy says `!litegraph/core`.
 - **Where a profile applies:** a graph's profile covers its subgraphs. A canvas can have its own, which only narrows its graph, so two editors on one page can differ. `profiles.setHostPolicy(policy)` covers every graph and also keeps refused packs from running their `setup`; call it before packs register and graphs load. Node types stay registered for the page.
 - **Policies are final.** They are copied and frozen, a second `setHostPolicy` or a second policy for the same graph throws, and a misspelt field throws. Nothing in a document or a settings file can lift them.
+- **Invalid data:** `invalidData: { allow, default }` in a policy bounds what nodes do with data they cannot use ([Invalid data](#invalid-data)).
 - **Requirements between packs:** `requires: { packs: { "acme-base": "^1.2" } }` in a manifest. A pack whose requirement is off is off too, with the reason; nothing is switched on for it.
 
 **Changing a profile.** `profiles.preview(graph, "essential")` lists the packs that change, the nodes that would become placeholders or come back, and missing requirements. `profiles.change(graph, "essential")` is the user's change: it is refused when the host locked the profile, or when a requirement is missing (`{ partial: true }` goes ahead without those packs). If nodes are affected, it stops a running graph and loads the document again, so values that are not saved are lost; undo history is kept, and the graph stays stopped. `profiles.refresh(graph)` brings placeholders back after a pack was registered. `profiles.describe(graph)` lists every pack with its state and reason, for a pack manager.
@@ -1668,7 +1709,7 @@ Current Selector publishes its actual selected value, including undefined. Legac
 
 Current Image clears immediately on replacement. Legacy retains only the completed frame between a valid URL/native-file edit and the next execution. At that next execution a pending replacement publishes null in both profiles. The old completed image remains usable until that boundary, then its owned URL/element releases; stale requests never regain ownership. Removal/owner disposal releases both completed and pending resources. Start can reacquire a saved URL after explicit owner disposal; native-file bytes are not restored from JSON.
 
-File's valid-loading last-success behavior, error/missing-source handling, canceled-request rejection, JSON Parse/Script last-success contracts and script permissions remain unchanged. No universal sentinel or hold-last switch is introduced.
+File's valid-loading last-success behavior, error/missing-source handling, canceled-request rejection, Script last-success contract and script permissions remain unchanged. JSON Parse keeps its last result in graphs saved before `on_invalid` existed; new nodes follow the [invalid-data policy](#invalid-data). No universal sentinel or hold-last switch is introduced.
 
 #### Explicit metadata migration
 

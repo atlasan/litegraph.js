@@ -57,6 +57,7 @@ lib_js_files = [
     "./src/litegraph.js",
     "./src/execution.js",
     "./src/diagnostics.js",
+    "./src/invaliddata.js",
     "./src/commands.js",
     "./src/keybindings.js",
     "./src/settings.js",

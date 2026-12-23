@@ -1066,9 +1066,11 @@ export class NodeSearch {
             const { term, mask, phrase } = item;
             let best = null;
             if (item.operator) {
-                // operator symbols match whole operators only: the title's, then the others (enum values, slots, presets)
+                // operator symbols match whole operators only: an alias that is the operator, the title's, then the others (enum values, slots, presets)
                 const title = entry.fields.title[0];
-                if (entry.titleOps.has(term)) {
+                if (entry.fields.aliases.some((alias) => alias.text === term)) {
+                    total += NODE_SEARCH_TIERS.exact * (weights.aliases ?? 0);
+                } else if (entry.titleOps.has(term)) {
                     const at = NodeSearch.operatorTokens(title.text).indexOf(term) >= 0 ? title.text.indexOf(term) : -1;
                     total += NODE_SEARCH_TIERS.word * (weights.title ?? 0);
                     if (at >= 0) ranges.push([at, at + term.length]);

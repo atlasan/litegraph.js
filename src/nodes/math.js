@@ -1,4 +1,6 @@
 import { LiteGraph } from "../litegraph.js";
+import { InvalidData } from "../invaliddata.js";
+import { NodeDefinitions } from "../nodedefs.js";
 
 // built-in pack: node types registered below belong to "litegraph/math" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -348,29 +350,51 @@ LiteGraph.registerNodeType("math/spikes", MathSpikes);
 // Math clamp
 class MathClamp {
 
+    static inputProperties = { min: "min", max: "max" };
+
     static title = "Clamp";
-    static keywords = ["limit", "constrain"];
-    static desc = "Limit a number to the saved bounds.";
-    static usage = "Connect in and set min and max. An absent input retains the last output.";
+    static def = {
+        display_name: "Clamp",
+        description: "Limit a number to a minimum and a maximum.",
+        usage: "Connect in. Set min and max on the node, or wire them. While in or a wired limit has no value, the last output stays. When min is above max, the result is max.",
+        keywords: ["limit", "constrain", "bound"],
+        properties: {
+            min: { default: 0, type: "number", description: "The lowest result." },
+            max: { default: 1, type: "number", description: "The highest result." },
+        },
+        inputs: [
+            { name: "in", type: "number", tooltip: "The number to limit." },
+            { name: "min", type: "number", property: "min", tooltip: "The lowest result." },
+            { name: "max", type: "number", property: "max", tooltip: "The highest result." },
+        ],
+        outputs: [{ name: "out", type: "number", tooltip: "The number, between min and max." }],
+        examples: [{ title: "Keep a value within 0 and 10", inputs: { in: 12, min: 0, max: 10 }, outputs: { out: 10 } }],
+    };
 
     constructor() {
         this.addInput("in", "number");
         this.addOutput("out", "number");
-        this.size = [80, 30];
-        this.addProperty("min", 0);
-        this.addProperty("max", 1);
+        for (const [index, name] of ["min", "max"].entries()) {
+            const { default: value, type, description } = MathClamp.def.properties[name];
+            this.addProperty(name, value, type, { tooltip: description });
+            this.addInput(name, type);
+            this.attachSlotWidget(true, index + 1, { widget: this.addWidget("number", name, value, null, { property: name, readsInput: true }) });
+        }
+    }
+
+    onConfigure() {
+        // graphs saved before the limits had inputs keep their one-row node
+        NodeDefinitions.dropLooseControls(this);
     }
 
     // MathClamp.filter = "shader";
 
     onExecute() {
-        var v = this.getInputData(0);
-        if (v == null) {
-            return;
-        }
-        v = Math.max(this.properties.min, v);
-        v = Math.min(this.properties.max, v);
-        this.setOutputData(0, v);
+        const value = this.getInputData(0);
+        const min = this.getInputOrProperty("min");
+        const max = this.getInputOrProperty("max");
+        if (value == null || min == null || max == null) return;
+        this.setOutputData(0, Math.min(max, Math.max(min, value)));
     }
 
     getCode() {
@@ -670,9 +694,24 @@ class MathOperation {
 
     static resultType = "number,array,object";
     static title = "Operation";
-    static keywords = ["add", "subtract", "multiply", "divide", "plus", "minus", "sum", "power", "modulo"];
-    static desc = "Apply an arithmetic operator to a scalar or collection.";
-    static usage = "Set OP and supply A and B. For arrays or objects in A, apply the operator to each value using B. An array result reuses the same output buffer.";
+    static def = {
+        display_name: "Operation",
+        description: "Apply an arithmetic operator to a scalar or collection.",
+        usage: "Set OP and supply A and B. For arrays or objects in A, apply the operator to each value using B. An array result reuses the same output buffer. For two numbers, a dedicated node such as Multiply is simpler.",
+        keywords: ["add", "subtract", "multiply", "divide", "plus", "minus", "sum", "power", "modulo"],
+        properties: {
+            A: { default: 1, description: "The first operand while A is not wired." },
+            B: { default: 1, description: "The second operand while B is not wired." },
+            OP: { default: "+", type: "enum", values: ["+", "-", "*", "/", "%", "^", "max", "min"], description: "The operator." },
+        },
+        // widget: false: the node draws its operator, so the operands stay in Details
+        inputs: [
+            { name: "A", type: "number,array,object", property: "A", widget: false, tooltip: "A number, or a list or object of numbers." },
+            { name: "B", type: "number", property: "B", widget: false, tooltip: "The second operand." },
+        ],
+        outputs: [{ name: "=", type: "number,array,object", tooltip: "The result, in the shape of A." }],
+        examples: [{ title: "Double each item", inputs: { A: [1, 2, 3], B: 2 }, properties: { OP: "*" }, outputs: { "=": [2, 4, 6] } }],
+    };
 
     constructor() {
         this.addInput("A", "number,array,object");
@@ -798,6 +837,39 @@ class MathOperation {
     // static size = [100, 60];
 }
 LiteGraph.registerNodeType("math/operation", MathOperation);
+
+// The dedicated operations: two numbers, one fixed operator, taken from Operation.
+LiteGraph.defineNodeType("math/multiply", {
+    display_name: "Multiply",
+    description: "Multiply two numbers.",
+    usage: "Set a factor on the node, or wire both. With A = 6 and B = 7 the product is 42. While a wired factor has no value, neither has the product.",
+    category: "math/arithmetic",
+    family: "math/operation",
+    search_aliases: ["product", "times", "*", "×"],
+    properties: {
+        A: { default: 1, type: "number", description: "The first factor while A is not wired." },
+        B: { default: 1, type: "number", description: "The second factor while B is not wired." },
+        on_invalid: { ...InvalidData.PROPERTY, description: "What to do when a factor is not a number. The fallback is the factor saved on the node." },
+    },
+    inputs: [
+        { name: "A", type: "number", property: "A", tooltip: "The first factor." },
+        { name: "B", type: "number", property: "B", tooltip: "The second factor." },
+    ],
+    outputs: [
+        { name: "Product", type: "number", tooltip: "A times B." },
+        { name: "valid", type: "boolean", optional: true, tooltip: "False while a factor is not a number." },
+        { name: "error", type: "string", optional: true, tooltip: "What is wrong, or an empty text." },
+    ],
+    examples: [{ title: "6 times 7", inputs: { A: 6, B: 7 }, outputs: { Product: 42 } }],
+    execution: { pure: true },
+}, {
+    onExecute() {
+        const a = this.getValidInput("A", { expected: "number" });
+        const b = this.getValidInput("B", { expected: "number" });
+        this.setOutputData(0, a === undefined || b === undefined ? undefined : MathOperation.funcs["*"](a, b));
+    },
+});
+
 LiteGraph.registerSearchboxExtra("math/operation", "MAX", {
     properties: { OP: "max" },
     title: "MAX()",

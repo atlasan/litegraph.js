@@ -28,7 +28,7 @@ class ManualMultiply {
         this.addOutput('Product', 'number');
         for (const [index, name] of ['A', 'B'].entries()) {
             this.addInput(name, 'number');
-            const widget = this.addWidget('number', name, 1, null, { property: name, ...(name === 'B' ? { step: 5 } : {}) });
+            const widget = this.addWidget('number', name, 1, null, { property: name, readsInput: true, ...(name === 'B' ? { step: 5 } : {}) });
             this.attachSlotWidget(true, index, { widget });
         }
     }

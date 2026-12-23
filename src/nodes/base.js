@@ -1,4 +1,5 @@
 import { LiteGraph } from "../litegraph.js";
+import { InvalidData } from "../invaliddata.js";
 
 // built-in pack: node types registered below belong to "litegraph/basic" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -43,9 +44,22 @@ LiteGraph.registerNodeType("basic/empty", Empty);
 class ConstantNumber {
 
     static title = "Const Number";
-    static keywords = ["value", "float", "integer"];
-    static desc = "A numeric value with configurable editor precision, step and bounds.";
-    static usage = "Edit value locally or expose its widget as an input. Precision affects editing; it does not round the output.";
+    static def = {
+        display_name: "Const Number",
+        description: "A numeric value with configurable editor precision, step and bounds.",
+        usage: "Edit value on the node, or expose it as an input. Set precision, step and bounds in Details. They affect editing only: the output is not rounded or limited.",
+        keywords: ["value", "float", "integer", "constant"],
+        properties: {
+            value: { default: 1, type: "number", description: "The number." },
+            precision: { default: 12, type: "number", min: 0, max: 12, description: "Decimals shown while editing." },
+            step: { default: 1, type: "number", description: "How far the control moves the value at a time." },
+            min: { default: 0, type: "number", description: "The lowest value the control accepts." },
+            max: { default: Number.MAX_SAFE_INTEGER, type: "number", description: "The highest value the control accepts." },
+        },
+        inputs: [],
+        outputs: [{ name: "value", type: "number", tooltip: "The number." }],
+        examples: [{ title: "Pi", properties: { value: 3.14159 }, outputs: { value: 3.14159 } }],
+    };
 
     constructor() {
         this.addOutput("value", "number");
@@ -393,9 +407,36 @@ LiteGraph.registerNodeType("basic/file", ConstantFile);
 class JSONParse {
 
     static title = "JSON Parse";
-    static keywords = ["decode"];
-    static desc = "Parse JSON text when the parse action or button is used.";
-    static usage = "Connect json and trigger parse. The object output is updated before done fires; invalid JSON keeps the last successful value.";
+    static def = {
+        display_name: "JSON Parse",
+        description: "Parse JSON text when the parse action or button is used.",
+        usage: "Connect json and trigger parse. The object output is updated before done fires. When the text is not JSON, on_invalid decides: clear the object (the default), use the fallback, stop the graph, or keep the last object. Add the outputs failed, valid and error to handle it in the graph.",
+        keywords: ["decode"],
+        properties: {
+            on_invalid: { ...InvalidData.PROPERTY, values: { ...InvalidData.CHOICES, "Keep the last result": "keep" }, description: "What to do when the text is not JSON." },
+            fallback: { default: "", type: "string", description: "JSON text to use instead of text that is not JSON, when on_invalid is Use the fallback." },
+        },
+        inputs: [
+            { name: "parse", type: LiteGraph.ACTION, tooltip: "Read the text and parse it now." },
+            { name: "json", type: "string", tooltip: "The JSON text." },
+        ],
+        outputs: [
+            { name: "done", type: LiteGraph.EVENT, tooltip: "Fires when there is a new object." },
+            { name: "object", type: "object,array,string,number,boolean", tooltip: "The parsed value." },
+            { name: "failed", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the text is not JSON and no fallback was used." },
+            { name: "valid", type: "boolean", optional: true, tooltip: "False after text that is not JSON." },
+            { name: "error", type: "string", optional: true, tooltip: "What is wrong, or an empty text." },
+        ],
+        examples: [{ title: "Read a name", inputs: { json: '{"name": "Ada"}' }, outputs: { object: { name: "Ada" } } }],
+    };
+    // graphs from before on_invalid keep their last result until someone upgrades them
+    static upgrades = [{
+        id: "json-parse-clear-invalid",
+        title: "clear the object when the text is not JSON",
+        description: "Text that is not JSON clears the object, instead of keeping the last one.",
+        applies: (node) => node.properties.on_invalid === "keep",
+        apply: (node) => node.setProperty("on_invalid", "inherit"),
+    }];
 
     constructor() {
         this.addInput("parse", LiteGraph.ACTION);
@@ -403,25 +444,78 @@ class JSONParse {
         this.addOutput("done", LiteGraph.EVENT);
         this.addOutput("object", "object,array,string,number,boolean");
         this.widget = this.addWidget("button", "parse", "", this.parse.bind(this));
+        for (const [name, { default: value, type, values, description }] of Object.entries(JSONParse.def.properties)) {
+            this.addProperty(name, value, type, { ...(values ? { values } : {}), tooltip: description });
+        }
         this._str = null;
-        this._obj = null;
+        this._obj = undefined;
+    }
+
+    onGetOutputs() {
+        return JSONParse.def.outputs.filter((slot) => slot.optional).map(({ name, type }) => [name, type]);
+    }
+
+    onConfigure(info) {
+        // saved before the choice existed: it kept its last result, and does so until upgraded
+        if (Object.hasOwn(info.properties ?? {}, "on_invalid")) return;
+        this.properties.on_invalid = "keep";
+        this._obj ??= null;
     }
 
     parse() {
         // read the text now: the action can come before this node ever executed (graph stopped)
         const str = this.getInputData(1);
-        if (str == null || str === "") return;
-        try {
-            this._str = str;
-            this._obj = JSON.parse(str);
-            this.boxcolor = "#AEA";
-        } catch (err) {
-            this.boxcolor = "red";
+        const keeps = this.getInvalidDataPolicy() === "keep";
+        if (str == null || str === "") {
+            // no text is not an error: the node waits
+            if (keeps) return;
+            this.clearInvalidData();
+            this.publishObject(undefined);
             return;
         }
-        // the object output is set before "done" fires, so the nodes it triggers read the new object
-        this.setOutputData(1, this._obj);
+        this._str = str;
+        let value;
+        try {
+            value = JSON.parse(str);
+        } catch (error) {
+            this.boxcolor = "red";
+            if (keeps) return;
+            this.publishObject(undefined);
+            // the engine's message quotes the text, which may be private: only its position is reported
+            const position = /position (\d+)/.exec(error?.message)?.[1];
+            value = this.reportInvalidData({
+                slot: "json", expected: "JSON text",
+                reason: `not valid JSON${position === undefined ? "" : ` (at character ${Number(position) + 1})`}`,
+                fallback: this.readFallback(),
+            });
+            if (value === undefined) {
+                this.triggerFailed();
+                return;
+            }
+            this.publishObject(value);
+            this.triggerSlot(0);
+            return;
+        }
+        this.boxcolor = "#AEA";
+        this.clearInvalidData();
+        this.publishObject(value);
         this.triggerSlot(0);
+    }
+
+    /** the object output is set before an event fires, so the nodes it triggers read the new object */
+    publishObject(value) {
+        this._obj = value;
+        this.setOutputData(1, value);
+    }
+
+    triggerFailed() {
+        const index = this.outputs.findIndex((slot) => slot.name === "failed" && slot.type === LiteGraph.EVENT);
+        if (index >= 0) this.triggerSlot(index);
+    }
+
+    /** a new copy each time; undefined when the fallback is empty or is not JSON itself */
+    readFallback() {
+        try { return JSON.parse(this.properties.fallback); } catch { return undefined; }
     }
 
     onExecute() {

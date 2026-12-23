@@ -74,7 +74,8 @@ export class NodeDefinitions {
             def[list].forEach((slot, index) => {
                 const label = `${list}[${index}]`;
                 if (!isDefinitionObject(slot) || typeof slot.name !== "string") { problems.push(`${label} needs a name`); return; }
-                if (names.has(slot.name)) problems.push(`${label}: duplicate name "${slot.name}"`);
+                // unnamed slots may repeat: a list that grows (Sequence) is told apart by position
+                if (slot.name && names.has(slot.name)) problems.push(`${label}: duplicate name "${slot.name}"`);
                 names.add(slot.name);
                 if (slot.type === undefined || slot.type === null) problems.push(`${label} "${slot.name}" needs a type (0 accepts any)`);
                 if (slot.property === undefined) {
@@ -128,9 +129,20 @@ export class NodeDefinitions {
             const editor = NodeDefinitions.editorOf(LiteGraph, slot, properties[slot.property]);
             if (!editor) continue;
             const widget = node.addWidget(editor, slot.label ?? slot.name, node.properties[slot.property], null,
-                { ...NodeDefinitions.copyValue(options[slot.property]), property: slot.property });
+                // readsInput: the node reads the wire itself, so an incoming value never replaces the saved one
+                { ...NodeDefinitions.copyValue(options[slot.property]), property: slot.property, readsInput: true });
             if (widget) node.attachSlotWidget(true, node.inputs.length - 1, { widget });
         }
+    }
+
+    /**
+     * For `onConfigure` of a class that gained bound inputs: a document from before has the control
+     * and not the input, which would leave a loose row on a node saved without it. The setting stays
+     * in Details, where it can be exposed again.
+     */
+    static dropLooseControls(node) {
+        const bound = node.constructor.inputProperties ?? {};
+        node.widgets = node.widgets?.filter((widget) => !Object.hasOwn(bound, widget?.options?.property ?? "") || node.getSlotFromWidget(widget) || node.property_widgets?.[widget.options.property]);
     }
 
     /** `[name, type]` entries for the slot menus, from the definition's optional slots. */

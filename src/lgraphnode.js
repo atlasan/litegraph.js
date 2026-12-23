@@ -2,6 +2,7 @@
 
 import { LiteGraph } from "./litegraph.js";
 import { CallbackHandler, installHooks } from "./callbackhandler.js";
+import { InvalidData } from "./invaliddata.js";
 import { ExecutionEngine } from "./execution.js";
 import { PackRegistry } from "./packs.js";
 import { getRuntime, isBrowser, isNode } from "./global.js";
@@ -340,6 +341,52 @@ export class LGraphNode {
      */
     _propertiesForSerialization() {
         return this.properties;
+    }
+
+    /** the value an input falls back to: the saved property, also while a wire drives that property */
+    getLocalInputValue(name, property = name) {
+        const input = this.inputs?.find((slot) => slot.name === name);
+        return input && localInputProperties.has(input) ? localInputProperties.get(input) : this.properties?.[property];
+    }
+
+    // ---- invalid data (src/invaliddata.js) ----
+
+    /**
+     * The value of an input, or of its saved property when nothing is wired; `undefined` when it is
+     * missing, or not usable under the invalid-data policy. Saved values are never changed.
+     * @param {string} name - input name
+     * @param {{expected?: string, property?: string, accept?: (value: *) => boolean, fallback?: *, reason?: string}} options
+     *   expected: number, string, boolean, array or object, or any words together with `accept`;
+     *   fallback: the replacement under the `fallback` policy (default: the saved property)
+     */
+    getValidInput(name, options) {
+        return InvalidData.read(this, name, options);
+    }
+
+    /**
+     * Reports data this node cannot use and applies the policy (see InvalidData).
+     * @param {{slot?: string, expected?: string, reason?: string, fallback?: *}} issue - reason: shown to
+     *   the user; never put the value in it
+     * @returns {*} the replacement to go on with, or undefined
+     */
+    reportInvalidData(issue) {
+        return InvalidData.report(this, issue);
+    }
+
+    /** the data is valid again: for one slot, or for all */
+    clearInvalidData(slot) {
+        InvalidData.clear(this, slot);
+        InvalidData.publish(this);
+    }
+
+    /** @returns {ReadonlyArray<object>} what this node reported and has not cleared: {slot, expected, reason, policy, substituted} */
+    getInvalidData() {
+        return InvalidData.listOf(this);
+    }
+
+    /** @returns {"recover"|"fallback"|"stop"|"keep"} what this node does with invalid data */
+    getInvalidDataPolicy() {
+        return InvalidData.policyOf(this);
     }
 
     /** @returns {*} the host context of this node's root graph (`graph.host`, A3), or null */
@@ -1274,6 +1321,7 @@ export class LGraphNode {
             }
             const root = this.graph?.rootGraph ?? this.graph;
             try { root?._reportNodeError(error); } catch (reportError) { LiteGraph.log_error("lgraphnode", "event error report failed", reportError); }
+            if (error?.stops_graph) root?.stop({ reason: "error", error, node: error.node });
             // legacy rethrows always (as before); the other models follow LiteGraph.throw_errors
             if (!root || ExecutionEngine.rulesFor(root).legacy || LiteGraph.throw_errors) throw error;
             LiteGraph.log_warn("lgraphnode", "Error in an event chain", error);
