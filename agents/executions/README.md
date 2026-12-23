@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [Node baseline phase 7](2026-12-23-node-baseline-discovery.md) | Implemented: one rule for what search, palette, Add Node and wire suggestions offer, descriptions on sockets and in Details, a node pack tutorial in both styles, a signed Number |
 | 2026-12-23 | [Node baseline phase 6](2026-12-23-node-baseline-remaining.md) | Implemented: full definitions for every other bundled type, five packs split by need, evidence per pack, a drawing check for texture nodes and the faults it found |
 | 2026-12-23 | [Node baseline phase 5](2026-12-23-node-baseline-essential.md) | Implemented: 73 Essential types, the lists pack, full definitions for every Essential type, three Essential-only workflows |
 | 2026-12-23 | [Node baseline phase 4](2026-12-23-node-baseline-pilot.md) | Implemented: invalid-data policy, Multiply, reviewed Operation, Clamp, Number, Sequence and JSON Parse, upgrades for saved nodes |

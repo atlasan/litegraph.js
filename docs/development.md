@@ -324,6 +324,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | `apps/editor/editor_legacy.html` | Original editor shell restored from `684a5459`. Uses the MIT-licensed upstream `litegraph.js@0.7.18` browser runtime and opens, runs and downloads upstream 0.4 workflows |
 | `apps/editor/editor_legacy_minimal.html` | Small upstream editor with Play, Step and workflow file controls |
 | `apps/editor/editor_embed.html` | Example host page with an editable LiteGraph canvas and manual execution |
+| `apps/node-pack/` | Example node pack in both authoring styles, on one graph ([tutorial](node-packs.md)) |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |
 
 ### Shader acceptance

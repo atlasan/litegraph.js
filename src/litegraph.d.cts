@@ -4565,6 +4565,12 @@ export declare class NodeSearch {
     registerFilter(filter: { id: string; name?: string; predicate(def: NodeDefinition): boolean; enabled?(): boolean; lift?: string | null }): () => void;
     listFilters(): Array<{ id: string; name: string }>;
     passesFilters(def: NodeDefinition, query?: NodeSearchQuery): boolean;
+    /**
+     * The rule for what an editor offers here, shared by the search box, the palette, Add Node and the wire suggestions:
+     * not hidden, passes the filters, runs in this host, belongs in the graph, allowed by the profile and host policy.
+     */
+    offering(context?: { graph?: LGraph | null; canvas?: LGraphCanvas | null; query?: NodeSearchQuery; anyGraph?: boolean }): (type: string | NodeDefinition) => boolean;
+    offers(type: string | NodeDefinition, context?: { graph?: LGraph | null; canvas?: LGraphCanvas | null; query?: NodeSearchQuery; anyGraph?: boolean }): boolean;
     static parseQuery(text: string, search?: NodeSearch): Required<NodeSearchQuery>;
     static matchesFilters(def: NodeDefinition, query: NodeSearchQuery | NodeSearchQueryFilters): boolean;
     /** -1 when a word does not match */

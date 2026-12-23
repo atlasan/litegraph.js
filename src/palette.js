@@ -33,8 +33,12 @@ export class NodePalette {
     /** the definitions the palette offers: not hidden, supported here, deprecated only on request */
     definitions({ includeDeprecated = false } = {}) {
         const host = this.host;
-        return (host.listNodeDefinitions?.({ includeDeprecated, supportedOnly: true }) ?? [])
-            .filter((def) => !def.hidden && !def.type.startsWith("graph/input") && !def.type.startsWith("graph/output"));
+        return this._listed(host.listNodeDefinitions?.({ includeDeprecated, supportedOnly: true }) ?? []);
+    }
+
+    /** what a palette can show at all: subgraph inputs and outputs are added from their subgraph instead */
+    _listed(definitions) {
+        return definitions.filter((def) => !def.hidden && !def.type.startsWith("graph/input") && !def.type.startsWith("graph/output"));
     }
 
     /**
@@ -48,14 +52,13 @@ export class NodePalette {
      */
     list({ query = "", pack, category, favoritesOnly = false, sort, graph, canvas } = {}) {
         const favorites = new Set(this.favorites());
-        const search = query ? this.host.nodeSearch : null;
-        // a search applies the definition filters itself (so is:all lifts them); a browse offers the flavour's packs
-        const profiles = this.host.profiles?.active ? this.host.profiles : null;
-        const all = !!search && !!profiles && search.constructor._askedFlags(search.constructor.parseQuery(query)).has("all");
-        const eligible = this.definitions({ includeDeprecated: !!search })
-            .filter((def) => (search || this.offers(def.type))
-                && (!profiles || profiles.offers(def.type, { graph, canvas, all }))
-                && (graph === undefined || this.acceptsInGraph(def.type, graph))
+        const nodeSearch = this.host.nodeSearch;
+        const search = query ? nodeSearch : null;
+        // the same rule as the search box, Add Node and the wire suggestions
+        const offered = nodeSearch?.offering({ graph, canvas, anyGraph: graph === undefined, query: search ? nodeSearch.constructor.parseQuery(query) : undefined })
+            ?? ((def) => this.offers(def.type) && (graph === undefined || this.acceptsInGraph(def.type, graph)));
+        const eligible = (nodeSearch ? this._listed(this.host.listNodeDefinitions()) : this.definitions())
+            .filter((def) => offered(def)
                 && (pack === undefined || (def.pack?.id ?? "") === pack)
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
                 && (!favoritesOnly || favorites.has(def.type)));

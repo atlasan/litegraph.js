@@ -10,6 +10,7 @@ import { CanvasPointer } from "./canvaspointer.js";
 import { LinkConnector } from "./linkconnector.js";
 import { widgetImplementation } from "./widgets.js";
 import { PanelBuilder } from "./panels.js";
+import { NodeSearch } from "./nodesearch.js";
 import { NodeSearchBox } from "./searchbox.js";
 import { KeybindingRegistry } from "./keybindings.js";
 import { LGraphEventTarget } from "./eventtarget.js";
@@ -6757,6 +6758,11 @@ export class LGraphCanvas {
         return [...new Set([description, usage].filter(Boolean))].join("\n");
     }
 
+    _declaredProperty(node, name) {
+        const properties = LiteGraph.getNodeDefinition(node.type)?.properties;
+        return properties && Object.hasOwn(properties, name) ? properties[name] : null;
+    }
+
     editNodeTooltip(node, event) {
         this.prompt("Node tooltip", node.tooltip ?? node.properties?.tooltip ?? "", (text) => {
             this.editSlotBinding(node, () => { node.tooltip = text.trim(); return true; });
@@ -6811,6 +6817,8 @@ export class LGraphCanvas {
             if (value !== undefined) info.value = value;
             else if (connected || !socket.input) info.help = "no value yet";
         }
+        const about = this.getSlotDescription(node, !!socket.input, index);
+        if (about) info.help = info.help ? `${info.help}\n${about}` : about;
         drawHoverCard(this, ctx, anchor, info);
         return true;
     }
@@ -6821,7 +6829,7 @@ export class LGraphCanvas {
         const widget = this.over_widget;
         const slotText = socket ? this.getSlotTooltipText(socket) : null;
         const help = this._overNodeHelp(node);
-        const text = help ? this.getNodeCardText(node, { full: true }) : slotText ?? (widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip].filter(Boolean).join(" · ") :
+        const text = help ? this.getNodeCardText(node, { full: true }) : slotText ?? (widget ? [widget.label || widget.name, this.valuePreview(node.getSlotWidgetValue(widget)), widget.options?.tooltip ?? this._declaredProperty(node, widget.options?.property ?? widget.name)?.description].filter(Boolean).join(" · ") :
             [this.widgetDetail() === "overview" && (LiteGraph.settings?.get("LiteGraph.Node.TooltipContent") ?? "full") === "full" ? node.type : "", this.getNodeCardText(node)].filter(Boolean).join("\n"));
         if (!text) return;
         const scale = this.ds.scale;
@@ -8451,6 +8459,22 @@ export class LGraphCanvas {
     }
 
     getSlotTooltipText({ node, input, output, slot: index }) {
+        const about = this.getSlotDescription(node, !!input, index);
+        return this._slotValueText({ node, input, output, slot: index }) + (about ? `\n${about}` : "");
+    }
+
+    /**
+     * What a socket is for: its own `tooltip`, else the one its node type declares for that name.
+     * Empty with the setting `LiteGraph.Node.TooltipSlotHelp` off.
+     */
+    getSlotDescription(node, isInput, index) {
+        if (LiteGraph.settings?.get("LiteGraph.Node.TooltipSlotHelp") === false) return "";
+        const slot = (isInput ? node.inputs : node.outputs)?.[index];
+        const def = LiteGraph.getNodeDefinition(node.type);
+        return slot?.tooltip || (slot && (isInput ? def?.inputs : def?.outputs)?.find((declared) => declared.name === slot.name)?.tooltip) || "";
+    }
+
+    _slotValueText({ node, input, output, slot: index }) {
         const slot = input ?? output;
         const label = slot.label || slot.localized_name || slot.name || (input ? "Input" : "Output");
         if (slot.type === LiteGraph.EVENT) return `${label} · ${input ? "action" : "event"}`;
@@ -9448,11 +9472,11 @@ export class LGraphCanvas {
         if (!graph)
             return;
 
-        // the active flavour decides which packs the menu offers (LiteGraph.packs); others still load
+        // the same rule as the search box, the palette and the wire suggestions; types left out still load
         var filter = canvas.filter || graph.filter;
+        var offers = LiteGraph.nodeSearch?.offering({ graph: graph, canvas: canvas });
         var offered = function(ctor) {
-            return !ctor.skip_list && (LiteGraph.packs?.offersType?.(ctor.type) ?? true)
-                && (LiteGraph.profiles?.offers(ctor.type, { graph: graph, canvas: canvas }) ?? true);
+            return !ctor.skip_list && (offers?.(ctor.type) ?? true);
         };
         var offeredCategories = new Set();
         for (const ctor of Object.values(LiteGraph.registered_node_types)) {
@@ -9503,9 +9527,11 @@ export class LGraphCanvas {
                 if (!offered(node))
                     return;
 
+                var def = LiteGraph.getNodeDefinition(node.type);
                 var entry = {
                     value: node.type,
-                    content: node.title,
+                    content: LGraphCanvas.escapeHTML(def?.title ?? node.title),
+                    tooltip: def?.description || undefined,
                     has_submenu: false ,
                     callback: function(value, event, mouseEvent, contextMenu) {
                         var first_event = contextMenu.getFirstEvent();
@@ -10190,32 +10216,7 @@ export class LGraphCanvas {
                 var newNode = LiteGraph.createNode(nodeNewType);
                 if(newNode) {
                     // if is object pass options
-                    if (nodeNewOpts) {
-                        if (nodeNewOpts.properties) {
-                            for (const [key, value] of Object.entries(nodeNewOpts.properties)) {
-                                newNode.addProperty(key, value);
-                            }
-                        }
-                        if (nodeNewOpts.inputs) {
-                            newNode.inputs = [];
-                            Object.values(nodeNewOpts.inputs).forEach((value) => {
-                                newNode.addOutput(value[0], value[1]);
-                            });
-                        }
-                        if (nodeNewOpts.outputs) {
-                            newNode.outputs = [];
-                            Object.values(nodeNewOpts.outputs).forEach((value) => {
-                                newNode.addOutput(value[0], value[1]);
-                            });
-                        }
-                        if (nodeNewOpts.title) {
-                            newNode.title = nodeNewOpts.title;
-                        }
-                        if (nodeNewOpts.json) {
-                            newNode.configure(nodeNewOpts.json);
-                        }
-
-                    }
+                    if (nodeNewOpts) NodeSearch.applyPresetData(newNode, nodeNewOpts);
 
                     // add the node
                     if (!that.graph.add(newNode)) return false;
@@ -10314,17 +10315,23 @@ export class LGraphCanvas {
         // get defaults nodes for this slottype
         const fromSlotType = slotX.type === LiteGraph.EVENT ? "_event_" : slotX.type;
         const slotTypesDefault = isFrom ? LiteGraph.slot_types_default_out : LiteGraph.slot_types_default_in;
-        const suggested = (entry) => LiteGraph.profiles?.offers(entry?.node ?? entry, { canvas: this }) ?? true;
+        const offers = LiteGraph.nodeSearch?.offering({ canvas: this });
+        const suggested = (entry) => offers?.(entry?.node ?? entry) ?? true;
+        // shown by name, with what the node does; picking one passes the table's own entry on
+        const suggestion = (entry) => {
+            const type = entry?.node ?? entry, def = LiteGraph.getNodeDefinition(type);
+            return { content: LGraphCanvas.escapeHTML(entry?.title ?? def?.title ?? type), tooltip: def?.description || undefined, suggestion: entry };
+        };
 
         if (slotTypesDefault && slotTypesDefault[fromSlotType]) {
             const slotType = slotTypesDefault[fromSlotType];
 
             if (Array.isArray(slotType) || typeof slotType === "object") {
                 Object.values(slotType).forEach((typeX) => {
-                    if (suggested(typeX)) options.push(typeX);
+                    if (suggested(typeX)) options.push(suggestion(typeX));
                 });
             } else if (suggested(slotType)) {
-                options.push(slotType);
+                options.push(suggestion(slotType));
             }
         }
 
@@ -10370,7 +10377,7 @@ export class LGraphCanvas {
                         LiteGraph.log_debug("lgraphcanvas","showConnectionMenu","callback","createDefaultNodeForSlot",v,options,e);
                         // const new_pos = this.convertOffsetToEditorArea([opts.e.clientX, opts.e.clientY]);
                         const new_pos = [opts.e.canvasX, opts.e.canvasY];
-                        that.createDefaultNodeForSlot(Object.assign(opts, {position: new_pos, nodeType: v}));
+                        that.createDefaultNodeForSlot(Object.assign(opts, {position: new_pos, nodeType: v?.suggestion ?? v}));
                     },
                 };
 

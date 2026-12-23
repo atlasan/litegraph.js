@@ -50,7 +50,7 @@ LiteGraph.registerNodeType("math/my_sum", Sum);
 
 - **`static def`** feeds the search box and `LiteGraph.getNodeDefinition(type)`. It accepts `display_name`, `description`, `usage` (a short how-to), `category`, `search_aliases`, `tags`, `keywords`, `capabilities`, `deprecated`, `experimental`, `hidden`, `inputs`, `outputs`, `properties`, `family`, `examples`, `dynamic` and `execution`. A definition is read without creating a node; undeclared slots and properties are `null` in it.
 - **Search tags and keywords:** `tags` are short labels shown in search results; `keywords` are hidden synonyms (`keywords: ["join", "append"]`). Both are lower-cased. A definition's `tags` also include its pack's `tags` (pack manifest field) and derived tags: `pure`, `volatile`, `ticks`, `loop` and `branches` from `execution`, and `event` when a declared slot carries events. `LiteGraph.declareNodeSearch(types, {tags, keywords})` adds them to registered types without editing the classes, for example wrapped functions or another pack's nodes.
-- **Node reference:** `npm run docs:nodes` writes `docs/nodes/` from the registry: a README with the packs, one page per pack (type, title, description, slots as `name:type`, execution declarations, usage) and `nodes.json` for tools. The pages are generated locally and not committed (roadmap decision D9). Run `npm run build` first, to generate the bundled catalog from the current sources.
+- **Node reference:** `npm run docs:nodes` writes `docs/nodes/` from the registry: a README with the packs, one page per pack and `nodes.json` for tools. A pack page lists its types with their slots and execution declarations, then says how to use each one: inputs, outputs, settings and examples. The pages are generated locally and not committed (roadmap decision D9). Run `npm run build` first, to generate the bundled catalog from the current sources.
 - **Classic statics** still work: `title`, `desc`, `title_color`, `shape`, `priority`, `skip_list`.
 - **`LiteGraph.wrapFunctionAsNode(type, fn, inputTypes, outputType)`** turns a plain function into a node.
 - **Optional libraries:** list them in `this.libraries` / `this.requiredLibraries`. The node's `ready` promise settles once they are loaded.
@@ -70,6 +70,8 @@ LiteGraph.registerNodeType("math/my_sum", Sum);
 - An input has at most one link. An output can have many.
 
 ### Two ways to write a node
+
+[Build a node pack](node-packs.md) is a tutorial that writes the same pack both ways, with an example graph and tests. This section is the reference.
 
 Both ways publish the same definition, so search, tooltips, hosts and the node reference treat them alike. Choose per node.
 
@@ -137,7 +139,7 @@ The first of these that the host allows decides: the node's `on_invalid` propert
 - **Handling it in the graph:** a node that offers the optional outputs `valid` (boolean) and `error` (string) gets them filled in. Add the property with `on_invalid: InvalidData.PROPERTY`.
 - **Watching it:** the root graph emits `invalid-data` and `invalid-data-cleared`, `graph.diagnostics` lists the open problems, and `graph.getInvalidDataNodes()` returns the nodes.
 
-An exception in a node's code is not invalid data; it follows `config.on_error`. Multiply and JSON Parse use the policy today. Other built-in nodes keep their behavior until their family is reviewed.
+An exception in a node's code is not invalid data; it follows `config.on_error`. Multiply, JSON Parse and the Essential nodes added with them use the policy. Older built-in nodes keep their behavior.
 
 ### Node authoring contracts
 
@@ -180,7 +182,7 @@ The property dialog and bound widgets both call `setProperty`. A widget change e
 | Node | Behavior |
 |---|---|
 | JSON Parse | `on_invalid` says what malformed text does: clear the object (default), use `fallback` (JSON text), stop the graph, or keep the last object. `done` fires when there is an object, also a fallback. The optional output `failed` fires when there is none. Missing or empty text clears the object and reports nothing. Graphs saved before this setting keep the last object until upgraded from the node menu. |
-| Const Number | Precision, step and bounds limit editing, not the output. The control stops at 0 until `min` is lowered in Details. |
+| Const Number | Positive or negative by default. Turn `unsigned` on to keep the value at 0 or above; set `precision` to 0 for whole numbers. Search offers both as Integer, Unsigned Number and Unsigned Integer. These settings and the bounds limit editing, not a wired value. Saved nodes keep the lowest value they were saved with. |
 | Script | Checks `LiteGraph.allow_scripts` at compilation and execution. After a source edit, the next permitted execution compiles the saved source. A disabled or failed run retains the last published output. |
 | File | A URL or format change supersedes the pending request. The last successful result remains available while its replacement loads. A newly dropped file saves its name with an empty URL. Reopening asks for another drop and outputs `null`. Connected URLs override the local source, and entering a URL replaces it. Older workflows with only a URL field, including relative URLs, load as before. |
 | Watch | Value, text and tree displays inspect bounded data. Cycles and accessors have visible markers. Text offers undoable size controls and a copy command when the browser exposes clipboard writing. |
@@ -1153,6 +1155,7 @@ Exact titles rank first, then words, prefixes, initials, substrings, typos and l
 | `#pure`, `t:pure` | with a tag that is, or starts with, the word |
 | `is:favorite`, `is:recent` | marked as favourite, or recently inserted, in the Nodes palette |
 | `is:deprecated`, `is:experimental` | deprecated or experimental, including ones the settings hide |
+| `is:unsupported` | that need something this host lacks, such as MIDI or WebGL |
 
 A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywhere but the description), `-"to string"` a phrase, `-c:math3d` a category, `-i:` nodes with inputs. A filter value with spaces goes in quotes (`p:"my pack"`). Prefixes are case-insensitive; an unknown prefix is an ordinary word (`http:x`). `LiteGraph.nodeSearch.registerQueryPrefix("src", {describe, match(def, value, context)})` adds a prefix, and `listQueryPrefixes()` lists them for help and completion.
 
@@ -1169,6 +1172,8 @@ A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywher
 From code: `LiteGraph.nodeSearch.configure({preset, weights, sort, fuzzy, halfLife})` (`null` returns an option to its setting; a weight set to `null` drops its override; `NodeSearch.WEIGHTS` lists the weights and `NodeSearch.PRESETS` the presets), `search(text, {sort, node, now})`, and `registerRanker(id, (def, state) => points, {weight})` for a term of your own, such as "used in this project" (`state` has the usage snapshot, the source node's definition, the query and the context; the disposer removes it). Results have `favorite`.
 
 **Presets, subgraphs and other kinds of results:** the search box also lists the presets registered with `LiteGraph.registerSearchboxExtra(type, description, data)` and the document's subgraph definitions, ranked with the node types (text, slot types, habits). A preset is found by its description and connects like its node type; choosing it inserts that node with `data` applied, and `onSearchBoxSelection` still receives the description. A subgraph definition is found by its name and inserts another instance that shares the definition; definitions that would contain the graph being edited, and component definitions (already node types), are left out. Hosts add their own kinds with `LiteGraph.nodeSearch.registerSearchProvider({id, kind, items(ctx), create(item, ctx) | insert(item, ctx)})` (returns a disposer). Each item is `{id, title, type?, description?, aliases?, tags?, keywords?, category?, inputs?, outputs?}`: with a `type` it inherits that node type's slots and flags. `search(text, {providers: true, graph})` includes them: every result has `kind` (`node`, `preset`, `subgraph`, …) and `id` (the node type, or `provider:item`, also its usage key), and `insertItem(result, {graph, pos})` inserts one as one undo step.
+
+**What is offered:** the search box, the Nodes palette, Add Node and the wire suggestions offer the same types. They leave out hidden and deprecated types, types this host cannot run (setting `LiteGraph.Search.ShowUnsupported`), types that belong in another kind of graph, and what the pack flavour, node profile or host policy excludes. All four show the name and description of the definition. A host's own menu can use the same rule: `const offered = LiteGraph.nodeSearch.offering({ graph, canvas })` returns `(type) => boolean`. The palette also leaves out subgraph inputs and outputs, which are added from their subgraph.
 
 Deprecated nodes are hidden unless the setting `LiteGraph.Search.ShowDeprecated` is on, or the query asks for `is:deprecated`. `LiteGraph.nodeSearch.registerFilter(...)` adds more filters (`lift: "flag"` lets an `is:` flag switch one off), and `LiteGraph.nodeSearch.search(text)` runs the same search without the UI; each result has `type`, `score`, `def` and `ranges` (the matched characters of the title).
 

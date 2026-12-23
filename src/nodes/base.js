@@ -65,15 +65,16 @@ class ConstantNumber {
     static title = "Const Number";
     static def = {
         display_name: "Const Number",
-        description: "A numeric value with configurable editor precision, step and bounds.",
-        usage: "Edit value on the node, or expose it as an input. Set precision, step and bounds in Details. They affect editing only: the output is not rounded or limited.",
-        keywords: ["value", "float", "integer", "constant"],
+        description: "A numeric value, positive or negative, with configurable editor precision, step and bounds.",
+        usage: "Edit value on the node, or expose it as an input. Turn unsigned on in Details for a number that does not go below 0, and set precision to 0 for whole numbers. Search also offers these as Integer, Unsigned Number and Unsigned Integer. Precision, step and bounds affect editing only: a wired value is not rounded or limited.",
+        keywords: ["value", "float", "constant", "signed"],
         properties: {
             value: { default: 1, type: "number", description: "The number." },
             precision: { default: 12, type: "number", min: 0, max: 12, description: "Decimals shown while editing." },
             step: { default: 1, type: "number", description: "How far the control moves the value at a time." },
-            min: { default: 0, type: "number", description: "The lowest value the control accepts." },
+            min: { default: -Number.MAX_SAFE_INTEGER, type: "number", description: "The lowest value the control accepts." },
             max: { default: Number.MAX_SAFE_INTEGER, type: "number", description: "The highest value the control accepts." },
+            unsigned: { default: false, type: "boolean", description: "Keep the value at 0 or above, whatever min says." },
         },
         inputs: [],
         outputs: [{ name: "value", type: "number", tooltip: "The number." }],
@@ -85,20 +86,34 @@ class ConstantNumber {
         this.addProperty("value", 1.0, "number");
         this.addProperty("precision", 12, "number", {min: 0, max: 12});
         this.addProperty("step", 1, "number");
-        this.addProperty("min", 0, "number");
+        this.addProperty("min", -Number.MAX_SAFE_INTEGER, "number");
         this.addProperty("max", Number.MAX_SAFE_INTEGER, "number");
+        this.addProperty("unsigned", false, "boolean");
         this.widget = this.addWidget("number", "value", 1, "value", { readsInput: true, precision: this.properties.precision, step: this.properties.step, min: this.properties.min, max: this.properties.max });
         this.widgets_up = true;
         this.size = [180, 30];
     }
 
     onPropertyChanged(name, value) {
+        if (name === "unsigned") {
+            this.properties.unsigned = !!value;
+            this._applyMinimum();
+            if (value && this.properties.value < 0) this.setProperty("value", 0);
+            return;
+        }
+        if (name === "value" && value < 0 && this.properties.unsigned) this.properties.value = 0;
         if (!["precision", "step", "min", "max"].includes(name)) return;
         if (typeof value !== "number" || !Number.isFinite(value)) return false;
         if (name === "precision") value = Math.max(0, Math.min(Math.floor(value), 12));
         if (name === "step" && value <= 0) return false;
         this.properties[name] = value;
-        this.widget.options[name] = value;
+        if (name === "min") this._applyMinimum();
+        else this.widget.options[name] = value;
+    }
+
+    _applyMinimum() {
+        const { min, unsigned } = this.properties;
+        this.widget.options.min = unsigned ? Math.max(0, min) : min;
     }
 
     onExecute() {
@@ -122,6 +137,9 @@ class ConstantNumber {
     }
 }
 LiteGraph.registerNodeType("basic/const", ConstantNumber);
+LiteGraph.registerSearchboxExtra("basic/const", "Integer", { title: "Integer", properties: { precision: 0 } });
+LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Number", { title: "Unsigned Number", properties: { unsigned: true } });
+LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Integer", { title: "Unsigned Integer", properties: { precision: 0, unsigned: true } });
 
 class ConstantBoolean {
 

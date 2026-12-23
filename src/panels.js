@@ -2115,7 +2115,12 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             const bulk = panelEl(doc, "div", "lg-expose-all", "Expose all");
             bindingButtons(bulk, graphcanvas.getBulkExposureOptions(node));
             panel._target.appendChild(bulk);
-            const entries = props.map((pName, index) => ({ pName, index, info: node.getPropertyInfo(pName) ?? {} }))
+            // the node type's own words, where the property carries none
+            const described = (pName, info) => {
+                const text = info.tooltip || info.description ? "" : def?.properties && Object.hasOwn(def.properties, pName) ? def.properties[pName].description : "";
+                return text ? { ...info, tooltip: text } : info;
+            };
+            const entries = props.map((pName, index) => ({ pName, index, info: described(pName, node.getPropertyInfo(pName) ?? {}) }))
                 .filter((entry) => !entry.info.hidden);
             const sortMode = panelSetting("LiteGraph.Panel.PropertySort", "declared");
             entries.sort((a, b) => ((a.info.order ?? 0) - (b.info.order ?? 0)) || (sortMode === "az" ? a.pName.localeCompare(b.pName) : a.index - b.index));

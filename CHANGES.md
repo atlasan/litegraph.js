@@ -3,6 +3,19 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Finding and learning nodes** (node baseline, phase 7). Saved graphs are unchanged. [Tutorial](docs/node-packs.md) · [Record](agents/executions/2026-12-23-node-baseline-discovery.md)
+  * **Upgrade notes.**
+    * A new Const Number goes below 0. Its `min` was 0; saved nodes keep the value they were saved with. A saved node without `min`, from before that setting, also goes below 0 now.
+    * The search box and Add Node no longer list types this host cannot run, as the palette already did. `is:unsupported` finds them and the setting `LiteGraph.Search.ShowUnsupported` lists them. `LiteGraph.nodeSearch.search()` called from code is unchanged.
+    * Add Node shows the listed name of a type, such as Volume instead of Gain. The wire suggestions show names instead of type ids. Each has the description as its tooltip.
+    * A socket's hover card also says what the slot is for. `LiteGraph.Node.TooltipSlotHelp` turns that off.
+  * **Const Number:** `unsigned` keeps the value at 0 or above. Search also offers Integer, Unsigned Number and Unsigned Integer.
+  * **Tutorial:** [Build a node pack](docs/node-packs.md) writes one pack both ways, with an example graph, a page to try it (`/apps/node-pack/`) and tests.
+  * `LiteGraph.nodeSearch.offering({graph, canvas, query})` is the rule all four surfaces share, for menus of your own.
+  * Details shows the description of every property a node type describes, also for nodes written as a class.
+  * The generated node reference has a section per node, with its inputs, outputs, settings and examples.
+  * Fixed: a search preset set its properties without the node's own checks, so a control could keep the old limits. A wire suggestion with preset inputs added them as outputs.
+
 * **Every other built-in node reviewed** (node baseline, phase 6). Type ids, slots, defaults and saved graphs are unchanged. [Guide](docs/guide.md#packs-and-missing-nodes) · [Record](agents/executions/2026-12-23-node-baseline-remaining.md)
   * **Upgrade notes.**
     * Some types moved to other packs. A host that chooses packs by id should add `litegraph/browser` (File, Download, Alert), `litegraph/scripting` (Script, Evaluate, Method Widget, Event Function), `litegraph/math-tools`, `litegraph/object-tools` and `litegraph/color`. The six vector helpers moved from `litegraph/math` to `litegraph/math3d`.

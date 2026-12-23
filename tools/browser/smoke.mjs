@@ -1897,6 +1897,120 @@ async function main() {
             }
         });
 
+        await step('offer the same nodes in search, palette, Add Node and wire suggestions', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/editor/editor_build.html', wait: 'complete' });
+                const response = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    const { LiteGraph } = await import('/src/litegraph.js');
+                    const { LGraphCanvas } = await import('/src/lgraphcanvas.js');
+                    const until = async (check) => { for (let i = 0; i < 100 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 20)); return check(); };
+                    graph.stop();
+                    graph.clear();
+                    LGraphCanvas.active_canvas = graphcanvas;
+                    const at = { clientX: 300, clientY: 200, canvasX: 300, canvasY: 200, target: graphcanvas.canvas };
+                    // the whole Add Node menu, opened category by category without drawing it
+                    const menu = () => {
+                        const real = LiteGraph.ContextMenu, found = new Map();
+                        let entries = [];
+                        LiteGraph.ContextMenu = (values) => { entries = values; };
+                        const walk = (values) => { for (const entry of values) {
+                            if (entry.has_submenu) { entry.callback(entry, null, null, null); walk(entries); } else found.set(entry.value, entry);
+                        } };
+                        try { LGraphCanvas.onMenuAdd(null, { event: at }, at, null); walk(entries); } finally { LiteGraph.ContextMenu = real; }
+                        return found;
+                    };
+                    const catalog = () => Object.keys(LiteGraph.registered_node_types).filter(LiteGraph.nodeSearch.offering({ canvas: graphcanvas })).sort();
+                    const box = () => { graphcanvas.showSearchBox(at); const types = graphcanvas.search_box.searchBox._browsable().map((def) => def.type).sort(); graphcanvas.search_box.close(); return types; };
+                    const suggestions = () => {
+                        const source = LiteGraph.createNode('basic/const'); graph.add(source);
+                        graphcanvas.showConnectionMenu({ nodeFrom: source, slotFrom: source.outputs[0], e: at });
+                        const items = [...document.querySelectorAll('.litecontextmenu .litemenu-entry')].filter((item) => item.value?.suggestion);
+                        const list = items.map((item) => [item.textContent, item.title, item.value.suggestion.node ?? item.value.suggestion]);
+                        const times = items.find((item) => item.textContent === 'A*B');
+                        times?.click();
+                        const added = graph._nodes.at(-1);
+                        const result = { list, added: [added.type, added.inputs?.[0]?.link != null] };
+                        document.querySelectorAll('.litecontextmenu').forEach((element) => element.remove());
+                        graph.clear();
+                        return result;
+                    };
+                    const result = { profiles: {} };
+                    const same = (a, b) => [a.filter((type) => !b.includes(type)), b.filter((type) => !a.includes(type))].flat();
+                    for (const profile of [null, 'standard', 'essential', 'all']) {
+                        if (profile) LiteGraph.profiles.attach(graph, { profile });
+                        const types = catalog(), add = menu(), wire = suggestions();
+                        // the palette leaves out subgraph inputs and outputs: they are added from their subgraph
+                        const palette = LiteGraph.palette.list({ graph, canvas: graphcanvas }).map((def) => def.type).sort();
+                        result.profiles[profile ?? 'none'] = {
+                            count: types.length, menu: same(types, [...add.keys()]), box: same(types, box()),
+                            palette: same(types.filter((type) => !/^graph\\/(input|output)/.test(type)), palette),
+                            wire: wire.list.filter(([, , type]) => !types.includes(type)), suggested: wire.list.length, added: wire.added,
+                            names: [...add].filter(([type, entry]) => entry.tooltip !== LiteGraph.getNodeDefinition(type).description).map(([type]) => type),
+                            help: wire.list.filter(([label, help]) => !label || label.includes('/') && !label.startsWith('A') || !help),
+                        };
+                    }
+                    // Multiply by name, product and *: one type everywhere
+                    result.multiply = [];
+                    for (const text of ['Multiply', 'product', '*']) {
+                        graphcanvas.showSearchBox(at);
+                        const input = document.querySelector('.litesearchbox input');
+                        input.value = text;
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                        const first = () => document.querySelector('.litesearchbox .lite-search-item')?.textContent ?? '';
+                        await until(() => first().includes('Multiply'));
+                        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+                        await until(() => graph._nodes.length === 1);
+                        result.multiply.push(graph._nodes[0]?.type, LiteGraph.palette.list({ query: text, graph, canvas: graphcanvas })[0]?.type);
+                        graph.clear();
+                    }
+                    result.multiply.push(menu().get('math/multiply')?.content);
+                    // the descriptions reach the socket card and Details
+                    const node = LiteGraph.createNode('math/multiply'), curve = LiteGraph.createNode('basic/const');
+                    graph.add(node); graph.add(curve);
+                    result.socket = graphcanvas.getSlotTooltipText({ node, input: node.inputs[0], slot: 0 }).split('\\n').at(-1);
+                    graphcanvas.showShowNodePanel(curve);
+                    await until(() => document.querySelector('[data-property="step"] .property_name'));
+                    result.details = document.querySelector('[data-property="step"] .property_name')?.title;
+                    return JSON.stringify(result);
+                })()` });
+                if (response.type === 'exception') throw new StepFailure(`the discovery surfaces threw: ${response.exceptionDetails.text}`);
+                const result = JSON.parse(response.result.value);
+                const profiles = Object.values(result.profiles);
+                expect(profiles.every((entry) => entry.count > 100 && entry.suggested > 5 && entry.added.join() === 'math/multiply,true'
+                    && ['menu', 'box', 'palette', 'wire', 'names', 'help'].every((key) => !entry[key].length))
+                    && result.profiles.essential.count < result.profiles.standard.count && result.profiles.standard.count < result.profiles.all.count
+                    && result.multiply.every((found) => found === 'math/multiply' || found === 'Multiply')
+                    && result.socket === 'The first factor.' && result.details.startsWith('How far the control moves'),
+                `discovery surfaces differ: ${JSON.stringify(result)}`);
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
+            }
+        });
+
+        await step('open the example node pack in both styles', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                for (const style of ['declarative', 'manual']) {
+                    await browser.send('browsingContext.navigate', { context: tab, url: `${origin}/apps/node-pack/?style=${style}`, wait: 'complete' });
+                    const response = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                        for (let i = 0; i < 100 && !document.body.dataset.ready; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+                        const graph = document.querySelector('#graph').data.graph;
+                        const titled = (title) => graph._nodes.find((node) => node.title === title);
+                        for (let i = 0; i < 100 && titled('Half').value !== 21; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+                        titled('Second').onAction?.('press'); titled('Second').triggerSlot(0);
+                        // a background tab draws and steps slowly
+                        for (let i = 0; i < 200 && titled('Last source').value !== 'in_2'; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+                        return JSON.stringify([document.body.dataset.ready, titled('Product').value, titled('Half').value, titled('Last source').value, graph.getMissingNodes().length]);
+                    })()` });
+                    if (response.type === 'exception') throw new StepFailure(`the example pack threw: ${response.exceptionDetails.text}`);
+                    expect(response.result.value === JSON.stringify([style, 42, 21, 'in_2', 0]), `example pack (${style}) failed: ${response.result.value}`);
+                }
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
+            }
+        });
+
         await step('open both minimal editor examples', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {

@@ -107,6 +107,11 @@ const SAVED_BEFORE = {
     'string/toFixed': { properties: { precision: 0 }, inputs: [{ name: 'a', type: 'number', link: null }] },
 };
 
+// Defaults of new nodes changed after a compatibility review. A saved node keeps the value it has.
+const REVIEWED_DEFAULTS = {
+    'basic/const': { min: -Number.MAX_SAFE_INTEGER }, // signed by default, 2026-12-23
+};
+
 /** Types whose result depends only on their inputs and settings, so it can be frozen. */
 export function isResultCaptured(LiteGraph, type) {
     if (ALSO_CAPTURED.has(type)) return true;
@@ -220,7 +225,7 @@ export function compareBaseline(before, after) {
             });
         }
         for (const [key, value] of Object.entries(old.properties)) {
-            if (!same(value, now.properties[key])) problems.push(`${type}: default ${key} was ${JSON.stringify(value)}, is ${JSON.stringify(now.properties[key])}`);
+            if (!same(value, now.properties[key]) && !(key in (REVIEWED_DEFAULTS[type] ?? {}) && same(REVIEWED_DEFAULTS[type][key], now.properties[key]))) problems.push(`${type}: default ${key} was ${JSON.stringify(value)}, is ${JSON.stringify(now.properties[key])}`);
         }
         if (old.mode !== now.mode) problems.push(`${type}: mode was ${old.mode}, is ${now.mode}`);
         compareCases(type, old.results, now.results);

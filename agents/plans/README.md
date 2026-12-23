@@ -42,7 +42,7 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
-| 2026-12-22 | [Node baseline and pack authoring](2026-12-22-node-baseline.md) — eight phases and acceptance checks for all first-party families | accepted; phases 1 to 6 implemented |
+| 2026-12-22 | [Node baseline and pack authoring](2026-12-22-node-baseline.md) — eight phases and acceptance checks for all first-party families | accepted; phases 1 to 7 implemented |
 | 2026-12-22 | [Node baseline inventory and proposed pack coverage](2026-12-22-node-baseline-inventory.md) — measured types, missing operations and family checks | accepted planning inventory |
 | 2026-12-22 | [Node baseline authoring, host controls and migration contracts](2026-12-22-node-baseline-contracts.md) — both authoring styles, pack profiles and compatibility | accepted design direction, API details proposed |
 | 2026-12-10 | [Native shader resource lifecycle follow-up](2026-12-10-native-shader-resource-lifecycle.md) | implemented in the compatibility checkpoint; [native recovery and actual N18 integration verified](../executions/2026-12-10-shader-integration.md); original topic preserved |
