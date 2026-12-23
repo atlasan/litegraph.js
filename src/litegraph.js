@@ -346,13 +346,17 @@ export class LiteGraphClass {
         this.LGraph = LGraph;
         this.LGraphNode = LGraphNode;
         this.LGraphGroup = LGraphGroup;
-        this.LGraphCanvas = LGraphCanvas;
+        // the headless bundles (build.py HEADLESS_EXCLUDED) leave the canvas, DOM and editor modules out:
+        // their names are undeclared there, `typeof` reads them without a ReferenceError, and these stay null
+        this.LGraphCanvas = typeof LGraphCanvas === "undefined" ? null : LGraphCanvas;
         this.Subgraph = Subgraph;
         this.GraphInput = GraphInput;
         this.GraphOutput = GraphOutput;
-        this.DragAndScale = DragAndScale;
-        this.ContextMenuClass = ContextMenu;
-        this.ContextMenu = function(){ return new ContextMenu(...arguments); };
+        this.DragAndScale = typeof DragAndScale === "undefined" ? null : DragAndScale;
+        if (typeof ContextMenu !== "undefined") {
+            this.ContextMenuClass = ContextMenu;
+            this.ContextMenu = function(){ return new ContextMenu(...arguments); };
+        }
         this.CallbackHandler = CallbackHandler;
         this.ExecutionState = ExecutionState;
         this.ExecutionEngine = ExecutionEngine;
@@ -1014,6 +1018,11 @@ export class LiteGraphClass {
     registerWidgetType(type, widgetClass) {
         this.setupPlatform();
         if (typeof type !== "string" || !type) throw new TypeError("widget type must be a non-empty string");
+        if (typeof BaseWidget === "undefined") {
+            // headless bundles draw nothing: widgets stay plain value objects, so a widget class has no use
+            this.log_debug?.("registerWidgetType", `${type}: ignored, the headless build has no widget classes`);
+            return;
+        }
         if (typeof widgetClass !== "function" || !(widgetClass.prototype instanceof BaseWidget)) {
             throw new TypeError(`widget type ${type}: class must extend BaseWidget`);
         }
@@ -1055,9 +1064,10 @@ export class LiteGraphClass {
         }
         this.settings ??= new SettingsRegistry();
         this.menus ??= new MenuRegistry(this.commands);
-        this.widget_types ??= defaultWidgetTypes();
+        // headless bundles: no widget classes (widgets stay plain value objects) and no panel editors
+        this.widget_types ??= typeof defaultWidgetTypes === "undefined" ? {} : defaultWidgetTypes();
         this.valueTypes ??= new ValueTypeRegistry();
-        this.panel_editors ??= { ...defaultPanelEditors(), ...PanelBuilder.extraEditors() };
+        this.panel_editors ??= typeof PanelBuilder === "undefined" ? {} : { ...defaultPanelEditors(), ...PanelBuilder.extraEditors() };
         this.panel_sections ??= new Map();
         if (!this.settings.has(CallbackHandler.STRICT_HANDLED)) {
             this.settings.define({ id: CallbackHandler.STRICT_HANDLED, name: "Hooks: only true or {return_value: true} counts as handled", default: false, tooltip: "Off: each hook site keeps its own rule and warns once when another truthy result decided it. On: every site uses the strict rule (decision 0007)." });
@@ -1213,10 +1223,12 @@ export class LiteGraphClass {
         if (!this.settings.has("LiteGraph.Layout.Engine")) {
             this.settings.define({ id: "LiteGraph.Layout.Engine", name: "Auto-layout engine (dagre, layered, or a registered one)", default: "dagre", tooltip: "The engine Auto layout uses: dagre (built in), layered, or the name of one a host registered with LiteGraph.layout." });
         }
-        this.linkRouters ??= new LinkRouterRegistry();
-        this.linkStyles ??= new LinkStyleRegistry();
-        LinkStyleRegistry.defineSettings(this); // the "activity" style's settings and quality option (M4 note)
-        this.RenderLink ??= RenderLink;
+        if (typeof LinkStyleRegistry !== "undefined") { // link drawing: not in the headless bundles
+            this.linkRouters ??= new LinkRouterRegistry();
+            this.linkStyles ??= new LinkStyleRegistry();
+            LinkStyleRegistry.defineSettings(this); // the "activity" style's settings and quality option (M4 note)
+            this.RenderLink ??= RenderLink;
+        }
         if (!this.settings.has("LiteGraph.Canvas.ValueTypeColors")) {
             this.settings.define({ id: "LiteGraph.Canvas.ValueTypeColors", name: "Color values by slot type", default: true, tooltip: "Widget and socket values are coloured by their slot type, like the sockets. Off: the plain text colour." });
             this.settings.define({ id: "LiteGraph.Canvas.ValueTextTone", name: "Value text shade", type: "number", default: 0.25, min: -1, max: 1, step: 0.05, tooltip: "Zero matches the socket. Positive values lighten text and negative values darken it." });
@@ -2409,7 +2421,7 @@ export class LiteGraphClass {
 
     closeAllContextMenus = () => {
         LiteGraph.log_verbose('LiteGraph.closeAllContextMenus is deprecated in favor of ContextMenu.closeAll()');
-        ContextMenu.closeAll();
+        if (typeof ContextMenu !== "undefined") ContextMenu.closeAll();
     };
 
     getTime(){

@@ -61,7 +61,9 @@
         "src/litegraph.core.d.ts",
         "src/litegraph.full.d.cts",
         "src/litegraph.node.d.cts",
-        "src/litegraph.extensions.d.ts"
+        "src/litegraph.extensions.d.ts",
+        "src/litegraph.headless.d.ts",
+        "src/litegraph.headless.d.cts"
     ],
     "bugs": {
         "url": "https://github.com/atlasan/litegraph.js/issues"
@@ -123,6 +125,7 @@
         "./build/litegraph.extensions.mini.js": "./build/litegraph.extensions.mini.js",
         "./build/litegraph.full.js": "./build/litegraph.full.js",
         "./build/litegraph.full.mini.js": "./build/litegraph.full.mini.js",
+        "./build/litegraph.headless.js": "./build/litegraph.headless.js",
         "./build/litegraph.js": "./build/litegraph.js",
         "./build/litegraph.mini.js": "./build/litegraph.mini.js",
         "./build/litegraph_nodejs.full.js": "./build/litegraph_nodejs.full.js",
@@ -130,6 +133,7 @@
         "./build_node/litegraph.core.cjs": "./build_node/litegraph.core.cjs",
         "./build_node/litegraph.full.cjs": "./build_node/litegraph.full.cjs",
         "./build_node/litegraph.full.mini.cjs": "./build_node/litegraph.full.mini.cjs",
+        "./build_node/litegraph.headless.cjs": "./build_node/litegraph.headless.cjs",
         "./build_node/litegraph.mini.cjs": "./build_node/litegraph.mini.cjs",
         "./build_node/litegraph_nodejs.full.cjs": "./build_node/litegraph_nodejs.full.cjs",
         "./css/*": "./css/*",
@@ -142,6 +146,16 @@
             "require": {
                 "types": "./src/litegraph.d.cts",
                 "default": "./build_node/litegraph.core.cjs"
+            }
+        },
+        "./headless": {
+            "import": {
+                "types": "./src/litegraph.headless.d.ts",
+                "default": "./build/litegraph.headless.js"
+            },
+            "require": {
+                "types": "./src/litegraph.headless.d.cts",
+                "default": "./build_node/litegraph.headless.cjs"
             }
         }
     },

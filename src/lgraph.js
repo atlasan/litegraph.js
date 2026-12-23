@@ -10,6 +10,7 @@ import { PackRegistry } from "./packs.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine } from "./execution.js";
 import { GraphLoader } from "./graphloader.js";
+import { GraphDiagnostics } from "./diagnostics.js";
 
 /**
  * LGraph is the class that contain a full graph. We instantiate one and add nodes to it, and then we can run the execution loop.
@@ -31,7 +32,7 @@ export class LGraph {
     static VISIT_STOP = Symbol("LGraph.VISIT_STOP");
 
     /** runtime fields a host sets (host context, clock, faults): never read from a document */
-    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason"]);
+    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason", "_diagnostics"]);
 
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
 
@@ -144,6 +145,15 @@ export class LGraph {
     get events() {
         return this._events ??= new LGraphEventTarget(this, (error, event) =>
             LiteGraph.log_error("lgraph", "event listener failed", event.type, error));
+    }
+
+    /**
+     * The document's diagnostics store (C4, GraphDiagnostics): one per root graph, created on first
+     * read; an inner graph returns its root's. Until then nothing is collected.
+     */
+    get diagnostics() {
+        const root = this.rootGraph;
+        return root._diagnostics ??= new GraphDiagnostics(root);
     }
 
     /** dispatch only when someone listens (no allocation otherwise) */
@@ -471,7 +481,7 @@ export class LGraph {
      */
     attachCanvas(graphcanvas) {
         // another copy of the library (e.g. the editor page loads both the bundle and src/) still has a canvas
-        const isCanvas = graphcanvas instanceof LGraphCanvas || (LiteGraph.LGraphCanvas && graphcanvas instanceof LiteGraph.LGraphCanvas)
+        const isCanvas = (typeof LGraphCanvas !== "undefined" && graphcanvas instanceof LGraphCanvas) || (LiteGraph.LGraphCanvas && graphcanvas instanceof LiteGraph.LGraphCanvas)
             || (typeof graphcanvas?.setGraph === "function" && typeof graphcanvas?.draw === "function" && graphcanvas?.ds);
         if (!isCanvas) {
             throw new Error("attachCanvas expects a LiteGraph.LGraphCanvas instance");
@@ -593,6 +603,8 @@ export class LGraph {
         this.initialization_error = null;
         // a restart clears the faults the isolate policy set (A4)
         if (this._faults?.size) this.clearFaults();
+        // and the runtime diagnostics of the last run (C4)
+        this._diagnostics?._started();
 
         this.status = LGraph.STATUS_RUNNING;
         try {

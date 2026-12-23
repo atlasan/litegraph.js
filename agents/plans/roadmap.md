@@ -40,11 +40,13 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 **M4 (`LG/dev_link_activity_menu_ids`, merged into `LG/dev` 2026-12-22):** the built-in opt-in `activity` link style (host contract E1) and stable canvas and node menu item ids with `LiteGraph.menus.hide` (D2); nunuStudio drops its `renderLinkPath` override and label filter on `nunu_link_activity_menu_ids`. [Execution](../executions/2026-12-22-link-activity-menu-ids.md)
 
+**M6 headless entry (`LG/dev_headless_entry`, 2026-12-22, awaiting merge):** `@litegraph/litegraph/headless` (`build/litegraph.headless.js`, `build_node/litegraph.headless.cjs`, types `src/litegraph.headless.d.ts` / `.d.cts`) loads and runs saved graphs with no canvas, DOM or editor module. The core and the compute node families are included; the canvas, pointer, menu, widget, panel and link-drawing modules are not (`build.py` `HEADLESS_EXCLUDED`). A saved graph stepped on M3's host clock gives the same golden lines from the headless ESM and CommonJS bundles as from `litegraph.cjs` and `litegraph.full.js`. `check:types` now checks `./core` for `require` too. The runner keeps `litegraph_nodejs.full.cjs`, which has the Node-only nodes. The tracked snapshot gets the headless pair at the next milestone. Priority 3 below is done by this. [Execution](../executions/2026-12-22-headless-entry.md)
+
 1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
 
    **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).
 2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones. The [host runtime contract](2026-12-07-host-runtime-contract.md) (proposed) sets out what core adds for engine hosts, from the [nunuStudio host integration audit](../audits/2026-12-07-nunustudio-host-integration.md). Done: the re-vendor check (H4), host seams C5, C6, D4 and pack flavours B5. Stage 1 (A1–A4, A6, B1, B2) is implemented on `LG/dev_host_stage1` ([Host runtime contract stage 1 track](#host-runtime-contract-stage-1-track)). Next: stage 2.
-3. **Add a headless entry for 0.19.** Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
+3. **Add a headless entry for 0.19.** *Done on `LG/dev_headless_entry` (M6, above).* Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
 4. **Review one bounded editor proposal.** Example viewport fit and guide docking are implemented in the current working tree ([verification](../executions/2026-12-02-example-workability.md)). Basics/events metadata and a real pack template remain candidate authoring work. A small browser fixture can check discovery and one-step undo.
 
 See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) for tasks, status, acceptance checks, dependencies and cards.
@@ -453,6 +455,11 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
   - B1: `def.meta` and `getNodeSlots`.
   - B2: `registerCapability`.
 - A5 (execution state per root graph) waits. A2 and A4 did not need it. nunuStudio pairs on `nunu_host_stage1`. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/host-runtime.test.js).
+
+## Diagnostics store track
+
+- [Plan](2026-12-07-host-runtime-contract.md) row C4, item M8 of the [merged priorities](2026-12-22-merged-priorities.md), on `LG/dev_diagnostics_store` ([record](../executions/2026-12-22-diagnostics-store.md)), paired with nunuStudio `nunu_diagnostics_store`. `graph.diagnostics` (`src/diagnostics.js`): entries `{code, severity, source, path, message, fix?}`, `report`/`clear(source)`/`setProvider`/`refresh`, `diagnostics-changed`; fed by `node-error`, `event-dropped`, `load-report`, dropped links and providers for missing nodes, execution checks and capabilities. Additive and canvas-free; nothing is collected until a host reads it. nunuStudio's diagnostics bar renders the store alone. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/diagnostics.test.js).
+- Open: an editor view of the store (an extension, behind a setting), and C1 `validate` errors reporting into it when reference kinds land.
 
 ## Deferred (each needs its own proposal)
 

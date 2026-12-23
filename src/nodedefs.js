@@ -28,6 +28,9 @@ const SLOT_METADATA = new Set(["name", "type", "property", "widget", "tooltip", 
 /** Property fields that describe the property; every other field is an editor option (min, max, step, values...). */
 const PROPERTY_METADATA = new Set(["default", "type", "description", "tooltip"]);
 
+/** Widget types that are not value types, for entries without widget classes. */
+const HEADLESS_WIDGETS = new Set(["button", "combo", "number", "slider", "string", "text", "toggle"]);
+
 const isDefinitionObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
 export class NodeDefinitions {
@@ -92,6 +95,9 @@ export class NodeDefinitions {
     /** @returns {boolean} true when a widget or value type can edit it on the node */
     static hasEditor(LiteGraph, type) {
         const name = String(type).toLowerCase();
+        // the headless bundles have no widget classes: controls are plain value objects there, so a
+        // graph keeps the same slots and saved values in every entry
+        if (!Object.keys(LiteGraph.widget_types ?? {}).length) return !!LiteGraph.valueTypes?.get(name)?.widget || HEADLESS_WIDGETS.has(name);
         return !!(LiteGraph.widget_types?.[name] || LiteGraph.valueTypes?.resolveWidgetClass(name, LiteGraph.widget_types ?? {}));
     }
 

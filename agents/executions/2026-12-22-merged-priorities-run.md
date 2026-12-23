@@ -10,12 +10,12 @@ How the [merged priorities](../plans/2026-12-22-merged-priorities.md) are carrie
 |---|---|---|---|---|
 | M1 rc.4 prep | `LG/dev_release_rc4` (+ nunuStudio `nunu_litegraph_rc4`) | tagged `v0.18.3-rc.4` @ `4bcc905c`, [PR #13](https://github.com/atlasan/litegraph.js/pull/13) open; merged into `LG/dev` in `af50c582` | `2026-12-22-release-rc4.md` | `Local-CI: pass c7a4b31` (`--full`, 8/8 steps; 2 Jest `todo`); nunuStudio vendor `f74d1d0fd` (local), suites 141/145 (3 shader timeouts pass alone; `shadertexture.spec.mjs:819` also fails on the previous vendor), Proving Ground 33/33 |
 | M2 performance | — | done | [plan, M2 section](../plans/2026-12-22-merged-priorities.md#m2-first-measurement-2026-12-22) | `bun run bench:draw` is the gate for draw and pointer changes |
-| M3 host stage 1 (A1–A4, A6, B1, B2) | `LG/dev_host_stage1` (+ `nunu_host_stage1`) | running | `2026-12-22-host-stage1.md` | nunuStudio Playwright 144/145 (35 load timeouts pass alone with 1 worker; `shadertexture.spec.mjs:819` fails on every vendor), Proving Ground 4/4; `bun run check` next |
-| M4 activity link style, menu ids | `LG/dev_link_activity_menu_ids` (+ `nunu_link_activity_menu_ids`) | running | `2026-12-22-link-activity-menu-ids.md` | |
+| M3 host stage 1 (A1–A4, A6, B1, B2) | `LG/dev_host_stage1` (+ `nunu_host_stage1`) | merged (`a9c12080`) | `2026-12-22-host-stage1.md` | nunuStudio Playwright 144/145 (35 load timeouts pass alone with 1 worker; `shadertexture.spec.mjs:819` fails on every vendor), Proving Ground 4/4; `bun run check` next |
+| M4 activity link style, menu ids | `LG/dev_link_activity_menu_ids` (+ `nunu_link_activity_menu_ids`) | merged (`9ef0ec71`) | `2026-12-22-link-activity-menu-ids.md` | |
 | M5 nunuStudio checklist specs | — | deferred | — | deferred by the user (2026-12-22); nunuStudio `AGENTS.md` forbids adding automated tests |
-| M6 headless entry | — | after M3 | — | |
+| M6 headless entry | `LG/dev_headless_entry` | merged (`790ea14e`) | `2026-12-22-headless-entry.md` | runner stays on its bundle; `events/timer` ticks every step under a host clock (follow-up) |
 | M7 launcher on Windows and macOS | — | needs the user | — | cannot be run on the Linux workstation |
-| M8 diagnostics store (C4) | — | after M3 | — | |
+| M8 diagnostics store (C4) | `LG/dev_diagnostics_store` (+ `nunu_diagnostics_store`) | merged (`41e9b8ac`) | `2026-12-22-diagnostics-store.md` | nunuStudio Playwright 144/145 (`shadertexture.spec.mjs:819` only) |
 | Q1+Q2 settings editors, gestures panel | `LG/dev_settings_editors` | merged | `2026-12-22-settings-editors.md` | |
 | Q3–Q10 | — | later | — | one at a time after the must-haves |
 
@@ -31,12 +31,16 @@ M1 owns the milestone bundles and the version; M3 owns the runtime (`lgraph`, `e
 | `LG/dev_settings_editors` | `a2749b1e` | `Local-CI: pass d0f2fe2` |
 | `LG/dev_host_stage1` (M3) | `a9c12080` | `Local-CI: pass 52a4032` |
 | `LG/dev_link_activity_menu_ids` (M4) | `9ef0ec71` | `Local-CI: pass 22aa39a` |
+| `LG/dev_headless_entry` (M6) | `790ea14e` | `Local-CI: pass 4567103` |
+| `LG/dev_diagnostics_store` (M8) | `41e9b8ac` | `Local-CI: pass 774595b` |
 
 ## Final checks, one at a time
 
 The user asked for the remaining full checks to run one after another (several at once pushed the load to about 30, and runner tests and benches failed for load alone). Queue: Q1+Q2 `ci:local` → M3 nunuStudio Playwright and Proving Ground (then its `ci:local`) → M1 full CI rerun if needed → M4 back-to-back `bench:draw` and its checks.
 
 Merged tree, `LG/dev` @ `9ef0ec71` (rc.4, Q1+Q2, M3, M4 together), `npm run check`: pass. Jest 113 suites, 1971 passed (2 todo); node:test 250/250; browser smoke 46/46 (Firefox 162); execution parity 5/5.
+
+Merged tree, `LG/dev` @ `41e9b8ac` (adds M6 and M8), `npm run check`: pass. Jest 114 suites, 1987 passed (2 todo); node:test 255/255; check:build 16 artifacts; browser smoke 46/46; execution parity 5/5.
 
 ## At merge
 
