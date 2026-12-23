@@ -324,6 +324,12 @@ export class ValueTypeRegistry {
             string: {
                 autoInputWidget: true,
                 label: "Text",
+                validate: (value, options) => {
+                    if (options.singleWord && /\s/.test(value)) return "Enter one word without spaces";
+                    if (options.multiline === false && /[\r\n]/.test(value)) return "Enter a single line";
+                    if (Number.isInteger(options.maxLength) && options.maxLength >= 0 && String(value).length > options.maxLength) return "Maximum length is " + options.maxLength;
+                    return null;
+                },
                 aliases: ["str", "STRING"],
                 widget: "text",
                 editor: "string",

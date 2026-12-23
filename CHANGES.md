@@ -3,6 +3,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Text and number editors.** One editor serves the canvas and Details: long text, single-line and single-word fields, length limits, and numbers with arithmetic previews and step controls. New Text nodes wrap and clip, with a choice of collapsed preview; saved ones keep whole lines. [Guide](docs/guide.md#editing-text-and-numbers) · [Record](agents/executions/2026-12-23-text-editors.md)
 * **Faster graph steps.** Under the `legacy` execution model a node run costs about a quarter of what it did, and under the default model about 20% less (numeric graph, Bun). [Record](agents/executions/2026-12-23-native-compilation.md)
   * Call ids (`options.action_call`) made outside a call scope are now a counter (`12_exec_4f`), not a random UUID. They keep the `<node id>_<kind>_` prefix, are unique within the process and are never saved. They no longer draw from `Math.random` or `LiteGraph.setIdSource`.
 * **Compiled graphs.** The new entry `@litegraph/litegraph/compile` runs a graph that only computes as pre-resolved closures, with exactly the engine's values. `createCompiledStepper(graph)` compiles what it can, leaves the rest to the engine and follows edits; `compileGraph(graph)` gives the plan or every blocking node with its reason. Node types declare their form in `static def.compile`. Opt-in; the other entries carry none of it. [Guide](docs/guide.md#compiled-graphs) · [decision 0016](agents/memories/decisions/0016-compiled-execution.md)

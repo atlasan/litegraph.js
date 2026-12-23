@@ -70,6 +70,7 @@ function panelIsEditing(el) {
 function panelBindText(input, ctx, getCurrent, multiline = false) {
     let reverting = false;
     input.addEventListener("keydown", (e) => {
+        if (e.isComposing) { e.stopPropagation(); return; }
         if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
@@ -77,7 +78,7 @@ function panelBindText(input, ctx, getCurrent, multiline = false) {
             input.value = getCurrent();
             input.blur();
             reverting = false;
-        } else if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) {
+        } else if (e.key === "Enter" && PanelBuilder.appliesOnEnter(e, input, multiline, ctx.options)) {
             e.preventDefault();
             input.blur();
         }
@@ -123,13 +124,53 @@ function panelNumberText(value, options) {
     return String(parseFloat(value.toFixed(options.precision ?? 3)));
 }
 
+function panelTextEditor(ctx) {
+    // An automatic field starts compact. Keep a textarea so pasting line breaks is lossless.
+    const options = ctx.options;
+    const flexible = !options.singleWord && options.multiline !== false;
+    const input = panelEl(ctx.doc, flexible ? "textarea" : "input", "lg-input");
+    input.readOnly = !!ctx.readonly;
+    input.setAttribute("aria-label", ctx.options.label || ctx.name);
+    PanelBuilder.setTextLimits(input, options);
+    const grow = () => {
+        if (!flexible) return;
+        const multiline = PanelBuilder.useMultiline(input.value, options);
+        ctx.row?.classList.toggle("lg-multiline", multiline);
+        input.classList.toggle("lg-textarea", multiline);
+        input.rows = multiline ? 2 : 1;
+        input.title = multiline ? "Ctrl/⌘ + Enter to apply" : "Shift + Enter for a new line";
+        input.style.height = "auto";
+        if (multiline && input.scrollHeight) input.style.height = Math.min(input.scrollHeight + 2, 240) + "px";
+    };
+    if (flexible) {
+        input.addEventListener("input", grow);
+        input.addEventListener("focus", grow);
+        input.addEventListener("keydown", event => {
+            if (event.key === "Escape") queueMicrotask(grow);
+        });
+        queueMicrotask(grow);
+    }
+    let current;
+    const set = value => {
+        current = value == null ? "" : String(value);
+        if (input.value !== current) { input.value = current; grow(); }
+    };
+    set(ctx.value);
+    panelBindText(input, ctx, () => current, flexible);
+    return { element: input, set, focus: () => input.focus() };
+}
+
 /** The built-in panel editors (names used by value types and `info.widget` / `info.editor`). */
 export function defaultPanelEditors() {
     return {
         readonly: {
             create(ctx) {
                 const element = panelEl(ctx.doc, "span", "lg-readonly");
-                const set = (value) => { element.textContent = value == null ? String(value) : LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value); };
+                const set = (value) => {
+                    const text = value == null ? String(value) : LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value);
+                    if (element.textContent !== text) element.textContent = text;
+                    ctx.row?.classList.toggle("lg-multiline", PanelBuilder.useMultiline(text, ctx.options));
+                };
                 set(ctx.value);
                 if (!ctx.valueType && ctx.type && !["object", "array"].includes(ctx.type)) element.title = `No editor is registered for type "${ctx.type}"`;
                 return { element, set };
@@ -209,36 +250,8 @@ export function defaultPanelEditors() {
                 return { element, set, focus: () => number.focus() };
             },
         },
-        string: {
-            create(ctx) {
-                const input = panelEl(ctx.doc, "input", "lg-input");
-                input.type = "text";
-                input.readOnly = !!ctx.readonly;
-                if (ctx.options.placeholder) input.placeholder = ctx.options.placeholder;
-                let current = ctx.value;
-                const set = (value) => { current = value; input.value = value == null ? "" : String(value); };
-                set(ctx.value);
-                panelBindText(input, ctx, () => (current == null ? "" : String(current)));
-                return { element: input, set, focus: () => input.focus() };
-            },
-        },
-        text: {
-            create(ctx) {
-                const input = panelEl(ctx.doc, "textarea", "lg-input lg-textarea");
-                input.rows = 1;
-                input.readOnly = !!ctx.readonly;
-                if (ctx.options.placeholder) input.placeholder = ctx.options.placeholder;
-                const grow = () => { input.style.height = "auto"; if (input.scrollHeight) input.style.height = Math.min(input.scrollHeight + 2, 240) + "px"; };
-                let current = ctx.value;
-                // rows from the line count: grow() measures nothing until the panel is on the page
-                const set = (value) => { current = value; input.value = value == null ? "" : String(value); input.rows = Math.min(8, Math.max(1, input.value.split("\n").length)); grow(); };
-                set(ctx.value);
-                input.addEventListener("input", grow);
-                input.title ||= "Ctrl+Enter to apply";
-                panelBindText(input, ctx, () => (current == null ? "" : String(current)), true);
-                return { element: input, set, focus: () => input.focus() };
-            },
-        },
+        string: { create: panelTextEditor },
+        text: { create: ctx => panelTextEditor({ ...ctx, options: { multiline: true, ...ctx.options } }) },
         combo: {
             create(ctx) {
                 const element = panelEl(ctx.doc, "span", "lg-combo");
@@ -308,8 +321,8 @@ export function defaultPanelEditors() {
                 const set = (value) => {
                     current = value;
                     text.value = value == null ? "" : String(value);
-                    const m = hex(value);
-                    picker.value = m ? String(value).slice(0, 7) : "#000000";
+                    const rgb = String(value).replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, "#$1$1$2$2$3$3");
+                    picker.value = hex(rgb) ? rgb.slice(0, 7) : "#000000";
                     element.classList.toggle("lg-color-empty", !value);
                 };
                 set(ctx.value);
@@ -390,7 +403,7 @@ export function defaultPanelEditors() {
                     input.rows = Math.min(8, Math.max(1, input.value.split("\n").length));
                 };
                 set(ctx.value);
-                panelBindText(input, ctx, () => text(current), true);
+                panelBindText(input, { ...ctx, options: { multiline: true } }, () => text(current), true);
                 return { element: input, set, focus: () => input.focus() };
             },
         },
@@ -709,6 +722,22 @@ function panelStructuredEditor(ctx, kind) {
  * plus sections, tabs, a toolbar and typed rows. See the module comment.
  */
 export class PanelBuilder {
+    static useMultiline(value, options) {
+        return !options.singleWord && (options.multiline ?? (typeof value === "string" && (value.length > 80 || /[\r\n]/.test(value))));
+    }
+
+    static appliesOnEnter(event, input, flexible, options) {
+        return !flexible || event.ctrlKey || event.metaKey || (!event.shiftKey && !PanelBuilder.useMultiline(input.value, options));
+    }
+
+    static setTextLimits(input, options) {
+        if (Number.isInteger(options.maxLength) && options.maxLength >= 0) input.maxLength = options.maxLength;
+        if (options.placeholder) input.placeholder = options.placeholder;
+        if (options.singleWord) {
+            input.pattern = "\\S*";
+            input.title = "One word without spaces";
+        }
+    }
 
     /**
      * @param {string} title
@@ -2053,7 +2082,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
 
         // General
         panel.addSection("General", { id: "general" });
-        panel.addRow({ name: "Title", value: node.title, info: { type: "string", tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
+        panel.addRow({ name: "Title", value: node.title, info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
         panel.addRow({
             name: "node-tooltip", label: "Tooltip",
             value: node.tooltip ?? node.properties?.tooltip ?? "",
@@ -2120,7 +2149,18 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 const text = info.tooltip || info.description ? "" : def?.properties && Object.hasOwn(def.properties, pName) ? def.properties[pName].description : "";
                 return text ? { ...info, tooltip: text } : info;
             };
-            const entries = props.map((pName, index) => ({ pName, index, info: described(pName, node.getPropertyInfo(pName) ?? {}) }))
+            const entries = props.map((pName, index) => {
+                const info = described(pName, node.getPropertyInfo(pName) ?? {});
+                const widget = node.widgets?.find(w => w?.options?.property === pName);
+                if (widget && ["string", "text"].includes(info.type)) {
+                    const limits = {};
+                    for (const key of ["multiline", "singleWord", "maxLength"]) {
+                        if (widget.options[key] != null) limits[key] = widget.options[key];
+                    }
+                    return { pName, index, info: { ...info, ...limits } };
+                }
+                return { pName, index, info };
+            })
                 .filter((entry) => !entry.info.hidden);
             const sortMode = panelSetting("LiteGraph.Panel.PropertySort", "declared");
             entries.sort((a, b) => ((a.info.order ?? 0) - (b.info.order ?? 0)) || (sortMode === "az" ? a.pName.localeCompare(b.pName) : a.index - b.index));
@@ -2450,7 +2490,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         panel.addDisposer(events.on("graph-changed", soon));
         panel.addDisposer(events.on("changed", soon));
         panel.addDisposer(events.on("execution-step", () => {
-            if (node.inputs?.some((slot) => slot.link != null && (slot.widget || node.getAutoInputWidget?.(slot)))) soon();
+            if (node.inputs?.some((slot) => slot.link != null && (slot.widget || node._inputWidgetProperty(slot) || node.getAutoInputWidget?.(slot)))) soon();
         }));
         panel.addDisposer(() => clearTimeout(timer));
         const root = graph.rootGraph ?? graph;

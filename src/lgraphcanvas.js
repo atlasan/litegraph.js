@@ -6600,7 +6600,7 @@ export class LGraphCanvas {
     }
 
     getCollapsedWidget(node) {
-        if (!node.flags?.collapsed || !(node.type?.startsWith("basic/") || node.type?.startsWith("widget/"))) return null;
+        if (!node.flags?.collapsed || typeof node.getCollapsedText === "function" || !(node.type?.startsWith("basic/") || node.type?.startsWith("widget/"))) return null;
         const widgets = (node.widgets ?? []).filter((widget) => widget && node.isSlotWidgetVisible(widget) &&
             ["number", "toggle", "boolean", "combo", "slider", "text", "string", "button"].includes(widget.type) &&
             !widget.options?.multiline);
@@ -6609,6 +6609,7 @@ export class LGraphCanvas {
     }
 
     getCollapsedNodeText(node) {
+        if (typeof node.getCollapsedText === "function") return node.getCollapsedText();
         if (node.type?.startsWith("basic/") || node.type?.startsWith("widget/")) {
             const value = node.value ?? node.properties?.value ??
                 node.outputs?.filter((slot) => slot.type !== LiteGraph.EVENT).find((slot) => slot._data != null)?._data;
@@ -8141,7 +8142,7 @@ export class LGraphCanvas {
         const title = overview ? (LiteGraph.settings.get("LiteGraph.Canvas.OverviewNodeType") ? node.type : node.title) : node.flags?.collapsed ? this.getCollapsedNodeText(node) : String(node.getTitle() ?? "");
         if (!title) return;
         ctx.fillStyle = textColor;
-        if (node.flags?.collapsed) ctx.fillText(title, x, y, Math.max(0, node._collapsed_width - x - 8));
+        if (node.flags?.collapsed) ctx.fillText(LGraphCanvas.fitText(ctx, title, Math.max(0, node._collapsed_width - x - 8)), x, y);
         else {
             const mode = this.node_title_overflow ?? "selected";
             const reveal = mode === "always" || this.nodeDetailRevealed(node, mode);
@@ -8541,7 +8542,7 @@ export class LGraphCanvas {
     }
 
     drawConnectedSlotValue(ctx, node, slot, input, index, pos, label) {
-        if (slot.type === LiteGraph.EVENT || !this.showsInlineSocketValue(node, slot)) return false;
+        if (slot.showValue === false || slot.type === LiteGraph.EVENT || !this.showsInlineSocketValue(node, slot)) return false;
         const link = node.graph?.links[input ? slot.link : slot.links?.[0]];
         if (!link) return false;
         const value = link.data;
@@ -8568,7 +8569,7 @@ export class LGraphCanvas {
             ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
             ctx.fillRect(left, top, width, height);
         }
-        const text = LGraphCanvas.fitText(ctx, String(value), width - 8);
+        const text = LGraphCanvas.fitText(ctx, String(value).replace(/\s+/g, " "), width - 8);
         const remaining = width - 14 - ctx.measureText(text).width;
         const baseline = top + height * 0.72;
         if (label && label !== text && ctx.measureText(label).width <= remaining) {
@@ -10505,131 +10506,125 @@ export class LGraphCanvas {
         }
     }
 
-    // refactor: there are different dialogs, some uses createDialog some dont
-    // prompt v2
-    prompt(title = "", value, callback, event, multiline) {
-
-        var dialog = document.createElement("div");
-        dialog.is_modified = false;
-        dialog.className = "graphdialog rounded";
-        if(multiline)
-            dialog.innerHTML = "<span class='name'></span> <textarea autofocus class='value'></textarea><button class='rounded'>OK</button>";
-        else
-            dialog.innerHTML = "<span class='name'></span> <input autofocus type='text' class='value'/><button class='rounded'>OK</button>";
-
-        dialog.close = () => {
-            this.prompt_box = null;
-            dialog.parentNode?.removeChild(dialog);
-        };
-
-        // this canvas (active_canvas is only set by pointer input, so keyboard-opened prompts had none)
-        var graphcanvas = this.canvas ? this : LGraphCanvas.active_canvas;
-        var canvas = graphcanvas.canvas;
-        canvas.parentNode.appendChild(dialog);
-
-        if (this.ds.scale > 1) {
-            dialog.style.transform = `scale(${this.ds.scale})`;
-        }
-
-        var dialogCloseTimer = null;
-        var prevent_timeout = false;
-        dialog.addEventListener("pointerleave", (_event) => {
-            if (prevent_timeout) return;
-            if (LiteGraph.dialog_close_on_mouse_leave && !dialog.is_modified && LiteGraph.dialog_close_on_mouse_leave) {
-                dialogCloseTimer = setTimeout(dialog.close, LiteGraph.dialog_close_on_mouse_leave_delay);
-            }
-        });
-
-        dialog.addEventListener("pointerenter", (_event) => {
-            if (LiteGraph.dialog_close_on_mouse_leave && dialogCloseTimer) {
-                clearTimeout(dialogCloseTimer);
-            }
-        });
-
-        const selInDia = dialog.querySelectorAll("select");
-        if (selInDia) {
-            // @BUG: prevent_timeout is never used.  This is literally thrashing just to keep some timeout from happening!
-            let prevent_timeout = 0;
-            selInDia.forEach((selIn) => {
-                selIn.addEventListener("click", (_event) => {
-                    prevent_timeout++;
-                });
-                selIn.addEventListener("blur", (_event) => {
-                    prevent_timeout = 0;
-                });
-                selIn.addEventListener("change", (_event) => {
-                    prevent_timeout = -1;
-                });
-            });
-        }
-
+    /** The fifth argument accepts the legacy multiline flag or editor options. */
+    prompt(title = "", value, callback, event, options = {}) {
+        if (typeof options === "boolean") options = { multiline: options };
+        else options = { ...LiteGraph.valueTypes.get(options?.type)?.options, ...options };
+        const numeric = options.type === "number" || options.type === "int";
+        const flexible = !numeric && !options.singleWord && options.multiline !== false &&
+            (options.type === "string" || options.type === "text" || PanelBuilder.useMultiline(value, options));
+        const field = flexible ? "<textarea rows='1'></textarea>" : "<input type='text'>";
         this.prompt_box?.close();
+        const doc = this.canvas.ownerDocument;
+        const previous = doc.activeElement;
+        const dialog = this.createDialog(
+            "<span class='name'></span>" + field + "<button type='button' class='apply'>Apply</button>" +
+            "<span class='hint' aria-live='polite'></span><button type='button' class='cancel' aria-label='Cancel' title='Cancel (Esc)'>✕</button>",
+            { event, position: options.position, closeOnLeave: false },
+        );
         this.prompt_box = dialog;
-
-        var name_element = dialog.querySelector(".name");
-        name_element.innerText = title;
-        var value_element = dialog.querySelector(".value");
-        value_element.value = value;
-        if (multiline) {
-            value_element.title = "Enter: new line. Ctrl+Enter: OK. Esc: cancel.";
-            value_element.rows = Math.min(8, Math.max(2, String(value ?? "").split("\n").length + 1));
+        const close = dialog.close;
+        dialog.close = () => {
+            if (this.prompt_box !== dialog) return;
+            this.prompt_box = null;
+            const restore = dialog.contains(doc.activeElement);
+            close();
+            if (restore) (previous?.isConnected && previous !== doc.body ? previous : this.canvas).focus({ preventScroll: true });
+        };
+        dialog.classList.add("value-editor");
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-label", title || "Value");
+        dialog.querySelector(".cancel").addEventListener("click", dialog.close);
+        for (const type of ["pointerdown", "wheel", "dblclick"]) {
+            dialog.addEventListener(type, e => e.stopPropagation(), { passive: true });
         }
+        if (numeric) dialog.classList.add("numeric");
+        const input = dialog.querySelector("input, textarea");
+        const hint = dialog.querySelector(".hint");
+        const apply = dialog.querySelector(".apply");
+        dialog.querySelector(".name").textContent = title;
+        input.className = "value";
+        input.setAttribute("aria-label", title || "Value");
+        input.value = value ?? "";
+        if (!numeric) PanelBuilder.setTextLimits(input, options);
 
-        const input = value_element;
-        input.addEventListener("keydown", (e) => {
-            dialog.is_modified = true;
-
-            switch (e.keyCode) {
-                case 27: // ESC key
-                    dialog.close();
-                    break;
-                case 13: // Enter key; in a textarea it adds a line, Ctrl/Cmd+Enter accepts
-                    if (e.target.localName === "textarea" && !(e.ctrlKey || e.metaKey)) return;
-                    if (typeof(callback)=="function") {
-                        callback(input.value);
-                        this.setDirty(true); // CHECK should probably call graphChanged instead
-                    }
-                    LiteGraph.log_debug("lgraphcanvas","prompt","prompt v2 ENTER",input.value,e.target.localName,callback);
-                    dialog.close();
-                    break;
-                default:
-                    return; // Ignore other key codes
-            }
-
-            e.preventDefault();
-            e.stopPropagation();
-        });
-
-        const button = dialog.querySelector("button");
-        button.addEventListener("click", (_event) => {
-            if (typeof(callback)=="function") {
-                callback(input.value);
-                this.setDirty(true); // CHECK should probably call graphChanged instead
-            }
-            LiteGraph.log_debug("lgraphcanvas","prompt","prompt v2 OK",input.value,callback);
+        const read = () => {
+            if (!numeric) return input.value;
+            return input.value.trim() ? LiteGraph.valueTypes.coerce(options.type, input.value, options) : NaN;
+        };
+        const refresh = () => {
+            const multiline = flexible && PanelBuilder.useMultiline(input.value, options);
+            dialog.classList.toggle("multiline", multiline);
+            const next = read();
+            const error = LiteGraph.valueTypes.validate(numeric ? options.type : "string", next, options);
+            input.setAttribute("aria-invalid", String(!!error));
+            apply.disabled = !!error;
+            hint.textContent = error || (numeric ? "= " + next + (options.unit ? " " + options.unit : "") :
+                multiline ? "Enter for a new line · Ctrl/⌘ + Enter to apply" : flexible ? "Shift + Enter for a new line" : options.singleWord ? "One word" : "");
+            if (!numeric && options.maxLength != null) hint.textContent += "  " + input.value.length + "/" + options.maxLength;
+            return next;
+        };
+        const commit = () => {
+            const next = refresh();
+            if (apply.disabled) { input.focus(); return; }
+            callback?.(next);
+            this.setDirty(true);
             dialog.close();
-        });
-
-        var rect = canvas.getBoundingClientRect();
-        var offsetx = -20;
-        var offsety = -20;
-        if (rect) {
-            offsetx -= rect.left;
-            offsety -= rect.top;
-        }
-
-        if (event) {
-            dialog.style.left = event.clientX + offsetx + "px";
-            dialog.style.top = event.clientY + offsety + "px";
-        } else {
-            dialog.style.left = (canvas.clientWidth || canvas.width) * 0.5 + offsetx + "px";
-            dialog.style.top = (canvas.clientHeight || canvas.height) * 0.5 + offsety + "px";
-        }
-
-        setTimeout(function() {
+        };
+        const step = (direction, e) => {
+            const amount = (options.step || 1) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
+            const current = read();
+            const next = (Number.isFinite(current) ? current : 0) + direction * amount;
+            input.value = String(LiteGraph.valueTypes.coerce(options.type, Number(next.toPrecision(14)), options));
+            dialog.modified();
+            refresh();
             input.focus();
-        }, 10);
-
+        };
+        if (numeric) {
+            input.inputMode = "decimal";
+            input.spellcheck = false;
+            for (const direction of [-1, 1]) {
+                const button = doc.createElement("button");
+                button.type = "button";
+                button.className = direction < 0 ? "decrease" : "increase";
+                button.textContent = direction < 0 ? "−" : "+";
+                button.title = direction < 0 ? "Decrease" : "Increase";
+                button.addEventListener("click", e => step(direction, e));
+                dialog.append(button);
+            }
+        }
+        apply.addEventListener("click", commit);
+        input.addEventListener("input", () => {
+            dialog.modified();
+            const wasMultiline = dialog.classList.contains("multiline");
+            refresh();
+            if (wasMultiline !== dialog.classList.contains("multiline")) position();
+        });
+        dialog.addEventListener("keydown", e => {
+            e.stopPropagation();
+            if (e.isComposing) return;
+            if (e.key === "Escape" || e.keyCode === 27) dialog.close();
+            else if (e.target !== input) return;
+            else if ((e.key === "Enter" || e.keyCode === 13) && PanelBuilder.appliesOnEnter(e, input, flexible, options)) commit();
+            else if (numeric && (e.key === "ArrowUp" || e.key === "ArrowDown")) step(e.key === "ArrowUp" ? 1 : -1, e);
+            else return;
+            e.preventDefault();
+        });
+        refresh();
+        const parent = dialog.offsetParent ?? this.canvas;
+        const x = dialog.offsetLeft;
+        const y = dialog.offsetTop;
+        const position = () => {
+            dialog.style.left = Math.max(0, Math.min(x - dialog.offsetWidth / 2, parent.clientWidth - dialog.offsetWidth)) + "px";
+            dialog.style.top = Math.max(0, Math.min(y, parent.clientHeight - dialog.offsetHeight)) + "px";
+        };
+        position();
+        if (!dialog.classList.contains("multiline")) input.select();
+        else input.setSelectionRange(0, 0);
+        // Pointer-down can return focus to the canvas. Never steal it from a later interaction.
+        setTimeout(() => {
+            if (dialog.isConnected && [previous, this.canvas, doc.body].includes(doc.activeElement)) input.focus({ preventScroll: true });
+        }, 0);
         return dialog;
     }
 
@@ -10662,9 +10657,25 @@ export class LGraphCanvas {
         var info = node.getPropertyInfo(property);
         let type = info && info!==null ? info.type : "string";
 
+        if (["string", "text", "number", "int"].includes(type)) {
+            const graph = node.graph;
+            return this.prompt(info.label || property, node.properties[property], value => {
+                if (node.graph !== graph) return;
+                const change = () => {
+                    const previous = node.properties[property];
+                    node.setProperty(property, value);
+                    if (node.properties[property] !== previous) graph?.onGraphChanged({ action: "propertyChanged", doSave: true });
+                };
+                if (graph) graph.transact("Edit " + property, change);
+                else change();
+                options.onclose?.();
+                node.setDirtyCanvas(true, true);
+            }, options.event, { ...info, position: options.position });
+        }
+
         let input_html;
-        // other value types (vec3, color, text, int, ...) are typed as text and parsed by their type
-        const legacy_text = ["string", "number", "array", "object", "code"].includes(type);
+        // Other value types (vec3, color, ...) are typed as text and parsed by their type.
+        const legacy_text = ["array", "object", "code"].includes(type);
         const value_type = legacy_text ? null : LiteGraph.valueTypes?.get(type);
         const typed_by_value_type = !!value_type && !["enum", "boolean"].includes(value_type.name) && value_type.editor !== "readonly";
 
@@ -10873,9 +10884,8 @@ export class LGraphCanvas {
         dialog.addEventListener("pointerleave", function(_event) {
             if (prevent_timeout)
                 return;
-            if(options.closeOnLeave || LiteGraph.dialog_close_on_mouse_leave)
-                if (!dialog.is_modified && LiteGraph.dialog_close_on_mouse_leave)
-                    dialogCloseTimer = setTimeout(dialog.close, LiteGraph.dialog_close_on_mouse_leave_delay); // dialog.close();
+            if (options.closeOnLeave && !dialog.is_modified && LiteGraph.dialog_close_on_mouse_leave)
+                dialogCloseTimer = setTimeout(dialog.close, LiteGraph.dialog_close_on_mouse_leave_delay);
         });
         dialog.addEventListener("pointerenter", function(_event) {
             if(options.closeOnLeave || LiteGraph.dialog_close_on_mouse_leave)

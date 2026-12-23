@@ -248,7 +248,7 @@ export class NumberWidget extends BaseWidget {
                     // typed values respect the widget range like drag and arrows do (Comfy c5db2d8)
                     if (!String(typed).trim() || !Number.isFinite(value)) return;
                     env.changed(this, LGraphCanvas.clampWidgetNumber(value, options), old_value);
-                }, event);
+                }, event, { ...options, type: "number" });
                 dialog?.querySelector?.(".value")?.select();
             }
         }
@@ -389,7 +389,9 @@ export class TextWidget extends BaseWidget {
     onPointer(event, env) {
         if (event.type != "pointerdown") return;
         const old_value = this.value;
-        env.canvas.prompt(this.label || this.name || "Value", this.value, (typed) => env.changed(this, typed, old_value), event, this.options ? !!this.options.multiline : false);
+        const info = this.options?.property && env.node?.getPropertyInfo(this.options.property);
+        env.canvas.prompt(this.label || this.name || "Value", this.value,
+            typed => env.changed(this, typed, old_value), event, { ...info, ...this.options, type: "string" });
     }
 }
 
