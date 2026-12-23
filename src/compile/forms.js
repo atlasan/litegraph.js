@@ -72,7 +72,18 @@ export const BUILTIN_COMPILED_FORMS = Object.freeze({
 
     "basic/length": { closure: compiledMap((x) => (x != null && x.length != null ? Number(x.length) : 0)) },
     // display nodes work out what they show when the values are written back, not in every step
-    "basic/watch": { closure: (node, io) => { io.onFlush(() => node.onExecute()); } },
+    "basic/watch": { closure: (node, io) => {
+        const a = io.in(0);
+        let ran = false, last;
+        io.onFlush(() => {
+            const link = node.graph.links[node.inputs?.[0]?.link], now = link?.data;
+            if (!ran) return;
+            // what its own turn saw: in a mixed graph the engine can take over between its source's turn and its own
+            if (link) link.data = last;
+            try { node.onExecute(); } finally { if (link) link.data = now; }
+        });
+        return (v) => { ran = true; last = v[a]; };
+    } },
     "widget/progress": { closure: (node, io) => { io.onFlush(() => node.setDirtyCanvas(true)); } },
     "widget/text": { closure: (node, io) => { io.onFlush(() => node.setDirtyCanvas(true)); } },
     "string/toFixed": { closure: (node, io) => {

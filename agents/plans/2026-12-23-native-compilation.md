@@ -32,7 +32,7 @@ Two outcomes, on separate tracks: **graphs that run much faster**, by compiling 
 | A3 | **Compile contract:** [decision 0015](../memories/decisions/0015-compiled-execution.md) says where the compiled form lives, how it is used and where it ships | The user accepts it | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
 | A4 | **Compiled plan** (X-23): the entry `@litegraph/litegraph/compile` with math, vector, logic, constant, control and Watch nodes and subgraphs | `tools/tests/compile-entry.test.mjs`: random graphs give the engine's exact values; at least 20× faster | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
 | A5 | **Refusal and staleness.** Every blocking node with its reason; an edit makes the plan stale; `createCompiledStepper` falls back to the engine and recompiles by itself | Tests per reason and kind of edit | done ([record](../executions/2026-12-23-compiled-graphs.md)) |
-| A6 | **Mixed graphs:** compile the pure regions, leave events and async nodes on the engine. Of the 57 repository graphs that load in Node, 19 compile; connected events block 25 of the other 38 | A graph with a timer or a button runs its numeric part compiled, with the engine's values | proposed |
+| A6 | **Mixed graphs:** compile the pure regions, leave events and async nodes on the engine | A graph with a timer or a button runs its numeric part compiled, with the engine's values | done ([record](../executions/2026-12-23-mixed-graphs.md)) |
 
 ## Track B: native programs
 
@@ -45,7 +45,7 @@ Two outcomes, on separate tracks: **graphs that run much faster**, by compiling 
 | B5 | **`lg compile <graph.json>`:** emit the module, wrap it in a small command-line host, run `bun compile --trim` | The headless fixture graph as one executable prints the golden lines | proposed |
 | B6 | **Releases** (BUN-24). `bun compile` cannot cross-compile, so each platform needs its own machine; `--no-aot` still builds for every target | Linux in local CI; macOS and Windows by hand until there are machines | deferred |
 
-Order: B4 and B5 build on A4. B1 to B3 stand alone. A6 is the next speed step.
+Order: B4 and B5 build on A4. B1 to B3 stand alone. Track A is done; its gain reaches the runner once B2 uses the stepper.
 
 ## Risks and open questions
 
@@ -59,3 +59,4 @@ Order: B4 and B5 build on A4. B1 to B3 stand alone. A6 is the next speed step.
 - 2026-12-23: proposed after the audit.
 - 2026-12-23: the user asked for tracked progress, a repeatable audit and to continue. Speed track started; A1 and A2 done.
 - 2026-12-23: the user accepted decision 0015; A3 to A5 done, A6 no longer deferred: events are the main reason real graphs are refused.
+- 2026-12-23: A6 done at the user's request.

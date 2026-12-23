@@ -46,12 +46,16 @@ export interface CompileIssue { node: number | string | null; type: string | nul
 export interface CompiledPlan {
     ok: true;
     issues: CompileIssue[];
+    /** how many nodes it runs */
+    nodes: number;
     /** runs one step; time in seconds, what nodes read as the graph's time */
     step(time: number): void;
     /** the current value of an output (an id finds nodes of the main graph; pass the node for inner ones) */
     value(node: LGraphNode | number | string, slot?: number): unknown;
     /** writes the values to outputs and links, where the engine, the editor and `getOutputValue` read them */
     flush(): void;
+    /** true for a node the plan runs, inner ones included */
+    runs(node: LGraphNode): boolean;
     /** false after an edit that could change the result */
     isCurrent(): boolean;
 }
@@ -60,19 +64,34 @@ export interface RefusedPlan { ok: false; issues: CompileIssue[]; isCurrent(): b
 /** Compiles a main graph, or refuses it as a whole with every blocking node and reason. */
 export declare function compileGraph(graph: LGraph): CompiledPlan | RefusedPlan;
 
+export type CompiledStepperMode = 'compiled' | 'mixed' | 'engine';
+export interface CompiledStepperState { mode: CompiledStepperMode; compiled: boolean; compiledNodes: number; issues: CompileIssue[] }
+export interface CompiledStepperOptions {
+    /** false: the whole graph or nothing; default true */
+    mixed?: boolean;
+    /** called after each compilation: at the first step and after an edit */
+    onChange?(state: CompiledStepperState): void;
+}
+
 export interface CompiledStepper {
-    /** true when the last step ran compiled */
+    /** how the last step ran: all of it compiled, the engine with compiled regions, or the engine alone */
+    readonly mode: CompiledStepperMode;
+    /** `mode === "compiled"` */
     readonly compiled: boolean;
-    /** why it did not */
+    /** how many nodes run compiled */
+    readonly compiledNodes: number;
+    /** the nodes that stay on the engine, with the reason */
     readonly issues: CompileIssue[];
     /** the same as `graph.step(timing)` */
     step(timing?: { dt?: number; time?: number; fixed_dt?: number }): boolean;
     value(node: LGraphNode | number | string, slot?: number): unknown;
-    /** call before reading links or outputs, saving values or stepping the graph directly */
+    /** true while a node runs compiled; the engine keeps the links and outputs of all others current */
+    runs(node: LGraphNode | number | string): boolean;
+    /** call before reading links or outputs of compiled nodes, saving values or stepping the graph directly */
     flush(): void;
 }
-/** Steps a graph compiled when it can be, on the engine when it cannot, and switches by itself after an edit. */
-export declare function createCompiledStepper(graph: LGraph, options?: { onChange?: (state: { compiled: boolean; issues: CompileIssue[] }) => void }): CompiledStepper;
+/** Steps a graph compiled as far as it can be, and switches by itself after an edit. */
+export declare function createCompiledStepper(graph: LGraph, options?: CompiledStepperOptions): CompiledStepper;
 
 /** the compiled forms of the built-in node types, by type */
 export declare const BUILTIN_COMPILED_FORMS: Readonly<Record<string, CompiledForm<any>>>;

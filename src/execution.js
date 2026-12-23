@@ -230,20 +230,20 @@ export class ExecutionEngine {
 
     /**
      * Whether a node's last run is still valid: no newer input data, no property edit (setProperty)
-     * and no graph change since; then either it ran in the current call scope, or it is
-     * deterministic and its property values are the ones it ran with (a direct write to
-     * `node.properties` is seen too).
+     * and no graph change since, and it was not bypassed or activated; then either it ran in the
+     * current call scope, or it is deterministic and its property values are the ones it ran with
+     * (a direct write to `node.properties` is seen too).
      */
     static isFresh(node) {
         const memo = node._exec_memo;
-        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version) return false;
+        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version || memo.bypassed !== (node.mode === LiteGraph.BYPASS)) return false;
         if (this.inputStamp(node) > memo.stamp) return false;
         if (memo.scope !== null && memo.scope === this._scope) return true;
         return memo.values !== undefined && this.sameValues(memo.values, node.properties);
     }
 
     static remember(node) {
-        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, values: undefined };
+        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, bypassed: node.mode === LiteGraph.BYPASS, values: undefined };
         // a deterministic node stays valid across calls: keep its property values to compare
         // (the last run's list again when nothing changed: it is never written to)
         if (this.isDeterministic(node)) {
@@ -348,6 +348,7 @@ export class ExecutionEngine {
         } finally {
             visiting.delete(node);
         }
+        node.graph._compiled?.handOver(node); // src/compile/mixed.js
         if (this.isFresh(node)) return;
         const before = node._exec_memo;
         this._pulling++;

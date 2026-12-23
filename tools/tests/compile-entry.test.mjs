@@ -5,88 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { bundlePath } from '../local-build.mjs';
+import { BUILTIN_COMPILED_FORMS, LGraph, LiteGraph, SEEDS, allNodes, attempt, compileGraph, createCompiledStepper, randomGraph, sameState, seeded } from './compile-graphs.mjs';
 
-const require = createRequire(import.meta.url);
-const { LiteGraph, LGraph } = require(path.resolve(bundlePath('build_node/litegraph.cjs')));
-const { compileGraph, createCompiledStepper, BUILTIN_COMPILED_FORMS } = require(path.resolve(bundlePath('build_node/litegraph.compile.cjs')));
-LiteGraph.debug_level = 0;
-
-const seeded = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
-const VECTORS = { vec2: 'math3d/xy-to-vec2', vec3: 'math3d/xyz-to-vec3', vec4: 'math3d/xyzw-to-vec4' };
-const TYPES = Object.keys(BUILTIN_COMPILED_FORMS).filter((type) => !type.startsWith('graph/'));
 const covered = new Set();
-const SEEDS = Number(process.env.COMPILE_SEEDS) || 60; // a wider sweep: COMPILE_SEEDS=1000
-
-/** adds up to `count` random nodes; `sources` are [node, slot] pairs any input may use */
-function fill(graph, random, count, sources, depth = 0) {
-    const pick = (list) => list[Math.floor(random() * list.length)];
-    const number = () => pick([0, -0, 1, -1, 0.5, -2.25, 3, 1e-3, 1e6]);
-    const add = (type) => { const node = LiteGraph.createNode(type); graph.add(node); return node; };
-    for (let index = 0; index < count; index++) {
-        const inner = depth < 2 && random() < 0.06;
-        const node = add(inner ? 'graph/subgraph' : index === 0 ? 'basic/time' : pick(TYPES));
-        if (inner) {
-            const inputs = ['a', 'b'].map((name) => { const io = LiteGraph.createNode('graph/input'); node.subgraph.add(io); io.setProperty('type', 'number'); io.setProperty('name', name); return [io, 0]; });
-            const made = fill(node.subgraph, random, 8, inputs, depth + 1);
-            const output = LiteGraph.createNode('graph/output');
-            node.subgraph.add(output);
-            output.setProperty('name', 'out');
-            const [origin, from] = pick(made);
-            origin.connect(from, output, 0);
-            if (random() < 0.4) node.addInput('enabled', 'boolean');
-        }
-        for (const [name, value] of Object.entries(node.properties ?? {})) if (typeof value === 'number' && !['samples', 'precision', 'fontsize', 'glowSize', 'decimals'].includes(name)) node.setProperty(name, number());
-        if (node.type === 'math/operation') node.setProperty('OP', pick(['+', '-', '*', '/', '%', '^', 'max', 'min']));
-        if (node.type === 'math/condition') node.setProperty('OP', pick(['>', '<', '==', '!=', '<=', '>=', '||', '&&', 'none']));
-        if (node.type === 'basic/CompareValues') node.setProperty('OP', pick(['==', '!=']));
-        if (node.type === 'basic/string') node.setProperty('value', pick(['', '2', 'text']));
-        if (node.type === 'math/converter') node.addOutput(pick(['number', 'vec2', 'vec3', 'vec4']), 0);
-        if (node.type === 'math/compare') node.addOutput(pick(['A>B', 'A<B', 'A<=B', 'A>=B']), 'boolean');
-        if (node.type === 'math/trigonometry' && random() < 0.5) { node.addOutput('cos', 'number'); node.addInput('amplitude', 'number'); }
-        if (node.type === 'math/lerp' && random() < 0.5) node.addInput('f', 'number');
-        const mode = random();
-        if (mode < 0.45) node.mode = LiteGraph.ALWAYS;
-        else if (mode < 0.52) node.mode = LiteGraph.BYPASS;
-        else if (mode < 0.57) node.mode = LiteGraph.NEVER;
-        (node.inputs ?? []).forEach((input, slot) => {
-            if (input.type === LiteGraph.ACTION || random() < 0.2) return;
-            let source = pick(sources.length ? sources : [[null]]);
-            if (VECTORS[input.type] && random() < 0.9) source = pick(sources.filter(([origin, from]) => origin.outputs[from].type === input.type).concat([[add(VECTORS[input.type]), 0]]));
-            source[0]?.connect(source[1], node, slot);
-        });
-        (node.outputs ?? []).forEach((output, slot) => { if (output.type !== LiteGraph.EVENT) sources.push([node, slot]); });
-    }
-    return sources;
-}
-function randomGraph(seed) {
-    const graph = new LGraph(), original = Math.random;
-    // connecting a Watch already runs its source: same random numbers and same time for both copies
-    Math.random = seeded(seed);
-    graph.setClock({ now: () => 0 });
-    try { fill(graph, seeded(seed), 30, []); } finally { Math.random = original; graph.setClock(null); }
-    return graph;
-}
-
-const allNodes = (graph) => { const list = []; graph.visitNodes((node) => { list.push(node); }, { descend: 'instances' }); return list; };
-// a node that throws is an equal result when both throw
-const attempt = (run) => { try { run(); return null; } catch (error) { return String(error.message ?? error); } };
-
-function sameState(reference, compiled, label) {
-    const expected = allNodes(reference), actual = allNodes(compiled);
-    assert.equal(actual.length, expected.length);
-    expected.forEach((node, index) => {
-        const twin = actual[index], where = `${label} ${node.type} ${node.getPath?.() ?? node.id}`;
-        (node.outputs ?? []).forEach((output, slot) => {
-            assert.deepStrictEqual(twin.getOutputValue(slot), node.getOutputValue(slot), `${where} output ${slot}`);
-            (output.links ?? []).forEach((id, at) => assert.deepStrictEqual(twin.graph.links[twin.outputs[slot].links[at]].data, node.graph.links[id].data, `${where} link ${id}`));
-        });
-        assert.deepStrictEqual({ ...twin.properties, slot_id: 0, subgraph_id: 0 }, { ...node.properties, slot_id: 0, subgraph_id: 0 }, `${where} properties`);
-        if (node.type === 'basic/watch') assert.deepStrictEqual(twin.value, node.value, `${where} shown value`);
-    });
-}
 
 const outcome = { compiled: 0, refused: new Map() };
 for (const model of ['ancestors', 'step', 'legacy']) {

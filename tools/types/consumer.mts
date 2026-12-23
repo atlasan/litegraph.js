@@ -194,7 +194,9 @@ void extensionNames; void firstExtension; void quickKeys;
     if (plan.ok) { plan.step(0.5); const value: unknown = plan.value(1, 0); plan.flush(); void value; }
     // @ts-expect-error a refused graph has no step
     else plan.step(0.5);
-    const stepper = createCompiledStepper(graph, { onChange: ({ compiled, issues }) => void [compiled, issues.length] });
+    const stepper = createCompiledStepper(graph, { mixed: true, onChange: ({ mode, compiled, compiledNodes, issues }) => void [mode === 'mixed', compiled, compiledNodes, issues.length] });
+    const mode: 'compiled' | 'mixed' | 'engine' = stepper.mode;
+    void [mode, stepper.runs(1)];
     const running: boolean = stepper.step({ dt: 0.1 });
     void [Twice, running];
 }

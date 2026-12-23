@@ -37,7 +37,7 @@ If you install with `--omit=optional`, a node that needs one of these packages r
 | `@litegraph/litegraph` | Classes, canvas and the node catalog (ESM and CommonJS) |
 | `@litegraph/litegraph/core` | Classes and canvas, without the node catalog |
 | `@litegraph/litegraph/headless` | Loads and runs saved graphs without a canvas, DOM or editor: the graph classes and the compute nodes (basic, events, math, math3d, string, logic, objects), ESM and CommonJS |
-| `@litegraph/litegraph/compile` | Runs eligible graphs [compiled](guide.md#compiled-graphs), many times faster; loaded beside one of the entries above |
+| `@litegraph/litegraph/compile` | Runs the parts of a graph that only compute [compiled](guide.md#compiled-graphs), several times faster; loaded beside one of the entries above |
 | `@litegraph/litegraph/node` | Adds the Node.js-only nodes and the optional editor and extensions (CommonJS) |
 | `@litegraph/litegraph/build/<file>`, `/build_node/<file>` | One of the 14 distribution bundles, by its path |
 | `@litegraph/litegraph/css/litegraph.css` | Canvas, menu and panel styles |

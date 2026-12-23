@@ -9,7 +9,7 @@ import { BUILTIN_COMPILED_FORMS } from "./forms.js";
 const NOT_SET = Symbol("not set");
 
 /** the LiteGraph all bundles of the realm share; the entry brings none of its own */
-function compiledHost() {
+export function compiledHost() {
     const { LiteGraph } = globalThis;
     if (!LiteGraph?.ExecutionEngine) throw new Error("litegraph/compile: load a LiteGraph entry first");
     return LiteGraph;
@@ -17,7 +17,7 @@ function compiledHost() {
 
 const GRAPH_STEP_HOOKS = ["onBeforeStep", "onExecuteStep", "onAfterExecute", "onAfterStep"];
 
-function compiledGraphHooked(graph) {
+export function compiledGraphHooked(graph) {
     for (const name of GRAPH_STEP_HOOKS) if (graph[name] || graph.hasCallbackHandlers?.(name)) return true;
     return !!graph._events?.has("execution-step");
 }
@@ -41,16 +41,16 @@ function declaredForm(node) {
 function isBuiltin(node, type, LiteGraph) {
     return !!node.onExecute && node.onExecute === LiteGraph._builtin_execute.get(type);
 }
-function formOf(node, LiteGraph) {
+export function formOf(node, LiteGraph) {
     if (Object.hasOwn(node, "onExecute")) return null;
     return declaredForm(node) ?? (Object.hasOwn(BUILTIN_COMPILED_FORMS, node.type) && isBuiltin(node, node.type, LiteGraph) ? BUILTIN_COMPILED_FORMS[node.type] : null);
 }
-const isSubgraphNode = (node, LiteGraph) => !!node.subgraph && isBuiltin(node, "graph/subgraph", LiteGraph);
+export const isSubgraphNode = (node, LiteGraph) => !!node.subgraph && isBuiltin(node, "graph/subgraph", LiteGraph);
 
-const isEventSlot = (slot, LiteGraph) => slot.type === LiteGraph.ACTION || slot.type === LiteGraph.EVENT;
+export const isEventSlot = (slot, LiteGraph) => slot.type === LiteGraph.ACTION || slot.type === LiteGraph.EVENT;
 
 /** the nodes one step runs, in the engine's order: each turn first pulls its ON_REQUEST and BYPASS origins */
-function stepOrder(graph, rules, LiteGraph) {
+export function stepOrder(graph, rules, LiteGraph) {
     const order = [], seen = new Set();
     const run = (node) => {
         if (seen.has(node)) return;
@@ -68,41 +68,77 @@ function stepOrder(graph, rules, LiteGraph) {
     return order;
 }
 
-/** everything an edit can change, to compare later */
-function snapshotGraph(graph, LiteGraph, stateOf, graphs = [], nodes = []) {
-    graphs.push({ graph, version: graph._version, hooked: compiledGraphHooked(graph) });
-    for (const node of graph._nodes) {
-        const skip = stateOf(node), names = Object.keys(node.properties ?? {}).filter((name) => !skip?.includes(name));
-        nodes.push({ node, mode: node.mode, props: node._props_version ?? 0, run: node.onExecute, hooked: compiledNodeHooked(node, LiteGraph), fault: node._fault, loading: node.initialization_state, names, values: names.map((name) => node.properties[name]) });
-        if (node.subgraph) snapshotGraph(node.subgraph, LiteGraph, stateOf, graphs, nodes);
+/** What was true while compiling, to compare later: everything an edit can change. */
+export class CompileGuard {
+    constructor(LiteGraph) {
+        this.LiteGraph = LiteGraph;
+        this.graphs = [];
+        this.nodes = [];
+        /** values read once: `{read, value}` */
+        this.watched = [];
+        /** unwired inputs: `{slot, local, value}` */
+        this.slots = [];
     }
-    const model = LiteGraph.ExecutionEngine.modelNameFor(graph);
-    return () => {
-        if (LiteGraph.ExecutionEngine.modelNameFor(graph) !== model) return false;
-        for (const entry of graphs) if (entry.graph._version !== entry.version || compiledGraphHooked(entry.graph) !== entry.hooked) return false;
-        for (const entry of nodes) {
+
+    static merge(LiteGraph, guards) {
+        const merged = new CompileGuard(LiteGraph);
+        for (const guard of guards) for (const list of ["graphs", "nodes", "watched", "slots"]) merged[list].push(...guard[list]);
+        return merged;
+    }
+
+    addGraph(graph) { this.graphs.push({ graph, version: graph._version, hooked: compiledGraphHooked(graph) }); }
+
+    /**
+     * `properties` false: only its mode, hooks and readiness count (a node that runs on the engine);
+     * `compiled`: a run by the engine counts too (the engine marks it with exec_version)
+     */
+    addNode(node, properties = true, compiled = false) {
+        const state = formOf(node, this.LiteGraph)?.state;
+        const names = properties ? Object.keys(node.properties ?? {}).filter((name) => !state?.includes(name)) : [];
+        this.nodes.push({ node, compiled, exec: node.exec_version, mode: node.mode, properties, props: node._props_version ?? 0, run: node.onExecute, hooked: compiledNodeHooked(node, this.LiteGraph), fault: node._fault, loading: node.initialization_state, names, values: names.map((name) => node.properties[name]) });
+    }
+
+    /** a graph with all its nodes, inner ones included; a type without a form cannot depend on its properties */
+    addTree(graph, compiled = false) {
+        this.addGraph(graph);
+        for (const node of graph._nodes) {
+            const subgraph = isSubgraphNode(node, this.LiteGraph);
+            this.addNode(node, subgraph || !!formOf(node, this.LiteGraph), compiled);
+            if (subgraph) this.addTree(node.subgraph, compiled);
+        }
+    }
+
+    current() {
+        for (const { graph, version, hooked } of this.graphs) if (graph._version !== version || compiledGraphHooked(graph) !== hooked) return false;
+        for (const entry of this.nodes) {
             const { node, names, values } = entry;
-            if (node.mode !== entry.mode || (node._props_version ?? 0) !== entry.props || node.onExecute !== entry.run || node._fault !== entry.fault
-                || node.initialization_state !== entry.loading || compiledNodeHooked(node, LiteGraph) !== entry.hooked) return false;
+            if (node.mode !== entry.mode || (entry.compiled && node.exec_version !== entry.exec) || (entry.properties && (node._props_version ?? 0) !== entry.props) || node.onExecute !== entry.run || node._fault !== entry.fault
+                || node.initialization_state !== entry.loading || compiledNodeHooked(node, this.LiteGraph) !== entry.hooked) return false;
             for (let index = 0; index < names.length; index++) if (!Object.is(node.properties[names[index]], values[index])) return false;
         }
+        for (const { slot, local, value } of this.slots) if (Object.hasOwn(slot, "localValue") !== local || (local && !Object.is(slot.localValue, value))) return false;
+        for (const { read, value } of this.watched) if (!Object.is(read(), value)) return false;
         return true;
-    };
+    }
 }
 
-class GraphCompiler {
+export class GraphCompiler {
     constructor(LiteGraph, rules) {
         this.LiteGraph = LiteGraph;
         this.rules = rules;
         this.values = [];
         this.issues = [];
-        /** node -> its output slots: `{at, kept, links, last, own}`; own: link id (null: the output) -> index, when they differ */
+        /** node -> its output slots: `{at, kept, links, last, own, part}`; own: link id (null: the output) -> index, when they differ */
         this.outputs = new Map();
-        /** what was read once while compiling: `{read, value}` */
-        this.watched = [];
-        /** the same for unwired inputs: `{slot, local, value}` */
-        this.slots = [];
-        this.state = new Map();
+        /** the guard and the part that what is compiled now belongs to */
+        this.guard = new CompileGuard(LiteGraph);
+        this.part = { ran: false };
+        /** mixed graphs only (mixed.js): the nodes left to the engine, and those of them nothing can run */
+        this.engine = null;
+        this.idle = null;
+        this.loads = [];
+        /** never set on a compiler: only a mixed graph's part can end a run (sequence) */
+        this.stale = false;
         /** what display nodes do after a flush */
         this.shows = [];
         /** true inside a subgraph that a step may skip: there no output is sure to be set */
@@ -117,7 +153,7 @@ class GraphCompiler {
 
     watch(read) {
         const value = read();
-        this.watched.push({ read, value });
+        this.guard.watched.push({ read, value });
         return value;
     }
 
@@ -129,14 +165,14 @@ class GraphCompiler {
      */
     unwired(slot, read) {
         if (slot?.widget?.fallback) return this.constant(read);
-        if (slot) this.slots.push({ slot, local: Object.hasOwn(slot, "localValue"), value: slot.localValue });
+        if (slot) this.guard.slots.push({ slot, local: Object.hasOwn(slot, "localValue"), value: slot.localValue });
         return this.place(read());
     }
 
     /** the accessors a form resolves its slots with; each returns an index into the value array */
     accessors(node, running) {
         const { LiteGraph } = this, { graph } = node;
-        const slots = this.outputs.get(node) ?? this.outputs.set(node, []).get(node);
+        const slots = this.outputs.get(node) ?? this.outputs.set(node, Object.assign([], { exec: node.exec_version })).get(node);
         const input = (index) => {
             const slot = node.inputs?.[index];
             if (!slot || slot.type === LiteGraph.ACTION) return this.place(node.getInputData(index));
@@ -144,6 +180,11 @@ class GraphCompiler {
             const origin = link && graph.getNodeById(link.origin_id);
             // unwired, or fed by a node this step does not run: one value until an edit
             if (!origin) return this.unwired(slot, () => node.getInputData(index));
+            if (this.engine?.has(origin)) { // set by the engine: read in every step, when the node's turn comes
+                const at = this.place(link.data);
+                this.loads.push({ at, link });
+                return at;
+            }
             if (!running.has(origin)) return this.constant(() => node.getInputData(index));
             const source = this.outputs.get(origin)?.[link.origin_slot], at = source?.own?.get(link.id) ?? source?.at;
             if (at === undefined) throw new Error(`input ${slot.name} is a feedback link, or its source never sets it`);
@@ -157,7 +198,7 @@ class GraphCompiler {
             if (links.length) {
                 value = graph.links[links[0]].data;
             }
-            slots[index] = { at: this.place(value), kept, links, last: value };
+            slots[index] = { at: this.place(value), kept, links, last: value, part: this.part };
             // a node that may skip its output leaves each link its own last value (a new link has none yet)
             if (kept && (links.some((id) => !Object.is(graph.links[id].data, value)) || (this.optional && !Object.is(slot?._data, value)))) {
                 slots[index].own = new Map([[null, this.place(slot._data)], ...links.map((id) => [graph.links[id].id, this.place(graph.links[id].data)])]);
@@ -246,16 +287,66 @@ class GraphCompiler {
         };
     }
 
-    /** passes an output on to links that hold values of their own, in the steps that set it */
-    separate(node, step) {
-        if (!step) return () => {}; // nothing to do in a step
-        const split = (this.outputs.get(node) ?? []).filter((entry) => entry?.own).map(({ at, own }) => ({ at, own: [...own.values()] }));
-        if (!split.length) return step;
-        return (v, time) => {
-            for (const { at } of split) v[at] = NOT_SET;
-            step(v, time);
-            for (const { at, own } of split) if (v[at] !== NOT_SET) for (const to of own) v[to] = v[at];
+    /**
+     * Finishes a node's step: loads what the engine set, passes an output on to links that hold values
+     * of their own (in the steps that set it), and writes what nodes on the engine read.
+     */
+    finish(node, step) {
+        const { ExecutionEngine } = this.LiteGraph, { graph } = node, { loads } = this;
+        const after = [];
+        let written = false;
+        (this.outputs.get(node) ?? []).forEach((entry, index) => {
+            const read = this.engine && !this.optional
+                ? entry.links.filter((id) => { const target = graph.getNodeById(graph.links[id].target_id); return this.engine.has(target) && !this.idle.has(target); }) : [];
+            if (!entry.own && !read.length) return;
+            entry.links = entry.links.filter((id) => !read.includes(id)); // what a flush still has to write
+            written ||= read.length > 0;
+            after.push({ at: entry.at, kept: entry.kept, own: entry.own ? [...entry.own.values()] : [], slot: node.outputs[index], read, links: read.map((id) => graph.links[id]) });
+        });
+        if (!after.length && !loads.length) return step ?? (() => {});
+        const before = after.map(() => undefined);
+        // also after an error: what the node set before it stays
+        const pass = (v) => {
+            for (let i = 0; i < after.length; i++) {
+                const { at, own, slot, read, links } = after[i];
+                if (v[at] === NOT_SET) { v[at] = before[i]; continue; }
+                for (const to of own) v[to] = v[at];
+                if (!read.length) continue;
+                slot._data = v[at];
+                for (const link of links) link.data = v[at];
+                ExecutionEngine.stamp(read, graph);
+            }
         };
+        return (v, time) => {
+            for (const { at, link } of loads) v[at] = link.data;
+            for (let i = 0; i < after.length; i++) if (after[i].kept) { before[i] = v[after[i].at]; v[after[i].at] = NOT_SET; }
+            try { step?.(v, time); } finally { pass(v); }
+            // a node on the engine that pulls runs an origin that never ran: this one did
+            if (written && !node._exec_memo) ExecutionEngine.remember(node);
+        };
+    }
+
+    /** compiles one node; returns what a step does, or null after noting why not */
+    node(node, running) {
+        const { LiteGraph } = this, before = this.issues.length, outerLoads = this.loads;
+        this.loads = [];
+        this.checkNode(node);
+        const io = this.accessors(node, running);
+        const bypassed = node.mode === LiteGraph.BYPASS, form = bypassed ? null : formOf(node, LiteGraph);
+        let step = null;
+        try {
+            if (bypassed) step = this.finish(node, this.bypass(node, io));
+            else if (form) step = this.finish(node, form.closure(node, io));
+            else if (isSubgraphNode(node, LiteGraph)) step = this.finish(node, this.subgraph(node, io));
+            else this.refuse(node, "no compiled form");
+        } catch (error) {
+            this.refuse(node, error.message);
+        }
+        this.loads = outerLoads;
+        if (this.issues.length === before) return step;
+        // a refused node still has outputs: its consumers are checked for reasons of their own
+        (node.outputs ?? []).forEach((_, index) => { this.outputs.get(node)[index] ??= { at: this.place(undefined), kept: true, links: [], last: undefined, part: this.part }; });
+        return null;
     }
 
     /** compiles one graph; returns (values, time) => void */
@@ -264,35 +355,60 @@ class GraphCompiler {
         graph.updateExecutionOrder();
         if (compiledGraphHooked(graph)) this.refuse(graph._subgraph_node, "the graph has step hooks");
         for (const node of graph._nodes) if (node.mode === LiteGraph.ON_EVENT || node.mode === LiteGraph.ON_TRIGGER) this.refuse(node, `mode ${LiteGraph.NODE_MODES[node.mode] ?? node.mode}`);
-        const order = stepOrder(graph, this.rules, LiteGraph), running = new Set(order), steps = [], owners = [];
-        for (const node of order) {
-            const before = this.issues.length;
-            this.checkNode(node);
-            const io = this.accessors(node, running);
-            const bypassed = node.mode === LiteGraph.BYPASS, form = bypassed ? null : formOf(node, LiteGraph);
-            if (form?.state) this.state.set(node, form.state);
-            try {
-                if (bypassed) steps.push(this.separate(node, this.bypass(node, io)));
-                else if (form) steps.push(this.separate(node, form.closure(node, io)));
-                else if (isSubgraphNode(node, LiteGraph)) steps.push(this.separate(node, this.subgraph(node, io)));
-                else { this.refuse(node, "no compiled form"); continue; }
-                owners.push(node);
-            } catch (error) {
-                this.refuse(node, error.message);
-            } finally {
-                // a refused node still has outputs: its consumers are checked for reasons of their own
-                if (this.issues.length > before) (node.outputs ?? []).forEach((_, index) => { this.outputs.get(node)[index] ??= { at: this.place(undefined), kept: true, links: [], last: undefined }; });
-            }
-        }
+        const owners = stepOrder(graph, this.rules, LiteGraph), running = new Set(owners);
+        return this.sequence(graph, owners.map((node) => this.node(node, running)), owners);
+    }
+
+    /**
+     * Runs steps in order; in a mixed graph an error follows the graph's error policy, as on the engine,
+     * and `part` ends the run after the step in which it becomes stale.
+     */
+    sequence(graph, steps, owners, part = this) {
+        const policy = !!this.engine;
         return (values, time) => {
-            let index = 0;
-            try {
-                for (; index < steps.length; index++) steps[index](values, time);
-            } catch (error) {
-                if (error && typeof error === "object" && !error.node) try { error.node = owners[index]; } catch { /* a frozen error keeps its fields */ }
-                throw error;
+            for (let index = 0; ; index++) {
+                try {
+                    for (; index < steps.length; index++) {
+                        steps[index](values, time);
+                        if (part.stale) return;
+                    }
+                    return;
+                } catch (error) {
+                    const innermost = !(error && typeof error === "object" && error.node);
+                    if (error && typeof error === "object" && !error.node) try { error.node = owners[index]; } catch { /* a frozen error keeps its fields */ }
+                    if (!policy || !innermost || !graph._handleNodeError(error, owners[index], "execute")) throw error;
+                    if (owners[index]._fault) this.clear(owners[index]);
+                }
             }
         };
+    }
+
+    /** a faulted node gives nothing (the engine has cleared its outputs and links) */
+    clear(node) {
+        for (const { at, own } of this.outputs.get(node)) for (const index of [at, ...own?.values() ?? []]) this.values[index] = undefined;
+    }
+
+    /** `{value}` of a compiled output, or null */
+    read(node, slot) {
+        const slots = this.outputs.get(node), entry = slots?.[slot];
+        return entry && node.exec_version === slots.exec ? { value: this.values[entry.own?.get(null) ?? entry.at] } : null;
+    }
+
+    /** writes the values to outputs and links */
+    flush() {
+        const { values } = this, { ExecutionEngine } = this.LiteGraph;
+        for (const [node, slots] of this.outputs) {
+            if (!node.graph || node.exec_version !== slots.exec) continue; // removed, or run by the engine, since
+            slots.forEach((entry, index) => {
+                const { own, links } = entry, value = values[own?.get(null) ?? entry.at], output = node.outputs?.[index];
+                if (!entry.part.ran || !output || (entry.kept && !own && Object.is(value, entry.last))) return;
+                entry.last = value;
+                output._data = value;
+                for (const id of links) if (node.graph.links[id]) node.graph.links[id].data = own ? values[own.get(node.graph.links[id].id)] : value;
+                ExecutionEngine.stamp(links, node.graph); // ON_REQUEST consumers see newer data
+            });
+        }
+        for (const { node, show } of this.shows) if (node.graph && node.exec_version === this.outputs.get(node).exec) show();
     }
 }
 
@@ -310,73 +426,23 @@ export function compileGraph(graph) {
     const blocked = graph.getExecutionBlockReason();
     if (blocked) compiler.refuse(null, blocked);
     const run = compiler.issues.length ? null : compiler.graph(graph);
-    const { values, outputs, watched, slots: unwired, issues, shows } = compiler;
-    const unchanged = snapshotGraph(graph, LiteGraph, (node) => compiler.state.get(node));
-    const isCurrent = () => {
-        if (!unchanged()) return false;
-        for (const { slot, local, value } of unwired) if (Object.hasOwn(slot, "localValue") !== local || (local && !Object.is(slot.localValue, value))) return false;
-        for (const { read, value } of watched) if (!Object.is(read(), value)) return false;
-        return true;
-    };
+    const { issues, guard, part, values } = compiler;
+    guard.addTree(graph, !issues.length);
+    const model = ExecutionEngine.modelNameFor(graph);
+    const isCurrent = () => ExecutionEngine.modelNameFor(graph) === model && guard.current();
     if (issues.length) return { ok: false, issues, isCurrent };
-    let stepped = false;
     return {
         ok: true,
         issues,
+        /** how many nodes it runs */
+        nodes: compiler.outputs.size,
         isCurrent,
-        step(time) { stepped = true; run(values, time); },
+        step(time) { part.ran = true; run(values, time); },
         value(node, slot = 0) {
-            const owner = typeof node === "object" ? node : graph.getNodeById(node);
-            const entry = outputs.get(owner)?.[slot];
-            return entry ? values[entry.own?.get(null) ?? entry.at] : owner?.getOutputValue(slot);
+            const owner = typeof node === "object" ? node : graph.getNodeById(node), found = compiler.read(owner, slot);
+            return found ? found.value : owner?.getOutputValue(slot);
         },
-        flush() {
-            if (!stepped) return;
-            for (const [node, slots] of outputs) {
-                if (!node.graph) continue; // removed since
-                slots.forEach((entry, index) => {
-                    const { own, links } = entry, value = values[own?.get(null) ?? entry.at], output = node.outputs?.[index];
-                    if (!output || (entry.kept && !own && Object.is(value, entry.last))) return;
-                    entry.last = value;
-                    output._data = value;
-                    for (const id of links) if (node.graph.links[id]) node.graph.links[id].data = own ? values[own.get(node.graph.links[id].id)] : value;
-                    ExecutionEngine.stamp(entry.links, node.graph); // ON_REQUEST consumers see newer data
-                });
-            }
-            for (const { node, show } of shows) if (node.graph) show();
-        },
-    };
-}
-
-/**
- * Steps a graph compiled when it can be and on the engine when it cannot, and switches by itself
- * after an edit. `step(timing)` takes and does what `graph.step(timing)` does; `flush()` before
- * reading links or outputs. An error a compiled node throws reaches the caller with `error.node`.
- * @param {LGraph} graph
- * @param {{onChange?: (state: {compiled: boolean, issues: object[]}) => void}} [options]
- */
-export function createCompiledStepper(graph, { onChange } = {}) {
-    let plan = null;
-    const refresh = () => {
-        if (plan?.isCurrent()) return;
-        if (plan?.ok) plan.flush();
-        plan = compileGraph(graph);
-        onChange?.({ compiled: plan.ok, issues: plan.issues });
-    };
-    return {
-        get compiled() { return !!plan?.ok; },
-        get issues() { return plan?.issues ?? []; },
-        step(timing) {
-            refresh();
-            if (!plan.ok) return graph.step(timing);
-            const { time } = graph._beginStep(timing);
-            plan.step(time);
-            return graph.status === graph.constructor.STATUS_RUNNING;
-        },
-        value(node, slot = 0) {
-            if (plan?.ok) return plan.value(node, slot);
-            return (typeof node === "object" ? node : graph.getNodeById(node))?.getOutputValue(slot);
-        },
-        flush() { if (plan?.ok) plan.flush(); },
+        runs: (node) => compiler.outputs.has(node),
+        flush() { if (part.ran) compiler.flush(); },
     };
 }

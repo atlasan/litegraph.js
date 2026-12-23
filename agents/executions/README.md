@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [Mixed graphs](2026-12-23-mixed-graphs.md) | Graphs with events run their numeric parts compiled, the engine the rest; a fix for nodes activated after a bypass |
 | 2026-12-23 | [Compiled graphs: the public entry](2026-12-23-compiled-graphs.md) | `@litegraph/litegraph/compile`: plan, stepper with fallback, built-in forms, subgraphs; decision 0015 accepted |
 | 2026-12-23 | [Native compilation, first steps](2026-12-23-native-compilation.md) | Audit suite and baseline, cheap call ids, leaner engine step, runner data folder, compiled plan prototype |
 | 2026-12-22 | [Merged priorities run](2026-12-22-merged-priorities-run.md) | In progress: status of M1–M8 and Q1–Q10, file ownership during the parallel wave, merges into `LG/dev` with their Local-CI lines |

@@ -1043,7 +1043,7 @@ export class LGraph {
                 // a root call scope per step, unless the step runs inside a call (a function, an event)
                 if (!rules.legacy && !outerScope) ExecutionEngine._scope = { id: `frame_${ExecutionEngine._callCount++}`, parent: null };
                 // Changes made during one cycle take effect in the following cycle.
-                const nodes = this._nodes_executable ?? this._nodes;
+                const nodes = this._step_nodes ?? this._nodes_executable ?? this._nodes; // _step_nodes: src/compile/mixed.js
                 const count = limit == null ? nodes.length : Math.max(0, Math.min(nodes.length, limit));
                 // nodes faulted under the isolate policy sit out (A4); nothing to check otherwise
                 const faulted = !!(parent ? this.rootGraph : this)._faults?.size;

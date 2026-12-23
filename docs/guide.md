@@ -275,25 +275,33 @@ LiteGraph.getNodeDefinition("events/timer").execution;  // { ticks: true, modes:
 
 ### Compiled graphs
 
-A graph that only computes can run as a compiled plan: closures with every slot resolved in advance, no engine work per node. `@litegraph/litegraph/compile` is a separate entry; load it beside any other one. It uses no `eval`, so it works with scripts disabled.
+The parts of a graph that only compute can run compiled: closures with every slot resolved in advance, no engine work per node. A graph with events keeps the engine for those. `@litegraph/litegraph/compile` is a separate entry; load it beside any other one. It uses no `eval`, so it works with scripts disabled.
 
 ```js
 import { LGraph } from "@litegraph/litegraph/headless";
 import { createCompiledStepper } from "@litegraph/litegraph/compile";
 
 const stepper = createCompiledStepper(graph, {
-    onChange: ({ compiled, issues }) => console.log(compiled ? "compiled" : issues),
+    onChange: ({ mode, issues }) => console.log(mode, issues), // "compiled", "mixed" or "engine"
 });
 stepper.step({ dt: 1 / 60 }); // instead of graph.step
 stepper.value(node, 0);       // the current value of an output
 stepper.flush();              // write the values back, for the editor or a save
 ```
 
-The stepper runs the engine while a graph cannot be compiled, and switches by itself after an edit. `compileGraph(graph)` gives the plan alone: `{ok, issues, step(time), value, flush, isCurrent}`. It skips the check for edits in every step, which is several times faster; call `isCurrent()` yourself after anything may have changed.
+The stepper compiles as much as it can and follows edits by itself. `stepper.mode` says how the graph runs:
 
-**What compiles.** The whole graph or nothing: `issues` lists every blocking node with its reason. Most Math nodes, the vector nodes of Math3D, the pure Logic nodes, constants, simple controls, Watch and subgraphs compile (`BUILTIN_COMPILED_FORMS` lists the types). A graph with connected events, On Event or On Trigger nodes, execution hooks, step listeners, promoted subgraph widgets, inputs bound to a property or a feedback loop stays on the engine.
+- **`compiled`:** all of it, without the engine.
+- **`mixed`:** the engine runs the step, and runs of nodes that only compute take their turn as one compiled region. Events, async nodes, hooks on a node and the graph's error policy work as always. `stepper.runs(node)` tells whether a node is compiled, `compiledNodes` counts them and `issues` lists the others with the reason. Pass `{mixed: false}` to turn it off.
+- **`engine`:** nothing compiles, the execution model is not `ancestors` (the default), the graph has step hooks or listeners, or something edits it in every step.
 
-**What differs.** Values are exactly the engine's. Until `flush()`, links and outputs keep their old data and a Watch shows its old value. Execution state, `execution-step` and the call counters are not updated. An error in a node reaches the caller of `step`, with the node as `error.node`; `config.on_error` does not apply.
+A mixed graph gains less than a compiled one: the engine's own nodes cost what they did, and every region checks for edits.
+
+`compileGraph(graph)` gives the plan of a whole graph alone: `{ok, issues, step(time), value, flush, isCurrent}`. It skips the check for edits in every step, which is several times faster; call `isCurrent()` yourself after anything may have changed.
+
+**What compiles.** `issues` lists every node that does not, with its reason; for `compileGraph` one is enough to refuse the graph. Most Math nodes, the vector nodes of Math3D, the pure Logic nodes, constants, simple controls, Watch and subgraphs compile (`BUILTIN_COMPILED_FORMS` lists the types). Nodes with connected events, On Event or On Trigger nodes, nodes with execution hooks, promoted subgraph widgets, inputs bound to a property and feedback loops stay on the engine.
+
+**What differs.** Values are exactly the engine's. Until `flush()`, the links and outputs of compiled nodes keep their old data and a Watch shows its old value; what a node on the engine reads is always current. Compiled nodes do not update their execution state and call counters. In a graph compiled as a whole there is no `execution-step`, and an error in a node reaches the caller of `step` with the node as `error.node`; `config.on_error` applies only in the other modes.
 
 **Your own node types** declare their form next to `onExecute`, and it must set the same values:
 
