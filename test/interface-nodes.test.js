@@ -248,6 +248,7 @@ function drawDisplay(node) {
 
 test('Text wraps by width, preserves hard breaks, and marks hidden lines without resizing', () => {
     const node = LiteGraph.createNode('widget/text');
+    node.properties.fontsize = 16;
     node.size = [120, 52];
     node.properties.value = 'one two three\r\nfour\n\nfive\\nsix';
     expect(drawDisplay(node)).toMatchObject({ clip: [0, 0, 120, 52], text: ['one two', 'three…'] });
