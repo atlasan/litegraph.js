@@ -1,6 +1,6 @@
 import { LiteGraph } from "./litegraph.js";
 import { LGraphCanvas } from "./lgraphcanvas.js";
-import { KeybindingRegistry } from "./keybindings.js";
+import { KeybindingRegistry, GESTURE_GROUPS } from "./keybindings.js";
 import { CallbackHandler } from "./callbackhandler.js";
 
 /**
@@ -407,6 +407,12 @@ export function defaultPanelEditors() {
                 return { element: input, set, focus: () => input.focus() };
             },
         },
+        map: {
+            create(ctx) { return panelStructuredEditor(ctx, "map"); },
+        },
+        list: {
+            create(ctx) { return panelStructuredEditor(ctx, "list"); },
+        },
         code: {
             create(ctx) {
                 // the node panel's code pad when there is one, else an inline monospace editor
@@ -446,6 +452,267 @@ export function defaultPanelEditors() {
             },
         },
     };
+}
+
+// ---- structured editors: a key → value table ("map") and an ordered list ("list") ----
+
+/**
+ * Where the choices of a map or list editor come from (`info.choices`: a name from this table, an
+ * array of strings or `{value, label}`, or a function returning one of those). Settings name a
+ * source as text so that a definition stays plain data.
+ */
+const PANEL_CHOICE_SOURCES = {
+    nodeTypes: () => Object.entries(LiteGraph.registered_node_types ?? {})
+        .map(([type, ctor]) => ({ value: type, label: ctor?.title ?? ctor?.def?.title ?? "" }))
+        .sort((a, b) => a.value.localeCompare(b.value)),
+    linkStyles: () => LiteGraph.linkStyles?.list?.() ?? [],
+    slotTypes: () => {
+        const types = new Set(Object.keys(LGraphCanvas.link_type_colors ?? {}));
+        for (const table of [LiteGraph.slot_types_default_in, LiteGraph.slot_types_default_out]) for (const type of Object.keys(table ?? {})) types.add(type);
+        return [...types].filter(Boolean).sort();
+    },
+};
+
+function panelChoices(ctx) {
+    let source = ctx.options.choices;
+    if (typeof source === "string") source = PANEL_CHOICE_SOURCES[source];
+    if (typeof source === "function") source = source(ctx);
+    return (Array.isArray(source) ? source : []).map((c) => (c && typeof c === "object" ? { value: String(c.value), label: c.label ?? "" } : { value: String(c), label: "" }));
+}
+
+/**
+ * The editor of a `map` (an object of text values, as a key and value per row) or a `list` (an
+ * array of text items, in order). A value that is not of that shape, and entries that are not text
+ * (for example a map under a node filter's name), stay as they are and show as read-only rows; "Edit as
+ * JSON" shows the raw editor beside the table. A row that is not valid is flagged and the value is not
+ * saved until it is; a text not among the choices is only warned about (it may be registered later).
+ *
+ * Options (`info`): `keyLabel`, `valueLabel`, `itemLabel`, `keyPlaceholder`, `valuePlaceholder`,
+ * `choices`, `warnUnknown` (flag texts not among the choices), `keyCase: "lower"` (keys are
+ * compared in lower case), `validateKey(key)` / `validateValue(text)` (return a reason or null),
+ * `addLabel`, `addTooltip`.
+ */
+function panelStructuredEditor(ctx, kind) {
+    const { doc, options } = ctx;
+    const isMap = kind === "map";
+    const lower = options.keyCase === "lower";
+    const noun = isMap ? "entry" : "item";
+    const root = panelEl(doc, "div", "lg-structured lg-" + kind);
+    root.dataset.structured = kind;
+    const table = panelEl(doc, "div", "lg-struct-rows");
+    const foot = panelEl(doc, "div", "lg-struct-foot");
+    const message = panelEl(doc, "div", "lg-struct-message");
+    message.setAttribute("role", "status");
+    const raw = defaultPanelEditors().json.create({ ...ctx, options: { ...options } });
+    raw.element.hidden = true;
+    raw.element.classList.add("lg-struct-raw");
+    const addButton = panelEl(doc, "button", "lg-btn lg-struct-add", options.addLabel ?? (isMap ? "Add entry" : "Add item"));
+    addButton.type = "button";
+    addButton.title = options.addTooltip ?? (isMap ? "Adds an empty row: type the key, then pick or type the value" : "Adds an empty row at the end");
+    const rawButton = panelEl(doc, "button", "lg-btn lg-struct-raw-toggle", "Edit as JSON");
+    rawButton.type = "button";
+    rawButton.title = "Shows the value as JSON text, the form a settings file holds. Ctrl+Enter applies it";
+    rawButton.setAttribute("aria-pressed", "false");
+    addButton.disabled = !!ctx.readonly;
+    foot.append(addButton, rawButton);
+    root.append(table, foot, message, raw.element);
+
+    let list = null;
+    const listId = "lg-choices-" + Math.random().toString(36).slice(2, 9);
+    const choices = () => {
+        if (!list) {
+            list = panelEl(doc, "datalist");
+            list.id = listId;
+            for (const choice of panelChoices(ctx)) {
+                const option = panelEl(doc, "option");
+                option.value = choice.value;
+                if (choice.label) option.label = choice.label;
+                list.append(option);
+            }
+            root.append(list);
+        }
+        return new Set([...list.children].map((o) => o.value));
+    };
+
+    /** @type {Array<{key: string, value: string, fixed?: *}>} the rows; `fixed` rows keep a value that is not text */
+    let rows = [];
+    let current = ctx.value;
+    let shape = true;
+    const fromValue = (value) => {
+        if (isMap) {
+            shape = !!value && typeof value === "object" && !Array.isArray(value);
+            return shape ? Object.entries(value).map(([key, v]) => (typeof v === "string" ? { key, value: v } : { key, value: "", fixed: v })) : [];
+        }
+        shape = Array.isArray(value);
+        return shape ? value.map((v) => (typeof v === "string" ? { key: "", value: v } : { key: "", value: "", fixed: v })) : [];
+    };
+    const norm = (key) => (lower ? key.toLowerCase() : key);
+    /** the value the rows stand for, or the reasons it cannot be saved yet */
+    const build = () => {
+        const problems = new Map(); // row → reason
+        const warnings = new Map();
+        const seen = new Map();
+        const known = options.warnUnknown ? choices() : null;
+        const out = isMap ? {} : [];
+        const text = (row) => row.value.trim();
+        for (const row of rows) {
+            if (row.fixed !== undefined) {
+                if (isMap) out[row.key] = row.fixed; else out.push(row.fixed);
+                continue;
+            }
+            const key = row.key.trim();
+            const value = text(row);
+            if (!key && !value) continue; // a row just added
+            if (isMap) {
+                if (!key) { problems.set(row, `${options.keyLabel ?? "Key"} is empty`); continue; }
+                const reason = options.validateKey?.(key);
+                if (reason) { problems.set(row, reason); continue; }
+                if (seen.has(norm(key))) {
+                    problems.set(row, `Duplicate ${options.keyLabel?.toLowerCase() ?? "key"} “${key}”: only one row can use it`);
+                    if (!problems.has(seen.get(norm(key)))) problems.set(seen.get(norm(key)), `Duplicate ${options.keyLabel?.toLowerCase() ?? "key"} “${key}”: only one row can use it`);
+                    continue;
+                }
+                seen.set(norm(key), row);
+            } else if (seen.has(value)) {
+                problems.set(row, `Duplicate item “${value}”`);
+                if (!problems.has(seen.get(value))) problems.set(seen.get(value), `Duplicate item “${value}”`);
+                continue;
+            } else seen.set(value, row);
+            if (!value) { problems.set(row, `${isMap ? options.valueLabel ?? "Value" : options.itemLabel ?? "Item"} is empty`); continue; }
+            const reason = options.validateValue?.(value);
+            if (reason) { problems.set(row, reason); continue; }
+            if (known && !known.has(value)) warnings.set(row, `“${value}” is not registered (yet): it is skipped until it is`);
+            if (isMap) out[key] = value; else out.push(value);
+        }
+        return { value: out, problems, warnings };
+    };
+    const decorate = (built) => {
+        for (const el of table.children) {
+            const row = el._row;
+            const problem = built.problems.get(row);
+            const warning = built.warnings.get(row);
+            el.classList.toggle("lg-invalid", !!problem);
+            el.classList.toggle("lg-warn", !problem && !!warning);
+            const flag = el.querySelector(".lg-struct-flag");
+            flag.textContent = problem ? "✖" : warning ? "⚠" : "";
+            flag.title = problem ?? warning ?? "";
+            el.querySelector(".lg-struct-key, .lg-struct-item")?.setAttribute("aria-invalid", problem ? "true" : "false");
+        }
+        const first = [...built.problems.values()][0] ?? [...built.warnings.values()][0];
+        message.textContent = !shape ? "This value is not " + (isMap ? "a key → value map" : "a list") + ": edit it as JSON."
+            : first ? (built.problems.size ? first + " (not saved yet)" : first) : "";
+        message.classList.toggle("lg-struct-error", built.problems.size > 0);
+    };
+    const valueInput = (row, parent, className, placeholder, label) => {
+        const el = panelEl(doc, "input", "lg-input " + className);
+        el.type = "text";
+        el.spellcheck = false;
+        el.autocomplete = "off";
+        el.placeholder = placeholder ?? "";
+        el.readOnly = !!ctx.readonly;
+        el.setAttribute("aria-label", label);
+        el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.blur(); } e.stopPropagation(); });
+        parent.append(el);
+        return el;
+    };
+    const commitRows = () => {
+        const built = build();
+        decorate(built);
+        if (built.problems.size || !shape) return false;
+        const same = JSON.stringify(built.value) === JSON.stringify(current);
+        if (!same) { current = built.value; if (ctx.commit(built.value) === false) return false; }
+        raw.set(built.value);
+        return true;
+    };
+    const render = () => {
+        table.replaceChildren();
+        rows.forEach((row, index) => {
+            const el = panelEl(doc, "div", "lg-struct-row");
+            el._row = row;
+            if (row.fixed !== undefined) {
+                el.classList.add("lg-struct-fixed");
+                const shownKey = isMap ? row.key : JSON.stringify(row.fixed);
+                const label = panelEl(doc, "span", "lg-struct-fixed-text", isMap ? `${shownKey} → ${JSON.stringify(row.fixed)}` : shownKey);
+                label.title = "Not text: kept as it is. Change it with Edit as JSON";
+                el.append(label);
+            } else {
+                if (isMap) {
+                    const key = valueInput(row, el, "lg-struct-key", options.keyPlaceholder ?? "key", options.keyLabel ?? "Key");
+                    key.value = row.key;
+                    key.title = options.keyTooltip ?? "The key: a single character or a key name, in lower case";
+                    key.addEventListener("input", () => { row.key = key.value; decorate(build()); });
+                    key.addEventListener("change", commitRows);
+                }
+                const value = valueInput(row, el, "lg-struct-item", options.valuePlaceholder ?? options.itemPlaceholder ?? "", isMap ? options.valueLabel ?? "Value" : options.itemLabel ?? "Item");
+                value.value = row.value;
+                value.title = options.valueTooltip ?? options.itemTooltip ?? "Type or pick from the suggestions";
+                value.setAttribute("list", listId);
+                value.addEventListener("focus", () => choices());
+                value.addEventListener("input", () => { row.value = value.value; decorate(build()); });
+                value.addEventListener("change", commitRows);
+                el._input = value;
+            }
+            el.append(panelEl(doc, "span", "lg-struct-flag"));
+            if (!isMap && !ctx.readonly) {
+                for (const [text, tip, delta] of [["↑", `Moves this ${noun} up`, -1], ["↓", `Moves this ${noun} down`, 1]]) {
+                    const move = panelEl(doc, "button", "lg-icon-btn lg-struct-move", text);
+                    move.type = "button";
+                    move.title = tip;
+                    move.setAttribute("aria-label", tip);
+                    move.disabled = index + delta < 0 || index + delta >= rows.length;
+                    move.addEventListener("click", () => {
+                        rows.splice(index + delta, 0, rows.splice(index, 1)[0]);
+                        render();
+                        commitRows();
+                    });
+                    el.append(move);
+                }
+            }
+            if (!ctx.readonly) {
+                const remove = panelEl(doc, "button", "lg-icon-btn lg-struct-remove", "✕");
+                remove.type = "button";
+                remove.title = `Removes this ${noun}`;
+                remove.setAttribute("aria-label", `Remove this ${noun}`);
+                remove.addEventListener("click", () => {
+                    rows.splice(index, 1);
+                    render();
+                    commitRows();
+                });
+                el.append(remove);
+            }
+            table.append(el);
+        });
+        decorate(build());
+    };
+    addButton.addEventListener("click", () => {
+        rows.push({ key: "", value: "" });
+        render();
+        const last = [...table.children].pop();
+        (last?.querySelector("input"))?.focus();
+    });
+    rawButton.addEventListener("click", () => {
+        const showRaw = raw.element.hidden;
+        raw.element.hidden = !showRaw;
+        table.hidden = !showRaw ? true : false;
+        addButton.hidden = !showRaw;
+        rawButton.textContent = showRaw ? "Edit as table" : "Edit as JSON";
+        rawButton.setAttribute("aria-pressed", String(showRaw));
+        rawButton.title = showRaw ? "Back to the table" : "Shows the value as JSON text, the form a settings file holds. Ctrl+Enter applies it";
+        if (showRaw) raw.focus?.(); else raw.element.blur?.();
+    });
+    rows = fromValue(ctx.value);
+    render();
+    if (!shape) rawButton.click();
+    const set = (value) => {
+        // a value the table itself just saved leaves the rows (and the focus) alone
+        if (value === current && build().problems.size === 0 && JSON.stringify(build().value) === JSON.stringify(value)) { raw.set(value); return; }
+        current = value;
+        rows = fromValue(value);
+        render();
+        raw.set(value);
+        if (!shape && raw.element.hidden) rawButton.click();
+    };
+    return { element: root, set, focus: () => (table.querySelector("input") ?? addButton).focus() };
 }
 
 // ---- the panel shell ----
@@ -1274,6 +1541,8 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                         description: def.description,
                         examples: def.examples,
                         min: def.min, max: def.max, step: def.step, unit: def.unit,
+                        // a map or list setting gets its table editor (settings.js EDITOR_HINTS, or the definition's own)
+                        editor: def.editor, ...def.editorOptions,
                     };
                     if (def.type === "combo" && Array.isArray(def.options)) {
                         rowInfo.type = "enum";
@@ -1460,8 +1729,8 @@ PanelBuilder.showKeyboardShortcuts = function(canvas) {
     const header = panelEl(doc, "div", "lg-shortcut-tools");
     const search = panelEl(doc, "input", "lg-shortcut-search");
     search.type = "search";
-    search.placeholder = "Find a command or key";
-    search.setAttribute("aria-label", "Find a command or key");
+    search.placeholder = "Find a command, key or gesture";
+    search.setAttribute("aria-label", "Find a command, key or gesture");
     const status = panelEl(doc, "div", "lg-shortcut-status");
     status.setAttribute("role", "status");
     const actions = panelEl(doc, "div", "lg-shortcut-actions");
@@ -1535,7 +1804,33 @@ PanelBuilder.showKeyboardShortcuts = function(canvas) {
                 panel.content.append(row);
             }
         }
-        if (!groups.size) panel.content.append(panelEl(doc, "p", "lg-shortcut-unbound", "No matching shortcuts."));
+        // gestures: the pointer and hold gestures, from the table the guide is generated from
+        const gestures = keys.gestures?.list() ?? [];
+        const plain = (text) => String(text).replace(/\*\*|`/g, "");
+        let shownGestures = 0;
+        for (const [group, title] of Object.entries(GESTURE_GROUPS)) {
+            const rows = gestures.filter((row) => row.group === group).filter((row) => !query
+                || [row.where, row.gesture, row.does, title, "gesture", ...(row.settings ?? [])].join(" ").toLowerCase().includes(query));
+            if (!rows.length) continue;
+            panel.content.append(panelEl(doc, "h3", "lg-shortcut-category lg-gesture-category", "Gestures: " + title));
+            for (const row of rows) {
+                const off = !!row.ext && LiteGraph.extensions?.isEnabled?.(row.ext) !== true;
+                const el = panelEl(doc, "div", "lg-shortcut-row lg-gesture-row");
+                el.dataset.gesture = row.id;
+                const settingsText = (row.settings ?? []).join(", ");
+                el.title = [`${row.where}: ${plain(row.gesture)}`, plain(row.does),
+                    settingsText ? `Setting: ${settingsText}` : "Fixed: no setting changes it",
+                    off ? `Extension ${row.ext} is off` : (row.ext ? `Provided by the ${row.ext} extension` : "Core")].join("\n");
+                el.append(panelEl(doc, "span", "lg-shortcut-label", `${row.where}: ${plain(row.does)}`));
+                const binding = panelEl(doc, "div", "lg-shortcut-keys");
+                binding.append(panelEl(doc, "kbd", "lg-gesture-keys", plain(row.gesture)));
+                if (off) binding.append(panelEl(doc, "span", "lg-shortcut-unbound", `Extension off · ${row.ext}`));
+                el.append(binding);
+                panel.content.append(el);
+                ++shownGestures;
+            }
+        }
+        if (!groups.size && !shownGestures) panel.content.append(panelEl(doc, "p", "lg-shortcut-unbound", "No matching shortcuts."));
     }
     search.addEventListener("input", () => { reset(); render(); });
     panel.addEventListener("keydown", event => {
@@ -1681,6 +1976,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const previewEdit = (label, fn) => {
         const g = node.graph;
         if (!g?.beginTransaction) { fn(); return; }
+        if (!session && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", g, { canvas: graphcanvas })) return;
         if (!session) {
             g.beginTransaction(label);
             g.beforeChange(node);
@@ -1848,8 +2144,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             const bulk = panelEl(doc, "div", "lg-expose-all", "Expose all");
             bindingButtons(bulk, graphcanvas.getBulkExposureOptions(node));
             panel._target.appendChild(bulk);
+            // the node type's own words, where the property carries none
+            const described = (pName, info) => {
+                const text = info.tooltip || info.description ? "" : def?.properties && Object.hasOwn(def.properties, pName) ? def.properties[pName].description : "";
+                return text ? { ...info, tooltip: text } : info;
+            };
             const entries = props.map((pName, index) => {
-                const info = node.getPropertyInfo(pName) ?? {};
+                const info = described(pName, node.getPropertyInfo(pName) ?? {});
                 const widget = node.widgets?.find(w => w?.options?.property === pName);
                 if (widget && ["string", "text"].includes(info.type)) {
                     const limits = {};
@@ -2068,6 +2369,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const copy = panelEl(doc, "button", "lg-btn", "Copy JSON");
         copy.type = "button";
         copy.addEventListener("click", () => {
+            if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("export", node.graph, { canvas: graphcanvas })) return;
             const text = json.textContent;
             const clip = ref_window?.navigator?.clipboard;
             if (clip?.writeText) clip.writeText(text).catch(() => {});

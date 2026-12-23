@@ -137,6 +137,24 @@ function plainProperties(properties) {
     return out;
 }
 
+/** `{inputs: {name: text}, outputs: …}`: what each declared slot is for, optional ones marked */
+function slotHelp(def) {
+    const help = (list) => Object.fromEntries((list ?? []).filter((slot) => slot.tooltip || slot.optional)
+        .map((slot) => [slot.name, [slot.tooltip, slot.optional ? '(optional)' : ''].filter(Boolean).join(' ')]));
+    return { inputs: help(def.inputs), outputs: help(def.outputs) };
+}
+
+const propertyHelp = (def) => Object.fromEntries(Object.entries(def.properties ?? {}).filter(([, info]) => info?.description).map(([name, info]) => [name, info.description]));
+
+/** One worked example as a sentence: text as written, or its title, inputs, settings and results. */
+export function exampleText(example) {
+    if (typeof example === 'string') return example;
+    const values = (record) => Object.entries(record ?? {}).map(([name, value]) => `${name} = ${JSON.stringify(value) ?? 'undefined'}`).join(', ');
+    const given = [values(example.inputs), values(example.properties)].filter(Boolean).join(', ');
+    const result = values(example.outputs);
+    return [example.title && `${example.title}:`, [given, result].filter(Boolean).join(' gives '), example.description].filter(Boolean).join(' ');
+}
+
 /** Creates one node of `type` (inside browser stubs for browser types); null when it cannot be created. */
 export async function createForReference(LiteGraph, type) {
     const def = LiteGraph.getNodeDefinition(type);
@@ -188,6 +206,11 @@ export async function buildReference(LiteGraph) {
             experimental: def.experimental,
             hidden: def.hidden,
             created: !!node,
+            family: def.family ?? null,
+            aliases: [...def.search_aliases],
+            slot_help: slotHelp(def),
+            property_help: propertyHelp(def),
+            examples: (def.examples ?? []).map(exampleText),
             inputs: fromDef(def.inputs, true) ?? (node ? slotsOf(LiteGraph, node.inputs, true) : null),
             outputs: fromDef(def.outputs, false) ?? (node ? slotsOf(LiteGraph, node.outputs, false) : null),
             properties: node ? plainProperties(node.properties) : null,
@@ -197,7 +220,7 @@ export async function buildReference(LiteGraph) {
     const packs = LiteGraph.packs.list().map((manifest) => {
         const own = nodes.filter((n) => n.pack === manifest.id);
         return {
-            id: manifest.id, title: manifest.title, description: manifest.description, version: manifest.version, builtin: manifest.builtin,
+            id: manifest.id, tier: manifest.tier ?? null, title: manifest.title, description: manifest.description, version: manifest.version, builtin: manifest.builtin,
             file: `${pageName(manifest.id)}.md`,
             node_count: own.length,
             categories: [...new Set(own.map((n) => n.category))].sort(),
@@ -206,7 +229,7 @@ export async function buildReference(LiteGraph) {
     }).filter((pack) => pack.node_count > 0);
     const unpacked = nodes.filter((n) => !n.pack);
     if (unpacked.length) {
-        packs.push({ id: null, title: 'Without a pack', description: 'Types registered outside any pack.', version: null, builtin: false,
+        packs.push({ id: null, tier: null, title: 'Without a pack', description: 'Types registered outside any pack.', version: null, builtin: false,
             file: 'unpacked.md', node_count: unpacked.length, categories: [...new Set(unpacked.map((n) => n.category))].sort(), declared: unpacked.filter((n) => n.execution).length });
     }
     const json = { format: 'litegraph-node-reference', version: 1, litegraph: LiteGraph.VERSION, packs, nodes };
@@ -239,13 +262,13 @@ function readmePage(json) {
     const declared = json.nodes.filter((n) => n.execution).length;
     const lines = [HEADER, '', '# Node reference', '',
         `LiteGraph ${json.litegraph}: ${total} node types in ${json.packs.length} packs, ${declared} with execution declarations.`, '',
-        'Each pack page has one table per category. Columns:',
+        'Each pack page has one table per category, then how to use each node: its inputs, outputs, settings and examples. Table columns:',
         '- **Inputs / outputs:** `name:type`. `action` and `event` are execution slots; `any` accepts every type; `?` means the slots are only known in a browser.',
         '- **Execution:** the declared needs (`pure`, `volatile`, `ticks`, `loop`, `branches`, the default mode per execution model). `—` means undeclared: the node starts ALWAYS. See the [guide](../guide.md#execution-models).',
         '', 'The same data is in [nodes.json](nodes.json), for search and tools.', '',
-        '| Pack | Description | Nodes | Declared | Categories |', '|---|---|---|---|---|'];
+        '| Pack | Tier | Description | Nodes | Declared | Categories |', '|---|---|---|---|---|---|'];
     for (const pack of json.packs) {
-        lines.push(`| [${cell(pack.title)}](${pack.file})${pack.id ? ` \`${pack.id}\`` : ''} | ${cell(pack.description)} | ${pack.node_count} | ${pack.declared} | ${pack.categories.map((c) => `\`${c}\``).join(' ')} |`);
+        lines.push(`| [${cell(pack.title)}](${pack.file})${pack.id ? ` \`${pack.id}\`` : ''} | ${pack.tier ?? '—'} | ${cell(pack.description)} | ${pack.node_count} | ${pack.declared} | ${pack.categories.map((c) => `\`${c}\``).join(' ')} |`);
     }
     return lines.join('\n') + '\n';
 }
@@ -264,8 +287,25 @@ function packPage(pack, nodes) {
             lines.push(`| \`${n.type}\` | ${cell(n.title)} | ${cell(desc)} | ${cell(slotsText(n.inputs))} | ${cell(slotsText(n.outputs))} | ${cell(executionText(n.execution))} | ${cell(n.usage)} |`);
         }
         lines.push('');
+        for (const n of nodes.filter((node) => node.category === category)) lines.push(...nodeSection(n));
     }
     return lines.join('\n');
+}
+
+/** How to use one type: its search names, slots, settings and worked examples. */
+function nodeSection(n) {
+    const lines = [`### ${cell(n.title)}`, '', `\`${n.type}\`${n.family ? `, a fixed variant of \`${n.family}\`` : ''}. ${cell(n.description)}`, ''];
+    if (n.usage) lines.push(cell(n.usage), '');
+    if (n.aliases.length) lines.push(`Also found as: ${n.aliases.map((alias) => `\`${cell(alias)}\``).join(', ')}.`, '');
+    const list = (title, help) => {
+        const entries = Object.entries(help);
+        if (entries.length) lines.push(`**${title}**`, '', ...entries.map(([name, text]) => `- \`${cell(name) || '(unnamed)'}\`: ${cell(text)}`), '');
+    };
+    list('Inputs', n.slot_help.inputs);
+    list('Outputs', n.slot_help.outputs);
+    list('Settings', n.property_help);
+    if (n.examples.length) lines.push(`**Example${n.examples.length > 1 ? 's' : ''}**`, '', ...n.examples.map((text) => `- ${cell(text)}`), '');
+    return lines;
 }
 
 /** Writes the reference into `dir`, removing pages of packs that no longer exist. */

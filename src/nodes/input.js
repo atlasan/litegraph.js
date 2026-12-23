@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/input" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/input", version: LiteGraph.VERSION, title: "Input devices", description: "Input devices read every step (the gamepad).", tags: ["input", "device"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/input", version: LiteGraph.VERSION, title: "Input devices", description: "Input devices read every step (the gamepad).", tags: ["input", "device"], tier: "specialist", builtin: true });
 
 // Standard Gamepad button order. Hat outputs keep their historical bit values.
 const buttonNames = [
@@ -18,9 +18,53 @@ function applyDeadZone(value, threshold) {
 class GamepadInput {
 
     static title = "Gamepad";
-    static desc = "Read controller sticks, triggers and buttons each graph step.";
     static def = {
+        display_name: "Gamepad",
+        description: "Read controller sticks, triggers and buttons each graph step.",
         usage: "Press a controller button so the browser can detect it. Set gamepad_index to the first slot to check and threshold for the stick and trigger dead zone. Add optional outputs for buttons and the directional pad.",
+        search_aliases: ["controller", "joystick", "game controller"],
+        properties: {
+            gamepad_index: { default: 0, type: "number", description: "The first controller to look for, counted from 0." },
+            threshold: { default: 0.1, type: "number", description: "Stick and trigger movement below this value counts as 0." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "left_x_axis", type: "number", tooltip: "Horizontal position of the left stick, from -1 to 1." },
+            { name: "left_y_axis", type: "number", tooltip: "Vertical position of the left stick, from -1 to 1." },
+            { name: "button_pressed", type: LiteGraph.EVENT, tooltip: "Fires when any button is pressed." },
+            { name: "left_axis", type: "vec2", optional: true, tooltip: "The left stick as [x, y], each from -1 to 1." },
+            { name: "right_axis", type: "vec2", optional: true, tooltip: "The right stick as [x, y], each from -1 to 1." },
+            { name: "right_x_axis", type: "number", optional: true, tooltip: "Horizontal position of the right stick, from -1 to 1." },
+            { name: "right_y_axis", type: "number", optional: true, tooltip: "Vertical position of the right stick, from -1 to 1." },
+            { name: "trigger_left", type: "number", optional: true, tooltip: "How far the left trigger is pressed." },
+            { name: "trigger_right", type: "number", optional: true, tooltip: "How far the right trigger is pressed." },
+            { name: "a_button", type: "number", optional: true, tooltip: "1 while the A button is held, otherwise 0." },
+            { name: "b_button", type: "number", optional: true, tooltip: "1 while the B button is held, otherwise 0." },
+            { name: "x_button", type: "number", optional: true, tooltip: "1 while the X button is held, otherwise 0." },
+            { name: "y_button", type: "number", optional: true, tooltip: "1 while the Y button is held, otherwise 0." },
+            { name: "lb_button", type: "number", optional: true, tooltip: "1 while the left shoulder button is held, otherwise 0." },
+            { name: "rb_button", type: "number", optional: true, tooltip: "1 while the right shoulder button is held, otherwise 0." },
+            { name: "ls_button", type: "number", optional: true, tooltip: "1 while the left stick button is held, otherwise 0." },
+            { name: "rs_button", type: "number", optional: true, tooltip: "1 while the right stick button is held, otherwise 0." },
+            { name: "start_button", type: "number", optional: true, tooltip: "1 while the Start button is held, otherwise 0." },
+            { name: "back_button", type: "number", optional: true, tooltip: "1 while the Back button is held, otherwise 0." },
+            { name: "a_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the A button is pressed." },
+            { name: "b_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the B button is pressed." },
+            { name: "x_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the X button is pressed." },
+            { name: "y_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the Y button is pressed." },
+            { name: "lb_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the left shoulder button is pressed." },
+            { name: "rb_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the right shoulder button is pressed." },
+            { name: "ls_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the left stick button is pressed." },
+            { name: "rs_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the right stick button is pressed." },
+            { name: "start_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the Start button is pressed." },
+            { name: "back_button_event", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the Back button is pressed." },
+            { name: "hat_left", type: "number", optional: true, tooltip: "1 while left is pressed on the directional pad, otherwise 0." },
+            { name: "hat_right", type: "number", optional: true, tooltip: "2 while right is pressed on the directional pad, otherwise 0." },
+            { name: "hat_up", type: "number", optional: true, tooltip: "4 while up is pressed on the directional pad, otherwise 0." },
+            { name: "hat_down", type: "number", optional: true, tooltip: "8 while down is pressed on the directional pad, otherwise 0." },
+            { name: "hat", type: "number", optional: true, tooltip: "The pressed directions of the pad added together: left 1, right 2, up 4, down 8." },
+        ],
+        examples: ["Connect left_x_axis to the position of an object to move it with the left stick."],
     };
 
     // Historical host metadata. These describe the old host tables, not native
@@ -231,5 +275,8 @@ LiteGraph.registerNodeType("input/gamepad", GamepadInput);
 // Volatile (FLW-02): they read time, randomness, outside state or the UI; kept undeclared and ALWAYS until
 // checked in a browser (declare them with { pure: "volatile" }, flows step 4):
 // input/gamepad.
+
+// what these node types need from the runtime (see LiteGraph.declareCapabilities)
+LiteGraph.declareCapabilities("input/", ["browser"]);
 
 LiteGraph.packs.close("litegraph/input");

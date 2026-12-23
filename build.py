@@ -56,6 +56,8 @@ lib_js_files = [
     "./src/callbackhandler.js",
     "./src/litegraph.js",
     "./src/execution.js",
+    "./src/diagnostics.js",
+    "./src/invaliddata.js",
     "./src/commands.js",
     "./src/keybindings.js",
     "./src/settings.js",
@@ -83,6 +85,8 @@ lib_js_files = [
     "./src/nodesearch.js",
     "./src/searchbox.js",
     "./src/packs.js",
+    "./src/nodedefs.js",
+    "./src/profiles.js",
     "./src/executionstate.js",
     "./src/linkrender.js",
     "./src/minimap.js",
@@ -92,6 +96,7 @@ lib_js_files = [
 ]
 
 lib_nodes_files = [
+    "./src/nodes/datanodes.js",
     "./src/nodes/base.js",
     "./src/nodes/events.js",
     "./src/nodes/interface.js",
@@ -99,6 +104,7 @@ lib_nodes_files = [
     "./src/nodes/math.js",
     "./src/nodes/math3d.js",
     "./src/nodes/strings.js",
+    "./src/nodes/lists.js",
     "./src/nodes/logic.js",
     "./src/nodes/graphics.js",
     "./src/nodes/gltextures.js",
@@ -152,6 +158,16 @@ lib_extensions_files = [
     "./src/extensions/bundled.js",
 ]
 
+# Graphs of other node editors (package export "./interop"). Optional and in no other bundle.
+lib_interop_files = [
+    "./src/extensions/interop_core.js",
+    "./src/extensions/interop_unreal.js",
+    "./src/extensions/interop_nodered.js",
+    "./src/extensions/interop_reactflow.js",
+    "./src/extensions/interop_nodemap.js",
+    "./src/extensions/interop.js",
+]
+
 static_inclusions = [
 ]
 
@@ -194,7 +210,53 @@ js_files_lists = [
         "js_files": lib_extensions_files,
         "esm_core": "./litegraph.mini.js",
     },
+    # The same for graphs of other node editors: call registerInterop.
+    {
+        "output_filename": "litegraph.interop.js",
+        "js_files": lib_interop_files,
+        "esm_core": "./litegraph.js",
+    },
+    {
+        "output_filename": "litegraph.interop.mini.js",
+        "js_files": lib_interop_files,
+        "esm_core": "./litegraph.mini.js",
+    },
 ]
+
+# --- Headless entry (litegraph.headless.js / .cjs, package export "./headless") -------------------
+# Loads and runs saved graphs without a canvas, DOM or editor: the core modules minus the ones
+# below, and the node families that only compute. Derived from lib_js_files, so a new core module
+# joins the headless bundle unless it is listed here. src/litegraph.js reads the left-out names
+# with `typeof`; tools/check-build.mjs fails if one of these modules reaches the bundle.
+HEADLESS_EXCLUDED = [
+    "./src/contextmenu.js",
+    "./src/curveeditor.js",
+    "./src/dragandscale.js",
+    "./src/canvaspointer.js",
+    "./src/linkconnector.js",
+    "./src/lgraphcanvas.js",
+    "./src/widgets.js",
+    "./src/panels.js",
+    "./src/searchbox.js",
+    "./src/linkrender.js",
+    "./src/minimap.js",
+]
+lib_headless_nodes_files = [
+    "./src/nodes/datanodes.js",
+    "./src/nodes/base.js",
+    "./src/nodes/events.js",
+    "./src/nodes/math.js",
+    "./src/nodes/math3d.js",
+    "./src/nodes/strings.js",
+    "./src/nodes/lists.js",
+    "./src/nodes/logic.js",
+    "./src/nodes/objects.js",
+]
+js_files_lists.append({
+    "output_filename": "litegraph.headless.js",
+    "js_files": [f for f in lib_js_files if f not in HEADLESS_EXCLUDED] + lib_headless_nodes_files,
+})
+# --- end headless entry ----------------------------------------------------------------------------
 
 # Core exports the extension sources import from other modules.
 EXTENSION_CORE_IMPORTS = ["LiteGraph", "LinkConnector", "SubgraphDefs"]
@@ -209,6 +271,9 @@ def make_extensions_module(path, core):
     with open(path, "w", encoding="utf-8") as f:
         f.write(header + data)
 
+# Shared by the node files only: their exports stay out of the bundles' public API.
+INTERNAL_MODULES = ["./src/nodes/datanodes.js"]
+
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"
     for js_file in js_files:
@@ -221,6 +286,8 @@ def concatenate_js_files(js_files, output_filename, output_folder, remove_import
                 if remove_imports:
                     # Regular expression to match import statements at the beginning of a line
                     file_data = re.sub(r'^\s*import\s+[^"\'].*?;\s*\n', '', file_data, flags=re.MULTILINE)
+                if js_file in INTERNAL_MODULES:
+                    file_data, _ = strip_esm_exports(file_data)
                 concatenated_data += file_data + "\n"
                 print("\033[92mOK\033[0m")
         except FileNotFoundError:

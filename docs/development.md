@@ -41,7 +41,8 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/; npm run graphrunner on Node
 | `bun run check:all` | `check` plus the milestone snapshot comparison |
 | `bun run ci:local` | The [local CI](#local-ci): the workflow's steps in a clean clone of a commit, with a proof report. Run it before a merge into `LG/dev` or a PR to `master` |
 | `bun run ci:github` | The switch for the GitHub workflow (off by default): `status`, `on`, `off` |
-| `bun run check:types` | Strict ESM and CJS consumers against `src/litegraph.d.cts`, plus export parity with the built modules |
+| `bun run check:types` | Strict ESM and CJS consumers against the published declarations, plus export parity with the built modules: each entry's ESM and CommonJS declarations, `./core` and `./headless` included |
+| `bun run check:build` | Every local bundle loads and runs a graph; the package contents, the exports map and each entry in ESM and CommonJS; the headless bundles hold no class from a `HEADLESS_EXCLUDED` module and run with no canvas side. Included in `check` |
 | `bun run lint` | ESLint, with warnings (the gate fails on errors only) |
 | `bun run docs` | JSDoc from `src/` into [docs/api](api/index.html); the plugin `docs/jsdoc-ts-types.cjs` turns TypeScript-style types JSDoc cannot parse into `function` / `Object` / `*` and keeps the original in the description |
 | `bun run setup` | [`lg setup`](#the-setup-command): checks Bun, Node, Python, dependencies, the local build and Firefox, and offers the fixes |
@@ -143,6 +144,8 @@ Use `LG_FIREFOX` to select the executable. Choose a new report path outside the 
 - [Linked WaitAll](../tools/execution-parity/linked-wait-all.json) verifies two live instances of one saved definition. Pending inputs survive stop/start in their own instance. Reopening clears the pending inputs and counters.
 - [Linked deferred actions](../tools/execution-parity/linked-deferred-actions.json) runs under `step`, `strict`, and the default `legacy` flags. A normal stop/start delivers each queued action once. Reopening a stopped snapshot or explicitly clearing the queues before restart delivers none.
 
+It also runs the 140 node types whose result follows from their inputs in both hosts and compares the results.
+
 The cases check paused inspection when the saved model is unavailable. The browser comparison follows `LG_BROWSER_SMOKE` in the validation gate. Node checks still run when Firefox is skipped. Local CI reports which hosts ran. [Execution parity plan](../agents/plans/2026-11-27-browser-node-execution-parity.md)
 
 ## Local CI
@@ -223,9 +226,10 @@ Review the snapshot changes with the milestone. After the milestone commit exist
 | `@litegraph/litegraph` | Graph classes and the standard node catalog |
 | `@litegraph/litegraph/core` | Graph classes only, initialized and ready for registration |
 | `@litegraph/litegraph/node` | Adds Node-only nodes (`sys`, `process`, `network`); CommonJS under both import styles |
+| `@litegraph/litegraph/headless` | Graph classes and the compute nodes without the canvas, DOM and editor modules; runs saved graphs on a host clock |
 | `build/litegraph.js` | Browser bundle |
 
-All three package entries support ESM and CommonJS (`moduleResolution: "NodeNext"`). Prefer named imports: the historical ESM default export is `LibraryManager`.
+The `.`, `./core`, `./headless` and `./node` entries support ESM and CommonJS (`moduleResolution: "NodeNext"`). Prefer named imports: the historical ESM default export is `LibraryManager`.
 
 Importing directly from `src/` requires initialization after the classes load (`src/init_litegraph.js`). Bundles initialize themselves.
 
@@ -322,11 +326,12 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | `apps/editor/editor_legacy.html` | Original editor shell restored from `684a5459`. Uses the MIT-licensed upstream `litegraph.js@0.7.18` browser runtime and opens, runs and downloads upstream 0.4 workflows |
 | `apps/editor/editor_legacy_minimal.html` | Small upstream editor with Play, Step and workflow file controls |
 | `apps/editor/editor_embed.html` | Example host page with an editable LiteGraph canvas and manual execution |
+| `apps/node-pack/` | Example node pack in both authoring styles, on one graph ([tutorial](node-packs.md)) |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |
 
 ### Shader acceptance
 
-For `glshaders.js`, native LiteGL resource changes or a host shader migration, run `bun run check:shaders` in addition to the required `bun run check` (or their `npm run` forms). It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.
+For `gltextures.js`, `glfx.js`, `glshaders.js`, native LiteGL resource changes or a host shader migration, run `bun run check:shaders` in addition to the required `bun run check` (or their `npm run` forms). It requires Firefox and local subprocess/socket access and performs WebGL 1/2 pixel readback, feedback, repeated context restoration, resize/removal and original-context ownership checks. It then draws every texture and effect node with each number format it offers, except the camera node. `LG_FIREFOX` selects an installed executable. Host re-vendor acceptance uses the exact local bundle hash and the host's existing material/texture suites; patched-host acceptance alone does not establish that core replacements were used.
 
 ### Session and retention compatibility acceptance
 

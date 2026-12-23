@@ -1,7 +1,8 @@
 import { jest } from '@jest/globals';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
-import { BaseWidget, NumberWidget, SliderWidget, ComboWidget, ToggleWidget, TextWidget, ButtonWidget, widgetImplementation, evaluateMathExpression } from '../src/widgets.js';
+import { BaseWidget, NumberWidget, SliderWidget, ComboWidget, ToggleWidget, TextWidget, ButtonWidget, widgetImplementation } from '../src/widgets.js';
+import { evaluateMathExpression } from '../src/valuetypes.js';
 
 beforeAll(async () => {
     LiteGraph.initialize();

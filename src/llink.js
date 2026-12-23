@@ -25,6 +25,11 @@ export class LLink {
         this._pos = new Float32Array(2); // center
     }
 
+    /** When an event last passed through the link (LiteGraph.getTime() ms; 0: never or cleared). Read-only. */
+    get last_time() {
+        return this._last_time || 0;
+    }
+
     /**
      * Configure the link object with new data.
      * @param {Array|Object} o - An array or object containing link data to configure.

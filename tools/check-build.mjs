@@ -30,8 +30,11 @@ for (const dir of ['build', 'build_node']) {
     assert.equal(syntax.status, 0, syntax.stderr);
     // the extensions module imports its core bundle and registers nothing until asked
     const extensions = file.startsWith('litegraph.extensions.');
+    const interop = file.startsWith('litegraph.interop.');
     const code = extensions
       ? `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const core = await import(${JSON.stringify(pathToFileURL(path.join(root, dir, file.replace('extensions.', ''))).href)}); const lg = core.LiteGraph; if (m.BUNDLED_EXTENSIONS.some((def) => lg.extensions.has(def.name))) throw Error('registered on load'); const names = m.registerBundledExtensions({ except: ['litegraph.graph_status'] }); if (!names.includes('litegraph.reroutes') || names.includes('litegraph.graph_status') || !lg.extensions.has('litegraph.link_tools')) throw Error('registerBundledExtensions');`
+      : interop
+      ? `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const { LiteGraph: lg } = await import(${JSON.stringify(pathToFileURL(path.join(root, dir, file.replace('interop.', ''))).href)}); if (lg.extensions.has('litegraph.interop')) throw Error('registered on load'); if (m.registerInterop({ except: ['unreal', 'react-flow', 'langflow'] }).join() !== 'node-red,flowise,rete,drawflow' || !lg.registered_node_types['interop/node-red'] || lg.registered_node_types['interop/unreal']) throw Error('registerInterop');`
       : `const m = await import(${JSON.stringify(pathToFileURL(target).href)}); const lg=m.LiteGraph || m.default?.LiteGraph; if(!lg?.LGraph || !lg.registered_node_types['graph/subgraph']) throw Error('Missing initialized exports'); const g=new lg.LGraph(); g.runStep(); g.clear();`;
     const smoke = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: root, encoding: 'utf8', timeout: 20000 });
     assert.equal(smoke.status, 0, `${file}: ${smoke.stderr}\n${smoke.stdout}`);
@@ -49,18 +52,37 @@ assert.ifError(packed.error);
 assert.equal(packed.status, 0, packed.stderr);
 const files = JSON.parse(packed.stdout)[0].files.map((entry) => entry.path);
 assert.ok(files.includes('build_node/litegraph.cjs'));
-for (const file of ['src/litegraph.d.ts', 'src/litegraph.d.cts', 'src/litegraph.full.d.cts', 'src/litegraph.core.d.ts', 'src/litegraph.node.d.cts']) assert.ok(files.includes(file), `Missing declaration: ${file}`);
+for (const file of ['src/litegraph.d.ts', 'src/litegraph.d.cts', 'src/litegraph.full.d.cts', 'src/litegraph.core.d.ts', 'src/litegraph.node.d.cts', 'src/litegraph.interop.d.ts', 'src/litegraph.headless.d.ts', 'src/litegraph.headless.d.cts']) assert.ok(files.includes(file), `Missing declaration: ${file}`);
 assert.ok(files.includes('build_node/litegraph_nodejs.full.cjs'));
 for (const code of ["const m=require('@litegraph/litegraph'); if(!m.LiteGraph) throw Error('CJS entry');", "import {LiteGraph} from '@litegraph/litegraph'; if(!LiteGraph) throw Error('ESM entry');"]) {
   const result = spawnSync(process.execPath, [code.startsWith('import') ? '--input-type=module' : '--input-type=commonjs', '-e', code], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 }
-for (const subpath of ['@litegraph/litegraph/core', '@litegraph/litegraph/node']) {
+for (const subpath of ['@litegraph/litegraph/core', '@litegraph/litegraph/node', '@litegraph/litegraph/headless']) {
   for (const esm of [true, false]) {
     const code = esm ? `import {LGraph} from '${subpath}'; new LGraph().clear();` : `const {LGraph}=require('${subpath}'); new LGraph().clear();`;
     const result = spawnSync(process.execPath, [esm ? '--input-type=module' : '--input-type=commonjs', '-e', code], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
   }
+}
+// the headless entry leaves out every module build.py lists in HEADLESS_EXCLUDED, and runs without a canvas
+const buildScript = fs.readFileSync(fileURLToPath(new URL('../build.py', import.meta.url)), 'utf8');
+const excluded = [...(buildScript.match(/^HEADLESS_EXCLUDED = \[([\s\S]*?)^\]/m)?.[1] ?? '').matchAll(/"\.\/(src\/[\w/]+\.js)"/g)].map((match) => match[1]);
+assert.ok(excluded.includes('src/lgraphcanvas.js'), 'build.py HEADLESS_EXCLUDED not found');
+const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
+for (const file of ['build/litegraph.headless.js', 'build_node/litegraph.headless.cjs']) {
+  const bundle = fs.readFileSync(path.join(root, file), 'utf8');
+  for (const module of excluded) {
+    for (const [, name] of fs.readFileSync(path.join(sourceRoot, module), 'utf8').matchAll(/^export (?:default )?class (\w+)/gm)) {
+      assert.ok(!new RegExp(`^\\s*(?:export\\s+)?(?:default\\s+)?class ${name}\\b`, 'm').test(bundle), `${file} contains ${name} from ${module}`);
+    }
+  }
+}
+for (const esm of [true, false]) {
+  const load = esm ? "import {LiteGraph, LGraph} from '@litegraph/litegraph/headless';" : "const {LiteGraph, LGraph}=require('@litegraph/litegraph/headless');";
+  const code = `${load} if (LiteGraph.LGraphCanvas !== null || LiteGraph.ContextMenu !== null || Object.keys(LiteGraph.widget_types).length) throw Error('canvas side present'); const g=new LGraph(); const n=LiteGraph.createNode('math/operation'); g.add(n); n.addWidget('number','x',1,()=>{}); g.step({dt:0.1}); if (!g.serialize().nodes.length) throw Error('serialize');`;
+  const result = spawnSync(process.execPath, [esm ? '--input-type=module' : '--input-type=commonjs', '-e', code], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 0, `headless ${esm ? 'ESM' : 'CJS'}: ${result.stderr}`);
 }
 // exports: no wildcard (except css), every artifact listed by its path, every target present
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));

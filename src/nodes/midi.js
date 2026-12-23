@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/midi" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/midi", version: LiteGraph.VERSION, title: "MIDI", description: "Web MIDI: device input and output, events, filters, generators and playback.", tags: ["midi", "music"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/midi", version: LiteGraph.VERSION, title: "MIDI", description: "Web MIDI: device input and output, events, filters, generators and playback.", tags: ["midi", "music"], tier: "specialist", builtin: true });
 
 var MIDI_COLOR = "#243";
 
@@ -453,8 +453,27 @@ MIDIInterface.MIDIEvent = MIDIEvent;
 class LGMIDIIn {
 
     static title = "MIDI Input";
-    static desc = "Read messages from a Web MIDI input port.";
-    static def = { usage: "Select a port and start the graph. The out port holds the last message and on_midi emits each arrival." };
+    static def = {
+        display_name: "MIDI Input",
+        description: "Read messages from a Web MIDI input port.",
+        usage: "Select a port and start the graph. The out port holds the last message and on_midi emits each arrival.",
+        search_aliases: ["keyboard", "controller", "midi device"],
+        properties: {
+            port: { default: 0, description: "The number of the input device, counted from 0." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "on_midi", type: LiteGraph.EVENT, tooltip: "Fires for each message and carries it." },
+            { name: "out", type: "midi", tooltip: "The last message." },
+            { name: "last_midi", type: "midi", optional: true, tooltip: "The last message." },
+            { name: "on_noteon", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when a note starts." },
+            { name: "on_noteoff", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when a note ends." },
+            { name: "on_cc", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when a controller moves." },
+            { name: "on_pc", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the program changes." },
+            { name: "on_pitchbend", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the pitch wheel moves." },
+        ],
+        examples: ["Choose your keyboard and connect on_midi to MIDI Show to see each key."],
+    };
 
     constructor() {
         this.addOutput("on_midi", LiteGraph.EVENT);
@@ -603,8 +622,18 @@ LiteGraph.registerNodeType("midi/input", LGMIDIIn);
 class LGMIDIOut {
 
     static title = "MIDI Output";
-    static desc = "Send a message to a Web MIDI output port.";
-    static def = { usage: "Select a Device and send a MIDI message to the send action. Optional on_midi fires after a successful send." };
+    static def = {
+        display_name: "MIDI Output",
+        description: "Send a message to a Web MIDI output port.",
+        usage: "Select a Device and send a MIDI message to the send action. Optional on_midi fires after a successful send.",
+        search_aliases: ["synthesizer", "send midi"],
+        properties: {
+            port: { default: 0, description: "The number of the output device, counted from 0." },
+        },
+        inputs: [{ name: "send", type: LiteGraph.ACTION, tooltip: "Sends the message it carries." }],
+        outputs: [{ name: "on_midi", type: LiteGraph.EVENT, optional: true, tooltip: "Fires after a message was sent." }],
+        examples: ["Connect MIDI Keys to send to play an external synthesizer."],
+    };
 
     constructor() {
         this.addInput("send", LiteGraph.EVENT);
@@ -676,8 +705,18 @@ LiteGraph.registerNodeType("midi/output", LGMIDIOut);
 class LGMIDIShow {
 
     static title = "MIDI Show";
-    static desc = "Display the last MIDI message.";
-    static def = { usage: "Connect a MIDI event to on_midi. The node shows a short description of the received message." };
+    static def = {
+        display_name: "MIDI Monitor",
+        description: "Display the last MIDI message.",
+        usage: "Connect a MIDI event to on_midi. The node shows a short description of the received message.",
+        search_aliases: ["debug midi", "show message"],
+        inputs: [
+            { name: "on_midi", type: LiteGraph.ACTION, tooltip: "The message to show." },
+            { name: "in", type: LiteGraph.ACTION, optional: true, tooltip: "The message to show." },
+        ],
+        outputs: [{ name: "on_midi", type: LiteGraph.EVENT, optional: true, tooltip: "Passes the message on." }],
+        examples: ["Connect on_midi of MIDI Input to read what a device sends."],
+    };
 
     constructor() {
         this.addInput("on_midi", LiteGraph.EVENT);
@@ -729,8 +768,21 @@ LiteGraph.registerNodeType("midi/show", LGMIDIShow);
 class LGMIDIFilter {
 
     static title = "MIDI Filter";
-    static desc = "Forward MIDI messages that match the channel, command and first data byte.";
-    static def = { usage: "Use -1 for an unrestricted field. Learn copies the next message into the saved filter." };
+    static def = {
+        display_name: "MIDI Filter",
+        description: "Forward MIDI messages that match the channel, command and first data byte.",
+        usage: "Use -1 for an unrestricted field. Learn copies the next message into the saved filter.",
+        search_aliases: ["select channel", "only notes"],
+        properties: {
+            channel: { default: -1, description: "The channel to accept, or -1 for all." },
+            cmd: { default: -1, description: "The command to accept, or -1 for all." },
+            min_value: { default: -1, description: "The lowest first data byte to accept, or -1 for no limit." },
+            max_value: { default: -1, description: "The highest first data byte to accept, or -1 for no limit." },
+        },
+        inputs: [{ name: "in", type: LiteGraph.ACTION, tooltip: "The messages to check." }],
+        outputs: [{ name: "on_midi", type: LiteGraph.EVENT, tooltip: "Passes on the messages that match." }],
+        examples: ["Press Learn and move a knob: only messages like that one pass."],
+    };
 
     constructor() {
         this.properties = {
@@ -840,8 +892,39 @@ LiteGraph.registerNodeType("midi/filter", LGMIDIFilter);
 class LGMIDIEvent {
 
     static title = "MIDIEvent";
-    static desc = "Build a MIDI message from the selected command, channel and data bytes.";
-    static def = { usage: "Trigger send to emit the message. Assign copies an incoming message. Add optional ports to read its fields." };
+    static def = {
+        display_name: "MIDI Message",
+        description: "Build a MIDI message from the selected command, channel and data bytes.",
+        usage: "Trigger send to emit the message. Assign copies an incoming message. Add optional ports to read its fields.",
+        search_aliases: ["make note", "create midi"],
+        properties: {
+            channel: { default: 0, description: "The channel, counted from 0." },
+            cmd: { default: 144, description: "The command number. 144 starts a note." },
+            value1: { default: 1, description: "The first data byte, such as the note." },
+            value2: { default: 1, description: "The second data byte, such as how hard it is played." },
+        },
+        inputs: [
+            { name: "send", type: LiteGraph.ACTION, tooltip: "Sends the message." },
+            { name: "assign", type: LiteGraph.ACTION, tooltip: "Copies the message it carries into the settings." },
+            { name: "cmd", type: "number", optional: true, tooltip: "The command number." },
+            { name: "note", type: "number", optional: true, tooltip: "The note number." },
+            { name: "value1", type: "number", optional: true, tooltip: "The first data byte." },
+            { name: "value2", type: "number", optional: true, tooltip: "The second data byte." },
+        ],
+        outputs: [
+            { name: "on_midi", type: LiteGraph.EVENT, tooltip: "Fires with the message." },
+            { name: "midi", type: "midi", optional: true, tooltip: "The message." },
+            { name: "command", type: "number", optional: true, tooltip: "The command number." },
+            { name: "note", type: "number", optional: true, tooltip: "The note number." },
+            { name: "velocity", type: "number", optional: true, tooltip: "How hard the note is played." },
+            { name: "cc", type: "number", optional: true, tooltip: "The controller number." },
+            { name: "cc_value", type: "number", optional: true, tooltip: "The value of the controller." },
+            { name: "pitch", type: "number", optional: true, tooltip: "The frequency of the note in hertz." },
+            { name: "gate", type: "bool", optional: true, tooltip: "True while the note is held." },
+            { name: "pitchbend", type: "number", optional: true, tooltip: "The position of the pitch wheel." },
+        ],
+        examples: ["Command 144 with value1 60 and value2 100 starts a middle C."],
+    };
 
     constructor() {
         this.properties = {
@@ -949,8 +1032,19 @@ LiteGraph.registerNodeType("midi/event", LGMIDIEvent);
 class LGMIDICC {
 
     static title = "MIDICC";
-    static desc = "Read a controller value from the active MIDI input.";
-    static def = { usage: "Set cc to a controller number. The output retains the last known value." };
+    static def = {
+        display_name: "MIDI Controller Value",
+        description: "Read a controller value from the active MIDI input.",
+        usage: "Set cc to a controller number. The output retains the last known value.",
+        search_aliases: ["knob", "fader", "control change"],
+        properties: {
+            cc: { default: 1, description: "The number of the controller." },
+            value: { default: 0, description: "The last value." },
+        },
+        inputs: [],
+        outputs: [{ name: "value", type: "number", tooltip: "The last value of the controller, from 0 to 127." }],
+        examples: ["Set cc to 1 to read the modulation wheel."],
+    };
 
     constructor() {
         this.properties = {
@@ -977,8 +1071,25 @@ LiteGraph.registerNodeType("midi/cc", LGMIDICC);
 class LGMIDIGenerator {
 
     static title = "MIDI Generator";
-    static desc = "Generate a MIDI note from a scale.";
-    static def = { usage: "Send generate to pick the next or a random note. Set duration in seconds for the matching note-off." };
+    static def = {
+        display_name: "MIDI Note Generator",
+        description: "Generate a MIDI note from a scale.",
+        usage: "Send generate to pick the next or a random note. Set duration in seconds for the matching note-off.",
+        search_aliases: ["random notes", "arpeggio", "melody"],
+        properties: {
+            notes: { default: "A,A#,B,C,C#,D,D#,E,F,F#,G,G#", description: "The notes to use, such as C,D,E,G,A." },
+            octave: { default: 2, description: "The octave of the notes." },
+            duration: { default: 0.5, description: "The length of a note in seconds." },
+            mode: { default: "sequence", description: "sequence plays the notes in order, random picks any." },
+        },
+        inputs: [
+            { name: "generate", type: LiteGraph.ACTION, tooltip: "Starts the next note." },
+            { name: "scale", type: "string", tooltip: "The notes to use, such as C,D,E,G,A." },
+            { name: "octave", type: "number", tooltip: "The octave of the notes." },
+        ],
+        outputs: [{ name: "note", type: LiteGraph.EVENT, tooltip: "Fires when a note starts and again when it ends." }],
+        examples: ["Connect a Timer to generate and set notes to C,E,G for a slow chord pattern."],
+    };
 
     constructor() {
         this.addInput("generate", LiteGraph.ACTION);
@@ -1078,8 +1189,21 @@ LiteGraph.registerNodeType("midi/generator", LGMIDIGenerator);
 class LGMIDITranspose {
 
     static title = "MIDI Transpose";
-    static desc = "Shift note-on and note-off pitches by semitones.";
-    static def = { usage: "Set or wire amount. Other MIDI messages pass through unchanged." };
+    static def = {
+        display_name: "MIDI Transpose",
+        description: "Shift note-on and note-off pitches by semitones.",
+        usage: "Set or wire amount. Other MIDI messages pass through unchanged.",
+        search_aliases: ["change key", "shift notes"],
+        properties: {
+            amount: { default: 0, description: "The semitones while their input is not connected." },
+        },
+        inputs: [
+            { name: "in", type: LiteGraph.ACTION, tooltip: "The messages to change." },
+            { name: "amount", type: "number", tooltip: "How many semitones to move the notes." },
+        ],
+        outputs: [{ name: "out", type: LiteGraph.EVENT, tooltip: "The changed message." }],
+        examples: ["An amount of 12 plays every note one octave higher."],
+    };
 
     constructor() {
         this.properties = {amount: 0};
@@ -1113,8 +1237,21 @@ LiteGraph.registerNodeType("midi/transpose", LGMIDITranspose);
 class LGMIDIQuantize {
 
     static title = "MIDI Quantize Pitch";
-    static desc = "Move note-on and note-off pitches to notes in the scale.";
-    static def = { usage: "Use comma-separated note names. Ties choose the lower note. Non-note messages pass through unchanged." };
+    static def = {
+        display_name: "MIDI Fit to Scale",
+        description: "Move note-on and note-off pitches to notes in the scale.",
+        usage: "Use comma-separated note names. Ties choose the lower note. Non-note messages pass through unchanged.",
+        search_aliases: ["snap to scale", "quantize pitch"],
+        properties: {
+            scale: { default: "A,A#,B,C,C#,D,D#,E,F,F#,G,G#", description: "The notes to use, such as C,D,E,G,A." },
+        },
+        inputs: [
+            { name: "note", type: LiteGraph.ACTION, tooltip: "The messages to change." },
+            { name: "scale", type: "string", tooltip: "The notes to use, such as C,D,E,G,A." },
+        ],
+        outputs: [{ name: "out", type: LiteGraph.EVENT, tooltip: "The message with its note moved to the scale." }],
+        examples: ["With the scale C,D,E,G,A every key plays a note that fits."],
+    };
 
     constructor() {
         this.properties = {scale: "A,A#,B,C,C#,D,D#,E,F,F#,G,G#"};
@@ -1182,8 +1319,22 @@ LiteGraph.registerNodeType("midi/quantize", LGMIDIQuantize);
 class LGMIDIFromFile {
 
     static title = "MIDI fromFile";
-    static desc = "Emit channel messages from a MIDI file.";
-    static def = { usage: "Set a URL or drop a file. The host must provide MidiParser. Play restarts the file and Pause toggles playback." };
+    static def = {
+        display_name: "MIDI File Player",
+        description: "Emit channel messages from a MIDI file.",
+        usage: "Set a URL or drop a file. The host must provide MidiParser. Play restarts the file and Pause toggles playback.",
+        search_aliases: ["play midi file", "load midi"],
+        properties: {
+            url: { default: "", description: "The address of the MIDI file." },
+            autoplay: { default: true, description: "Start when the file has loaded." },
+        },
+        inputs: [
+            { name: "play", type: LiteGraph.ACTION, tooltip: "Plays the file from the start." },
+            { name: "pause", type: LiteGraph.ACTION, tooltip: "Pauses or continues." },
+        ],
+        outputs: [{ name: "note", type: LiteGraph.EVENT, tooltip: "Fires for each message in the file." }],
+        examples: ["Drop a .mid file on the node and connect note to MIDI Play."],
+    };
 
     constructor() {
         this.properties = {
@@ -1310,8 +1461,23 @@ LiteGraph.registerNodeType("midi/fromFile", LGMIDIFromFile);
 class LGMIDIPlay {
 
     static title = "MIDI Play";
-    static desc = "Play note-on messages through the host synthesizer.";
-    static def = { usage: "Set or wire volume and duration. Audio requires AudioSynth. MIDI messages continue through the note output." };
+    static def = {
+        display_name: "MIDI Play",
+        description: "Play note-on messages through the host synthesizer.",
+        usage: "Set or wire volume and duration. Audio requires AudioSynth. MIDI messages continue through the note output.",
+        search_aliases: ["synth", "play note"],
+        properties: {
+            volume: { default: 0.5, description: "The volume while its input is not connected." },
+            duration: { default: 1, description: "The length while its input is not connected." },
+        },
+        inputs: [
+            { name: "note", type: LiteGraph.ACTION, tooltip: "The notes to play." },
+            { name: "volume", type: "number", tooltip: "How loud the notes are, from 0 to 1." },
+            { name: "duration", type: "number", tooltip: "The length of a note in seconds." },
+        ],
+        outputs: [{ name: "note", type: LiteGraph.EVENT, tooltip: "Passes the message on." }],
+        examples: ["Connect MIDI Keys to note to hear each key you click."],
+    };
 
     constructor() {
         this.properties = {
@@ -1371,8 +1537,22 @@ LiteGraph.registerNodeType("midi/play", LGMIDIPlay);
 class LGMIDIKeys {
 
     static title = "MIDI Keys";
-    static desc = "Play or display MIDI notes on an on-canvas keyboard.";
-    static def = { usage: "Click or drag on the keys to send notes. Wire note to display incoming MIDI and pass it through." };
+    static def = {
+        display_name: "MIDI Keys",
+        description: "Play or display MIDI notes on an on-canvas keyboard.",
+        usage: "Click or drag on the keys to send notes. Wire note to display incoming MIDI and pass it through.",
+        search_aliases: ["piano", "on-screen keyboard"],
+        properties: {
+            num_octaves: { default: 2, description: "How many octaves to show." },
+            start_octave: { default: 2, description: "The first octave." },
+        },
+        inputs: [
+            { name: "note", type: LiteGraph.ACTION, tooltip: "Notes to show on the keys." },
+            { name: "reset", type: LiteGraph.ACTION, tooltip: "Releases all keys." },
+        ],
+        outputs: [{ name: "note", type: LiteGraph.EVENT, tooltip: "Fires when a key is pressed or released, and passes incoming notes on." }],
+        examples: ["Click a key to send its note to MIDI Play."],
+    };
 
     constructor() {
         this.properties = {

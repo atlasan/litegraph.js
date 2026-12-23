@@ -6,6 +6,8 @@ import DefaultLibraryManager, {
 } from '@litegraph/litegraph';
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
+import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
     constructor() {
@@ -20,6 +22,16 @@ class Scale extends LGraphNode {
     async onRemoved() { await Promise.resolve(); }
 }
 LiteGraph.registerNodeType('typed/scale', Scale);
+const Multiply = LiteGraph.defineNodeType('typed/multiply', {
+    display_name: 'Multiply',
+    properties: { A: { default: 1, type: 'number' } },
+    inputs: [{ name: 'A', type: 'number', property: 'A' }, { name: 'extra', type: 0, optional: true }],
+    outputs: [{ name: 'Product', type: 'number' }],
+}, { onExecute() { this.setOutputData(0, this.getInputOrProperty('A') * 2); } });
+const multiplied: LGraphNode = new Multiply();
+const differences: string[] = LiteGraph.checkNodeDefinition('typed/multiply');
+const factorDefault: unknown = LiteGraph.getNodeDefinition('typed/multiply')?.properties?.A.default;
+void [multiplied, differences, factorDefault];
 const graph = new LGraph();
 const node = LiteGraph.createNode<Scale>('typed/scale', 'Typed scale');
 if (!node) throw new Error('Unregistered type');
@@ -162,3 +174,39 @@ const extensionNames: string[] = registerBundledExtensions({ except: ['litegraph
 const firstExtension: string = BUNDLED_EXTENSIONS[0].name;
 const quickKeys: Record<string, string> = quickNodeKeys(null);
 void extensionNames; void firstExtension; void quickKeys;
+
+// the headless entry: load a saved graph and step it on a host clock; canvas-side members may be null
+{
+    const headless = new HeadlessGraph();
+    const loaded = headless.configureValidated({ nodes: [], links: [] }, { source: 'typed' });
+    let now = 0;
+    headless.setClock({ now: () => now });
+    now += 125;
+    const running: boolean = headless.step();
+    const canvasClass = HeadlessLiteGraph.LGraphCanvas;
+    // @ts-expect-error LGraphCanvas may be null in a headless bundle
+    new canvasClass(document.createElement('canvas'), headless);
+    if (canvasClass) new canvasClass(document.createElement('canvas'), headless);
+    const sameGraph: LGraph = headless;
+    const coreGraph: LGraph = new CoreGraph();
+    void [loaded, running, sameGraph, coreGraph, HeadlessLoader, new HeadlessLibraryManager()];
+}
+
+// graphs of other node editors: pick formats, add one, read and write
+const interopIds: string[] = registerInterop({ only: ['node-red'] });
+const removeFormat: () => void = Interop.registerFormat({
+    id: 'my-tool',
+    detect: (_text, json) => (json ? 1 : 0),
+    parse: (_text, _json, { issue }) => { issue('info', 'code', 'message'); return { nodes: [{ key: 'a', type: 't', title: 'T', pos: [0, 0], ports: [] }] }; },
+    write: (foreign) => JSON.stringify(foreign.nodes.map((node) => node.sourceKey)),
+});
+const removeTool: () => void = Interop.registerFormat(reactFlowFormat({ id: 'my-tool', title: 'My tool', knows: (item) => !!item.data?.mine, ports: () => [{ key: 'a', dir: 'in' }] }));
+void removeTool;
+const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
+void [nextId, reteFormat.id];
+declare const interopCanvas: Parameters<typeof Interop.insert>[0];
+const stopPasteKeys: () => void = interopCanvas.addPasteKeyHandler((event, on) => event.ctrlKey && !!on.graph);
+interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name.endsWith('.txt')) event.preventDefault(); });
+void stopPasteKeys;
+const interopRead: InteropReadResult = Interop.read('[]');
+void [interopIds, removeFormat, interopRead.issues[0]?.level];

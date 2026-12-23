@@ -71,9 +71,15 @@ export class LinkConnector {
         return (this.output || this.input)?.type;
     }
 
+    /** the host policy keeps the links as they are: no drag starts (LiteGraph.profiles) */
+    static _locked(graph) {
+        return !!LiteGraph.profiles?.active && !LiteGraph.profiles.permits("connect", graph);
+    }
+
     /** start a new link from an output slot */
     startFromOutput(node, slot) {
         this._restart();
+        if (LinkConnector._locked(node.graph)) return this;
         this._attachOutput(node, slot);
         this._started();
         return this;
@@ -82,6 +88,7 @@ export class LinkConnector {
     /** start a new link from an input slot */
     startFromInput(node, slot) {
         this._restart();
+        if (LinkConnector._locked(node.graph)) return this;
         this._attachInput(node, slot);
         this._started();
         return this;
@@ -98,7 +105,7 @@ export class LinkConnector {
      */
     startFromReroute(reroute, graph, { wholeChain = false } = {}) {
         const end = LinkConnector.rerouteEnd(reroute, graph, { wholeChain });
-        if (!end) return false;
+        if (!end || LinkConnector._locked(graph)) return false;
         if (wholeChain && end.floating) {
             // the drag leaves from the chain's free end: on an output, the reroute nearest that end;
             // on an input, the chain's first reroute (parentId runs toward the origin side)
@@ -159,6 +166,7 @@ export class LinkConnector {
         }
         if (!this.waypoints.length) this.anchor = [this.pos[0], this.pos[1]];
         const reroute = graph.addReroute([Math.round(pos[0]), Math.round(pos[1])]);
+        if (!reroute) return null;
         if (this.output) {
             // origin side: the new reroute continues the route toward the dragged (target) end
             const parentId = this.fixedRoute();
@@ -251,7 +259,7 @@ export class LinkConnector {
         const graph = node.graph;
         const link = graph?.links[node.inputs?.[slot]?.link];
         const origin = link && graph.getNodeById(link.origin_id);
-        if (!origin) return false;
+        if (!origin || LinkConnector._locked(graph)) return false;
         this._restart();
         this._attachOutput(origin, link.origin_slot);
         this._prepareMove(graph, node, slot, [link], true, defer);
@@ -268,7 +276,7 @@ export class LinkConnector {
         const links = (node.outputs?.[slot]?.links ?? [])
             .map((id) => graph?.links[id])
             .filter((link) => link && graph.getNodeById(link.target_id));
-        if (!links.length) return false;
+        if (!links.length || LinkConnector._locked(graph)) return false;
         const first = graph.getNodeById(links[0].target_id);
         this._restart();
         this._attachInput(first, links[0].target_slot);
@@ -551,6 +559,7 @@ export class LinkConnector {
         const isOutput = !!dropped.output;
         const route = dropped.route !== undefined && graph.reroutes.has(dropped.route) ? dropped.route : undefined;
         const reroute = graph.addReroute([Math.round(pos[0]), Math.round(pos[1])]);
+        if (!reroute) return null;
         let parentId;
         if (isOutput) {
             if (route !== undefined) reroute.parentId = route;

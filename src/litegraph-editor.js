@@ -266,8 +266,7 @@ export class Editor {
                 number.pos = [80, y];
                 watch.pos = [160 + number.size[0], y];
                 number.setProperty("value", 42);
-                graph.add(number);
-                graph.add(watch);
+                if (!graph.add(number) || !graph.add(watch)) throw new Error("These nodes are not allowed here.");
                 if (!number.connect(0, watch, 0)) throw new Error("Could not connect the example.");
             }, { rollback: true });
             canvas.selectNodes?.([number, watch]);
@@ -531,11 +530,10 @@ export class Editor {
         for(var i = 0; i < e.dataTransfer.files.length; ++i) {
             var file = e.dataTransfer.files[i];
             var ext = LGraphCanvas.getFileExtension(file.name);
-            var reader = new FileReader();
             if(ext == "json") {
                 // untrusted: checked by the validated loader (setting LiteGraph.Loader.OnOpen), report shown as a notice
-                reader.onload = (event) => that.graph._configureOpened(event.target.result, file.name);
-                reader.readAsText(file);
+                const name = file.name;
+                this.graphcanvas.offerDroppedGraph(file, [e.canvasX, e.canvasY], (text) => that.graph._configureOpened(text, name));
             }
         }
     }
@@ -875,15 +873,16 @@ export class NodePalettePanel {
             parent.appendChild(details);
             return details;
         };
+        const scope = { canvas: this.graphcanvas }; // the node profile of this editor
         if (!this.query && !this.favoritesOnly) {
-            const visible = new Map(palette.definitions().map((def) => [def.type, def]));
+            const visible = new Map((LiteGraph.profiles?.active ? palette.list(scope) : palette.definitions()).map((def) => [def.type, def]));
             const recent = palette.recent().map((type) => visible.get(type)).filter(Boolean);
             if (recent.length) {
                 const group = section("recent", "Recent");
                 for (const def of recent) group.appendChild(this.item({ ...def, favorite: palette.isFavorite(def.type) }));
             }
         }
-        const options = { query: this.query, favoritesOnly: this.favoritesOnly };
+        const options = { query: this.query, favoritesOnly: this.favoritesOnly, ...scope };
         const groups = this.query ? palette.searchGroups(options) : palette.groups(options);
         if (this.query) {
             for (const { key, label, items } of groups) {

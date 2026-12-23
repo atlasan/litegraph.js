@@ -8,7 +8,7 @@ What this library stays compatible with, how far, and how a change that touches 
 |---|---|---|
 | **This library's API** (`@litegraph/litegraph`, ESM and CJS entries) | Every exported name and documented behaviour within a minor version; changes go through deprecation (below) | `check:types` (strict consumers, export parity), `check:build`, Jest and the integration tests |
 | **Bun and Node.js** | Bun is the preferred app and script runner; Node.js 22 remains supported. Public ESM and CJS entries, graph execution, the editor, runner and launcher work on both, within each node's declared runtime and platform requirements. | `bun run check` covers the Node-based gate; `bun run check:bun` covers native Bun integration and the launcher. Local CI `--bun` uses per-file isolation and fails on errors. [Runtime checks](development.md#setup) |
-| **Saved documents of this library** | Every document saved by an earlier version loads. Version markers (`litegraph_version`, `litegraph_modes`, `config.execution`) decide how it is read, and migrations run on load (`LGraph.migrateModes`, node-type replacement mappings) | The examples test, the migration tests, `tools/migrate-modes.mjs --check` |
+| **Saved documents of this library** | Every document saved by an earlier version loads. Version markers (`litegraph_version`, `litegraph_modes`, `config.execution`) decide how it is read, and migrations run on load (`LGraph.migrateModes`, node-type replacement mappings) | The examples test, the migration tests, `tools/migrate-modes.mjs --check`, and a document with one node of every type as 0.18.3-rc.4 saved it (`tools/tests/node-documents.test.mjs`) |
 | **The original LiteGraph API** (jagenjo's, up to 0.4-era projects) | The [legacy editor](getting-started.md#the-apps-in-this-repository) uses the upstream 0.4 workflow runtime. For embedded hosts, the [classic browser script](development.md#classic-browser-script) exposes the legacy globals verified against WebGLStudio, the `onX` callback properties, and old execution behaviour through the `legacy` execution model. Old behaviour beyond that (quirks, bugs since fixed) is **not** reproduced | The browser editor check, `legacy` golden snapshots, `npm run check:classic`, and WebGLStudio’s downstream fixtures |
 | **ComfyUI workflows** (schema 0.4 and version 1) | Import and export through the `comfy_interop` extension: subgraph definitions (`definitions.subgraphs`), reroutes, mode numbers 0–4, groups. ComfyUI's backend semantics (prompt execution, Python node types) are out of scope | The ComfyUI probes in the git-ignored, local `experiments/comfy-interop/`, run by `npm run ci:local -- <ref> --comfy` (skipped when absent), and the interop Jest tests |
 | **nunuStudio** | ESM integration on three.js r187. Supports the earlier `LiteGraphScript` object, scene UUID bindings, and host-driven execution. | A prototype-format project fixture covers edit, Play and Stop, save/reopen, and export. See the [current dev and N18 compatibility verification](../agents/executions/2026-12-10-shader-integration.md), [earlier host verification](../agents/executions/2026-11-27-nunustudio-litegraph.md) and [editor integration plan](../agents/plans/2026-11-27-legacy-projects-and-editor-integration.md). |
@@ -21,7 +21,34 @@ The ESM and CommonJS `./core` entries support custom graph execution and persist
 
 ## Package baseline
 
-On Linux, `f5c5437` passed full local CI. A separate comparison with `v0.18.0-dev.2` found all 17 package export paths and all previous runtime export names across the 12 bundles. The existing `./core` entry keeps its ESM, CommonJS and TypeScript contract, including canvas exports. Headless support is planned as an additional entry. [CI baseline and remaining coverage](../agents/plans/roadmap.md#integration-baseline)
+On Linux, `f5c5437` passed full local CI. A separate comparison with `v0.18.0-dev.2` found all 17 package export paths and all previous runtime export names across the 12 bundles. The existing `./core` entry keeps its ESM, CommonJS and TypeScript contract, including canvas exports. Headless support was added as a separate entry, `./headless` (Unreleased). [CI baseline and remaining coverage](../agents/plans/roadmap.md#integration-baseline)
+
+## Built-in nodes
+
+- **Saved nodes** keep their type, slots, wires, values, size and results. Every type of 0.18.3-rc.4 is checked: a graph with all 275 loads, saves without a loss, and saves the same again. With and without a browser, and with every pack switched off.
+- **Changed behavior is offered, not applied.** A saved JSON Parse keeps its last result after bad text until you choose **Upgrade** in the node menu or call `graph.upgradeNodes()`. Applying upgrades twice changes nothing more.
+- **Going back:** 0.18.3-rc.4 opened a graph with all types saved by this version and kept every node, value and wire. It resets the size of a JSON editor node, which this version no longer does. Types added since then show as missing there and keep their data.
+- **Browser and Node.js:** the 140 types whose result follows from their inputs give the same results in Firefox and Node.js. The last digits of functions such as `sin` may differ between engines.
+- **One version per page or process.** All bundles share one global `LiteGraph`. Loading this version after an older one stops with an error that names the older version.
+
+## What is not verified
+
+A check that did not run is not evidence of support. The [inventory](../tools/node-inventory.json) has the details per pack.
+
+| What | Checked with | Not checked |
+|---|---|---|
+| `litegraph/gltextures`, `litegraph/glshaders`, `litegraph/glfx` | Drawing in WebGL 1 and 2, on one Firefox and one GPU | Other browsers and GPUs, a camera as texture |
+| `litegraph/geometry` | Geometry data | Drawing, which needs camera matrices from the host |
+| `litegraph/graphics` | Images and canvases | A real camera, video playback |
+| `litegraph/audio` | A stand-in for Web Audio | Audible output, a real microphone |
+| `litegraph/midi`, `litegraph/input` | Stand-ins | Real MIDI devices, synthesizers and game controllers |
+| `litegraph/browser` | Stand-ins | A real download and alert dialog |
+| `litegraph/network`, `litegraph/socketio`, `litegraph/libraries` | Servers on the same computer, or stand-ins | WebRTC between browsers, TURN, hosted Socket.IO servers, the library CDN |
+| `litegraph/nodejs-network`, `litegraph/nodejs-sys` | WebSocket and UDP on the same computer; stand-ins for services and system facts | OSC traffic, real services and process lists |
+| Device sensors and the OSC client, in no bundle | Stand-ins | Real sensors, OSC traffic |
+| `threejs/*`, `mysql/*`, in no bundle | Nothing | Everything |
+
+Browser checks run in Firefox on Linux. Chrome, Safari, Edge, mobile browsers, Windows and macOS are not part of the checks.
 
 ## Rules for changes
 
@@ -58,3 +85,5 @@ The [post-RC2 host dependency/render-check closure](../agents/executions/2026-12
 The [RC3 source milestone](../agents/executions/2026-12-14-rc3-milestone.md) promotes the verified host closure with a version-only library change. Package/runtime, tracked builds and the host vendor must agree before the linked tags are created; graph semantics and policy-marker version 1 remain unchanged.
 
 The [final RC3 closure](../agents/executions/2026-12-14-rc3-closure.md) verifies matching package/runtime, milestone, vendor and embedded versions with immutable reciprocal host links. Fresh full library CI and production save/reopen/ZIP acceptance pass. Previous release tags remain unchanged.
+
+The [0.18.3-rc.4 release candidate](../agents/executions/2026-12-22-release-rc4.md) adds reroutes, Link tools, drag pan, shortcuts, host seams H1–H4 and the drawing performance fixes. All new APIs are additive; graph schema, slot layout and policy-marker version 1 are unchanged. Link names and visibility round-trip through ComfyUI 0.4 and 1.0 conversion (ComfyUI probes 79/79). nunuStudio runs it without source changes.

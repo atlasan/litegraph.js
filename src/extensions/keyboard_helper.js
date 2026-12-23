@@ -26,7 +26,14 @@ const KEYBOARD_HELPER_SETTINGS = [
         tooltip: "Ctrl+G (Group selected) with nothing selected adds an empty group at the pointer. With a selection it always wraps the selection. Off: Ctrl+G does nothing without a selection." },
     { id: QUICK + ".Enabled", name: "Hold a key and click to place a node", type: "boolean", default: true,
         tooltip: "Hold a key from Quick node keys and click empty canvas or a group's body: a node of the mapped type is placed there and selected, as one undo step. Off: such clicks act as usual." },
-    { id: QUICK, name: "Quick node keys (key → node type)", type: "json",
+    { id: QUICK, name: "Quick node keys (key → node type)", type: "json", editor: "map",
+        editorOptions: {
+            keyLabel: "Key", valueLabel: "Node type", keyPlaceholder: "key, e.g. 1 or w", valuePlaceholder: "node type, e.g. basic/const",
+            choices: "nodeTypes", warnUnknown: true, keyCase: "lower",
+            addLabel: "Add key", addTooltip: "Adds a row: a key and the node type it places",
+            keyTooltip: "A single character or a key name, compared in lower case. Avoid keys that already run a command, such as f, a or d",
+            valueTooltip: "The node type this key places. Pick from the registered types; an unknown type is kept but skipped until it is registered",
+        },
         default: () => ({ 1: "basic/const", 2: "basic/string", 3: "basic/boolean", 4: "basic/watch", 5: "basic/console" }),
         tooltip: "Which node each key places, as {\"key\": \"node/type\"}, for example {\"1\": \"basic/const\", \"w\": \"basic/watch\"}. Keys are single characters or key names (lower case); avoid keys that already run a command, such as f, a or d. A key places a node only where the graph accepts its type (the node filter, as in the canvas menu). For graphs with a node filter, add a map under the filter's name, for example {\"shader\": {\"1\": \"shader/const\"}}; it comes before the plain keys. Unknown types are skipped." },
 ];
@@ -44,9 +51,11 @@ export function quickNodeKeys(canvas = null) {
     const setting = LiteGraph.settings?.get(QUICK);
     if (!setting || typeof setting !== "object" || Array.isArray(setting)) return {};
     const filter = canvasFilter(canvas);
+    const profiles = canvas && LiteGraph.profiles?.active ? LiteGraph.profiles : null;
     const scoped = filter && setting[filter] && typeof setting[filter] === "object" && !Array.isArray(setting[filter]) ? setting[filter] : {};
     const accepts = (type) => {
         if (typeof type !== "string") return false;
+        if (profiles && !profiles.canPerform("create", { canvas, type }).allowed) return false;
         if (LiteGraph.palette?.acceptsInGraph) return LiteGraph.palette.acceptsInGraph(type, { filter });
         const ctor = LiteGraph.registered_node_types?.[type];
         return !!ctor && (ctor.filter ?? null) === filter;
@@ -69,7 +78,7 @@ function placeQuickNode(canvas, key, pos) {
         if (!node) return;
         node.pos = [pos[0], pos[1] + LiteGraph.NODE_TITLE_HEIGHT]; // the title bar starts at the click
         if (canvas.graph.config?.align_to_grid || canvas.align_to_grid) node.alignToGrid?.();
-        canvas.graph.add(node);
+        if (!canvas.graph.add(node)) node = null;
     });
     if (node) canvas.selectNodes([node]);
     canvas.setDirty(true, true);

@@ -56,6 +56,11 @@ await checkExports('src/litegraph.core.d.ts', 'build/litegraph.core.js');
 await checkExports('src/litegraph.full.d.cts', 'build_node/litegraph.cjs');
 await checkExports('src/litegraph.node.d.cts', 'build_node/litegraph_nodejs.full.cjs');
 await checkExports('src/litegraph.extensions.d.ts', 'build/litegraph.extensions.js');
+await checkExports('src/litegraph.interop.d.ts', 'build/litegraph.interop.js');
+// "./core" for require, and "./headless" both ways (the headless bundle has no canvas-side exports)
+await checkExports('src/litegraph.d.cts', 'build_node/litegraph.core.cjs');
+await checkExports('src/litegraph.headless.d.ts', 'build/litegraph.headless.js');
+await checkExports('src/litegraph.headless.d.cts', 'build_node/litegraph.headless.cjs');
 
 // every typed event emitted in src/ is declared in one of the event maps
 const declarations = fs.readFileSync(path.join(root, 'src/litegraph.d.cts'), 'utf8');

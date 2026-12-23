@@ -1,4 +1,3 @@
-import { evaluateMathExpression } from "./widgets.js";
 
 /**
  * Value types: one place that says how a value of a given type is edited, on the canvas and in
@@ -456,4 +455,69 @@ function stripMeta(info) {
 function structuredCloneValue(value) {
     if (value === null || typeof value !== "object") return value;
     try { return structuredClone(value); } catch { return value; }
+}
+
+// Lives here, not in widgets.js, so the headless bundles (no widget module) keep it.
+/**
+ * Evaluates arithmetic typed into a number field: numbers, + - * / % **, parentheses, unary signs,
+ * and the constants pi and e. Anything else returns NaN (nothing is executed).
+ * @param {string} text
+ * @returns {number}
+ */
+export function evaluateMathExpression(text) {
+    const source = String(text ?? "").trim();
+    if (!source) return NaN;
+    const tokens = source.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\*\*|[-+*/%()]|pi|e|\s+|./gi)
+        ?.filter((token) => !/^\s+$/.test(token)) ?? [];
+    let index = 0;
+    const peek = () => tokens[index];
+    const take = () => tokens[index++];
+    const fail = () => { throw new SyntaxError("not an arithmetic expression"); };
+    const primary = () => {
+        const token = take();
+        if (token === undefined) fail();
+        if (token === "(") {
+            const value = sum();
+            if (take() !== ")") fail();
+            return value;
+        }
+        if (/^pi$/i.test(token)) return Math.PI;
+        if (/^e$/i.test(token)) return Math.E;
+        if (/^(\d|\.\d)/.test(token)) return Number(token);
+        return fail();
+    };
+    const unary = () => {
+        if (peek() === "-") { take(); return -unary(); }
+        if (peek() === "+") { take(); return unary(); }
+        return power();
+    };
+    const power = () => {
+        const base = primary();
+        if (peek() === "**") { take(); return base ** unary(); }
+        return base;
+    };
+    const product = () => {
+        let value = unary();
+        while (["*", "/", "%"].includes(peek())) {
+            const op = take();
+            const right = unary();
+            value = op === "*" ? value * right : op === "/" ? value / right : value % right;
+        }
+        return value;
+    };
+    const sum = () => {
+        let value = product();
+        while (peek() === "+" || peek() === "-") {
+            const op = take();
+            const right = product();
+            value = op === "+" ? value + right : value - right;
+        }
+        return value;
+    };
+    try {
+        const value = sum();
+        return index === tokens.length ? value : NaN;
+    } catch {
+        return NaN;
+    }
 }

@@ -17,7 +17,7 @@ export class LGraphGroup {
     constructor(title = "Group") {
         this.title = title;
         this.font_size = 24;
-        this.color = LiteGraph.LGraphCanvas.node_colors.pale_blue?.groupcolor ?? "#AAA";
+        this.color = LiteGraph.LGraphCanvas?.node_colors?.pale_blue?.groupcolor ?? "#AAA";
         this._bounding = new Float32Array([10, 10, 140, 80]);
         this._pos = this._bounding.subarray(0, 2);
         this._size = this._bounding.subarray(2, 4);

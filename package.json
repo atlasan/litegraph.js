@@ -1,6 +1,6 @@
 {
     "name": "@litegraph/litegraph",
-    "version": "0.18.3-rc.3",
+    "version": "0.18.3-rc.4",
     "description": "A flow graph node editor on the web.",
     "main": "build_node/litegraph.cjs",
     "type": "module",
@@ -14,6 +14,7 @@
         "docs:nodes": "node tools/node-reference.mjs",
         "docs:callbacks": "node tools/hook-docs.mjs",
         "docs:settings": "node tools/settings-reference.mjs",
+        "docs:gestures": "node tools/gesture-reference.mjs",
         "bench:draw": "node tools/browser/draw-bench.mjs",
         "editor": "nodemon --legacy-watch --watch apps/editor/server.js --watch tools/local-build.mjs apps/editor/server.js",
         "graphrunner": "nodemon --exec node apps/runner/server/index.js",
@@ -36,7 +37,7 @@
         "check": "node tools/run-scripts.mjs \"lint --quiet\" build check:types \"test --runInBand\" test:integration check:build check:classic check:browser \"check:execution-parity --if-browser\"",
         "check:types": "node tools/check-types.mjs",
         "check:browser": "node tools/browser/smoke.mjs",
-        "check:shaders": "node tools/browser/shader-authoring-probe.mjs",
+        "check:shaders": "node tools/browser/shader-authoring-probe.mjs && node tools/browser/texture-nodes-probe.mjs",
         "capture:examples": "node tools/browser/examples.mjs",
         "examples:build": "node tools/examples/build-examples.mjs",
         "check:execution-parity": "node tools/execution-parity/check.mjs",
@@ -60,7 +61,10 @@
         "src/litegraph.core.d.ts",
         "src/litegraph.full.d.cts",
         "src/litegraph.node.d.cts",
-        "src/litegraph.extensions.d.ts"
+        "src/litegraph.extensions.d.ts",
+        "src/litegraph.interop.d.ts",
+        "src/litegraph.headless.d.ts",
+        "src/litegraph.headless.d.cts"
     ],
     "bugs": {
         "url": "https://github.com/atlasan/litegraph.js/issues"
@@ -117,11 +121,18 @@
             "types": "./src/litegraph.extensions.d.ts",
             "default": "./build/litegraph.extensions.js"
         },
+        "./interop": {
+            "types": "./src/litegraph.interop.d.ts",
+            "default": "./build/litegraph.interop.js"
+        },
         "./build/litegraph.core.js": "./build/litegraph.core.js",
         "./build/litegraph.extensions.js": "./build/litegraph.extensions.js",
         "./build/litegraph.extensions.mini.js": "./build/litegraph.extensions.mini.js",
         "./build/litegraph.full.js": "./build/litegraph.full.js",
         "./build/litegraph.full.mini.js": "./build/litegraph.full.mini.js",
+        "./build/litegraph.headless.js": "./build/litegraph.headless.js",
+        "./build/litegraph.interop.js": "./build/litegraph.interop.js",
+        "./build/litegraph.interop.mini.js": "./build/litegraph.interop.mini.js",
         "./build/litegraph.js": "./build/litegraph.js",
         "./build/litegraph.mini.js": "./build/litegraph.mini.js",
         "./build/litegraph_nodejs.full.js": "./build/litegraph_nodejs.full.js",
@@ -129,6 +140,7 @@
         "./build_node/litegraph.core.cjs": "./build_node/litegraph.core.cjs",
         "./build_node/litegraph.full.cjs": "./build_node/litegraph.full.cjs",
         "./build_node/litegraph.full.mini.cjs": "./build_node/litegraph.full.mini.cjs",
+        "./build_node/litegraph.headless.cjs": "./build_node/litegraph.headless.cjs",
         "./build_node/litegraph.mini.cjs": "./build_node/litegraph.mini.cjs",
         "./build_node/litegraph_nodejs.full.cjs": "./build_node/litegraph_nodejs.full.cjs",
         "./css/*": "./css/*",
@@ -141,6 +153,16 @@
             "require": {
                 "types": "./src/litegraph.d.cts",
                 "default": "./build_node/litegraph.core.cjs"
+            }
+        },
+        "./headless": {
+            "import": {
+                "types": "./src/litegraph.headless.d.ts",
+                "default": "./build/litegraph.headless.js"
+            },
+            "require": {
+                "types": "./src/litegraph.headless.d.cts",
+                "default": "./build_node/litegraph.headless.cjs"
             }
         }
     },

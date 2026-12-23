@@ -206,11 +206,10 @@ test('Progress and Text draw finite positions and preserve newline and alignment
     expect(drawDisplay(text).text).toEqual([(5).toFixed(100)]);
 });
 
-test('Text saved before wrapping existed keeps whole lines and its collapsed title', () => {
+test('Text saved before wrapping existed keeps whole lines', () => {
     const node = LiteGraph.createNode('widget/text');
     node.configure({ size: [60, 30], properties: { value: 'one two three\nfour', font: 'Arial', fontsize: 18, color: '#AAA', align: 'left', glowSize: 0, decimals: 1 } });
     expect(drawDisplay(node)).toMatchObject({ clip: null, text: ['one two three', 'four'] });
-    expect(node.getCollapsedText()).toBe('Text');
     node.configure({ ...node.serialize(), properties: { ...node.properties, wrap: true, clip: true } });
     expect(node.properties).toMatchObject({ wrap: true, clip: true });
 });

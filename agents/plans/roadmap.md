@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-03 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-12-22 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -32,13 +32,21 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 ## Current priorities
 
+**Node baseline and pack authoring** (`LG/dev_node_baseline`, plan accepted 2026-12-22; phases 1 and 2 implemented, [record](../executions/2026-12-22-node-baseline-authoring.md); phase 3, node profiles and host policy, implemented, [record](../executions/2026-12-23-node-profiles.md); phase 4, the pilot on Multiply, Operation, Clamp, Number, Sequence and JSON Parse with the invalid-data policy, implemented, [record](../executions/2026-12-23-node-baseline-pilot.md); phase 5, the Essential families, implemented, [record](../executions/2026-12-23-node-baseline-essential.md); phase 6, the remaining registrations, implemented, [record](../executions/2026-12-23-node-baseline-remaining.md); phase 7, discovery and teaching, implemented, [record](../executions/2026-12-23-node-baseline-discovery.md); phase 8, compatibility and release readiness, implemented, [record](../executions/2026-12-23-node-baseline-compatibility.md); merged into `LG/dev` on 2026-12-23). The [eight-phase plan](2026-12-22-node-baseline.md) expands Q4 and Q8 across all first-party packs. Start with the [inventory](2026-12-22-node-baseline-inventory.md) and verify the [authoring, host and migration contracts](2026-12-22-node-baseline-contracts.md) on a small pilot before converting whole families.
+
 **Merged priorities (proposed 2026-12-22):** [must-haves and quality of life across LiteGraph and nunuStudio](2026-12-22-merged-priorities.md). It supersedes the list below, which predates 0.18.3-rc.0–rc.3, reroutes, Link tools and host seams: M1 release rc.4/0.18.3 after an M2 large-graph baseline, M3 host contract stage 1, M4 activity link style and menu ids, then the quality-of-life slice.
+
+**Q1 and Q2 (editor slice, `LG/dev_settings_editors`, 2026-12-22):** table editors for Quick node keys, link styles and hidden link types in Options → Settings (generic `map` and `list` setting editors), and gestures in the `?` panel from one table that generates the guide's gesture tables ([record](../executions/2026-12-22-settings-editors.md)).
+
+**M4 (`LG/dev_link_activity_menu_ids`, merged into `LG/dev` 2026-12-22):** the built-in opt-in `activity` link style (host contract E1) and stable canvas and node menu item ids with `LiteGraph.menus.hide` (D2); nunuStudio drops its `renderLinkPath` override and label filter on `nunu_link_activity_menu_ids`. [Execution](../executions/2026-12-22-link-activity-menu-ids.md)
+
+**M6 headless entry (`LG/dev_headless_entry`, 2026-12-22, awaiting merge):** `@litegraph/litegraph/headless` (`build/litegraph.headless.js`, `build_node/litegraph.headless.cjs`, types `src/litegraph.headless.d.ts` / `.d.cts`) loads and runs saved graphs with no canvas, DOM or editor module. The core and the compute node families are included; the canvas, pointer, menu, widget, panel and link-drawing modules are not (`build.py` `HEADLESS_EXCLUDED`). A saved graph stepped on M3's host clock gives the same golden lines from the headless ESM and CommonJS bundles as from `litegraph.cjs` and `litegraph.full.js`. `check:types` now checks `./core` for `require` too. The runner keeps `litegraph_nodejs.full.cjs`, which has the Node-only nodes. The tracked snapshot gets the headless pair at the next milestone. Priority 3 below is done by this. [Execution](../executions/2026-12-22-headless-entry.md)
 
 1. **Validate 0.18.1 before starting 0.19.** The first patch addresses linked-subgraph save and redo, sibling refresh, workflow load errors and the Git-tag install instructions. The [legacy editor restoration and editor polish](#0181-legacy-editor-restoration-and-editor-polish) passed the local Linux check. Native Windows and macOS launcher checks remain open as independent follow-ups.
 
    **0.18.0 baseline.** Tagged at `d27d0dba` and integrated into `LG/dev`. It includes [guided lessons](../../docs/examples.md#editor-lessons), [panel dismissal and search behavior](../../docs/guide.md#panels), and the [fork follow-up checks](2026-11-28-fork-follow-up.md).
-2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones. The [host runtime contract](2026-12-07-host-runtime-contract.md) (proposed) sets out what core adds for engine hosts, from the [nunuStudio host integration audit](../audits/2026-12-07-nunustudio-host-integration.md). Done: the re-vendor check (H4), host seams C5, C6, D4 and pack flavours B5. Next: nunuStudio's shader fixes in the `glshaders.js` pass.
-3. **Add a headless entry for 0.19.** Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
+2. **Continue the host tracks in parallel.** Use the classic script and WebGLStudio browser fixtures, and the ESM integration and Playwright fixtures in nunuStudio. Expand existing project coverage and track reverse export, shared scene behavior and shader materials as separate milestones. The [host runtime contract](2026-12-07-host-runtime-contract.md) (proposed) sets out what core adds for engine hosts, from the [nunuStudio host integration audit](../audits/2026-12-07-nunustudio-host-integration.md). Done: the re-vendor check (H4), host seams C5, C6, D4 and pack flavours B5. Stage 1 (A1–A4, A6, B1, B2) is implemented on `LG/dev_host_stage1` ([Host runtime contract stage 1 track](#host-runtime-contract-stage-1-track)). Next: stage 2.
+3. **Add a headless entry for 0.19.** *Done on `LG/dev_headless_entry` (M6, above).* Verify graph execution without canvas dependencies and preserve the existing ESM, CommonJS and typed `./core` consumers. Use the host fixtures during later canvas and bundler refactors.
 4. **Review one bounded editor proposal.** Example viewport fit and guide docking are implemented in the current working tree ([verification](../executions/2026-12-02-example-workability.md)). Basics/events metadata and a real pack template remain candidate authoring work. A small browser fixture can check discovery and one-step undo.
 
 See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) for tasks, status, acceptance checks, dependencies and cards.
@@ -430,6 +438,18 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
 - [Feature map](../memories/research/ecosystem-study/2026-12-20-comfyui-litegraph-feature-map.md#links-and-routing) L4, L5 and L8. Core owns undoable label and visibility edits, persistence and transfer. ComfyInterop translates object fields. The optional [Link tools extension](../../src/extensions/link_tools.js) owns menus, badge stacks and temporary reveal. See [model tests](../../test/link-presentation.test.js) and [canvas tests](../../test/link-tools.test.js).
 - L6 and L7 implemented in Link tools. Graph-local output aliases support typed input rebinding and moving an entire fan-out. Ctrl-click and Ctrl+Alt-drag select wires for batch actions and endpoint navigation. Core exposes socket menu contributions, box selection handlers and rectangle hit testing. [Guide](../../docs/guide.md#named-outputs) · [Firefox scenario](../../tools/browser/smoke.mjs).
 
+## Multi-format interop track
+
+Read, show, edit and write graphs of other node editors through one optional extension bundle ([plan](2026-12-23-multi-format-interop.md), accepted 2026-12-23; [seam audit](../audits/2026-12-23-graph-io-seams.md); [format survey](../memories/research/2026-12-23-node-editor-formats.md)). It runs beside the release work and changes no default behaviour.
+
+| Milestone | Content | Status |
+|---|---|---|
+| I1 | Groundwork, shared extension, Unreal view, Node-RED round trip | done ([record](../executions/2026-12-23-interop-first-slice.md)) |
+| I2 | Ctrl+V from the system clipboard, Copy as…, file drop | done ([record](../executions/2026-12-23-interop-clipboard.md)); Ctrl+V in Chromium needs one try by hand |
+| I3 | React Flow, Langflow, Flowise; Rete v1, Drawflow; BaklavaJS, JSON Canvas, n8n; Unreal write-back; command-line converter | React Flow, Langflow and Flowise done ([record](../executions/2026-12-23-interop-react-flow.md)), Rete v1 and Drawflow done ([record](../executions/2026-12-23-interop-rete-drawflow.md)); the rest next, each format independent |
+| I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | planned |
+| I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
+
 ## Host customization seams track
 
 - [Plan](2026-12-20-host-customization-seams.md), done on `LG/dev_host_customization` (2026-12-20). These seams came up when nunuStudio moved to LG/dev:
@@ -437,6 +457,23 @@ On `LG/dev_reroutes` ([plan](2026-12-19-reroutes-and-wire-editing.md), accepted 
   - H2: the `litegraph.extensions(.mini).js` module and `registerBundledExtensions`.
   - H3: a selection-change reason.
   - H4: `setHighlight` / `revealNodes`.
+
+## Host runtime contract stage 1 track
+
+- [Plan](2026-12-07-host-runtime-contract.md) stage 1, item M3 of the [merged priorities](2026-12-22-merged-priorities.md), on `LG/dev_host_stage1` ([record](../executions/2026-12-22-host-stage1.md)). These are additive and the defaults are unchanged:
+  - A1: host clock and `graph.step`.
+  - A2: phases and `FixedStepper`.
+  - A3: `graph.host`.
+  - A4: `config.on_error` and `graph-stopped`.
+  - A6: `visitNodes` and `getOutputValue`.
+  - B1: `def.meta` and `getNodeSlots`.
+  - B2: `registerCapability`.
+- A5 (execution state per root graph) waits. A2 and A4 did not need it. nunuStudio pairs on `nunu_host_stage1`. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/host-runtime.test.js).
+
+## Diagnostics store track
+
+- [Plan](2026-12-07-host-runtime-contract.md) row C4, item M8 of the [merged priorities](2026-12-22-merged-priorities.md), on `LG/dev_diagnostics_store` ([record](../executions/2026-12-22-diagnostics-store.md)), paired with nunuStudio `nunu_diagnostics_store`. `graph.diagnostics` (`src/diagnostics.js`): entries `{code, severity, source, path, message, fix?}`, `report`/`clear(source)`/`setProvider`/`refresh`, `diagnostics-changed`; fed by `node-error`, `event-dropped`, `load-report`, dropped links and providers for missing nodes, execution checks and capabilities. Additive and canvas-free; nothing is collected until a host reads it. nunuStudio's diagnostics bar renders the store alone. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/diagnostics.test.js).
+- Open: an editor view of the store (an extension, behind a setting), and C1 `validate` errors reporting into it when reference kinds land.
 
 ## Deferred (each needs its own proposal)
 
@@ -491,3 +528,5 @@ R3 source closure: [kept-configuration retirement and RC1 milestone](../executio
 **Tentone selective integration review (proposed follow-up):** the [upstream audit](https://github.com/atlasan/nunuStudio_LiteGraph/blob/ee033a985c9a1d3a7cb7188895e434ce06f7e9f0/source/lib/litegraph/2026-12-13-tentone-upstream-review.md) inventories 11 newer commits through December 10. Review bitmap-text geometry/color compatibility first, per-pass postprocessing repairs next, and animation/console/measurement features separately. Async workers are a larger restructuring track. Preserve ISP and historical NodeScript; no blanket merge, generated build replacement or publishing workflow is approved by that review.
 
 **RC3 source milestone:** [preparation](../executions/2026-12-14-rc3-milestone.md) aligns 0.18.3-rc.3 package/runtime and all 12 bundles with the verified host-gap closure. Bundle changes are version-only. The [final RC3 ledger](../executions/2026-12-14-rc3-closure.md) records full clean-clone release CI, exact vendor/embedded-version checks, fresh production NSP save/reopen/ZIP playback, both runtime loader probes, 23 standalone cases and 277 committed asset hashes. Paired annotated RC3 tags cross-link exact targets; RC0–RC2 and parallel work remain fixed.
+
+**RC4 release candidate (M1):** [record](../executions/2026-12-22-release-rc4.md). `LG/dev_release_rc4` @ `c7a4b31b` is `LG/dev` @ `25d5b6e4` with version 0.18.3-rc.4 and a refreshed milestone, now 14 files with `build/litegraph.extensions{,.mini}.js`. Full clean-clone local CI passes (`Local-CI: pass c7a4b31 … comfy 79/79 bun 247/247`); nunuStudio is re-vendored on `nunu_litegraph_rc4` with the Proving Ground at 33/33. Next, each on the user's OK: merge into `LG/dev`, tag `v0.18.3-rc.4`, push, PR to `master` (body drafted in the record). M3, M4 and Q1+Q2 go to rc.5 or 0.18.3.

@@ -285,6 +285,98 @@
       }
     },
     {
+      "id": "essential-data",
+      "file": "essentials/data-processing.json",
+      "title": "Data: filter, trim and join",
+      "description": "A list of people becomes a sentence: keep the adults, take their names, trim them and join them. Only Essential nodes.",
+      "category": "basics",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "essentials",
+        "list",
+        "text",
+        "json"
+      ],
+      "packs": [
+        "basic",
+        "lists",
+        "strings"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play or Step. The names of the adults appear in Result.",
+          "Change the value on Adults only to 10, or its operator to <, and look at Result again.",
+          "Edit the JSON in People. Text that is not JSON marks the node red and keeps the last list."
+        ],
+        "expected": "Result shows “2 adults: Ada, Cleo”."
+      }
+    },
+    {
+      "id": "essential-automation",
+      "file": "essentials/automation.json",
+      "title": "Automation: count, act once, reset",
+      "description": "A Timer drives a Counter. At five the result is emitted once, and at eight everything resets for the next round. Only Essential nodes.",
+      "category": "basics",
+      "profile": "blueprint",
+      "flow": "blueprint",
+      "tags": [
+        "essentials",
+        "events",
+        "counter",
+        "once"
+      ],
+      "packs": [
+        "events",
+        "math",
+        "logic",
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play. The Counter goes up with every tick of the Timer.",
+          "At 5 the event goes through Once, so Results goes up by one and stays there for 6 and 7.",
+          "At 8 the Counter and Once are reset, and the next round starts."
+        ],
+        "expected": "Results goes up by one in every round of eight ticks.",
+        "settings": [
+          "Timer → interval",
+          "At the threshold? → B",
+          "End of the round? → B"
+        ]
+      }
+    },
+    {
+      "id": "essential-reusable",
+      "file": "essentials/reusable-logic.json",
+      "title": "Reusable logic: multiply and limit",
+      "description": "One subgraph multiplies a number and limits the result to 0 and 100. It is used twice: with its own factor and with a wired one. Only Essential nodes.",
+      "category": "basics",
+      "profile": "comfy",
+      "flow": "dataflow",
+      "tags": [
+        "essentials",
+        "subgraph",
+        "math"
+      ],
+      "packs": [
+        "core",
+        "math",
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Press Play or Step. The first copy uses the factor on the node, 3; the second one uses the wired factor.",
+          "Change Factor to 50: the second result stops at 100.",
+          "Double-click a copy to see the calculation. Both copies share it, and each keeps its own factor."
+        ],
+        "expected": "With 12 as the number, the results are 36 and 24."
+      }
+    },
+    {
       "id": "check-frame-value",
       "file": "ancestors/check_frame_value.JSON",
       "title": "Turnstile: an event chain reads fresh values",
@@ -1642,6 +1734,47 @@
         "expected": "Watch A starts at 7 and Watch B at 3. Editing a promoted value changes only that instance.",
         "extensions": [
           "litegraph.subgraph_tools"
+        ]
+      }
+    },
+    {
+      "id": "other-editors",
+      "file": "features/other-editors.json",
+      "title": "Graphs of other node editors",
+      "description": "Paste graphs of Node-RED, Langflow, Flowise, React Flow, Rete, Drawflow or Unreal Engine, and copy all but Unreal back.",
+      "category": "editor-lessons",
+      "profile": "mixed",
+      "flow": "mixed",
+      "tags": [
+        "clipboard",
+        "interop"
+      ],
+      "packs": [
+        "basic"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Copy this Node-RED flow: [{\"id\":\"a1\",\"type\":\"inject\",\"name\":\"Start\",\"x\":100,\"y\":60,\"wires\":[[\"b1\"]]},{\"id\":\"b1\",\"type\":\"debug\",\"name\":\"Show\",\"x\":300,\"y\":60,\"wires\":[]}]",
+          "Click empty canvas and press Ctrl+V. To read the report first, right-click and choose Paste from another editor instead.",
+          "Rename Start with a double click on its title. Right-click empty canvas and choose Copy as Node-RED: the text has the new name.",
+          "Copied nodes from an Unreal Engine Blueprint paste the same way; they are shown, but not written back yet.",
+          "Drop a file of Langflow, Flowise, React Flow, Rete v1 or Drawflow on empty canvas and choose Add to graph. Change a setting, then right-click and choose Copy as with the name of that editor."
+        ],
+        "expected": "Two linked nodes appear. They keep their data and do not run; the native nodes beside them still do.",
+        "settings": [
+          "Options → Settings → Extensions → Other editors",
+          "Options → Settings → search “credentials”"
+        ],
+        "extensions": [
+          "litegraph.interop",
+          "litegraph.interop.drawflow",
+          "litegraph.interop.flowise",
+          "litegraph.interop.langflow",
+          "litegraph.interop.node-red",
+          "litegraph.interop.react-flow",
+          "litegraph.interop.rete",
+          "litegraph.interop.unreal"
         ]
       }
     },

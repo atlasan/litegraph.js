@@ -37,7 +37,14 @@ function subgraphDropUnusedReroutes(graph, ids) {
 export class Subgraph {
 
     static title = "Subgraph";
-    static desc = "Graph inside a node";
+    static def = {
+        display_name: "Subgraph",
+        description: "A graph inside a node.",
+        usage: "Double-click it to go inside, and add Input and Output nodes there: each one becomes a slot of this node. To reuse nodes you already have, select them and convert them to a subgraph. Copies share one definition and keep their own state.",
+        search_aliases: ["group", "nested graph", "reusable", "component"],
+        dynamic: { inputs: { type: 0, pattern: "the Input nodes inside", min: 0 }, outputs: { type: 0, pattern: "the Output nodes inside", min: 0 } },
+        examples: ["Put Multiply and Clamp inside with an Input and an Output: the node multiplies and limits its input wherever you use it."],
+    };
 
     constructor() {
 
@@ -1257,7 +1264,15 @@ export class Subgraph {
 export class GraphInput {
 
     static title = "Input";
-    static desc = "Input of the graph";
+    static def = {
+        display_name: "Input",
+        description: "Bring a value into a subgraph.",
+        usage: "Use it inside a subgraph. Its Name becomes an input of the subgraph node. Choose the type. When it feeds an input with a control, that control appears on the subgraph node; otherwise Value is used while nothing is connected outside.",
+        search_aliases: ["graph input", "parameter"],
+        inputs: [],
+        outputs: [{ name: "", type: "number", tooltip: "The value from outside. Its type follows the type setting." }],
+        examples: ["Name it factor to get an input called factor on the subgraph node."],
+    };
 
     constructor() {
 
@@ -1448,7 +1463,15 @@ export class GraphInput {
 export class GraphOutput {
 
     static title = "Output";
-    static desc = "Output of the graph";
+    static def = {
+        display_name: "Output",
+        description: "Send a value out of a subgraph.",
+        usage: "Use it inside a subgraph. Its Name becomes an output of the subgraph node.",
+        search_aliases: ["graph output", "result"],
+        inputs: [{ name: "", type: "", tooltip: "The value to send out." }],
+        outputs: [],
+        examples: ["Name it total and connect a sum to get an output called total on the subgraph node."],
+    };
 
     constructor() {
 
@@ -1632,11 +1655,20 @@ export class GraphOutput {
 export class NodeFunction extends Subgraph {
 
     static title = "Function";
-    static desc = "Calls a subgraph definition";
+    /** its inner graph runs only when called: phases and `visitNodes({descend: "instances"})` skip it */
+    static runsOnCall = true;
     // runs only on call: ON_EVENT for new nodes outside legacy (Wave 6)
     static def = {
-        execution: { default_mode: 1 }, // LiteGraph.ON_EVENT (litegraph.js is not initialized yet here)
-        usage: "Pick a subgraph definition; each event on call pushes the inputs, runs the inner graph once and fires done with the outputs set.",
+        display_name: "Function",
+        description: "Run a subgraph once for each event.",
+        usage: "Choose a subgraph definition in function; its inputs and outputs appear below call and done. Each event on call runs the inner graph once, and done fires when the outputs are set. Between calls it does nothing, and it keeps its own state.",
+        search_aliases: ["call subgraph", "procedure", "routine"],
+        // -1 and 1: LiteGraph.ACTION, EVENT and ON_EVENT (litegraph.js is not initialized yet here)
+        inputs: [{ name: "call", type: -1, tooltip: "Runs the inner graph once." }],
+        outputs: [{ name: "done", type: -1, tooltip: "Fires when the outputs are set." }],
+        dynamic: { inputs: { type: 0, pattern: "the inputs of the definition", min: 0 }, outputs: { type: 0, pattern: "the outputs of the definition", min: 0 } },
+        examples: ["Choose a definition that adds two numbers, and connect a button to call: each press updates the sum."],
+        execution: { default_mode: 1 },
     };
 
     constructor() {

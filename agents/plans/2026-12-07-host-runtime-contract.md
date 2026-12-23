@@ -208,3 +208,4 @@ nunuStudio's `MaterialShaderContext` overrides `addFunction(name, code)`, drops 
 - 2026-12-09: clean-clone CI passed on `1287ed2c`; `LG/dev_host_seams` merged into `LG/dev` in `2263dcc3`.
 - 2026-12-09: B5 pack flavours added for nunuStudio N12 and done on `LG/dev_pack_flavors`.
 - 2026-12-09: clean-clone CI passed on `1ea89f60`; `LG/dev_pack_flavors` merged into `LG/dev` in `ec7212ad`.
+- 2026-12-22: stage 1 (A1–A4, A6, B1, B2) implemented on `LG/dev_host_stage1` ([record](../executions/2026-12-22-host-stage1.md)). A1 keeps `graph.getTime()` (seconds since start) and adds `graph.now()` for clock reads. A5 waits: A2 and A4 did not need it.
