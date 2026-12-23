@@ -1412,7 +1412,7 @@ The missing-nodes report belongs to the canvas that opened it. Closing that view
 | `LiteGraph.Packs.Stamp` | true | Stamp nodes of non-builtin packs |
 | `LiteGraph.Packs.AutoReplace` | true | Apply `auto: true` replacements while loading |
 | `LiteGraph.Packs.AllowIncompatible` | false | Register a pack whose `requires.litegraph` does not match (refused otherwise, naming this setting) |
-| `LiteGraph.Packs.Disabled` | `[]` | Pack ids whose `setup` does not run |
+| `LiteGraph.Packs.Disabled` | `[]` | Pack ids whose `setup` does not run (built-in packs are exempt; a node profile can switch those off) |
 | `LiteGraph.Packs.Flavor` | the host's default, else `all` | The flavour: which packs are offered when adding nodes |
 | `LiteGraph.Packs.Tunings` | `{}` | Packs the user turned on (`true`) or off (`false`) over the flavour |
 | `LiteGraph.Nodes.ShowMissingOnLoad` | true | The Editor opens the missing-nodes panel after a load |
@@ -1427,9 +1427,63 @@ LiteGraph.packs.describeOffers();               // [{id, title, types, inFlavor,
 LiteGraph.packs.subscribeOffers(() => redraw());
 ```
 
+A flavour is the user's preference and applies to the whole page. To decide which packs a graph may use at all, use a [node profile](#node-profiles-and-host-policy).
+
 `isOffered(packId)` and `offersType(type)` answer for one pack or type; `LiteGraph.palette.offers(type)` is the palette's view of the same.
 
 **Templates:** a pack can ship example graphs in its manifest's `templates[]`. Each entry is `{id, title, description, category, profile, flow, tags, packs, level}` plus a `url` (relative, http or https) or an inline `data` graph. `LiteGraph.packs.listTemplates()` returns the valid templates of the active packs. The editor lists them under **Workflows → Demos** in their category, next to the examples of `apps/editor/examples/index.json`, which uses the same fields.
+
+### Node profiles and host policy
+
+A **node profile** says which packs a graph or a canvas uses. A **host policy** is the limit your application sets on every profile. Both are off until you call `attach` or `setHostPolicy`; without them nothing changes.
+
+```js
+const { profiles } = LiteGraph;
+profiles.attach(graph, {
+  profile: "essential",
+  policy: {
+    enabled: ["*", "!litegraph/network"],  // never the network pack, whatever the profile says
+    locked: ["litegraph/audio"],           // the user cannot change this pack
+    actions: { delete: false },            // nobody deletes nodes in this graph
+    reason: "Managed by your school.",     // added to every refusal
+  },
+});
+profiles.canPerform("create", { graph, type: "network/http" });
+// { allowed: false, code: "host", reason: "The host does not allow the pack \"Network\" (litegraph/network). Managed by your school.", … }
+```
+
+| Pack state | In the menus | In a graph |
+|---|---|---|
+| Enabled and visible | Listed | Loads and runs |
+| Enabled, not visible | Left out; `is:all` in a search lists it, unless the host hides it | Loads and runs |
+| Not enabled, incompatible or missing | Left out | Loads as an inactive placeholder that keeps its values and links and saves back unchanged |
+
+- **Profiles:** `{id, title, enabled, visible, extends}`. An omitted list inherits from `extends`, else means every pack; an empty list stays empty. Listing a pack as visible does not enable it. Built in: `standard` (every pack runs; Essential and Extended packs are offered), `essential`, `all` and `empty`. Add your own with `profiles.define(profile)`.
+- **Selectors:** `*`, a pack id, a prefix (`"acme/"`), `tier:essential` (also `extended`, `specialist`, `development`, from the manifest's `tier`), and `unpacked` for types registered outside any pack. `!` before one leaves it out, in any order. Subgraphs (`litegraph/core`) always load unless the policy says `!litegraph/core`.
+- **Where a profile applies:** a graph's profile covers its subgraphs. A canvas can have its own, which only narrows its graph, so two editors on one page can differ. `profiles.setHostPolicy(policy)` covers every graph and also keeps refused packs from running their `setup`; call it before packs register and graphs load. Node types stay registered for the page.
+- **Policies are final.** They are copied and frozen, a second `setHostPolicy` or a second policy for the same graph throws, and a misspelt field throws. Nothing in a document or a settings file can lift them.
+- **Requirements between packs:** `requires: { packs: { "acme-base": "^1.2" } }` in a manifest. A pack whose requirement is off is off too, with the reason; nothing is switched on for it.
+
+**Changing a profile.** `profiles.preview(graph, "essential")` lists the packs that change, the nodes that would become placeholders or come back, and missing requirements. `profiles.change(graph, "essential")` is the user's change: it is refused when the host locked the profile, or when a requirement is missing (`{ partial: true }` goes ahead without those packs). If nodes are affected, it stops a running graph and loads the document again, so values that are not saved are lost; undo history is kept, and the graph stays stopped. `profiles.refresh(graph)` brings placeholders back after a pack was registered. `profiles.describe(graph)` lists every pack with its state and reason, for a pack manager.
+
+**Actions** a policy can deny with `actions: { name: false }`:
+
+| Action | What it stops |
+|---|---|
+| `create`, `delete`, `clone`, `connect`, `expose` | The matching graph and node methods, from any menu, key or script |
+| `edit` | Property, mode and other changes, undo, and every action in the row above plus paste, drop and templates: the graph is read-only |
+| `paste`, `drop` | Pasting and dropping on a canvas |
+| `import` | Opening documents: `graph.configureValidated()`, `graph.load()` and dropped files |
+| `run` | Every start, step and event; use it for a graph that must not run |
+| `trigger` | Actions started by hand while the graph is stopped |
+| `setup`, `profile` | Pack setup (page policy only), and changing the profile |
+| `export`, `template` | Checked by the node panel's Copy JSON and by the example editor. Check them in your own buttons with `canPerform` |
+
+A refusal shows its reason on the canvas and emits `action-denied {action, type, code, reason}` on the root graph. `graph.configure()` and `graph.serialize()` are the host's own calls and are not stopped. Nodes that change their graph while it runs are not user edits, but they cannot add a type that is off. For your own changes to a locked graph, use `profiles.asHost(() => graph.remove(node))`; it is synchronous, and types that are off stay off.
+
+Profiles govern LiteGraph's own actions. They do not isolate other JavaScript on the page. The runner keeps its own Origin, Host, node type and script checks.
+
+To try one in the example editor, open `editor_build.html?profile=essential`.
 
 ## Saving and loading
 

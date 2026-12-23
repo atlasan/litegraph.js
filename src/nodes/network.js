@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/network" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/network", version: LiteGraph.VERSION, title: "Network", description: "Browser network clients: WebSocket, HTTP request and WebRTC.", tags: ["network", "web"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/network", version: LiteGraph.VERSION, title: "Network", description: "Browser network clients: WebSocket, HTTP request and WebRTC.", tags: ["network", "web"], tier: "specialist", builtin: true });
 
 // Host-approved converters belong to a live node, never to serialized properties
 // or the process-wide LiteGraph constructor namespace.

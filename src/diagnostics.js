@@ -272,7 +272,9 @@ export class GraphDiagnostics {
             const entry = {
                 code: "missing-node", key: missing.type, severity: "error",
                 path: first?.path ?? null, paths: missing.nodes.map((node) => node.path),
-                message: `Unavailable node type ${missing.type}${missing.count > 1 ? ` (${missing.count} nodes)` : ""}${missing.pack ? ` from pack ${missing.pack.id}` : ""}.`,
+                message: missing.blocked
+                    ? `Inactive node type ${missing.type}${missing.count > 1 ? ` (${missing.count} nodes)` : ""}. ${missing.blocked.message}`
+                    : `Unavailable node type ${missing.type}${missing.count > 1 ? ` (${missing.count} nodes)` : ""}${missing.pack ? ` from pack ${missing.pack.id}` : ""}.`,
                 data: missing,
             };
             if (target) {
@@ -338,7 +340,7 @@ export class GraphDiagnostics {
         });
         on("configuring", () => {
             const reason = this.graph._configureReason;
-            if (reason === "history" || reason === "rollback") return;
+            if (reason === "history" || reason === "rollback" || reason === "profile") return;
             // a new document: what the last one reported at runtime or when it loaded no longer applies
             this.clear("node-error");
             this.clear("event-dropped");

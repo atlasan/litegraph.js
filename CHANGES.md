@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Node profiles and host policy** (node baseline, phase 3). Off until a host attaches one; existing hosts and graphs are unchanged. [Guide](docs/guide.md#node-profiles-and-host-policy)
+  * `LiteGraph.profiles.attach(graph, {profile, policy})` decides which packs a graph or a canvas uses and offers. Built-in profiles: `standard`, `essential`, `all`, `empty`. A type that is off loads as an inactive placeholder that keeps its values and links, and comes back when its pack is enabled.
+  * A host policy is final. It limits packs, locks packs or the whole profile, and denies actions (`create`, `delete`, `connect`, `edit`, `run`, …) in the graph and node methods, so menus, keys, paste, drop and search all follow it. `edit: false` makes a graph read-only.
+  * `LiteGraph.profiles.canPerform(action, {graph, canvas, type})` returns the decision with a reason for the user. The root graph emits `action-denied`.
+  * Pack manifests gain `tier` (essential, extended, specialist, development) and `requires.packs`. `getMissingNodes()` entries gain `blocked` when a type is registered but off.
+  * `configure` no longer copies `status`, `_subgraph_node`, `_configuring`, `_configureReason`, `_clearing`, `_removingNodes` and `_transaction` from a document onto the graph.
 * **Node baseline, phases 1 and 2.** Additive; existing nodes and packs are unchanged. [Plan](agents/plans/2026-12-22-node-baseline.md) · [Guide](docs/guide.md#two-ways-to-write-a-node)
   * `LiteGraph.defineNodeType(type, def, methods)` registers a node from its definition: declared slots, properties and bound controls are built for you. Classes registered with `registerNodeType` publish the same definition.
   * `LiteGraph.checkNodeDefinition(type)` lists where a node differs from its published definition, for the tests of a node pack.

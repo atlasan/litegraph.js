@@ -128,6 +128,8 @@ function normalizePackManifest(manifest) {
         // inherited by the pack's node types (NodeDefinition.tags), lower-cased
         tags: Object.freeze([...new Set(packStringList(manifest.tags).map((tag) => tag.trim().toLowerCase()).filter(Boolean))]),
         builtin: manifest.builtin === true,
+        // how specialised the pack is: essential, extended, specialist, development (node profiles select by it)
+        tier: typeof manifest.tier === "string" ? manifest.tier : null,
         requires: Object.freeze(requires),
         nodes: Object.freeze(packStringList(manifest.nodes)),
         extensions: Object.freeze(packStringList(manifest.extensions)),
@@ -149,6 +151,8 @@ export class PackRegistry {
         this._packs = new Map();
         /** @type {Map<string, string>} node type → pack id (installed packs) */
         this._typeToPack = new Map();
+        /** counts changes to the installed packs (node profiles resolve again) */
+        this._revision = 0;
         /** @type {Map<string, object>} known, not installed packs (metadata only) */
         this._indexed = new Map();
         /** @type {string[]} packs whose registrations are being attributed (innermost last) */
@@ -231,14 +235,16 @@ export class PackRegistry {
         if (refusal && !this._setting("LiteGraph.Packs.AllowIncompatible", false)) {
             throw new Error(`${refusal}. Set LiteGraph.Packs.AllowIncompatible to register it anyway.`);
         }
-        const disabled = !normalized.builtin && (this._setting("LiteGraph.Packs.Disabled", []) ?? []).includes(normalized.id);
+        const blocked = this.host?.profiles?.setupBlock(normalized) ?? null; // the host policy (src/profiles.js)
+        const disabled = !!blocked || !normalized.builtin && (this._setting("LiteGraph.Packs.Disabled", []) ?? []).includes(normalized.id);
         const entry = {
             manifest: normalized,
             state: disabled ? "disabled" : (refusal ? "incompatible" : "active"),
             types: previous?.types ?? new Set(),
-            ...(refusal ? { error: refusal } : {}),
+            ...(blocked ?? refusal ? { error: blocked ?? refusal } : {}),
         };
         this._packs.set(normalized.id, entry);
+        this._revision++;
         // A replacement manifest also governs types registered by the previous setup.
         if (previous) {
             for (const type of entry.types) this.host?.refreshNodeDefinition?.(type);
@@ -260,6 +266,7 @@ export class PackRegistry {
             this._typeToPack.delete(type);
         }
         this._packs.delete(id);
+        this._revision++;
         return true;
     }
 

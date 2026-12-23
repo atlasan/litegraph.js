@@ -1893,7 +1893,7 @@ export class NodeSearch {
                 node = provider.create(entry.item, { ...ctx, pos }) ?? null;
                 if (node && graph) {
                     node.pos = [pos[0], pos[1]];
-                    graph.add(node);
+                    if (!graph.add(node)) node = null; // refused by the node profile or the host policy
                 }
             }
         };

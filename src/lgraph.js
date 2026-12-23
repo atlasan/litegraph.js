@@ -32,7 +32,9 @@ export class LGraph {
     static VISIT_STOP = Symbol("LGraph.VISIT_STOP");
 
     /** runtime fields a host sets (host context, clock, faults): never read from a document */
-    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason", "_diagnostics"]);
+    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
+        // state that says who is acting on the graph: a document cannot claim it (node profiles)
+        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction"]);
 
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
 
@@ -372,6 +374,7 @@ export class LGraph {
      */
     clear() {
         if (this._clearing) return;
+        if (LiteGraph.profiles?.active && this._nodes?.length && !LiteGraph.profiles.permits("delete", this)) return;
         this._clearing = true;
         const errors = [];
         try { this.stop(); } catch (error) { errors.push(error); }
@@ -1482,6 +1485,13 @@ export class LGraph {
         if (node.graph === this) return node;
         if (node.graph) throw new Error("Remove a node from its current graph before adding it to another");
 
+        const profiles = LiteGraph.profiles?.active ? LiteGraph.profiles : null;
+        if (profiles) {
+            // a placeholder is inactive, whatever type it stands for
+            const type = node.constructor === LiteGraph.LGraphGroup || PackRegistry.isMissingNodePlaceholder(node) ? undefined : node.type;
+            if (!profiles.permits("create", this, { type })) return;
+        }
+
         // groups
         if (node.constructor === LiteGraph.LGraphGroup) {
             if (typeof node.id === "number" && Number.isFinite(node.id)) {
@@ -1545,6 +1555,7 @@ export class LGraph {
         this._nodes.push(node);
         this._nodes_by_id[node.id] = node;
         this._notifyReadinessChange();
+        if (profiles && node.subgraph && !this.isConfiguring) profiles.settleInner(node);
 
         node.processCallbackHandlers("onAdded",{
             def_cb: node.onAdded
@@ -1584,6 +1595,7 @@ export class LGraph {
      */
     remove(node) {
         if (!node || this._clearing || this._removingNodes?.has(node) || node.graph !== this) return;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("delete", this)) return;
         if (node.constructor === LiteGraph.LGraphGroup) {
             var index = this._groups.indexOf(node);
             if (index != -1) {
@@ -2184,6 +2196,8 @@ export class LGraph {
      * @returns {*} fn's result
      */
     transact(label, fn, options = {}) {
+        // every undoable user edit comes through here; the host policy may keep the graph as it is
+        if (LiteGraph.profiles?.active && !this._transaction && !LiteGraph.profiles.permits("edit", this)) return undefined;
         const snapshot = options.rollback && !this._transaction ? this._historySnapshot() : null;
         this.beginTransaction(label);
         try {
@@ -2396,16 +2410,19 @@ export class LGraph {
                     let entry = byType.get(stored.type);
                     if (!entry) {
                         const mapping = LiteGraph.getNodeReplacement?.(stored.type);
+                        const blocked = LiteGraph.profiles?.typeBlock(this, stored.type) ?? null;
                         entry = {
                             type: stored.type,
                             count: 0,
-                            available: !!LiteGraph.registered_node_types[stored.type],
+                            available: !!LiteGraph.registered_node_types[stored.type] && !blocked,
+                            // registered, and off under this graph's node profile or the host policy
+                            ...(blocked ? { blocked } : {}),
                             nodes: [],
                             pack: LGraph._packHint(stored),
                             replacement: mapping ? {
                                 type: mapping.new_type,
                                 auto: mapping.auto,
-                                available: !!LiteGraph.registered_node_types[mapping.new_type],
+                                available: !!LiteGraph.registered_node_types[mapping.new_type] && !LiteGraph.profiles?.typeBlock(this, mapping.new_type),
                                 ...(mapping.reason ? { reason: mapping.reason } : {}),
                             } : null,
                         };
@@ -2459,8 +2476,12 @@ export class LGraph {
         const resolved = typeof mapping === "string" ? { old_type: type, new_type: mapping } : (mapping ?? this._replacementFor(node));
         if (!resolved) throw new Error(`replaceNode: no replacement is registered for ${type}`);
         if (!LiteGraph.registered_node_types[resolved.new_type]) throw new Error(`replaceNode: node type ${resolved.new_type} is not registered`);
+        const profiles = LiteGraph.profiles?.active ? LiteGraph.profiles : null;
+        const denied = profiles?.canPerform("edit", { graph: this, type: resolved.new_type });
+        if (denied && !denied.allowed) throw new Error(`replaceNode: ${denied.reason}`);
         return this.transact(`Replace ${type}`, () => {
-            const result = PackRegistry.replaceNodeInGraph(this, node, resolved);
+            const replace = () => PackRegistry.replaceNodeInGraph(this, node, resolved);
+            const result = profiles ? profiles.asHost(replace) : replace();
             this._emit("node-replaced", { node: result.node, from: type, to: resolved.new_type, dropped: result.dropped });
             return result;
         }, { rollback: true });
@@ -2478,6 +2499,7 @@ export class LGraph {
     replaceNodes({ filter = PackRegistry.isMissingNodePlaceholder, deep = true } = {}) {
         const replaced = [];
         const skipped = [];
+        const profiles = LiteGraph.profiles?.active ? LiteGraph.profiles : null;
         const candidates = this._nodes.filter((node) => filter(node));
         const plans = [];
         for (const node of candidates) {
@@ -2486,12 +2508,17 @@ export class LGraph {
             const path = node.getPath?.() ?? String(node.id);
             if (!mapping) skipped.push({ id: node.id, path, type, reason: "no replacement registered" });
             else if (!LiteGraph.registered_node_types[mapping.new_type]) skipped.push({ id: node.id, path, type, reason: `${mapping.new_type} is not registered` });
-            else plans.push({ node, type, mapping, path });
+            else {
+                const denied = profiles?.canPerform("edit", { graph: this, type: mapping.new_type });
+                if (denied && !denied.allowed) skipped.push({ id: node.id, path, type, reason: denied.reason });
+                else plans.push({ node, type, mapping, path });
+            }
         }
         if (plans.length) {
             this.transact("Replace nodes", () => {
                 for (const plan of plans) {
-                    const result = PackRegistry.replaceNodeInGraph(this, plan.node, plan.mapping);
+                    const replace = () => PackRegistry.replaceNodeInGraph(this, plan.node, plan.mapping);
+                    const result = profiles ? profiles.asHost(replace) : replace();
                     replaced.push({ id: result.node.id, path: plan.path, from: plan.type, to: plan.mapping.new_type, dropped: result.dropped });
                 }
             }, { rollback: true });
@@ -2516,7 +2543,7 @@ export class LGraph {
         for (const node of this._nodes) {
             const type = PackRegistry.storedNodeType(node);
             const mapping = LiteGraph.getNodeReplacement?.(type);
-            if (mapping?.auto && LiteGraph.registered_node_types[mapping.new_type]) plans.push({ node, type, mapping });
+            if (mapping?.auto && LiteGraph.registered_node_types[mapping.new_type] && !LiteGraph.profiles?.typeBlock(this, mapping.new_type)) plans.push({ node, type, mapping });
         }
         if (!plans.length) return replaced;
         const outer = this._transaction;
@@ -2543,12 +2570,26 @@ export class LGraph {
      */
     convertToSubgraph(nodes) {
         const selected = (nodes ?? []).filter((node) => node?.graph === this);
-        if (!selected.length) return null;
-        return this._withoutFloatingLinks(() => this.transact("convertToSubgraph", () => {
+        if (!selected.length || !this._mayRegroup(selected)) return null;
+        return this._regroup(() => this.transact("convertToSubgraph", () => {
             const subgraphNode = LiteGraph.createNode("graph/subgraph");
             this.add(subgraphNode);
             return subgraphNode.buildFromNodes(selected);
         }, { rollback: true }));
+    }
+
+    /** whether nodes may move in or out of a subgraph: they are built again, which a type that is off cannot be */
+    _mayRegroup(nodes) {
+        const profiles = LiteGraph.profiles;
+        if (!profiles?.active) return true;
+        const types = new Set(nodes.map((node) => PackRegistry.storedNodeType(node)));
+        return profiles.permits("edit", this) && [...types].every((type) => profiles.permits("edit", this, { type }));
+    }
+
+    /** a permitted regroup is one action: the steps it is made of are not checked again */
+    _regroup(fn) {
+        const run = () => this._withoutFloatingLinks(fn);
+        return LiteGraph.profiles?.active ? LiteGraph.profiles.asHost(run) : run();
     }
 
     /** runs fn with floating links off: operations that rebuild links leave no floating chains */
@@ -2563,8 +2604,8 @@ export class LGraph {
      * @returns {Array<object>} the unpacked nodes
      */
     unpackSubgraph(subgraphNode) {
-        if (subgraphNode?.graph !== this || typeof subgraphNode.unpack !== "function") return [];
-        return this._withoutFloatingLinks(() => this.transact("unpackSubgraph", () => subgraphNode.unpack(), { rollback: true }));
+        if (subgraphNode?.graph !== this || typeof subgraphNode.unpack !== "function" || !this._mayRegroup(subgraphNode.subgraph._nodes)) return [];
+        return this._regroup(() => this.transact("unpackSubgraph", () => subgraphNode.unpack(), { rollback: true }));
     }
 
     /**
@@ -2661,6 +2702,7 @@ export class LGraph {
      * @returns {Reroute}
      */
     addReroute(pos, link, { segment } = {}) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("connect", this)) return null;
         const chain = link ? this.getRerouteChain(link) : [];
         const at = segment === undefined || segment === null ? chain.length : Math.max(0, Math.min(chain.length, Math.trunc(segment) || 0));
         const parentId = at === chain.length ? link?.parentId : at > 0 ? chain[at - 1].id : undefined;
@@ -2682,7 +2724,7 @@ export class LGraph {
      */
     removeReroute(id) {
         const reroute = this.reroutes.get(id);
-        if (!reroute) return false;
+        if (!reroute || (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("connect", this))) return false;
         for (const link of Object.values(this.links)) {
             if (link && link.parentId === id) {
                 if (reroute.parentId === undefined) delete link.parentId; else link.parentId = reroute.parentId;
@@ -3201,6 +3243,10 @@ export class LGraph {
 
     /** A saved model unavailable on this host keeps the graph inspectable and paused. */
     getExecutionBlockReason() {
+        if (LiteGraph.profiles?.active) {
+            const blocked = LiteGraph.profiles.runBlock(this);
+            if (blocked) return blocked;
+        }
         const requested = this.rootGraph.config?.execution;
         if (typeof requested !== "string" || !requested || ExecutionEngine.getModel(requested)) return null;
         return `Execution paused: model ${JSON.stringify(requested)} is unavailable.`;
@@ -3215,6 +3261,7 @@ export class LGraph {
         const root = this.rootGraph;
         if (!ExecutionEngine.getModel(name)) throw new Error(`unknown execution model "${name}"; known: ${ExecutionEngine.listModels().map((m) => m.name).join(", ")}`);
         if (root.config.execution === name) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
         root.transact("executionModel", () => {
             root.config = { ...root.config, execution: name };
             root.onGraphChanged({ action: "executionModel" });
@@ -3664,14 +3711,17 @@ export class LGraph {
 
         // create nodes
         this._nodes = [];
+        const profiles = LiteGraph.profiles?.active ? LiteGraph.profiles : null;
         if (nodes) {
             for (let i = 0, l = nodes.length; i < l; ++i) {
                 var n_info = nodes[i]; // stored info
                 // a renamed type (an automatic replacement) loads as a placeholder and is replaced below, quietly
+                const blocked = profiles?.typeBlock(this, n_info.type) ?? null; // off under the node profile or the host policy
                 const renamed = !LiteGraph.registered_node_types[n_info.type] && LiteGraph.getNodeReplacement?.(n_info.type)?.auto && LiteGraph.settings?.get("LiteGraph.Packs.AutoReplace") !== false;
-                var node = LiteGraph.registered_node_types[n_info.type] ? LiteGraph.createNode(n_info.type, n_info.title) : null;
+                var node = LiteGraph.registered_node_types[n_info.type] && !blocked ? LiteGraph.createNode(n_info.type, n_info.title) : null;
                 if (!node) {
                     if (renamed) LiteGraph.log_debug("lgraph", "configure", "renamed node type", n_info.type, "->", renamed && LiteGraph.getNodeReplacement(n_info.type).new_type);
+                    else if (blocked) LiteGraph.logDiagnostic("warn", "graph/load", `Node ${n_info.id} (${n_info.type}) is inactive: ${blocked.message}`);
                     else LiteGraph.logDiagnostic("warn", "graph/load", `Missing or invalid node type ${n_info.type} (node ${n_info.id})`);
 
                     // in case of error we create a replacement node to avoid losing info
@@ -3765,6 +3815,12 @@ export class LGraph {
         return error;
     }
 
+    /** the refused result when the host policy does not allow opening documents, else null */
+    _importBlock() {
+        if (!LiteGraph.profiles?.active || LiteGraph.profiles.permits("import", this)) return null;
+        return { ok: false, error: true, report: GraphLoader.failure("not-allowed", LiteGraph.profiles.canPerform("import", { graph: this }).reason) };
+    }
+
     /**
      * Configures the graph from untrusted data (a file, a drop, a pushed document): validates it
      * first with LiteGraph.validateGraphData and loads the cleaned copy. A refused document leaves
@@ -3777,6 +3833,8 @@ export class LGraph {
      */
     configureValidated(data, options = {}) {
         const { source = "data", repair = true, keep_old = false, compatibilityProfile, ...validation } = options;
+        const denied = this._importBlock();
+        if (denied) return denied;
         const result = LiteGraph.validateGraphData(data, { ...validation, repair });
         const { report } = result;
         if (!result.ok || report.issues.length) {
@@ -3799,6 +3857,8 @@ export class LGraph {
 
     /** data opened from a file, URL or drop: checked as the setting LiteGraph.Loader.OnOpen says */
     _configureOpened(text, source) {
+        const denied = this._importBlock();
+        if (denied) return denied;
         let data;
         try {
             data = typeof text === "string" ? JSON.parse(text) : text;
@@ -4070,6 +4130,7 @@ export class LGraph {
 
         var obH = this.history;
 
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
         if(obH.actionHistory[opts.iVersion] && obH.actionHistory[opts.iVersion].graphSave) {
             var tmpHistory = JSON.stringify(this.history);
             this._configureReason = "history";

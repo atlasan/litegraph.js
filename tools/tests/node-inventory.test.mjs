@@ -14,6 +14,11 @@ test('every registration in the bundle and the sources is in the inventory', () 
     assert.deepEqual(reconcile(readInventory(), catalog.LiteGraph), []);
 });
 
+test('every pack declares the tier the inventory gives it', () => {
+    const { packs } = readInventory();
+    for (const manifest of catalog.LiteGraph.packs.list()) assert.equal(manifest.tier, packs[manifest.id]?.tier, manifest.id);
+});
+
 test('the inventory reports a type, a pack or a source registration it does not know', () => {
     const inventory = readInventory();
     delete inventory.packs['litegraph/logic'];

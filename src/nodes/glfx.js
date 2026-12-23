@@ -5,7 +5,7 @@ import { GL } from "../../vendor/litegl.js";
 
 // built-in pack: node types registered below belong to "litegraph/glfx" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/glfx", version: LiteGraph.VERSION, title: "WebGL effects", description: "WebGL post effects for lens distortion, bokeh, vignetting and common color and pixel filters.", tags: ["webgl", "effect", "image"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/glfx", version: LiteGraph.VERSION, title: "WebGL effects", description: "WebGL post effects for lens distortion, bokeh, vignetting and common color and pixel filters.", tags: ["webgl", "effect", "image"], tier: "specialist", builtin: true });
 
 // Works with Litegl.js to create WebGL nodes
 

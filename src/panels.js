@@ -1947,6 +1947,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const previewEdit = (label, fn) => {
         const g = node.graph;
         if (!g?.beginTransaction) { fn(); return; }
+        if (!session && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", g, { canvas: graphcanvas })) return;
         if (!session) {
             g.beginTransaction(label);
             g.beforeChange(node);
@@ -2323,6 +2324,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const copy = panelEl(doc, "button", "lg-btn", "Copy JSON");
         copy.type = "button";
         copy.addEventListener("click", () => {
+            if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("export", node.graph, { canvas: graphcanvas })) return;
             const text = json.textContent;
             const clip = ref_window?.navigator?.clipboard;
             if (clip?.writeText) clip.writeText(text).catch(() => {});

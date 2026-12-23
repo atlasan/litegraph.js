@@ -42,15 +42,19 @@ export class NodePalette {
      * `favorite` flag, optionally limited to a pack, a category or the favourites. With `graph`,
      * only the types that belong in that graph (see acceptsInGraph); without it, every type.
      * Only types the active flavour offers (LiteGraph.packs); a query also lists the others with `is:all`.
-     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object}} [options]
+     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object, canvas?: object}} [options]
+     *   `graph` and `canvas` also apply their node profile (LiteGraph.profiles)
      * @returns {Array<object>} definitions (frozen) wrapped as `{...def, favorite}`
      */
-    list({ query = "", pack, category, favoritesOnly = false, sort, graph } = {}) {
+    list({ query = "", pack, category, favoritesOnly = false, sort, graph, canvas } = {}) {
         const favorites = new Set(this.favorites());
         const search = query ? this.host.nodeSearch : null;
         // a search applies the definition filters itself (so is:all lifts them); a browse offers the flavour's packs
+        const profiles = this.host.profiles?.active ? this.host.profiles : null;
+        const all = !!search && !!profiles && search.constructor._askedFlags(search.constructor.parseQuery(query)).has("all");
         const eligible = this.definitions({ includeDeprecated: !!search })
             .filter((def) => (search || this.offers(def.type))
+                && (!profiles || profiles.offers(def.type, { graph, canvas, all }))
                 && (graph === undefined || this.acceptsInGraph(def.type, graph))
                 && (pack === undefined || (def.pack?.id ?? "") === pack)
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
@@ -148,7 +152,7 @@ export class NodePalette {
                     catch (error) { skipped.push({ type: entry.type, reason: String(error?.message ?? error) }); continue; }
                     if (!node) { skipped.push({ type: entry.type, reason: "Constructor failed" }); continue; }
                     node.pos = [x, localY];
-                    graph.add(node);
+                    if (!graph.add(node)) { skipped.push({ type: entry.type, reason: "Not allowed here" }); continue; }
                     nodes.push(node);
                     section.push(node);
                     rowHeight = Math.max(rowHeight, node.size[1] + 70);
@@ -256,6 +260,7 @@ export class NodePalette {
     insert(canvas, type, pos) {
         const graph = canvas?.graph;
         if (!graph) return null;
+        if (this.host.profiles?.active && !this.host.profiles.permits("create", graph, { canvas, type })) return null;
         let node = null;
         graph.transact("paletteInsert", () => {
             node = this.host.createNode(type);

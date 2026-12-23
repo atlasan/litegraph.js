@@ -465,6 +465,8 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     refreshNodeDefinition(type: string): void;
     /** node packs: manifests, attribution of node types, provenance, replacement mappings */
     packs: PackRegistry;
+    /** node profiles and host policy: which packs a graph or a canvas may use; inactive until a host attaches one */
+    profiles: NodeProfiles;
     /** registers how to replace a node type by another, as data; returns a disposer */
     registerNodeReplacement(mapping: NodeReplacementMapping): () => void;
     getNodeReplacement(type: string): Readonly<NodeReplacementMapping> | null;
@@ -1695,13 +1697,15 @@ export interface LGraphEventMap {
     /** replaced: nodes changed by automatic replacement mappings while loading */
     configured: { data: Record<string, unknown>; error: boolean; replaced: { id: GraphId; from: string; to: string; dropped: DroppedLink[] }[] };
     /** a document with missing node types loaded (root graph; only when someone listens) */
-    /** reason: "load", or "history" / "rollback" when undo, redo or a failed transaction reloads the graph */
-    "missing-nodes": { report: MissingNodeReport[]; reason: 'load' | 'history' | 'rollback' };
+    /** reason: "load", or "history" / "rollback" when undo, redo or a failed transaction reloads the graph, "profile" when a node profile change does */
+    "missing-nodes": { report: MissingNodeReport[]; reason: 'load' | 'history' | 'rollback' | 'profile' };
+    /** a node profile or the host policy refused an action (root graph); reason is a sentence for the user */
+    "action-denied": { action: NodeProfileAction; type: string | null; code: string; reason: string };
     /** a validated load (configureValidated, load, the Editor's drop) refused the data or changed it */
     "load-report": { report: GraphValidationReport; ok: boolean; source: string };
     "node-replaced": { node: LGraphNode; from: string; to: string; dropped: DroppedLink[] };
     /** one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load */
-    "graph-changed": { kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' | 'history' | 'rollback' };
+    "graph-changed": { kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' | 'history' | 'rollback' | 'profile' };
     /** isModified changed */
     "modified-changed": { modified: boolean };
     /** a node's execution state changed (root graph); remote: applied from a received message */
@@ -1731,7 +1735,7 @@ export interface LGraphEventMap {
     /** setExecutionModel changed the document's model (root graph) */
     "execution-model-changed": { model: string };
     /** execution diagnostics after the root graph loads (only when someone listens) */
-    "execution-check": { report: ExecutionReport; reason: 'load' | 'history' | 'rollback' };
+    "execution-check": { report: ExecutionReport; reason: 'load' | 'history' | 'rollback' | 'profile' };
     /** a subgraph definition changed by a commit; linked instances were refreshed (root graph) */
     "subgraph-definition-changed": { id: string; node: LGraphNode; revision: number };
     /** an instance got its own definition: inserted content differed under the same id, or make unique (root graph) */
@@ -3364,7 +3368,9 @@ export interface PackManifest {
     /** true for the node families shipped with litegraph (never stamped, always compatible) */
     builtin?: boolean;
     /** e.g. { litegraph: ">=0.10.0" } */
-    requires?: { litegraph?: string; [name: string]: string | undefined };
+    requires?: { litegraph?: string; packs?: string[] | Record<string, string>; [name: string]: string | string[] | Record<string, string> | undefined };
+    /** how specialised the pack is: essential, extended, specialist or development (node profiles select by it) */
+    tier?: string | null;
     nodes?: string[];
     extensions?: string[];
     libraries?: string[];
@@ -3416,6 +3422,8 @@ export interface MissingNodeReport {
     count: number;
     /** the type is registered now (the node can be rebuilt) */
     available: boolean;
+    /** the type is registered, and off under the graph's node profile or the host policy */
+    blocked?: { code: string; message: string };
     nodes: { id: GraphId; path: string }[];
     pack: { id: string; version: string | null; source: 'stamp' | 'index' | 'comfy'; installed?: boolean } | null;
     replacement: { type: string; auto: boolean; available: boolean; reason?: string } | null;
@@ -3689,6 +3697,91 @@ export declare class NodeDefinitions {
     static createClass(LiteGraph: object, type: string, def: NodeTypeDefinition, methods?: NodeTypeMethods): new (title?: string) => LGraphNode;
     static freeze<T>(value: T): Readonly<T>;
     static compare(LiteGraph: object, type: string): string[];
+}
+export type NodeProfileAction = 'setup' | 'profile' | 'create' | 'delete' | 'clone' | 'connect' | 'edit' | 'expose'
+    | 'paste' | 'drop' | 'import' | 'export' | 'template' | 'run' | 'trigger';
+/** Pack selectors: "*", a pack id, a prefix ("acme/"), "tier:essential", "unpacked"; "!" before one leaves it out. */
+export interface NodeProfile {
+    id?: string;
+    title?: string;
+    description?: string;
+    /** a registered profile that fills the omitted fields */
+    extends?: string;
+    /** packs whose types exist here; omitted: inherited, else every pack; [] is none */
+    enabled?: readonly string[];
+    /** enabled packs the creation menus list; omitted: inherited, else every enabled pack */
+    visible?: readonly string[];
+}
+export interface NodeHostPolicy {
+    enabled?: readonly string[];
+    visible?: readonly string[];
+    /** true: the whole profile; a list: those packs keep the state of the policy's profile */
+    locked?: boolean | readonly string[];
+    /** false denies an action; `edit: false` makes the graph read-only */
+    actions?: Partial<Record<NodeProfileAction, boolean>>;
+    /** the profile of the locked packs, and of targets that choose none */
+    profile?: string | NodeProfile;
+    /** added to every refusal */
+    reason?: string;
+}
+export interface NodeProfilePack {
+    id: string; title: string; enabled: boolean; visible: boolean; hostHidden: boolean; locked: boolean;
+    manifest: Readonly<PackManifest> | null;
+    off: { code: string; message: string } | null;
+}
+export interface NodeProfileMissing { pack: string; requires: string; range: string; reason: string; forbidden: boolean }
+export interface ResolvedNodeProfile {
+    profile: NodeProfile;
+    enabled: Set<string>; visible: Set<string>; locked: Set<string>;
+    reasons: Map<string, { code: string; message: string }>;
+    missing: NodeProfileMissing[];
+    packs: Map<string, NodeProfilePack>;
+}
+export interface NodeProfileNode { id: GraphId; path: string; type: string; reason: string }
+export interface NodeProfileChange {
+    allowed: boolean; reason: string; profile: NodeProfile;
+    enable: string[]; disable: string[];
+    /** nodes that become placeholders, and nodes that come back */
+    deactivate: NodeProfileNode[]; restore: NodeProfileNode[];
+    missing: NodeProfileMissing[];
+    /** the graph was running */
+    running: boolean;
+    applied: boolean;
+}
+export interface NodeProfileDecision { allowed: boolean; code: string | null; reason: string; action?: NodeProfileAction; type?: string }
+/** Node profiles and host policy (`LiteGraph.profiles`); nothing is checked until attach or setHostPolicy. */
+export declare class NodeProfiles {
+    static readonly ACTIONS: readonly NodeProfileAction[];
+    static requirementsOf(manifest: object | null): { id: string; range: string }[];
+    static isCanvas(target: unknown): boolean;
+    constructor(host: object);
+    readonly active: boolean;
+    readonly hostPolicy: Readonly<NodeHostPolicy> | null;
+    /** registers a profile; built in: standard, essential, all, empty */
+    define(profile: NodeProfile & { id: string }): () => void;
+    get(id: string): Readonly<NodeProfile> | null;
+    list(): Readonly<NodeProfile>[];
+    resolveProfile(profile?: string | NodeProfile, hostPolicy?: NodeHostPolicy | NodeHostPolicy[]): ResolvedNodeProfile;
+    /** the policy of every graph and canvas on the page; final: a second call throws */
+    setHostPolicy(policy: NodeHostPolicy): Readonly<NodeHostPolicy>;
+    attach(target: LGraph | LGraphCanvas, options?: { profile?: string | NodeProfile; policy?: NodeHostPolicy }): NodeProfileChange;
+    /** runs host code (synchronous) without the action locks; types that are off stay off */
+    asHost<T>(fn: () => T): T;
+    preview(target: LGraph | LGraphCanvas, profile?: string | NodeProfile): NodeProfileChange;
+    /** the user's change: refused when locked, or when a requirement is missing unless `partial` */
+    change(target: LGraph | LGraphCanvas, profile: string | NodeProfile, options?: { partial?: boolean }): NodeProfileChange;
+    /** applies the current profile again, after packs were registered or removed */
+    refresh(target: LGraph | LGraphCanvas): NodeProfileChange;
+    resolvedFor(target: LGraph | LGraphCanvas | null): ResolvedNodeProfile;
+    canPerform(action: NodeProfileAction, context?: { graph?: LGraph | null; canvas?: LGraphCanvas | null; type?: string }): NodeProfileDecision;
+    /** whether the creation menus list a type; `all` also lists what the profile hides */
+    offers(type: string, context?: { graph?: LGraph | null; canvas?: LGraphCanvas | null; all?: boolean }): boolean;
+    describe(target: LGraph | LGraphCanvas): {
+        id: string; title: string; description: string; tier: string | null; enabled: boolean; visible: boolean; locked: boolean;
+        code: string | null; reason: string; requires: { id: string; range: string }[]; missingCapabilities: string[];
+    }[];
+    /** the check inside graph and node methods: canPerform for whoever acts now; reports a refusal */
+    permits(action: NodeProfileAction, graph: LGraph | null, options?: { type?: string; canvas?: LGraphCanvas | null }): boolean;
 }
 export declare class LayoutRegistry {
     static dagreEngine: LayoutEngine;

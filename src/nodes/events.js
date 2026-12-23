@@ -3,7 +3,7 @@ import { LGraphNode } from "../lgraphnode.js";
 
 // built-in pack: node types registered below belong to "litegraph/events" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/events", version: LiteGraph.VERSION, title: "Events", description: "Execution flow: triggers, sequences, timers, delays, counters, gates and filters that pass events between nodes.", tags: ["event", "flow"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/events", version: LiteGraph.VERSION, title: "Events", description: "Execution flow: triggers, sequences, timers, delays, counters, gates and filters that pass events between nodes.", tags: ["event", "flow"], tier: "essential", builtin: true });
 
 function editEventPorts(node, label, edit) {
     if (!node.graph) return edit();

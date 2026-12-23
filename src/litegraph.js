@@ -24,6 +24,7 @@ import { PanelBuilder, defaultPanelEditors } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
 import { PackRegistry } from "./packs.js";
 import { NodeDefinitions } from "./nodedefs.js";
+import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
@@ -386,7 +387,7 @@ export class LiteGraphClass {
     }
 
     includeBasicNodes(){
-        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call; also the legacy Reroute node of ComfyUI documents.", tags: ["subgraph"], builtin: true });
+        this.packs.open({ id: "litegraph/core", version: this.VERSION, title: "Subgraphs", description: "Subgraphs and functions: the subgraph node, its graph inputs and outputs, and the function node that runs an inner graph per call; also the legacy Reroute node of ComfyUI documents.", tags: ["subgraph"], tier: "essential", builtin: true });
         try {
             this.registerNodeType("graph/subgraph", Subgraph);
             this.registerNodeType("graph/input", GraphInput);
@@ -1375,6 +1376,8 @@ export class LiteGraphClass {
             // flavours: which packs the palette, the search box and the Add Node menu offer (src/packs.js)
             this.settings.define({ id: "LiteGraph.Packs.Flavor", type: "text", name: "Node flavour: the packs offered when adding nodes", default: () => this.packs._defaultFlavor, tooltip: "A registered flavour (all, scripting, media, web, or one the host adds). Packs outside it still load and run; is:all in a search lists them.", onChange: () => this.packs._offersChanged() });
             this.settings.define({ id: "LiteGraph.Packs.Tunings", type: "json", name: "Packs turned on or off over the flavour", default: () => ({}), onChange: () => this.packs._offersChanged(), tooltip: "Per-pack overrides of the node flavour, for example {\"audio\": true}: true offers a pack the flavour leaves out, false hides one it includes." });
+            // node profiles and host policy: inactive until a host attaches one (src/profiles.js)
+            this.profiles = new NodeProfiles(this);
             this.nodeSearch?.registerFilter({ id: "core.packs", name: "Packs outside the flavour", predicate: (def) => this.packs.offersType(def.type), lift: "all" });
         }
     }

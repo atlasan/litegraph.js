@@ -3,7 +3,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/html" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/html", version: LiteGraph.VERSION, title: "HTML", description: "DOM nodes: select elements, read and set attributes and content, listen to DOM events.", tags: ["html", "dom"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/html", version: LiteGraph.VERSION, title: "HTML", description: "DOM nodes: select elements, read and set attributes and content, listen to DOM events.", tags: ["html", "dom"], tier: "specialist", builtin: true });
 
 /** Attach a DOM overlay to the canvas displaying this node. */
 function nodeEmpower_htmlElement(node) {

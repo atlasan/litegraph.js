@@ -3,7 +3,7 @@ import { LGraphNode } from "../lgraphnode.js";
 
 // built-in pack: node types registered below belong to "litegraph/logic" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/logic", version: LiteGraph.VERSION, title: "Logic", description: "Boolean logic, branching (IF, selector, sequence) and loops (FOR, WHILE).", tags: ["logic", "flow"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/logic", version: LiteGraph.VERSION, title: "Logic", description: "Boolean logic, branching (IF, selector, sequence) and loops (FOR, WHILE).", tags: ["logic", "flow"], tier: "essential", builtin: true });
 
 // Keep original indices after removing control ports from data processing.
 function dataInputIndices(node, start = 0) {

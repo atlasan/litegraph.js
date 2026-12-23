@@ -1305,7 +1305,8 @@ export class LGraphCanvas {
                 if (cloned) {
                     cloned.pos[0] += 5;
                     cloned.pos[1] += 5;
-                    this.graph.add(cloned,false,{doCalcSize: false});
+                }
+                if (cloned && this.graph.add(cloned,false,{doCalcSize: false})) {
                     node = cloned;
 
                     if( LiteGraph.alt_shift_drag_connect_clone_with_input && e.shiftKey ) {
@@ -2910,6 +2911,7 @@ export class LGraphCanvas {
         const result = { nodes: [], groups: [] };
         const graph = this.graph;
         if (!graph || !fragment || !Array.isArray(fragment.nodes)) return result;
+        if (fragment.nodes.length && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", graph, { canvas: this })) return result;
         const nodesData = fragment.nodes;
         const groupsData = Array.isArray(fragment.groups) ? fragment.groups : [];
         // top-left of everything inserted
@@ -2927,7 +2929,7 @@ export class LGraphCanvas {
                 node.id = -1; // a fresh id
                 node.pos[0] += dx;
                 node.pos[1] += dy;
-                graph.add(node, { doProcessChange: false });
+                if (!graph.add(node, { doProcessChange: false })) return null; // refused: the type is off here
                 result.nodes.push(node);
                 return node;
             });
@@ -2995,6 +2997,7 @@ export class LGraphCanvas {
         if (!LiteGraph.ctrl_shift_v_paste_connect_unselected_outputs && isConnectUnselected) {
             return;
         }
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("paste", this.graph, { canvas: this })) return;
         let fragment = null;
         try {
             const data = localStorage.getItem("litegrapheditor_clipboard");
@@ -3015,6 +3018,7 @@ export class LGraphCanvas {
     processDrop = (e) => {
         e.preventDefault();
         this.adjustMouseEvent(e);
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("drop", this.graph, { canvas: this })) return false;
 
         // a node type dragged from a palette (LGraphCanvas.NODE_DRAG_MIME)
         const nodeType = e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes(LGraphCanvas.NODE_DRAG_MIME)
@@ -3140,6 +3144,7 @@ export class LGraphCanvas {
             var ext = LGraphCanvas.getFileExtension(file.name);
             var nodetype = LiteGraph.node_types_by_file_extension[ext];
             if (nodetype) {
+                if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", this.graph, { canvas: this, type: nodetype.type })) return;
                 this.graph.beforeChange();
                 var node = LiteGraph.createNode(nodetype.type);
                 node.pos = [e.canvasX, e.canvasY];
@@ -3552,7 +3557,12 @@ export class LGraphCanvas {
      * would connect to, releasing drops it (see _dropLink). A press released without a drag cancels
      * it, so moved links go back.
      */
-    get read_only() { return this._readOnly ?? false; }
+    /** set by the host or the canvas options; also true while the host policy does not allow editing (LiteGraph.profiles) */
+    get read_only() {
+        if (this._readOnly) return true;
+        const profiles = LiteGraph.profiles;
+        return !!profiles?.active && !!this.graph && !profiles.canPerform("edit", { canvas: this }).allowed;
+    }
     set read_only(value) {
         this._readOnly = value;
         if (value && this._clickConnection) this.cancelClickConnection();
@@ -9441,7 +9451,8 @@ export class LGraphCanvas {
         // the active flavour decides which packs the menu offers (LiteGraph.packs); others still load
         var filter = canvas.filter || graph.filter;
         var offered = function(ctor) {
-            return !ctor.skip_list && (LiteGraph.packs?.offersType?.(ctor.type) ?? true);
+            return !ctor.skip_list && (LiteGraph.packs?.offersType?.(ctor.type) ?? true)
+                && (LiteGraph.profiles?.offers(ctor.type, { graph: graph, canvas: canvas }) ?? true);
         };
         var offeredCategories = new Set();
         for (const ctor of Object.values(LiteGraph.registered_node_types)) {
@@ -9503,7 +9514,7 @@ export class LGraphCanvas {
                         LiteGraph.log_debug("onMenuAdd","inner_onMenuAdded","node entry callback",first_event,...arguments);
                         if (node) {
                             node.pos = canvas.convertEventToCanvasOffset(first_event);
-                            canvas.graph.add(node);
+                            if (!canvas.graph.add(node)) node = null; // refused by the profile or the host policy
                         }
                         if(callback){
                             callback(node);
@@ -10207,7 +10218,7 @@ export class LGraphCanvas {
                     }
 
                     // add the node
-                    that.graph.add(newNode);
+                    if (!that.graph.add(newNode)) return false;
                     newNode.pos = [
                         opts.position[0]+opts.posAdd[0]+(opts.posSizeFix[0]?opts.posSizeFix[0]*newNode.size[0]:0),
                         opts.position[1]+opts.posAdd[1]+(opts.posSizeFix[1]?opts.posSizeFix[1]*newNode.size[1]:0),
@@ -10303,15 +10314,16 @@ export class LGraphCanvas {
         // get defaults nodes for this slottype
         const fromSlotType = slotX.type === LiteGraph.EVENT ? "_event_" : slotX.type;
         const slotTypesDefault = isFrom ? LiteGraph.slot_types_default_out : LiteGraph.slot_types_default_in;
+        const suggested = (entry) => LiteGraph.profiles?.offers(entry?.node ?? entry, { canvas: this }) ?? true;
 
         if (slotTypesDefault && slotTypesDefault[fromSlotType]) {
             const slotType = slotTypesDefault[fromSlotType];
 
             if (Array.isArray(slotType) || typeof slotType === "object") {
                 Object.values(slotType).forEach((typeX) => {
-                    options.push(typeX);
+                    if (suggested(typeX)) options.push(typeX);
                 });
-            } else {
+            } else if (suggested(slotType)) {
                 options.push(slotType);
             }
         }
@@ -11344,7 +11356,7 @@ export class LGraphCanvas {
                 return;
             }
             newnode.pos = [node.pos[0] + 5, node.pos[1] + 5];
-            node.graph.add(newnode);
+            if (!node.graph.add(newnode)) return;
             newSelected[newnode.id] = newnode;
         }
 
@@ -11883,6 +11895,8 @@ export class LGraphCanvas {
     }
 
     processContextMenu(node, event, { full = false } = {}) {
+        // a node's menu edits it directly; on a graph the host keeps read-only it does not open
+        if (node && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this.graph, { canvas: this })) return;
         var that = this;
         var canvas = LGraphCanvas.active_canvas;
         var ref_window = canvas.getCanvasWindow();

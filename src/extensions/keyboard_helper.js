@@ -51,9 +51,11 @@ export function quickNodeKeys(canvas = null) {
     const setting = LiteGraph.settings?.get(QUICK);
     if (!setting || typeof setting !== "object" || Array.isArray(setting)) return {};
     const filter = canvasFilter(canvas);
+    const profiles = canvas && LiteGraph.profiles?.active ? LiteGraph.profiles : null;
     const scoped = filter && setting[filter] && typeof setting[filter] === "object" && !Array.isArray(setting[filter]) ? setting[filter] : {};
     const accepts = (type) => {
         if (typeof type !== "string") return false;
+        if (profiles && !profiles.canPerform("create", { canvas, type }).allowed) return false;
         if (LiteGraph.palette?.acceptsInGraph) return LiteGraph.palette.acceptsInGraph(type, { filter });
         const ctor = LiteGraph.registered_node_types?.[type];
         return !!ctor && (ctor.filter ?? null) === filter;
@@ -76,7 +78,7 @@ function placeQuickNode(canvas, key, pos) {
         if (!node) return;
         node.pos = [pos[0], pos[1] + LiteGraph.NODE_TITLE_HEIGHT]; // the title bar starts at the click
         if (canvas.graph.config?.align_to_grid || canvas.align_to_grid) node.alignToGrid?.();
-        canvas.graph.add(node);
+        if (!canvas.graph.add(node)) node = null;
     });
     if (node) canvas.selectNodes([node]);
     canvas.setDirty(true, true);

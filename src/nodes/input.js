@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/input" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/input", version: LiteGraph.VERSION, title: "Input devices", description: "Input devices read every step (the gamepad).", tags: ["input", "device"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/input", version: LiteGraph.VERSION, title: "Input devices", description: "Input devices read every step (the gamepad).", tags: ["input", "device"], tier: "specialist", builtin: true });
 
 // Standard Gamepad button order. Hat outputs keep their historical bit values.
 const buttonNames = [

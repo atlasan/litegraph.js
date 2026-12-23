@@ -1771,6 +1771,58 @@ async function main() {
             }
         });
 
+        await step('use an editor with a node profile and a host policy', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/editor/editor_build.html?profile=essential', wait: 'complete' });
+                const response = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    const { LiteGraph } = await import('/src/litegraph.js');
+                    const { profiles } = LiteGraph;
+                    const found = async (query) => {
+                        graphcanvas.showSearchBox();
+                        const input = document.querySelector('.litesearchbox input');
+                        input.value = query;
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                        // typing is debounced: wait until the browse list has given way to results
+                        for (let i = 0; i < 50 && document.querySelector('.litesearchbox')?.textContent.includes('Categories'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+                        const text = [...document.querySelectorAll('.litesearchbox .lite-search-item')].map((item) => item.textContent).join('|');
+                        document.querySelector('.litesearchbox button[aria-label="Close node search"]').click();
+                        return text;
+                    };
+                    const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
+                    const known = !!LiteGraph.registered_node_types['audio/gain'];
+                    const essential = await found('gain is:all');
+                    const palette = LiteGraph.palette.list({ query: 'gain', canvas: graphcanvas }).map((def) => def.type);
+                    graph.configure({ nodes: [{ id: 1, type: 'basic/const', pos: [100, 100], properties: { value: 5 } },
+                        { id: 2, type: 'audio/gain', pos: [400, 100], properties: { gain: 0.25 } }], links: [] });
+                    graphcanvas.draw(true, true);
+                    const inactive = graph.getMissingNodes().map((entry) => entry.type + ':' + entry.blocked?.code);
+                    const kept = graph.serialize().nodes[1].properties.gain;
+                    const report = profiles.change(graph, 'all');
+                    await wait();
+                    const back = graph.getNodeById(2).properties.gain;
+                    const all = await found('gain');
+                    // the host gives this canvas a policy of its own: it becomes a viewer
+                    profiles.attach(graphcanvas, { policy: { actions: { edit: false }, reason: 'Viewer.' } });
+                    LiteGraph.LGraphCanvas.active_canvas = graphcanvas;
+                    graphcanvas.selectNodes([graph.getNodeById(1)]);
+                    LiteGraph.commands.execute('litegraph.edit.delete', LiteGraph.commands.contextFor(graphcanvas));
+                    graph.remove(graph.getNodeById(1));
+                    graphcanvas.draw(true, true);
+                    const notice = document.querySelector('.litegraph-execution-notice')?.textContent;
+                    return JSON.stringify({ known, essential, palette, inactive, kept, restored: report.restore.length, back, all, nodes: graph._nodes.length, readOnly: graphcanvas.read_only, notice });
+                })()` });
+                if (response.type === 'exception') throw new StepFailure(`the profile editor threw: ${response.exceptionDetails.text}`);
+                const result = JSON.parse(response.result.value);
+                expect(result.known && !/audio|▸/i.test(result.essential) && !result.palette.includes('audio/gain') &&
+                    result.inactive.join() === 'audio/gain:profile' && result.kept === 0.25 && result.restored === 1 && result.back === 0.25 &&
+                    /gain/i.test(result.all) && !result.all.includes('▸') && result.nodes === 2 && result.readOnly && result.notice === 'The host does not allow deleting nodes. Viewer.',
+                    `node profile failed: ${JSON.stringify(result)}`);
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
+            }
+        });
+
         await step('open both minimal editor examples', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {

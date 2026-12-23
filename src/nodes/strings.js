@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // Built-in pack: the registrations below belong to litegraph/strings.
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/strings", version: LiteGraph.VERSION, title: "Strings", description: "Text operations: compare, concatenate, split, convert and format strings.", tags: ["text", "string"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/strings", version: LiteGraph.VERSION, title: "Strings", description: "Text operations: compare, concatenate, split, convert and format strings.", tags: ["text", "string"], tier: "essential", builtin: true });
 
 class ToString {
     static title = "toString";

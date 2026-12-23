@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/midi" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/midi", version: LiteGraph.VERSION, title: "MIDI", description: "Web MIDI: device input and output, events, filters, generators and playback.", tags: ["midi", "music"], builtin: true });
+LiteGraph.packs.open({ id: "litegraph/midi", version: LiteGraph.VERSION, title: "MIDI", description: "Web MIDI: device input and output, events, filters, generators and playback.", tags: ["midi", "music"], tier: "specialist", builtin: true });
 
 var MIDI_COLOR = "#243";
 

@@ -315,10 +315,11 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 |---|---|---|
 | `configuring` | `{ data: Record<string, unknown>; keep_old: boolean }` | before a document loads; mutate detail.data to migrate it, preventDefault() to cancel |
 | `configured` | `{ data: Record<string, unknown>; error: boolean; replaced: { id: GraphId; from: string; to: string; dropped: DroppedLink[] }[] }` | replaced: nodes changed by automatic replacement mappings while loading |
-| `missing-nodes` | `{ report: MissingNodeReport[]; reason: 'load' \| 'history' \| 'rollback' }` | a document with missing node types loaded (root graph; only when someone listens); reason: "load", or "history" / "rollback" when undo, redo or a failed transaction reloads the graph |
+| `missing-nodes` | `{ report: MissingNodeReport[]; reason: 'load' \| 'history' \| 'rollback' \| 'profile' }` | a document with missing node types loaded (root graph; only when someone listens); reason: "load", or "history" / "rollback" when undo, redo or a failed transaction reloads the graph, "profile" when a node profile change does |
+| `action-denied` | `{ action: NodeProfileAction; type: string \| null; code: string; reason: string }` | a node profile or the host policy refused an action (root graph); reason is a sentence for the user |
 | `load-report` | `{ report: GraphValidationReport; ok: boolean; source: string }` | a validated load (configureValidated, load, the Editor's drop) refused the data or changed it |
 | `node-replaced` | `{ node: LGraphNode; from: string; to: string; dropped: DroppedLink[] }` |  |
-| `graph-changed` | `{ kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' \| 'history' \| 'rollback' }` | one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load |
+| `graph-changed` | `{ kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' \| 'history' \| 'rollback' \| 'profile' }` | one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load |
 | `modified-changed` | `{ modified: boolean }` | isModified changed |
 | `execution-state` | `{ message: ExecutionStateMessage; node: LGraphNode \| null; remote?: boolean }` | a node's execution state changed (root graph); remote: applied from a received message |
 | `node-added` | `{ node: LGraphNode }` |  |
@@ -336,7 +337,7 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `event-dropped` | `{ node: LGraphNode \| null; path: string \| null; reason: EventDropReason; setting?: string; message: string }` | an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit |
 | `diagnostics-changed` | `{ sources: string[]; counts: DiagnosticCounts; size: number }` | the diagnostics store's entries changed (root graph, once per microtask; a repeat report only counts) |
 | `execution-model-changed` | `{ model: string }` | setExecutionModel changed the document's model (root graph) |
-| `execution-check` | `{ report: ExecutionReport; reason: 'load' \| 'history' \| 'rollback' }` | execution diagnostics after the root graph loads (only when someone listens) |
+| `execution-check` | `{ report: ExecutionReport; reason: 'load' \| 'history' \| 'rollback' \| 'profile' }` | execution diagnostics after the root graph loads (only when someone listens) |
 | `subgraph-definition-changed` | `{ id: string; node: LGraphNode; revision: number }` | a subgraph definition changed by a commit; linked instances were refreshed (root graph) |
 | `subgraph-forked` | `{ node: LGraphNode; from: string; to: string; reason: string }` | an instance got its own definition: inserted content differed under the same id, or make unique (root graph) |
 | `group-added` | `{ group: LGraphGroup }` |  |
