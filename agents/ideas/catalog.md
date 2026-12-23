@@ -38,6 +38,8 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-20 | Virtual links with explicit scope, diagnostics and serialization | P10 | core | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-21 | Remote pack discovery with provenance and explicit install boundaries | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-22 | Canvas interaction hooks for extensions: press handlers per hit kind, link-drag keys, drop targets, menu providers, overlays ([card](cards/X-22-canvas-interaction-hooks.md)) | P10 | core | M | — | done (experimental) in R5b ([record](../executions/2026-12-19-reroutes-r5b.md)) | Reroute decision R-F; X-09 |
+| X-23 | Compiled execution plan: an eligible graph becomes pre-resolved closures, opt-in, falling back to the engine ([plan](../plans/2026-12-23-native-compilation.md) A3 to A6) | P8 P10 | core | L | — | investigated | X-06, FLW models |
+| X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-23 |
 
 ## Census of litegraph users (`USE`)
 
@@ -286,6 +288,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | BUN-25 | Gate suites on `bun test` when Bun runs the gate, `node --test` under npm, same counts; measured slower as a whole (22.9 s vs 13 s, [Bun track](../plans/2026-12-19-bun-track.md) phase 6) | P10 | runtime | S | — | parked |
 | BUN-26 | `Bun.serve` path for the editor server on Bun (static files, WebSocket), Express on Node; `bun --hot` for page code (phase 7) | P10 | app | M | — | seed |
 | BUN-27 | `bun:sqlite` workflow store for the runner (saved runs, history) with a JSON-file fallback on Node | P8 | runtime | M | — | seed |
+| BUN-28 | Ahead-of-time executables with `bun compile` (Bun 1.5): 26 ms start and 85 MB, but slower steps than the JIT build; host platform only ([plan](../plans/2026-12-23-native-compilation.md) B2) | P8 P10 | app | S | — | investigated |
 
 ## Execution flows (`FLW`)
 

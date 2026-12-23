@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-03 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
+> **Updated** 2026-12-23 · **Kind** roadmap · **Status** living; launcher track done; Waves 0–3 done and in `master`; Waves 4–6 done in `LG/dev`; Wave 7 done in `LG/dev`, its two leftovers (generated doc tables, deprecation logs) and decision 0007 done on `LG/dev_hooks_deprecations`; flows and panels tracks done in `LG/dev`; pre-release `0.18.0-dev.2` released: merged into `master` (`0bdeff3`, PR #11) and tagged `v0.18.0-dev.2` ([plan](2026-11-23-pre-release-0.18.0-dev.2.md))
 
 This is the single place for the current status of planned work.
 
@@ -361,6 +361,7 @@ Follow-ups: movable, dockable and configurable panels (X-13), multi-node editing
 - The apps run on Bun (`bun run editor:bun`, `graphrunner:bun`); `"node"` runtime declarations match Bun.
 - **Bun-first toolchain (2026-12-19):** Bun is the default for scripts, apps, docs and agent guidance; npm and Node 22 remain the supported fallback. Chained scripts keep the invoking package manager (`tools/run-scripts.mjs`); local CI runs `bun run check` when Bun is installed; `package-lock.json` stays the only lockfile. [Decision 0013](../memories/decisions/0013-bun-first-toolchain.md), [record](../executions/2026-12-19-bun-first-toolchain.md)
 - **Bun track (2026-12-19):** [plan](2026-12-19-bun-track.md). Phase 1 done ([record](../executions/2026-12-19-bun-track-phase-1.md)): `lg setup` / `doctor` checks and fixes the setup (Bun, Node against `.nvmrc`, dependencies against the lock, build, Firefox), `bun --watch` server scripts, measured Bun gains. Next: portable app roots (BUN-23), then the compiled launcher and runner (LCH-06, BUN-15) and release executables (BUN-24).
+- **Native compilation (proposed 2026-12-23):** [plan](2026-12-23-native-compilation.md) and [audit](../audits/2026-12-23-native-compilation.md). `bun compile` gives fast-starting executables but slower steps; compiling the graph gives the speed. Two tracks: engine hot path and a compiled execution plan (X-23), then a compiled runner and graph executables (BUN-28, X-24).
 - The editor server serves `/docs`.
 - The [editor script](../../docs/getting-started.md#the-apps-in-this-repository) polls only the server and its build path helper for automatic restarts.
 
