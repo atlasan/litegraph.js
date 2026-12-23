@@ -441,8 +441,8 @@ Read, show, edit and write graphs of other node editors through one optional ext
 | Milestone | Content | Status |
 |---|---|---|
 | I1 | Groundwork, shared extension, Unreal view, Node-RED round trip | done ([record](../executions/2026-12-23-interop-first-slice.md)) |
-| I2 | Ctrl+V from the system clipboard, Copy as…, file drop | next |
-| I3 | Unreal write-back; React Flow, Rete v1, Drawflow, BaklavaJS, JSON Canvas, n8n; command-line converter | planned, each format independent |
+| I2 | Ctrl+V from the system clipboard, Copy as…, file drop | done ([record](../executions/2026-12-23-interop-clipboard.md)); Ctrl+V in Chromium needs one try by hand |
+| I3 | Unreal write-back; React Flow, Rete v1, Drawflow, BaklavaJS, JSON Canvas, n8n; command-line converter | next, each format independent |
 | I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | planned |
 | I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
 

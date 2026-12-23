@@ -531,11 +531,10 @@ export class Editor {
         for(var i = 0; i < e.dataTransfer.files.length; ++i) {
             var file = e.dataTransfer.files[i];
             var ext = LGraphCanvas.getFileExtension(file.name);
-            var reader = new FileReader();
             if(ext == "json") {
                 // untrusted: checked by the validated loader (setting LiteGraph.Loader.OnOpen), report shown as a notice
-                reader.onload = (event) => that.graph._configureOpened(event.target.result, file.name);
-                reader.readAsText(file);
+                const name = file.name;
+                this.graphcanvas.offerDroppedGraph(file, [e.canvasX, e.canvasY], (text) => that.graph._configureOpened(text, name));
             }
         }
     }

@@ -555,6 +555,47 @@ async function main() {
             expect(result.added === 2 && result.equal && result.report.startsWith('Node-RED: 2 nodes, 1 wire'), `Node-RED round trip: ${JSON.stringify(result)}`);
         });
 
+        await step('Ctrl+V: a Node-RED flow, then the newer LiteGraph copy; text fields and dropped files', async () => {
+            const flow = '[{"id":"k1","type":"inject","name":"Keyed","x":100,"y":60,"wires":[["k2"]]},{"id":"k2","type":"debug","name":"Out","x":300,"y":60,"wires":[]}]';
+            const kinds = () => json('graph._nodes.map(node => node.type)');
+            await evaluate(`(() => {
+                const area = Object.assign(document.createElement('textarea'), { id: 'smoke-clip', value: ${JSON.stringify(flow)} });
+                document.body.appendChild(area);
+                area.focus(); area.select();
+            })()`);
+            await ctrl('c');
+            const before = await kinds();
+            await evaluate('graphcanvas.canvas.focus()');
+            await ctrl('v');
+            await waitFor(`graph._nodes.length === ${before.length + 2}`, 'the flow pasted with Ctrl+V');
+            expect(same((await kinds()).slice(-2), ['interop/node-red', 'interop/node-red']), 'Ctrl+V should add Node-RED nodes');
+            const native = await json(`(() => {
+                const node = graph._nodes.find(entry => !entry.type.startsWith('interop/'));
+                graphcanvas.selectNodes([node]);
+                return node.type;
+            })()`);
+            await ctrl('c');
+            await ctrl('v');
+            await waitFor(`graph._nodes.length === ${before.length + 3}`, 'the newer LiteGraph copy');
+            expect((await kinds()).at(-1) === native, 'the newest copy should win over the older flow');
+            await evaluate("(() => { const area = document.getElementById('smoke-clip'); area.value = ''; area.focus(); })()");
+            await ctrl('v');
+            await waitFor("document.getElementById('smoke-clip').value.includes('litegraph_fragment')", 'the copy as text in a field');
+            await evaluate("document.getElementById('smoke-clip').remove()");
+            expect((await kinds()).length === before.length + 3, 'pasting in a text field must not change the graph');
+            const drop = `(name, text) => {
+                const data = new DataTransfer(), box = graphcanvas.canvas.getBoundingClientRect();
+                data.items.add(new File([text], name, { type: 'application/json' }));
+                graphcanvas.canvas.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data, clientX: box.x + 20, clientY: box.bottom - 20 }));
+            }`;
+            await evaluate(`(${drop})('flows.json', ${JSON.stringify(flow)})`);
+            await waitFor("document.getElementById('interop-import-panel')?.textContent.includes('2 nodes, 1 wire')", 'the dialog for a dropped flow');
+            await evaluate("[...document.querySelectorAll('#interop-import-panel button')].find(button => button.textContent === 'Replace graph').click()");
+            expect(same(await kinds(), ['interop/node-red', 'interop/node-red']), 'Replace graph should leave only the dropped flow');
+            await evaluate(`(${drop})('own.json', JSON.stringify({ nodes: [{ id: 1, type: 'basic/const', pos: [60, 80] }], links: [], groups: [], version: 0.4 }))`);
+            await waitFor("graph._nodes.length === 1 && graph._nodes[0].type === 'basic/const'", 'a dropped LiteGraph file opened as before');
+        });
+
         await step('cover the active editor extensions with guided workflows', async () => {
             const coverage = await json(`(async () => {
                 const manifest = await (await fetch('examples/index.json')).json();
