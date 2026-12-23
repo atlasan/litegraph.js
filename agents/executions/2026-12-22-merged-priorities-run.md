@@ -51,6 +51,6 @@ Merged tree, `LG/dev` @ `41e9b8ac` (adds M6 and M8), `npm run check`: pass. Jest
 
 ## Left open
 
-- nunuStudio `shadertexture.spec.mjs:819` (Import Graph click intercepted by an overlay) fails on the rc.4, M3 and older vendors: a nunuStudio issue to fix separately.
+- ~~nunuStudio `shadertexture.spec.mjs:819` (Import Graph click intercepted by an overlay) fails on the rc.4, M3 and older vendors.~~ Fixed in nunuStudio `5b68f83be`, merged into `nunu_litegraph` as `1c45c6085`. It was a test fault: Playwright's pointer starts at (0, 0) over the File menu, which opens on hover and covers the LiteGraph tab's toolbar. The test now moves the pointer away first. 819 passes alone and in the full shader suite (36/38 with two workers; the other two were load timeouts that pass alone).
 
 - M5 deferred by the user. M7 needs Windows and macOS machines: the user's.
