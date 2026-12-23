@@ -88,6 +88,9 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * Langflow and Flowise flows, and `{nodes, edges}` of any React Flow app, are read, edited and written back; unchanged flows come back equal. `reactFlowFormat(profile)` makes a format for another tool built on React Flow.
   * Rete v1 and Drawflow graphs are read, edited and written back; unchanged files come back equal. Drawflow modules are groups, and bends in its wires are reroutes. A format can now read and write bends (`points` of an edge).
   * BaklavaJS (versions 1 and 2), JSON Canvas (Obsidian's `.canvas`) and n8n graphs are read, edited and written back; unchanged files come back equal. Renaming or copying an n8n node also updates the wires and expressions that name it. A format's node can now carry a `color`, a `size` that is written back, and a text shown on it (`body`).
+  * `tools/convert-graph.mjs` (`lg convert`) converts files of these editors to LiteGraph files and back from the command line. [Guide](docs/guide.md#convert-files-on-the-command-line)
+  * `Interop.load(graph, text)` adds such a graph without a canvas, and `graph.insertFragment(fragment, pos)` does so for any fragment.
+  * Node-RED: credentials in plain fields such as `apiKey` are removed too, not only the `credentials` block.
   * `registerInterop({only, except, canvas})`, `Interop.read` / `insert` / `write` / `detect`, and `Interop.registerFormat` for other formats. Canvas menu: Paste from another editor…, Copy as Node-RED…; node menu: Show original data.
   * A [host policy](docs/guide.md#node-profiles-and-host-policy) covers these graphs too: `paste` for Ctrl+V and the dialog, `drop` for dropped files, `import` for Replace graph, and `create` for all of them.
   * Credentials in pasted text are removed unless `LiteGraph.Interop.KeepSecrets` is on.

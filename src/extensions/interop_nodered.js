@@ -1,4 +1,4 @@
-import { interopFormatExtension } from "./interop_core.js";
+import { Interop, interopFormatExtension } from "./interop_core.js";
 
 /**
  * Node-RED flows: the JSON array its editor exports, copies and accepts.
@@ -40,6 +40,7 @@ function noderedDropSecrets(item) {
             delete entry.value;
         }
     }
+    Interop._dropSecrets(item, removed); // nodes of others may hold a key in a plain field
     return removed;
 }
 

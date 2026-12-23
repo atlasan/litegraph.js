@@ -102,7 +102,7 @@ export interface InteropReadResult {
     ok: boolean;
     format: string | null;
     foreign: InteropGraph | null;
-    /** for LGraphCanvas.insertFragment */
+    /** for insertFragment of a canvas or graph */
     fragment: object | null;
     issues: InteropIssue[];
     counts: { nodes: number; wires: number; groups: number; reroutes: number } | null;
@@ -122,6 +122,12 @@ export declare const Interop: {
         format?: string | null; pos?: ArrayLike<number>; select?: boolean; keepSecrets?: boolean;
         /** what the user does, for a host policy (default "paste") */
         action?: 'paste' | 'drop' | 'import';
+    }): InteropReadResult & { nodes: LGraphNode[]; inserted: boolean };
+    /** Adds a text, or a read result, to a graph without a canvas. Without `pos` it keeps its places. */
+    load(graph: LGraph, text: string | InteropReadResult, options?: {
+        format?: string | null; pos?: ArrayLike<number> | null; keepSecrets?: boolean;
+        /** for a host policy (default "import") */
+        action?: 'paste' | 'drop' | 'import' | 'create';
     }): InteropReadResult & { nodes: LGraphNode[]; inserted: boolean };
     /** The formats with nodes in the graph that can be written. */
     writable(graph: LGraph): Array<{ id: string; title: string; count: number }>;

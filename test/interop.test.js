@@ -112,6 +112,26 @@ describe('shared', () => {
         expect(write().items).toEqual(after);
     });
 
+    test('a graph without a canvas gets the same nodes, where the text has them, as one undo step', () => {
+        undoable();
+        const own = LiteGraph.createNode('own/source');
+        graph.transact('own', () => { graph.add(own); });
+        const result = Interop.load(graph, redText);
+        expect(result).toMatchObject({ ok: true, inserted: true, format: 'node-red' });
+        const { fragment } = Interop.read(redText);
+        result.nodes.forEach((node, i) => { // as near as the grid allows
+            for (const axis of [0, 1]) expect(Math.abs(node.pos[axis] - fragment.nodes[i].pos[axis])).toBeLessThanOrEqual(LiteGraph.CANVAS_GRID_SIZE);
+        });
+        const loaded = write().items;
+        graph.actionHistoryBack();
+        expect(graph._nodes).toHaveLength(1);
+        Interop.insert(canvas, redText, { pos: [50, 50] });
+        expect(write().items).toEqual(loaded);
+        LiteGraph.profiles.attach(graph, { profile: 'all', policy: { actions: { import: false }, reason: 'Exam.' } });
+        expect(Interop.load(graph, redText)).toMatchObject({ ok: false, inserted: false, nodes: [] });
+        expect(Interop.load(graph, 'nonsense').inserted).toBe(false);
+    });
+
     test('a saved graph opens without the formats and still has everything', () => {
         useToy();
         Interop.insert(canvas, JSON.stringify({ toy: [{ id: 'a', properties: { x: 1 } }, { id: 'b' }], wires: [['a', 'b']] }));

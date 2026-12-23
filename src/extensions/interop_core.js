@@ -338,6 +338,35 @@ function interopExtract(format, graph, nodes, groups, report) {
     return foreign;
 }
 
+/** reads a text and adds it to a graph through `place`, which inserts a fragment; one undo step */
+function interopInsert(graph, text, { canvas = null, action, options }, place) {
+    const result = typeof text === "string" ? Interop.read(text, options) : text;
+    const refuse = (code, message) => ({ ...result, ok: false, nodes: [], inserted: false, issues: [...result.issues, interopIssue("error", code, message)] });
+    if (!result.ok) return { ...result, nodes: [], inserted: false };
+    if (canvas?.read_only || !graph) return refuse("read-only", "The graph is read-only");
+    const denied = interopDenied(graph, canvas, action, result.format);
+    if (denied) return refuse("not-allowed", denied);
+    let nodes, skipped;
+    graph.transact("interop.insert", () => {
+        let groups;
+        ({ nodes, groups, skipped } = place(result.fragment));
+        // moves are measured from where things really landed: the graph may snap nodes to its grid
+        for (const node of nodes) {
+            node.interop.at = [...node.pos];
+            if (node.interop.size) node.interop.size = [...node.size];
+            for (const input of node.inputs ?? []) {
+                if (!input.interop_points) continue;
+                graph.getRerouteChain(graph.links[input.link]).forEach((reroute, i) => {
+                    if (input.interop_points[i]) input.interop_points[i].at = [...reroute.pos];
+                });
+            }
+        }
+        for (const group of groups) group.extra_fields.interop.at = [...group._bounding];
+    });
+    if (skipped.length) result.issues.push(interopIssue("error", "not-inserted", `${skipped.length} node(s) could not be created`));
+    return { ...result, nodes, inserted: true };
+}
+
 export const Interop = {
     /** node types of foreign nodes start with this; the format id follows */
     NODE_TYPE_PREFIX: INTEROP_TYPE,
@@ -485,32 +514,19 @@ export const Interop = {
      * @returns {object} the read result with `nodes` and `inserted`; `ok: false` leaves the graph as it was
      */
     insert(canvas, text, { pos = canvas.graph_mouse, select = true, action = "paste", ...options } = {}) {
-        const result = typeof text === "string" ? Interop.read(text, options) : text;
-        if (!result.ok) return { ...result, nodes: [], inserted: false };
-        if (canvas.read_only || !canvas.graph) {
-            return { ...result, ok: false, nodes: [], inserted: false, issues: [...result.issues, interopIssue("error", "read-only", "The graph is read-only")] };
-        }
-        const denied = interopDenied(canvas, action, result.format);
-        if (denied) return { ...result, ok: false, nodes: [], inserted: false, issues: [...result.issues, interopIssue("error", "not-allowed", denied)] };
-        let nodes, skipped;
-        canvas.graph.transact("interop.insert", () => {
-            let groups;
-            ({ nodes, groups, skipped } = canvas.insertFragment(result.fragment, pos, { select }));
-            // moves are measured from where things really landed: the graph may snap nodes to its grid
-            for (const node of nodes) {
-                node.interop.at = [...node.pos];
-                if (node.interop.size) node.interop.size = [...node.size];
-                for (const input of node.inputs ?? []) {
-                    if (!input.interop_points) continue;
-                    canvas.graph.getRerouteChain(canvas.graph.links[input.link]).forEach((reroute, i) => {
-                        if (input.interop_points[i]) input.interop_points[i].at = [...reroute.pos];
-                    });
-                }
-            }
-            for (const group of groups) group.extra_fields.interop.at = [...group._bounding];
-        });
-        if (skipped.length) result.issues.push(interopIssue("error", "not-inserted", `${skipped.length} node(s) could not be created`));
-        return { ...result, nodes, inserted: true };
+        return interopInsert(canvas.graph, text, { canvas, action, options }, (fragment) => canvas.insertFragment(fragment, pos, { select }));
+    },
+
+    /**
+     * Reads a text and adds it to a graph without a canvas, as `insert` does.
+     * @param {LGraph} graph
+     * @param {string|object} text - the text, or a result of `read`
+     * @param {{format?: string, pos?: number[], keepSecrets?: boolean, action?: string}} [options]
+     *   pos: default the places in the text; action: for a host policy, default "import"
+     * @returns {object} as `insert`
+     */
+    load(graph, text, { pos = null, action = "import", ...options } = {}) {
+        return interopInsert(graph, text, { action, options }, (fragment) => graph.insertFragment(fragment, pos));
     },
 
     /** the formats with nodes in a graph that can be written, with their node counts */
@@ -613,10 +629,10 @@ function interopCheckFragment(data) {
 const interopCount = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** why the node profile or host policy refuses to add nodes of a format this way; "" when it does not */
-function interopDenied(canvas, action, format) {
+function interopDenied(graph, canvas, action, format) {
     const { profiles } = LiteGraph;
     if (!profiles?.active) return "";
-    const context = { graph: canvas.graph, canvas };
+    const context = { graph, ...(canvas ? { canvas } : {}) };
     const denied = [profiles.canPerform(action, context), profiles.canPerform("create", { ...context, type: INTEROP_TYPE + format })].find((decision) => !decision.allowed);
     return denied?.reason ?? "";
 }
@@ -696,7 +712,7 @@ function interopDropped(canvas, event) {
 function interopReplace(canvas, result) {
     const { graph } = canvas;
     // checked before anything is removed
-    if (canvas.read_only || !result.ok || interopDenied(canvas, "import", result.format)) return Interop.insert(canvas, result, { action: "import" });
+    if (canvas.read_only || !result.ok || interopDenied(canvas.graph, canvas, "import", result.format)) return Interop.insert(canvas, result, { action: "import" });
     return graph.transact("interop.replace", () => {
         for (const item of [...graph._nodes, ...graph._groups]) graph.remove(item);
         const done = Interop.insert(canvas, result, { pos: [0, 0], select: false, action: "import" });

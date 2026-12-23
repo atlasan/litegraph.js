@@ -1,6 +1,6 @@
 # Read and write other node editors' graphs
 
-> **Date** 2026-12-23 · **Kind** plan · **Status** accepted 2026-12-23, I1, I2 and the web editors of I3 done · **Base** `LG/dev` @ `d03d7e62`
+> **Date** 2026-12-23 · **Kind** plan · **Status** accepted 2026-12-23, I1, I2 and I3 except Unreal write-back done · **Base** `LG/dev` @ `d03d7e62`
 
 Paste or open a graph from Unreal, Node-RED, React Flow tools, Rete and others; see it at once, edit it, and copy it back. Each format is optional and off until a host or user turns it on. Conversion goes in steps: first show and keep everything, then write it back, then offer real nodes per host, and last translate into nodes that run here.
 
@@ -196,3 +196,4 @@ Accepted on 2026-12-23 with the recommended answers.
 - 2026-12-23: the React Flow part of I3 done ([record](../executions/2026-12-23-interop-react-flow.md)). React Flow tools share one reader and writer; each tool is a profile and a format of its own. Added to the plan: Flowise.
 - 2026-12-23: Rete v1 and Drawflow done ([record](../executions/2026-12-23-interop-rete-drawflow.md)). Both list every wire at both ends, so they share one reader and writer. Added to the design: bends of a wire (`points` of an edge).
 - 2026-12-23: BaklavaJS, JSON Canvas and n8n done ([record](../executions/2026-12-23-interop-baklava-canvas-n8n.md)). The first two share one reader and writer; n8n has its own because it wires nodes by name. Added to the design: colour, size and shown text of a node. Left in I3: Unreal write-back and the command-line converter.
+- 2026-12-23: command-line converter done ([record](../executions/2026-12-23-interop-convert-cli.md)). It uses the main entry instead of the headless one, because the interop bundle imports that entry. Added to the design: `Interop.load` and `LGraph.insertFragment`. Left in I3: Unreal write-back.

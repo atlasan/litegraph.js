@@ -29,6 +29,7 @@ Commands:
   logs <app>           last lines of a server's log
   info                 versions, runtimes, ports, URLs, state folder
   ci [args]            local CI: runs, reports, the GitHub switch (tools/ci/ci.mjs; lg ci help)
+  convert [args]       graphs of other editors to LiteGraph files and back (lg convert --help)
   help, version
 
 Apps: editor, runner (servers); tester, docs (pages of the editor server)
@@ -308,7 +309,8 @@ async function menu(ctx) {
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
-  // the local CI has its own commands and options (tools/ci/ci.mjs)
+  // these have their own commands and options
+  if (argv[0] === 'convert') return (await import('../convert-graph.mjs')).main(argv.slice(1));
   if (argv[0] === 'ci') return (await import('../ci/ci.mjs')).main(argv.slice(1), env);
   let parsed;
   try { parsed = parseArgs(argv); }
