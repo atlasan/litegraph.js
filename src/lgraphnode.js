@@ -2466,6 +2466,81 @@ export class LGraphNode {
         return slot;
     }
 
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input, name, widget) {
+        const property = widget?.options?.property ?? (!widget ? name : null);
+        widget ??= this.widgets?.find((item) => item?.options?.property === property);
+        const slots = input ? this.inputs : this.outputs;
+        return (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget)) ??
+            slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property))) ?? null;
+    }
+
+    /** true when a property's widget was added in the editor, so it can be removed; the node type's own cannot */
+    isPropertyWidgetRemovable(property) {
+        const widget = this.widgets?.find((item) => item?.options?.property === property);
+        if (!widget) return false;
+        return !!(this.property_widgets?.[property]?.type || this.getSlotFromWidget(widget)?.widget?.type || this.getOutputFromWidget(widget)?.widget?.type);
+    }
+
+    /**
+     * Undoes exposeSlotValue: removes the input or output added for a property or widget, with its
+     * links. The value stays in the property. A slot that belongs to the node type is kept.
+     * @returns {boolean} true when a slot was removed
+     */
+    unexposeSlotValue(input, name, widget) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const slot = this.getExposedSlot(input, name, widget);
+        if (!slot?.removable) return false;
+        if (input) this.removeInput(this.inputs.indexOf(slot));
+        else this.removeOutput(this.outputs.indexOf(slot));
+        return true;
+    }
+
+    /**
+     * Undoes bindPropertyWidget: removes the widget added for a property. The property keeps its
+     * value, and an input or output of the same property stays as a plain socket.
+     * @returns {boolean} true when a widget was removed
+     */
+    removePropertyWidget(property) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        if (!this.isPropertyWidgetRemovable(property)) return false;
+        const widget = this.widgets.find((item) => item?.options?.property === property);
+        for (const slot of [this.getSlotFromWidget(widget), this.getOutputFromWidget(widget)]) if (slot) delete slot.widget;
+        if (this.property_widgets) delete this.property_widgets[property];
+        this.widgets.splice(this.widgets.indexOf(widget), 1);
+        // give the row back, keep the rest of a size chosen by hand
+        if (this.size) this.setSize([this.size[0], Math.max(this.computeSize()[1], this.size[1] - LiteGraph.NODE_WIDGET_HEIGHT - 4)]);
+        this.setDirtyCanvas(true, true);
+        return true;
+    }
+
+    /** how far this node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit() {
+        const own = this.flags?.resize_limit;
+        if (own === "free" || own === "slots" || own === "content") return own;
+        return LiteGraph.settings?.get?.("LiteGraph.Node.ResizeLimit") ?? "free";
+    }
+
+    /**
+     * The smallest size a resize by hand may give, or null for no limit of its own. `slots`: every
+     * socket stays on the node; `content`: the computed size (sockets, labels and widgets).
+     * @returns {number[]|null}
+     */
+    getMinResize(limit = this.getResizeLimit()) {
+        if (limit !== "slots" && limit !== "content") return null;
+        const size = [...this.computeSize()];
+        if (limit === "content" || this.horizontal) return size;
+        let bottom = 0;
+        for (const input of [true, false]) {
+            const slots = (input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; i++) {
+                if (this.getExecSlotPlacement(input, slots[i])) continue; // sits on the edge, wherever that is
+                bottom = Math.max(bottom, this.getConnectionPos(input, i)[1] - this.pos[1]);
+            }
+        }
+        return [0, bottom ? bottom + LiteGraph.NODE_SLOT_HEIGHT * 0.5 : 0];
+    }
+
     /**
      * Adds an input attached to a widget, so a link can drive the widget's value.
      * @param {object|string} widgetOrName

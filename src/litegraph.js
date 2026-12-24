@@ -1080,6 +1080,9 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Panel.Width", name: "Side panel width (px)", type: "number", default: null, hidden: true, min: 160, max: 2000, step: 10, unit: "px", tooltip: "The side panel's width, set by dragging its edge. Empty: the default width." });
             this.settings.define({ id: "LiteGraph.Panel.Collapsed", type: "json", name: "Collapsed panel sections", default: () => ({}), hidden: true, tooltip: "Which side panel sections are collapsed, remembered between visits." });
             this.settings.define({ id: "LiteGraph.Menu.Keyboard", name: "Context menu keyboard controls", type: "combo", options: [{ text: "Type to filter, arrows to move", value: "search" }, { text: "Arrows only, no filter", value: "navigate" }, { text: "Off: pointer only", value: "off" }], default: "search", tooltip: "Search and navigate menus, navigate without a filter, or use pointer controls only." });
+            this.settings.define({ id: "LiteGraph.Panel.NodeRemoved", name: "Node panel when its node is removed", type: "combo", default: "keep", options: [
+                { text: "Stay open for the next node", value: "keep" }, { text: "Close", value: "close" },
+            ], tooltip: "Removing the node shown in the details panel leaves the panel open and empty until you select another node, or closes it." });
             this.settings.define({ id: "LiteGraph.Panel.FollowSelection", name: "The node panel follows the selection", default: false, tooltip: "Selecting another node shows it in the open node panel. The ⌖ button in the panel toggles it." });
             this.settings.define({
                 id: "LiteGraph.Panel.AutoHide", name: "Panel auto-hide", type: "combo", default: "none",
@@ -1104,6 +1107,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Search.TypeWords", name: "Understand \"gives\" and \"takes\" in search", default: true, tooltip: "\"gives boolean\" and \"returns number\" filter by output type (like o:), \"takes string\" by input type (like i:)." });
             this.settings.define({ id: "LiteGraph.Search.Weights", name: "Node search ranking", type: "combo", options: Object.keys(NodeSearch.PRESETS).map((value) => ({ text: { balanced: "Balanced", strict: "Strict: text only", habit: "Habit: favourites and recents weigh more" }[value] ?? value, value })), default: "balanced", tooltip: "balanced: text first, then favourites, recents and frequency; strict: text only, no typo or subsequence matching; habit: favourites, recents and frequency weigh more." });
             this.settings.define({ id: "LiteGraph.Search.Sort", name: "Node search order", type: "combo", options: NodeSearch.SORT_MODES.map((value) => ({ text: { relevance: "Best match", az: "Title A–Z", category: "Category, then best match", recent: "Recently inserted", frequent: "Most inserted" }[value] ?? value, value })), default: "relevance", tooltip: "relevance: best match first; az: by title; category: by category, then relevance; recent: recently inserted first; frequent: most inserted first." });
+            this.settings.define({ id: "LiteGraph.Search.StrongFirst", name: "Matching names first in every search order", default: true, tooltip: "Whatever the order (A-Z, category, recent, most inserted), a node named what you typed comes first, then names that contain it, then matches in descriptions and the like. Off: the order alone decides." });
             this.settings.define({ id: "LiteGraph.Search.RememberUsage", name: "Remember inserted nodes for search ranking", default: true, tooltip: "Off: inserted types are not recorded, and recents and frequency no longer rank. Favourites still do." });
             // the search box (src/searchbox.js)
             this.settings.define({ id: "LiteGraph.Search.Limit", name: "Node search: results shown", type: "number", default: 100, min: 0, max: 2000, step: 10, tooltip: "0 shows every result. LGraphCanvas.search_limit, when set (not -1), takes precedence." });
@@ -1248,6 +1252,11 @@ export class LiteGraphClass {
         }
         if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
             this.settings.define({ id: "LiteGraph.Node.AutoInputWidgets", name: "Show automatic input widgets", default: true, tooltip: "Inputs of value types get an inline editor while they are not connected (a number field, a toggle…). Off: plain sockets." });
+        }
+        if (!this.settings.has("LiteGraph.Node.ResizeLimit")) {
+            this.settings.define({ id: "LiteGraph.Node.ResizeLimit", name: "Smallest node size when resizing", type: "combo", default: "free", options: [
+                { text: "Any size", value: "free" }, { text: "Keep sockets visible", value: "slots" }, { text: "Keep all content visible", value: "content" },
+            ], tooltip: "How far a node can be shrunk by dragging its corner. A node can have its own choice: Appearance, Smallest size in its menu." });
         }
         if (!this.settings.has("LiteGraph.Node.CustomOutputs")) {
             this.settings.define({ id: "LiteGraph.Node.CustomOutputs", name: "Allow custom outputs and output widgets", default: false,

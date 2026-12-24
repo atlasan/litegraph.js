@@ -1,4 +1,5 @@
 import { LiteGraph } from "../litegraph.js";
+import { LGraphNode } from "../lgraphnode.js";
 
 // built-in pack: node types registered below belong to "litegraph/interface" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -51,6 +52,36 @@ function finishWidgetDrag(node) {
     if (drag.transaction && drag.graph.isInTransaction) drag.graph.commitTransaction();
 }
 
+/** where a control starts: below the widgets shown for its properties (0 without any) */
+function controlTop(node) {
+    const rows = node.widgets?.filter((widget) => widget && !widget.options?.collapsedOnly).length ?? 0;
+    return rows ? node.getSlotsHeight() + rows * (LiteGraph.NODE_WIDGET_HEIGHT + 4) : 0;
+}
+
+/**
+ * For nodes that are one big control: draws it (`_drawControl(ctx, width, height)`) in the space
+ * its widgets leave, and keeps that space in the computed size.
+ */
+function reserveControl(type, minHeight) {
+    type.prototype.onDrawForeground = function(ctx) {
+        if (this.flags.collapsed) return;
+        const top = controlTop(this);
+        const height = this.size[1] - top;
+        if (top && height < 12) return; // no room left
+        if (top) ctx.translate(0, top);
+        this._drawControl(ctx, this.size[0], height);
+        if (top) ctx.translate(0, -top);
+    };
+    type.prototype.computeSize = function(out) {
+        const top = controlTop(this);
+        if (!top) return LGraphNode.prototype.computeSize.call(this, out);
+        const size = out ?? new Float32Array(2);
+        size[0] = LiteGraph.NODE_WIDTH;
+        size[1] = top + minHeight;
+        return size;
+    };
+}
+
 class WidgetButton {
 
     static title = "Button";
@@ -92,31 +123,28 @@ class WidgetButton {
         if (name === "text" && this.compactWidget) this.compactWidget.label = String(value);
     }
 
-    onDrawForeground(ctx) {
-        if (this.flags.collapsed) {
-            return;
-        }
+    _drawControl(ctx, width, height) {
         var margin = 10;
         ctx.fillStyle = "black";
         ctx.fillRect(
             margin + 1,
             margin + 1,
-            this.size[0] - margin * 2,
-            this.size[1] - margin * 2,
+            width - margin * 2,
+            height - margin * 2,
         );
         ctx.fillStyle = "#AAF";
         ctx.fillRect(
             margin - 1,
             margin - 1,
-            this.size[0] - margin * 2,
-            this.size[1] - margin * 2,
+            width - margin * 2,
+            height - margin * 2,
         );
         ctx.fillStyle = this.clicked ? "white" : this.mouseOver ? "#668" : "#334";
         ctx.fillRect(
             margin,
             margin,
-            this.size[0] - margin * 2,
-            this.size[1] - margin * 2,
+            width - margin * 2,
+            height - margin * 2,
         );
 
         if (this.properties.text || this.properties.text === 0) {
@@ -126,8 +154,8 @@ class WidgetButton {
             ctx.font = font_size + "px " + WidgetButton.font;
             ctx.fillText(
                 this.properties.text,
-                this.size[0] * 0.5,
-                this.size[1] * 0.5 + font_size * 0.3,
+                width * 0.5,
+                height * 0.5 + font_size * 0.3,
             );
             ctx.textAlign = "left";
         }
@@ -141,7 +169,7 @@ class WidgetButton {
     }
 
     onMouseDown(_event, pos, canvas) {
-        if (pos[0] <= 1 || pos[1] <= 1 || pos[0] >= this.size[0] - 2 || pos[1] >= this.size[1] - 2) return;
+        if (pos[0] <= 1 || pos[1] <= controlTop(this) + 1 || pos[0] >= this.size[0] - 2 || pos[1] >= this.size[1] - 2) return;
         // Apply cancellation and release to the same press, even outside the node.
         if (canvas?.pointer?.isDown) canvas.pointer.finally = () => this.onMouseUp();
         else this.captureInput(true);
@@ -167,6 +195,7 @@ class WidgetButton {
 
     static font = "Arial";
 }
+reserveControl(WidgetButton, 50);
 LiteGraph.registerNodeType("widget/button", WidgetButton);
 
 
@@ -207,17 +236,13 @@ class WidgetToggle {
         this.size = [160, 44];
     }
 
-    onDrawForeground(ctx) {
-        if (this.flags.collapsed) {
-            return;
-        }
-
-        var size = this.size[1] * 0.5;
+    _drawControl(ctx, width, height) {
+        var size = height * 0.5;
         var margin = 0.25;
-        var h = this.size[1] * 0.8;
+        var h = height * 0.8;
         ctx.font = this.properties.font || (size * 0.8).toFixed(0) + "px Arial";
         var w = ctx.measureText(this.title).width;
-        var x = (this.size[0] - (w + size)) * 0.5;
+        var x = (width - (w + size)) * 0.5;
 
         ctx.fillStyle = "#AAA";
         ctx.fillRect(x, h - size, size, size);
@@ -253,7 +278,7 @@ class WidgetToggle {
     onMouseDown(e, local_pos) {
         if (
             local_pos[0] > 1 &&
-            local_pos[1] > 1 &&
+            local_pos[1] > controlTop(this) + 1 &&
             local_pos[0] < this.size[0] - 2 &&
             local_pos[1] < this.size[1] - 2
         ) {
@@ -269,6 +294,7 @@ class WidgetToggle {
         }
     }
 }
+reserveControl(WidgetToggle, 40);
 LiteGraph.registerNodeType("widget/toggle", WidgetToggle);
 
 
@@ -304,10 +330,9 @@ class WidgetNumber {
         this.size = size;
     }
 
-    onDrawForeground(ctx) {
-        if (this.flags.collapsed) return;
-        var x = this.size[0] * 0.5;
-        var h = this.size[1];
+    _drawControl(ctx, width, height) {
+        var x = width * 0.5;
+        var h = height;
         if (h > 30) {
             ctx.fillStyle = WidgetNumber.markers_color;
             ctx.beginPath();
@@ -355,7 +380,7 @@ class WidgetNumber {
     }
 
     onMouseDown(event, pos, canvas) {
-        if (pos[1] < 0 || this.isWidgetLinked(this.compactWidget)) return;
+        if (pos[1] < controlTop(this) || this.isWidgetLinked(this.compactWidget)) return;
         if (this.prevent_up) {
             if (canvas?.pointer?.isDown) canvas.pointer.finally = () => { this.prevent_up = false; };
             return true;
@@ -364,7 +389,7 @@ class WidgetNumber {
         this._remainder = 0;
         this._numberDragged = false;
         startWidgetDrag(this, canvas, up => {
-            if (up.click_time < 200) this.stepValue(up.canvasY - this.pos[1] > this.size[1] * 0.5 ? -1 : 1);
+            if (up.click_time < 200) this.stepValue(this._stepAt(up.canvasY - this.pos[1]));
         });
         return true;
     }
@@ -375,6 +400,11 @@ class WidgetNumber {
         event.preventDefault();
         event.stopPropagation();
         return true;
+    }
+
+    /** which way a click at height y steps: the upper half of the control up, the lower half down */
+    _stepAt(y) {
+        return y > (controlTop(this) + this.size[1]) * 0.5 ? -1 : 1;
     }
 
     stepValue(steps) {
@@ -397,7 +427,7 @@ class WidgetNumber {
 
     onMouseUp(event, pos) {
         if (event && pos && this._widgetDrag && !this.prevent_up && !this._numberDragged && event.click_time < 200) {
-            this.stepValue(pos[1] > this.size[1] * 0.5 ? -1 : 1);
+            this.stepValue(this._stepAt(pos[1]));
         }
         this.prevent_up = false;
         finishWidgetDrag(this);
@@ -409,6 +439,7 @@ class WidgetNumber {
     static pixels_threshold = 10;
     static markers_color = "#666";
 }
+reserveControl(WidgetNumber, 60);
 LiteGraph.registerNodeType("widget/number", WidgetNumber);
 
 /* Combo ****************/
@@ -416,6 +447,7 @@ LiteGraph.registerNodeType("widget/number", WidgetNumber);
 class WidgetCombo {
 
     static title = "Combo";
+    static live = true; // a control: its widget is all it shows
     static def = {
         display_name: "Combo",
         description: "Choose a value from a list.",
@@ -472,6 +504,7 @@ LiteGraph.registerNodeType("widget/combo", WidgetCombo);
 class WidgetColor {
 
     static title = "Color";
+    static live = true; // a control: its widget is all it shows
     static def = {
         display_name: "Color",
         description: "Pick a colour and publish it as a colour value.",
@@ -542,15 +575,11 @@ class WidgetKnob {
         };
     }
 
-    onDrawForeground(ctx) {
-        if (this.flags.collapsed) {
-            return;
-        }
-
+    _drawControl(ctx, width, height) {
         const value = widgetPosition(this.properties.value, this.properties.min, this.properties.max);
-        const center_x = this.size[0] * 0.5;
-        const center_y = this.size[1] * 0.5;
-        const radius = Math.max(0, Math.min(this.size[0], this.size[1]) * 0.5 - 5);
+        const center_x = width * 0.5;
+        const center_y = height * 0.5;
+        const radius = Math.max(0, Math.min(width, height) * 0.5 - 5);
 
         ctx.globalAlpha = 1;
         ctx.save();
@@ -616,8 +645,9 @@ class WidgetKnob {
     }
 
     onMouseDown(event, _pos, canvas) {
-        const center = [this.pos[0] + this.size[0] * 0.5, this.pos[1] + this.size[1] * 0.5 + 20];
-        if (event.canvasY - this.pos[1] < 20 ||
+        const top = controlTop(this);
+        const center = [this.pos[0] + this.size[0] * 0.5, this.pos[1] + (top + this.size[1]) * 0.5 + 20];
+        if (event.canvasY - this.pos[1] < top + 20 ||
             LiteGraph.distance([event.canvasX, event.canvasY], center) > this.size[0] * 0.5) return false;
         this._dragY = event.canvasY;
         startWidgetDrag(this, canvas);
@@ -649,12 +679,14 @@ class WidgetKnob {
         }
     }
 }
+reserveControl(WidgetKnob, 80);
 LiteGraph.registerNodeType("widget/knob", WidgetKnob);
 
 
 class WidgetSliderGUI {
 
     static title = "Inner Slider";
+    static live = true; // a control: its widget is all it shows
     static def = {
         display_name: "Inner Slider",
         description: "Edit a number with a built-in slider.",
@@ -728,17 +760,17 @@ class WidgetHSlider {
         this.addProperty("value", 0.5, "number", {prevent_input_bind: true}); // readonly: false, 
     }
 
-    onDrawForeground(ctx) {
+    _drawControl(ctx, width, height) {
         const { min, max, value, color } = this.properties;
         const position = widgetPosition(value, min, max);
         ctx.globalAlpha = 1;
         ctx.lineWidth = 1;
         ctx.fillStyle = "#000";
-        ctx.fillRect(2, 2, this.size[0] - 4, this.size[1] - 4);
+        ctx.fillRect(2, 2, width - 4, height - 4);
 
         ctx.fillStyle = color;
         ctx.beginPath();
-        ctx.rect(4, 4, Math.max(0, this.size[0] - 8) * position, this.size[1] - 8);
+        ctx.rect(4, 4, Math.max(0, width - 8) * position, height - 8);
         ctx.fill();
     }
 
@@ -750,7 +782,7 @@ class WidgetHSlider {
     }
 
     onMouseDown(event, _pos, canvas) {
-        if (event.canvasY - this.pos[1] < 0 || !this.size[0]) return false;
+        if (event.canvasY - this.pos[1] < controlTop(this) || !this.size[0]) return false;
         this._dragX = event.canvasX;
         startWidgetDrag(this, canvas);
         return true;
@@ -775,6 +807,7 @@ class WidgetHSlider {
     }
 
 }
+reserveControl(WidgetHSlider, 26);
 LiteGraph.registerNodeType("widget/hslider", WidgetHSlider);
 
 
@@ -809,15 +842,16 @@ class WidgetProgress {
         this.setDirtyCanvas(true);
     }
 
-    onDrawForeground(ctx) {
+    _drawControl(ctx, width, height) {
         // border
         ctx.lineWidth = 1;
         ctx.fillStyle = this.properties.color;
         const value = this.getInputOrProperty("", "value");
         const position = value == null ? 0 : widgetPosition(value, this.properties.min, this.properties.max);
-        ctx.fillRect(2, 2, Math.max(0, this.size[0] - 4) * position, this.size[1] - 4);
+        ctx.fillRect(2, 2, Math.max(0, width - 4) * position, height - 4);
     }
 }
+reserveControl(WidgetProgress, 26);
 LiteGraph.registerNodeType("widget/progress", WidgetProgress);
 
 

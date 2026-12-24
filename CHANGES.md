@@ -3,6 +3,18 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Editor feedback, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback.md) · [What is next](agents/plans/2026-12-24-everyday-nodes-and-live-mode.md)
+  * **Exposed properties can be taken back.** The Input, Output and Widget buttons in Details and in the node menu now remove what they added; **Expose all** removes everything once all is exposed. The property keeps its value. Slots and widgets of the node type itself stay. In code: `node.unexposeSlotValue`, `node.removePropertyWidget`.
+  * **Search:** in the orders A–Z, Category, Recently inserted and Most inserted, a node named what you typed comes first, then names that contain it (`LiteGraph.Search.StrongFirst`). *button* in Category order listed JSON Parse and Gamepad before Button.
+  * **Smallest size when resizing** (`LiteGraph.Node.ResizeLimit`: any size, keep sockets visible, keep all content visible), also per node in **Appearance → Smallest size** and Details.
+  * Details stays open and empty when its node is removed, and shows the next node you select (`LiteGraph.Panel.NodeRemoved`: `close` closes it, as before).
+  * The unsaved draft bar goes away after 3 edits (`LiteGraph.Editor.DraftBarEdits`). The draft is kept, and **Restore earlier draft…** in the canvas menu brings the bar back. Before, new edits overwrote it in storage after 2 seconds.
+  * Combo, Color and Inner Slider show in Live mode.
+  * Fixed: widgets of nodes drawn whole in Live mode (`flags.live`, `static live`) were nearly transparent.
+  * Fixed: the arrow keys stopped on separators in menus.
+  * Fixed: a node's card stayed on the canvas after the node was removed.
+  * Fixed: Number, Knob, Button, Toggle, Horizontal Slider and Progress drew over the widgets added for their properties.
+
 * **Sockets are clicked where they are drawn.** A press took a 30 × 20 box around every socket, far more than its drawing; on a small node such as Sequence the boxes met in the middle and one press could hit an input and an output. Presses, right clicks, middle clicks and hover now use the drawn shape plus 2 units.
   * `LiteGraph.Canvas.SlotHitMargin` sets that margin (0: exactly the drawing), `LiteGraph.Canvas.SlotHitMarginTouch` (6) the one for a finger. The areas where a dragged link can be dropped are unchanged.
   * Fixed: a socket drawn over the resize corner started a resize. The nearest socket wins where areas overlap.

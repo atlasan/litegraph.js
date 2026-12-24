@@ -1080,6 +1080,8 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Node.TooltipHelpButton` | off | a **?** in node titles; hovering it shows the full description whatever the other settings |
 | `LiteGraph.Node.TooltipInteractive` | off | the node card is a DOM card you can hover into, select text in and **Edit** (title, description; one undo step each). Escape, blur or leaving closes it |
 | `LiteGraph.Node.TooltipStyle`, `TooltipFontSize`, `TooltipMaxWidth` | `classic`, 12, 310 | look of node, widget and socket cards; a card is as narrow as its text allows |
+| `LiteGraph.Node.ResizeLimit` | `free` | how far a node can be shrunk by its corner: `free`, `slots` (every socket stays on it) or `content` (sockets, labels and widgets). `node.flags.resize_limit` overrides it for one node |
+| `LiteGraph.Panel.NodeRemoved` | `keep` | the details panel when its node is removed: stays open for the next node selected, or `close` |
 | `LiteGraph.Canvas.SlotHitMargin` | 2 | how far around a drawn socket a press, right click or hover still counts as on it, in graph units; 0: exactly the drawing. Link drops keep their own, wider areas |
 | `LiteGraph.Canvas.SlotHitMarginTouch` | 6 | the same for a finger; `SlotHitMargin` is the minimum |
 | `LiteGraph.Canvas.LinkTooltip` | `hover` | the card on a link centre, or `off` |
@@ -1236,6 +1238,7 @@ A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywher
 |---|---|
 | `LiteGraph.Search.Weights` | `balanced` (default); `strict`: text only, no typos or letters in order, no habits (close to 0.18); `habit`: favourites, recents and frequency weigh more |
 | `LiteGraph.Search.Sort` | `relevance` (default), `az` (title), `category` (then relevance), `recent` (recently inserted first), `frequent` (most inserted first) |
+| `LiteGraph.Search.StrongFirst` | on: in every order, the node named what you typed comes first, then names that contain it, then the rest. Off: the order alone decides |
 | `LiteGraph.Search.RememberUsage` | on (default) / off |
 
 From code: `LiteGraph.nodeSearch.configure({preset, weights, sort, fuzzy, halfLife})` (`null` returns an option to its setting; a weight set to `null` drops its override; `NodeSearch.WEIGHTS` lists the weights and `NodeSearch.PRESETS` the presets), `search(text, {sort, node, now})`, and `registerRanker(id, (def, state) => points, {weight})` for a term of your own, such as "used in this project" (`state` has the usage snapshot, the source node's definition, the query and the context; the disposer removes it). Results have `favorite`.
@@ -1460,7 +1463,7 @@ canvas.events.on("viewport-changed", (e) => e.detail.scale);
 
 - **`graph-changed`** fires once per recorded change (one per transaction). Edits from code that record no history entry (`setProperty`, a widget value set by code) are reported once, after the current step. A change inside a subgraph also reaches the root graph with kind `"subgraph"`. A load reports `kind: "configure"`.
 - **Modified:** a loaded document is clean; any change makes it modified; `markSaved()` cleans it, and undo back to the saved revision cleans it too. The Editor shows "• modified" and prefixes the page title.
-- **Draft autosave (Editor):** the modified document is written to `localStorage` (`litegraph.editor.draft`) 2 s after the last change; after a reload the Editor offers to restore it and never restores silently. Settings `LiteGraph.Editor.Autosave`, `LiteGraph.Editor.AutosaveDelay`; `DraftAutosave` is usable on its own.
+- **Draft autosave (Editor):** the modified document is written to `localStorage` (`litegraph.editor.draft`) 2 s after the last change; after a reload the Editor offers to restore it and never restores silently. Settings `LiteGraph.Editor.Autosave`, `LiteGraph.Editor.AutosaveDelay`; `DraftAutosave` is usable on its own. The bar goes away after `LiteGraph.Editor.DraftBarEdits` edits (3; 0: never), and **Restore earlier draft…** in the canvas menu brings it back: the earlier draft has its own copy (`litegraph.editor.draft.earlier`) until you restore or discard it.
 
 **Execution state** (`LiteGraph.ExecutionState`, protocol `v: 1`): one message shape for the page and the runner.
 

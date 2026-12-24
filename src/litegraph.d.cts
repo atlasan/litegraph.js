@@ -1425,6 +1425,18 @@ export declare class LGraphNode {
     attachSlotWidget(input: boolean, index: number, options?: { widget?: IWidget; type?: string; value?: unknown }): IWidget | null;
     exposeSlotValue(input: boolean, name: string, widget?: IWidget, slotType?: string): INodeInputSlot | INodeOutputSlot | null;
     bindPropertyWidget(property: string, widget?: IWidget): IWidget | null;
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input: boolean, name: string, widget?: IWidget): INodeInputSlot | INodeOutputSlot | null;
+    /** removes the slot exposeSlotValue added, with its links; false for a slot of the node type */
+    unexposeSlotValue(input: boolean, name: string, widget?: IWidget): boolean;
+    /** true when a property's widget was added in the editor */
+    isPropertyWidgetRemovable(property: string): boolean;
+    /** removes the widget bindPropertyWidget added; the property keeps its value */
+    removePropertyWidget(property: string): boolean;
+    /** how far the node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit(): "free" | "slots" | "content";
+    /** the smallest size a resize by hand may give, or null for no limit */
+    getMinResize(limit?: "free" | "slots" | "content"): number[] | null;
     /** adds an input on the widget's row; while linked the widget is disabled and the link drives it */
     addWidgetInput(widgetOrName: IWidget | string, type?: string): INodeInputSlot | null;
     /** the linked input's data when connected, else the widget value */

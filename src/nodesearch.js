@@ -677,7 +677,8 @@ export class NodeSearch {
     /**
      * Sorts results in place: `relevance` (score, then title, then type), `az` (title), `category`
      * (category path, then relevance), `recent` (newest recent first, the rest by relevance),
-     * `frequent` (frecency, then relevance). Results need `type`, `score` and `def`; `id` (the
+     * `frequent` (frecency, then relevance). In the last four, results whose name is or holds the
+     * words typed come first (`LiteGraph.Search.StrongFirst`; `text`, set by search()). Results need `type`, `score` and `def`; `id` (the
      * usage key, a provider item's key) defaults to `type`.
      * @param {Array<{type: string, id?: string, score: number, def?: object}>} results
      * @param {string} [mode]
@@ -698,6 +699,12 @@ export class NodeSearch {
                 ? usage.recent.get(id(result)) ?? Infinity
                 : -usage.frecency(id(result))]));
             compare = (a, b) => (key.get(a) - key.get(b)) || relevance(a, b);
+        }
+        if (mode !== "relevance" && NodeSearch._setting("LiteGraph.Search.StrongFirst") !== false) {
+            // what was typed comes before the order: the exact name, then names that hold it, then the rest
+            const grade = ({ text }) => (text >= 85 ? 0 : text >= 42 ? 1 : 2);
+            const ordered = compare;
+            compare = (a, b) => (a.text === undefined || b.text === undefined ? 0 : grade(a) - grade(b)) || ordered(a, b);
         }
         return results.sort(compare);
     }
@@ -1720,6 +1727,7 @@ export class NodeSearch {
             ...(query.filters?.i ?? []).filter(Boolean).map((type) => ({ from: "output", type })),
             ...(query.filters?.o ?? []).filter(Boolean).map((type) => ({ from: "input", type })),
         ];
+        const words = NodeSearch._prepareTerms(query).length;
         const results = [];
         const others = [];
         const consider = (def, extra) => {
@@ -1730,6 +1738,7 @@ export class NodeSearch {
             if (!scored) return;
             const id = extra.id;
             const result = { kind: extra.kind, id, type: def.type, score: scored.score + this.rankBonus(def, state), def, ranges: scored.ranges, favorite: state.usage.favorites.has(id) };
+            if (words) result.text = scored.score / words; // how well the words match, 100: the exact title
             if (extra.provider) { result.provider = extra.provider; result.item = extra.item; }
             if (contexts.length) {
                 let lowest = Infinity;

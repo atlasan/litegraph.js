@@ -2052,6 +2052,11 @@ export class LGraphCanvas {
                 var min_size = this.free_resize?(this.node_min_size ?? LiteGraph.NODE_MIN_SIZE):this.resizing_node.computeSize(); //this.resizing_node.size_basic; // .computeSize();
                 desired_size[0] = Math.max( min_size[0], desired_size[0] );
                 desired_size[1] = Math.max( min_size[1], desired_size[1] );
+                const limit = this.resizing_node.getMinResize?.();
+                if (limit) {
+                    desired_size[0] = Math.max(limit[0], desired_size[0]);
+                    desired_size[1] = Math.max(limit[1], desired_size[1]);
+                }
                 this.resizing_node.setSize( desired_size );
 
                 this.canvas.style.cursor = "se-resize";
@@ -3113,7 +3118,9 @@ export class LGraphCanvas {
             def_cb: this.onNodeSelected
         }, node);
         // an open node panel follows the selection when its pin is on (setting LiteGraph.Panel.FollowSelection)
-        if (node && this.node_panel && this.node_panel.node !== node && LiteGraph.settings?.has?.("LiteGraph.Panel.FollowSelection") && LiteGraph.settings.get("LiteGraph.Panel.FollowSelection")) {
+        // and one left empty by a removed node (LiteGraph.Panel.NodeRemoved) shows the next node selected
+        if (node && this.node_panel && this.node_panel.node !== node &&
+            (this.node_panel.node === null || LiteGraph.settings?.get?.("LiteGraph.Panel.FollowSelection"))) {
             this.openNodePanel(node);
         }
     }
@@ -5422,7 +5429,8 @@ export class LGraphCanvas {
                 }
             }
 
-            const tipNode = this.node_over && !this._space_pan && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode && !this._contextMenuOpen()
+            // a node that left the graph under a still pointer shows no card
+            const tipNode = this.node_over?.graph === this.graph && !this._space_pan && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode && !this._contextMenuOpen()
                 && this.tooltipWanted(this.node_over) ? this.node_over : null;
             // the interactive card (LiteGraph.Node.TooltipInteractive) replaces the drawn node card; sockets and widgets stay drawn
             const interactive = tipNode && LiteGraph.settings?.get("LiteGraph.Node.TooltipInteractive") === true && !(this.over_slot?.node === tipNode) && !this.over_widget;
@@ -6391,7 +6399,8 @@ export class LGraphCanvas {
                 }
                 if( node.widgets_start_y != null )
                     widgets_y = node.widgets_start_y;
-                this.drawNodeWidgets(
+                this._drawNodeWidgetsWithAlpha(
+                    editor_alpha,
                     node,
                     widgets_y,
                     ctx,
@@ -6488,7 +6497,7 @@ export class LGraphCanvas {
             if (widget) {
                 ctx.save();
                 ctx.translate(LiteGraph.NODE_TITLE_HEIGHT - 3, 0);
-                this.drawNodeWidgets(node, -LiteGraph.NODE_TITLE_HEIGHT + 3, ctx, this.node_widget?.[1],
+                this._drawNodeWidgetsWithAlpha(editor_alpha, node, -LiteGraph.NODE_TITLE_HEIGHT + 3, ctx, this.node_widget?.[1],
                     { widget, width: node._collapsed_width - LiteGraph.NODE_TITLE_HEIGHT + 2 });
                 ctx.restore();
             }
@@ -8238,6 +8247,20 @@ export class LGraphCanvas {
     }
 
     /**
+     * Draws a node's widgets with the node's own opacity. Widgets read `editor_alpha`, which
+     * Live mode leaves near zero, while a node drawn whole in Live mode stays opaque.
+     */
+    _drawNodeWidgetsWithAlpha(alpha, ...args) {
+        const editorAlpha = this.editor_alpha;
+        this.editor_alpha = alpha;
+        try {
+            this.drawNodeWidgets(...args);
+        } finally {
+            this.editor_alpha = editorAlpha;
+        }
+    }
+
+    /**
      * draws the widgets stored inside a node
      * @method drawNodeWidgets
      **/
@@ -9811,7 +9834,7 @@ export class LGraphCanvas {
                     const button = element.ownerDocument.createElement("button");
                     button.type = "button";
                     button.textContent = action.content;
-                    button.title = action.title ?? action.content;
+                    button.title = action.tooltip ?? action.title ?? action.content;
                     button.addEventListener("click", (event) => {
                         event.stopPropagation();
                         action.callback();
@@ -11529,7 +11552,16 @@ export class LGraphCanvas {
                 { id: "node.shapes", content: "Shapes", has_submenu: true, callback: LGraphCanvas.onMenuNodeShapes },
                 { id: "node.tooltip", content: "Edit tooltip…", callback: (_item, _opts, event) => this.editNodeTooltip(node, event) },
             ];
-            if (node.resizable !== false) appearance.push({ id: "node.resize", content: "Resize", callback: LGraphCanvas.onMenuResizeNode });
+            if (node.resizable !== false) {
+                appearance.push({ id: "node.resize", content: "Resize", callback: LGraphCanvas.onMenuResizeNode });
+                const own = node.flags?.resize_limit;
+                appearance.push({ id: "node.resize-limit", content: "Smallest size", submenu: {
+                    options: [["Use default", undefined], ["Any size", "free"], ["Keep sockets visible", "slots"], ["Keep all content visible", "content"]].map(([content, value]) => ({
+                        content: (own === value ? "✓ " : "") + content,
+                        callback: () => this.setNodesResizeLimit(Object.values(this.selected_nodes).includes(node) ? Object.values(this.selected_nodes) : [node], value),
+                    })),
+                } });
+            }
             options.push({ id: "node.appearance", content: "Appearance", submenu: { options: appearance, extra: node } });
         }
 
@@ -11607,6 +11639,23 @@ export class LGraphCanvas {
         return options;
     }
 
+    /** how small nodes can be made by hand (`free`, `slots`, `content`, or undefined for the setting); grows those below it; one undo step */
+    setNodesResizeLimit(nodes, limit) {
+        const graph = this.graph;
+        if (this.read_only || !graph || !nodes?.length) return;
+        graph.transact("Smallest size", () => {
+            for (const node of nodes) {
+                node.flags ??= {};
+                if (limit === undefined) delete node.flags.resize_limit;
+                else node.flags.resize_limit = limit;
+                const min = node.getMinResize?.();
+                if (min && !node.flags.collapsed) node.setSize([Math.max(min[0], node.size[0]), Math.max(min[1], node.size[1])]);
+            }
+            graph.onGraphChanged?.({ action: "nodeResizeLimit" });
+        });
+        this.setDirty(true, true);
+    }
+
     setSelectedInputWidgetVisibility(node, visible) {
         const graph = this.graph;
         if (this.read_only || !graph || node.graph !== graph) return;
@@ -11640,8 +11689,20 @@ export class LGraphCanvas {
     getBulkExposureOptions(node) {
         const names = Object.keys(node.properties ?? {}).filter((name) => !node.getPropertyInfo(name)?.hidden);
         return ["Inputs", "Outputs", "Widgets"].map((label, side) => {
-            const eligible = names.filter((name) => !this.getValueExposureOptions(node, name)[side].disabled);
+            const actions = names.map((name) => ({ name, action: this.getValueExposureOptions(node, name)[side] }));
+            const eligible = actions.filter(({ action }) => !action.disabled && !action.exposed).map(({ name }) => name);
+            const removable = actions.filter(({ action }) => !action.disabled && action.exposed).map(({ action }) => action);
             const refused = side === 1 && !node.canCreateCustomOutputs?.();
+            // everything is exposed: the same button takes it back
+            if (!eligible.length && removable.length) {
+                return {
+                    content: "Remove " + label.toLowerCase(),
+                    className: ["lg-bind-input", "lg-bind-output", "lg-bind-widget"][side] + " lg-bind-active",
+                    tooltip: "Remove the " + label.toLowerCase() + " added for properties",
+                    disabled: false,
+                    callback: () => this.editSlotBinding(node, () => removable.map((action) => action.remove()).some(Boolean)),
+                };
+            }
             return {
                 content: label,
                 className: ["lg-bind-input", "lg-bind-output", "lg-bind-widget"][side],
@@ -11653,6 +11714,7 @@ export class LGraphCanvas {
                         const result = side === 2 ? node.bindPropertyWidget(name) : node.exposeSlotValue(side === 0, name);
                         if (result) changed = true;
                     }
+                    if (changed) node.autoSize(true);
                     return changed;
                 }),
             };
@@ -11666,26 +11728,50 @@ export class LGraphCanvas {
         const boundWidget = widget ?? node.widgets?.find((item) => item.options?.property === property);
         const actions = [true, false].map((input) => {
             const side = input ? "input" : "output";
-            const slots = input ? node.inputs : node.outputs;
-            const attached = (input ? node.getSlotFromWidget(boundWidget) : node.getOutputFromWidget(boundWidget)) ??
-                slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property)));
+            const attached = node.getExposedSlot(input, name, boundWidget);
+            if (attached?.removable) {
+                const remove = () => node.unexposeSlotValue(input, name, boundWidget);
+                return {
+                    content: "Remove " + side,
+                    className: `lg-bind-${side} lg-bind-active`,
+                    tooltip: `Remove this ${side}` + (attached.link != null || attached.links?.length ? " and its links" : ""),
+                    disabled: false,
+                    exposed: true,
+                    remove,
+                    callback: () => this.editSlotBinding(node, remove),
+                };
+            }
             const refused = !input && !attached && !node.canCreateCustomOutputs?.();
             return {
                 content: input ? "Input" : "Output",
                 className: `lg-bind-${side}${attached ? " lg-bind-active" : ""}`,
-                tooltip: attached ? "Already exposed as " + side : refused ? LGraphCanvas.CUSTOM_OUTPUTS_OFF : "Expose as " + side,
+                tooltip: attached ? `This ${side} is part of the node` : refused ? LGraphCanvas.CUSTOM_OUTPUTS_OFF : "Expose as " + side,
                 disabled: !!attached || refused || (input ? !!(info?.readonly || info?.prevent_input_bind) : !!info?.prevent_output_bind),
                 callback: () => this.editSlotBinding(node, () => node.exposeSlotValue(input, name, widget)),
             };
         });
         if (!widget) {
             const attached = !!node.widgets?.some((item) => item.options?.property === name);
-            actions.push({
+            const remove = () => node.removePropertyWidget(name);
+            if (attached && node.isPropertyWidgetRemovable(name)) actions.push({
+                content: "Remove widget",
+                className: "lg-bind-widget lg-bind-active",
+                tooltip: "Remove this widget; the property keeps its value",
+                disabled: false,
+                exposed: true,
+                remove,
+                callback: () => this.editSlotBinding(node, remove),
+            });
+            else actions.push({
                 content: "Widget",
                 className: `lg-bind-widget${attached ? " lg-bind-active" : ""}`,
-                tooltip: attached ? "Already shown as a widget" : "Show a widget for this property",
+                tooltip: attached ? "This widget is part of the node" : "Show a widget for this property",
                 disabled: attached || !!info?.readonly || !node.getSlotWidgetType(info?.widget ?? info?.type),
-                callback: () => this.editSlotBinding(node, () => node.bindPropertyWidget(name)),
+                callback: () => this.editSlotBinding(node, () => {
+                    const bound = node.bindPropertyWidget(name);
+                    if (bound) node.autoSize(true); // room for its row
+                    return bound;
+                }),
             });
         } else if (!property) {
             actions.push({
