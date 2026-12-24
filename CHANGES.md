@@ -3,6 +3,13 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Editor feedback from nunuStudio, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback-2.md)
+  * Fixed: **Properties → varname** on a Variable threw `choices.map is not a function`, and the editor did not open. Choices of a property or prompt now take every shape LiteGraph allows: an array, an enum object (key shown, value stored), a function that returns one of those, or a built-in list name. `PanelBuilder.normalizeChoices` gives them as `{value, label}` and never throws. An enum whose `values` is a function opens a select too, and an enum object now preselects the stored value.
+  * **Alt + drag clones a node** and drags the copy, as in classic LiteGraph and ComfyUI; Shift as well keeps the copy's input links. Settings `LiteGraph.Canvas.AltDragClone` and `LiteGraph.Canvas.AltDragCloneKeepInputs`, both on. Before, it needed `LiteGraph.alt_drag_do_clone_nodes = true`, which only the demo editor set. The legacy flags now default to `null` (follow the settings); `true` or `false` still override them.
+  * **Slots are coloured by type** (`LiteGraph.Canvas.SlotTypeColors`, on): the colour of the type's links, for the declared type or, on a slot of any type such as a Variable set to *any* or a Watch, the type of its link, else of its value. Unconnected slots are darker. A slot's `color_on` / `color_off` and `default_connection_color_byType` still win. Off gives the classic grey and green.
+  * **Socket hover card:** the slot name is larger. Before a value exists the card shows only the name, without "no value yet"; the plain tooltip drops that line too.
+  * Removed a leftover `console.warn` from the node Properties menu.
+
 * **Editor feedback, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback.md) · [What is next](agents/plans/2026-12-24-everyday-nodes-and-live-mode.md)
   * **Exposed properties can be taken back.** The Input, Output and Widget buttons in Details and in the node menu now remove what they added; **Expose all** removes everything once all is exposed. The property keeps its value. Slots and widgets of the node type itself stay. In code: `node.unexposeSlotValue`, `node.removePropertyWidget`.
   * **Search:** in the orders A–Z, Category, Recently inserted and Most inserted, a node named what you typed comes first, then names that contain it (`LiteGraph.Search.StrongFirst`). *button* in Category order listed JSON Parse and Gamepad before Button.

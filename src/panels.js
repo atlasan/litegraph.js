@@ -132,7 +132,7 @@ function panelTextEditor(ctx) {
     input.readOnly = !!ctx.readonly;
     input.setAttribute("aria-label", ctx.options.label || ctx.name);
     PanelBuilder.setTextLimits(input, options);
-    if (!flexible && options.choices) input.addEventListener("focus", () => PanelBuilder.suggest(input, panelChoices(ctx).map((choice) => choice.value)));
+    if (!flexible && options.choices) input.addEventListener("focus", () => PanelBuilder.suggest(input, panelChoices(ctx)));
     const grow = () => {
         if (!flexible) return;
         const multiline = PanelBuilder.useMultiline(input.value, options);
@@ -475,10 +475,7 @@ const PANEL_CHOICE_SOURCES = {
 };
 
 function panelChoices(ctx) {
-    let source = ctx.options.choices;
-    if (typeof source === "string") source = PANEL_CHOICE_SOURCES[source];
-    if (typeof source === "function") source = source(ctx);
-    return (Array.isArray(source) ? source : []).map((c) => (c && typeof c === "object" ? { value: String(c.value), label: c.label ?? "" } : { value: String(c), label: "" }));
+    return PanelBuilder.normalizeChoices(ctx.options.choices, ctx);
 }
 
 /**
@@ -731,8 +728,36 @@ export class PanelBuilder {
         return !flexible || event.ctrlKey || event.metaKey || (!event.shiftKey && !PanelBuilder.useMultiline(input.value, options));
     }
 
-    /** offers `choices` while typing in `input`; other texts stay possible */
-    static suggest(input, choices) {
+    /**
+     * The choices of a property or prompt as `[{ value, label }]`, from any shape LiteGraph allows:
+     * an array (of texts, or of `{ value, label }`), an object (an enum map: each key is offered, its
+     * value is the label), the name of a built-in source (`"nodeTypes"`, `"slotTypes"`, ...) or a
+     * function of `ctx` that returns one of those. Anything else gives no choices; it never throws.
+     */
+    static normalizeChoices(source, ctx = {}) {
+        if (typeof source === "string") source = PANEL_CHOICE_SOURCES[source];
+        if (typeof source === "function") {
+            try {
+                source = source(ctx);
+            } catch (error) {
+                LiteGraph.log_warn?.("panels", "normalizeChoices", "choices function failed", error);
+                source = null;
+            }
+        }
+        if (source instanceof Set || source instanceof Map) source = source instanceof Map ? Object.fromEntries(source) : [...source];
+        if (source && typeof source === "object" && !Array.isArray(source)) {
+            return Object.entries(source).map(([key, label]) => ({ value: key, label: label == null || typeof label === "object" ? "" : String(label) }));
+        }
+        if (!Array.isArray(source)) return [];
+        return source.filter((c) => c != null).map((c) => (typeof c === "object" ? { value: String(c.value ?? ""), label: c.label ?? "" } : { value: String(c), label: "" }));
+    }
+
+    /**
+     * offers `choices` while typing in `input`; other texts stay possible. `choices` takes every
+     * shape `normalizeChoices` does; `ctx` is passed to a function source.
+     */
+    static suggest(input, choices, ctx) {
+        choices = PanelBuilder.normalizeChoices(choices, ctx);
         const doc = input.ownerDocument;
         let list = input._suggestions;
         if (!list) {
@@ -743,7 +768,8 @@ export class PanelBuilder {
         }
         list.replaceChildren(...choices.map((choice) => {
             const option = panelEl(doc, "option");
-            option.value = String(choice);
+            option.value = choice.value;
+            if (choice.label) option.label = choice.label;
             return option;
         }));
     }
