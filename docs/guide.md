@@ -819,6 +819,8 @@ LiteGraph.registerValueType("percent", {
 | `code` | | text | the code pad |
 | `resource` | `file`, `url`, `texture`, `image` | text | text, plus a "…" button when `options.pick(ctx)` is given |
 
+**Choices of a property** (`values` of an `enum`, `choices` offered while typing a text) take every shape: an array of texts or of `{value, label}`, an object (an enum map: the key is shown and picked, its value is stored, as in `basic/variable`'s `container`), a function of `{target, name, options}` that returns one of those, or the name of a built-in list (`nodeTypes`, `linkStyles`, `slotTypes`). `PanelBuilder.normalizeChoices(source, ctx)` turns any of them into `[{value, label}]` and never throws.
+
 **Customizing, from the broadest change to the narrowest:**
 1. **Change a type everywhere:** `registerValueType("number", {...LiteGraph.getValueType("number"), editor: "slider"}, {replace: true})`. The disposer it returns restores the built-in type.
 2. **Change how a type is edited in panels:** `LiteGraph.registerPanelEditor(name, {create(ctx) {...}})` (see [Panels](#panels)).
@@ -1075,13 +1077,15 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Node.TooltipMode` | `hover` | when the node card shows: `hover`, `title` (title bar hover), `selected`, `selected-title`, `off` |
 | `LiteGraph.Node.TooltipWidgets`, `TooltipSockets` | `node` | widget and socket cards: like the node card, always on `hover`, or `off` |
 | `LiteGraph.Node.TooltipContent` | `full` | `full` (description and usage), `short` (title, type and category), `short-full` |
-| `LiteGraph.Node.SocketCard` | `value` | the card on socket hover: the link centre's value card (name, type tag, coloured value, *no value yet* before a run), beside the socket; `tooltip`: the plain text card |
+| `LiteGraph.Node.SocketCard` | `value` | the card on socket hover: the link centre's value card (the name in a larger font, type tag, coloured value; only the name before a value exists), beside the socket; `tooltip`: the plain text card |
 | `LiteGraph.Node.TooltipShowMode` | off | add the node mode to short cards |
 | `LiteGraph.Node.TooltipHelpButton` | off | a **?** in node titles; hovering it shows the full description whatever the other settings |
 | `LiteGraph.Node.TooltipInteractive` | off | the node card is a DOM card you can hover into, select text in and **Edit** (title, description; one undo step each). Escape, blur or leaving closes it |
 | `LiteGraph.Node.TooltipStyle`, `TooltipFontSize`, `TooltipMaxWidth` | `classic`, 12, 310 | look of node, widget and socket cards; a card is as narrow as its text allows |
 | `LiteGraph.Node.ResizeLimit` | `free` | how far a node can be shrunk by its corner: `free`, `slots` (every socket stays on it) or `content` (sockets, labels and widgets). `node.flags.resize_limit` overrides it for one node |
 | `LiteGraph.Panel.NodeRemoved` | `keep` | the details panel when its node is removed: stays open for the next node selected, or `close` |
+| `LiteGraph.Canvas.SlotTypeColors` | `true` | slots are filled with their type's link colour: the declared type, or for a slot of any type (a Variable set to *any*, a Watch) its link's type, else the type of its value; unconnected slots are darker. A slot's `color_on` / `color_off` and the canvas palettes by type still win. Off: the classic grey and green |
+| `LiteGraph.Canvas.AltDragClone`, `AltDragCloneKeepInputs` | `true`, `true` | Alt + drag on a node adds a copy and drags it; with Shift too the copy keeps the original's input links. The legacy flags `LiteGraph.alt_drag_do_clone_nodes` and `alt_shift_drag_connect_clone_with_input` override them when set to `true` or `false` (`null`, the default, follows the settings) |
 | `LiteGraph.Canvas.SlotHitMargin` | 2 | how far around a drawn socket a press, right click or hover still counts as on it, in graph units; 0: exactly the drawing. Link drops keep their own, wider areas |
 | `LiteGraph.Canvas.SlotHitMarginTouch` | 6 | the same for a finger; `SlotHitMargin` is the minimum |
 | `LiteGraph.Canvas.LinkTooltip` | `hover` | the card on a link centre, or `off` |
@@ -1291,6 +1295,7 @@ To keep a helper node out of Search, Add Node and the Nodes palette, give its cl
 | Empty canvas or a group's body | hold a key and click | places the node mapped to that key (defaults 1 number, 2 string, 3 boolean, 4 watch, 5 console) and selects it, as one undo step, where the graph accepts its type | `LiteGraph.Canvas.QuickNodes`, `LiteGraph.Canvas.QuickNodes.Enabled` | extension |
 | Group body | drag | pans, like empty canvas (Ctrl+drag box-selects) | | core |
 | Group title | drag | moves the group with what is inside it | | core |
+| Node | Alt + drag (add Shift to keep its input links) | adds a copy of the node and drags the copy, as one undo step | `LiteGraph.Canvas.AltDragClone`, `LiteGraph.Canvas.AltDragCloneKeepInputs` | core |
 | Group body | Alt + drag | moves the group | | core |
 | Dragged nodes, reroutes or a group | hold Space | pans the view with the pointer while the dragged items stay under it; release Space to move them again | `LiteGraph.Canvas.DragPan.SpacePan` | core |
 | Dragged nodes, reroutes or a group | near or past the canvas edge | pans the view that way while the pointer stays there | `LiteGraph.Canvas.DragPan.Enabled` | core |

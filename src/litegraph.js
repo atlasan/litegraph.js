@@ -263,8 +263,8 @@ export class LiteGraphClass {
         links_ontop: false,
     };
 
-    alt_drag_do_clone_nodes = false; // [true!] very handy, ALT click to clone and drag the new node
-    alt_shift_drag_connect_clone_with_input = true; // [true!] very handy, when cloning, keep input connections with SHIFT
+    alt_drag_do_clone_nodes = null; // ALT drag on a node clones it and drags the copy. null follows the setting LiteGraph.Canvas.AltDragClone (on); true or false overrides it
+    alt_shift_drag_connect_clone_with_input = null; // with SHIFT too, the copy keeps the original's input links. null follows LiteGraph.Canvas.AltDragCloneKeepInputs (on)
 
     /**
      * Create the exec slots (`onTrigger`, `onExecuted`) when an event link is dropped on a node, and
@@ -1298,7 +1298,7 @@ export class LiteGraphClass {
                 tooltip: "Hovering the ? shows the full description, whatever the tooltip settings." });
             this.settings.define({ id: "LiteGraph.Node.SocketCard", name: "Socket hover card", type: "combo", default: "value", options: [
                 { text: "Value card, like the link centre", value: "value" }, { text: "Plain tooltip", value: "tooltip" },
-            ], tooltip: "The card shown on socket hover: name, type tag and the coloured value (\"no value yet\" before a run), or the plain text tooltip." });
+            ], tooltip: "The card shown on socket hover: the name in a larger font, the type tag and the coloured value (only the name before a value exists), or the plain text tooltip." });
             this.settings.define({ id: "LiteGraph.Canvas.LinkTooltip", name: "Link tooltips", type: "combo", default: "hover", options: [
                 { text: "On link centre hover", value: "hover" }, { text: "Off", value: "off" },
             ], tooltip: "Hovering a link's centre shows a card with the output name, its type and a sample of the value. Off: no card." });
@@ -1388,6 +1388,16 @@ export class LiteGraphClass {
                 "LiteGraph.Group.TitleOverlay": { low: false, high: true },
                 "LiteGraph.Canvas.Reroute.LinkMarkers": { low: "reroutes", high: "last" },
             });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.SlotTypeColors")) {
+            this.settings.define({ id: "LiteGraph.Canvas.SlotTypeColors", name: "Colour slots by their type", default: true,
+                tooltip: "Slots are filled with the colour of their type, the same as its links (LGraphCanvas.link_type_colors): the declared type, or for a slot that takes any type (a Variable set to any, a Watch) the type of its link, else of the value it holds. Unconnected slots are a darker shade. A slot's own color_on / color_off and the canvas palettes by type still win. Off: the classic grey and green slots." });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.AltDragClone")) {
+            this.settings.define({ id: "LiteGraph.Canvas.AltDragClone", name: "Alt + drag a node to clone it", default: true,
+                tooltip: "Holding Alt while pressing on a node adds a copy of it and drags the copy, as in classic LiteGraph and ComfyUI. Off: Alt + drag moves the node itself. The legacy flag LiteGraph.alt_drag_do_clone_nodes, when set to true or false, overrides this. Some desktops use Alt + drag to move windows; turn that off in the system to use this." });
+            this.settings.define({ id: "LiteGraph.Canvas.AltDragCloneKeepInputs", name: "Alt + Shift + drag keeps the clone's input links", default: true,
+                tooltip: "With Shift held as well, the copy is connected to the same sources as the original's inputs (event links excepted). Off: the copy starts unconnected. The legacy flag LiteGraph.alt_shift_drag_connect_clone_with_input, when set to true or false, overrides this." });
         }
         if (!this.settings.has("LiteGraph.Canvas.PanKey")) {
             this.settings.define({ id: "LiteGraph.Canvas.PanKey", name: "Hold to pan", type: "combo", default: "space",

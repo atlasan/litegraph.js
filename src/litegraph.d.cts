@@ -2044,6 +2044,14 @@ export declare class LGraphCanvas {
         }
     >;
     static link_type_colors: Record<string, string>;
+    /** a darker shade of a hex colour, as unconnected slots use it */
+    static dimColor(color: string): string;
+    /** whether slots are coloured by type (setting LiteGraph.Canvas.SlotTypeColors) */
+    slotTypeColors(): boolean;
+    /** the fill colour of a slot: its own colours, the palettes by type, then its declared or resolved type's colour */
+    slotFillColor(node: LGraphNode, slot: INodeSlot, isInput: boolean, typeColors?: boolean): string;
+    /** the link colour of a slot's declared or resolved type, or null */
+    slotTypeColor(node: LGraphNode, slot: INodeSlot, isInput: boolean): string | null;
     static gradients: object;
     /** -1 (default): the setting LiteGraph.Search.Limit decides */
     static search_limit: number;
@@ -4156,6 +4164,10 @@ export declare class PanelBuilder {
     /** builds the node details panel */
     static showNode(canvas: LGraphCanvas, node: LGraphNode): PanelElement;
     static extraEditors(): Record<string, PanelEditor>;
+    /** choices of any shape LiteGraph allows (array, enum object, function, built-in source name) as `{value, label}`; never throws */
+    static normalizeChoices(source: unknown, ctx?: { target?: LGraphNode; name?: string; options?: object }): { value: string; label: string }[];
+    /** offers `choices` (any shape `normalizeChoices` takes) while typing in `input` */
+    static suggest(input: HTMLInputElement, choices: unknown, ctx?: { target?: LGraphNode; name?: string; options?: object }): void;
 }
 /** Places panels: docking side and width (settings LiteGraph.Panel.Side / Width), resize handle. */
 export declare class PanelHost {

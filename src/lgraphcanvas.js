@@ -114,24 +114,28 @@ function tooltipLines(ctx, text, width, limit) {
 
 // All measurements are in CSS pixels, independent of graph zoom and device pixel ratio.
 function drawHoverCard(canvas, ctx, anchor, info) {
-    const { title, type, value, help, unset } = info;
+    const { title, type, value, help, unset, largeTitle } = info;
     const scale = canvas.ds.scale;
     const [left, top, width, height] = Array.from(canvas.visible_area, v => v * scale);
     const right = left + (width || canvas.cssWidth) - 8;
     const bottom = top + (height || canvas.cssHeight) - 8;
     const size = LiteGraph.settings?.get("LiteGraph.Node.TooltipFontSize") ?? 12;
     const small = Math.max(9, size - 2);
+    // info.largeTitle (socket cards): the name in a larger font than the type tag
+    const titleSize = largeTitle ? size + 3 : small;
+    const head = Math.max(titleSize, small);
     const pad = 10;
     const row = size + 5;
     const cx = anchor[0] * scale, cy = anchor[1] * scale;
     const maxWidth = Math.floor(Math.min(32 * size, right - left - 8)) - pad * 2;
     const space = Math.max(cy - top - 8, bottom - cy) - 16;
-    const maxRows = Math.min(8, Math.floor((space - pad * 2 - small - 7) / row));
+    const maxRows = Math.min(8, Math.floor((space - pad * 2 - head - 7) / row));
     if (maxWidth < 40 || maxRows < 1) return;
 
     ctx.save();
     ctx.scale(1 / scale, 1 / scale);
     const headerFont = "600 " + small + "px system-ui, sans-serif";
+    const titleFont = "600 " + titleSize + "px system-ui, sans-serif";
     const textFont = size + "px system-ui, sans-serif";
     const valueFont = "600 " + size + "px monospace";
     ctx.font = headerFont;
@@ -140,6 +144,7 @@ function drawHoverCard(canvas, ctx, anchor, info) {
     const typed = type === LiteGraph.EVENT ? "event" : (!type || type === "*" || /[,|]/.test(type)) && value != null ? runtimeType : type;
     const kind = LGraphCanvas.fitText(ctx, String(typed || ""), maxWidth * 0.55);
     const tagWidth = kind ? Math.ceil(measure(kind)) + 12 : 0;
+    ctx.font = titleFont;
     const label = LGraphCanvas.fitText(ctx, String(title ?? ""), maxWidth - tagWidth - 10);
     let contentWidth = Math.max(40, measure(label) + (kind ? tagWidth + 10 : 0));
     const lines = [];
@@ -159,7 +164,7 @@ function drawHoverCard(canvas, ctx, anchor, info) {
     append(help, textFont, "#e0e5ed");
 
     const w = Math.ceil(contentWidth) + pad * 2;
-    const h = pad * 2 + small + (lines.length ? 7 + row * lines.length : 0);
+    const h = pad * 2 + head + (lines.length ? 7 + row * lines.length : 0);
     let x = Math.max(left + 8, Math.min(cx - w / 2, right - w));
     const above = cy - 16 - h;
     let y = above >= top + 36 || cy + 16 + h > bottom ? Math.max(top + 8, above) : cy + 16;
@@ -194,23 +199,25 @@ function drawHoverCard(canvas, ctx, anchor, info) {
     ctx.globalAlpha = canvas.editor_alpha;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = headerFont;
-    ctx.fillStyle = "#c5cfdb";
-    ctx.fillText(label, x + pad, y + pad + small / 2);
+    const mid = y + pad + head / 2;
+    ctx.font = titleFont;
+    ctx.fillStyle = largeTitle ? "#e6edf5" : "#c5cfdb";
+    ctx.fillText(label, x + pad, mid);
     if (kind) {
         const tx = x + w - pad - tagWidth;
+        ctx.font = headerFont;
         ctx.fillStyle = "#2d3645";
         ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(tx, y + pad - 3, tagWidth, small + 6, 4);
-        else ctx.rect(tx, y + pad - 3, tagWidth, small + 6);
+        if (ctx.roundRect) ctx.roundRect(tx, mid - small / 2 - 3, tagWidth, small + 6, 4);
+        else ctx.rect(tx, mid - small / 2 - 3, tagWidth, small + 6);
         ctx.fill();
         ctx.fillStyle = "#bacbe1";
-        ctx.fillText(kind, tx + 6, y + pad + small / 2);
+        ctx.fillText(kind, tx + 6, mid);
     }
     for (const [i, line] of lines.entries()) {
         ctx.font = line.font;
         ctx.fillStyle = line.color;
-        ctx.fillText(line.line, x + pad, y + pad + small + 7 + (i + 0.5) * row);
+        ctx.fillText(line.line, x + pad, y + pad + head + 7 + (i + 0.5) * row);
     }
     ctx.restore();
 }
@@ -1300,7 +1307,8 @@ export class LGraphCanvas {
             }
 
             // clone node ALT dragging
-            if (LiteGraph.alt_drag_do_clone_nodes && e.altKey && node && this.allow_interaction && !skip_action && !this.read_only) {
+            if (e.altKey && node && this.allow_interaction && !skip_action && !this.read_only &&
+                (LiteGraph.alt_drag_do_clone_nodes ?? LiteGraph.settings?.get("LiteGraph.Canvas.AltDragClone") ?? true)) {
                 LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "cloning node");
                 let original_node = node;
                 let cloned = node.clone();
@@ -1311,7 +1319,7 @@ export class LGraphCanvas {
                 if (cloned && this.graph.add(cloned,false,{doCalcSize: false})) {
                     node = cloned;
 
-                    if( LiteGraph.alt_shift_drag_connect_clone_with_input && e.shiftKey ) {
+                    if (e.shiftKey && (LiteGraph.alt_shift_drag_connect_clone_with_input ?? LiteGraph.settings?.get("LiteGraph.Canvas.AltDragCloneKeepInputs") ?? true)) {
                         // process links
                         LiteGraph.log_verbose("lgraphcanvas", "processMouseDown", "altCloned",original_node,node);
                         if (original_node.inputs && original_node.inputs.length) {
@@ -6158,6 +6166,7 @@ export class LGraphCanvas {
         var max_y = 0;
         var slot_pos = new Float32Array(2); // to reuse
         var doStroke;
+        const slotTypeColors = this.slotTypeColors();
 
         // render inputs and outputs
         if (!node.flags.collapsed) {
@@ -6174,15 +6183,7 @@ export class LGraphCanvas {
                         ctx.globalAlpha = 0.4 * editor_alpha;
                     }
 
-                    ctx.fillStyle =
-                        slot.link != null
-                            ? slot.color_on ||
-                                this.default_connection_color_byType[slot_type] ||
-                                this.default_connection_color.input_on
-                            : slot.color_off ||
-                                this.default_connection_color_byTypeOff[slot_type] ||
-                                this.default_connection_color_byType[slot_type] ||
-                                this.default_connection_color.input_off;
+                    ctx.fillStyle = this.slotFillColor(node, slot, true, slotTypeColors);
 
                     if (slot.link != null) ctx.fillStyle = this.valueTextColor(slot, slot_type, node.graph?.links[slot.link]?.data, ctx.fillStyle, false);
                     let pos = node.getConnectionPos(true, i, slot_pos);
@@ -6301,15 +6302,7 @@ export class LGraphCanvas {
                         max_y = pos[1] + LiteGraph.NODE_SLOT_HEIGHT * 0.5;
                     }
 
-                    ctx.fillStyle =
-                        slot.links && slot.links.length
-                            ? slot.color_on ||
-                                this.default_connection_color_byType[slot_type] ||
-                                this.default_connection_color.output_on
-                            : slot.color_off ||
-                                this.default_connection_color_byTypeOff[slot_type] ||
-                                this.default_connection_color_byType[slot_type] ||
-                                this.default_connection_color.output_off;
+                    ctx.fillStyle = this.slotFillColor(node, slot, false, slotTypeColors);
                     if (slot.links?.length) ctx.fillStyle = this.valueTextColor(slot, slot_type, slot._data, ctx.fillStyle, false);
                     ctx.beginPath();
                     // ctx.rect( node.size[0] - 14,i*14,10,10);
@@ -6798,13 +6791,12 @@ export class LGraphCanvas {
         const valueLabel = node._valueLabel !== undefined && slot.label === node._valueLabel;
         const title = (!valueLabel && slot.label) || slot.localized_name || slot.name || (socket.input ? "Input" : "Output");
         const anchor = node.getConnectionPos(!!socket.input, index);
-        const info = { title, type: slot.type, side: socket.input ? "left" : "right" };
+        const info = { title, type: slot.type, side: socket.input ? "left" : "right", largeTitle: true };
         if (slot.type !== LiteGraph.EVENT && this.socketValueDisplay() !== "off") {
             const widget = socket.input && node.getWidgetFromSlot(slot);
-            const connected = socket.input ? slot.link != null : !!slot.links?.length;
             const value = socket.input ? (slot.link != null ? node.getInputData(index) : widget ? node.getSlotWidgetValue(widget) : undefined) : node.getOutputData(index);
+            // no value yet: only the name (and the slot's help), no placeholder
             if (value !== undefined) info.value = value;
-            else if (connected || !socket.input) info.help = "no value yet";
         }
         const about = this.getSlotDescription(node, !!socket.input, index);
         if (about) info.help = info.help ? `${info.help}\n${about}` : about;
@@ -8439,6 +8431,65 @@ export class LGraphCanvas {
         return this.widgetDetail() !== "overview" && LiteGraph.settings?.get("LiteGraph.Canvas.ConnectedValues");
     }
 
+    /** whether slots are filled with the colour of their type (`LiteGraph.Canvas.SlotTypeColors`) */
+    slotTypeColors() {
+        return LiteGraph.settings?.get("LiteGraph.Canvas.SlotTypeColors") ?? true;
+    }
+
+    /**
+     * The fill colour of a slot. A slot's own `color_on` / `color_off` and the canvas palettes by type
+     * (`default_connection_color_byType`, `...byTypeOff`) come first, as before. With `typeColors`
+     * (`LiteGraph.Canvas.SlotTypeColors`), a slot is then filled with its link colour by type
+     * (`LGraphCanvas.link_type_colors`): of its declared type, or for a slot of any type (a
+     * Variable set to "any", a Watch...) of its link's type, else of the value it holds. Unconnected
+     * slots are a darker shade. Event and exec slots keep their look.
+     */
+    slotFillColor(node, slot, isInput, typeColors = this.slotTypeColors()) {
+        const type = slot.type;
+        const linked = isInput ? slot.link != null : !!slot.links?.length;
+        const fixed = linked
+            ? slot.color_on || this.default_connection_color_byType[type]
+            : slot.color_off || this.default_connection_color_byTypeOff[type] || this.default_connection_color_byType[type];
+        if (fixed) return fixed;
+        const color = typeColors ? this.slotTypeColor(node, slot, isInput) : null;
+        const defaults = this.default_connection_color;
+        if (!color) return isInput ? (linked ? defaults.input_on : defaults.input_off) : (linked ? defaults.output_on : defaults.output_off);
+        return linked ? color : LGraphCanvas.dimColor(color);
+    }
+
+    /** the colour of a slot's declared or resolved type, or null (see `slotFillColor`) */
+    slotTypeColor(node, slot, isInput) {
+        let type = slot.type;
+        if (type === LiteGraph.EVENT || type === LiteGraph.ACTION || LiteGraph.LGraphNode.isExecSlot?.(slot)) return null;
+        const colors = LGraphCanvas.link_type_colors;
+        if (type !== 0 && type !== "" && type !== "*" && type != null) {
+            return colors[type] ?? colors[LiteGraph.valueTypes?.get(type)?.name] ?? colors[String(type).toLowerCase()] ?? null;
+        }
+        const links = node.graph?.links;
+        const link = isInput ? (slot.link != null ? links?.[slot.link] : null)
+            : (slot.links?.length ? links?.[slot.links[0]] : null);
+        type = link?.type;
+        if (type && type !== "*" && type !== LiteGraph.EVENT && colors[type]) return colors[type];
+        const value = isInput ? link?.data : slot._data;
+        if (value == null) return null;
+        return colors[Array.isArray(value) ? "array" : typeof value] ?? null;
+    }
+
+    /** a darker shade of a hex colour (#RGB or #RRGGBB), for unconnected slots; other colours as they are; cached */
+    static dimColor(color) {
+        let dim = LGraphCanvas._dimColors.get(color);
+        if (dim === undefined) {
+            const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color)?.[1];
+            const full = hex?.length === 3 ? hex.replace(/./g, "$&$&") : hex;
+            dim = full ? "#" + [0, 2, 4].map((i) => Math.round(parseInt(full.slice(i, i + 2), 16) * 0.55 + 0x22 * 0.45).toString(16).padStart(2, "0")).join("") : color;
+            if (LGraphCanvas._dimColors.size > 256) LGraphCanvas._dimColors.clear();
+            LGraphCanvas._dimColors.set(color, dim);
+        }
+        return dim;
+    }
+
+    static _dimColors = new Map();
+
     valueTextColor(slot, type, value, fallback, forText = true) {
         if (this.widgetDetail() !== "controls" || !LiteGraph.settings?.get("LiteGraph.Canvas.ValueTypeColors")) return fallback;
         const palette = this.default_connection_color_byType;
@@ -8488,7 +8539,7 @@ export class LGraphCanvas {
         const widget = input && node.getWidgetFromSlot(slot);
         if (input && slot.link == null && !widget) return heading;
         const value = input ? (slot.link != null ? node.getInputData(index) : node.getSlotWidgetValue(widget)) : node.getOutputData(index);
-        return `${heading}\n${value === undefined ? "no value yet" : this.valuePreview(value)}`;
+        return value === undefined ? heading : `${heading}\n${this.valuePreview(value)}`;
     }
 
     drawConnectedSlotValue(ctx, node, slot, input, index, pos, label) {
@@ -9901,7 +9952,6 @@ export class LGraphCanvas {
             if (!node) {
                 return;
             }
-            console.warn("**showeditproperty**", v, options);
             if( !this.disabled && !v.disabled ){
                 if( !v.readonly ){
                     var rect = this.getBoundingClientRect();
@@ -10500,7 +10550,7 @@ export class LGraphCanvas {
         input.setAttribute("aria-label", title || "Value");
         input.value = value ?? "";
         if (!numeric) PanelBuilder.setTextLimits(input, options);
-        if (!flexible && options.choices?.length) PanelBuilder.suggest(input, options.choices);
+        if (!flexible && options.choices != null) PanelBuilder.suggest(input, options.choices, { target: options.target, name: options.property, options });
 
         const read = () => {
             if (!numeric) return input.value;
@@ -10624,7 +10674,7 @@ export class LGraphCanvas {
                 else change();
                 options.onclose?.();
                 node.setDirtyCanvas(true, true);
-            }, options.event, { ...info, position: options.position });
+            }, options.event, { ...info, position: options.position, target: node, property });
         }
 
         let input_html;
@@ -10636,24 +10686,9 @@ export class LGraphCanvas {
         if (legacy_text || typed_by_value_type) {
             input_html = "<input autofocus type='text' class='value'/>";
         } else if ( (type == "enum" || type == "combo") && info.values) {
-            LiteGraph.log_debug("lgraphcanvas", "showEditPropertyValue", "CREATING ENUM COMBO",input,type,dialog);
-            input_html = "<select autofocus type='text' class='value'>";
-            for (let i in info.values) {
-                var v = i;
-                if( info.values.constructor === Array )
-                    v = info.values[i];
-
-                input_html +=
-                    "<option value='" +
-                    v +
-                    "' " +
-                    (v == node.properties[property] ? "selected" : "") +
-                    ">" +
-                    info.values[i] +
-                    "</option>";
-            }
-            input_html += "</select>";
-        } else if (type == "boolean" || type == "toggle") {
+            // values: an array, an object (key shown, value stored) or a function returning one of them
+            input_html = "<select autofocus class='value'></select>";
+                } else if (type == "boolean" || type == "toggle") {
             input_html =
                 "<input autofocus type='checkbox' class='value' " +
                 (node.properties[property] ? "checked" : "") +
@@ -10676,6 +10711,16 @@ export class LGraphCanvas {
         if ((type == "enum" || type == "combo") && info.values) {
             LiteGraph.log_debug("lgraphcanvas", "showEditPropertyValue", "showEditPropertyValue ENUM COMBO",input,type,dialog);
             input = dialog.querySelector("select");
+            const values = typeof info.values === "function" ? info.values({ target: node, name: property, options: info }) : info.values;
+            const current = node.properties[property];
+            const isMap = values && typeof values === "object" && !Array.isArray(values);
+            for (const choice of PanelBuilder.normalizeChoices(values, { target: node, name: property, options: info })) {
+                const option = dialog.ownerDocument.createElement("option");
+                option.value = choice.value;
+                option.textContent = isMap ? choice.value : (choice.label || choice.value);
+                if (choice.value == current || (isMap && values[choice.value] === current)) option.selected = true;
+                input.appendChild(option);
+            }
             input.addEventListener("change", function(e) {
                 dialog.modified();
                 LiteGraph.log_debug("lgraphcanvas", "showEditPropertyValue", "Enum change",input,info,e.target);
@@ -10700,7 +10745,7 @@ export class LGraphCanvas {
                     this.focus();
                 });
 
-                v = node.properties[property] !== undefined ? node.properties[property] : "";
+                let v = node.properties[property] !== undefined ? node.properties[property] : "";
                 if (typed_by_value_type) {
                     v = LiteGraph.valueTypes.format(type, v, info);
                 } else if (type !== 'string') {
@@ -10735,8 +10780,8 @@ export class LGraphCanvas {
 
         function setValue(value) {
 
-            if(info && info.values && info.values.constructor === Object && info.values[value] != undefined )
-                value = info.values[value];
+            const map = typeof info?.values === "function" ? info.values({ target: node, name: property, options: info }) : info?.values;
+            if (map && typeof map === "object" && !Array.isArray(map) && map[value] !== undefined) value = map[value];
 
             if (typeof node.properties[property] == "number") {
                 value = Number(value);

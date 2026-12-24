@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-12-23 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-24 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -399,3 +399,5 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | HMD-16 | Editor feedback 2026-12-19: wheel-scrolled menus that fit small screens, custom outputs and output widgets off by default (event outputs fire from a button), a Color widget node, the current link menu on right click, Jump ranking for large graphs ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)) | P9 P10 | core | M | — | done |
 | HMD-17 | Editor feedback 2026-12-24: closer slot click areas, exact names first in search, menu keys skip separators, removing exposed inputs and widgets, a smallest node size, Details and tooltips after a removal, a draft bar that leaves ([record](../executions/2026-12-24-editor-feedback.md)) | P9 P10 | core | M | — | done |
 | HMD-18 | Variables that are easy to switch, rename and find, the missing everyday nodes, better collapsed nodes, controls in Live mode ([plan](../plans/2026-12-24-everyday-nodes-and-live-mode.md), [record](../executions/2026-12-24-everyday-nodes-and-live-mode.md)) | P9 P10 | core | L | — | done |
+| HMD-19 | Editor feedback 2026-12-24 (second batch): property choices of every shape (the Properties menu crashed on functions), Alt + drag clone as a setting, slot colours by declared or resolved type, a larger slot name in hover cards without a placeholder ([record](../executions/2026-12-24-editor-feedback-2.md)) | P9 P10 | core | S | — | done |
+| HMD-20 | Copy values and data out of a graph in view-only and Live mode: text, numbers, paths, images, file contents and whole data packs, to the clipboard or a file ([card](cards/HMD-20-copy-values-out.md)) | P9 P10 | core | M | — | seed |

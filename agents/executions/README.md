@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-24 | [Editor feedback from nunuStudio](2026-12-24-editor-feedback-2.md) | Property choices of every shape (Properties menu crash), Alt + drag clone setting, slot colours by type, socket card name; spawn limit in nunuStudio |
 | 2026-12-24 | [Everyday nodes, variables and Live mode](2026-12-24-everyday-nodes-and-live-mode.md) | Variables with rename everywhere, types and a parents scope; 29 nodes; collapsed display choices; controls in Live mode |
 | 2026-12-24 | [Editor feedback](2026-12-24-editor-feedback.md) | Closer slot click areas, exact names first in search, removable exposed inputs and widgets, a smallest node size, removal and draft bar fixes; wider wishes planned |
 | 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merge, tag, push and PR wait for approval |
