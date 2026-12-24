@@ -411,6 +411,140 @@ defineDataNode("string/format", {
     });
 });
 
+const MAX_TEXT = 1000000;
+const PATTERN_INPUTS = [
+    dataInput("pattern", "string", "", "The regular expression, without slashes, such as [0-9]+."),
+    dataInput("ignore_case", "boolean", false, "Treat uppercase and lowercase as the same."),
+];
+/** the compiled pattern of a node, kept until the text changes */
+function patternOf(node, pattern, ignoreCase) {
+    const flags = ignoreCase ? "gi" : "g";
+    if (node._pattern?.source !== pattern || node._pattern.flags !== flags) {
+        let expression;
+        try { expression = new RegExp(pattern, flags); } catch { throw new DataProblem("the pattern is not a valid regular expression"); }
+        node._pattern = { source: pattern, flags, expression };
+    }
+    node._pattern.expression.lastIndex = 0;
+    return node._pattern.expression;
+}
+
+defineDataNode("string/match_pattern", {
+    display_name: "Match Pattern", search_aliases: ["regex", "regular expression", "extract text", "find pattern"], validates: true,
+    description: "Find the parts of a text that fit a regular expression.",
+    usage: "Write a pattern such as [0-9]+ for digits. match is the first part that fits, groups what its parentheses found, and all every part that fits. An empty pattern finds nothing. A complicated pattern on a long text can take very long.",
+    inputs: [TEXT, ...PATTERN_INPUTS],
+    outputs: [
+        { name: "found", type: "boolean", tooltip: "True when some part fits." }, { name: "match", type: "string", tooltip: "The first part that fits, or an empty text." },
+        { name: "groups", type: "array", tooltip: "What the parentheses found in the first match." }, { name: "all", type: "array", tooltip: "Every part that fits." },
+    ],
+    examples: [{ title: "Numbers in a text", inputs: { text: "12 cats, 5 dogs", pattern: "([0-9]+) (cat|dog)s" }, outputs: { found: true, match: "12 cats", groups: ["12", "cat"], all: ["12 cats", "5 dogs"] } }],
+}, function (text, pattern, ignoreCase) {
+    if (pattern === "") return [false, "", [], []];
+    const matches = [...text.matchAll(patternOf(this, pattern, ignoreCase))];
+    const [first] = matches;
+    return first ? [true, first[0], first.slice(1).map((group) => group ?? null), matches.map((match) => match[0])] : [false, "", [], []];
+});
+
+defineDataNode("string/replace_pattern", {
+    display_name: "Replace Pattern", search_aliases: ["regex replace", "regular expression replace"], validates: true,
+    description: "Replace the parts of a text that fit a regular expression.",
+    usage: "Every match is replaced. In with, $1 is what the first parentheses found and $& the whole match; write $$ for a real dollar sign. An empty pattern changes nothing. Use Replace for a plain text.",
+    inputs: [TEXT_OR_LIST, ...PATTERN_INPUTS, dataInput("with", "string", "", "What to put in its place.")],
+    outputs: [TEXT_RESULT],
+    examples: [{ title: "Swap two words", inputs: { text: "Lovelace Ada", pattern: "([A-Za-z]+) ([A-Za-z]+)", with: "$2 $1" }, outputs: { text: "Ada Lovelace" } }],
+}, function (text, pattern, ignoreCase, replacement) {
+    const expression = pattern === "" ? null : patternOf(this, pattern, ignoreCase);
+    return eachText(text, (item) => expression ? item.replace(expression, replacement) : item);
+});
+
+defineDataNode("string/repeat", {
+    display_name: "Repeat", search_aliases: ["repeat text", "duplicate text", "times"], validates: true,
+    description: "Repeat a text a number of times.",
+    usage: "Count 0 gives an empty text. A result of more than a million characters is invalid data.",
+    inputs: [TEXT, dataInput("count", "number", 2, "How many times.", { min: 0, step: 10, precision: 0 })],
+    outputs: [{ name: "text", type: "string", tooltip: "The repeated text." }],
+    examples: [{ title: "A line", inputs: { text: "-", count: 5 }, outputs: { text: "-----" } }],
+}, (text, count) => {
+    const times = Math.max(0, Math.floor(count)) || 0;
+    if (text.length * times > MAX_TEXT || times > MAX_TEXT) throw new DataProblem("the result has more than a million characters");
+    return text.repeat(times);
+});
+
+defineDataNode("string/pad", {
+    display_name: "Pad", search_aliases: ["pad text", "leading zeros", "align text", "fill"], validates: true,
+    description: "Fill a text up to a length.",
+    usage: "The fill goes before the text, so 7 becomes 007; choose end in Details to put it after. A longer text stays as it is.",
+    properties: { side: { default: "start", type: "enum", values: ["start", "end"], description: "Where the fill goes." } },
+    inputs: [TEXT, dataInput("length", "number", 3, "The length to reach.", { min: 0, step: 10, precision: 0 }), dataInput("fill", "string", "0", "The text to fill with.")],
+    outputs: [{ name: "text", type: "string", tooltip: "The filled text." }],
+    examples: [{ title: "Leading zeros", inputs: { text: "7", length: 3, fill: "0" }, outputs: { text: "007" } }],
+}, function (text, length, fill) {
+    if (length > MAX_TEXT) throw new DataProblem("the result has more than a million characters");
+    return this.properties.side === "end" ? text.padEnd(length, fill) : text.padStart(length, fill);
+});
+
+defineDataNode("string/title_case", {
+    display_name: "Title Case", search_aliases: ["capitalize words", "uppercase first letter"], validates: true,
+    description: "Start each word of a text with a capital letter.",
+    usage: "The other letters become lowercase; turn lower_rest off in Details to leave them. Set each to first to change only the first word.",
+    properties: {
+        each: { default: "word", type: "enum", values: { "Every word": "word", "First word": "first" }, description: "Which words get a capital." },
+        lower_rest: { default: true, type: "boolean", description: "Change the other letters to lowercase." },
+    },
+    inputs: [TEXT_OR_LIST], outputs: [TEXT_RESULT],
+    examples: [{ title: "A name", inputs: { text: "ada LOVELACE" }, outputs: { text: "Ada Lovelace" } }],
+}, function (text) {
+    const { each, lower_rest } = this.properties;
+    return eachText(text, (item) => (lower_rest ? item.toLowerCase() : item)
+        .replace(each === "first" ? /^(\P{L}*)(\p{L})/u : /(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase()));
+});
+
+defineDataNode("string/base64_encode", {
+    display_name: "Base64 Encode", search_aliases: ["to base64", "btoa"],
+    description: "Write a text as Base64.",
+    usage: "The text is taken as UTF-8, so every character works. Base64 is a way to write data, not a protection.",
+    inputs: [TEXT], outputs: [{ name: "text", type: "string", tooltip: "The Base64 text." }],
+    examples: [{ title: "A word", inputs: { text: "Zoë" }, outputs: { text: "Wm/Dqw==" } }],
+}, (text) => {
+    let binary = "";
+    for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+    return btoa(binary);
+});
+
+defineDataNode("string/base64_decode", {
+    display_name: "Base64 Decode", search_aliases: ["from base64", "atob"], validates: true,
+    description: "Read a text written as Base64.",
+    usage: "Connect Base64 made from UTF-8 text. Anything else is invalid data.",
+    inputs: [TEXT], outputs: [{ name: "text", type: "string", tooltip: "The text." }],
+    examples: [{ title: "A word", inputs: { text: "Wm/Dqw==" }, outputs: { text: "Zoë" } }],
+}, (text) => {
+    try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(text), (char) => char.charCodeAt(0)));
+    } catch {
+        throw new DataProblem("the text is not Base64 of UTF-8 text");
+    }
+});
+
+defineDataNode("string/url_encode", {
+    display_name: "URL Encode", search_aliases: ["encode uri", "percent encoding", "escape url"], validates: true,
+    description: "Make a text safe to use as a part of a web address.",
+    usage: "Use it on one part, such as a search word, not on a whole address: / and ? are written as codes too.",
+    inputs: [TEXT], outputs: [{ name: "text", type: "string", tooltip: "The encoded text." }],
+    examples: [{ title: "Two words", inputs: { text: "cats & dogs" }, outputs: { text: "cats%20%26%20dogs" } }],
+}, (text) => {
+    try { return encodeURIComponent(text); } catch { throw new DataProblem("the text has half of a character"); }
+});
+
+defineDataNode("string/url_decode", {
+    display_name: "URL Decode", search_aliases: ["decode uri", "unescape url"], validates: true,
+    description: "Read a text taken from a web address.",
+    usage: "Codes such as %20 become characters again. A plus sign stays a plus sign.",
+    inputs: [TEXT], outputs: [{ name: "text", type: "string", tooltip: "The text." }],
+    examples: [{ title: "Two words", inputs: { text: "cats%20%26%20dogs" }, outputs: { text: "cats & dogs" } }],
+}, (text) => {
+    try { return decodeURIComponent(text); } catch { throw new DataProblem("a code after % is wrong"); }
+});
+
 LiteGraph.declareNodeExecution([
     "string/toString", "string/compare", "string/concatenate", "string/contains",
     "string/toUpperCase", "string/split", "string/toFixed", "string/toTable",

@@ -11,6 +11,13 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * The unsaved draft bar goes away after 3 edits (`LiteGraph.Editor.DraftBarEdits`). The draft is kept, and **Restore earlier draft…** in the canvas menu brings the bar back. Before, new edits overwrote it in storage after 2 seconds.
   * Combo, Color and Inner Slider show in Live mode.
   * Fixed: widgets of nodes drawn whole in Live mode (`flags.live`, `static live`) were nearly transparent.
+  * **Variables are easy to switch, rename and find.** The title of a Variable is its name: renaming the node switches it, with the names in use as suggestions. The node menu has **Variable** with those names and **Rename everywhere**, which reaches subgraphs in one undo step. Search offers *Get score* and *Set score* for each variable of the document (`LiteGraph.Search.Variables`).
+    * New `type` (any, number, string…), shared by every node of the variable; it sets which wires fit.
+    * New container *graph and its parents*: a subgraph uses the variable of the graph around it. `LiteGraph.Node.VariableScope` picks the container of new nodes; the default stays *all graphs*.
+  * **Live mode shows controls.** Nodes with something to operate, such as Const Number, Const Boolean, Const String and Counter, are drawn whole and work. An open document can show more nodes in Live mode than before: `LiteGraph.Canvas.LiveShow` set to `displays` gives the former rule, `marked` shows only nodes marked by hand. **Show in Live mode** on a node always wins.
+  * **Collapsed nodes** show the title, the value, both, or an editor: for all nodes with `LiteGraph.Node.CollapsedShow`, per node in **Appearance → When collapsed, show** and Details. An editor on a collapsed node that you renamed shows that name.
+  * **29 everyday nodes.** Lists: Unique Items, Flatten List, Number Range, Sum, Average, Smallest and Largest in List, Shuffle List, Pick Random. Text: Match Pattern, Replace Pattern, Repeat, Pad, Title Case, Base64 and URL encode and decode. Math: Logarithm, Exponential, Arctangent, Math Constant. Values: Now, Format Date, Date Difference, Unique Id. Events: On Start, Sample and Hold. Canvas: Note.
+    * The runner refuses the two pattern nodes unless started with `RUNNER_ALLOW_TYPES=@patterns`: a pattern can block it for a long time.
   * Fixed: the arrow keys stopped on separators in menus.
   * Fixed: a node's card stayed on the canvas after the node was removed.
   * Fixed: Number, Knob, Button, Toggle, Horizontal Slider and Progress drew over the widgets added for their properties.

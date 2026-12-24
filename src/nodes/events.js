@@ -1101,6 +1101,51 @@ LiteGraph.defineNodeType("events/previous_value", {
     onStart() { this._previous = undefined; },
 });
 
+LiteGraph.defineNodeType("events/on_start", {
+    display_name: "On Start",
+    description: "Fire an event once when the graph starts.",
+    usage: "started fires in the first step, before the nodes that follow it. It fires again after the graph is stopped and started.",
+    search_aliases: ["begin", "on load", "init", "on play", "setup"],
+    inputs: [],
+    outputs: [{ name: "started", type: LiteGraph.EVENT, tooltip: "Fires once, in the first step." }],
+    examples: ["Connect started to a Variable or to a request node to prepare the graph."],
+    execution: { modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
+}, {
+    onExecute(_param, options) {
+        if (this._started) return;
+        this._started = true; // before the event, which may run this node again
+        this.triggerSlot(0, null, null, options);
+    },
+    onStart() { this._started = false; },
+});
+
+LiteGraph.defineNodeType("events/sample_and_hold", {
+    display_name: "Sample and Hold",
+    description: "Take a value when an event arrives, and keep it.",
+    usage: "The output stays at the value of the last sample event. Before the first one it has no value; turn first on to take the first value by itself. The value is not saved with the graph; use Data Store for that.",
+    search_aliases: ["latch", "freeze value", "snapshot", "hold"],
+    properties: { first: { default: false, type: "boolean", description: "Take the first value without an event." } },
+    inputs: [{ name: "value", type: 0, tooltip: "The value to follow." }, { name: "sample", type: LiteGraph.ACTION, tooltip: "Takes the current value." }],
+    outputs: [{ name: "held", type: 0, tooltip: "The value of the last sample." }, { name: "sampled", type: LiteGraph.EVENT, tooltip: "Fires after a sample. It carries the value." }],
+    examples: ["Connect Random to value and a button to sample: each press keeps one random number."],
+    execution: { modes: EMITTER_MODES },
+}, {
+    onExecute() {
+        if (!this._taken && this.properties.first) {
+            const value = this.getInputData(0);
+            if (value !== undefined) { this._taken = true; this._held = value; }
+        }
+        this.setOutputData(0, this._held);
+    },
+    onAction(_action, _param, options) {
+        this._taken = true;
+        this._held = this.getInputData(0);
+        this.setOutputData(0, this._held);
+        this.triggerSlot(1, this._held, null, options);
+    },
+    onStart() { this._taken = false; this._held = undefined; },
+});
+
 const PACED = { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] };
 /** a time in milliseconds from an input or its property; 0 when it is not usable */
 const milliseconds = (node, name) => Math.max(0, Number(node.getInputOrProperty(name)) || 0);

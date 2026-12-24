@@ -622,6 +622,23 @@ export class LGraphNode {
      */
 
     /**
+     * The title a rename starts from. A type with `static titleProperty` shows a property as its
+     * title (the name of a Variable), and renaming edits that property.
+     */
+    getEditableTitle() {
+        const property = this.constructor.titleProperty;
+        return String((property ? this.properties?.[property] : this.title) ?? "");
+    }
+
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title) {
+        const property = this.constructor.titleProperty;
+        if (!property) this.title = title;
+        else if (typeof this.switchTo === "function") this.switchTo(title);
+        else this.setProperty(property, title);
+    }
+
+    /**
      * The node's address from the root graph: node ids joined by ":", outermost first
      * (e.g. "3:7:2" is node 2 inside subgraph node 7 inside subgraph node 3).
      * @returns {string}

@@ -200,4 +200,92 @@ defineDataNode("list/pluck_field", {
     return list.map((item) => readPath(item, parts) ?? null);
 });
 
+defineDataNode("list/unique", {
+    display_name: "Unique Items", search_aliases: ["distinct", "remove duplicates", "deduplicate"],
+    description: "Remove repeated items from a list.",
+    usage: "The first of equal items stays, in its place. Leave field empty to compare the items themselves, or write a field such as id to keep one item per value. Texts and numbers are equal when they are the same; objects only when they are the same object.",
+    inputs: [LIST, fieldInput("The field to compare. Empty compares the items themselves.")],
+    outputs: [RESULT_LIST],
+    examples: [{ title: "Repeated numbers", inputs: { list: [1, 2, 1, 3, 2] }, outputs: { list: [1, 2, 3] } }],
+}, (list, field) => {
+    const parts = parsePath(field), seen = new Set();
+    return list.filter((item) => {
+        const key = readPath(item, parts);
+        return !seen.has(key) && seen.add(key);
+    });
+});
+
+defineDataNode("list/flatten", {
+    display_name: "Flatten List", search_aliases: ["flat", "unnest", "merge lists"],
+    description: "Turn a list of lists into one list.",
+    usage: "The items of inner lists take the place of the list. Depth says how many levels to open; -1 opens them all.",
+    inputs: [LIST, dataInput("depth", "number", 1, "How many levels of lists to open. -1 opens them all.", { min: -1, step: 10, precision: 0 })],
+    outputs: [RESULT_LIST],
+    examples: [{ title: "One level", inputs: { list: [1, [2, [3]]], depth: 1 }, outputs: { list: [1, 2, [3]] } }],
+}, (list, depth) => list.flat(depth < 0 ? Infinity : Math.floor(depth)));
+
+const MAX_RANGE = 1000000;
+defineDataNode("list/range", {
+    display_name: "Number Range", search_aliases: ["sequence of numbers", "count from to", "series"], validates: true,
+    description: "Make a list of evenly spaced numbers.",
+    usage: "The list starts at start and goes up or down to end by step, whatever the sign of step. End is included when a step lands on it. A step of 0, or more than a million numbers, is invalid data.",
+    inputs: [
+        dataInput("start", "number", 0, "The first number."), dataInput("end", "number", 9, "The last number, when a step lands on it."),
+        dataInput("step", "number", 1, "The distance between two numbers."),
+    ],
+    outputs: [{ name: "list", type: "array", tooltip: "The numbers." }],
+    examples: [{ title: "Tens", inputs: { start: 0, end: 30, step: 10 }, outputs: { list: [0, 10, 20, 30] } }],
+}, (start, end, step) => {
+    const size = Math.abs(step), direction = end < start ? -1 : 1;
+    if (!(size > 0) || !Number.isFinite(size)) throw new DataProblem("the step must be a number other than 0");
+    // a hair of tolerance: 0 to 0.3 by 0.1 has four numbers
+    const count = Math.floor(Math.abs(end - start) / size + 1e-9) + 1;
+    if (!(count <= MAX_RANGE)) throw new DataProblem("the range has more than a million numbers");
+    return Array.from({ length: count }, (_, index) => start + index * size * direction);
+});
+
+for (const [type, title, aliases, description, usage, compute, result] of [
+    ["sum", "Sum List", ["total", "add all", "add up"], "Add the numbers of a list.", "An empty list gives 0.", (list) => list.reduce((sum, value) => sum + value, 0), 9],
+    ["average", "Average of List", ["mean"], "Get the average of the numbers of a list.", "An empty list gives no value.", (list) => list.length ? list.reduce((sum, value) => sum + value, 0) / list.length : undefined, 3],
+    ["minimum", "Smallest in List", ["min of list", "lowest"], "Get the smallest number of a list.", "An empty list gives no value.", (list) => list.length ? list.reduce((a, b) => Math.min(a, b)) : undefined, 1],
+    ["maximum", "Largest in List", ["max of list", "highest"], "Get the largest number of a list.", "An empty list gives no value.", (list) => list.length ? list.reduce((a, b) => Math.max(a, b)) : undefined, 6],
+]) {
+    defineDataNode(`list/${type}`, {
+        display_name: title, search_aliases: aliases, description, validates: true,
+        usage: `${usage} Every item must be a number; use Pluck Field first for a list of objects.`,
+        inputs: [LIST], outputs: [{ name: "result", type: "number", tooltip: description }],
+        examples: [{ title: "Three numbers", inputs: { list: [2, 6, 1] }, outputs: { result } }],
+    }, (list) => {
+        if (!list.every((item) => typeof item === "number")) throw new DataProblem("an item of the list is not a number");
+        return compute(list);
+    });
+}
+
+defineDataNode("list/shuffle", {
+    display_name: "Shuffle List", search_aliases: ["random order", "mix"],
+    description: "Put the items of a list in a random order.",
+    usage: "There is a new order on every step in which it runs. To keep one, send it through Sample and Hold.",
+    inputs: [LIST], outputs: [RESULT_LIST], execution: { pure: "volatile" },
+    examples: ["Shuffle a list of names and take the First Item: it draws a winner."],
+}, (list) => {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+});
+
+defineDataNode("list/pick_random", {
+    display_name: "Pick Random", search_aliases: ["random item", "choose one", "draw"],
+    description: "Get a random item of a list.",
+    usage: "There is a new choice on every step in which it runs. To keep one, send it through Sample and Hold. An empty list gives no value and index -1.",
+    inputs: [LIST], outputs: [{ name: "item", type: 0, tooltip: "The chosen item." }, { name: "index", type: "number", tooltip: "Its position, from 0." }],
+    execution: { pure: "volatile" },
+    examples: ["Connect a list of greetings: each step gives one of them."],
+}, (list) => {
+    const index = list.length ? Math.floor(Math.random() * list.length) : -1;
+    return [list[index], index];
+});
+
 LiteGraph.packs.close("litegraph/lists");

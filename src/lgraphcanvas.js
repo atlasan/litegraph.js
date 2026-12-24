@@ -6498,7 +6498,7 @@ export class LGraphCanvas {
                 ctx.save();
                 ctx.translate(LiteGraph.NODE_TITLE_HEIGHT - 3, 0);
                 this._drawNodeWidgetsWithAlpha(editor_alpha, node, -LiteGraph.NODE_TITLE_HEIGHT + 3, ctx, this.node_widget?.[1],
-                    { widget, width: node._collapsed_width - LiteGraph.NODE_TITLE_HEIGHT + 2 });
+                    { widget, width: node._collapsed_width - LiteGraph.NODE_TITLE_HEIGHT + 2, label: this._collapsedLabel(node) });
                 ctx.restore();
             }
         }
@@ -6506,28 +6506,55 @@ export class LGraphCanvas {
         ctx.globalAlpha = 1.0;
     }
 
+    /** what a collapsed node shows: `flags.collapsed_show`, else the setting `LiteGraph.Node.CollapsedShow` */
+    collapsedShows(node) {
+        return node.flags?.collapsed_show ?? LiteGraph.settings?.get("LiteGraph.Node.CollapsedShow") ?? "auto";
+    }
+
     getCollapsedWidget(node) {
-        if (!node.flags?.collapsed || typeof node.getCollapsedText === "function" || !(node.type?.startsWith("basic/") || node.type?.startsWith("widget/"))) return null;
-        const widgets = (node.widgets ?? []).filter((widget) => widget && node.isSlotWidgetVisible(widget) &&
+        if (!node.flags?.collapsed || !node.widgets?.length) return null;
+        const shows = this.collapsedShows(node);
+        if (shows !== "editor" && (shows !== "auto" || typeof node.getCollapsedText === "function" || !(node.type?.startsWith("basic/") || node.type?.startsWith("widget/")))) return null;
+        const widgets = node.widgets.filter((widget) => widget && node.isSlotWidgetVisible(widget) &&
             ["number", "toggle", "boolean", "combo", "slider", "text", "string", "button"].includes(widget.type) &&
             !widget.options?.multiline);
         return widgets.find((widget) => widget.options?.collapsedOnly) ??
-            (widgets.includes(node.widget) ? node.widget : widgets.length === 1 ? widgets[0] : null);
+            (widgets.includes(node.widget) ? node.widget : widgets.length === 1 || shows === "editor" ? widgets[0] ?? null : null);
+    }
+
+    /** the title beside the editor of a collapsed node, once the user gave the node one */
+    _collapsedLabel(node) {
+        const title = node.title;
+        return title && title !== node.constructor.title && title !== LiteGraph.getNodeDefinition?.(node.type)?.title ? String(title) : "";
     }
 
     getCollapsedNodeText(node) {
+        const shows = this.collapsedShows(node);
+        const ownText = typeof node.getCollapsedText === "function";
+        const simple = node.type?.startsWith("basic/") || node.type?.startsWith("widget/");
+        const automatic = shows === "auto" || shows === "editor";
+        if (ownText && automatic) return node.getCollapsedText();
+        const value = shows !== "title" && (simple || !automatic) ? this._collapsedValue(node) : null;
+        if (value !== null && shows !== "title-value") return value;
+        const shown = String(node.getTitle?.() ?? node.title ?? "");
+        if (automatic) return shown;
+        // some nodes answer their value as the title while collapsed
+        const title = node.title && shown === String(node.properties?.value) ? String(node.title) : shown;
+        return value === null || value === title ? title : `${title}: ${value}`;
+    }
+
+    /** the main value of a node as a short text, or null */
+    _collapsedValue(node) {
         if (typeof node.getCollapsedText === "function") return node.getCollapsedText();
-        if (node.type?.startsWith("basic/") || node.type?.startsWith("widget/")) {
-            const value = node.value ?? node.properties?.value ??
-                node.outputs?.filter((slot) => slot.type !== LiteGraph.EVENT).find((slot) => slot._data != null)?._data;
-            if (["number", "boolean", "string"].includes(typeof value)) {
-                const text = String(value).replace(/\s+/g, " ").trim();
-                return text.length > 36 ? text.slice(0, 35) + "…" : text || "(empty)";
-            }
-            if (Array.isArray(value) || ArrayBuffer.isView(value)) return `[${value.length} items]`;
-            if (value && typeof value === "object") return "{…}";
+        const value = node.value ?? node.properties?.value ??
+            node.outputs?.filter((slot) => slot.type !== LiteGraph.EVENT).find((slot) => slot._data != null)?._data;
+        if (["number", "boolean", "string"].includes(typeof value)) {
+            // 7 digits: 0.30000000000000004 reads 0.3
+            const text = String(typeof value === "number" && !Number.isInteger(value) ? Number(value.toPrecision(7)) : value).replace(/\s+/g, " ").trim();
+            return text.length > 36 ? text.slice(0, 35) + "…" : text || "(empty)";
         }
-        return String(node.getTitle?.() ?? node.title ?? "");
+        if (Array.isArray(value) || ArrayBuffer.isView(value)) return `[${value.length} items]`;
+        return value && typeof value === "object" ? "{…}" : null;
     }
 
     /**
@@ -6593,7 +6620,7 @@ export class LGraphCanvas {
             card.textContent = "";
             const title = doc.createElement("input");
             title.className = "lg-tooltip-input";
-            title.value = String(node.title ?? "");
+            title.value = node.getEditableTitle();
             title.setAttribute("aria-label", "Title");
             const text = doc.createElement("textarea");
             text.className = "lg-tooltip-input";
@@ -6608,7 +6635,7 @@ export class LGraphCanvas {
                 const graph = node.graph;
                 const newTitle = title.value.trim(), newText = text.value.trim();
                 const oldText = String(node.tooltip ?? node.properties?.tooltip ?? "").trim();
-                if (graph && newTitle && newTitle !== node.title) graph.transact("Rename node", () => { node.title = newTitle; graph.onGraphChanged?.({ action: "nodeTitle" }); });
+                if (graph && newTitle && newTitle !== node.getEditableTitle()) graph.transact("Rename node", () => { node.setEditableTitle(newTitle); graph.onGraphChanged?.({ action: "nodeTitle" }); });
                 if (graph && newText !== oldText) graph.transact("Edit node tooltip", () => { node.tooltip = newText; graph.onGraphChanged?.({ action: "nodeTooltip" }); });
                 card._editing = false;
                 node.setDirtyCanvas?.(true, true);
@@ -8317,7 +8344,8 @@ export class LGraphCanvas {
             }
             
             // per-type drawing lives in the widget classes (src/widgets.js)
-            const localValue = w.value;
+            const localValue = w.value, localLabel = w.label;
+            if (compact?.label && w.type !== "button") w.label = compact.label;
             if (linked) w.value = node.getSlotWidgetValue(w);
             else if (outputView && outputView._data !== undefined) w.value = outputView._data;
             try {
@@ -8328,7 +8356,7 @@ export class LGraphCanvas {
                     /[,|]/.test(node._effectiveWidgetInput(w)?.type);
                 if (detail === "overview" || (detail === "values" && (!linked || this.showsConnectedValues()))) {
                     const text = w.type === "button" ? w.label || w.name : this.valuePreview(w.value);
-                    this.drawCompactWidget(ctx, showLabel ? w.label || w.name : "", text, margin, y + 1, widget_width - 2 * margin, H - 2, valueColor, !linked && !w.disabled);
+                    this.drawCompactWidget(ctx, compact ? compact.label ?? "" : showLabel ? w.label || w.name : "", text, margin, y + 1, widget_width - 2 * margin, H - 2, valueColor, !linked && !w.disabled);
                 } else if (linked && !this.showsConnectedValues()) {
                     ctx.fillStyle = secondary_text_color;
                     ctx.textAlign = "center";
@@ -8342,7 +8370,7 @@ export class LGraphCanvas {
                     impl.draw.call(w, ctx, node, widget_width, y, H, {
                         canvas: this,
                         show_text,
-                        show_label: w.type === "button" || (!compact && showLabel),
+                        show_label: w.type === "button" || (compact ? !!compact.label : showLabel),
                         active: active_widget == w,
                         linked,
                         margin,
@@ -8353,6 +8381,7 @@ export class LGraphCanvas {
                 }
             } finally {
                 if (linked || outputView) w.value = localValue;
+                if (compact?.label) w.label = localLabel;
             }
             posY += (w.computeSize ? w.computeSize(widget_width)[1] : H) + 4;
             ctx.globalAlpha = this.editor_alpha;
@@ -10369,16 +10398,19 @@ export class LGraphCanvas {
         if (!this.graph || this.read_only || !nodes.length) return false;
         const graph = this.graph;
         const ids = nodes.map((node) => node.id);
-        const dialog = this.prompt("Node title", nodes.length === 1 ? nodes[0].title : "", (title) => {
+        const property = nodes.length === 1 ? nodes[0].constructor.titleProperty : null;
+        const info = property ? nodes[0].getPropertyInfo?.(property) : null;
+        const choices = typeof info?.choices === "function" ? info.choices({ target: nodes[0] }) : info?.choices;
+        const dialog = this.prompt(property ? LiteGraph.getNodeDefinition(nodes[0].type)?.title ?? "Node title" : "Node title", nodes.length === 1 ? nodes[0].getEditableTitle() : "", (title) => {
             if (this.graph !== graph) return;
-            const targets = ids.map((id) => graph.getNodeById(id)).filter((node) => node && node.title !== title);
+            const targets = ids.map((id) => graph.getNodeById(id)).filter((node) => node && node.getEditableTitle() !== title);
             if (!targets.length) return;
             graph.transact("rename", () => {
-                for (const node of targets) node.title = title;
+                for (const node of targets) node.setEditableTitle(title);
                 graph.onGraphChanged({ action: "rename" });
             });
             this.setDirty(true, true);
-        }, event, nodes.length === 1 && this.isMultilineTitle(nodes[0]));
+        }, event, property ? { multiline: false, choices } : nodes.length === 1 && this.isMultilineTitle(nodes[0]));
         dialog?.querySelector(".value")?.select?.();
         return true;
     }
@@ -10468,6 +10500,7 @@ export class LGraphCanvas {
         input.setAttribute("aria-label", title || "Value");
         input.value = value ?? "";
         if (!numeric) PanelBuilder.setTextLimits(input, options);
+        if (!flexible && options.choices?.length) PanelBuilder.suggest(input, options.choices);
 
         const read = () => {
             if (!numeric) return input.value;
@@ -11466,8 +11499,29 @@ export class LGraphCanvas {
      */
     isNodeShownLive(node) {
         if (typeof node?.flags?.live === "boolean") return node.flags.live;
+        const shows = this._liveShows();
+        if (shows === "marked") return false;
         if (typeof node?.constructor?.live === "boolean" && this._liveClassDefaults()) return node.constructor.live;
-        return !!(node?.onDrawBackground || node?.onDrawForeground);
+        return !!(node?.onDrawBackground || node?.onDrawForeground) || (shows === "controls" && this.hasLiveControl(node));
+    }
+
+    /** setting `LiteGraph.Canvas.LiveShow`: what shows in Live mode without a choice of its own */
+    _liveShows() {
+        return LiteGraph.settings?.get("LiteGraph.Canvas.LiveShow") ?? "controls";
+    }
+
+    /**
+     * Whether a node has something to operate on its face: a visible widget that is neither the
+     * editor of an input socket (a setting of a node in the middle of the graph) nor driven by a wire.
+     */
+    hasLiveControl(node) {
+        if (!node?.widgets?.length) return false;
+        for (const widget of node.widgets) {
+            if (!widget || widget.disabled || widget.options?.collapsedOnly || !isCanvasWidgetVisible(node, widget)) continue;
+            if (node._effectiveWidgetInput?.(widget) || node.isWidgetLinked?.(widget) || node.isOutputWidgetReadOnly?.(widget)) continue;
+            return true;
+        }
+        return false;
     }
 
     /** setting `LiteGraph.Canvas.LiveClassDefaults`: node types' `static live` applies */
@@ -11475,9 +11529,9 @@ export class LGraphCanvas {
         return LiteGraph.settings?.get("LiteGraph.Canvas.LiveClassDefaults") !== false;
     }
 
-    /** a node shown on purpose is drawn whole in Live mode (title, widgets); legacy content nodes draw only their content */
+    /** a node shown on purpose, or with a control, is drawn whole in Live mode (title, widgets); other content nodes draw only their content */
     liveDrawsWholeNode(node) {
-        return this.isNodeShownLive(node) && (node.flags?.live === true || (node.constructor?.live === true && node.flags?.live !== false && this._liveClassDefaults()));
+        return this.isNodeShownLive(node) && ((node.flags?.live !== false && this._liveShows() === "controls" && this.hasLiveControl(node)) || node.flags?.live === true || (node.constructor?.live === true && node.flags?.live !== false && this._liveClassDefaults()));
     }
 
     /** shows or hides nodes in Live mode (one undo step); `shown` defaults to the opposite of the first node */
@@ -11552,6 +11606,12 @@ export class LGraphCanvas {
                 { id: "node.shapes", content: "Shapes", has_submenu: true, callback: LGraphCanvas.onMenuNodeShapes },
                 { id: "node.tooltip", content: "Edit tooltip…", callback: (_item, _opts, event) => this.editNodeTooltip(node, event) },
             ];
+            appearance.push({ id: "node.collapsed-show", content: "When collapsed, show", submenu: {
+                options: LGraphCanvas.COLLAPSED_CHOICES.map(([content, value]) => ({
+                    content: (node.flags?.collapsed_show === value ? "✓ " : "") + content,
+                    callback: () => this.setNodesCollapsedShow(Object.values(this.selected_nodes).includes(node) ? Object.values(this.selected_nodes) : [node], value),
+                })),
+            } });
             if (node.resizable !== false) {
                 appearance.push({ id: "node.resize", content: "Resize", callback: LGraphCanvas.onMenuResizeNode });
                 const own = node.flags?.resize_limit;
@@ -11637,6 +11697,24 @@ export class LGraphCanvas {
         // extension contributions (LiteGraph.menus.register("node", ...))
         LiteGraph.menus?.contribute("node", LiteGraph.commands.contextFor(this, { node }), options);
         return options;
+    }
+
+    /** choices for what a collapsed node shows; undefined follows the setting */
+    static COLLAPSED_CHOICES = [["Use default", undefined], ["Automatic", "auto"], ["Title", "title"], ["Value", "value"], ["Title and value", "title-value"], ["Editor", "editor"]];
+
+    /** what nodes show while collapsed (`flags.collapsed_show`); one undo step */
+    setNodesCollapsedShow(nodes, shows) {
+        const graph = this.graph;
+        if (this.read_only || !graph || !nodes?.length) return;
+        graph.transact("Collapsed display", () => {
+            for (const node of nodes) {
+                node.flags ??= {};
+                if (shows === undefined) delete node.flags.collapsed_show;
+                else node.flags.collapsed_show = shows;
+            }
+            graph.onGraphChanged?.({ action: "nodeCollapsedShow" });
+        });
+        this.setDirty(true, true);
     }
 
     /** how small nodes can be made by hand (`free`, `slots`, `content`, or undefined for the setting); grows those below it; one undo step */

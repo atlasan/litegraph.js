@@ -462,13 +462,13 @@ The Essential packs hold what most graphs need. Every type explains itself in th
 
 | Family | Nodes |
 |---|---|
-| Values | Number, Boolean, String, Object, Array, Data, Null, Variable, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, To Number, To String, Cast, JSON Parse, JSON Stringify, Assert, Watch |
-| Math | Add, Subtract, Multiply, Divide, Modulo, Power, Minimum, Maximum, Increment, Decrement, Negate, Absolute, Sign, Round, Floor, Ceiling, Square Root, Sine, Cosine, Tangent, Clamp, Range, Normalize, Lerp, Random |
+| Values | Number, Boolean, String, Object, Array, Data, Null, Variable, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, To Number, To String, Cast, JSON Parse, JSON Stringify, Assert, Watch, Now, Format Date, Date Difference, Unique Id |
+| Math | Add, Subtract, Multiply, Divide, Modulo, Power, Minimum, Maximum, Increment, Decrement, Negate, Absolute, Sign, Round, Floor, Ceiling, Square Root, Sine, Cosine, Tangent, Clamp, Range, Normalize, Lerp, Random, Logarithm, Exponential, Arctangent, Math Constant |
 | Comparisons and logic | Equal, Not Equal, Less Than, Greater Than (and their "or Equal" forms), In Range, AND, OR, NOT, Xor, All, Any, Select, Route, If, For, For Each, While |
-| Text | Concatenate, Join, Split, Format, Trim, Replace, Lowercase, Uppercase, Slice, Index Of, Contains, Starts With, Ends With, To Fixed |
-| Lists | Make List, Concat, Insert, Remove At, Slice, Includes, Index Of, Reverse, First, Last, Sort, Filter by Field, Pluck Field |
+| Text | Concatenate, Join, Split, Format, Trim, Replace, Lowercase, Uppercase, Slice, Index Of, Contains, Starts With, Ends With, To Fixed, Match Pattern, Replace Pattern, Repeat, Pad, Title Case, Base64 and URL encode and decode |
+| Lists | Make List, Concat, Insert, Remove At, Slice, Includes, Index Of, Reverse, First, Last, Sort, Filter by Field, Pluck Field, Unique, Flatten, Number Range, Sum, Average, Smallest, Largest, Shuffle, Pick Random |
 | Objects | Make Object, Get Property, Get Path, Has Key, Keys, Values, Entries, Remove Key, Merge |
-| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once |
+| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once, On Start, Sample and Hold |
 
 - **A missing value means wait.** When an input has no value, the new value nodes clear their result until it arrives. Wrong data follows the [invalid-data policy](#invalid-data).
 - **Nothing is changed in place.** The new list and object nodes return a new list or object. Set Property and Append still change what they receive.
@@ -1098,11 +1098,26 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Node.MultilineTitle` | off | node titles are edited in a text box too (still drawn on one line) |
 | `LiteGraph.Widget.TextLines` | 1 | rows shown by a multi-line text widget that sets no `lines` of its own; 1 keeps the one-line look |
 | `LiteGraph.Search.Synonyms` | on | a word with no direct match is also tried as its synonyms (*text* / *string*, *list* / *array*, *float* / *number*, *bool* / *toggle*, …), ranked below direct matches |
+| `LiteGraph.Canvas.LiveShow` | `controls` | what Live mode shows without a choice on the node: `controls` and displays, `displays` only, or `marked` nodes only |
+| `LiteGraph.Node.CollapsedShow` | `auto` | what a collapsed node shows: `auto`, `title`, `value`, `title-value`, `editor` |
+| `LiteGraph.Node.VariableScope` | `litegraph` | the container of new Variable nodes: `litegraph` (all graphs), `graph and its parents`, `graph` |
+| `LiteGraph.Search.Variables` | on | search offers *Get* and *Set* for each variable of the document |
 | `LiteGraph.Canvas.LiveClassDefaults` | on | node types with `static live = true` (Watch) are drawn whole in Live mode |
 | `LiteGraph.Search.Operators` | on | `>`, `<=`, `a>b` match whole operators (titles, slot names, presets, enum values such as Condition's OP), and words such as *greater* or *not equal* find them; `->` no longer matches `>` |
 | `LiteGraph.Search.TypeWords` | on | *gives boolean* / *returns number* filter outputs (like `o:`), *takes string* inputs (like `i:`) |
 
 **Live mode visibility.** A node is drawn in Live mode by its own choice (`node.flags.live`, saved with the document), else its class's `static live`, else the earlier rule (it draws content with `onDrawForeground` or `onDrawBackground`). A node shown by choice or class is drawn whole, with its title and widgets. **Show in Live mode** in the node menu and the Details switch toggle it (one undo step). In Live mode, **Edit Live visibility** in the canvas menu shows hidden nodes faintly so they can be toggled. Canvas methods: `isNodeShownLive(node)`, `setNodesShownLive(nodes, shown)`.
+
+- **Controls:** with `LiteGraph.Canvas.LiveShow` at `controls` (the default) a node with something to operate on its face is drawn whole too: a visible widget that is not the editor of an input socket and not driven by a wire. `displays` leaves those out, and `marked` shows only nodes with **Show in Live mode** on.
+
+**Collapsed nodes.** `LiteGraph.Node.CollapsedShow` says what they show: `auto` (an editor or the value for basic and interface nodes, the title for the rest), `title`, `value`, `title-value` or `editor`. A node has its own choice in **Appearance → When collapsed, show** (`flags.collapsed_show`). A type can still answer `getCollapsedText()` or draw with `onDrawCollapsed`.
+
+**Variables.** The title of a Variable is its name, so renaming the node switches it to another variable; **Variable** in its menu lists the names in use and has **Rename everywhere**.
+
+- `container` says who shares the value: all graphs, this graph, the whole page, or *graph and its parents*. With the last one a subgraph uses the variable of the nearest graph around it that shares the name, or keeps its own when there is none.
+- `type` belongs to the variable: setting it on one node sets it on all of them. Values are not converted.
+- Read before it is written in the same step, a variable gives the value of the step before.
+- A node type of your own can show a property as its title the same way with `static titleProperty = "name"`.
 
 **The node pin** is the box at the left of the title. A click there collapses the node.
 - **Look:** the setting `LiteGraph.Node.PinStyle` picks a style.

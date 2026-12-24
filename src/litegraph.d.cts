@@ -1208,6 +1208,10 @@ export declare class LGraphNode {
     /** sets the execution status; null clears it */
     setExecutionStatus(status: ExecutionStatus | null, message?: string): ExecutionStateMessage | null;
     getTitle(): string;
+    /** the title a rename starts from: the title, or the property a type names in `static titleProperty` */
+    getEditableTitle(): string;
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title: string): void;
     /** Optional custom summary in place of a collapsed control. */
     getCollapsedText?(): string;
     /** sets the value of a property */

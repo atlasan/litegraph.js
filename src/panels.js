@@ -132,6 +132,7 @@ function panelTextEditor(ctx) {
     input.readOnly = !!ctx.readonly;
     input.setAttribute("aria-label", ctx.options.label || ctx.name);
     PanelBuilder.setTextLimits(input, options);
+    if (!flexible && options.choices) input.addEventListener("focus", () => PanelBuilder.suggest(input, panelChoices(ctx).map((choice) => choice.value)));
     const grow = () => {
         if (!flexible) return;
         const multiline = PanelBuilder.useMultiline(input.value, options);
@@ -728,6 +729,23 @@ export class PanelBuilder {
 
     static appliesOnEnter(event, input, flexible, options) {
         return !flexible || event.ctrlKey || event.metaKey || (!event.shiftKey && !PanelBuilder.useMultiline(input.value, options));
+    }
+
+    /** offers `choices` while typing in `input`; other texts stay possible */
+    static suggest(input, choices) {
+        const doc = input.ownerDocument;
+        let list = input._suggestions;
+        if (!list) {
+            list = input._suggestions = panelEl(doc, "datalist");
+            list.id = "lg-suggest-" + Math.random().toString(36).slice(2, 9);
+            input.setAttribute("list", list.id);
+            input.after(list);
+        }
+        list.replaceChildren(...choices.map((choice) => {
+            const option = panelEl(doc, "option");
+            option.value = String(choice);
+            return option;
+        }));
     }
 
     static setTextLimits(input, options) {
@@ -1951,7 +1969,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     graphcanvas.SELECTED_NODE = node;
     graphcanvas.closePanels();
     const ref_window = graphcanvas.getCanvasWindow();
-    const panel = graphcanvas.createPanel(node.title || "", {
+    const panel = graphcanvas.createPanel(node.getEditableTitle(), {
         closable: true,
         window: ref_window,
         id: "node",
@@ -2022,7 +2040,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         edit(`Edit ${name}`, () => {
             switch (name) {
                 case "Title":
-                    node.title = value;
+                    node.setEditableTitle(value);
                     break;
                 case "Mode": {
                     const kV = typeof value === "number" ? value : Object.values(LiteGraph.NODE_MODES).indexOf(value);
@@ -2094,13 +2112,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const query = panel.filter_state.query;
         const modified = panel.filter_state.modified;
         panel.clear();
-        panel.title_element.textContent = node.title || "";
+        panel.title_element.textContent = node.getEditableTitle();
         renderHeader();
         signature = panelNodeSignature(node);
 
         // General
         panel.addSection("General", { id: "general" });
-        panel.addRow({ name: "Title", value: node.title, info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
+        panel.addRow({ name: "Title", value: node.getEditableTitle(), info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = node.getEditableTitle(); } });
         panel.addRow({
             name: "node-tooltip", label: "Tooltip",
             value: node.tooltip ?? node.properties?.tooltip ?? "",
@@ -2136,6 +2154,15 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             commit: (v) => edit("Edit shape", () => { node.shape = v; }),
         });
         panel.addRow({ name: "Collapsed", value: !!node.flags?.collapsed, info: { type: "boolean", tooltip: "Show only the title bar" }, commit: (v) => edit("Collapse", () => { if (!!node.flags.collapsed !== v) node.collapse(true); }) });
+        {
+            const choices = LGraphCanvas.COLLAPSED_CHOICES;
+            panel.addRow({
+                name: "Collapsed shows",
+                value: choices.find(([, value]) => value === node.flags?.collapsed_show)?.[0] ?? "Use default",
+                info: { type: "enum", values: choices.map(([label]) => label), tooltip: "What the node shows while collapsed. The default is the setting LiteGraph.Node.CollapsedShow" },
+                commit: (v) => graphcanvas.setNodesCollapsedShow([node], choices.find(([label]) => label === v)?.[1]),
+            });
+        }
         if (node.resizable !== false) {
             const limits = { "Use default": undefined, "Any size": "free", "Keep sockets visible": "slots", "Keep all content visible": "content" };
             panel.addRow({
@@ -2492,9 +2519,9 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 timer = null;
                 if (!panel.parentNode && !panel.isConnected) return;
                 if (panelNodeSignature(node) !== signature) { if (!panelIsEditing(panel)) inner_refresh(); return; }
-                rowFor("Title")?.setValue(node.title);
+                rowFor("Title")?.setValue(node.getEditableTitle());
                 rowFor("node-tooltip")?.setValue(node.tooltip ?? node.properties?.tooltip ?? "");
-                panel.title_element.textContent = node.title || "";
+                panel.title_element.textContent = node.getEditableTitle();
                 rowFor("Mode")?.setValue(LiteGraph.NODE_MODES[node.mode]);
                 rowFor("Color")?.setValue(panelNodeColorName(node));
                 rowFor("Collapsed")?.setValue(!!node.flags?.collapsed);

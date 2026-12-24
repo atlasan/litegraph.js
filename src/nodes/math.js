@@ -1151,6 +1151,56 @@ defineDataNode("math/in_range", {
 }, (value, min, max) => value >= Math.min(min, max) && value <= Math.max(min, max));
 
 
+defineDataNode("math/logarithm", {
+    display_name: "Logarithm", category: "math/arithmetic", search_aliases: ["log", "ln", "log10", "log2"], validates: true,
+    description: "Get the power a base needs to give a number.",
+    usage: "With base 10, 1000 gives 3. Turn natural on for the natural logarithm, with base e. Numbers of 0 and below have no logarithm, and neither has a base of 1.",
+    properties: { natural: { default: false, type: "boolean", description: "Use base e instead of base." } },
+    inputs: [dataInput("value", "number", 1, "The number."), dataInput("base", "number", 10, "The base.")],
+    outputs: [{ name: "result", type: "number", tooltip: "The logarithm." }],
+    examples: [{ title: "Base 2 of 8", inputs: { value: 8, base: 2 }, outputs: { result: 3 } }],
+}, function (value, base) {
+    if (!(value > 0)) throw new DataProblem("a number of 0 or below has no logarithm");
+    if (this.properties.natural) return Math.log(value);
+    if (!(base > 0) || base === 1) throw new DataProblem("the base must be above 0 and not 1");
+    return base === 10 ? Math.log10(value) : base === 2 ? Math.log2(value) : Math.log(value) / Math.log(base);
+});
+
+defineDataNode("math/exponential", {
+    display_name: "Exponential", category: "math/arithmetic", search_aliases: ["exp", "e^x", "natural exponential"],
+    description: "Raise the number e to a power.",
+    usage: "e is about 2.71828. It undoes the natural Logarithm. Use Power for any other base.",
+    inputs: [dataInput("value", "number", 0, "The power.")],
+    outputs: [{ name: "result", type: "number", tooltip: "e to the power of the value." }],
+    examples: [{ title: "Power 0", inputs: { value: 0 }, outputs: { result: 1 } }],
+}, Math.exp);
+
+defineDataNode("math/arctangent", {
+    display_name: "Arctangent", category: "math/trigonometry", family: "math/trigonometry", search_aliases: ["atan2", "angle of", "direction angle"],
+    description: "Get the angle of a direction, from its y and x.",
+    usage: "The result is in radians, from -π to π: 0 points along x, and a quarter turn, about 1.5708, along y. With x at 1 it is the plain inverse tangent of y.",
+    inputs: [dataInput("y", "number", 0, "How far along y."), dataInput("x", "number", 1, "How far along x.")],
+    outputs: [{ name: "angle", type: "number", tooltip: "The angle, in radians." }],
+    examples: [{ title: "Along x", inputs: { y: 0, x: 5 }, outputs: { angle: 0 } }],
+}, Math.atan2);
+
+const CONSTANTS = { pi: Math.PI, tau: 2 * Math.PI, e: Math.E, sqrt2: Math.SQRT2, golden: (1 + Math.sqrt(5)) / 2, degree: Math.PI / 180 };
+defineDataNode("math/constant", {
+    display_name: "Math Constant", category: "math/arithmetic", search_aliases: ["pi", "tau", "euler", "golden ratio", "degrees to radians"],
+    description: "Get a well-known number, such as π.",
+    usage: "Pick the number on the node. Multiply degrees by One degree to get radians.",
+    properties: { constant: { default: "pi", type: "enum", values: { "Pi (π)": "pi", "Full turn (2π)": "tau", "e": "e", "Square root of 2": "sqrt2", "Golden ratio": "golden", "One degree in radians": "degree" }, description: "Which number." } },
+    inputs: [], outputs: [{ name: "value", type: "number", tooltip: "The number." }],
+    examples: [{ title: "Pi", outputs: { value: Math.PI } }],
+}, function () {
+    return CONSTANTS[this.properties.constant];
+}, {
+    setup() {
+        this.addWidget("combo", "constant", this.properties.constant, "constant", { values: Object.keys(CONSTANTS) });
+    },
+});
+
+
 class MathCompare {
     static inputProperties = { A: "A", B: "B" };
 

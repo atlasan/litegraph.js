@@ -1048,6 +1048,51 @@ class WidgetText {
 }
 LiteGraph.registerNodeType("widget/text", WidgetText);
 
+/** Text Display without its input: a card for remarks about the graph. */
+class WidgetNote extends WidgetText {
+    static inputProperties = {};
+    static title = "Note";
+    static color = "#5c4d1f";
+    static bgcolor = "#3d3415";
+    static def = {
+        display_name: "Note",
+        description: "Write a remark on the canvas.",
+        usage: "Double-click to edit the text, and resize the card to reflow it. A note has no wires and does nothing when the graph runs. To name a set of nodes, use a group.",
+        search_aliases: ["comment", "sticky note", "remark", "annotation", "text card"],
+        properties: {
+            value: { default: "Double-click to write", description: "The text of the note." },
+            wrap: { default: true, description: "Whether long lines wrap to the width of the note." },
+            clip: { default: true, description: "Whether text is cut at the edge of the note." },
+            collapsedText: { default: "first line", description: "What the collapsed note shows: preview, first line, title, or title + value." },
+            font: { default: "Arial", description: "The name of the font." },
+            fontsize: { default: 14, description: "The size of the text." },
+            color: { default: "#EDE3C0", description: "The colour of the text." },
+            align: { default: "left", description: "Where the text starts: left, center or right." },
+            glowSize: { default: 0, description: "The size of the glow around the text. 0 turns it off." },
+            decimals: { default: 1, description: "How many decimals to show for numbers." },
+        },
+        inputs: [],
+        outputs: [],
+        examples: ["Place a note beside a part of the graph and write what it does."],
+    };
+
+    constructor() {
+        super();
+        this.inputs = [];
+        this.size = [220, 110];
+        Object.assign(this.properties, { value: "Double-click to write", collapsedText: "first line", fontsize: 14, color: "#EDE3C0" });
+    }
+
+    onConfigure() {}
+
+    onExecute() {}
+
+    displayText() {
+        return String(this.properties.value ?? "").replace(/\r\n?/g, "\n");
+    }
+}
+LiteGraph.registerNodeType("widget/note", WidgetNote);
+
 
 class WidgetPanel {
 
