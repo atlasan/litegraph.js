@@ -1302,6 +1302,12 @@ export class LiteGraphClass {
                 { text: "Put the link back", value: "restore" }, { text: "Remove the link", value: "remove" },
             ], tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it." });
         }
+        if (!this.settings.has("LiteGraph.Canvas.SlotHitMargin")) {
+            this.settings.define({ id: "LiteGraph.Canvas.SlotHitMargin", name: "Socket click margin", type: "number", default: 2, min: 0, max: 12, step: 1,
+                tooltip: "How far around a drawn socket a click, right click or hover still counts as on it, in graph units (it grows with the zoom). 0: exactly the drawing." });
+            this.settings.define({ id: "LiteGraph.Canvas.SlotHitMarginTouch", name: "Socket touch margin", type: "number", default: 6, min: 0, max: 20, step: 1,
+                tooltip: "The same margin for a finger on a touch screen. The socket click margin is the minimum." });
+        }
         // reroutes and wire editing (plan 2026-12-19-reroutes-and-wire-editing): one block, one category
         if (!this.settings.has("LiteGraph.Canvas.Reroute.WireHitRadius")) {
             this.settings.define({ id: "LiteGraph.Canvas.Reroute.WireHitRadius", name: "Wire grab distance", type: "number", default: 6, min: 2, max: 20, step: 1, unit: "px",

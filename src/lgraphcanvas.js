@@ -1372,8 +1372,9 @@ export class LGraphCanvas {
                 // not dragging mouse to connect two slots
                 // interaction allowed, not collpased, not live_mode
                 if ( this.allow_interaction && !this.connecting_node && !node.flags.collapsed && !this.live_mode ) {
-                    // Search for corner for resize
-                    if ( !skip_action &&
+                    const slotHit = node.getSlotInPosition(e.canvasX, e.canvasY, this._slotHitMargin(e));
+                    // Search for corner for resize: a slot drawn over the corner comes first
+                    if ( !skip_action && !slotHit &&
                         node.resizable !== false && !node.flags.pinned &&
                         LiteGraph.isInsideRectangle(
                             e.canvasX,
@@ -1390,125 +1391,93 @@ export class LGraphCanvas {
                         this.canvas.style.cursor = "se-resize";
                         skip_action = true;
                     } else {
-                        // search for outputs
-                        if (node.outputs) {
-                            for ( let i = 0, l = node.outputs.length; i < l; ++i ) {
-                                let output = node.outputs[i];
-                                let link_pos = node.getConnectionPos(false, i);
-                                if (
-                                    LiteGraph.isInsideRectangle(
-                                        e.canvasX,
-                                        e.canvasY,
-                                        link_pos[0] - 15,
-                                        link_pos[1] - 10,
-                                        30,
-                                        20,
-                                    )
-                                ) {
-                                    this.linkConnector.startFromOutput(node, i);
-                                    LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on output slot", node, output);
-                                    
-                                    if (LiteGraph.shift_click_do_break_link_from && !this._canClickConnect(e)) {
-                                        // break with shift
-                                        if (e.shiftKey) {
-                                            node.disconnectOutput(i);
-                                        }
-                                    }else{
-                                        // move with shift: detach every link of this output and drag them together
-                                        if (e.shiftKey && this.linkConnector.moveOutputLinks(node, i, this._canClickConnect(e))) {
-                                            LiteGraph.log_debug("lgraphcanvas","processMouseDown","moving links source slot",this.linkConnector.movingInputs);
-                                            this.dirty_bgcanvas = true;
-                                            skip_action = true;
-                                        }
-                                    }
+                        // the slot under the pointer (LiteGraph.Canvas.SlotHitMargin around its drawing)
+                        if (slotHit?.output) {
+                            const i = slotHit.slot;
+                            const output = slotHit.output;
+                            this.linkConnector.startFromOutput(node, i);
+                            LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on output slot", node, output);
 
-                                    if (is_double_click) {
-                                        // TAG callback node event entrypoint
-                                        node.processCallbackHandlers("onOutputDblClick",{
-                                            def_cb: node.onOutputDblClick
-                                        }, i, e );
-                                    } else {
-                                        // TAG callback node event entrypoint
-                                        node.processCallbackHandlers("onOutputClick",{
-                                            def_cb: node.onOutputClick
-                                        }, i, e );
-                                    }
-
+                            if (LiteGraph.shift_click_do_break_link_from && !this._canClickConnect(e)) {
+                                // break with shift
+                                if (e.shiftKey) {
+                                    node.disconnectOutput(i);
+                                }
+                            }else{
+                                // move with shift: detach every link of this output and drag them together
+                                if (e.shiftKey && this.linkConnector.moveOutputLinks(node, i, this._canClickConnect(e))) {
+                                    LiteGraph.log_debug("lgraphcanvas","processMouseDown","moving links source slot",this.linkConnector.movingInputs);
+                                    this.dirty_bgcanvas = true;
                                     skip_action = true;
-                                    break;
                                 }
                             }
+
+                            if (is_double_click) {
+                                // TAG callback node event entrypoint
+                                node.processCallbackHandlers("onOutputDblClick",{
+                                    def_cb: node.onOutputDblClick
+                                }, i, e );
+                            } else {
+                                // TAG callback node event entrypoint
+                                node.processCallbackHandlers("onOutputClick",{
+                                    def_cb: node.onOutputClick
+                                }, i, e );
+                            }
+
+                            skip_action = true;
                         }
 
-                        // search for inputs
-                        if (node.inputs) {
-                            for ( let i = 0, l = node.inputs.length; i < l; ++i ) {
-                                let input = node.inputs[i];
-                                let link_pos = node.getConnectionPos(true, i);
-                                if (
-                                    LiteGraph.isInsideRectangle(
-                                        e.canvasX,
-                                        e.canvasY,
-                                        link_pos[0] - 15,
-                                        link_pos[1] - 10,
-                                        30,
-                                        20,
-                                    )
-                                ) {
-                                    LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on input slot", node, input);
-                                    if (is_double_click) {
-                                        // TAG callback node event entrypoint
-                                        node.processCallbackHandlers("onInputDblClick",{
-                                            def_cb: node.onInputDblClick
-                                        }, i, e );
-                                    } else {
-                                        // TAG callback node event entrypoint
-                                        node.processCallbackHandlers("onInputClick",{
-                                            def_cb: node.onInputClick
-                                        }, i, e );
-                                    }
+                        if (slotHit?.input) {
+                            const i = slotHit.slot;
+                            const input = slotHit.input;
+                            LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicked on input slot", node, input);
+                            if (is_double_click) {
+                                // TAG callback node event entrypoint
+                                node.processCallbackHandlers("onInputDblClick",{
+                                    def_cb: node.onInputDblClick
+                                }, i, e );
+                            } else {
+                                // TAG callback node event entrypoint
+                                node.processCallbackHandlers("onInputClick",{
+                                    def_cb: node.onInputClick
+                                }, i, e );
+                            }
 
-                                    if (input.link !== null) {
-                                        var link_info = this.graph.links[
-                                            input.link
-                                        ]; // before disconnecting
-                                        const breakOnClick = LiteGraph.click_do_break_link_to && !(e.shiftKey && this._canClickConnect(e));
-                                        if (breakOnClick) {
-                                            node.disconnectInput(i);
-                                            this.dirty_bgcanvas = true;
-                                            skip_action = true;
-                                        }
-
-                                        if (
-                                            // this.allow_reconnect_links ||
-                                            // this.move_destination_link_without_shift ||
-                                            e.shiftKey
-                                        ) {
-                                            if (!breakOnClick) {
-                                                // detach and drag it from its origin; cancelling restores it
-                                                // a Shift move asks what to do when dropped (LiteGraph.Canvas.ReconnectChoice)
-                                                if (this.linkConnector.moveInputLink(node, i, this._canClickConnect(e))) this.linkConnector.askOnDrop = true;
-                                            } else if (this.graph._nodes_by_id[link_info.origin_id]) {
-                                                this.linkConnector.startFromOutput(this.graph._nodes_by_id[link_info.origin_id], link_info.origin_slot);
-                                            }
-                                            LiteGraph.log_debug("lgraphcanvas","processMouseDown","moving link destination slot",this.connecting_node,this.connecting_slot,this.connecting_output,this.connecting_pos);
-                                            this.dirty_bgcanvas = true;
-                                            skip_action = true;
-                                        }
-
-
-                                    }else{
-                                        // has not node
-                                    }
-
-                                    if (!skip_action) {
-                                        // connect from in to out, from to to from
-                                        this.linkConnector.startFromInput(node, i);
-
-                                        this.dirty_bgcanvas = true;
-                                        skip_action = true;
-                                    }
+                            if (input.link !== null) {
+                                var link_info = this.graph.links[
+                                    input.link
+                                ]; // before disconnecting
+                                const breakOnClick = LiteGraph.click_do_break_link_to && !(e.shiftKey && this._canClickConnect(e));
+                                if (breakOnClick) {
+                                    node.disconnectInput(i);
+                                    this.dirty_bgcanvas = true;
+                                    skip_action = true;
                                 }
+
+                                if (
+                                    // this.allow_reconnect_links ||
+                                    // this.move_destination_link_without_shift ||
+                                    e.shiftKey
+                                ) {
+                                    if (!breakOnClick) {
+                                        // detach and drag it from its origin; cancelling restores it
+                                        // a Shift move asks what to do when dropped (LiteGraph.Canvas.ReconnectChoice)
+                                        if (this.linkConnector.moveInputLink(node, i, this._canClickConnect(e))) this.linkConnector.askOnDrop = true;
+                                    } else if (this.graph._nodes_by_id[link_info.origin_id]) {
+                                        this.linkConnector.startFromOutput(this.graph._nodes_by_id[link_info.origin_id], link_info.origin_slot);
+                                    }
+                                    LiteGraph.log_debug("lgraphcanvas","processMouseDown","moving link destination slot",this.connecting_node,this.connecting_slot,this.connecting_output,this.connecting_pos);
+                                    this.dirty_bgcanvas = true;
+                                    skip_action = true;
+                                }
+                            }
+
+                            if (!skip_action) {
+                                // connect from in to out, from to to from
+                                this.linkConnector.startFromInput(node, i);
+
+                                this.dirty_bgcanvas = true;
+                                skip_action = true;
                             }
                         }
 
@@ -1724,32 +1693,11 @@ export class LGraphCanvas {
                         var mClikSlot = false;
                         var mClikSlot_index = false;
                         var mClikSlot_isOut = false;
-                        // search for outputs
-                        if (node.outputs) {
-                            for ( let i = 0, l = node.outputs.length; i < l; ++i ) {
-                                var output = node.outputs[i];
-                                let link_pos = node.getConnectionPos(false, i);
-                                if (LiteGraph.isInsideRectangle(e.canvasX,e.canvasY,link_pos[0] - 15,link_pos[1] - 10,30,20)) {
-                                    mClikSlot = output;
-                                    mClikSlot_index = i;
-                                    mClikSlot_isOut = true;
-                                    break;
-                                }
-                            }
-                        }
-
-                        // search for inputs
-                        if (node.inputs) {
-                            for ( let i = 0, l = node.inputs.length; i < l; ++i ) {
-                                let input_clk = node.inputs[i];
-                                let link_pos = node.getConnectionPos(true, i);
-                                if (LiteGraph.isInsideRectangle(e.canvasX,e.canvasY,link_pos[0] - 15,link_pos[1] - 10,30,20)) {
-                                    mClikSlot = input_clk;
-                                    mClikSlot_index = i;
-                                    mClikSlot_isOut = false;
-                                    break;
-                                }
-                            }
+                        const slotHit = node.getSlotInPosition(e.canvasX, e.canvasY, this._slotHitMargin(e));
+                        if (slotHit) {
+                            mClikSlot = slotHit.output ?? slotHit.input;
+                            mClikSlot_index = slotHit.slot;
+                            mClikSlot_isOut = !!slotHit.output;
                         }
                         LiteGraph.log_verbose("middleClickSlots? "+mClikSlot+" & "+(mClikSlot_index!==false));
                         if (mClikSlot && mClikSlot_index!==false) {
@@ -1992,7 +1940,7 @@ export class LGraphCanvas {
                 }
 
                 if (!node.flags?.collapsed && !this.connecting_node && !this.node_dragged && !this.node_widget && !this.live_mode) {
-                    const hit = node.getSlotInPosition(e.canvasX, e.canvasY);
+                    const hit = node.getSlotInPosition(e.canvasX, e.canvasY, this._slotHitMargin(e));
                     if (hit) {
                         this.over_slot = { node, ...hit };
                         this.dirty_canvas = true;
@@ -2622,8 +2570,17 @@ export class LGraphCanvas {
         return false;
     }
 
+    /** how far around a drawn slot a pointer event still hits it, in graph units; a finger gets more room */
+    _slotHitMargin(e) {
+        const margin = LiteGraph.LGraphNode.slotHitMargin();
+        if (e?.pointerType !== "touch") return margin;
+        const touch = LiteGraph.settings?.get?.("LiteGraph.Canvas.SlotHitMarginTouch");
+        return Math.max(margin, touch >= 0 ? touch : 6);
+    }
+
     /**
-     * returns the INDEX if a position (in graph space) is on top of a node input slot
+     * returns the INDEX if a position (in graph space) is where a dragged link drops on a node input
+     * slot: the slot, its label side, or its whole widget row (a press uses node.getSlotInPosition)
      * @method isOverNodeInput
      **/
     isOverNodeInput(node, canvasx, canvasy, slot_pos) {
@@ -2674,7 +2631,7 @@ export class LGraphCanvas {
     }
 
     /**
-     * returns the INDEX if a position (in graph space) is on top of a node output slot
+     * returns the INDEX if a position (in graph space) is where a dragged link drops on a node output slot
      * @method isOverNodeOuput
      **/
     isOverNodeOutput(node, canvasx, canvasy, slot_pos) {
@@ -4562,9 +4519,13 @@ export class LGraphCanvas {
         // slots sit on the node's edge: look a little outside it
         const near = graph.getNodeOnPos(x, y, nodes, 10);
         if (near) {
-            const input = this.isOverNodeInput(near, x, y);
+            // a dragged link may land beside a slot or on its label; anything else needs the slot itself
+            const dropping = !!this.linkConnector?.isConnecting;
+            const pressed = dropping ? null : near.getSlotInPosition(x, y);
+            if (pressed) return { kind: "slot", node: near, slot: pressed.slot, isInput: !!pressed.input };
+            const input = dropping ? this.isOverNodeInput(near, x, y) : -1;
             if (input !== -1) return { kind: "slot", node: near, slot: input, isInput: true };
-            const output = this.isOverNodeOutput(near, x, y);
+            const output = dropping ? this.isOverNodeOutput(near, x, y) : -1;
             if (output !== -1) return { kind: "slot", node: near, slot: output, isInput: false };
         }
         const node = graph.getNodeOnPos(x, y, nodes);
@@ -11941,7 +11902,7 @@ export class LGraphCanvas {
         // check if mouse is in input
         var slot = null;
         if (node) {
-            slot = node.getSlotInPosition(event.canvasX, event.canvasY);
+            slot = node.getSlotInPosition(event.canvasX, event.canvasY, this._slotHitMargin(event));
             LGraphCanvas.active_node = node;
         }
 

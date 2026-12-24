@@ -2615,55 +2615,74 @@ export class LGraphNode {
         return false;
     }
 
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin() {
+        const margin = LiteGraph.settings?.get?.("LiteGraph.Canvas.SlotHitMargin");
+        return margin >= 0 ? margin : 2;
+    }
+
     /**
-     * checks if a point is inside a node slot, and returns info about which slot
+     * The box a slot is drawn in, relative to its connection point. Keep it in step with the slot
+     * shapes in LGraphCanvas.drawNode.
+     * @param {boolean} is_input
+     * @param {object} slot
+     * @param {number[]} [out] [left, top, right, bottom]
+     * @returns {number[]}
+     */
+    getSlotDrawBounds(is_input, slot, out = [0, 0, 0, 0]) {
+        const event = slot.type === LiteGraph.EVENT || slot.type === LiteGraph.ACTION;
+        const exec = LGraphNode.isExecSlot(slot) || slot.name == (is_input ? "onTrigger" : "onExecuted");
+        out[0] = out[1] = -4;
+        out[2] = out[3] = 4;
+        if (slot.type == "array") return out; // the grid
+        if (exec || (!event && slot.shape === LiteGraph.ARROW_SHAPE)) {
+            // the arrow: 8 ahead of the point, 4 behind it, 6 to each side
+            const dir = this.getExecSlotPlacement(is_input, slot)?.dir;
+            const vertical = dir === LiteGraph.UP || dir === LiteGraph.DOWN;
+            const back = dir === (is_input ? LiteGraph.RIGHT : LiteGraph.LEFT) || dir === (is_input ? LiteGraph.DOWN : LiteGraph.UP);
+            const along = vertical ? 1 : 0;
+            out[1 - along] = -6;
+            out[3 - along] = 6;
+            out[along] = back ? -8 : -4;
+            out[along + 2] = back ? 4 : 8;
+        } else if (!event && slot.shape === LiteGraph.BOX_SHAPE) {
+            out[0] = this.horizontal ? -4.5 : -5.5;
+            out[1] = this.horizontal ? -7.5 : -4.5;
+            out[2] = this.horizontal ? 5.5 : 8.5;
+            out[3] = this.horizontal ? 6.5 : 5.5;
+        }
+        return out;
+    }
+
+    /**
+     * checks if a point is on a node slot, and returns info about which slot: the nearest one whose
+     * drawing, grown by `margin`, holds the point
      * @method getSlotInPosition
      * @param {number} x
      * @param {number} y
+     * @param {number} [margin] graph units around the drawn slot; the setting LiteGraph.Canvas.SlotHitMargin by default
      * @return {Object} if found the object contains { input|output: slot object, slot: number, link_pos: [x,y] }
      */
-    getSlotInPosition(x, y) {
-        // search for inputs
-        var link_pos = new Float32Array(2);
-        if (this.inputs) {
-            for (let i = 0, l = this.inputs.length; i < l; ++i) {
-                let input = this.inputs[i];
-                this.getConnectionPos(true, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return { input: input, slot: i, link_pos: link_pos };
-                }
+    getSlotInPosition(x, y, margin = LGraphNode.slotHitMargin()) {
+        const pos = new Float32Array(2);
+        const box = [0, 0, 0, 0];
+        let found = null;
+        let best = Infinity;
+        for (const is_input of [true, false]) {
+            const slots = (is_input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; ++i) {
+                this.getConnectionPos(is_input, i, pos);
+                const dx = x - pos[0];
+                const dy = y - pos[1];
+                this.getSlotDrawBounds(is_input, slots[i], box);
+                if (dx < box[0] - margin || dx > box[2] + margin || dy < box[1] - margin || dy > box[3] + margin) continue;
+                const distance = dx * dx + dy * dy;
+                if (distance >= best) continue;
+                best = distance;
+                found = { [is_input ? "input" : "output"]: slots[i], slot: i, link_pos: new Float32Array(pos) };
             }
         }
-
-        if (this.outputs) {
-            for (let i = 0, l = this.outputs.length; i < l; ++i) {
-                let output = this.outputs[i];
-                this.getConnectionPos(false, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return { output: output, slot: i, link_pos: link_pos };
-                }
-            }
-        }
-
-        return null;
+        return found;
     }
 
     /**

@@ -1445,10 +1445,15 @@ export declare class LGraphNode {
         margin?: number,
         skipTitle?: boolean
     ): boolean;
-    /** checks if a point is inside a node slot, and returns info about which slot */
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin(): number;
+    /** the box a slot is drawn in, relative to its connection point: [left, top, right, bottom] */
+    getSlotDrawBounds(isInput: boolean, slot: INodeSlot, out?: number[]): number[];
+    /** the nearest slot whose drawing, grown by `margin` graph units (default: the setting `LiteGraph.Canvas.SlotHitMargin`), holds the point */
     getSlotInPosition(
         x: number,
-        y: number
+        y: number,
+        margin?: number
     ): {
         input?: INodeInputSlot;
         output?: INodeOutputSlot;

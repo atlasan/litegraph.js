@@ -3,6 +3,11 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Sockets are clicked where they are drawn.** A press took a 30 × 20 box around every socket, far more than its drawing; on a small node such as Sequence the boxes met in the middle and one press could hit an input and an output. Presses, right clicks, middle clicks and hover now use the drawn shape plus 2 units.
+  * `LiteGraph.Canvas.SlotHitMargin` sets that margin (0: exactly the drawing), `LiteGraph.Canvas.SlotHitMarginTouch` (6) the one for a finger. The areas where a dragged link can be dropped are unchanged.
+  * Fixed: a socket drawn over the resize corner started a resize. The nearest socket wins where areas overlap.
+  * `node.getSlotInPosition(x, y, margin)` takes a margin, and `node.getSlotDrawBounds(isInput, slot)` gives the box a slot is drawn in.
+
 # 0.18.3-rc.5
 
 RC5 is `LG/dev` @ `e8f21597`: the reviewed node baseline with node profiles, compiled graphs, the headless entry, import and export for other node editors, host runtime contract stage 1, the diagnostics store, and text, number and settings editors. Some types moved to other packs: read the **Upgrade notes** in the node baseline sections before updating a host that picks packs by id. The [RC5 record](agents/executions/2026-12-23-release-rc5.md) has the release checks.
