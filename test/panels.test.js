@@ -466,7 +466,7 @@ describe('node details panel', () => {
         expect([...panel.footer.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Delete');
     });
 
-    test('live refresh: a canvas widget change and a property change update the open panel; removal closes it', async () => {
+    test('live refresh: a canvas widget change and a property change update the open panel; removal empties or closes it', async () => {
         const { graph, canvas, node } = setup();
         const panel = canvas.showShowNodePanel(node);
         const amount = node.widgets.find((w) => w.name === 'amount');
@@ -476,7 +476,16 @@ describe('node details panel', () => {
         expect(input(rowOf(panel, 'count')).value).toBe('7');
         graph.remove(node);
         expect(panel.isConnected).toBe(false);
+        // the panel stays, empty, and shows the next node selected even without Follow selection
+        expect(canvas.node_panel.node).toBeNull();
+        const next = LiteGraph.createNode('panel/probe');
+        graph.add(next);
+        canvas.processNodeSelected(next);
+        expect(canvas.node_panel.node).toBe(next);
+        LiteGraph.settings.set('LiteGraph.Panel.NodeRemoved', 'close');
+        graph.remove(next);
         expect(canvas.node_panel).toBeNull();
+        LiteGraph.settings.reset('LiteGraph.Panel.NodeRemoved');
     });
 
     test('follow selection switches the panel to the newly selected node', () => {

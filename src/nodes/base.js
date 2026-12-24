@@ -200,7 +200,7 @@ class ConstantString {
         display_name: "Const String",
         description: "A text that you edit on the node.",
         usage: "Edit value, expose it as an input, or drop a text file on the node to load it. Turn multiline on for several lines.",
-        search_aliases: ["Const Text"],
+        search_aliases: ["Const Text", "text"],
         keywords: ["text", "multiline"],
         tags: ["text"],
         properties: {
@@ -938,27 +938,71 @@ LiteGraph.registerNodeType("basic/table[][]", TableElement);
 class Variable {
 
     static title = "Variable";
+    /** renaming the node edits this property: the title of a Variable is its name */
+    static titleProperty = "varname";
     static def = {
         display_name: "Variable",
         description: "Read or write a named value that other nodes share.",
-        usage: "Connect in to write the variable on every run; without a wire, out reads it. Give varname the name, and choose with container who shares it.",
+        usage: "Connect in to write the variable on every run; without a wire, out reads it. Rename the node, or pick a name in its menu under Variable, to switch to another variable; Rename everywhere changes the name on every node that shares it. Choose with container who shares it. Read before it is written in the same step, it gives the value of the step before.",
         search_aliases: ["shared value", "get variable", "set variable"],
         keywords: ["store", "global"],
         properties: {
-            varname: { default: "myname", type: "string", description: "The name of the variable." },
-            container: { default: 0, type: "enum", values: { litegraph: 0, graph: 1, global: 2 }, description: "Who shares it: all graphs, this graph only, or the whole page." },
+            varname: { default: "myname", type: "string", description: "The name of the variable. Pick one in use or type a new one." },
+            container: { default: 0, type: "enum", values: { litegraph: 0, graph: 1, global: 2, "graph and its parents": 3 }, description: "Who shares it: all graphs, this graph only, the whole page, or this graph and the graphs around it." },
+            type: { default: "any", type: "enum", values: ["any", "number", "string", "boolean", "array", "object"], description: "The type of the value, for every node of this variable. It sets which wires fit; the value is not converted." },
         },
         inputs: [{ name: "in", type: 0, tooltip: "The value to store." }],
         outputs: [{ name: "out", type: 0, tooltip: "The stored value." }],
         examples: ["Connect a number to one Variable named score, and read it from another Variable named score."],
     };
 
+    /** the Variable nodes of each graph, so names and scopes are found without a walk over all nodes */
+    static _byGraph = new WeakMap();
+
     constructor() {
         this.size = [60, 30];
         this.addInput("in");
         this.addOutput("out");
-        this.properties = { varname: "myname", container: Variable.LITEGRAPH };
+        const scope = LiteGraph.settings?.get("LiteGraph.Node.VariableScope");
+        this.properties = { varname: "myname", container: Variable["@container"].values[scope] ?? Variable.LITEGRAPH, type: "any" };
         this.value = null;
+    }
+
+    onAdded(graph) {
+        const nodes = Variable._byGraph.get(graph);
+        if (nodes) nodes.add(this);
+        else Variable._byGraph.set(graph, new Set([this]));
+    }
+
+    onRemoved(graph) {
+        Variable._byGraph.get(graph ?? this.graph)?.delete(this);
+    }
+
+    onPropertyChanged(name, value) {
+        if (name !== "type") return;
+        if (!Variable["@type"].values.includes(value)) return false;
+        this._applyType();
+        if (!this.graph || this.graph.isConfiguring) return;
+        for (const node of Variable.uses(this)) if (node.properties.type !== value) node.setProperty("type", value);
+    }
+
+    onConfigure(data) {
+        // the setting is for new nodes: a document without the property means all graphs
+        if (data?.properties && data.properties.container === undefined) this.properties.container = Variable.LITEGRAPH;
+        if (this.properties.type && this.properties.type !== "any") this._applyType();
+    }
+
+    // saved only when set, so documents without it keep their exact form
+    onSerialize(data) {
+        if (data.properties?.type === "any") delete data.properties.type;
+    }
+
+    _applyType() {
+        const type = this.properties.type === "any" ? 0 : this.properties.type;
+        for (const slot of [...(this.inputs ?? []), ...(this.outputs ?? [])]) slot.type = type;
+        // only a wire writes the variable: an editor on the free input would do nothing
+        for (const slot of this.inputs ?? []) slot.autoInputWidget = false;
+        this.setDirtyCanvas?.(true, true);
     }
 
     onExecute() {
@@ -979,6 +1023,8 @@ class Variable {
             case Variable.GRAPH:
                 if (this.graph) return this.graph.vars;
                 return {};
+            case Variable.PARENTS:
+                return this.graph ? Variable.ownerOf(this.graph, this.properties.varname).vars : {};
             case Variable.GLOBALSCOPE:
                 return globalThis;
             default:
@@ -990,20 +1036,179 @@ class Variable {
         return this.properties?.varname;
     }
 
+    /** the Variable nodes in a graph */
+    static nodesIn(graph) {
+        return [...(Variable._byGraph.get(graph) ?? [])].filter((node) => node.graph === graph);
+    }
+
+    /**
+     * The graph that holds a variable shared with the graphs around it: the nearest graph around
+     * `graph` that has the name (a value, or a Variable node), followed outwards while that one
+     * shares it with its own parents too. Without any, the graph itself.
+     */
+    static ownerOf(graph, name) {
+        let owner = graph;
+        for (let around = graph._subgraph_node?.graph; around; around = around._subgraph_node?.graph) {
+            let shares = false;
+            for (const node of Variable._byGraph.get(around) ?? []) {
+                if (node.graph !== around || node.properties.varname !== name) continue;
+                if (node.properties.container === Variable.GRAPH) return around;
+                if (node.properties.container === Variable.PARENTS) shares = true;
+            }
+            if (shares) owner = around;
+            else if (Object.hasOwn(around.vars, name)) return around;
+        }
+        return owner;
+    }
+
+    /** every Variable node of the document that `node` is in, inside subgraphs too */
+    static inDocument(graph) {
+        const found = [];
+        const visit = (inner, depth) => {
+            if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
+            found.push(...Variable.nodesIn(inner));
+            for (const node of inner._nodes) if (node.subgraph?._nodes) visit(node.subgraph, depth + 1);
+        };
+        if (graph) visit(graph.rootGraph ?? graph, 0);
+        return found;
+    }
+
+    /** the nodes of the document that share the variable of `node`, itself included */
+    static uses(node) {
+        const container = node.getContainer(), name = node.properties.varname;
+        return Variable.inDocument(node.graph).filter((other) => other === node || (other.properties.varname === name && other.getContainer() === container));
+    }
+
+    /** the names `node` can switch to: those in use, or with a value, where it looks */
+    static namesFor(node) {
+        const scope = node.properties.container, names = new Set();
+        const own = node.graph;
+        const around = new Set();
+        for (let graph = own; graph; graph = scope === Variable.PARENTS ? graph._subgraph_node?.graph : null) around.add(graph);
+        for (const other of Variable.inDocument(own)) {
+            const theirs = other.properties.container;
+            const reached = scope === Variable.GRAPH || scope === Variable.PARENTS ? around.has(other.graph) && (theirs === Variable.GRAPH || theirs === Variable.PARENTS) : theirs === scope;
+            if (reached) names.add(other.properties.varname);
+        }
+        const values = scope === Variable.GLOBALSCOPE ? [] : scope === Variable.GRAPH || scope === Variable.PARENTS ? [...around].map((graph) => graph.vars) : [LiteGraph.Globals];
+        for (const container of values) for (const name of Object.keys(container)) names.add(name);
+        names.delete("");
+        return [...names].sort((a, b) => String(a).localeCompare(String(b)));
+    }
+
+    /** points this node at another variable, new or in use; it takes the type the variable has */
+    switchTo(name) {
+        name = String(name ?? "").trim();
+        if (!name || name === this.properties.varname) return false;
+        this.setProperty("varname", name);
+        if (this.properties.varname !== name) return false;
+        const other = this.graph && Variable.uses(this).find((node) => node !== this);
+        if (other) this.setProperty("type", other.properties.type ?? "any");
+        return true;
+    }
+
+    /** gives the variable another name on every node of the document that shares it; one undo step */
+    renameEverywhere(name) {
+        name = String(name ?? "").trim();
+        const from = this.properties.varname;
+        if (!name || name === from || !this.graph) return 0;
+        const nodes = Variable.uses(this), container = this.getContainer();
+        const graphs = new Set(nodes.map((node) => node.graph));
+        const target = graphs.size === 1 ? this.graph : this.graph.rootGraph;
+        target.transact("Rename variable", () => {
+            if (container !== globalThis && Object.hasOwn(container, from)) {
+                if (!Object.hasOwn(container, name)) container[name] = container[from];
+                delete container[from];
+            }
+            for (const node of nodes) node.setProperty("varname", name);
+            for (const graph of graphs) if (graph !== target) graph.onGraphChanged({ action: "Rename variable" });
+            target.onGraphChanged({ action: "Rename variable" });
+            target.setDirtyCanvas(true, true);
+        });
+        return nodes.length;
+    }
+
+    getExtraMenuOptions(canvas) {
+        const current = this.properties.varname, graph = this.graph;
+        const pick = (name) => graph.transact("Switch variable", () => {
+            if (this.switchTo(name)) graph.onGraphChanged({ action: "Switch variable" });
+            this.setDirtyCanvas(true, true);
+        });
+        const plain = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+        const uses = Variable.uses(this).length;
+        return [{ id: "node.variable", content: "Variable", submenu: { options: [
+            ...Variable.namesFor(this).map((name) => ({ content: (name === current ? "✓ " : "") + plain(name), callback: () => pick(name) })),
+            null,
+            { id: "node.variable-new", content: "Other name…", callback: (_item, _options, event) => { canvas.prompt("Variable name", current, pick, event, { multiline: false, choices: Variable.namesFor(this) }); } },
+            { id: "node.variable-rename", content: `Rename everywhere (${uses})…`, callback: (_item, _options, event) => { canvas.prompt("Rename variable", current, (name) => this.renameEverywhere(name), event, { multiline: false }); } },
+        ] } }];
+    }
+
+    /** "Get score" and "Set score" in the node search, for the variables of the open document */
+    static searchProvider() {
+        const items = new WeakMap();
+        return {
+            id: "variables", kind: "variable", title: "Variables",
+            enabled: () => LiteGraph.settings?.get("LiteGraph.Search.Variables") !== false,
+            items: ({ graph } = {}) => {
+                const out = [], seen = new Set();
+                for (const node of Variable.inDocument(graph)) {
+                    const { varname, container, type = "any" } = node.properties;
+                    if (!varname) continue;
+                    // a variable of another graph cannot be reached from here
+                    if (container === Variable.GRAPH && node.graph !== graph) continue;
+                    if (container === Variable.PARENTS && node.getContainer() !== Variable.ownerOf(graph, varname).vars) continue;
+                    const key = `${container}:${type}:${varname}`;
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    let made = items.get(node);
+                    if (made?.key !== key) {
+                        const slot = type === "any" ? 0 : type;
+                        const base = { type: "basic/variable", aliases: [varname], properties: { varname, container, type } };
+                        made = { key, list: [
+                            { ...base, id: `get:${key}`, title: `Get ${varname}`, description: `Read the variable ${varname}.`, reads: true, inputs: [], outputs: [{ name: "out", type: slot }] },
+                            { ...base, id: `set:${key}`, title: `Set ${varname}`, description: `Write the variable ${varname}.`, inputs: [{ name: "in", type: slot }], outputs: [{ name: "out", type: slot }] },
+                        ] };
+                        items.set(node, made);
+                    }
+                    out.push(...made.list);
+                }
+                return out;
+            },
+            create: (item) => {
+                const node = LiteGraph.createNode(item.type);
+                for (const [name, value] of Object.entries(item.properties)) node.setProperty(name, value);
+                if (item.reads) node.removeInput(0);
+                return node;
+            },
+        };
+    }
+
+    /** a node made to read has no input; the slot menu gives it back */
+    onGetInputs() {
+        const type = this.properties.type === "any" ? 0 : this.properties.type;
+        return this.inputs?.length ? [] : [["in", type]];
+    }
+
 }
 // @TODO:Enum
 Variable.LITEGRAPH = 0; // between all graphs
 Variable.GRAPH = 1; // only inside this graph
 Variable.GLOBALSCOPE = 2; // attached to Window
+Variable.PARENTS = 3; // this graph and the graphs around it
 Variable["@container"] = {
     type: "enum",
     values: {
         litegraph: Variable.LITEGRAPH,
         graph: Variable.GRAPH,
         global: Variable.GLOBALSCOPE,
+        "graph and its parents": Variable.PARENTS,
     },
 };
+Variable["@type"] = { type: "enum", values: ["any", "number", "string", "boolean", "array", "object"] };
+Variable["@varname"] = { type: "string", multiline: false, choices: (ctx) => ctx.target ? Variable.namesFor(ctx.target) : [] };
 LiteGraph.registerNodeType("basic/variable", Variable);
+LiteGraph.nodeSearch?.registerSearchProvider(Variable.searchProvider());
 
 
 class Length {
@@ -1918,6 +2123,68 @@ LiteGraph.declareNodeExecution(["basic/time"], { pure: "volatile" });
 // basic/variable is not pure: with its input connected it writes the variable (a setter, often ON_TRIGGER).
 // Side effects or state, kept ALWAYS (a mode change would stop them): basic/set_array, basic/array_append,
 // basic/console, basic/download, basic/jsonparse, basic/data_store, basic/watch.
+
+// ---- dates and ids ----------------------------------------------------------------------------
+
+defineDataNode("basic/now", {
+    display_name: "Now", search_aliases: ["current time", "date", "today", "timestamp", "clock"],
+    description: "Get the current date and time.",
+    usage: "time counts milliseconds since 1970 and goes into Format Date and Date Difference; text is the same moment in ISO form, in UTC. For the time since the graph started, use Time.",
+    inputs: [], execution: { pure: "volatile" },
+    outputs: [{ name: "time", type: "number", tooltip: "Milliseconds since 1 January 1970, UTC." }, { name: "text", type: "string", tooltip: "The moment as ISO text, such as 2026-01-31T09:30:00.000Z." }],
+    examples: ["Connect time to Format Date to show a clock."],
+}, () => {
+    const now = new Date();
+    return [now.getTime(), now.toISOString()];
+});
+
+const DATE = { type: "number,string", tooltip: "A date: milliseconds since 1970, or a text such as 2026-01-31 or 2026-01-31T09:30:00Z." };
+function dateOf(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw new DataProblem("a date cannot be read");
+    return date;
+}
+defineDataNode("basic/format_date", {
+    display_name: "Format Date", search_aliases: ["date to text", "time to text", "strftime"], validates: true,
+    description: "Write a date as text.",
+    usage: "In the format, YYYY is the year, MM the month, DD the day, HH the hour, mm the minutes, ss the seconds and SSS the milliseconds. Other characters stay as they are. The time is local; turn utc on for UTC. A text with only a date counts as UTC midnight.",
+    inputs: [
+        { name: "date", ...DATE }, dataInput("format", "string", "YYYY-MM-DD HH:mm:ss", "How to write the date."),
+        dataInput("utc", "boolean", false, "Use UTC instead of the local time."),
+    ],
+    outputs: [{ name: "text", type: "string", tooltip: "The date as text." }],
+    examples: [{ title: "A day in UTC", inputs: { date: "2026-01-31T09:05:00Z", format: "DD/MM/YYYY HH:mm", utc: true }, outputs: { text: "31/01/2026 09:05" } }],
+}, (value, format, utc) => {
+    const date = dateOf(value), get = (part) => date[`get${utc ? "UTC" : ""}${part}`]();
+    const parts = { YYYY: [get("FullYear"), 4], MM: [get("Month") + 1, 2], DD: [get("Date"), 2], HH: [get("Hours"), 2], mm: [get("Minutes"), 2], ss: [get("Seconds"), 2], SSS: [get("Milliseconds"), 3] };
+    return format.replace(/YYYY|MM|DD|HH|mm|SSS|ss/g, (name) => String(parts[name][0]).padStart(parts[name][1], "0"));
+});
+
+const DATE_UNITS = { milliseconds: 1, seconds: 1000, minutes: 60000, hours: 3600000, days: 86400000, weeks: 604800000 };
+defineDataNode("basic/date_difference", {
+    display_name: "Date Difference", search_aliases: ["days between", "elapsed between", "time until"], validates: true,
+    description: "Get the time between two dates.",
+    usage: "The result is positive when to is later than from, and has decimals; add Floor for whole days. A day is always 24 hours.",
+    inputs: [{ name: "from", ...DATE }, { name: "to", ...DATE }, dataInput("unit", "string", "days", "What to count.", { type: "enum", values: Object.keys(DATE_UNITS) })],
+    outputs: [{ name: "difference", type: "number", tooltip: "The time from the first date to the second." }],
+    examples: [{ title: "Days in January", inputs: { from: "2026-01-01", to: "2026-02-01", unit: "days" }, outputs: { difference: 31 } }],
+}, (from, to, unit) => {
+    if (!Object.hasOwn(DATE_UNITS, unit)) throw new DataProblem("the unit is unknown");
+    return (dateOf(to) - dateOf(from)) / DATE_UNITS[unit];
+});
+
+LiteGraph.defineNodeType("basic/uuid", {
+    display_name: "Unique Id", search_aliases: ["uuid", "guid", "random id"],
+    description: "Make a text that is different every time.",
+    usage: "The id stays the same until new gets an event, and is a new one each time the graph starts. It tells things apart; it is not a secret.",
+    inputs: [{ name: "new", type: LiteGraph.ACTION, tooltip: "Makes another id." }],
+    outputs: [{ name: "id", type: "string", tooltip: "The id, such as 3f2b8c1e-…" }],
+    examples: ["Connect a button to new, and id to a Set Property node: each press names a new record."],
+}, {
+    onExecute() { this.setOutputData(0, this._id ??= LiteGraph.uuidv4()); },
+    onAction() { this.setOutputData(0, this._id = LiteGraph.uuidv4()); },
+    onStart() { this._id = null; },
+});
 
 LiteGraph.packs.close("litegraph/basic");
 

@@ -1080,6 +1080,9 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Panel.Width", name: "Side panel width (px)", type: "number", default: null, hidden: true, min: 160, max: 2000, step: 10, unit: "px", tooltip: "The side panel's width, set by dragging its edge. Empty: the default width." });
             this.settings.define({ id: "LiteGraph.Panel.Collapsed", type: "json", name: "Collapsed panel sections", default: () => ({}), hidden: true, tooltip: "Which side panel sections are collapsed, remembered between visits." });
             this.settings.define({ id: "LiteGraph.Menu.Keyboard", name: "Context menu keyboard controls", type: "combo", options: [{ text: "Type to filter, arrows to move", value: "search" }, { text: "Arrows only, no filter", value: "navigate" }, { text: "Off: pointer only", value: "off" }], default: "search", tooltip: "Search and navigate menus, navigate without a filter, or use pointer controls only." });
+            this.settings.define({ id: "LiteGraph.Panel.NodeRemoved", name: "Node panel when its node is removed", type: "combo", default: "keep", options: [
+                { text: "Stay open for the next node", value: "keep" }, { text: "Close", value: "close" },
+            ], tooltip: "Removing the node shown in the details panel leaves the panel open and empty until you select another node, or closes it." });
             this.settings.define({ id: "LiteGraph.Panel.FollowSelection", name: "The node panel follows the selection", default: false, tooltip: "Selecting another node shows it in the open node panel. The ⌖ button in the panel toggles it." });
             this.settings.define({
                 id: "LiteGraph.Panel.AutoHide", name: "Panel auto-hide", type: "combo", default: "none",
@@ -1104,6 +1107,8 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Search.TypeWords", name: "Understand \"gives\" and \"takes\" in search", default: true, tooltip: "\"gives boolean\" and \"returns number\" filter by output type (like o:), \"takes string\" by input type (like i:)." });
             this.settings.define({ id: "LiteGraph.Search.Weights", name: "Node search ranking", type: "combo", options: Object.keys(NodeSearch.PRESETS).map((value) => ({ text: { balanced: "Balanced", strict: "Strict: text only", habit: "Habit: favourites and recents weigh more" }[value] ?? value, value })), default: "balanced", tooltip: "balanced: text first, then favourites, recents and frequency; strict: text only, no typo or subsequence matching; habit: favourites, recents and frequency weigh more." });
             this.settings.define({ id: "LiteGraph.Search.Sort", name: "Node search order", type: "combo", options: NodeSearch.SORT_MODES.map((value) => ({ text: { relevance: "Best match", az: "Title A–Z", category: "Category, then best match", recent: "Recently inserted", frequent: "Most inserted" }[value] ?? value, value })), default: "relevance", tooltip: "relevance: best match first; az: by title; category: by category, then relevance; recent: recently inserted first; frequent: most inserted first." });
+            this.settings.define({ id: "LiteGraph.Search.StrongFirst", name: "Matching names first in every search order", default: true, tooltip: "Whatever the order (A-Z, category, recent, most inserted), a node named what you typed comes first, then names that contain it, then matches in descriptions and the like. Off: the order alone decides." });
+            this.settings.define({ id: "LiteGraph.Search.Variables", name: "Offer variables in search", default: true, tooltip: "Search lists Get and Set for each variable of the open document. Off: only the Variable node." });
             this.settings.define({ id: "LiteGraph.Search.RememberUsage", name: "Remember inserted nodes for search ranking", default: true, tooltip: "Off: inserted types are not recorded, and recents and frequency no longer rank. Favourites still do." });
             // the search box (src/searchbox.js)
             this.settings.define({ id: "LiteGraph.Search.Limit", name: "Node search: results shown", type: "number", default: 100, min: 0, max: 2000, step: 10, tooltip: "0 shows every result. LGraphCanvas.search_limit, when set (not -1), takes precedence." });
@@ -1148,6 +1153,9 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Group.TitleTooltip", name: "Show full group title on hover", default: true, tooltip: "Hovering a group title that does not fit shows it in full." });
             this.settings.define({ id: "LiteGraph.Group.TitleMinPx", name: "Smallest group title on screen (px)", type: "number", default: 12, min: 6, max: 96, step: 1, unit: "px", tooltip: "With readable group titles on: the smallest a group title gets on screen when zoomed out." });
             this.settings.define({ id: "LiteGraph.Group.TitleMaxPx", name: "Largest group title on screen (px)", type: "number", default: 48, min: 8, max: 200, step: 1, unit: "px", tooltip: "With readable group titles on: the largest a group title gets on screen when zoomed in." });
+            this.settings.define({ id: "LiteGraph.Canvas.LiveShow", name: "Live mode shows", type: "combo", default: "controls", options: [
+                { text: "Controls and displays", value: "controls" }, { text: "Displays only", value: "displays" }, { text: "Only nodes marked Show in Live mode", value: "marked" },
+            ], tooltip: "Controls are nodes with a widget to operate, such as Const Number or Counter; displays draw their own content. A node's own Show in Live mode choice always wins." });
             this.settings.define({ id: "LiteGraph.Canvas.LiveClassDefaults", name: "Show display nodes in Live mode", default: true,
                 tooltip: "Node types that declare it (such as Watch) are drawn whole in Live mode. A node's own Show in Live mode choice always wins. Off: only the node's choice and the legacy rule (nodes that draw content)." });
             this.settings.define({ id: "LiteGraph.Group.TitleOverlay", name: "Draw group titles over their nodes when zoomed out", default: false,
@@ -1249,6 +1257,22 @@ export class LiteGraphClass {
         if (!this.settings.has("LiteGraph.Node.AutoInputWidgets")) {
             this.settings.define({ id: "LiteGraph.Node.AutoInputWidgets", name: "Show automatic input widgets", default: true, tooltip: "Inputs of value types get an inline editor while they are not connected (a number field, a toggle…). Off: plain sockets." });
         }
+        if (!this.settings.has("LiteGraph.Node.ResizeLimit")) {
+            this.settings.define({ id: "LiteGraph.Node.ResizeLimit", name: "Smallest node size when resizing", type: "combo", default: "free", options: [
+                { text: "Any size", value: "free" }, { text: "Keep sockets visible", value: "slots" }, { text: "Keep all content visible", value: "content" },
+            ], tooltip: "How far a node can be shrunk by dragging its corner. A node can have its own choice: Appearance, Smallest size in its menu." });
+        }
+        if (!this.settings.has("LiteGraph.Node.VariableScope")) {
+            this.settings.define({ id: "LiteGraph.Node.VariableScope", name: "Who shares a new variable", type: "combo", default: "litegraph", options: [
+                { text: "All graphs", value: "litegraph" }, { text: "The graph and the graphs around it", value: "graph and its parents" }, { text: "The graph only", value: "graph" },
+            ], tooltip: "The container a new Variable node starts with. All graphs also shares names between documents open in one page. Saved nodes keep their own." });
+        }
+        if (!this.settings.has("LiteGraph.Node.CollapsedShow")) {
+            this.settings.define({ id: "LiteGraph.Node.CollapsedShow", name: "Collapsed nodes show", type: "combo", default: "auto", options: [
+                { text: "Automatic: editor or value for basic nodes, title for the rest", value: "auto" }, { text: "Title", value: "title" }, { text: "Value", value: "value" },
+                { text: "Title and value", value: "title-value" }, { text: "Editor", value: "editor" },
+            ], tooltip: "What a collapsed node shows. A node without a value or an editor shows its title. A node can have its own choice: Appearance, When collapsed, show in its menu." });
+        }
         if (!this.settings.has("LiteGraph.Node.CustomOutputs")) {
             this.settings.define({ id: "LiteGraph.Node.CustomOutputs", name: "Allow custom outputs and output widgets", default: false,
                 tooltip: "Offers Create output, Expose as output and widgets on your own outputs. A widget on a computed output only shows its value." });
@@ -1301,6 +1325,12 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Canvas.MovedLinkOnDismiss", name: "Moved link dropped on empty space, menu dismissed", type: "combo", default: "restore", options: [
                 { text: "Put the link back", value: "restore" }, { text: "Remove the link", value: "remove" },
             ], tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it." });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.SlotHitMargin")) {
+            this.settings.define({ id: "LiteGraph.Canvas.SlotHitMargin", name: "Socket click margin", type: "number", default: 2, min: 0, max: 12, step: 1,
+                tooltip: "How far around a drawn socket a click, right click or hover still counts as on it, in graph units (it grows with the zoom). 0: exactly the drawing." });
+            this.settings.define({ id: "LiteGraph.Canvas.SlotHitMarginTouch", name: "Socket touch margin", type: "number", default: 6, min: 0, max: 20, step: 1,
+                tooltip: "The same margin for a finger on a touch screen. The socket click margin is the minimum." });
         }
         // reroutes and wire editing (plan 2026-12-19-reroutes-and-wire-editing): one block, one category
         if (!this.settings.has("LiteGraph.Canvas.Reroute.WireHitRadius")) {

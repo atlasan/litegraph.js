@@ -3,6 +3,30 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Editor feedback, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback.md) · [What is next](agents/plans/2026-12-24-everyday-nodes-and-live-mode.md)
+  * **Exposed properties can be taken back.** The Input, Output and Widget buttons in Details and in the node menu now remove what they added; **Expose all** removes everything once all is exposed. The property keeps its value. Slots and widgets of the node type itself stay. In code: `node.unexposeSlotValue`, `node.removePropertyWidget`.
+  * **Search:** in the orders A–Z, Category, Recently inserted and Most inserted, a node named what you typed comes first, then names that contain it (`LiteGraph.Search.StrongFirst`). *button* in Category order listed JSON Parse and Gamepad before Button.
+  * **Smallest size when resizing** (`LiteGraph.Node.ResizeLimit`: any size, keep sockets visible, keep all content visible), also per node in **Appearance → Smallest size** and Details.
+  * Details stays open and empty when its node is removed, and shows the next node you select (`LiteGraph.Panel.NodeRemoved`: `close` closes it, as before).
+  * The unsaved draft bar goes away after 3 edits (`LiteGraph.Editor.DraftBarEdits`). The draft is kept, and **Restore earlier draft…** in the canvas menu brings the bar back. Before, new edits overwrote it in storage after 2 seconds.
+  * Combo, Color and Inner Slider show in Live mode.
+  * Fixed: widgets of nodes drawn whole in Live mode (`flags.live`, `static live`) were nearly transparent.
+  * **Variables are easy to switch, rename and find.** The title of a Variable is its name: renaming the node switches it, with the names in use as suggestions. The node menu has **Variable** with those names and **Rename everywhere**, which reaches subgraphs in one undo step. Search offers *Get score* and *Set score* for each variable of the document (`LiteGraph.Search.Variables`).
+    * New `type` (any, number, string…), shared by every node of the variable; it sets which wires fit.
+    * New container *graph and its parents*: a subgraph uses the variable of the graph around it. `LiteGraph.Node.VariableScope` picks the container of new nodes; the default stays *all graphs*.
+  * **Live mode shows controls.** Nodes with something to operate, such as Const Number, Const Boolean, Const String and Counter, are drawn whole and work. An open document can show more nodes in Live mode than before: `LiteGraph.Canvas.LiveShow` set to `displays` gives the former rule, `marked` shows only nodes marked by hand. **Show in Live mode** on a node always wins.
+  * **Collapsed nodes** show the title, the value, both, or an editor: for all nodes with `LiteGraph.Node.CollapsedShow`, per node in **Appearance → When collapsed, show** and Details. An editor on a collapsed node that you renamed shows that name.
+  * **29 everyday nodes.** Lists: Unique Items, Flatten List, Number Range, Sum, Average, Smallest and Largest in List, Shuffle List, Pick Random. Text: Match Pattern, Replace Pattern, Repeat, Pad, Title Case, Base64 and URL encode and decode. Math: Logarithm, Exponential, Arctangent, Math Constant. Values: Now, Format Date, Date Difference, Unique Id. Events: On Start, Sample and Hold. Canvas: Note.
+    * The runner refuses the two pattern nodes unless started with `RUNNER_ALLOW_TYPES=@patterns`: a pattern can block it for a long time.
+  * Fixed: the arrow keys stopped on separators in menus.
+  * Fixed: a node's card stayed on the canvas after the node was removed.
+  * Fixed: Number, Knob, Button, Toggle, Horizontal Slider and Progress drew over the widgets added for their properties.
+
+* **Sockets are clicked where they are drawn.** A press took a 30 × 20 box around every socket, far more than its drawing; on a small node such as Sequence the boxes met in the middle and one press could hit an input and an output. Presses, right clicks, middle clicks and hover now use the drawn shape plus 2 units.
+  * `LiteGraph.Canvas.SlotHitMargin` sets that margin (0: exactly the drawing), `LiteGraph.Canvas.SlotHitMarginTouch` (6) the one for a finger. The areas where a dragged link can be dropped are unchanged.
+  * Fixed: a socket drawn over the resize corner started a resize. The nearest socket wins where areas overlap.
+  * `node.getSlotInPosition(x, y, margin)` takes a margin, and `node.getSlotDrawBounds(isInput, slot)` gives the box a slot is drawn in.
+
 # 0.18.3-rc.5
 
 RC5 is `LG/dev` @ `e8f21597`: the reviewed node baseline with node profiles, compiled graphs, the headless entry, import and export for other node editors, host runtime contract stage 1, the diagnostics store, and text, number and settings editors. Some types moved to other packs: read the **Upgrade notes** in the node baseline sections before updating a host that picks packs by id. The [RC5 record](agents/executions/2026-12-23-release-rc5.md) has the release checks.

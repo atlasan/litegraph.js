@@ -622,6 +622,23 @@ export class LGraphNode {
      */
 
     /**
+     * The title a rename starts from. A type with `static titleProperty` shows a property as its
+     * title (the name of a Variable), and renaming edits that property.
+     */
+    getEditableTitle() {
+        const property = this.constructor.titleProperty;
+        return String((property ? this.properties?.[property] : this.title) ?? "");
+    }
+
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title) {
+        const property = this.constructor.titleProperty;
+        if (!property) this.title = title;
+        else if (typeof this.switchTo === "function") this.switchTo(title);
+        else this.setProperty(property, title);
+    }
+
+    /**
      * The node's address from the root graph: node ids joined by ":", outermost first
      * (e.g. "3:7:2" is node 2 inside subgraph node 7 inside subgraph node 3).
      * @returns {string}
@@ -2466,6 +2483,81 @@ export class LGraphNode {
         return slot;
     }
 
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input, name, widget) {
+        const property = widget?.options?.property ?? (!widget ? name : null);
+        widget ??= this.widgets?.find((item) => item?.options?.property === property);
+        const slots = input ? this.inputs : this.outputs;
+        return (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget)) ??
+            slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property))) ?? null;
+    }
+
+    /** true when a property's widget was added in the editor, so it can be removed; the node type's own cannot */
+    isPropertyWidgetRemovable(property) {
+        const widget = this.widgets?.find((item) => item?.options?.property === property);
+        if (!widget) return false;
+        return !!(this.property_widgets?.[property]?.type || this.getSlotFromWidget(widget)?.widget?.type || this.getOutputFromWidget(widget)?.widget?.type);
+    }
+
+    /**
+     * Undoes exposeSlotValue: removes the input or output added for a property or widget, with its
+     * links. The value stays in the property. A slot that belongs to the node type is kept.
+     * @returns {boolean} true when a slot was removed
+     */
+    unexposeSlotValue(input, name, widget) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const slot = this.getExposedSlot(input, name, widget);
+        if (!slot?.removable) return false;
+        if (input) this.removeInput(this.inputs.indexOf(slot));
+        else this.removeOutput(this.outputs.indexOf(slot));
+        return true;
+    }
+
+    /**
+     * Undoes bindPropertyWidget: removes the widget added for a property. The property keeps its
+     * value, and an input or output of the same property stays as a plain socket.
+     * @returns {boolean} true when a widget was removed
+     */
+    removePropertyWidget(property) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        if (!this.isPropertyWidgetRemovable(property)) return false;
+        const widget = this.widgets.find((item) => item?.options?.property === property);
+        for (const slot of [this.getSlotFromWidget(widget), this.getOutputFromWidget(widget)]) if (slot) delete slot.widget;
+        if (this.property_widgets) delete this.property_widgets[property];
+        this.widgets.splice(this.widgets.indexOf(widget), 1);
+        // give the row back, keep the rest of a size chosen by hand
+        if (this.size) this.setSize([this.size[0], Math.max(this.computeSize()[1], this.size[1] - LiteGraph.NODE_WIDGET_HEIGHT - 4)]);
+        this.setDirtyCanvas(true, true);
+        return true;
+    }
+
+    /** how far this node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit() {
+        const own = this.flags?.resize_limit;
+        if (own === "free" || own === "slots" || own === "content") return own;
+        return LiteGraph.settings?.get?.("LiteGraph.Node.ResizeLimit") ?? "free";
+    }
+
+    /**
+     * The smallest size a resize by hand may give, or null for no limit of its own. `slots`: every
+     * socket stays on the node; `content`: the computed size (sockets, labels and widgets).
+     * @returns {number[]|null}
+     */
+    getMinResize(limit = this.getResizeLimit()) {
+        if (limit !== "slots" && limit !== "content") return null;
+        const size = [...this.computeSize()];
+        if (limit === "content" || this.horizontal) return size;
+        let bottom = 0;
+        for (const input of [true, false]) {
+            const slots = (input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; i++) {
+                if (this.getExecSlotPlacement(input, slots[i])) continue; // sits on the edge, wherever that is
+                bottom = Math.max(bottom, this.getConnectionPos(input, i)[1] - this.pos[1]);
+            }
+        }
+        return [0, bottom ? bottom + LiteGraph.NODE_SLOT_HEIGHT * 0.5 : 0];
+    }
+
     /**
      * Adds an input attached to a widget, so a link can drive the widget's value.
      * @param {object|string} widgetOrName
@@ -2615,55 +2707,74 @@ export class LGraphNode {
         return false;
     }
 
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin() {
+        const margin = LiteGraph.settings?.get?.("LiteGraph.Canvas.SlotHitMargin");
+        return margin >= 0 ? margin : 2;
+    }
+
     /**
-     * checks if a point is inside a node slot, and returns info about which slot
+     * The box a slot is drawn in, relative to its connection point. Keep it in step with the slot
+     * shapes in LGraphCanvas.drawNode.
+     * @param {boolean} is_input
+     * @param {object} slot
+     * @param {number[]} [out] [left, top, right, bottom]
+     * @returns {number[]}
+     */
+    getSlotDrawBounds(is_input, slot, out = [0, 0, 0, 0]) {
+        const event = slot.type === LiteGraph.EVENT || slot.type === LiteGraph.ACTION;
+        const exec = LGraphNode.isExecSlot(slot) || slot.name == (is_input ? "onTrigger" : "onExecuted");
+        out[0] = out[1] = -4;
+        out[2] = out[3] = 4;
+        if (slot.type == "array") return out; // the grid
+        if (exec || (!event && slot.shape === LiteGraph.ARROW_SHAPE)) {
+            // the arrow: 8 ahead of the point, 4 behind it, 6 to each side
+            const dir = this.getExecSlotPlacement(is_input, slot)?.dir;
+            const vertical = dir === LiteGraph.UP || dir === LiteGraph.DOWN;
+            const back = dir === (is_input ? LiteGraph.RIGHT : LiteGraph.LEFT) || dir === (is_input ? LiteGraph.DOWN : LiteGraph.UP);
+            const along = vertical ? 1 : 0;
+            out[1 - along] = -6;
+            out[3 - along] = 6;
+            out[along] = back ? -8 : -4;
+            out[along + 2] = back ? 4 : 8;
+        } else if (!event && slot.shape === LiteGraph.BOX_SHAPE) {
+            out[0] = this.horizontal ? -4.5 : -5.5;
+            out[1] = this.horizontal ? -7.5 : -4.5;
+            out[2] = this.horizontal ? 5.5 : 8.5;
+            out[3] = this.horizontal ? 6.5 : 5.5;
+        }
+        return out;
+    }
+
+    /**
+     * checks if a point is on a node slot, and returns info about which slot: the nearest one whose
+     * drawing, grown by `margin`, holds the point
      * @method getSlotInPosition
      * @param {number} x
      * @param {number} y
+     * @param {number} [margin] graph units around the drawn slot; the setting LiteGraph.Canvas.SlotHitMargin by default
      * @return {Object} if found the object contains { input|output: slot object, slot: number, link_pos: [x,y] }
      */
-    getSlotInPosition(x, y) {
-        // search for inputs
-        var link_pos = new Float32Array(2);
-        if (this.inputs) {
-            for (let i = 0, l = this.inputs.length; i < l; ++i) {
-                let input = this.inputs[i];
-                this.getConnectionPos(true, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return { input: input, slot: i, link_pos: link_pos };
-                }
+    getSlotInPosition(x, y, margin = LGraphNode.slotHitMargin()) {
+        const pos = new Float32Array(2);
+        const box = [0, 0, 0, 0];
+        let found = null;
+        let best = Infinity;
+        for (const is_input of [true, false]) {
+            const slots = (is_input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; ++i) {
+                this.getConnectionPos(is_input, i, pos);
+                const dx = x - pos[0];
+                const dy = y - pos[1];
+                this.getSlotDrawBounds(is_input, slots[i], box);
+                if (dx < box[0] - margin || dx > box[2] + margin || dy < box[1] - margin || dy > box[3] + margin) continue;
+                const distance = dx * dx + dy * dy;
+                if (distance >= best) continue;
+                best = distance;
+                found = { [is_input ? "input" : "output"]: slots[i], slot: i, link_pos: new Float32Array(pos) };
             }
         }
-
-        if (this.outputs) {
-            for (let i = 0, l = this.outputs.length; i < l; ++i) {
-                let output = this.outputs[i];
-                this.getConnectionPos(false, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return { output: output, slot: i, link_pos: link_pos };
-                }
-            }
-        }
-
-        return null;
+        return found;
     }
 
     /**

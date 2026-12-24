@@ -1684,6 +1684,11 @@ export class LGraph {
                     if (canvas.node_dragged == node) {
                         canvas.node_dragged = null;
                     }
+                    if (canvas.node_over === node) {
+                        // its card must not outlive it
+                        canvas.node_over = canvas.over_slot = canvas.over_widget = null;
+                        canvas.hideInteractiveTooltip?.(true);
+                    }
                 }
             }
 

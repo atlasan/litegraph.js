@@ -462,13 +462,13 @@ The Essential packs hold what most graphs need. Every type explains itself in th
 
 | Family | Nodes |
 |---|---|
-| Values | Number, Boolean, String, Object, Array, Data, Null, Variable, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, To Number, To String, Cast, JSON Parse, JSON Stringify, Assert, Watch |
-| Math | Add, Subtract, Multiply, Divide, Modulo, Power, Minimum, Maximum, Increment, Decrement, Negate, Absolute, Sign, Round, Floor, Ceiling, Square Root, Sine, Cosine, Tangent, Clamp, Range, Normalize, Lerp, Random |
+| Values | Number, Boolean, String, Object, Array, Data, Null, Variable, Type Of, Is Defined, Is Null, Is Valid, Coalesce, Fallback, To Boolean, To Number, To String, Cast, JSON Parse, JSON Stringify, Assert, Watch, Now, Format Date, Date Difference, Unique Id |
+| Math | Add, Subtract, Multiply, Divide, Modulo, Power, Minimum, Maximum, Increment, Decrement, Negate, Absolute, Sign, Round, Floor, Ceiling, Square Root, Sine, Cosine, Tangent, Clamp, Range, Normalize, Lerp, Random, Logarithm, Exponential, Arctangent, Math Constant |
 | Comparisons and logic | Equal, Not Equal, Less Than, Greater Than (and their "or Equal" forms), In Range, AND, OR, NOT, Xor, All, Any, Select, Route, If, For, For Each, While |
-| Text | Concatenate, Join, Split, Format, Trim, Replace, Lowercase, Uppercase, Slice, Index Of, Contains, Starts With, Ends With, To Fixed |
-| Lists | Make List, Concat, Insert, Remove At, Slice, Includes, Index Of, Reverse, First, Last, Sort, Filter by Field, Pluck Field |
+| Text | Concatenate, Join, Split, Format, Trim, Replace, Lowercase, Uppercase, Slice, Index Of, Contains, Starts With, Ends With, To Fixed, Match Pattern, Replace Pattern, Repeat, Pad, Title Case, Base64 and URL encode and decode |
+| Lists | Make List, Concat, Insert, Remove At, Slice, Includes, Index Of, Reverse, First, Last, Sort, Filter by Field, Pluck Field, Unique, Flatten, Number Range, Sum, Average, Smallest, Largest, Shuffle, Pick Random |
 | Objects | Make Object, Get Property, Get Path, Has Key, Keys, Values, Entries, Remove Key, Merge |
-| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once |
+| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once, On Start, Sample and Hold |
 
 - **A missing value means wait.** When an input has no value, the new value nodes clear their result until it arrives. Wrong data follows the [invalid-data policy](#invalid-data).
 - **Nothing is changed in place.** The new list and object nodes return a new list or object. Set Property and Append still change what they receive.
@@ -1031,7 +1031,7 @@ Keys can be changed in **Keyboard Shortcuts**. A settings file (`.lgsettings.jso
 
 **Floating reroutes:** when a link that runs through reroutes is removed, its reroutes stay, attached to the end that remains. They are drawn dashed, saved as ComfyUI `floatingLinks`, and you can drag from them, or drop a link on them, to connect again. Set `LiteGraph.keep_floating_reroutes = false` to drop them with the link.
 
-**What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
+**What is under the pointer:** `canvas.hitTest(x, y)` (graph space) returns `{kind}`: `slot` (`node`, `slot`, `isInput`), `node`, `reroute`, `marker` (a link's centre), `wire` (`link`, `segment` counted from the origin through its reroutes, `pos`, `t` along the segment), `group` or `canvas`, in that order. A slot counts where it is drawn (`LiteGraph.Canvas.SlotHitMargin`), and in its wider drop area while a link is dragged. Nodes win over the wires and reroutes drawn under them. Wires are those of the last frame drawn.
 
 **Settings:** the full list, with every value, is in [settings.md](settings.md#litegraph--canvas--reroute).
 
@@ -1080,6 +1080,10 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Node.TooltipHelpButton` | off | a **?** in node titles; hovering it shows the full description whatever the other settings |
 | `LiteGraph.Node.TooltipInteractive` | off | the node card is a DOM card you can hover into, select text in and **Edit** (title, description; one undo step each). Escape, blur or leaving closes it |
 | `LiteGraph.Node.TooltipStyle`, `TooltipFontSize`, `TooltipMaxWidth` | `classic`, 12, 310 | look of node, widget and socket cards; a card is as narrow as its text allows |
+| `LiteGraph.Node.ResizeLimit` | `free` | how far a node can be shrunk by its corner: `free`, `slots` (every socket stays on it) or `content` (sockets, labels and widgets). `node.flags.resize_limit` overrides it for one node |
+| `LiteGraph.Panel.NodeRemoved` | `keep` | the details panel when its node is removed: stays open for the next node selected, or `close` |
+| `LiteGraph.Canvas.SlotHitMargin` | 2 | how far around a drawn socket a press, right click or hover still counts as on it, in graph units; 0: exactly the drawing. Link drops keep their own, wider areas |
+| `LiteGraph.Canvas.SlotHitMarginTouch` | 6 | the same for a finger; `SlotHitMargin` is the minimum |
 | `LiteGraph.Canvas.LinkTooltip` | `hover` | the card on a link centre, or `off` |
 | `LiteGraph.Canvas.LinkTooltipStyle` | `card` | the link card's own look, or `shared` (the `TooltipStyle` preset) |
 | `LiteGraph.Canvas.LinkDropChoices` | `ask` | a link dropped in empty space from a slot that already has links asks: **New node for this link…** or **Insert into link to …** (hovering an insert entry outlines the node it goes to). `insert`: straight into the link, as before |
@@ -1094,11 +1098,26 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 | `LiteGraph.Node.MultilineTitle` | off | node titles are edited in a text box too (still drawn on one line) |
 | `LiteGraph.Widget.TextLines` | 1 | rows shown by a multi-line text widget that sets no `lines` of its own; 1 keeps the one-line look |
 | `LiteGraph.Search.Synonyms` | on | a word with no direct match is also tried as its synonyms (*text* / *string*, *list* / *array*, *float* / *number*, *bool* / *toggle*, …), ranked below direct matches |
+| `LiteGraph.Canvas.LiveShow` | `controls` | what Live mode shows without a choice on the node: `controls` and displays, `displays` only, or `marked` nodes only |
+| `LiteGraph.Node.CollapsedShow` | `auto` | what a collapsed node shows: `auto`, `title`, `value`, `title-value`, `editor` |
+| `LiteGraph.Node.VariableScope` | `litegraph` | the container of new Variable nodes: `litegraph` (all graphs), `graph and its parents`, `graph` |
+| `LiteGraph.Search.Variables` | on | search offers *Get* and *Set* for each variable of the document |
 | `LiteGraph.Canvas.LiveClassDefaults` | on | node types with `static live = true` (Watch) are drawn whole in Live mode |
 | `LiteGraph.Search.Operators` | on | `>`, `<=`, `a>b` match whole operators (titles, slot names, presets, enum values such as Condition's OP), and words such as *greater* or *not equal* find them; `->` no longer matches `>` |
 | `LiteGraph.Search.TypeWords` | on | *gives boolean* / *returns number* filter outputs (like `o:`), *takes string* inputs (like `i:`) |
 
 **Live mode visibility.** A node is drawn in Live mode by its own choice (`node.flags.live`, saved with the document), else its class's `static live`, else the earlier rule (it draws content with `onDrawForeground` or `onDrawBackground`). A node shown by choice or class is drawn whole, with its title and widgets. **Show in Live mode** in the node menu and the Details switch toggle it (one undo step). In Live mode, **Edit Live visibility** in the canvas menu shows hidden nodes faintly so they can be toggled. Canvas methods: `isNodeShownLive(node)`, `setNodesShownLive(nodes, shown)`.
+
+- **Controls:** with `LiteGraph.Canvas.LiveShow` at `controls` (the default) a node with something to operate on its face is drawn whole too: a visible widget that is not the editor of an input socket and not driven by a wire. `displays` leaves those out, and `marked` shows only nodes with **Show in Live mode** on.
+
+**Collapsed nodes.** `LiteGraph.Node.CollapsedShow` says what they show: `auto` (an editor or the value for basic and interface nodes, the title for the rest), `title`, `value`, `title-value` or `editor`. A node has its own choice in **Appearance → When collapsed, show** (`flags.collapsed_show`). A type can still answer `getCollapsedText()` or draw with `onDrawCollapsed`.
+
+**Variables.** The title of a Variable is its name, so renaming the node switches it to another variable; **Variable** in its menu lists the names in use and has **Rename everywhere**.
+
+- `container` says who shares the value: all graphs, this graph, the whole page, or *graph and its parents*. With the last one a subgraph uses the variable of the nearest graph around it that shares the name, or keeps its own when there is none.
+- `type` belongs to the variable: setting it on one node sets it on all of them. Values are not converted.
+- Read before it is written in the same step, a variable gives the value of the step before.
+- A node type of your own can show a property as its title the same way with `static titleProperty = "name"`.
 
 **The node pin** is the box at the left of the title. A click there collapses the node.
 - **Look:** the setting `LiteGraph.Node.PinStyle` picks a style.
@@ -1234,6 +1253,7 @@ A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywher
 |---|---|
 | `LiteGraph.Search.Weights` | `balanced` (default); `strict`: text only, no typos or letters in order, no habits (close to 0.18); `habit`: favourites, recents and frequency weigh more |
 | `LiteGraph.Search.Sort` | `relevance` (default), `az` (title), `category` (then relevance), `recent` (recently inserted first), `frequent` (most inserted first) |
+| `LiteGraph.Search.StrongFirst` | on: in every order, the node named what you typed comes first, then names that contain it, then the rest. Off: the order alone decides |
 | `LiteGraph.Search.RememberUsage` | on (default) / off |
 
 From code: `LiteGraph.nodeSearch.configure({preset, weights, sort, fuzzy, halfLife})` (`null` returns an option to its setting; a weight set to `null` drops its override; `NodeSearch.WEIGHTS` lists the weights and `NodeSearch.PRESETS` the presets), `search(text, {sort, node, now})`, and `registerRanker(id, (def, state) => points, {weight})` for a term of your own, such as "used in this project" (`state` has the usage snapshot, the source node's definition, the query and the context; the disposer removes it). Results have `favorite`.
@@ -1458,7 +1478,7 @@ canvas.events.on("viewport-changed", (e) => e.detail.scale);
 
 - **`graph-changed`** fires once per recorded change (one per transaction). Edits from code that record no history entry (`setProperty`, a widget value set by code) are reported once, after the current step. A change inside a subgraph also reaches the root graph with kind `"subgraph"`. A load reports `kind: "configure"`.
 - **Modified:** a loaded document is clean; any change makes it modified; `markSaved()` cleans it, and undo back to the saved revision cleans it too. The Editor shows "• modified" and prefixes the page title.
-- **Draft autosave (Editor):** the modified document is written to `localStorage` (`litegraph.editor.draft`) 2 s after the last change; after a reload the Editor offers to restore it and never restores silently. Settings `LiteGraph.Editor.Autosave`, `LiteGraph.Editor.AutosaveDelay`; `DraftAutosave` is usable on its own.
+- **Draft autosave (Editor):** the modified document is written to `localStorage` (`litegraph.editor.draft`) 2 s after the last change; after a reload the Editor offers to restore it and never restores silently. Settings `LiteGraph.Editor.Autosave`, `LiteGraph.Editor.AutosaveDelay`; `DraftAutosave` is usable on its own. The bar goes away after `LiteGraph.Editor.DraftBarEdits` edits (3; 0: never), and **Restore earlier draft…** in the canvas menu brings it back: the earlier draft has its own copy (`litegraph.editor.draft.earlier`) until you restore or discard it.
 
 **Execution state** (`LiteGraph.ExecutionState`, protocol `v: 1`): one message shape for the page and the runner.
 

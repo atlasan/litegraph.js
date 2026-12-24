@@ -1208,6 +1208,10 @@ export declare class LGraphNode {
     /** sets the execution status; null clears it */
     setExecutionStatus(status: ExecutionStatus | null, message?: string): ExecutionStateMessage | null;
     getTitle(): string;
+    /** the title a rename starts from: the title, or the property a type names in `static titleProperty` */
+    getEditableTitle(): string;
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title: string): void;
     /** Optional custom summary in place of a collapsed control. */
     getCollapsedText?(): string;
     /** sets the value of a property */
@@ -1425,6 +1429,18 @@ export declare class LGraphNode {
     attachSlotWidget(input: boolean, index: number, options?: { widget?: IWidget; type?: string; value?: unknown }): IWidget | null;
     exposeSlotValue(input: boolean, name: string, widget?: IWidget, slotType?: string): INodeInputSlot | INodeOutputSlot | null;
     bindPropertyWidget(property: string, widget?: IWidget): IWidget | null;
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input: boolean, name: string, widget?: IWidget): INodeInputSlot | INodeOutputSlot | null;
+    /** removes the slot exposeSlotValue added, with its links; false for a slot of the node type */
+    unexposeSlotValue(input: boolean, name: string, widget?: IWidget): boolean;
+    /** true when a property's widget was added in the editor */
+    isPropertyWidgetRemovable(property: string): boolean;
+    /** removes the widget bindPropertyWidget added; the property keeps its value */
+    removePropertyWidget(property: string): boolean;
+    /** how far the node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit(): "free" | "slots" | "content";
+    /** the smallest size a resize by hand may give, or null for no limit */
+    getMinResize(limit?: "free" | "slots" | "content"): number[] | null;
     /** adds an input on the widget's row; while linked the widget is disabled and the link drives it */
     addWidgetInput(widgetOrName: IWidget | string, type?: string): INodeInputSlot | null;
     /** the linked input's data when connected, else the widget value */
@@ -1445,10 +1461,15 @@ export declare class LGraphNode {
         margin?: number,
         skipTitle?: boolean
     ): boolean;
-    /** checks if a point is inside a node slot, and returns info about which slot */
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin(): number;
+    /** the box a slot is drawn in, relative to its connection point: [left, top, right, bottom] */
+    getSlotDrawBounds(isInput: boolean, slot: INodeSlot, out?: number[]): number[];
+    /** the nearest slot whose drawing, grown by `margin` graph units (default: the setting `LiteGraph.Canvas.SlotHitMargin`), holds the point */
     getSlotInPosition(
         x: number,
-        y: number
+        y: number,
+        margin?: number
     ): {
         input?: INodeInputSlot;
         output?: INodeOutputSlot;

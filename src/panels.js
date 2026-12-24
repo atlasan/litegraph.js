@@ -132,6 +132,7 @@ function panelTextEditor(ctx) {
     input.readOnly = !!ctx.readonly;
     input.setAttribute("aria-label", ctx.options.label || ctx.name);
     PanelBuilder.setTextLimits(input, options);
+    if (!flexible && options.choices) input.addEventListener("focus", () => PanelBuilder.suggest(input, panelChoices(ctx).map((choice) => choice.value)));
     const grow = () => {
         if (!flexible) return;
         const multiline = PanelBuilder.useMultiline(input.value, options);
@@ -728,6 +729,23 @@ export class PanelBuilder {
 
     static appliesOnEnter(event, input, flexible, options) {
         return !flexible || event.ctrlKey || event.metaKey || (!event.shiftKey && !PanelBuilder.useMultiline(input.value, options));
+    }
+
+    /** offers `choices` while typing in `input`; other texts stay possible */
+    static suggest(input, choices) {
+        const doc = input.ownerDocument;
+        let list = input._suggestions;
+        if (!list) {
+            list = input._suggestions = panelEl(doc, "datalist");
+            list.id = "lg-suggest-" + Math.random().toString(36).slice(2, 9);
+            input.setAttribute("list", list.id);
+            input.after(list);
+        }
+        list.replaceChildren(...choices.map((choice) => {
+            const option = panelEl(doc, "option");
+            option.value = String(choice);
+            return option;
+        }));
     }
 
     static setTextLimits(input, options) {
@@ -1923,6 +1941,24 @@ function panelNodeSignature(node) {
     ]);
 }
 
+/** The details panel after its node was removed: open and empty until a node is selected. */
+PanelBuilder.showNoNode = function(graphcanvas) {
+    const panel = graphcanvas.createPanel("Details", {
+        closable: true,
+        window: graphcanvas.getCanvasWindow(),
+        id: "node",
+        onOpen() { graphcanvas.NODEPANEL_IS_OPEN = true; },
+        onClose() { graphcanvas.NODEPANEL_IS_OPEN = false; graphcanvas.node_panel = null; },
+    });
+    graphcanvas.node_panel = panel;
+    panel.id = "node-panel";
+    panel.node = null;
+    panel.classList.add("settings", "lg-node-panel");
+    panel.content.append(panelEl(panel._doc, "div", "lg-note", "The node was removed. Select a node to see its details."));
+    PanelHost.place(panel, graphcanvas.canvas.parentNode);
+    return panel;
+};
+
 /**
  * Builds the node details panel.
  * @param {LGraphCanvas} graphcanvas
@@ -1933,7 +1969,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     graphcanvas.SELECTED_NODE = node;
     graphcanvas.closePanels();
     const ref_window = graphcanvas.getCanvasWindow();
-    const panel = graphcanvas.createPanel(node.title || "", {
+    const panel = graphcanvas.createPanel(node.getEditableTitle(), {
         closable: true,
         window: ref_window,
         id: "node",
@@ -2004,7 +2040,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         edit(`Edit ${name}`, () => {
             switch (name) {
                 case "Title":
-                    node.title = value;
+                    node.setEditableTitle(value);
                     break;
                 case "Mode": {
                     const kV = typeof value === "number" ? value : Object.values(LiteGraph.NODE_MODES).indexOf(value);
@@ -2076,13 +2112,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const query = panel.filter_state.query;
         const modified = panel.filter_state.modified;
         panel.clear();
-        panel.title_element.textContent = node.title || "";
+        panel.title_element.textContent = node.getEditableTitle();
         renderHeader();
         signature = panelNodeSignature(node);
 
         // General
         panel.addSection("General", { id: "general" });
-        panel.addRow({ name: "Title", value: node.title, info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
+        panel.addRow({ name: "Title", value: node.getEditableTitle(), info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = node.getEditableTitle(); } });
         panel.addRow({
             name: "node-tooltip", label: "Tooltip",
             value: node.tooltip ?? node.properties?.tooltip ?? "",
@@ -2118,6 +2154,24 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             commit: (v) => edit("Edit shape", () => { node.shape = v; }),
         });
         panel.addRow({ name: "Collapsed", value: !!node.flags?.collapsed, info: { type: "boolean", tooltip: "Show only the title bar" }, commit: (v) => edit("Collapse", () => { if (!!node.flags.collapsed !== v) node.collapse(true); }) });
+        {
+            const choices = LGraphCanvas.COLLAPSED_CHOICES;
+            panel.addRow({
+                name: "Collapsed shows",
+                value: choices.find(([, value]) => value === node.flags?.collapsed_show)?.[0] ?? "Use default",
+                info: { type: "enum", values: choices.map(([label]) => label), tooltip: "What the node shows while collapsed. The default is the setting LiteGraph.Node.CollapsedShow" },
+                commit: (v) => graphcanvas.setNodesCollapsedShow([node], choices.find(([label]) => label === v)?.[1]),
+            });
+        }
+        if (node.resizable !== false) {
+            const limits = { "Use default": undefined, "Any size": "free", "Keep sockets visible": "slots", "Keep all content visible": "content" };
+            panel.addRow({
+                name: "Smallest size",
+                value: Object.keys(limits).find((label) => limits[label] === node.flags?.resize_limit) ?? "Use default",
+                info: { type: "enum", values: Object.keys(limits), tooltip: "How far the node can be shrunk by hand. The default is the setting LiteGraph.Node.ResizeLimit" },
+                commit: (v) => graphcanvas.setNodesResizeLimit([node], limits[v]),
+            });
+        }
         panel.addRow({ name: "Pinned", value: !!node.flags?.pinned, info: { type: "boolean", tooltip: "Pinned nodes cannot be moved or resized" }, commit: (v) => edit("Pin", () => node.pin(v)) });
         panel.addRow({ name: "Show in Live mode", value: graphcanvas.isNodeShownLive?.(node) ?? true, info: { type: "boolean", tooltip: "Draw this node in Live mode. Unset, nodes that draw content show." },
             commit: (v) => graphcanvas.setNodesShownLive?.([node], !!v) });
@@ -2465,9 +2519,9 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 timer = null;
                 if (!panel.parentNode && !panel.isConnected) return;
                 if (panelNodeSignature(node) !== signature) { if (!panelIsEditing(panel)) inner_refresh(); return; }
-                rowFor("Title")?.setValue(node.title);
+                rowFor("Title")?.setValue(node.getEditableTitle());
                 rowFor("node-tooltip")?.setValue(node.tooltip ?? node.properties?.tooltip ?? "");
-                panel.title_element.textContent = node.title || "";
+                panel.title_element.textContent = node.getEditableTitle();
                 rowFor("Mode")?.setValue(LiteGraph.NODE_MODES[node.mode]);
                 rowFor("Color")?.setValue(panelNodeColorName(node));
                 rowFor("Collapsed")?.setValue(!!node.flags?.collapsed);
@@ -2486,7 +2540,11 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         };
         panel.addDisposer(events.on("node-property-changed", (e) => { if (e.detail?.node === node) rowFor(e.detail.name)?.setValue(e.detail.value); }));
         panel.addDisposer(events.on("widget-changed", (e) => { if (e.detail?.node === node) panel._rows.find((r) => r.dataset.widget && r.dataset.property === e.detail.widget?.name)?.setValue(e.detail.value); }));
-        panel.addDisposer(events.on("node-removed", (e) => { if (e.detail?.node === node) panel.close(); }));
+        panel.addDisposer(events.on("node-removed", (e) => {
+            if (e.detail?.node !== node) return;
+            panel.close();
+            if (panelSetting("LiteGraph.Panel.NodeRemoved", "keep") !== "close") PanelBuilder.showNoNode(graphcanvas);
+        }));
         panel.addDisposer(events.on("graph-changed", soon));
         panel.addDisposer(events.on("changed", soon));
         panel.addDisposer(events.on("execution-step", () => {
