@@ -39,6 +39,7 @@ Template: [research](../_templates/research.md). Research that yields *ideas* go
 | Date | Record |
 |---|---|
 | 2026-12-23 | [Compiling node graphs: state of the art](research/2026-12-23-graph-compilation.md): Houdini, Unreal, RNBO; closures and generated code; Bun, Porffor and Static Hermes |
+| 2026-12-25 | [Running and editing other editors' nodes](research/2026-12-25-foreign-packs-and-more-formats.md): Node-RED packs run unchanged in a probe, Unreal text edits, blueprintue.com, and what changed since the survey |
 | 2026-12-23 | [Node editor formats](research/2026-12-23-node-editor-formats.md): Unreal, Node-RED, n8n, React Flow, Rete and others compared by ports, links, paste support and license, with parser probes on real samples |
 | 2026-12-06 | [Node behavior and authoring investigation](research/2026-12-06-node-authoring-investigation.md): all registrations, source/fixture/host coverage, lifecycle probes and compatibility ledger |
 | 2026-11-23 | [Flow debugger](research/2026-11-23-flow-debugger.md): how the synchronous engine can pause and step; native debug scheduler, record and replay, generators, Worker + `Atomics.wait` compared; hybrid recommended (FLW-16) |

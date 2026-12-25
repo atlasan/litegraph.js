@@ -1606,3 +1606,35 @@
 .litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] .property_value { grid-column: 1 / -1; grid-row: 2; }
 .litegraph.dialog.lg-panel .property.lg-row[data-editor="map"] .lg-row-tail,
 .litegraph.dialog.lg-panel .property.lg-row[data-editor="list"] .lg-row-tail { grid-column: 2; grid-row: 1; }
+
+/* OTHER EDITORS: the parts of InteropWorkbench (src/extensions/interop_workbench.js) */
+
+.lg-interop { background: var(--lg-panel-bg, #232425); color: var(--lg-panel-fg, #d0d0d0); font: var(--lg-panel-font, 13px/1.35 system-ui, sans-serif); box-sizing: border-box; }
+.lg-interop *, .lg-interop *::before { box-sizing: border-box; }
+.lg-interop button, .lg-interop input, .lg-interop select, .lg-interop textarea { font: inherit; color: inherit; background: var(--lg-panel-input-bg, #18191a); border: 1px solid var(--lg-panel-input-border, #4a4b4d); border-radius: 3px; padding: 4px 8px; }
+.lg-interop button { cursor: pointer; }
+.lg-interop button:hover:not(:disabled) { background: var(--lg-panel-hover, #2f3032); }
+.lg-interop :disabled { opacity: 0.5; cursor: default; }
+.lg-interop :focus-visible { outline: 2px solid var(--lg-panel-accent, #6f9bd1); outline-offset: 1px; }
+.lg-interop p { margin: 6px 0; color: var(--lg-panel-muted, #a0a0a0); }
+.lg-interop h3 { margin: 8px 0 4px; font-size: 1.05em; overflow-wrap: anywhere; }
+.lg-interop-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
+.lg-interop-level { color: var(--lg-panel-muted, #a0a0a0); }
+.lg-interop-palette, .lg-interop-inspector { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-height: 0; }
+.lg-interop-types, .lg-interop-body { flex: 1; min-height: 0; overflow: auto; }
+.lg-interop summary { cursor: pointer; padding: 4px 0; color: var(--lg-panel-muted, #a0a0a0); }
+.lg-interop details button { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 2px; text-align: left; }
+.lg-interop-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; background: #888; }
+.lg-interop [role="tablist"] { display: flex; gap: 4px; }
+.lg-interop [role="tab"][aria-selected="true"] { border-color: var(--lg-panel-accent, #6f9bd1); }
+.lg-interop label { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; align-items: start; padding: 3px 0; overflow-wrap: anywhere; }
+.lg-interop label input:not([type="checkbox"]), .lg-interop label select, .lg-interop label textarea { width: 100%; }
+.lg-interop label input[type="checkbox"] { justify-self: start; }
+.lg-interop label textarea, .lg-interop pre { font: var(--lg-panel-mono, 12px ui-monospace, monospace); }
+.lg-interop label:has(textarea) { grid-template-columns: minmax(0, 1fr); }
+.lg-interop label[data-required] :is(input, select, textarea), .lg-interop [aria-invalid="true"] { border-color: var(--lg-panel-danger, #e0605a); }
+.lg-interop pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lg-interop ul { margin: 0; padding-left: 18px; }
+.lg-interop li { margin: 3px 0; }
+.lg-interop li[data-level="error"] { color: var(--lg-panel-danger, #ec7f7a); }
+.lg-interop li[data-level="warn"] { color: var(--lg-panel-modified, #e3b45a); }

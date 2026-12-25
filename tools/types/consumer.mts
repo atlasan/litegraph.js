@@ -7,7 +7,7 @@ import DefaultLibraryManager, {
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
-import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, Interop, InteropWorkbench, interopSourceText, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -233,3 +233,12 @@ interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name
 void stopPasteKeys;
 const interopRead: InteropReadResult = Interop.read('[]');
 void [interopIds, removeFormat, interopRead.issues[0]?.level];
+// nodes of another editor created here
+const removePalette: () => void = Interop.addPalette({ litegraph_palette: 1, format: 'node-red', types: [{ type: 'debug', inputs: 1, fields: { name: { value: '' } } }] });
+const interopTypes: InteropPaletteType[] = Interop.paletteTypes('node-red');
+const interopMade = Interop.create(new LGraph(), 'node-red', 'debug', { pos: [0, 0] });
+if (interopMade.node) interopSourceText(interopMade.node);
+const workbench = new InteropWorkbench(interopCanvas as unknown as ConstructorParameters<typeof InteropWorkbench>[0], { toolbar: null, format: 'node-red' });
+workbench.setFormat('node-red');
+workbench.dispose();
+void [removePalette, interopTypes, Interop.write(new LGraph(), { format: 'node-red', complete: true }).text];

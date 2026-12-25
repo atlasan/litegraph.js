@@ -2116,6 +2116,37 @@ async function main() {
             }
         });
 
+        await step('compatibility editor: build a Node-RED flow from its node list and export it', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/apps/compat/', wait: 'complete' });
+                const result = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    const wait = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((done) => setTimeout(done, 50)); };
+                    await wait(() => document.body.dataset.ready);
+                    const button = (text) => [...document.querySelectorAll('#palette button')].find((entry) => entry.textContent === text);
+                    button('inject').click();
+                    const data = new DataTransfer(), box = canvas.canvas.getBoundingClientRect();
+                    button('debug').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
+                    canvas.canvas.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data, clientX: box.right - 160, clientY: box.y + 60 }));
+                    const [inject, debug] = graph._nodes;
+                    inject.connect(0, debug, 0);
+                    await new Promise((done) => setTimeout(done, 50));
+                    const name = document.querySelector('#inspector [data-focus="field:name"]');
+                    name.value = 'Out';
+                    name.dispatchEvent(new Event('change'));
+                    const { text, issues } = workbench.exportFile();
+                    const [flowTab, from, to] = JSON.parse(text);
+                    // inserted nodes snap to the 10 px grid
+                    const shown = Math.hypot(debug.pos[0] - (box.right - box.x - 160) / canvas.ds.scale + canvas.ds.offset[0], debug.pos[1] - 60 / canvas.ds.scale + canvas.ds.offset[1]);
+                    return JSON.stringify({ types: [flowTab.type, from.type, to.type], wired: from.wires[0][0] === to.id, name: to.name, title: debug.title, issues: issues.length, near: shown < 8, sized: canvas.canvas.clientWidth > 300 });
+                })()` });
+                expect(result.type === 'success' && same(JSON.parse(result.result.value), { types: ['tab', 'inject', 'debug'], wired: true, name: 'Out', title: 'Out', issues: 0, near: true, sized: true }),
+                    `compatibility editor: ${JSON.stringify(result.result ?? result.exceptionDetails?.text)}`);
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
+            }
+        });
+
         await step('open both minimal editor examples', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {

@@ -3,6 +3,13 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Build Node-RED flows here.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-25-compatibility-editor.md)
+  * New page `apps/compat/`: pick Node-RED nodes from their own list, set and wire them, and save a file that Node-RED runs. The nodes do not run in LiteGraph.
+  * `InteropWorkbench` in the optional interop module puts the same toolbar, node list and inspector into your own page.
+  * `Interop.addPalette`, `paletteTypes`, `paletteType`, `onChange` and `create`; `Interop.write(graph, {format, complete: true})` writes a whole file instead of nodes to paste.
+  * `lg palette node-red <folder or address>` makes the node list of any pack.
+  * A pasted Node-RED flow gets the right inputs for node types on a loaded list, instead of guessed ones. An edited `outputs`, `name` or the rules of a Switch change the node at once.
+
 * **Editor feedback from nunuStudio, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback-2.md)
   * Fixed: **Properties → varname** on a Variable threw `choices.map is not a function`, and the editor did not open. Choices of a property or prompt now take every shape LiteGraph allows: an array, an enum object (key shown, value stored), a function that returns one of those, or a built-in list name. `PanelBuilder.normalizeChoices` gives them as `{value, label}` and never throws. An enum whose `values` is a function opens a select too, and an enum object now preselects the stored value.
   * **Alt + drag clones a node** and drags the copy, as in classic LiteGraph and ComfyUI; Shift as well keeps the copy's input links. Settings `LiteGraph.Canvas.AltDragClone` and `LiteGraph.Canvas.AltDragCloneKeepInputs`, both on. Before, it needed `LiteGraph.alt_drag_do_clone_nodes = true`, which only the demo editor set. The legacy flags now default to `null` (follow the settings); `true` or `false` still override them.

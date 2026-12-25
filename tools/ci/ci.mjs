@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   HELP, CORE_STEPS, EXTRA_STEPS, checkStep, ciPackageManager, REPORT_SCHEMA, UsageError, parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest,
-  parseAudit, parseComfy, parseFresh, runId, summaryLine, overallResult, renderMarkdown, commentCommand,
+  parseAudit, parseComfy, parseNodeRed, parseFresh, runId, summaryLine, overallResult, renderMarkdown, commentCommand,
   githubCommand, githubState, shellQuote, repositoryRoot,
 } from './core.mjs';
 
@@ -265,6 +265,22 @@ const EXTRA = {
     const counts = parseComfy(fs.readFileSync(log, 'utf8'));
     if (!counts?.schema || counts.schema.passed !== counts.schema.total) exitCode ||= 1;
     return { exitCode, counts };
+  },
+
+  async nodered({ checkout, env, log, root }) {
+    const packages = path.join(root, 'experiments', 'foreign-packs', 'work', 'node_modules');
+    if (!fs.existsSync(path.join(packages, 'node-red'))) {
+      fs.appendFileSync(log, `skipped: ${packages} has no node-red (git-ignored; see the README there)\n`);
+      return { skip: 'experiments/foreign-packs/work has no node-red' };
+    }
+    const folder = path.join(checkout, 'experiments', 'foreign-packs');
+    if (!fs.existsSync(path.join(folder, 'check-authored.cjs'))) return { skip: 'this commit has no Node-RED check' };
+    fs.mkdirSync(path.join(folder, 'work'));
+    fs.symlinkSync(packages, path.join(folder, 'work', 'node_modules'), 'dir');
+    let exitCode = 0;
+    for (const script of ['author-flows.mjs', 'check-authored.cjs']) exitCode ||= await exec([NODE, script], { cwd: folder, env, log });
+    const counts = parseNodeRed(fs.readFileSync(log, 'utf8'));
+    return { exitCode: exitCode || (counts ? 0 : 1), counts };
   },
 
   async bun({ checkout, env, log, report }) {

@@ -161,6 +161,7 @@ lib_extensions_files = [
 # Graphs of other node editors (package export "./interop"). Optional and in no other bundle.
 lib_interop_files = [
     "./src/extensions/interop_core.js",
+    "./src/extensions/interop_workbench.js",
     "./src/extensions/interop_unreal.js",
     "./src/extensions/interop_nodered.js",
     "./src/extensions/interop_reactflow.js",

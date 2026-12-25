@@ -90,12 +90,46 @@ export interface InteropFormat {
         issue: InteropReporter;
         keepSecrets: boolean;
         limits: { maxDocumentSize: number; maxNodes: number; maxDepth: number };
+        /** what the palettes know about a type */
+        lookup(type: string): InteropPaletteType | null;
     }): InteropGraph;
-    write?(graph: InteropWriteGraph, context: { issue: InteropReporter }): string;
+    write?(graph: InteropWriteGraph, context: { issue: InteropReporter; complete: boolean; lookup(type: string): InteropPaletteType | null }): string;
     /** a new id for a copied node; `taken` holds every id in use */
     newKey?(key: string, taken: ReadonlySet<string>): string;
     /** LiteGraph units per unit of the other editor */
     scale?: [number, number];
+    /** Makes a node from a palette entry. `like(item)` gives the place `at` in the other editor's units, measured from a node or group that came from there; return it as `near`. */
+    create?(entry: InteropPaletteType, context: {
+        key: string; at: [number, number]; nodes: LGraphNode[]; groups: LGraphGroup[];
+        like(item?: LGraphNode | LGraphGroup | null): { pos: [number, number]; drift: [number, number] };
+    }): InteropNode & { near?: { drift: [number, number] } };
+    /** A setting of a node was edited; not called while a document loads. */
+    changed?(node: LGraphNode, name: string, value: unknown): void;
+}
+
+/** One node type of another editor, as a palette describes it. */
+export interface InteropPaletteType {
+    type: string;
+    title: string;
+    category: string;
+    description: string;
+    /** a CSS colour, or empty */
+    color: string;
+    inputs: number;
+    outputs: number;
+    /** holds shared settings and has no place in the flow */
+    config: boolean;
+    /** ref: the value is the id of a node of this type */
+    fields: Record<string, { value?: unknown; ref?: string; required?: boolean }>;
+    /** names of the secrets the other editor asks for */
+    credentials: string[];
+}
+/** A host's list of nodes as plain data, made by tools/palette.mjs. */
+export interface InteropPalette {
+    litegraph_palette: 1;
+    format: string;
+    sources?: Array<{ name: string; version: string; license: string }>;
+    types: Array<Partial<InteropPaletteType> & { type: string; module?: string }>;
 }
 
 export interface InteropReadResult {
@@ -113,6 +147,15 @@ export declare const Interop: {
     /** Adds a format and its node type; returns a function that removes the format. */
     registerFormat(format: InteropFormat): () => void;
     formats(): Array<{ id: string; title: string; support: InteropSupport }>;
+    /** Adds a host's list of nodes; returns a function that removes it. Throws on data that is not a palette. */
+    addPalette(palette: InteropPalette | string): () => void;
+    /** The node types known for a format, by category and title. */
+    paletteTypes(format: string): InteropPaletteType[];
+    paletteType(format: string, type: string): InteropPaletteType | null;
+    /** Calls the listener when formats or palettes change; returns a function that stops it. */
+    onChange(listener: () => void): () => void;
+    /** Creates a node from a palette, as one undo step. */
+    create(target: LGraphCanvas | LGraph, format: string, type: string, options?: { pos?: ArrayLike<number>; select?: boolean }): { ok: boolean; node: LGraphNode | null; issues: InteropIssue[] };
     /** The formats that recognise a text, best first. */
     detect(text: string, json?: unknown): Array<{ id: string; title: string; score: number }>;
     /** Reads a text without touching a graph. Credentials are removed unless keepSecrets (setting LiteGraph.Interop.KeepSecrets). */
@@ -131,13 +174,33 @@ export declare const Interop: {
     }): InteropReadResult & { nodes: LGraphNode[]; inserted: boolean };
     /** The formats with nodes in the graph that can be written. */
     writable(graph: LGraph): Array<{ id: string; title: string; count: number }>;
-    /** Writes nodes of a format back to its text (default: the whole graph). */
-    write(graph: LGraph, options: { format: string; nodes?: LGraphNode[]; groups?: LGraphGroup[] }): { ok: boolean; text: string; issues: InteropIssue[] };
+    /** Writes nodes of a format back to its text (default: the whole graph). `complete`: a file the other editor opens or runs, not nodes to paste into one. */
+    write(graph: LGraph, options: { format: string; nodes?: LGraphNode[]; groups?: LGraphGroup[]; complete?: boolean }): { ok: boolean; text: string; issues: InteropIssue[] };
 };
 /** The "Paste from another editor" dialog; null without a DOM. `name` is the file the text came from: the dialog then also offers to replace the graph. */
 export declare function showInteropImport(canvas: LGraphCanvas, options?: { text?: string; pos?: ArrayLike<number>; name?: string }): HTMLElement | null;
 /** The "Copy as …" dialog for the selected nodes of a format, or the whole graph. A `node` outside the selection is written alone. */
 export declare function showInteropExport(canvas: LGraphCanvas, format: string, options?: { node?: LGraphNode | null }): HTMLElement | null;
+/** Is this a node of another editor? */
+export declare function isInteropNode(node: unknown): boolean;
+/** What the other editor stored for a node, with its settings as they are now. */
+export declare function interopSourceText(node: LGraphNode): string;
+/** An editor for another host's graphs around a canvas: toolbar, node list and inspector, each in an element you give. */
+export declare class InteropWorkbench {
+    constructor(canvas: LGraphCanvas, options?: { toolbar?: HTMLElement | null; palette?: HTMLElement | null; inspector?: HTMLElement | null; format?: string | null });
+    readonly canvas: LGraphCanvas;
+    format: string;
+    tab: "node" | "source" | "report";
+    query: string;
+    issues: InteropIssue[];
+    /** the one selected node of another editor */
+    readonly node: LGraphNode | null;
+    setFormat(id: string): void;
+    create(type: string, pos?: ArrayLike<number> | null): LGraphNode | null;
+    /** The whole graph as a file for the other editor. */
+    exportFile(): { ok: boolean; text: string; issues: InteropIssue[] };
+    dispose(): void;
+}
 /** What the other editor stored for a node. */
 export declare function showInteropSource(canvas: LGraphCanvas, node: LGraphNode): HTMLElement | null;
 

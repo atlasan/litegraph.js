@@ -471,8 +471,10 @@ Read, show, edit and write graphs of other node editors through one optional ext
 | I1 | Groundwork, shared extension, Unreal view, Node-RED round trip | done ([record](../executions/2026-12-23-interop-first-slice.md)) |
 | I2 | Ctrl+V from the system clipboard, Copy as…, file drop | done ([record](../executions/2026-12-23-interop-clipboard.md)); Ctrl+V in Chromium needs one try by hand |
 | I3 | React Flow, Langflow, Flowise; Rete v1, Drawflow; BaklavaJS, JSON Canvas, n8n; Unreal write-back; command-line converter | React Flow, Langflow and Flowise done ([record](../executions/2026-12-23-interop-react-flow.md)), Rete v1 and Drawflow done ([record](../executions/2026-12-23-interop-rete-drawflow.md)); BaklavaJS, JSON Canvas and n8n done ([record](../executions/2026-12-23-interop-baklava-canvas-n8n.md)); command-line converter done ([record](../executions/2026-12-23-interop-convert-cli.md)); Unreal write-back left, needs a person with UE5 |
-| I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | planned |
+| I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | Node-RED done, with the compatibility editor ([record](../executions/2026-12-25-compatibility-editor.md)); Unreal planned |
 | I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
+
+**Open since 2026-12-25, decisions CE-2, CE-4 and CE-5:** the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan (C1 to C3 done) details I4 and proposes running Node-RED packs in the runner. In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
 
 ## Host customization seams track
 

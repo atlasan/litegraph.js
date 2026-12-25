@@ -1,0 +1,1715 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "@node-red/nodes",
+   "version": "4.1.18",
+   "license": "Apache-2.0"
+  }
+ ],
+ "types": [
+  {
+   "type": "inject",
+   "title": "inject",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#a6bbcf",
+   "description": "Injects a message into a flow either manually or at regular intervals. The message payload can be a variety of types, including strings, JavaScript objects or the current time.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "props": {
+     "value": [
+      {
+       "p": "payload"
+      },
+      {
+       "p": "topic",
+       "vt": "str"
+      }
+     ]
+    },
+    "repeat": {
+     "value": ""
+    },
+    "crontab": {
+     "value": ""
+    },
+    "once": {
+     "value": false
+    },
+    "onceDelay": {
+     "value": 0.1
+    },
+    "topic": {
+     "value": ""
+    },
+    "payload": {
+     "value": ""
+    },
+    "payloadType": {
+     "value": "date"
+    }
+   }
+  },
+  {
+   "type": "debug",
+   "title": "debug",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#87a980",
+   "description": "Displays selected message properties in the debug sidebar tab and optionally the runtime log. By default it displays msg.payload, but can be configured to display any property, the full message or the result of a JSONata expression.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "active": {
+     "value": true
+    },
+    "tosidebar": {
+     "value": true
+    },
+    "console": {
+     "value": false
+    },
+    "tostatus": {
+     "value": false
+    },
+    "complete": {
+     "value": "false",
+     "required": true
+    },
+    "targetType": {},
+    "statusVal": {
+     "value": ""
+    },
+    "statusType": {
+     "value": "auto"
+    }
+   }
+  },
+  {
+   "type": "complete",
+   "title": "complete",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#c0edc0",
+   "description": "Trigger a flow when another node completes its handling of a message.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "scope": {
+     "value": [],
+     "ref": "*[]"
+    },
+    "uncaught": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "catch",
+   "title": "catch",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#e49191",
+   "description": "Catch errors thrown by nodes on the same tab.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "scope": {
+     "value": null,
+     "ref": "*[]"
+    },
+    "uncaught": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "status",
+   "title": "status",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#94c1d0",
+   "description": "Report status messages from other nodes on the same tab.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "scope": {
+     "value": null,
+     "ref": "*[]"
+    }
+   }
+  },
+  {
+   "type": "link in",
+   "title": "link in",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#ddd",
+   "description": "Create virtual wires between flows.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "links": {
+     "value": [],
+     "ref": "link out[]"
+    }
+   }
+  },
+  {
+   "type": "link call",
+   "title": "link call",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#ddd",
+   "description": "Calls a flow that starts with a link in node and passes on the response.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "links": {
+     "value": [],
+     "ref": "link in[]"
+    },
+    "linkType": {
+     "value": "static"
+    },
+    "timeout": {
+     "value": "30"
+    }
+   }
+  },
+  {
+   "type": "link out",
+   "title": "link out",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#ddd",
+   "description": "Create virtual wires between flows.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "mode": {
+     "value": "link"
+    },
+    "links": {
+     "value": [],
+     "ref": "link in[]"
+    }
+   }
+  },
+  {
+   "type": "comment",
+   "title": "comment",
+   "category": "common",
+   "module": "@node-red/nodes",
+   "color": "#ffffff",
+   "description": "A node you can use to add comments to your flows.",
+   "inputs": 0,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "info": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "global-config",
+   "title": "global-config",
+   "category": "config",
+   "module": "@node-red/nodes",
+   "description": "A node for holding global configuration of flows.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "credentials": [
+    "map"
+   ],
+   "fields": {
+    "env": {
+     "value": []
+    },
+    "modules": {
+     "value": {}
+    }
+   }
+  },
+  {
+   "type": "function",
+   "title": "function",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "#fdd0a2",
+   "description": "A JavaScript function to run against the messages being received by the node.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "func": {
+     "value": "\nreturn msg;"
+    },
+    "outputs": {
+     "value": 1
+    },
+    "timeout": {},
+    "noerr": {
+     "value": 0,
+     "required": true
+    },
+    "initialize": {
+     "value": ""
+    },
+    "finalize": {
+     "value": ""
+    },
+    "libs": {
+     "value": []
+    }
+   }
+  },
+  {
+   "type": "switch",
+   "title": "switch",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "Route messages based on their property values or sequence position.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "property": {
+     "value": "payload",
+     "required": true
+    },
+    "propertyType": {
+     "value": "msg"
+    },
+    "rules": {
+     "value": [
+      {
+       "t": "eq",
+       "v": "",
+       "vt": "str"
+      }
+     ]
+    },
+    "checkall": {
+     "value": "true",
+     "required": true
+    },
+    "repair": {
+     "value": false
+    },
+    "outputs": {
+     "value": 1
+    }
+   }
+  },
+  {
+   "type": "change",
+   "title": "change",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "Set, change, delete or move properties of a message, flow context or global context.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "rules": {
+     "value": [
+      {
+       "t": "set",
+       "p": "payload",
+       "pt": "msg",
+       "to": "",
+       "tot": "str"
+      }
+     ]
+    },
+    "action": {
+     "value": ""
+    },
+    "property": {
+     "value": ""
+    },
+    "from": {
+     "value": ""
+    },
+    "to": {
+     "value": ""
+    },
+    "reg": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "range",
+   "title": "range",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "Maps a numeric value to a different range.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "minin": {
+     "value": "",
+     "required": true
+    },
+    "maxin": {
+     "value": "",
+     "required": true
+    },
+    "minout": {
+     "value": "",
+     "required": true
+    },
+    "maxout": {
+     "value": "",
+     "required": true
+    },
+    "action": {
+     "value": "scale"
+    },
+    "round": {
+     "value": false
+    },
+    "property": {
+     "value": "payload",
+     "required": true
+    },
+    "name": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "template",
+   "title": "template",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "rgb(243, 181, 103)",
+   "description": "Sets a property based on the provided template.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "field": {
+     "value": "payload"
+    },
+    "fieldType": {
+     "value": "msg"
+    },
+    "format": {
+     "value": "handlebars"
+    },
+    "syntax": {
+     "value": "mustache"
+    },
+    "template": {
+     "value": "This is the payload: {{payload}} !"
+    },
+    "output": {
+     "value": "str"
+    }
+   }
+  },
+  {
+   "type": "delay",
+   "title": "delay",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "#E6E0F8",
+   "description": "Delays each message passing through the node or limits the rate at which they can pass.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "pauseType": {
+     "value": "delay",
+     "required": true
+    },
+    "timeout": {
+     "value": "5",
+     "required": true
+    },
+    "timeoutUnits": {
+     "value": "seconds"
+    },
+    "rate": {
+     "value": "1",
+     "required": true
+    },
+    "nbRateUnits": {
+     "value": "1"
+    },
+    "rateUnits": {
+     "value": "second"
+    },
+    "randomFirst": {
+     "value": "1",
+     "required": true
+    },
+    "randomLast": {
+     "value": "5",
+     "required": true
+    },
+    "randomUnits": {
+     "value": "seconds"
+    },
+    "drop": {
+     "value": false
+    },
+    "allowrate": {
+     "value": false
+    },
+    "outputs": {
+     "value": 1
+    }
+   }
+  },
+  {
+   "type": "trigger",
+   "title": "trigger",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "#E6E0F8",
+   "description": "When triggered, can send a message, and then optionally a second message, unless extended or reset.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "op1": {
+     "value": "1"
+    },
+    "op2": {
+     "value": "0"
+    },
+    "op1type": {
+     "value": "val"
+    },
+    "op2type": {
+     "value": "val"
+    },
+    "duration": {
+     "value": "250",
+     "required": true
+    },
+    "extend": {
+     "value": "false"
+    },
+    "overrideDelay": {
+     "value": "false"
+    },
+    "units": {
+     "value": "ms"
+    },
+    "reset": {
+     "value": ""
+    },
+    "bytopic": {
+     "value": "all"
+    },
+    "topic": {
+     "value": "topic",
+     "required": true
+    },
+    "outputs": {
+     "value": 1
+    }
+   }
+  },
+  {
+   "type": "exec",
+   "title": "exec",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "darksalmon",
+   "description": "Runs a system command and returns its output.",
+   "inputs": 1,
+   "outputs": 3,
+   "fields": {
+    "command": {
+     "value": ""
+    },
+    "addpay": {
+     "value": ""
+    },
+    "append": {
+     "value": ""
+    },
+    "useSpawn": {
+     "value": "false"
+    },
+    "timer": {
+     "value": ""
+    },
+    "winHide": {
+     "value": false
+    },
+    "oldrc": {
+     "value": false
+    },
+    "name": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "rbe",
+   "title": "filter",
+   "category": "function",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "filter node - only passes on data if the payload has changed. It can also block unless, or ignore if the value changes by a specified amount (Dead- and Narrowband mode).",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "func": {
+     "value": "rbe"
+    },
+    "gap": {
+     "value": ""
+    },
+    "start": {
+     "value": ""
+    },
+    "inout": {
+     "value": "out"
+    },
+    "septopics": {
+     "value": true
+    },
+    "property": {
+     "value": "payload",
+     "required": true
+    },
+    "topi": {
+     "value": "topic",
+     "required": true
+    }
+   }
+  },
+  {
+   "type": "tls-config",
+   "title": "tls-config",
+   "category": "config",
+   "module": "@node-red/nodes",
+   "description": "Configuration options for TLS connections.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "credentials": [
+    "certdata",
+    "keydata",
+    "cadata",
+    "passphrase"
+   ],
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "cert": {
+     "value": ""
+    },
+    "key": {
+     "value": ""
+    },
+    "ca": {
+     "value": ""
+    },
+    "certname": {
+     "value": ""
+    },
+    "keyname": {
+     "value": ""
+    },
+    "caname": {
+     "value": ""
+    },
+    "servername": {
+     "value": ""
+    },
+    "verifyservercert": {
+     "value": true
+    },
+    "alpnprotocol": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "http proxy",
+   "title": "http proxy",
+   "category": "config",
+   "module": "@node-red/nodes",
+   "description": "Configuration options for HTTP proxy.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "credentials": [
+    "username",
+    "password"
+   ],
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "url": {
+     "value": ""
+    },
+    "noproxy": {
+     "value": []
+    }
+   }
+  },
+  {
+   "type": "mqtt-broker",
+   "title": "mqtt-broker",
+   "category": "config",
+   "module": "@node-red/nodes",
+   "description": "Configuration for a connection to an MQTT broker.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "credentials": [
+    "user",
+    "password"
+   ],
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "broker": {
+     "value": "",
+     "required": true
+    },
+    "port": {
+     "value": 1883
+    },
+    "tls": {
+     "ref": "tls-config"
+    },
+    "clientid": {
+     "value": ""
+    },
+    "autoConnect": {
+     "value": true
+    },
+    "usetls": {
+     "value": false
+    },
+    "verifyservercert": {
+     "value": false
+    },
+    "compatmode": {
+     "value": false
+    },
+    "protocolVersion": {
+     "value": 4
+    },
+    "keepalive": {
+     "value": 60
+    },
+    "cleansession": {
+     "value": true
+    },
+    "autoUnsubscribe": {
+     "value": true
+    },
+    "birthTopic": {
+     "value": ""
+    },
+    "birthQos": {
+     "value": "0"
+    },
+    "birthRetain": {
+     "value": "false"
+    },
+    "birthPayload": {
+     "value": ""
+    },
+    "birthMsg": {
+     "value": {}
+    },
+    "closeTopic": {
+     "value": ""
+    },
+    "closeQos": {
+     "value": "0"
+    },
+    "closeRetain": {
+     "value": "false"
+    },
+    "closePayload": {
+     "value": ""
+    },
+    "closeMsg": {
+     "value": {}
+    },
+    "willTopic": {
+     "value": ""
+    },
+    "willQos": {
+     "value": "0"
+    },
+    "willRetain": {
+     "value": "false"
+    },
+    "willPayload": {
+     "value": ""
+    },
+    "willMsg": {
+     "value": {}
+    },
+    "userProps": {
+     "value": ""
+    },
+    "sessionExpiry": {
+     "value": 0
+    }
+   }
+  },
+  {
+   "type": "mqtt in",
+   "title": "mqtt in",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "#d8bfd8",
+   "description": "Connects to a MQTT broker and subscribes to messages from the specified topic.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "topic": {
+     "value": ""
+    },
+    "qos": {
+     "value": "2"
+    },
+    "datatype": {
+     "value": "auto-detect",
+     "required": true
+    },
+    "broker": {
+     "ref": "mqtt-broker",
+     "required": true
+    },
+    "nl": {
+     "value": false
+    },
+    "rap": {
+     "value": true
+    },
+    "rh": {
+     "value": 0
+    },
+    "inputs": {
+     "value": 0
+    }
+   }
+  },
+  {
+   "type": "mqtt out",
+   "title": "mqtt out",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "#d8bfd8",
+   "description": "Connects to a MQTT broker and publishes messages.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "topic": {
+     "value": ""
+    },
+    "qos": {
+     "value": ""
+    },
+    "retain": {
+     "value": ""
+    },
+    "respTopic": {
+     "value": ""
+    },
+    "contentType": {
+     "value": ""
+    },
+    "userProps": {
+     "value": ""
+    },
+    "correl": {
+     "value": ""
+    },
+    "expiry": {
+     "value": ""
+    },
+    "broker": {
+     "ref": "mqtt-broker",
+     "required": true
+    }
+   }
+  },
+  {
+   "type": "http in",
+   "title": "http in",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "rgb(231, 231, 174)",
+   "description": "Creates an HTTP end-point for creating web services.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "url": {
+     "value": "",
+     "required": true
+    },
+    "method": {
+     "value": "get",
+     "required": true
+    },
+    "upload": {
+     "value": false
+    },
+    "skipBodyParsing": {
+     "value": false
+    },
+    "swaggerDoc": {
+     "ref": "swagger-doc"
+    }
+   }
+  },
+  {
+   "type": "http response",
+   "title": "http response",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "rgb(231, 231, 174)",
+   "description": "Sends responses back to requests received from an HTTP Input node.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "statusCode": {
+     "value": ""
+    },
+    "headers": {
+     "value": {}
+    }
+   }
+  },
+  {
+   "type": "http request",
+   "title": "http request",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "rgb(231, 231, 174)",
+   "description": "Sends HTTP requests and returns the response.",
+   "inputs": 1,
+   "outputs": 1,
+   "credentials": [
+    "user",
+    "password"
+   ],
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "method": {
+     "value": "GET"
+    },
+    "ret": {
+     "value": "txt"
+    },
+    "paytoqs": {
+     "value": false
+    },
+    "url": {
+     "value": ""
+    },
+    "tls": {
+     "ref": "tls-config"
+    },
+    "persist": {
+     "value": false
+    },
+    "proxy": {
+     "ref": "http proxy"
+    },
+    "insecureHTTPParser": {
+     "value": false
+    },
+    "authType": {
+     "value": ""
+    },
+    "senderr": {
+     "value": false
+    },
+    "headers": {
+     "value": []
+    }
+   }
+  },
+  {
+   "type": "websocket in",
+   "title": "websocket in",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "rgb(215, 215, 160)",
+   "description": "WebSocket input node.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "ref": "websocket-listener"
+    },
+    "client": {
+     "ref": "websocket-client"
+    }
+   }
+  },
+  {
+   "type": "websocket out",
+   "title": "websocket out",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "rgb(215, 215, 160)",
+   "description": "WebSocket out node.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "ref": "websocket-listener"
+    },
+    "client": {
+     "ref": "websocket-client"
+    }
+   }
+  },
+  {
+   "type": "websocket-listener",
+   "title": "websocket-listener",
+   "category": "config",
+   "module": "@node-red/nodes",
+   "description": "This configuration node creates a WebSocket Server endpoint using the specified path.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "path": {
+     "value": "",
+     "required": true
+    },
+    "wholemsg": {
+     "value": "false"
+    }
+   }
+  },
+  {
+   "type": "websocket-client",
+   "title": "websocket-client",
+   "category": "config",
+   "module": "@node-red/nodes",
+   "description": "This configuration node connects a WebSocket client to the specified URL.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "path": {
+     "value": "",
+     "required": true
+    },
+    "tls": {
+     "ref": "tls-config"
+    },
+    "wholemsg": {
+     "value": "false"
+    },
+    "hb": {
+     "value": ""
+    },
+    "subprotocol": {
+     "value": ""
+    },
+    "headers": {
+     "value": []
+    }
+   }
+  },
+  {
+   "type": "tcp in",
+   "title": "tcp in",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "Silver",
+   "description": "Provides a choice of TCP inputs. Can either connect to a remote TCP port, or accept incoming connections.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "server",
+     "required": true
+    },
+    "host": {
+     "value": ""
+    },
+    "port": {
+     "value": "",
+     "required": true
+    },
+    "datamode": {
+     "value": "stream"
+    },
+    "datatype": {
+     "value": "buffer"
+    },
+    "newline": {
+     "value": ""
+    },
+    "topic": {
+     "value": ""
+    },
+    "trim": {
+     "value": false
+    },
+    "base64": {
+     "value": false,
+     "required": true
+    },
+    "tls": {
+     "value": "",
+     "ref": "tls-config"
+    }
+   }
+  },
+  {
+   "type": "tcp out",
+   "title": "tcp out",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "Silver",
+   "description": "Provides a choice of TCP outputs. Can either connect to a remote TCP port, accept incoming connections, or reply to messages received from a TCP In node.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "host": {
+     "value": ""
+    },
+    "port": {
+     "value": ""
+    },
+    "beserver": {
+     "value": "client",
+     "required": true
+    },
+    "base64": {
+     "value": false,
+     "required": true
+    },
+    "end": {
+     "value": false,
+     "required": true
+    },
+    "tls": {
+     "value": "",
+     "ref": "tls-config"
+    }
+   }
+  },
+  {
+   "type": "tcp request",
+   "title": "tcp request",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "Silver",
+   "description": "A simple TCP request node - sends the msg.payload to a server tcp port and expects a response.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": ""
+    },
+    "port": {
+     "value": ""
+    },
+    "out": {
+     "value": "time",
+     "required": true
+    },
+    "ret": {
+     "value": "buffer"
+    },
+    "splitc": {
+     "value": "0",
+     "required": true
+    },
+    "newline": {
+     "value": ""
+    },
+    "trim": {
+     "value": false
+    },
+    "tls": {
+     "value": "",
+     "ref": "tls-config"
+    }
+   }
+  },
+  {
+   "type": "udp in",
+   "title": "udp in",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "Silver",
+   "description": "A UDP input node, that produces a msg.payload containing a Buffer, string, or base64 encoded string. Supports multicast.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "iface": {
+     "value": ""
+    },
+    "port": {
+     "value": "",
+     "required": true
+    },
+    "ipv": {
+     "value": "udp4"
+    },
+    "multicast": {
+     "value": "false"
+    },
+    "group": {
+     "value": ""
+    },
+    "datatype": {
+     "value": "buffer",
+     "required": true
+    }
+   }
+  },
+  {
+   "type": "udp out",
+   "title": "udp out",
+   "category": "network",
+   "module": "@node-red/nodes",
+   "color": "Silver",
+   "description": "This node sends msg.payload to the designated UDP host and port. Supports multicast.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "addr": {
+     "value": ""
+    },
+    "iface": {
+     "value": ""
+    },
+    "port": {
+     "value": ""
+    },
+    "ipv": {
+     "value": "udp4"
+    },
+    "outport": {
+     "value": ""
+    },
+    "base64": {
+     "value": false,
+     "required": true
+    },
+    "multicast": {
+     "value": "false"
+    }
+   }
+  },
+  {
+   "type": "csv",
+   "title": "csv",
+   "category": "parser",
+   "module": "@node-red/nodes",
+   "color": "#DEBD5C",
+   "description": "Converts between a CSV formatted string and its JavaScript object representation, in either direction.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "spec": {
+     "value": "rfc"
+    },
+    "sep": {
+     "value": ",",
+     "required": true
+    },
+    "hdrin": {
+     "value": ""
+    },
+    "hdrout": {
+     "value": "none"
+    },
+    "multi": {
+     "value": "one",
+     "required": true
+    },
+    "ret": {
+     "value": "\\r\\n"
+    },
+    "temp": {
+     "value": ""
+    },
+    "skip": {
+     "value": "0"
+    },
+    "strings": {
+     "value": true
+    },
+    "include_empty_strings": {
+     "value": ""
+    },
+    "include_null_values": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "html",
+   "title": "html",
+   "category": "parser",
+   "module": "@node-red/nodes",
+   "color": "#DEBD5C",
+   "description": "Extracts elements from an html document held in msg.payload using a CSS selector.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "property": {
+     "value": "payload"
+    },
+    "outproperty": {
+     "value": "payload"
+    },
+    "tag": {
+     "value": ""
+    },
+    "ret": {
+     "value": "html"
+    },
+    "as": {
+     "value": "single"
+    },
+    "chr": {
+     "value": "_"
+    }
+   }
+  },
+  {
+   "type": "json",
+   "title": "json",
+   "category": "parser",
+   "module": "@node-red/nodes",
+   "color": "#DEBD5C",
+   "description": "Converts between a JSON string and its JavaScript object representation, in either direction.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "property": {
+     "value": "payload",
+     "required": true
+    },
+    "action": {
+     "value": ""
+    },
+    "pretty": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "xml",
+   "title": "xml",
+   "category": "parser",
+   "module": "@node-red/nodes",
+   "color": "#DEBD5C",
+   "description": "Converts between an XML string and its JavaScript object representation, in either direction.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "property": {
+     "value": "payload",
+     "required": true
+    },
+    "attr": {
+     "value": ""
+    },
+    "chr": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "yaml",
+   "title": "yaml",
+   "category": "parser",
+   "module": "@node-red/nodes",
+   "color": "#DEBD5C",
+   "description": "Converts between a YAML formatted string and its JavaScript object representation, in either direction.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "property": {
+     "value": "payload",
+     "required": true
+    },
+    "name": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "split",
+   "title": "split",
+   "category": "sequence",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "Splits a message into a sequence of messages.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "splt": {
+     "value": "\\n"
+    },
+    "spltType": {
+     "value": "str"
+    },
+    "arraySplt": {
+     "value": 1
+    },
+    "arraySpltType": {
+     "value": "len"
+    },
+    "stream": {
+     "value": false
+    },
+    "addname": {
+     "value": ""
+    },
+    "property": {
+     "value": "payload",
+     "required": true
+    }
+   }
+  },
+  {
+   "type": "join",
+   "title": "join",
+   "category": "sequence",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "Joins sequences of messages into a single message.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "mode": {
+     "value": "auto"
+    },
+    "build": {
+     "value": "object"
+    },
+    "property": {
+     "value": "payload"
+    },
+    "propertyType": {
+     "value": "msg"
+    },
+    "key": {
+     "value": "topic"
+    },
+    "joiner": {
+     "value": "\\n"
+    },
+    "joinerType": {
+     "value": "str"
+    },
+    "useparts": {
+     "value": false
+    },
+    "accumulate": {
+     "value": "false"
+    },
+    "timeout": {
+     "value": ""
+    },
+    "count": {
+     "value": ""
+    },
+    "reduceRight": {
+     "value": false
+    },
+    "reduceExp": {},
+    "reduceInit": {},
+    "reduceInitType": {},
+    "reduceFixup": {}
+   }
+  },
+  {
+   "type": "sort",
+   "title": "sort",
+   "category": "sequence",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "A function that sorts message property or a sequence of messages.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "order": {
+     "value": "ascending"
+    },
+    "as_num": {
+     "value": false
+    },
+    "target": {
+     "value": "payload"
+    },
+    "targetType": {
+     "value": "msg"
+    },
+    "msgKey": {
+     "value": "payload"
+    },
+    "msgKeyType": {
+     "value": "elem"
+    },
+    "seqKey": {
+     "value": "payload"
+    },
+    "seqKeyType": {
+     "value": "msg"
+    }
+   }
+  },
+  {
+   "type": "batch",
+   "title": "batch",
+   "category": "sequence",
+   "module": "@node-red/nodes",
+   "color": "#E2D96E",
+   "description": "Creates sequences of messages based on various rules.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "mode": {
+     "value": "count"
+    },
+    "count": {
+     "value": 10
+    },
+    "overlap": {
+     "value": 0
+    },
+    "interval": {
+     "value": 10
+    },
+    "allowEmptySequence": {
+     "value": false
+    },
+    "honourParts": {
+     "value": false
+    },
+    "topics": {
+     "value": [
+      {
+       "topic": ""
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "file",
+   "title": "file",
+   "category": "storage",
+   "module": "@node-red/nodes",
+   "color": "BurlyWood",
+   "description": "Writes msg.payload to a file, either adding to the end or replacing the existing content. Alternatively, it can delete the file.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "filename": {
+     "value": ""
+    },
+    "filenameType": {
+     "value": "str"
+    },
+    "appendNewline": {
+     "value": true
+    },
+    "createDir": {
+     "value": false
+    },
+    "overwriteFile": {
+     "value": "false"
+    },
+    "encoding": {
+     "value": "none"
+    }
+   }
+  },
+  {
+   "type": "file in",
+   "title": "file in",
+   "category": "storage",
+   "module": "@node-red/nodes",
+   "color": "BurlyWood",
+   "description": "Reads the contents of a file as either a string or binary buffer.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "filename": {
+     "value": ""
+    },
+    "filenameType": {
+     "value": "str"
+    },
+    "format": {
+     "value": "utf8"
+    },
+    "chunk": {
+     "value": false
+    },
+    "sendError": {
+     "value": false
+    },
+    "encoding": {
+     "value": "none"
+    },
+    "allProps": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "watch",
+   "title": "watch",
+   "category": "storage",
+   "module": "@node-red/nodes",
+   "color": "BurlyWood",
+   "description": "Watches a directory or file for changes.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "files": {
+     "value": "",
+     "required": true
+    },
+    "recursive": {
+     "value": ""
+    }
+   }
+  }
+ ]
+}

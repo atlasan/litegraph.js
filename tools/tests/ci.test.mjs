@@ -51,7 +51,7 @@ test('parseArgs: commands, refs, steps and options', () => {
   assert.equal(run.options.jobs, 3);
   assert.deepEqual(run.options.extras, ['audit', 'pack', 'bun'], 'in the fixed step order');
   assert.equal(run.options.pr, 11);
-  assert.deepEqual(parseArgs(['--full']).options.extras, ['audit', 'pack', 'comfy', 'bun']);
+  assert.deepEqual(parseArgs(['--full']).options.extras, ['audit', 'pack', 'comfy', 'nodered', 'bun']);
   assert.equal(parseArgs(['status']).command, 'list');
   assert.equal(parseArgs(['run', 'list']).args[0], 'list', 'a ref named like a command after run');
   assert.equal(parseArgs(['--keep']).options.keep, true);
