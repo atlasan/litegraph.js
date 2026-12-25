@@ -1444,6 +1444,48 @@ Limits of BaklavaJS and JSON Canvas: no on/off state. BaklavaJS 1 does not say w
 
 Limits of n8n: a workflow does not list the ports of its nodes. They come from its wires and from well-known node types; a node without an incoming wire may show an input it does not have. n8n needs unique names, so a title already in use gets a number. Renaming follows `$('Name')`, `$items('Name')`, `$node["Name"]` and `$node.Name`; a name put together in code is not found. Credentials are removed by field and header name; a key written inside code or a prompt is not.
 
+### Create nodes of another editor
+
+`apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node list of Node-RED 4.1.
+
+- **Left:** the node list. Click an entry to add it in the middle of the view, or drag it onto the canvas. Configuration nodes, such as an MQTT broker, are ordinary boxes without wires.
+- **Right:** *Node* edits the settings, each as one undo step. Lists and objects are JSON. *Original* shows what the other editor will get. *Report* lists what is missing, such as an empty required setting.
+- **Top:** **Copy as…** gives nodes to paste into the other editor. **Save file** writes a complete file: nodes without a tab get one, because Node-RED runs only what is on a tab. **Paste…** and **Open…** work for every format above.
+
+The nodes do not run here, and passwords and tokens are entered in Node-RED.
+
+**Your own packs:** make a node list and choose **Load node list…**. The first command reads an installed package, the second asks a running Node-RED without a login:
+
+```bash
+node tools/palette.mjs node-red node_modules/node-red-contrib-moment -o moment.json
+```
+
+```bash
+node tools/palette.mjs node-red http://localhost:1880 -o mine.json
+```
+
+A pack declares its nodes in JavaScript. The command (also `./lg.sh palette`) runs that code once, in a separate process without files, other processes or your environment. It can still reach the network, so use packs you trust. The node list is data only, and loading one runs nothing.
+
+**In your own page:** the parts of that editor are one component. Leave out the elements you do not need:
+
+```js
+import { Interop, InteropWorkbench, registerInterop } from "@litegraph/litegraph/interop";
+registerInterop({ canvas });
+Interop.addPalette(await (await fetch("node-red-core.json")).json());    // returns a function that removes it
+const workbench = new InteropWorkbench(canvas, { toolbar, palette, inspector, format: "node-red" });
+workbench.dispose();
+```
+
+**In code**, also without a canvas:
+
+```js
+const { ok, node, issues } = Interop.create(graph, "node-red", "function", { pos: [100, 100] });
+node.setProperty("outputs", 2);                                          // the node gets two outputs
+const { text } = Interop.write(graph, { format: "node-red", complete: true });
+```
+
+Only Node-RED nodes can be created so far. Your own format takes part with the hooks `create` and `changed`; the types are in `src/litegraph.interop.d.ts`.
+
 ### Convert files on the command line
 
 `tools/convert-graph.mjs` (also `./lg.sh convert`) turns files of these editors into LiteGraph files and back, with the same readers and writers as the editor. It is part of the repository, not of the package, and needs a build.

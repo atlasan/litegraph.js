@@ -10,6 +10,7 @@ import { Interop, interopFormatExtension } from "./interop_core.js";
  * - Tabs and subflow definitions are laid out below each other, each in a group.
  * - A subflow's own inputs, outputs and status are small nodes inside its group.
  * - Configuration nodes have no place in Node-RED; they get a row of their own.
+ * - A node created here gets the tab it is put on. A complete flow gives nodes without one a tab.
  */
 
 const NODERED_SCALE = [1.4, 2]; // Node-RED packs nodes tighter than LiteGraph's title and slots allow
@@ -59,6 +60,26 @@ function noderedWires(original, current, keep, toRef, fromRef) {
     return [...out, ...left.map(toRef)];
 }
 
+/** keeps the outputs of a node and the wires in its data at a new count */
+function noderedSetOutputs(node, count) {
+    const data = node.interop.raw?.data;
+    if (!Array.isArray(data?.wires) || !Number.isInteger(count) || count < 0 || count > 100 || count === (node.outputs?.length ?? 0)) return;
+    while ((node.outputs?.length ?? 0) > count) node.removeOutput(node.outputs.length - 1);
+    while ((node.outputs?.length ?? 0) < count) node.addOutput("msg", "msg", { interop_port: String(node.outputs?.length ?? 0) });
+    node.outputs?.forEach((output, i) => { output.name = count > 1 ? `msg ${i + 1}` : "msg"; });
+    data.wires = Array.from({ length: count }, (_wires, i) => data.wires[i] ?? []);
+}
+
+/** reports settings a node cannot work without, as far as the palette knows them */
+function noderedCheck(item, entry, ids, issue) {
+    const name = item.name || item.type;
+    for (const [key, field] of Object.entries(entry.fields)) {
+        const value = item[key];
+        if (field.ref && value && !ids.has(value)) issue("warn", "missing-config", `${name}: ${key} names a ${field.ref} node that is not included`, item.id);
+        else if (field.required && (value === undefined || value === null || value === "")) issue("warn", "empty-field", `${name}: ${key} is empty`, item.id);
+    }
+}
+
 export const nodeRedFormat = {
     id: "node-red",
     title: "Node-RED",
@@ -73,7 +94,36 @@ export const nodeRedFormat = {
         return typical ? (Array.isArray(json) ? 0.95 : 0.7) : 0;
     },
 
-    parse(_text, json, { issue, keepSecrets }) {
+    create(entry, { key, at, nodes, groups, like }) {
+        const properties = Object.fromEntries(Object.entries(entry.fields).filter(([, field]) => "value" in field).map(([name, field]) => [name, noderedCopy(field.value)]));
+        const node = { key, type: entry.type, title: properties.name || entry.type, properties };
+        // the tab or subflow under the pointer, else the first tab, else where its neighbours are
+        const areas = groups.filter((group) => ["tab", "subflow"].includes(group.extra_fields.interop.raw?.data?.type));
+        const area = areas.find(({ _bounding: [x, y, w, h] }) => at[0] >= x && at[0] < x + w && at[1] >= y && at[1] < y + h)
+            ?? areas.find((group) => group.extra_fields.interop.raw.data.type === "tab");
+        // measured from the nearest node there: reading a flow rounds places, so a far one is less exact
+        const distance = (other) => Math.hypot(other.pos[0] - at[0], other.pos[1] - at[1]);
+        const neighbour = nodes.filter(({ interop: { raw } }) => noderedPlaced(raw?.data ?? {}) && (!area || raw.data.z === area.extra_fields.interop.key))
+            .reduce((best, other) => (!best || distance(other) < distance(best) ? other : best), null);
+        const near = like(neighbour ?? area);
+        const offset = [...((area?.extra_fields ?? neighbour)?.interop.raw.offset ?? [0, 0])];
+        if (entry.config) return { ...node, near, pos: near.pos, ports: [], raw: { offset, data: {}, outside: [] } };
+        const outputs = Number.isInteger(Number(properties.outputs)) && properties.outputs !== "" && properties.outputs != null ? Number(properties.outputs) : entry.outputs;
+        const z = area?.extra_fields.interop.key ?? neighbour?.interop.raw.data.z;
+        const data = { ...(z ? { z } : {}), x: near.pos[0] - offset[0] + NODERED_CENTER[0], y: near.pos[1] - offset[1] + NODERED_CENTER[1], wires: Array.from({ length: outputs }, () => []) };
+        const ports = data.wires.map((_wires, i) => ({ key: String(i), dir: "out", name: outputs > 1 ? `msg ${i + 1}` : "msg", type: "msg" }));
+        if (entry.inputs) ports.unshift({ key: "in", dir: "in", name: "msg", type: "msg", multi: true });
+        return { ...node, near, pos: near.pos, ports, raw: { offset, data, outside: [] } };
+    },
+
+    /** settings that change more than themselves */
+    changed(node, name, value) {
+        if (name === "name") node.title = node.interop.title = value || node.interop.type;
+        else if (name === "outputs") noderedSetOutputs(node, Number(value));
+        else if (name === "rules" && node.interop.type === "switch" && Array.isArray(value)) node.setProperty("outputs", value.length); // one output per rule
+    },
+
+    parse(_text, json, { issue, keepSecrets, lookup }) {
         if (json === undefined) throw new Error("the text is not valid JSON");
         const items = noderedCopy(Array.isArray(json) ? json : [json]);
         if (!items.every(noderedObject)) throw new Error("every entry needs an id and a type");
@@ -145,7 +195,9 @@ export const nodeRedFormat = {
             const ports = [];
             if (placed) {
                 let inputs = wired.has(item.id) || NODERED_ONE_INPUT.has(item.type) ? 1 : 0;
+                const known = definition ? null : lookup?.(item.type);
                 if (definition) inputs = noderedList(definition.in).length ? 1 : 0;
+                else if (known) inputs ||= known.inputs ? 1 : 0;
                 else if (!inputs && !NODERED_SOURCES.has(item.type)) {
                     inputs = 1;
                     guessed++;
@@ -172,7 +224,7 @@ export const nodeRedFormat = {
         return foreign;
     },
 
-    write(foreign, { issue }) {
+    write(foreign, { issue, complete, lookup }) {
         const byKey = new Map(foreign.nodes.map((node) => [node.key, node]));
         const containers = new Map(); // original id -> written group ids, the original first
         for (const group of foreign.groups) containers.set(group.sourceKey, [...(containers.get(group.sourceKey) ?? []), group.key]);
@@ -247,7 +299,20 @@ export const nodeRedFormat = {
             }
             written.push({ seq, item });
         }
-        written.sort((a, b) => a.seq - b.seq);
+        written.sort((a, b) => (a.seq === b.seq ? 0 : a.seq - b.seq)); // nodes created here come last
+        const items = written.map(({ item }) => item);
+        const loose = items.filter((item) => noderedPlaced(item) && !item.z);
+        if (complete && loose.length) { // Node-RED runs only what is on a tab
+            const tab = { id: nodeRedFormat.newKey(), type: "tab", label: "Flow", disabled: false, info: "" };
+            const move = ["x", "y"].map((axis, i) => Math.max(0, [100, 60][i] - Math.min(...loose.map((item) => item[axis]))));
+            for (const item of loose) Object.assign(item, { z: tab.id, x: item.x + move[0], y: item.y + move[1] });
+            written.unshift({ item: tab });
+        }
+        const ids = new Set(items.map((item) => item.id));
+        for (const item of items) {
+            const entry = lookup?.(item.type);
+            if (entry) noderedCheck(item, entry, ids, issue);
+        }
         return JSON.stringify(written.map(({ item }) => item), null, 4);
     },
 };

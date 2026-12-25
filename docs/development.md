@@ -178,6 +178,7 @@ npm run ci:local -- --full              # the same with npm: arguments after --
 | `audit` | `npm audit --omit=dev` (needs the network) | `--audit` |
 | `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
+| `nodered` | Builds flows from the Node-RED node list and has a real Node-RED load and run them. Uses the packages in the git-ignored `experiments/foreign-packs/work/` ([how to install them](../experiments/foreign-packs/README.md)); skipped when absent | `--nodered` |
 | `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
 
 Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run` or `bun run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
@@ -337,6 +338,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | `apps/editor/editor_legacy_minimal.html` | Small upstream editor with Play, Step and workflow file controls |
 | `apps/editor/editor_embed.html` | Example host page with an editable LiteGraph canvas and manual execution |
 | `apps/node-pack/` | Example node pack in both authoring styles, on one graph ([tutorial](node-packs.md)) |
+| `apps/compat/` | Editor for graphs of other hosts, with the Node-RED node list ([guide](guide.md#create-nodes-of-another-editor)) |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |
 
 ### Shader acceptance

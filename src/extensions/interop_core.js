@@ -18,6 +18,10 @@ import { LiteGraph } from "../litegraph.js";
  * - A LiteGraph input holds one link. Where the other editor allows several, the node gets one slot
  *   per wire, all with the same `interop_port`.
  *
+ * - A **palette** (`Interop.addPalette`) is a host's list of nodes as plain data, made by
+ *   tools/palette.mjs. With one, nodes of that host can be created here (`Interop.create`), and a
+ *   text that does not state its ports is read with the right ones.
+ *
  * Text from outside is untrusted: it is bounded, validated by the graph loader with only the
  * format's node type allowed, never evaluated and never rendered as HTML.
  */
@@ -30,6 +34,8 @@ const INTEROP_PASTE_WAIT = 500; // ms for the browser's paste event before our o
 const INTEROP_TYPE = "interop/";
 const INTEROP_LIKELY = 0.5; // the least detection score that counts as recognised
 const INTEROP_MAX_ISSUES = 200;
+const INTEROP_MAX_TYPES = 5000; // of one palette
+const INTEROP_MAX_PORTS = 100;
 const INTEROP_BODY_TEXT = 4000; // characters of a note that are looked at to show it
 const INTEROP_BODY_LINE = 16;
 const INTEROP_BODY_SCALE = 0.4; // below this zoom a note's text is not drawn
@@ -37,11 +43,33 @@ const INTEROP_SECRET = /(^token|api[-_]?key|password|passwd|secret|(access|auth|
 
 const interopFormats = new Map();
 const interopPanels = new WeakMap();
+const interopPalettes = []; // {format, types: Map(type -> entry)}, the newest last
+const interopListeners = new Set(); // called when formats or palettes change
+const interopChanged = () => interopListeners.forEach((listener) => listener());
 
 /** by title, so turning a format off and on does not move it */
 const interopSorted = () => [...interopFormats.values()].sort((a, b) => a.title.localeCompare(b.title));
 const interopPlain = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 const interopIssue = (level, code, message, node) => ({ level, code, message, ...(node !== undefined ? { node } : {}) });
+
+/** one entry of a palette, checked and copied; throws with the reason */
+function interopPaletteEntry(entry, at) {
+    const text = (value) => (typeof value === "string" ? value : "");
+    if (!interopPlain(entry) || !text(entry.type)) throw new TypeError(`palette entry ${at} needs a type`);
+    const count = (key) => {
+        const value = entry[key] ?? 0;
+        if (!Number.isInteger(value) || value < 0 || value > INTEROP_MAX_PORTS) throw new TypeError(`palette entry ${entry.type}: ${key} must be a whole number up to ${INTEROP_MAX_PORTS}`);
+        return value;
+    };
+    const fields = {};
+    for (const [name, field] of Object.entries(interopPlain(entry.fields) ? entry.fields : {})) {
+        if (name === "__proto__" || !interopPlain(field)) continue;
+        fields[name] = { ...("value" in field ? { value: LiteGraph.cloneObject(field.value) } : {}), ...(text(field.ref) ? { ref: field.ref } : {}), ...(field.required === true ? { required: true } : {}) };
+    }
+    return { type: entry.type, title: text(entry.title) || entry.type, category: text(entry.category) || "other", description: text(entry.description), color: text(entry.color),
+        inputs: count("inputs"), outputs: count("outputs"), config: entry.config === true, fields,
+        credentials: Array.isArray(entry.credentials) ? entry.credentials.filter((name) => typeof name === "string") : [] };
+}
 
 /** collects report lines; past the limit it only counts */
 function interopReporter(issues) {
@@ -93,6 +121,11 @@ function interopNodeClass(format) {
 
         onSerialize(o) {
             o.interop = LiteGraph.cloneObject(this.interop);
+        }
+
+        /** an edited setting can change the ports; loading a document (no previous value) does not */
+        onPropertyChanged(name, value, ...previous) {
+            if (previous.length) format.changed?.(this, name, value);
         }
 
         /** the text of a note or card, plain, in the space under the slots */
@@ -384,9 +417,105 @@ export const Interop = {
         const entry = { title: format.id, support: { import: 1, export: 0 }, newKey: (key) => `${key || format.id}_${LiteGraph.uuidv4().slice(0, 8)}`, ...format };
         interopFormats.set(entry.id, entry);
         if (!LiteGraph.registered_node_types[INTEROP_TYPE + entry.id]) LiteGraph.registerNodeType(INTEROP_TYPE + entry.id, interopNodeClass(entry));
+        interopChanged();
         return () => {
-            if (interopFormats.get(entry.id) === entry) interopFormats.delete(entry.id);
+            if (interopFormats.get(entry.id) !== entry) return;
+            interopFormats.delete(entry.id);
+            interopChanged();
         };
+    },
+
+    /**
+     * Adds a host's list of nodes (a palette file of tools/palette.mjs). It is plain data: nothing in it runs.
+     * A type that an earlier palette also has is taken from this one.
+     * @param {object|string} palette - `{litegraph_palette: 1, format, types: [{type, title, category, inputs, outputs, fields, …}]}`, or its text
+     * @returns {() => void} removes the palette; nodes already in a graph stay
+     */
+    addPalette(palette) {
+        const data = typeof palette === "string" ? Interop._json(palette) : palette;
+        if (!interopPlain(data) || data.litegraph_palette !== 1) throw new TypeError("this is not a palette file (litegraph_palette: 1)");
+        if (typeof data.format !== "string" || !Array.isArray(data.types)) throw new TypeError("a palette needs a format and a list of types");
+        if (data.types.length > INTEROP_MAX_TYPES) throw new RangeError(`the palette has ${data.types.length} types, more than ${INTEROP_MAX_TYPES}`);
+        const entry = { format: data.format, types: new Map(data.types.map((type, i) => [type?.type, interopPaletteEntry(type, i)])) };
+        interopPalettes.push(entry);
+        interopChanged();
+        return () => {
+            const at = interopPalettes.indexOf(entry);
+            if (at === -1) return;
+            interopPalettes.splice(at, 1);
+            interopChanged();
+        };
+    },
+
+    /** the node types known for a format, by category and title */
+    paletteTypes(id) {
+        const types = new Map();
+        for (const palette of interopPalettes) if (palette.format === id) for (const [type, entry] of palette.types) types.set(type, entry);
+        return [...types.values()].sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
+    },
+
+    /** what the palettes say about one type of a format, or null */
+    paletteType(id, type) {
+        return interopPalettes.findLast((palette) => palette.format === id && palette.types.has(type))?.types.get(type) ?? null;
+    },
+
+    /** calls `listener` when formats or palettes are added or removed; returns a function that stops it */
+    onChange(listener) {
+        interopListeners.add(listener);
+        return () => { interopListeners.delete(listener); };
+    },
+
+    /**
+     * Creates a node of another editor from its palette, as one undo step.
+     * @param {LGraphCanvas|LGraph} target - with a canvas, the node is selected
+     * @param {string} id - the format
+     * @param {string} type - the other editor's node type
+     * @param {{pos?: number[], select?: boolean}} [options] pos: default the pointer, or [0, 0] without a canvas
+     * @returns {{ok: boolean, node: LGraphNode|null, issues: object[]}}
+     */
+    create(target, id, type, { pos, select = true } = {}) {
+        const canvas = target.insertFragment && "graph" in target && target.ds ? target : null;
+        const graph = canvas ? canvas.graph : target;
+        const issues = [];
+        const report = interopReporter(issues);
+        const fail = (code, message) => {
+            report("error", code, message);
+            return { ok: false, node: null, issues };
+        };
+        const format = interopFormats.get(id);
+        if (!format) return fail("no-format", `The format ${id} is not registered or is turned off`);
+        if (!format.create) return fail("cannot-create", `${format.title} nodes can be pasted, but not created here yet`);
+        const entry = Interop.paletteType(id, type);
+        if (!entry) return fail("unknown-type", `No ${format.title} palette has the type ${type}`);
+        if (!graph || canvas?.read_only) return fail("read-only", "The graph is read-only");
+        const denied = interopDenied(graph, canvas, "create", id);
+        if (denied) return fail("not-allowed", denied);
+        const at = Array.from(pos ?? canvas?.graph_mouse ?? [0, 0], Math.round);
+        const scale = format.scale ?? [1, 1];
+        const nodes = graph._nodes.filter((node) => node.type === INTEROP_TYPE + id);
+        const groups = graph._groups.filter((group) => group.extra_fields?.interop?.format === id);
+        const taken = new Set([...nodes, ...groups.map((group) => group.extra_fields)].map((item) => item.interop.key));
+        let key;
+        do key = format.newKey("", taken); while (taken.has(key));
+        // `like`: the place `at` in the other editor's units, measured from an item that came from there
+        const like = (item) => {
+            const data = item?.interop ?? item?.extra_fields.interop;
+            const now = item?._bounding && item.extra_fields ? item._bounding : item?.pos;
+            const drift = data ? [0, 1].map((axis) => now[axis] - data.at[axis]) : [0, 0];
+            return { drift, pos: [0, 1].map((axis) => Math.round((data?.pos[axis] ?? 0) + (at[axis] - (now?.[axis] ?? 0)) / scale[axis])) };
+        };
+        const { near = null, ...node } = format.create(entry, { key, at, nodes, groups, like });
+        const built = interopBuild(format, { nodes: [node], edges: [], groups: [] }, report);
+        const checked = LiteGraph.validateGraphData(built.document, { allowType: (name) => name === INTEROP_TYPE + id });
+        if (!checked.ok) return fail("refused", `${format.title}: ${checked.report.issues[0]?.message ?? "the node was refused"}`);
+        const fragment = { litegraph_fragment: 1, nodes: checked.data.nodes, links: [], groups: [] };
+        let made = null;
+        graph.transact("interop.create", () => {
+            [made = null] = (canvas ? canvas.insertFragment(fragment, at, { select }) : graph.insertFragment(fragment, at)).nodes;
+            // as if it had been read with the items around it, which may have moved since
+            if (made) made.interop.at = [0, 1].map((axis) => made.pos[axis] - (near?.drift[axis] ?? 0));
+        });
+        return made ? { ok: true, node: made, issues } : fail("not-inserted", "The node could not be created");
     },
 
     /** @returns {Array<{id: string, title: string, support: {import: number, export: number}}>} */
@@ -481,7 +610,7 @@ export const Interop = {
         if (!format) return fail("no-format", `The format ${id} is not registered or is turned off`);
         let foreign;
         try {
-            foreign = format.parse(text, json, { issue: report, keepSecrets, limits });
+            foreign = format.parse(text, json, { issue: report, keepSecrets, limits, lookup: (type) => Interop.paletteType(id, type) });
         } catch (error) {
             return fail("unreadable", `${format.title}: ${error.message}`);
         }
@@ -539,10 +668,11 @@ export const Interop = {
     /**
      * Writes nodes of a format back to its text.
      * @param {LGraph} graph
-     * @param {{format: string, nodes?: LGraphNode[], groups?: LGraphGroup[]}} options - default: the whole graph
+     * @param {{format: string, nodes?: LGraphNode[], groups?: LGraphGroup[], complete?: boolean}} options - default: the whole graph
+     *   complete: for a file the other editor opens or runs, instead of nodes to paste into one
      * @returns {{ok: boolean, text: string, issues: object[]}}
      */
-    write(graph, { format: id, nodes = graph._nodes, groups = graph._groups }) {
+    write(graph, { format: id, nodes = graph._nodes, groups = graph._groups, complete = false }) {
         const issues = [];
         const report = interopReporter(issues);
         const format = interopFormats.get(id);
@@ -555,7 +685,7 @@ export const Interop = {
         const foreign = interopExtract(format, graph, nodes, groups, report);
         if (!foreign.nodes.length) return fail("no-nodes", `There are no ${format.title} nodes to write`);
         try {
-            return { ok: true, text: format.write(foreign, { issue: report }), issues };
+            return { ok: true, text: format.write(foreign, { issue: report, complete, lookup: (type) => Interop.paletteType(id, type) }), issues };
         } catch (error) {
             return fail("not-written", `${format.title}: ${error.message}`);
         }
@@ -860,18 +990,23 @@ export function showInteropExport(canvas, id, { node = null } = {}) {
     return panel;
 }
 
+/** what the other editor stored for a node, with the settings as they are now */
+export function interopSourceText(node) {
+    const { raw } = node.interop;
+    return typeof raw === "string" ? raw : JSON.stringify(raw?.item ?? { ...(raw?.data ?? raw), ...node.properties }, null, 2);
+}
+
 /** Shows what the other editor stored for a node, as text. */
 export function showInteropSource(canvas, node) {
     const panel = interopPanel(canvas, "Original data", "interop-source-panel");
     if (!panel) return null;
     panel.addNote(`${node.interop.type} · ${node.interop.key}`);
-    const { raw } = node.interop;
-    const area = interopTextArea(panel, typeof raw === "string" ? raw : JSON.stringify(raw?.item ?? { ...(raw?.data ?? raw), ...node.properties }, null, 2), true);
+    const area = interopTextArea(panel, interopSourceText(node), true);
     interopCopyButton(panel, area);
     return panel;
 }
 
-const isInteropNode = (node) => typeof node?.type === "string" && node.type.startsWith(INTEROP_TYPE) && interopPlain(node.interop);
+export const isInteropNode = (node) => typeof node?.type === "string" && node.type.startsWith(INTEROP_TYPE) && interopPlain(node.interop);
 
 /** The shared part; every format extension requires it. */
 export const interopExtension = {

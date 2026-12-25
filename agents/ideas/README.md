@@ -22,7 +22,7 @@ This is a database of feature and integration ideas for this fork. It is grouped
 
 **Contents:**
 - **276 ideas and 15 cards.** The [catalog](catalog.md) lists every ID. The [pipeline review](../plans/2026-11-27-pipeline-priority-review.md) connects current priorities to the relevant cards and records which proposals have shipped.
-- **Maturity:** 177 seed, 59 sketched, 6 investigated, 21 promoted and 1 parked (counted by script from the catalog).
+- **Maturity:** 175 seed, 71 sketched, 8 investigated, 42 promoted and 2 parked (counted by script from the catalog).
 - **Sources:** X-08 to X-12 and DEV-01 to DEV-06 include 11 open 2025 proposals that are still open; the [improvements ledger](../audits/2026-11-19-improvements-ledger.md) records what happened to the others.
 
 **What each area found:**
