@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-12-24 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-25 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -41,6 +41,10 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-23 | Multi-format interop: paste, open, round-trip and convert graphs of Unreal, Node-RED, React Flow, Rete and others through one optional format registry ([plan](../plans/2026-12-23-multi-format-interop.md)) | P10 P3 P5 P8 | ext | L | adapt | promoted | X-05, X-06, CFY-35, 3D-01, 3D-08, USE-11; [research](../memories/research/2026-12-23-node-editor-formats.md) |
 | X-25 | Compiled execution plan: an eligible graph becomes pre-resolved closures, opt-in, falling back to the engine ([plan](../plans/2026-12-23-native-compilation.md) A3 to A6) | P8 P10 | core | L | — | promoted | X-06, FLW models |
 | X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-25 |
+| X-26 | Compatibility editor: one page and an embeddable extension for working with another host's graphs ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C2) | P10 P8 P3 | ext | M | — | investigated | X-23; [area](landscape/node-editor-ecosystems.md) |
+| X-27 | Palette files: one data format for the node lists of Node-RED, ComfyUI, FBP runtimes and learned Unreal nodes ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C1) | P10 P1 P8 | io | M | adapt | investigated | X-05, CFY-33 |
+| X-28 | Pack hosts: run unmodified nodes of a JavaScript host in the runner, Node-RED first ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C5, C6; [probe](../../experiments/foreign-packs/README.md)) | P8 P5 | runtime | L | adapt | investigated | X-23, BUN-01 |
+| X-29 | Live connection to a running host: load, deploy and follow (Node-RED, ComfyUI) | P8 P1 | proto | L | ref | seed | X-01, X-28; needs a security proposal |
 
 ## Census of litegraph users (`USE`)
 

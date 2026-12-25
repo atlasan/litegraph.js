@@ -62,6 +62,7 @@ This is a database of feature and integration ideas for this fork. It is grouped
 | [human-feedback-usability.md](landscape/human-feedback-usability.md) | Human feedback: examples, everyday nodes, slot labels/icons and workflow authoring | How can examples explain more, common nodes feel better, and the editor/runner seed starter workflows from whole node sections and packs? |
 | [groups-annotations.md](landscape/groups-annotations.md) | Groups, comments, reroutes | How should groups grow into frames, comments, bypass regions and nested sections, compatible with ComfyUI and legacy documents? |
 | [execution-flows.md](landscape/execution-flows.md) | Unreal Engine, Unity, Blender, Houdini, TouchDesigner, Pd, Node-RED, ComfyUI, Rete, KHR_interactivity and others | How do node systems run their graphs (exec pins, pure values, lifecycles, custom events), and which flow categories and profiles should this fork offer? |
+| [node-editor-ecosystems.md](landscape/node-editor-ecosystems.md) | Node-RED, Unreal, ComfyUI, n8n and about 30 others | Which editors, formats and node packs can LiteGraph exchange with, how far is each today, and what is next? |
 | [remaining-platform-gaps.md](landscape/remaining-platform-gaps.md) | Cross-cutting platform follow-ups | Which older editor and tooling proposals have catalog IDs and acceptance checks? |
 
 ## Cards

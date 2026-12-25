@@ -474,6 +474,8 @@ Read, show, edit and write graphs of other node editors through one optional ext
 | I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | planned |
 | I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
 
+**Proposed 2026-12-25, waiting for decisions CE-1 to CE-5:** the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan details I4 and adds running Node-RED packs in the runner. In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
+
 ## Host customization seams track
 
 - [Plan](2026-12-20-host-customization-seams.md), done on `LG/dev_host_customization` (2026-12-20). These seams came up when nunuStudio moved to LG/dev:
