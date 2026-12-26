@@ -2203,3 +2203,7 @@ LiteGraph.packs.close("litegraph/browser");
 LiteGraph.packs.open({ id: "litegraph/scripting", version: LiteGraph.VERSION, title: "Scripting", description: "Run trusted JavaScript and call methods on live objects. Code runs only while LiteGraph.allow_scripts is on.", tags: ["script", "code"], tier: "specialist", builtin: true });
 LiteGraph.registerNodeType("basic/script", NodeScript);
 LiteGraph.packs.close("litegraph/scripting");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["basic/const", "basic/boolean", "basic/string", "basic/object", "basic/array", "basic/variable", "basic/watch"], { common: 1 });
+LiteGraph.declareNodeSearch(["basic/time", "basic/jsonparse", "basic/json_stringify", "basic/console"], { common: 0.25 });

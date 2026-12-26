@@ -3,6 +3,11 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Search puts basic nodes first.** [Guide](docs/guide.md) · [Record](agents/executions/2026-12-26-search-basic-nodes.md)
+  * *num* lists Number and Const Number before Length, and *text*, *list*, *set* and *get* lead with Const String, Const Array and Variable. An exact title stays first; favourites and nodes you use often can still win.
+  * Setting `LiteGraph.Search.CommonFirst` (on). The weight is `common` in `nodeSearch.configure({weights})`; the `strict` preset sets it to 0.
+  * A node type declares it with `static def = { common: 1 }` (a primitive) or `0.25` (an everyday node), or `LiteGraph.declareNodeSearch(types, { common })`.
+
 * **Build Node-RED flows here.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-25-compatibility-editor.md)
   * New page `apps/compat/`: pick Node-RED nodes from their own list, set and wire them, and save a file that Node-RED runs. The nodes do not run in LiteGraph.
   * `InteropWorkbench` in the optional interop module puts the same toolbar, node list and inspector into your own page.

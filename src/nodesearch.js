@@ -26,7 +26,12 @@ import { SubgraphDefs } from "./subgraphdefs.js";
  * Typos (Damerau-Levenshtein ≤ 1 from 4 letters, ≤ 2 from 8) and subsequences (from 3 letters) are
  * tried on titles, types, aliases and keywords only, and only when no stronger tier matched. Every
  * word must match somewhere. A result earns a bonus when its words appear in query order inside
- * one value. Results are sorted by score, then title, then type.
+ * one value. Results are sorted by score, then how common the node is, then title, then type.
+ *
+ * Common nodes. A definition's `common` (1: a primitive such as Const Number, 0.25: an everyday node
+ * such as Add) earns up to `weights.common` points for the words that match the node's own name,
+ * aliases or keywords, so "num" lists Const Number before Length, but never more than an exact title
+ * (`LiteGraph.Search.CommonFirst`).
  */
 
 /** default weights; presets and `configure({weights})` override them (also NodeSearch.WEIGHTS) */
@@ -42,6 +47,8 @@ const NODE_SEARCH_WEIGHTS = Object.freeze({
     // usage: a favourite; a recent type (newest gets it all, the oldest of the ring almost none);
     // frequency (frecency f with a half-life, scaled by 1 − e^(−f/3): 28% after one use, 63% after three)
     favorite: 15, recent: 8, frequent: 12,
+    // a primitive (def.common 1) found by its own name; less than the habits together, so they can still win
+    common: 20,
     // subtracted: deprecated and experimental types (when the filters show them at all)
     deprecated: 30, experimental: 4,
 });
@@ -50,8 +57,8 @@ const NODE_SEARCH_WEIGHTS = Object.freeze({
 const NODE_SEARCH_PRESETS = Object.freeze({
     /** the defaults */
     balanced: Object.freeze({ weights: Object.freeze({}) }),
-    /** close to the 0.18 ranking: no typos or subsequences, no habits, no source node bonus */
-    strict: Object.freeze({ fuzzy: "off", weights: Object.freeze({ favorite: 0, recent: 0, frequent: 0, sameCategory: 0, samePack: 0 }) }),
+    /** close to the 0.18 ranking: no typos or subsequences, no habits, no common or source node bonus */
+    strict: Object.freeze({ fuzzy: "off", weights: Object.freeze({ favorite: 0, recent: 0, frequent: 0, common: 0, sameCategory: 0, samePack: 0 }) }),
     /** your own habits weigh more than small text differences */
     habit: Object.freeze({ weights: Object.freeze({ favorite: 35, recent: 25, frequent: 35 }) }),
 });
@@ -638,6 +645,8 @@ export class NodeSearch {
             source: sourceType ? LiteGraph.getNodeDefinition(sourceType) : null,
             usage: this.usage.snapshot(now),
             rankers: [...this._rankers.values()],
+            // points of a primitive; 0 (LiteGraph.Search.CommonFirst off, or the weight): `common` does not rank
+            common: NodeSearch._setting("LiteGraph.Search.CommonFirst") === false ? 0 : this.weights.common ?? 0,
         };
     }
 
@@ -675,10 +684,11 @@ export class NodeSearch {
     }
 
     /**
-     * Sorts results in place: `relevance` (score, then title, then type), `az` (title), `category`
+     * Sorts results in place: `relevance` (score, then `common`, then title, then type), `az` (title), `category`
      * (category path, then relevance), `recent` (newest recent first, the rest by relevance),
      * `frequent` (frecency, then relevance). In the last four, results whose name is or holds the
-     * words typed come first (`LiteGraph.Search.StrongFirst`; `text`, set by search()). Results need `type`, `score` and `def`; `id` (the
+     * words typed come first (`LiteGraph.Search.StrongFirst`; `text`, set by search()); by title and by
+     * category, primitives lead the names that hold them. Results need `type`, `score` and `def`; `id` (the
      * usage key, a provider item's key) defaults to `type`.
      * @param {Array<{type: string, id?: string, score: number, def?: object}>} results
      * @param {string} [mode]
@@ -687,7 +697,7 @@ export class NodeSearch {
     sortResults(results, mode = this.sortMode, state = null) {
         const title = (result) => String(result.def?.title ?? result.type);
         const id = (result) => String(result.id ?? result.type);
-        const relevance = (a, b) => b.score - a.score || title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
+        const relevance = (a, b) => b.score - a.score || (b.common ?? 0) - (a.common ?? 0) || title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
         let compare = relevance;
         if (mode === "az") {
             compare = (a, b) => title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
@@ -702,7 +712,9 @@ export class NodeSearch {
         }
         if (mode !== "relevance" && NodeSearch._setting("LiteGraph.Search.StrongFirst") !== false) {
             // what was typed comes before the order: the exact name, then names that hold it, then the rest
-            const grade = ({ text }) => (text >= 85 ? 0 : text >= 42 ? 1 : 2);
+            // a primitive found by its own name leads the names that hold the words (your own habits decide in the usage orders)
+            const primitives = mode === "az" || mode === "category";
+            const grade = ({ text, common, named }) => (text >= 85 ? 0 : text >= 42 ? (primitives && common >= 1 && named === 1 ? 1 : 2) : 3);
             const ordered = compare;
             compare = (a, b) => (a.text === undefined || b.text === undefined ? 0 : grade(a) - grade(b)) || ordered(a, b);
         }
@@ -1096,21 +1108,24 @@ export class NodeSearch {
      * Scores a definition for the query's words.
      * @param {object} def - from LiteGraph.getNodeDefinition
      * @param {{terms: string[]}} query
-     * @returns {{score: number, ranges: Array<[number, number]>}|null} null when a word matches nothing;
-     *   `ranges` are the matched character ranges of the title
+     * @returns {{score: number, ranges: Array<[number, number]>, named: number}|null} null when a word matches nothing;
+     *   `ranges` are the matched character ranges of the title; `named` is the share of the words
+     *   that start a word of the node's own title, type, aliases or keywords
      */
     scoreDefinition(def, query) {
         const terms = NodeSearch._prepareTerms(query);
-        if (!terms.length) return { score: 0, ranges: [] };
+        if (!terms.length) return { score: 0, ranges: [], named: 0 };
         const entry = this.entryFor(def);
         const { weights, fuzzy, fuzzyCeiling } = this._frame ?? this._scoring();
         let total = 0;
+        let named = 0;
         const ranges = [];
         // per value (field + index): the token each word matched, for the word-order bonus
         const hits = terms.length > 1 ? new Map() : null;
         for (const item of terms) {
             const { term, mask, phrase } = item;
             let best = null;
+            let byName = false;
             if (item.operator) {
                 // operator symbols match whole operators only: an alias that is the operator, the title's, then the others (enum values, slots, presets)
                 const title = entry.fields.title[0];
@@ -1133,6 +1148,7 @@ export class NodeSearch {
                     if (!hits.has(key)) hits.set(key, []);
                     hits.get(key).push({ item, token: match.token });
                 }
+                if (!onPath && match.score >= NODE_SEARCH_TIERS.wordPrefix && FUZZY_FIELDS.has(field)) byName = true;
                 const score = match.score * weight;
                 if (!best || score > best.score) best = { score, field, valueIndex, match };
             };
@@ -1173,6 +1189,7 @@ export class NodeSearch {
             }
             if (!best) return null;
             total += best.score;
+            if (byName) named++;
             if (best.field === "title" && (best.match.range || best.match.ranges)) {
                 if (best.match.range) ranges.push(best.match.range);
                 if (best.match.ranges) ranges.push(...best.match.ranges);
@@ -1203,7 +1220,7 @@ export class NodeSearch {
                 }
             }
         }
-        return { score: total, ranges: NodeSearch._toOriginalRanges(NodeSearch._mergeRanges(ranges), entry) };
+        return { score: total, ranges: NodeSearch._toOriginalRanges(NodeSearch._mergeRanges(ranges), entry), named: named / terms.length };
     }
 
     /**
@@ -1687,7 +1704,8 @@ export class NodeSearch {
      * Searches registered node types, and with `providers` the items of search providers.
      *
      * score = text + slot grade × `weights.context` + rankBonus (favourite, recent, frequency,
-     * source node, rankers, penalties); see NodeSearch.WEIGHTS and the presets.
+     * source node, rankers, penalties) + `def.common` × `weights.common` × the share of the words that
+     * match the node's own name; see NodeSearch.WEIGHTS and the presets.
      *
      * With a connection `context` ({from, type, node?}, see contextMatch), only nodes with a
      * compatible slot are kept, each result carries that `slot` and its `group`, and exact types
@@ -1738,6 +1756,13 @@ export class NodeSearch {
             if (!scored) return;
             const id = extra.id;
             const result = { kind: extra.kind, id, type: def.type, score: scored.score + this.rankBonus(def, state), def, ranges: scored.ranges, favorite: state.usage.favorites.has(id) };
+            if (state.common && def.common) {
+                result.common = def.common;
+                result.named = scored.named;
+                // an exact title (100 a word) stays ahead: "switch" is Switch before Toggle
+                const room = Math.max(0, words * NODE_SEARCH_TIERS.exact - 1 - scored.score);
+                result.score += Math.min(def.common * state.common * scored.named, room);
+            }
             if (words) result.text = scored.score / words; // how well the words match, 100: the exact title
             if (extra.provider) { result.provider = extra.provider; result.item = extra.item; }
             if (contexts.length) {
@@ -1894,6 +1919,7 @@ export class NodeSearch {
             search_aliases: Object.freeze(strings(item.aliases)),
             tags: Object.freeze([...new Set([...strings(item.tags).map((tag) => tag.toLowerCase()), String(provider.kind).toLowerCase()])]),
             keywords: Object.freeze(strings(item.keywords)),
+            common: LiteGraph.normalizeCommon(item.common), // a preset or a variable is not the primitive it makes
             category: item.category ?? base?.category ?? "",
             inputs: slots(item.inputs) ?? base?.inputs,
             outputs: slots(item.outputs) ?? base?.outputs,

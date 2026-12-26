@@ -49,7 +49,8 @@ LiteGraph.registerNodeType("math/my_sum", Sum);
 ```
 
 - **`static def`** feeds the search box and `LiteGraph.getNodeDefinition(type)`. It accepts `display_name`, `description`, `usage` (a short how-to), `category`, `search_aliases`, `tags`, `keywords`, `capabilities`, `deprecated`, `experimental`, `hidden`, `inputs`, `outputs`, `properties`, `family`, `examples`, `dynamic` and `execution`. A definition is read without creating a node; undeclared slots and properties are `null` in it.
-- **Search tags and keywords:** `tags` are short labels shown in search results; `keywords` are hidden synonyms (`keywords: ["join", "append"]`). Both are lower-cased. A definition's `tags` also include its pack's `tags` (pack manifest field) and derived tags: `pure`, `volatile`, `ticks`, `loop` and `branches` from `execution`, and `event` when a declared slot carries events. `LiteGraph.declareNodeSearch(types, {tags, keywords})` adds them to registered types without editing the classes, for example wrapped functions or another pack's nodes.
+- **Search tags and keywords:** `tags` are short labels shown in search results; `keywords` are hidden synonyms (`keywords: ["join", "append"]`). Both are lower-cased. A definition's `tags` also include its pack's `tags` (pack manifest field) and derived tags: `pure`, `volatile`, `ticks`, `loop` and `branches` from `execution`, and `event` when a declared slot carries events. `LiteGraph.declareNodeSearch(types, {tags, keywords, common})` adds them to registered types without editing the classes, for example wrapped functions or another pack's nodes.
+- **Basic nodes:** `common` says how basic a node is for search: `1` for a primitive (Const Number, Variable), `0.25` for an everyday node (Add, If), `0` (default) for the rest. Search ranks basic nodes higher when the words match their name, aliases or keywords. Use it sparingly in your own packs.
 - **Node reference:** `npm run docs:nodes` writes `docs/nodes/` from the registry: a README with the packs, one page per pack and `nodes.json` for tools. A pack page lists its types with their slots and execution declarations, then says how to use each one: inputs, outputs, settings and examples. The pages are generated locally and not committed (roadmap decision D9). Run `npm run build` first, to generate the bundled catalog from the current sources.
 - **Classic statics** still work: `title`, `desc`, `title_color`, `shape`, `priority`, `skip_list`.
 - **`LiteGraph.wrapFunctionAsNode(type, fn, inputTypes, outputType)`** turns a plain function into a node.
@@ -1255,9 +1256,10 @@ A leading `-` excludes: `-vec3` drops nodes with a word starting `vec3` (anywher
 
 | Setting | Values |
 |---|---|
-| `LiteGraph.Search.Weights` | `balanced` (default); `strict`: text only, no typos or letters in order, no habits (close to 0.18); `habit`: favourites, recents and frequency weigh more |
+| `LiteGraph.Search.Weights` | `balanced` (default); `strict`: text only, no typos or letters in order, no habits, no basic nodes first (close to 0.18); `habit`: favourites, recents and frequency weigh more |
 | `LiteGraph.Search.Sort` | `relevance` (default), `az` (title), `category` (then relevance), `recent` (recently inserted first), `frequent` (most inserted first) |
 | `LiteGraph.Search.StrongFirst` | on: in every order, the node named what you typed comes first, then names that contain it, then the rest. Off: the order alone decides |
+| `LiteGraph.Search.CommonFirst` | on (default): basic nodes rank higher when the words match their name, so *num* lists Number and Const Number before Length. An exact title stays first, and favourites and habits can still win. By title and by category, primitives lead the names that contain the words. Off: all nodes rank alike |
 | `LiteGraph.Search.RememberUsage` | on (default) / off |
 
 From code: `LiteGraph.nodeSearch.configure({preset, weights, sort, fuzzy, halfLife})` (`null` returns an option to its setting; a weight set to `null` drops its override; `NodeSearch.WEIGHTS` lists the weights and `NodeSearch.PRESETS` the presets), `search(text, {sort, node, now})`, and `registerRanker(id, (def, state) => points, {weight})` for a term of your own, such as "used in this project" (`state` has the usage snapshot, the source node's definition, the query and the context; the disposer removes it). Results have `favorite`.

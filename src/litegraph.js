@@ -466,6 +466,8 @@ export class LiteGraphClass {
             tags: Object.freeze(words([...list(own.tags), ...list(base_class.tags), ...packTags, ...this.deriveNodeTags(own, execution)])),
             // more searchable words (synonyms), never shown
             keywords: Object.freeze(words([...list(own.keywords), ...list(base_class.keywords)])),
+            // how basic the node is for search: 1 a primitive, 0.25 an everyday node, 0 the rest
+            common: this.normalizeCommon((Object.hasOwn(base_class, "common") ? base_class.common : null) ?? own.common),
             capabilities: Object.freeze([...capabilities]),
             deprecated: !!(own.deprecated ?? base_class.deprecated),
             experimental: !!(own.experimental ?? base_class.experimental),
@@ -601,19 +603,27 @@ export class LiteGraphClass {
         }
     }
 
+    /** A definition's `common` as a number from 0 to 1 (`true` is 1; anything else is 0). */
+    normalizeCommon(value) {
+        const number = value === true ? 1 : typeof value === "number" ? value : 0;
+        return number > 0 ? Math.min(number, 1) : 0;
+    }
+
     /**
      * Adds search tags and keywords to registered node types without editing their classes
      * (`static tags` / `static keywords`, or the same fields of `static def`, are the in-class form).
-     * They are appended to what the class declares, then the definitions are recomputed.
+     * They are appended to what the class declares, then the definitions are recomputed. `common`
+     * replaces what it declares: 1 for a primitive, 0.25 for an everyday node, 0 for the rest.
      * @param {string|string[]} types
-     * @param {{tags?: string[], keywords?: string[]}} search
+     * @param {{tags?: string[], keywords?: string[], common?: number|boolean}} search
      */
-    declareNodeSearch(types, { tags = [], keywords = [] } = {}) {
+    declareNodeSearch(types, { tags = [], keywords = [], common } = {}) {
         for (const type of Array.isArray(types) ? types : [types]) {
             const base_class = this.registered_node_types[type];
             if (!base_class) continue;
             base_class.tags = [...[].concat(base_class.tags ?? []), ...tags];
             base_class.keywords = [...[].concat(base_class.keywords ?? []), ...keywords];
+            if (common !== undefined) base_class.common = common;
             this.refreshNodeDefinition(type);
         }
     }
@@ -1108,6 +1118,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Search.Weights", name: "Node search ranking", type: "combo", options: Object.keys(NodeSearch.PRESETS).map((value) => ({ text: { balanced: "Balanced", strict: "Strict: text only", habit: "Habit: favourites and recents weigh more" }[value] ?? value, value })), default: "balanced", tooltip: "balanced: text first, then favourites, recents and frequency; strict: text only, no typo or subsequence matching; habit: favourites, recents and frequency weigh more." });
             this.settings.define({ id: "LiteGraph.Search.Sort", name: "Node search order", type: "combo", options: NodeSearch.SORT_MODES.map((value) => ({ text: { relevance: "Best match", az: "Title A–Z", category: "Category, then best match", recent: "Recently inserted", frequent: "Most inserted" }[value] ?? value, value })), default: "relevance", tooltip: "relevance: best match first; az: by title; category: by category, then relevance; recent: recently inserted first; frequent: most inserted first." });
             this.settings.define({ id: "LiteGraph.Search.StrongFirst", name: "Matching names first in every search order", default: true, tooltip: "Whatever the order (A-Z, category, recent, most inserted), a node named what you typed comes first, then names that contain it, then matches in descriptions and the like. Off: the order alone decides." });
+            this.settings.define({ id: "LiteGraph.Search.CommonFirst", name: "Basic nodes first in search", default: true, tooltip: "Primitives such as Const Number, Const String and Variable, then everyday nodes such as Add and If, rank higher when what you type matches their name. A better match, or a node you use often, can still come first. Off: all nodes rank alike." });
             this.settings.define({ id: "LiteGraph.Search.Variables", name: "Offer variables in search", default: true, tooltip: "Search lists Get and Set for each variable of the open document. Off: only the Variable node." });
             this.settings.define({ id: "LiteGraph.Search.RememberUsage", name: "Remember inserted nodes for search ranking", default: true, tooltip: "Off: inserted types are not recorded, and recents and frequency no longer rank. Favourites still do." });
             // the search box (src/searchbox.js)

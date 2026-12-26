@@ -1227,3 +1227,6 @@ LiteGraph.declareNodeExecution(["events/once", "events/waitAll", "events/filter"
 // and basic/data_store mirrors its value there; ON_EVENT would stop that.
 
 LiteGraph.packs.close("litegraph/events");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["events/timer", "events/delay", "events/branch", "events/on_start"], { common: 0.25 });

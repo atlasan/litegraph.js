@@ -1680,3 +1680,6 @@ LiteGraph.declareNodeExecution([
 LiteGraph.declareNodeExecution(["math/average", "math/tendTo", "math/spikes"], { ticks: true }); // history or time
 LiteGraph.declareNodeExecution(["math/formula"], { pure: "volatile" }); // may read TIME
 LiteGraph.packs.close("litegraph/math-tools");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["math/add", "math/subtract", "math/multiply", "math/divide", "math/compare", "math/rand", "math/round", "math/to_number"], { common: 0.25 });

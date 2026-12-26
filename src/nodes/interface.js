@@ -1166,3 +1166,7 @@ LiteGraph.registerNodeType("widget/panel", WidgetPanel);
 // every widget/* node (its value comes from the UI). widget/progress, widget/text and widget/panel only display.
 
 LiteGraph.packs.close("litegraph/interface");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["widget/number", "widget/toggle"], { common: 1 });
+LiteGraph.declareNodeSearch(["widget/button", "widget/text", "widget/combo", "widget/hslider", "widget/color"], { common: 0.25 });
