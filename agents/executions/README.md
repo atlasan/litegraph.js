@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-28 | [Compatibility editor: reuse, more lists, safer copies](2026-12-28-compatibility-editor-reuse.md) | Nodes of every format can be kept and placed again; seven more Node-RED lists; host colours and missing-setting marks; copies checked by reading them again |
 | 2026-12-25 | [Compatibility editor](2026-12-25-compatibility-editor.md) | Node-RED flows built here from its own node list; a real Node-RED loads and runs them. Foreign nodes still do not run in LiteGraph |
 | 2026-12-24 | [Editor feedback from nunuStudio](2026-12-24-editor-feedback-2.md) | Property choices of every shape (Properties menu crash), Alt + drag clone setting, slot colours by type, socket card name; spawn limit in nunuStudio |
 | 2026-12-24 | [Everyday nodes, variables and Live mode](2026-12-24-everyday-nodes-and-live-mode.md) | Variables with rename everywhere, types and a parents scope; 29 nodes; collapsed display choices; controls in Live mode |

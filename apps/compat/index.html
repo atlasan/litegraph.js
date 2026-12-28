@@ -11,10 +11,14 @@
     <header>
         <h1>Compatibility editor</h1>
         <div id="toolbar"></div>
+        <button id="clear" type="button" title="Empties the canvas; Ctrl+Z brings it back">New</button>
+        <span id="draft" role="status"></span>
     </header>
     <main>
         <section id="palette" aria-label="Nodes of the other editor"></section>
-        <div id="graph-frame"><canvas id="graph" tabindex="0" aria-label="Graph"></canvas></div>
+        <div id="graph-frame"><canvas id="graph" tabindex="0" aria-label="Graph"></canvas>
+            <p id="hint" hidden>Click a node on the left, or drag it here.<br>Paste a graph with Ctrl+V, or drop its file.</p>
+        </div>
         <section id="inspector" aria-label="Selected node"></section>
     </main>
     <script type="module" src="js/app.js"></script>

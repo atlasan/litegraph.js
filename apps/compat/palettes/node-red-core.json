@@ -109,7 +109,8 @@
     },
     "scope": {
      "value": [],
-     "ref": "*[]"
+     "ref": "*[]",
+     "optional": true
     },
     "uncaught": {
      "value": false
@@ -191,7 +192,8 @@
     },
     "links": {
      "value": [],
-     "ref": "link in[]"
+     "ref": "link in[]",
+     "optional": true
     },
     "linkType": {
      "value": "static"
@@ -734,7 +736,8 @@
      "value": 1883
     },
     "tls": {
-     "ref": "tls-config"
+     "ref": "tls-config",
+     "optional": true
     },
     "clientid": {
      "value": ""
@@ -928,7 +931,8 @@
      "value": false
     },
     "swaggerDoc": {
-     "ref": "swagger-doc"
+     "ref": "swagger-doc",
+     "optional": true
     }
    }
   },
@@ -983,13 +987,15 @@
      "value": ""
     },
     "tls": {
-     "ref": "tls-config"
+     "ref": "tls-config",
+     "optional": true
     },
     "persist": {
      "value": false
     },
     "proxy": {
-     "ref": "http proxy"
+     "ref": "http proxy",
+     "optional": true
     },
     "insecureHTTPParser": {
      "value": false
@@ -1019,10 +1025,12 @@
      "value": ""
     },
     "server": {
-     "ref": "websocket-listener"
+     "ref": "websocket-listener",
+     "optional": true
     },
     "client": {
-     "ref": "websocket-client"
+     "ref": "websocket-client",
+     "optional": true
     }
    }
   },
@@ -1040,10 +1048,12 @@
      "value": ""
     },
     "server": {
-     "ref": "websocket-listener"
+     "ref": "websocket-listener",
+     "optional": true
     },
     "client": {
-     "ref": "websocket-client"
+     "ref": "websocket-client",
+     "optional": true
     }
    }
   },
@@ -1081,7 +1091,8 @@
      "required": true
     },
     "tls": {
-     "ref": "tls-config"
+     "ref": "tls-config",
+     "optional": true
     },
     "wholemsg": {
      "value": "false"
@@ -1142,7 +1153,8 @@
     },
     "tls": {
      "value": "",
-     "ref": "tls-config"
+     "ref": "tls-config",
+     "optional": true
     }
    }
   },
@@ -1179,7 +1191,8 @@
     },
     "tls": {
      "value": "",
-     "ref": "tls-config"
+     "ref": "tls-config",
+     "optional": true
     }
    }
   },
@@ -1221,7 +1234,8 @@
     },
     "tls": {
      "value": "",
-     "ref": "tls-config"
+     "ref": "tls-config",
+     "optional": true
     }
    }
   },

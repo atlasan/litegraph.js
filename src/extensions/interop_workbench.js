@@ -1,4 +1,5 @@
-import { Interop, interopSourceText, isInteropNode, showInteropExport, showInteropImport } from "./interop_core.js";
+import { LiteGraph } from "../litegraph.js";
+import { Interop, copyInteropText, interopSourceText, isInteropNode, showInteropExport, showInteropImport } from "./interop_core.js";
 
 /**
  * The parts of an editor for another host's graphs, around a canvas the page already has: a toolbar,
@@ -7,6 +8,9 @@ import { Interop, interopSourceText, isInteropNode, showInteropExport, showInter
  *
  *     const workbench = new InteropWorkbench(canvas, { toolbar, palette, inspector, format: "node-red" });
  *     workbench.dispose();
+ *
+ * `packs` offers more node lists to switch on: `[{id, title, types?: string[], load(): Promise<palette>}]`.
+ * `kept` stores the nodes the user keeps: `{load(): string|null, save(text)}`; without it they last until the page closes.
  *
  * Names, descriptions and data of the other editor are only ever shown as text. Edits are one undo
  * step each. Nothing runs.
@@ -19,14 +23,18 @@ const INTEROP_LEVELS = ["", "can be viewed", "can be edited and sent back"];
 
 export class InteropWorkbench {
 
-    constructor(canvas, { toolbar = null, palette = null, inspector = null, format = null } = {}) {
+    constructor(canvas, { toolbar = null, palette = null, inspector = null, format = null, packs = [], kept = null } = {}) {
         this.canvas = canvas;
         this.format = Interop.formats().some((entry) => entry.id === format) ? format : Interop.formats()[0]?.id ?? "";
         this.tab = "node";
         this.query = "";
         this.issues = [];
+        this.fileName = "";
         this._parts = { toolbar, palette, inspector };
         this._disposers = [];
+        this._packs = packs.map((pack) => ({ ...pack, remove: null, loading: null }));
+        this._keptStore = kept;
+        this._kept = new Map(); // format -> {entries, remove}
         this._document = canvas.canvas.ownerDocument;
         this._listenGraph();
         const refresh = () => this._schedule();
@@ -36,6 +44,11 @@ export class InteropWorkbench {
         this._disposers.push(Interop.onChange(() => this._formatsChanged()));
         if (palette) this._acceptDrops();
         for (const [part, element] of Object.entries(this._parts)) element?.classList.add("lg-interop", `lg-interop-${part}`);
+        try {
+            this._loadKept(kept?.load() ?? "");
+        } catch (error) {
+            this._setIssues([{ level: "warn", code: "kept-nodes", message: `Your kept nodes could not be loaded: ${error.message}` }]);
+        }
         this._drawToolbar();
         this._drawPalette();
         this._drawInspector();
@@ -46,6 +59,7 @@ export class InteropWorkbench {
         this._disposed = true;
         this._stopGraph?.();
         for (const dispose of this._disposers.splice(0)) dispose();
+        for (const { remove } of [...this._packs, ...this._kept.values()]) remove?.();
         for (const [part, element] of Object.entries(this._parts)) {
             element?.classList.remove("lg-interop", `lg-interop-${part}`);
             element?.replaceChildren();
@@ -74,9 +88,106 @@ export class InteropWorkbench {
 
     /** the whole graph as a file the other editor opens, with its report */
     exportFile() {
-        const result = Interop.write(this.canvas.graph, { format: this.format, complete: true });
+        const result = Interop.write(this.canvas.graph, { format: this.format, complete: true, verify: true });
         this._setIssues(result.issues);
         return result;
+    }
+
+    /** copies the selected nodes (or all) as the other editor's text; call it inside a click */
+    async copy() {
+        const result = await copyInteropText(this.canvas, this.format);
+        this._setIssues(result.issues);
+        if (result.copied) this.canvas.showExecutionNotice(`${result.count} node${result.count === 1 ? "" : "s"} copied as ${this._title}: paste there`);
+        else if (result.ok) showInteropExport(this.canvas, this.format); // the browser refused: copy by hand
+        return result;
+    }
+
+    /** keeps the selected nodes as one entry of the node list */
+    keep(title = "") {
+        const nodes = this._selected;
+        if (!nodes.length) return null;
+        const groups = [...(this.canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup);
+        const { ok, format, entry, issues } = Interop.keep(this.canvas.graph, nodes, { title, groups });
+        this._setIssues(issues);
+        if (!ok) return null;
+        this._setKept(format, [...(this._kept.get(format)?.entries ?? []), entry]);
+        this._storeKept();
+        return entry;
+    }
+
+    /** removes a kept entry; nodes made from it stay */
+    forget(id) {
+        for (const [format, { entries }] of [...this._kept]) {
+            if (!entries.some((entry) => entry.id === id)) continue;
+            this._setKept(format, entries.filter((entry) => entry.id !== id));
+            this._storeKept();
+        }
+    }
+
+    /** switches a node list of `packs` on or off */
+    async setPack(id, on) {
+        const pack = this._packs.find((entry) => entry.id === id);
+        if (!pack) throw new RangeError(`unknown node list ${id}`);
+        pack.wanted = on;
+        if (!on) {
+            pack.remove?.();
+            pack.remove = null;
+        } else if (!pack.remove) {
+            try {
+                const data = await (pack.loading ??= Promise.resolve(pack.load()));
+                // switched off, or the page left, while it loaded
+                if (pack.wanted && !pack.remove && !this._disposed) pack.remove = Interop.addPalette(data);
+            } catch (error) {
+                pack.wanted = false;
+                this._setIssues([{ level: "error", code: "palette", message: `${pack.title}: ${error.message}` }]);
+            } finally {
+                pack.loading = null;
+            }
+        }
+        if (!this._disposed) this._drawPalette();
+    }
+
+    /** the ids of the node lists that are on */
+    get activePacks() {
+        return this._packs.filter((pack) => pack.remove).map((pack) => pack.id);
+    }
+
+    /** the node lists the user has switched on, also those still loading */
+    get wantedPacks() {
+        return this._packs.filter((pack) => pack.wanted).map((pack) => pack.id);
+    }
+
+    // ---- kept nodes ----
+
+    get _title() {
+        return Interop.formats().find((entry) => entry.id === this.format)?.title ?? this.format;
+    }
+
+    get _selected() {
+        return Object.values(this.canvas.selected_nodes ?? {}).filter(isInteropNode);
+    }
+
+    _setKept(format, entries) {
+        const remove = entries.length ? Interop.addPalette({ litegraph_palette: 1, format, types: entries }) : null;
+        const before = this._kept.get(format)?.remove;
+        this._kept.set(format, { entries, remove });
+        before?.();
+        this._formatsChanged();
+    }
+
+    _loadKept(text) {
+        const lists = text ? JSON.parse(text) : [];
+        if (!Array.isArray(lists)) throw new TypeError("the stored list is damaged");
+        for (const { format, types } of lists) this._setKept(format, types);
+    }
+
+    _storeKept() {
+        const lists = [...this._kept].filter(([, { entries }]) => entries.length).map(([format, { entries }]) => ({ litegraph_palette: 1, format, types: entries }));
+        try {
+            this._keptStore?.save(JSON.stringify(lists));
+        } catch (error) {
+            this._setIssues([{ level: "warn", code: "kept-nodes", message: `Kept until this page closes, because storing failed: ${error.message}` }]);
+        }
     }
 
     // ---- what it follows ----
@@ -160,24 +271,23 @@ export class InteropWorkbench {
             formats.map(({ id, title }) => this._element("option", { value: id, text: title })));
         select.value = this.format;
         const file = this._element("input", { type: "file", accept: ".json,.txt,.canvas", hidden: true, onchange: () => this._openFile(file) });
-        const known = Interop.paletteTypes(this.format).length;
+        const known = Interop.paletteTypes(this.format).filter((entry) => !entry.hidden).length;
         const level = !format ? "No format is turned on"
             : `Its graphs ${INTEROP_LEVELS[Math.max(format.support.import, format.support.export)] || "can be read"}${known ? `; ${known} node types can be created here` : ""}`;
         toolbar.replaceChildren(select,
             this._button("Paste…", () => showInteropImport(this.canvas)),
             this._button("Open…", () => file.click()), file,
-            this._button("Copy as…", () => showInteropExport(this.canvas, this.format), { disabled: !format?.support.export }),
-            this._button("Save file", () => this._saveFile(), { disabled: !format?.support.export }),
-            this._button("Load node list…", () => list.click()),
+            this._button("Copy", () => this.copy(), { disabled: !format?.support.export, title: "Copies the selected nodes, or all, as text of the other editor" }),
+            this._button("Save file", () => this._saveFile(), { disabled: !format?.support.export, title: "Saves the whole graph as a file of the other editor" }),
             this._element("span", { className: "lg-interop-level", role: "status", text: level }));
-        const list = this._element("input", { type: "file", accept: ".json", hidden: true, onchange: () => this._openPalette(list) });
-        toolbar.append(list);
     }
 
     async _openFile(input) {
         const [file] = input.files;
         input.value = "";
-        if (file) showInteropImport(this.canvas, { text: await file.text(), pos: [0, 0], name: file.name });
+        if (!file) return;
+        this.fileName = file.name;
+        showInteropImport(this.canvas, { text: await file.text(), pos: [0, 0], name: file.name });
     }
 
     async _openPalette(input) {
@@ -194,29 +304,33 @@ export class InteropWorkbench {
     _saveFile() {
         const result = this.exportFile();
         if (!result.ok) return;
+        this._download(result.text, this.fileName || `${this.format}-graph.json`);
+    }
+
+    _download(text, name) {
         const { URL, Blob } = this._document.defaultView;
-        const url = URL.createObjectURL(new Blob([result.text], { type: "application/json" }));
-        this._element("a", { href: url, download: `${this.format}-graph.json` }).click();
+        const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        this._element("a", { href: url, download: name }).click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
     _drawPalette() {
         const { palette } = this._parts;
         if (!palette) return;
-        const types = Interop.paletteTypes(this.format);
+        const types = Interop.paletteTypes(this.format).filter((entry) => !entry.hidden);
         const list = this._element("div", { className: "lg-interop-types" });
         const draw = () => {
             const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
             const shown = types.filter((entry) => words.every((word) => `${entry.title} ${entry.type} ${entry.category} ${entry.description}`.toLowerCase().includes(word)));
             const sections = new Map();
             for (const entry of shown) {
-                const name = entry.config ? "configuration" : entry.category;
+                const name = entry.config && !entry.sample ? "configuration" : entry.category;
                 sections.set(name, [...(sections.get(name) ?? []), entry]);
             }
-            list.replaceChildren(...[...sections].sort(([a], [b]) => (a === "configuration") - (b === "configuration")).map(([category, entries]) =>
-                this._element("details", { open: true }, [this._element("summary", { text: category }), ...entries.map((entry) => this._typeButton(entry))])));
+            list.replaceChildren(...[...sections].sort(([, [a]], [, [b]]) => !!b.sample - !!a.sample || a.config - b.config).map(([category, entries]) =>
+                this._element("details", { open: true }, [this._element("summary", { text: category.replaceAll("_", " ") }), ...entries.map((entry) => this._typeButton(entry))])));
             if (!shown.length) {
-                list.append(this._element("p", { text: types.length ? "No node matches." : "No node list for this editor yet. Pasting and opening graphs works without one; “Load node list…” adds one made with lg palette." }));
+                list.append(this._element("p", { text: types.length ? "No node matches." : "No node list for this editor yet. Paste or open a graph, select nodes and choose “Keep in the node list” to use them again." }));
             }
         };
         const search = this._element("input", { type: "search", placeholder: "Search nodes", "aria-label": "Search nodes", oninput: () => {
@@ -224,21 +338,40 @@ export class InteropWorkbench {
             draw();
         } });
         search.value = this.query;
-        palette.replaceChildren(...(types.length ? [search] : []), list);
+        palette.replaceChildren(...(types.length ? [search] : []), list, this._drawLists());
         draw();
     }
 
+    /** the switches of the node lists */
+    _drawLists() {
+        const file = this._element("input", { type: "file", accept: ".json", hidden: true, onchange: () => this._openPalette(file) });
+        const rows = this._packs.filter((pack) => (pack.format ?? "node-red") === this.format).map((pack) => {
+            const input = this._element("input", { type: "checkbox", onchange: () => this.setPack(pack.id, input.checked) });
+            input.checked = !!pack.remove || !!pack.wanted;
+            return this._element("label", { title: pack.description }, [input, this._element("span", { text: pack.title })]);
+        });
+        const kept = this._kept.get(this.format)?.entries.length;
+        const lists = this._element("details", { className: "lg-interop-lists", open: this._listsOpen, ontoggle: () => { this._listsOpen = lists.open; } }, [this._element("summary", { text: "Node lists" }), ...rows,
+            this._button("Load a list…", () => file.click()), ...(kept ? [this._button(`Save my ${kept} kept`, () => this._saveKept())] : []), file]);
+        return lists;
+    }
+
+    _saveKept() {
+        this._download(JSON.stringify({ litegraph_palette: 1, format: this.format, types: this._kept.get(this.format).entries }, null, 1), `${this.format}-kept-nodes.json`);
+    }
+
     _typeButton(entry) {
-        const ports = entry.config ? "configuration" : `${entry.inputs} in, ${entry.outputs} out`;
-        const button = this._button(entry.title, () => this.create(entry.type), { draggable: "true", title: `${entry.type} · ${ports}${entry.description ? `\n${entry.description}` : ""}`,
+        const ports = entry.sample ? "kept" : entry.config ? "configuration" : `${entry.inputs} in, ${entry.outputs} out`;
+        const button = this._button(entry.title, () => this.create(entry.id), { draggable: "true", title: `${entry.type} · ${ports}${entry.description ? `\n${entry.description}` : ""}`,
             ondragstart: (event) => {
-                event.dataTransfer.setData(INTEROP_DRAG_MIME, entry.type);
+                event.dataTransfer.setData(INTEROP_DRAG_MIME, entry.id);
                 event.dataTransfer.effectAllowed = "copy";
             } });
         const swatch = this._element("span", { className: "lg-interop-swatch", "aria-hidden": "true" });
         swatch.style.backgroundColor = entry.color; // the browser drops anything that is not a colour
         button.prepend(swatch);
-        return button;
+        if (!this._kept.get(this.format)?.entries.some((kept) => kept.id === entry.id)) return button;
+        return this._element("div", { className: "lg-interop-kept" }, [button, this._button("×", () => this.forget(entry.id), { "aria-label": `Remove ${entry.title} from the list`, title: "Remove from the list" })]);
     }
 
     /** the one selected node of another editor */
@@ -258,7 +391,10 @@ export class InteropWorkbench {
             this._drawInspector();
         }, { role: "tab", "aria-selected": String(this.tab === id), "data-focus": `tab:${id}` })));
         if (this.tab === "report") this._drawReport(body);
-        else if (!this.node) body.append(this._element("p", { text: "Select one node of another editor." }));
+        else if (!this.node) {
+            const count = this._selected.length;
+            body.append(this._element("p", { text: count ? `${count} nodes selected.` : "Select a node to see its settings." }), ...(count ? [this._keepButton()] : []));
+        }
         else if (this.tab === "source") body.append(this._element("pre", { text: interopSourceText(this.node), tabindex: "0", "aria-label": "Original data" }));
         else this._drawFields(body, this.node);
         inspector.replaceChildren(tabs, body);
@@ -268,14 +404,25 @@ export class InteropWorkbench {
         try { if (typeof focused.start === "number") again.setSelectionRange(focused.start, focused.end); } catch { /* not a text field */ }
     }
 
+    _keepButton() {
+        return this._button("Keep in the node list", () => this.keep(), { title: "Adds the selected nodes, with their settings and the wires between them, to the list. Credentials are left out", "data-focus": "keep" });
+    }
+
     _drawReport(body) {
         const { graph } = this.canvas;
         const count = Interop.writable(graph).find((entry) => entry.id === this.format)?.count ?? 0;
-        const written = count ? Interop.write(graph, { format: this.format, complete: true }).issues : [];
+        const written = count ? Interop.write(graph, { format: this.format, complete: true, verify: true }).issues : [];
         const section = (title, issues, none) => [this._element("h3", { text: title }),
             issues.length ? this._element("ul", {}, issues.map((issue) => this._element("li", { text: issue.message, "data-level": issue.level }))) : this._element("p", { text: none })];
         body.append(...(this.issues.length ? section("Last action", this.issues, "") : []),
+            ...this._missingPacks().flatMap((pack) => [this._element("p", { text: `This graph has nodes of ${pack.title}.` }), this._button("Turn on its node list", () => this.setPack(pack.id, true), { "data-focus": `pack:${pack.id}` })]),
             ...section("When written back", written, count ? "Nothing is lost or missing, as far as this can be known here." : "There are no nodes to write yet."));
+    }
+
+    /** node lists that are off and know a type this graph has and no list that is on knows */
+    _missingPacks() {
+        const strange = new Set(this.canvas.graph?._nodes.filter((node) => isInteropNode(node) && node.type === Interop.NODE_TYPE_PREFIX + this.format && !Interop.paletteType(this.format, node.interop.type)).map((node) => node.interop.type));
+        return this._packs.filter((pack) => !pack.remove && (pack.format ?? "node-red") === this.format && pack.types?.some((type) => strange.has(type)));
     }
 
     _drawFields(body, node) {
@@ -285,6 +432,7 @@ export class InteropWorkbench {
         if (entry?.description) body.append(this._element("p", { text: entry.description }));
         const names = [...new Set([...Object.keys(entry?.fields ?? {}), ...Object.keys(node.properties ?? {})])];
         for (const name of names) body.append(this._field(node, id, name, entry?.fields[name] ?? {}));
+        if (Interop.formats().some((format) => format.id === id)) body.append(this._keepButton());
         if (!names.length) body.append(this._element("p", { text: "This node has no settings." }));
         if (entry?.credentials.length) body.append(this._element("p", { text: `Entered in the other editor, never stored here: ${entry.credentials.join(", ")}.` }));
     }
@@ -298,7 +446,8 @@ export class InteropWorkbench {
         });
         const attributes = { "data-focus": `field:${name}`, disabled: !!this.canvas.read_only };
         let input;
-        if (field.ref) {
+        const needed = field.required || (field.ref && !field.optional && !!Interop.paletteType(format, field.ref));
+        if (field.ref && !Array.isArray(value)) {
             const choices = node.graph._nodes.filter((other) => other.type === node.type && other.interop.type === field.ref);
             input = this._element("select", { ...attributes, onchange: () => set(input.value) }, [this._element("option", { value: "", text: "none" }),
                 ...choices.map((other) => this._element("option", { value: other.interop.key, text: other.title }))]);
@@ -331,6 +480,6 @@ export class InteropWorkbench {
         }
         // the graph has its own keys: Delete in a field must not delete the node
         input.addEventListener("keydown", (event) => event.stopPropagation());
-        return this._element("label", { "data-required": field.required && (value === "" || value === undefined || value === null) }, [this._element("span", { text: field.required ? `${name} *` : name }), input]);
+        return this._element("label", { "data-required": needed && (value === "" || (!!field.ref && !value)) }, [this._element("span", { text: needed ? `${name} *` : name }), input]);
     }
 }

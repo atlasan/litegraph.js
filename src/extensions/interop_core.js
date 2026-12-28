@@ -21,6 +21,8 @@ import { LiteGraph } from "../litegraph.js";
  * - A **palette** (`Interop.addPalette`) is a host's list of nodes as plain data, made by
  *   tools/palette.mjs. With one, nodes of that host can be created here (`Interop.create`), and a
  *   text that does not state its ports is read with the right ones.
+ * - An entry of a palette may be a **sample** (`Interop.keep`): nodes someone kept, as text of their
+ *   own editor. Creating it reads that text again, so it works for every format.
  *
  * Text from outside is untrusted: it is bounded, validated by the graph loader with only the
  * format's node type allowed, never evaluated and never rendered as HTML.
@@ -29,6 +31,8 @@ import { LiteGraph } from "../litegraph.js";
 const INTEROP_KEEP_SECRETS = "LiteGraph.Interop.KeepSecrets";
 const INTEROP_PASTE = "LiteGraph.Interop.PasteDetection";
 const INTEROP_COPY = "LiteGraph.Interop.CopyToSystemClipboard";
+const INTEROP_COPY_HOST = "LiteGraph.Interop.CopyAsHost";
+const INTEROP_LOOK = "LiteGraph.Interop.HostLook";
 const INTEROP_DROP = "LiteGraph.Interop.FileDrop";
 const INTEROP_PASTE_WAIT = 500; // ms for the browser's paste event before our own clipboard is pasted
 const INTEROP_TYPE = "interop/";
@@ -36,6 +40,8 @@ const INTEROP_LIKELY = 0.5; // the least detection score that counts as recognis
 const INTEROP_MAX_ISSUES = 200;
 const INTEROP_MAX_TYPES = 5000; // of one palette
 const INTEROP_MAX_PORTS = 100;
+const INTEROP_MAX_SAMPLE = 1048576; // characters of a kept node
+const INTEROP_ACCENT = 4; // width of the colour strip on a node
 const INTEROP_BODY_TEXT = 4000; // characters of a note that are looked at to show it
 const INTEROP_BODY_LINE = 16;
 const INTEROP_BODY_SCALE = 0.4; // below this zoom a note's text is not drawn
@@ -45,7 +51,11 @@ const interopFormats = new Map();
 const interopPanels = new WeakMap();
 const interopPalettes = []; // {format, types: Map(type -> entry)}, the newest last
 const interopListeners = new Set(); // called when formats or palettes change
-const interopChanged = () => interopListeners.forEach((listener) => listener());
+let interopRevision = 0; // of the formats and palettes, for what nodes remember of them
+const interopChanged = () => {
+    interopRevision++;
+    interopListeners.forEach((listener) => listener());
+};
 
 /** by title, so turning a format off and on does not move it */
 const interopSorted = () => [...interopFormats.values()].sort((a, b) => a.title.localeCompare(b.title));
@@ -64,11 +74,34 @@ function interopPaletteEntry(entry, at) {
     const fields = {};
     for (const [name, field] of Object.entries(interopPlain(entry.fields) ? entry.fields : {})) {
         if (name === "__proto__" || !interopPlain(field)) continue;
-        fields[name] = { ...("value" in field ? { value: LiteGraph.cloneObject(field.value) } : {}), ...(text(field.ref) ? { ref: field.ref } : {}), ...(field.required === true ? { required: true } : {}) };
+        fields[name] = { ...("value" in field ? { value: LiteGraph.cloneObject(field.value) } : {}), ...(text(field.ref) ? { ref: field.ref } : {}), ...(field.required === true ? { required: true } : {}), ...(field.optional === true ? { optional: true } : {}) };
     }
-    return { type: entry.type, title: text(entry.title) || entry.type, category: text(entry.category) || "other", description: text(entry.description), color: text(entry.color),
-        inputs: count("inputs"), outputs: count("outputs"), config: entry.config === true, fields,
+    const sample = text(entry.sample);
+    if (sample.length > INTEROP_MAX_SAMPLE) throw new RangeError(`palette entry ${entry.type}: the sample is longer than ${INTEROP_MAX_SAMPLE} characters`);
+    const ports = {};
+    for (const [key, list] of Object.entries(sample && interopPlain(entry.ports) ? entry.ports : {})) {
+        if (key === "__proto__" || !Array.isArray(list) || list.length > INTEROP_MAX_PORTS * 2) continue;
+        ports[key] = list.filter((port) => interopPlain(port) && ["in", "out"].includes(port.dir) && typeof port.key === "string")
+            .map((port) => ({ key: port.key, dir: port.dir, name: text(port.name), type: typeof port.type === "number" ? port.type : text(port.type), ...(text(port.label) ? { label: port.label } : {}), ...(port.multi === true ? { multi: true } : {}) }));
+    }
+    return { id: text(entry.id) || entry.type, ...(sample ? { sample, ports } : {}), type: entry.type, title: text(entry.title) || entry.type, category: text(entry.category) || "other", description: text(entry.description), color: text(entry.color),
+        inputs: count("inputs"), outputs: count("outputs"), config: entry.config === true, ...(entry.hidden === true ? { hidden: true } : {}), fields,
         credentials: Array.isArray(entry.credentials) ? entry.credentials.filter((name) => typeof name === "string") : [] };
+}
+
+/** the width of a node whose editor stores none; Node-RED draws at least 100 */
+const INTEROP_MIN_WIDTH = 110;
+
+const interopLookup = (id) => (type) => Interop.paletteType(id, type);
+
+/** what is drawn on a node for its own editor: a colour, and what is missing. Remembered until something changes. */
+function interopLook(format, node) {
+    const version = node.graph?._version;
+    const cached = node._interop_look;
+    if (cached && cached.version === version && cached.revision === interopRevision) return cached;
+    const entry = Interop.paletteType(format.id, node.interop.type);
+    const problems = entry && node.graph && format.check ? format.check({ ...node.interop.raw?.data, ...node.properties }, entry, (key) => node.graph._nodes.some((other) => other.interop?.key === key), interopLookup(format.id)) : [];
+    return (node._interop_look = { version, revision: interopRevision, color: entry?.color || format.color || "", config: !!entry?.config, problems });
 }
 
 /** collects report lines; past the limit it only counts */
@@ -116,7 +149,9 @@ function interopNodeClass(format) {
 
         onConfigure(info) {
             this.interop = interopPlain(info.interop) ? LiteGraph.cloneObject(info.interop) : {};
-            if (!info.size) this.setSize(this.computeSize());
+            if (info.size) return;
+            const [width, height] = this.computeSize();
+            this.setSize([Math.max(width, INTEROP_MIN_WIDTH), height]); // other editors have no very narrow nodes
         }
 
         onSerialize(o) {
@@ -128,8 +163,40 @@ function interopNodeClass(format) {
             if (previous.length) format.changed?.(this, name, value);
         }
 
-        /** the text of a note or card, plain, in the space under the slots */
+        /** the other editor's colour as a strip on the left, and a mark when a needed setting is missing */
+        _drawLook(ctx) {
+            if (!LiteGraph.settings.get(INTEROP_LOOK)) return;
+            const { color, problems, config } = interopLook(format, this);
+            const title = LiteGraph.NODE_TITLE_HEIGHT;
+            const collapsed = this.flags?.collapsed;
+            const width = collapsed ? this._collapsed_width ?? LiteGraph.NODE_COLLAPSED_WIDTH : this.size[0];
+            ctx.save();
+            if (color) {
+                ctx.fillStyle = color;
+                ctx.fillRect(0, -title + 6, INTEROP_ACCENT, collapsed ? title - 12 : this.size[1] + title - 12);
+            }
+            if (problems.length) {
+                const [x, y] = [width - 12, -title + 5];
+                ctx.fillStyle = "#e3b45a";
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + 5, y + 9);
+                ctx.lineTo(x - 5, y + 9);
+                ctx.closePath();
+                ctx.fill();
+            }
+            if (config && !collapsed && !this.inputs?.length && !this.outputs?.length) {
+                ctx.font = `${LiteGraph.NODE_SUBTEXT_SIZE}px Arial`;
+                ctx.textAlign = "left";
+                ctx.fillStyle = "#999";
+                ctx.fillText("configuration", 12, Math.min(18, this.size[1] - 6));
+            }
+            ctx.restore();
+        }
+
+        /** the look, and the text of a note or card, plain, in the space under the slots */
         onDrawForeground(ctx, canvas) {
+            this._drawLook(ctx);
             const { body } = this.interop;
             const text = body && this.properties?.[body];
             if (typeof text !== "string" || !text || this.flags?.collapsed || canvas.ds.scale < INTEROP_BODY_SCALE) return;
@@ -400,6 +467,15 @@ function interopInsert(graph, text, { canvas = null, action, options }, place) {
     return { ...result, nodes, inserted: true };
 }
 
+/** creates what a palette entry with a sample holds */
+function interopCreateSample(target, canvas, format, entry, { pos, select }) {
+    const read = Interop.read(entry.sample, { format: format.id, keepSecrets: false, _ports: entry.ports });
+    const issues = read.issues.filter((issue) => issue.level !== "info"); // the notes were for whoever kept it
+    const at = Array.from(pos ?? canvas?.graph_mouse ?? [0, 0], Math.round);
+    const done = canvas ? Interop.insert(canvas, { ...read, issues }, { pos: at, select, action: "create" }) : Interop.load(target, { ...read, issues }, { pos: at, action: "create" });
+    return { ok: done.inserted, node: done.nodes[0] ?? null, nodes: done.nodes, issues: done.issues };
+}
+
 export const Interop = {
     /** node types of foreign nodes start with this; the format id follows */
     NODE_TYPE_PREFIX: INTEROP_TYPE,
@@ -436,7 +512,7 @@ export const Interop = {
         if (!interopPlain(data) || data.litegraph_palette !== 1) throw new TypeError("this is not a palette file (litegraph_palette: 1)");
         if (typeof data.format !== "string" || !Array.isArray(data.types)) throw new TypeError("a palette needs a format and a list of types");
         if (data.types.length > INTEROP_MAX_TYPES) throw new RangeError(`the palette has ${data.types.length} types, more than ${INTEROP_MAX_TYPES}`);
-        const entry = { format: data.format, types: new Map(data.types.map((type, i) => [type?.type, interopPaletteEntry(type, i)])) };
+        const entry = { format: data.format, types: new Map(data.types.map(interopPaletteEntry).map((type) => [type.id, type])) };
         interopPalettes.push(entry);
         interopChanged();
         return () => {
@@ -469,9 +545,9 @@ export const Interop = {
      * Creates a node of another editor from its palette, as one undo step.
      * @param {LGraphCanvas|LGraph} target - with a canvas, the node is selected
      * @param {string} id - the format
-     * @param {string} type - the other editor's node type
+     * @param {string} type - the other editor's node type, or the `id` of a kept entry
      * @param {{pos?: number[], select?: boolean}} [options] pos: default the pointer, or [0, 0] without a canvas
-     * @returns {{ok: boolean, node: LGraphNode|null, issues: object[]}}
+     * @returns {{ok: boolean, node: LGraphNode|null, nodes?: LGraphNode[], issues: object[]}} nodes: all of a kept selection
      */
     create(target, id, type, { pos, select = true } = {}) {
         const canvas = target.insertFragment && "graph" in target && target.ds ? target : null;
@@ -484,8 +560,9 @@ export const Interop = {
         };
         const format = interopFormats.get(id);
         if (!format) return fail("no-format", `The format ${id} is not registered or is turned off`);
-        if (!format.create) return fail("cannot-create", `${format.title} nodes can be pasted, but not created here yet`);
         const entry = Interop.paletteType(id, type);
+        if (entry?.sample) return interopCreateSample(target, canvas, format, entry, { pos, select });
+        if (!format.create) return fail("cannot-create", `${format.title} nodes can be pasted, but created here only from kept ones`);
         if (!entry) return fail("unknown-type", `No ${format.title} palette has the type ${type}`);
         if (!graph || canvas?.read_only) return fail("read-only", "The graph is read-only");
         const denied = interopDenied(graph, canvas, "create", id);
@@ -518,6 +595,67 @@ export const Interop = {
         return made ? { ok: true, node: made, issues } : fail("not-inserted", "The node could not be created");
     },
 
+    /**
+     * Turns nodes into a palette entry, to create them again here or in another graph (`addPalette`).
+     * The entry holds their text without credentials and without wires to other nodes.
+     * @param {LGraph} graph
+     * @param {LGraphNode[]} nodes - of one format
+     * @param {{title?: string, category?: string, groups?: LGraphGroup[]}} [options]
+     * @returns {{ok: boolean, format: string, entry: object|null, issues: object[]}}
+     */
+    keep(graph, nodes, { title = "", category = "Kept", groups = [] } = {}) {
+        const issues = [];
+        const id = isInteropNode(nodes[0]) ? nodes[0].type.slice(INTEROP_TYPE.length) : "";
+        const fail = (code, message, more = []) => ({ ok: false, format: id, entry: null, issues: [...more, interopIssue("error", code, message)] });
+        const format = interopFormats.get(id);
+        if (!format || nodes.some((node) => node.type !== nodes[0].type)) return fail("mixed-nodes", "Choose nodes of one other editor");
+        let sample;
+        if (format.write) {
+            // read and written once more: without credentials, and without what the nodes remember of others
+            const [first, bare] = [Interop.write(graph, { format: id, nodes, groups }), new LiteGraph.LGraph()];
+            if (!first.ok) return fail("not-kept", "The nodes could not be written", first.issues);
+            const read = Interop.load(bare, first.text, { format: id, keepSecrets: false });
+            if (!read.inserted) return fail("not-kept", "The nodes could not be read again", read.issues);
+            issues.push(...read.issues.filter((issue) => issue.code === "secrets-removed"));
+            for (const { raw } of [...bare._nodes.map((node) => node.interop), ...bare._groups.map((group) => group.extra_fields?.interop ?? {})]) {
+                if (!interopPlain(raw)) continue;
+                for (const key of ["outside", "outsideGroup", "kept", "absent"]) delete raw[key];
+                format.detach?.(raw);
+            }
+            const again = Interop.write(bare, { format: id });
+            if (!again.ok) return fail("not-kept", "The nodes could not be written", again.issues);
+            sample = again.text;
+        } else {
+            if (nodes.some((node) => typeof node.interop.raw !== "string")) return fail("not-kept", `${format.title} nodes cannot be kept`);
+            sample = nodes.map((node) => node.interop.raw).join("\n");
+        }
+        // texts of some editors state no ports: the ones known now are kept beside it
+        const ports = {};
+        for (const node of nodes) {
+            const list = new Map();
+            for (const [dir, slots] of [["in", node.inputs ?? []], ["out", node.outputs ?? []]]) {
+                for (const slot of slots) {
+                    const key = String(slot.interop_port);
+                    if (!list.has(dir + key)) list.set(dir + key, { key, dir, name: slot.name, type: slot.type, ...(slot.label ? { label: slot.label } : {}), ...(slot.interop_multi ? { multi: true } : {}) });
+                }
+            }
+            ports[node.interop.key] = [...list.values()];
+        }
+        const [node] = nodes;
+        const known = Interop.paletteType(id, node.interop.type);
+        const entry = {
+            id: `kept:${LiteGraph.uuidv4()}`, type: node.interop.type, title: title.trim() || (nodes.length > 1 ? `${node.title} + ${nodes.length - 1}` : node.title), category,
+            description: nodes.length > 1 ? `${nodes.length} nodes with their wires` : `A kept ${node.interop.type}`, ...(known?.color ? { color: known.color } : {}),
+            ...(nodes.length === 1 ? { inputs: ports[node.interop.key].filter((port) => port.dir === "in").length, outputs: ports[node.interop.key].filter((port) => port.dir === "out").length } : {}), sample, ports,
+        };
+        try {
+            interopPaletteEntry(entry, 0);
+        } catch (error) {
+            return fail("not-kept", error.message);
+        }
+        return { ok: true, format: id, entry, issues };
+    },
+
     /** @returns {Array<{id: string, title: string, support: {import: number, export: number}}>} */
     formats() {
         return interopSorted().map(({ id, title, support }) => ({ id, title, support: { ...support } }));
@@ -547,15 +685,15 @@ export const Interop = {
     /** does a field name say that it holds a credential? */
     _isSecret: (name) => INTEROP_SECRET.test(name),
 
-    /** empties text fields whose name says they hold a credential, at any depth; adds their names to `found` */
-    _dropSecrets(value, found = []) {
-        if (Array.isArray(value)) value.forEach((entry) => Interop._dropSecrets(entry, found));
+    /** empties text fields whose name says they hold a credential, at any depth, except those `harmless(name, text)`; adds their names to `found` */
+    _dropSecrets(value, found = [], harmless = () => false) {
+        if (Array.isArray(value)) value.forEach((entry) => Interop._dropSecrets(entry, found, harmless));
         else if (interopPlain(value)) {
             for (const [key, entry] of Object.entries(value)) {
-                if (typeof entry === "string" && entry && INTEROP_SECRET.test(key)) {
+                if (typeof entry === "string" && entry && INTEROP_SECRET.test(key) && !harmless(key, entry)) {
                     value[key] = "";
                     found.push(key);
-                } else Interop._dropSecrets(entry, found);
+                } else Interop._dropSecrets(entry, found, harmless);
             }
         }
         return found;
@@ -588,7 +726,7 @@ export const Interop = {
      * @param {{format?: string, keepSecrets?: boolean}} [options] format: skips detection
      * @returns {{ok: boolean, format: string|null, foreign: object|null, fragment: object|null, issues: object[], counts: object|null}}
      */
-    read(text, { format: id = null, keepSecrets = !!LiteGraph.settings?.get(INTEROP_KEEP_SECRETS) } = {}) {
+    read(text, { format: id = null, keepSecrets = !!LiteGraph.settings?.get(INTEROP_KEEP_SECRETS), _ports = null } = {}) {
         const issues = [];
         const report = interopReporter(issues);
         const fail = (code, message, format = id) => {
@@ -610,13 +748,15 @@ export const Interop = {
         if (!format) return fail("no-format", `The format ${id} is not registered or is turned off`);
         let foreign;
         try {
-            foreign = format.parse(text, json, { issue: report, keepSecrets, limits, lookup: (type) => Interop.paletteType(id, type) });
+            foreign = format.parse(text, json, { issue: report, keepSecrets, limits, lookup: interopLookup(id) });
         } catch (error) {
             return fail("unreadable", `${format.title}: ${error.message}`);
         }
         if (!foreign?.nodes?.length && !foreign?.groups?.length) return fail("no-nodes", `${format.title}: no nodes found`);
         if (foreign.nodes.length > limits.maxNodes) return fail("too-many-nodes", `${foreign.nodes.length} nodes, more than ${limits.maxNodes} (LiteGraph.Loader.MaxNodes)`);
         foreign = { edges: [], groups: [], ...foreign };
+        if (_ports) foreign.groups = foreign.groups.filter((group) => !group.raw?.doc); // a kept node brings no file with it
+        for (const node of _ports ? foreign.nodes : []) if (Object.hasOwn(_ports, node.key)) node.ports = _ports[node.key].map((port) => ({ ...port }));
         const built = interopBuild(format, foreign, report);
         const checked = LiteGraph.validateGraphData(built.document, { allowType: (type) => type === INTEROP_TYPE + format.id });
         if (!checked.ok) {
@@ -666,13 +806,14 @@ export const Interop = {
     },
 
     /**
-     * Writes nodes of a format back to its text.
+     * Writes nodes of a format back to its text. Credentials in the text are reported, not removed.
      * @param {LGraph} graph
      * @param {{format: string, nodes?: LGraphNode[], groups?: LGraphGroup[], complete?: boolean}} options - default: the whole graph
      *   complete: for a file the other editor opens or runs, instead of nodes to paste into one
+     *   verify: reads the text again and reports when nodes or wires are missing in it
      * @returns {{ok: boolean, text: string, issues: object[]}}
      */
-    write(graph, { format: id, nodes = graph._nodes, groups = graph._groups, complete = false }) {
+    write(graph, { format: id, nodes = graph._nodes, groups = graph._groups, complete = false, verify = false }) {
         const issues = [];
         const report = interopReporter(issues);
         const format = interopFormats.get(id);
@@ -684,11 +825,22 @@ export const Interop = {
         if (!format.write) return fail("read-only-format", `${format.title} can be read, but not written yet`);
         const foreign = interopExtract(format, graph, nodes, groups, report);
         if (!foreign.nodes.length) return fail("no-nodes", `There are no ${format.title} nodes to write`);
+        let text;
         try {
-            return { ok: true, text: format.write(foreign, { issue: report, complete, lookup: (type) => Interop.paletteType(id, type) }), issues };
+            text = format.write(foreign, { issue: report, complete, lookup: interopLookup(id) });
         } catch (error) {
             return fail("not-written", `${format.title}: ${error.message}`);
         }
+        const secrets = [...new Set(Interop._dropSecrets(Interop._json(text), [], (name, value) => Interop.paletteTypes(id).some((entry) => entry.fields[name]?.value === value)))]; // of a copy: the text keeps them
+        if (secrets.length) report("warn", "secrets-included", `The text contains credentials (${secrets.join(", ")}): look before you share it`);
+        if (verify) {
+            const again = Interop.read(text, { format: id, keepSecrets: true });
+            // the writer has just numbered copies and dropped what it reported: compare with its own input
+            const [had, has] = [foreign, again.foreign ?? { nodes: [], edges: [] }].map((side) => ({ nodes: side.nodes.length, wires: new Set(side.edges.map((edge) => JSON.stringify([edge.from, edge.to]))).size }));
+            if (!again.ok) report("error", "not-verified", `The written text cannot be read again: ${again.issues.at(-1)?.message ?? ""}`);
+            else if (had.nodes !== has.nodes || had.wires !== has.wires) report("warn", "not-verified", `Read again, the text has ${interopCount(has.nodes, "node")} and ${interopCount(has.wires, "wire")}, the graph ${had.nodes} and ${had.wires}`);
+        }
+        return { ok: true, text, issues };
     },
 };
 
@@ -721,16 +873,27 @@ function interopWriteClipboard(canvas, text) {
     return clipboard.writeText(text).then(() => true, () => false);
 }
 
+/** a selection that is all of one writable editor, as that editor's text; else "" */
+function interopHostText(canvas) {
+    const nodes = Object.values(canvas.selected_nodes ?? {});
+    const id = isInteropNode(nodes[0]) ? nodes[0].type.slice(INTEROP_TYPE.length) : "";
+    if (!interopFormats.get(id)?.write || nodes.some((node) => node.type !== nodes[0].type)) return "";
+    return Interop.write(canvas.graph, { format: id, nodes, groups: interopSelectedGroups(canvas) }).text;
+}
+
+const interopSelectedGroups = (canvas) => [...(canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup);
+
 /** LiteGraph's own copy: also on the system clipboard, so the newest copy is what Ctrl+V finds */
 function interopCopied(canvas, fragment) {
     if (!fragment.nodes.length && !fragment.groups.length) return;
     const outdated = interopClipboard.seen;
     interopClipboard.stale = outdated; // until the text is known to be on the clipboard
-    if (!LiteGraph.settings.get(INTEROP_COPY)) return;
-    const text = JSON.stringify(fragment);
+    const host = LiteGraph.settings.get(INTEROP_COPY_HOST) ? interopHostText(canvas) : "";
+    if (!host && !LiteGraph.settings.get(INTEROP_COPY)) return;
+    const text = host || JSON.stringify(fragment);
     interopWriteClipboard(canvas, text).then((written) => {
         if (!written) return;
-        interopClipboard.own = text;
+        interopClipboard.own = text.trim(); // pasted here, it is LiteGraph's own copy, which keeps everything
         if (interopClipboard.stale === outdated) interopClipboard.stale = null;
     });
 }
@@ -972,8 +1135,8 @@ export function showInteropExport(canvas, id, { node = null } = {}) {
     const type = INTEROP_TYPE + id;
     const chosen = Object.values(canvas.selected_nodes ?? {});
     const selected = node && !chosen.includes(node) ? [node] : chosen.filter((item) => item.type === type);
-    const groups = selected.length ? [...(canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup) : graph._groups;
-    const result = Interop.write(graph, { format: id, nodes: selected.length ? selected : graph._nodes, groups });
+    const groups = selected.length ? interopSelectedGroups(canvas) : graph._groups;
+    const result = Interop.write(graph, { format: id, nodes: selected.length ? selected : graph._nodes, groups, verify: true });
     const title = Interop.formats().find((format) => format.id === id)?.title ?? id;
     const panel = interopPanel(canvas, `Copy as ${title}`, "interop-export-panel");
     if (!panel) return null;
@@ -988,6 +1151,20 @@ export function showInteropExport(canvas, id, { node = null } = {}) {
         area.select();
     }
     return panel;
+}
+
+/**
+ * Copies the selected nodes of a format (or all of them) to the system clipboard as that editor's text.
+ * Call it inside a click or key press.
+ * @returns {Promise<{ok: boolean, copied: boolean, count: number, text: string, issues: object[]}>}
+ */
+export async function copyInteropText(canvas, id) {
+    const type = INTEROP_TYPE + id;
+    const selected = Object.values(canvas.selected_nodes ?? {}).filter((node) => node.type === type);
+    const nodes = selected.length ? selected : canvas.graph._nodes;
+    const result = Interop.write(canvas.graph, { format: id, nodes, groups: selected.length ? interopSelectedGroups(canvas) : canvas.graph._groups, verify: true });
+    const copied = result.ok && !result.issues.some((issue) => issue.level === "error") && await interopWriteClipboard(canvas, result.text);
+    return { ...result, copied, count: nodes.filter((node) => node.type === type).length };
 }
 
 /** what the other editor stored for a node, with the settings as they are now */
@@ -1021,6 +1198,10 @@ export const interopExtension = {
             tooltip: "On: Ctrl+V looks at the system clipboard first and adds a graph it recognises; anything else pastes LiteGraph's own copy. Off: Ctrl+V only pastes LiteGraph's own copy. Works best with the next setting on." },
         { id: INTEROP_COPY, name: "Copy also writes the system clipboard", default: false, type: "boolean",
             tooltip: "On: copied nodes also go to the system clipboard as text, so Ctrl+V always finds the newest copy, also in another browser or site. Off: they stay in LiteGraph's own clipboard." },
+        { id: INTEROP_COPY_HOST, name: "Copy nodes of another editor as its own text", default: false, type: "boolean",
+            tooltip: "On: Ctrl+C on nodes that all come from one other editor puts that editor's text on the system clipboard, ready to paste there. Pasting here still keeps everything. Off: they are copied like LiteGraph nodes." },
+        { id: INTEROP_LOOK, name: "Show the other editor's colours and warnings", default: true, type: "boolean",
+            tooltip: "On: a node of another editor has a strip in that editor's colour, and a mark when a setting it needs is missing. Off: it looks like any other node." },
         { id: INTEROP_DROP, name: "Dropped files may be graphs of other editors", default: true, type: "boolean",
             tooltip: "On: a dropped .json, .txt or .canvas file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other." },
     ],

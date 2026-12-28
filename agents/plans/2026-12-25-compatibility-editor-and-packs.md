@@ -1,6 +1,6 @@
 # Compatibility editor and foreign node packs
 
-> **Date** 2026-12-25 · **Kind** plan · **Status** in progress: C1 to C3 done, the rest proposed · **Base** `LG/dev` @ `864f7f50`
+> **Date** 2026-12-25 · **Kind** plan · **Status** in progress: C1 to C3 and the reuse half of C4 done, the rest proposed · **Base** `LG/dev` @ `864f7f50`
 
 An editor page for working with other hosts' graphs, and packs that go further step by step: show a host's nodes, create them here, run them, convert them. It continues milestones I4 and I5 of the [interop plan](2026-12-23-multi-format-interop.md) and adds one level that plan left out: running foreign nodes.
 
@@ -117,3 +117,4 @@ C1 ─► C8        C7, C9 any time
 
 - 2026-12-25: proposed, with probes. No library code changed.
 - 2026-12-25: CE-1 decided: Node-RED flows first. C1, C2 and C3 done ([record](../executions/2026-12-25-compatibility-editor.md)), as an extension plus a page (CE-3, as recommended). CE-2, CE-4 and CE-5 are open; no foreign node runs.
+- 2026-12-28: "Keep as reusable node" (C4) done for every format, not only Unreal; seven more Node-RED lists, the host look and checked copies ([record](../executions/2026-12-28-compatibility-editor-reuse.md)). Unreal write-back still needs a person with UE5.

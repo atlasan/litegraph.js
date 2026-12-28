@@ -20,11 +20,13 @@ Lists the nodes of Node-RED packs, so they can be created in LiteGraph.
 Options:
   -o, --out <file>   write here (default: standard output); --force replaces a file
       --force
+      --hide <type>      know a node but do not offer it, such as one the pack makes itself; may be repeated
   -h, --help
 
 A pack declares its nodes in JavaScript. That code runs here once, in a separate process without
 access to files, other processes or the environment. It is not cut off from the network: use packs
-you trust. The result is data only. An address is asked for its node list (GET /nodes) and nothing
+you trust. The result is data only. A default value that is new on every start, such as the address
+of a webhook, is left empty. An address is asked for its node list (GET /nodes) and nothing
 else; a Node-RED that needs a login is not supported.`;
 
 class UsageError extends Error {}
@@ -100,12 +102,14 @@ function runDeclarations(files) {
 
 /**
  * @param {string[]} sources - package folders or http(s) addresses
+ * @param {{hide?: string[]}} [options] - types to know but not to offer
  * @returns {Promise<{palette: object, problems: string[]}>}
  */
-export async function nodeRedPalette(sources) {
+export async function nodeRedPalette(sources, { hide = [] } = {}) {
   const read = [];
   for (const source of sources) read.push(/^https?:\/\//i.test(source) ? await serverFiles(source) : packFiles(source));
   const { types, problems } = await runDeclarations(read.flatMap((entry) => entry.files));
+  for (const entry of types) if (hide.includes(entry.type)) entry.hidden = true;
   if (!types.length) throw new Error(`no nodes were found${problems.length ? ` (${problems[0]})` : ''}`);
   return { palette: { litegraph_palette: 1, format: 'node-red', sources: read.map((entry) => entry.source), types }, problems };
 }
@@ -114,7 +118,7 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     let parsed;
     try {
-      parsed = parseArgs({ args: argv, allowPositionals: true, options: { out: { type: 'string', short: 'o' }, force: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+      parsed = parseArgs({ args: argv, allowPositionals: true, options: { out: { type: 'string', short: 'o' }, force: { type: 'boolean' }, hide: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } } });
     } catch (error) {
       throw new UsageError(error.message);
     }
@@ -126,7 +130,7 @@ export async function main(argv = process.argv.slice(2)) {
     if (format !== 'node-red') throw new UsageError(format ? `no palettes for ${format}: only node-red` : 'say which editor: node-red (--help)');
     if (!sources.length) throw new UsageError('no package folder or address given');
     if (values.out && !values.force && exists(values.out)) throw new UsageError(`${values.out} exists (--force replaces it)`);
-    const { palette, problems } = await nodeRedPalette(sources);
+    const { palette, problems } = await nodeRedPalette(sources, { hide: values.hide });
     const text = `${JSON.stringify(palette, null, 1)}\n`;
     if (values.out) fs.writeFileSync(values.out, text);
     else process.stdout.write(text);

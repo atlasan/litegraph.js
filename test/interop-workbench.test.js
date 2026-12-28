@@ -1,11 +1,13 @@
 // Nodes of another editor created here: palettes, Interop.create, complete files and InteropWorkbench.
 import fs from 'node:fs';
+import { jest } from '@jest/globals';
 import { JSDOM } from 'jsdom';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
 import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import { registerInterop } from '../src/extensions/interop.js';
-import { Interop, interopSourceText } from '../src/extensions/interop_core.js';
+import { Interop, interopSourceText, copyInteropText } from '../src/extensions/interop_core.js';
+import { smallGraphs } from './fixtures/interop/small-graphs.js';
 import { InteropWorkbench } from '../src/extensions/interop_workbench.js';
 
 const core = fs.readFileSync(new URL('../apps/compat/palettes/node-red-core.json', import.meta.url), 'utf8');
@@ -148,6 +150,195 @@ describe('a complete file', () => {
     });
 });
 
+describe('every format that can be written', () => {
+    const ids = Object.keys(smallGraphs);
+    const insert = (id, options = {}) => Interop.insert(canvas, JSON.stringify(smallGraphs[id].graph), { format: id, pos: [100, 100], ...options });
+    const shape = (node) => [node.interop.type, node.title, [...new Set((node.inputs ?? []).map((slot) => slot.interop_port))], (node.outputs ?? []).map((slot) => slot.interop_port)];
+
+    it('is all of them', () => {
+        expect(ids.sort()).toEqual(Interop.formats().filter((format) => format.support.export).map((format) => format.id).sort());
+    });
+
+    it.each(ids)('%s: a written graph passes its own check', (id) => {
+        insert(id);
+        const { ok, issues } = Interop.write(graph, { format: id, verify: true });
+        expect([ok, issues.map((issue) => issue.code)]).toEqual([true, []]);
+    });
+
+    it.each(ids)('%s: one node is kept without its wires and credentials, and made again with its ports', (id) => {
+        insert(id, { keepSecrets: true });
+        for (const node of graph._nodes.slice()) {
+            const { ok, entry, issues } = Interop.keep(graph, [node]);
+            expect([ok, issues.filter((issue) => issue.level === 'error')]).toEqual([true, []]);
+            expect(JSON.stringify(entry)).not.toContain('pw-1');
+            removers.push(Interop.addPalette(JSON.stringify(small([entry], id))));
+            const target = new LGraph();
+            const made = [Interop.create(target, id, entry.id, { pos: [0, 0] }), Interop.create(target, id, entry.id, { pos: [500, 0] })];
+            expect(made.map((result) => [result.ok, result.nodes.length, shape(result.node)[0], shape(result.node)[2], shape(result.node)[3]])).toEqual(Array(2).fill([true, 1, shape(node)[0], shape(node)[2], shape(node)[3]]));
+            const again = Interop.write(target, { format: id, complete: true, verify: true });
+            expect(again.issues.filter((issue) => issue.code !== 'empty-field')).toEqual([]);
+            expect(Interop.read(again.text, { format: id }).counts).toMatchObject({ nodes: 2, wires: 0 });
+            expect(again.text).not.toContain('elsewhere');
+        }
+    });
+
+    it.each(ids)('%s: several nodes are kept with the wires between them', (id) => {
+        insert(id);
+        const { entry } = Interop.keep(graph, graph._nodes.slice(), { title: 'Both' });
+        expect([entry.title, entry.description]).toEqual(['Both', '2 nodes with their wires']);
+        removers.push(Interop.addPalette(small([entry], id)));
+        const target = new LGraph();
+        for (const x of [0, 900]) expect(Interop.create(target, id, entry.id, { pos: [x, 0] }).ok).toBe(true);
+        const again = Interop.write(target, { format: id, complete: true, verify: true });
+        expect(again.issues).toEqual([]);
+        expect(Interop.read(again.text, { format: id }).counts).toMatchObject({ nodes: 4, wires: 2 * smallGraphs[id].wires });
+    });
+
+    it('text with credentials is reported, and stays as it is', () => {
+        insert('node-red', { keepSecrets: true });
+        const { text, issues } = written();
+        expect(text).toContain('pw-1');
+        expect(issues.find((issue) => issue.code === 'secrets-included').message).toContain('password');
+    });
+
+    it('a writer that loses something is found out', () => {
+        removers.push(Interop.registerFormat({ id: 'lossy', detect: () => 0, parse: (_text, json) => ({ nodes: json.map((key) => ({ key, type: 'x', title: key, pos: [0, 0], ports: [] })) }), write: (foreign) => JSON.stringify(foreign.nodes.slice(1).map((node) => node.key)) }));
+        Interop.load(graph, '["a","b","c"]', { format: 'lossy' });
+        expect(Interop.write(graph, { format: 'lossy' }).issues).toEqual([]);
+        expect(Interop.write(graph, { format: 'lossy', verify: true }).issues.map((issue) => issue.message)).toEqual(['Read again, the text has 2 nodes and 0 wires, the graph 3 and 0']);
+        for (const node of graph._nodes.slice(0, 2)) graph.remove(node);
+        expect(codes(Interop.write(graph, { format: 'lossy', verify: true }))).toEqual(['not-verified']);
+    });
+});
+
+describe('keeping nodes', () => {
+    it('works for a format that is only read, and refuses a mix or native nodes', () => {
+        const text = fs.readFileSync(new URL('./fixtures/interop/unreal-event-graph.txt', import.meta.url), 'utf8');
+        Interop.load(graph, text);
+        const [first] = graph._nodes;
+        const { ok, entry } = Interop.keep(graph, [first]);
+        expect(ok).toBe(true);
+        removers.push(Interop.addPalette(small([entry], 'unreal')));
+        const target = new LGraph();
+        const { node } = Interop.create(target, 'unreal', entry.id);
+        expect([node.title, node.interop.raw]).toEqual([first.title, first.interop.raw]);
+        expect(codes(Interop.keep(graph, [first, make('inject')]))).toEqual(['mixed-nodes']);
+        expect(codes(Interop.keep(graph, []))).toEqual(['mixed-nodes']);
+    });
+});
+
+describe('Node-RED tabs in a complete file', () => {
+    it('a node without a tab goes to the tab of the nodes it is wired to, the others to a new one', () => {
+        Interop.load(graph, JSON.stringify(smallGraphs['node-red'].graph), { format: 'node-red' });
+        const [work] = graph._nodes;
+        const near = make('change', [600, 400]);
+        const next = make('debug', [900, 400]);
+        // as after deleting the tab they came from
+        for (const node of [near, next]) node.interop.raw.data.z = 'gone';
+        work.connect(0, near, 0);
+        near.connect(0, next, 0);
+        make('inject', [0, 900]).interop.raw.data.z = 'gone';
+        const { items } = written({ complete: true });
+        expect(items.filter((item) => item.type === 'tab')).toHaveLength(2);
+        expect(items.filter((item) => item.z === 't1').map((item) => item.type)).toEqual(['function', 'debug', 'change', 'debug']);
+        expect(items.find((item) => item.type === 'inject').z).toBe(items.find((item) => item.label === 'Flow').id);
+    });
+
+    it('settings are missing by the rules of Node-RED', () => {
+        removers.push(Interop.addPalette(small([{ type: 'server', config: true }, { type: 'user', inputs: 1, fields: {
+            needed: { value: '', required: true }, server: { ref: 'server' }, spare: { ref: 'server', optional: true }, others: { value: [], ref: 'user[]' }, strange: { ref: 'nowhere' }, token: { value: 'reply.token' } } }])));
+        const problems = () => written().issues.map((issue) => issue.message);
+        const node = make('user');
+        expect(problems()).toEqual(['user: needed is empty', 'user: server is empty']);
+        node.setProperty('needed', '${NAME}');
+        node.setProperty('server', 'gone');
+        node.setProperty('others', ['gone']);
+        expect(problems()).toEqual(['user: server names a server node that is not included']);
+        delete node.properties.needed; // an older flow without the field
+        node.setProperty('server', make('server').interop.key);
+        expect(problems()).toEqual([]);
+        expect(codes(Interop.read(written().text, { format: 'node-red' }))).not.toContain('secrets-removed');
+        node.setProperty('token', 'abc');
+        expect(problems()[0]).toContain('token');
+    });
+
+    it('names the types no loaded list has', () => {
+        const { issues } = Interop.read('[{"id":"a","type":"inject","x":1,"y":1,"wires":[[]]},{"id":"b","type":"moment","x":200,"y":1,"wires":[[]]}]', { format: 'node-red' });
+        expect(issues.find((issue) => issue.code === 'unknown-types').message).toBe('Not in a loaded node list: moment. They are kept as they are');
+    });
+});
+
+describe('copying as the other editor\'s text', () => {
+    let clipboard;
+    beforeEach(() => {
+        clipboard = '';
+        LiteGraph.settings.set('LiteGraph.Interop.CopyAsHost', true);
+        removers.push(() => LiteGraph.settings.reset('LiteGraph.Interop.CopyAsHost'));
+        document.execCommand = (name) => {
+            const event = new dom.window.Event(name, { cancelable: true });
+            event.clipboardData = { setData: (_type, text) => { clipboard = text; } };
+            document.dispatchEvent(event);
+            return true;
+        };
+    });
+
+    it('a copy of nodes of one editor is its text; a mix stays a LiteGraph copy', () => {
+        const node = make('switch');
+        canvas.selectNodes([node]);
+        canvas.copyToClipboard();
+        expect(JSON.parse(clipboard).map((entry) => entry.type)).toEqual(['switch']);
+        clipboard = '';
+        const own = LiteGraph.createNode('graph/subgraph');
+        graph.add(own);
+        canvas.selectNodes([node, own]);
+        canvas.copyToClipboard();
+        expect(clipboard).toBe(''); // CopyToSystemClipboard is off
+        LiteGraph.settings.reset('LiteGraph.Interop.CopyAsHost');
+        canvas.selectNodes([node]);
+        canvas.copyToClipboard();
+        expect(clipboard).toBe('');
+    });
+
+    it('copyInteropText takes the selection, or all, and says what it did', async () => {
+        const [a] = [make('inject'), make('debug')];
+        expect(await copyInteropText(canvas, 'node-red')).toMatchObject({ ok: true, copied: true, count: 2 });
+        canvas.selectNodes([a]);
+        expect(await copyInteropText(canvas, 'node-red')).toMatchObject({ copied: true, count: 1 });
+        expect(JSON.parse(clipboard)).toHaveLength(1);
+        document.execCommand = () => false;
+        expect(await copyInteropText(canvas, 'node-red')).toMatchObject({ ok: true, copied: false });
+    });
+});
+
+describe('the look of a node', () => {
+    const draw = (node) => {
+        const calls = [];
+        const ctx = new Proxy({}, { get: (_target, name) => (name === 'measureText' ? () => ({ width: 10 }) : (...args) => calls.push([name, ...args])), set: (_target, name, value) => { if (name === 'fillStyle') calls.push(['color', value]); return true; } });
+        node.onDrawForeground(ctx, canvas);
+        return calls;
+    };
+    const marks = (node) => draw(node).filter(([name]) => name === 'moveTo').length;
+
+    it('has the colour of the list, a mark while a setting is missing, and neither when it is off', () => {
+        const node = make('mqtt in');
+        expect(draw(node)[1]).toEqual(['color', Interop.paletteType('node-red', 'mqtt in').color]);
+        expect(marks(node)).toBe(1);
+        const broker = make('mqtt-broker');
+        graph.transact('set', () => {
+            node.setProperty('broker', broker.interop.key);
+            node.setProperty('topic', 'a');
+            graph.onGraphChanged({ action: 'propertyChanged' });
+        });
+        expect(marks(node)).toBe(0);
+        graph.remove(broker);
+        expect(marks(node)).toBe(1);
+        LiteGraph.settings.set('LiteGraph.Interop.HostLook', false);
+        removers.push(() => LiteGraph.settings.reset('LiteGraph.Interop.HostLook'));
+        expect(draw(node)).toEqual([]);
+        expect(node.serialize().color).toBeUndefined();
+    });
+});
+
 describe('InteropWorkbench', () => {
     const parts = () => ({ toolbar: document.querySelector('header'), palette: document.querySelector('nav'), inspector: document.querySelector('aside') });
     const open = (options) => {
@@ -161,6 +352,16 @@ describe('InteropWorkbench', () => {
         input.value = value;
         input.dispatchEvent(new dom.window.Event('change'));
     };
+
+    it('a hidden type is known but not offered', () => {
+        removers.push(Interop.addPalette(small([{ type: 'seen', inputs: 1 }, { type: 'own', config: true, hidden: true }])));
+        const workbench = open();
+        expect(Interop.paletteType('node-red', 'own').hidden).toBe(true);
+        expect([...document.querySelectorAll('nav button[draggable]')].map((button) => button.textContent)).toEqual(expect.arrayContaining(['seen']));
+        expect(button(document.querySelector('nav'), 'own')).toBeUndefined();
+        workbench.dispose();
+        expect(codes(Interop.read('[{"id":"a","type":"own"},{"id":"b","type":"seen","x":0,"y":0,"wires":[]}]', { format: 'node-red' }))).not.toContain('unknown-types');
+    });
 
     it('creates a node from the searched list and edits its settings with undo', async () => {
         open();
@@ -236,15 +437,87 @@ describe('InteropWorkbench', () => {
         const workbench = open({ format: 'unreal' });
         expect(document.querySelector('nav').textContent).toContain('No node list for this editor yet');
         workbench.setFormat('node-red');
-        expect(document.querySelectorAll('nav button')).toHaveLength(48);
+        expect(document.querySelectorAll('nav button[draggable]')).toHaveLength(48);
         expect(() => workbench.setFormat('nothing')).toThrow(RangeError);
         const remove = Interop.addPalette(small([{ type: 'extra' }]));
-        expect(document.querySelectorAll('nav button')).toHaveLength(49);
+        expect(document.querySelectorAll('nav button[draggable]')).toHaveLength(49);
         workbench.dispose();
         workbench.dispose();
         remove();
         make('inject');
         await settle();
         for (const element of Object.values(parts())) expect([element.childElementCount, element.className]).toEqual([0, '']);
+    });
+
+    it('keeps nodes in the list, stores them, and forgets them', async () => {
+        let store = null;
+        const kept = { load: () => store, save: (text) => { store = text; } };
+        const first = open({ kept });
+        const node = make('function');
+        node.setProperty('name', 'Mine');
+        canvas.selectNodes([node]);
+        await settle();
+        button(document.querySelector('aside'), 'Keep in the node list').click();
+        expect(document.querySelector('nav summary').textContent).toBe('Kept');
+        first.dispose();
+        expect(Interop.paletteTypes('node-red')).toHaveLength(48);
+        const second = open({ kept });
+        button(document.querySelector('nav'), 'Mine').click();
+        expect(graph._nodes.map((entry) => entry.title)).toEqual(['Mine', 'Mine']);
+        document.querySelector('nav [aria-label="Remove Mine from the list"]').click();
+        expect(button(document.querySelector('nav'), 'Mine')).toBeUndefined();
+        expect(JSON.parse(store)).toEqual([]);
+        second.dispose();
+        store = '{broken';
+        const third = open({ kept });
+        expect(third.issues[0].code).toBe('kept-nodes');
+        expect(store).toBe('{broken');
+    });
+
+    it('says when kept nodes cannot be stored', () => {
+        const workbench = open({ kept: { load: () => null, save: () => { throw new Error('full'); } } });
+        canvas.selectNodes([make('inject')]);
+        expect(workbench.keep()).not.toBeNull();
+        expect(workbench.issues[0].message).toContain('full');
+    });
+
+    it('switches node lists on and off, and offers the one a graph needs', async () => {
+        const load = jest.fn(async () => small([{ type: 'moment', title: 'Moment', inputs: 1, outputs: 1 }]));
+        const workbench = open({ packs: [{ id: 'm', title: 'Moment', types: ['moment'], load }, { id: 'bad', title: 'Bad', load: () => Promise.reject(new Error('gone')) }] });
+        expect(load).not.toHaveBeenCalled();
+        Interop.load(graph, '[{"id":"b","type":"moment","x":200,"y":1,"wires":[[]]}]', { format: 'node-red' });
+        button(document.querySelector('aside'), 'Report').click();
+        button(document.querySelector('aside'), 'Turn on its node list').click();
+        await settle();
+        expect(workbench.activePacks).toEqual(['m']);
+        expect(button(document.querySelector('nav'), 'Moment')).toBeDefined();
+        expect(button(document.querySelector('aside'), 'Turn on its node list')).toBeUndefined();
+        await workbench.setPack('m', false);
+        expect(Interop.paletteType('node-red', 'moment')).toBeNull();
+        await Promise.all([workbench.setPack('m', true), workbench.setPack('m', false)]);
+        expect(workbench.activePacks).toEqual([]);
+        await workbench.setPack('bad', true);
+        expect(workbench.issues[0].message).toBe('Bad: gone');
+        expect(workbench.wantedPacks).toEqual([]);
+        await workbench.setPack('m', true);
+        workbench.dispose();
+        expect(Interop.paletteType('node-red', 'moment')).toBeNull();
+    });
+});
+
+describe('the node lists of the compatibility editor', () => {
+    const folder = new URL('../apps/compat/palettes/', import.meta.url);
+    const index = JSON.parse(fs.readFileSync(new URL('index.json', folder), 'utf8'));
+
+    it.each(index.map((pack) => [pack.id, pack]))('%s: every entry makes a node that is written and read again', (_id, pack) => {
+        const palette = JSON.parse(fs.readFileSync(new URL(pack.file, folder), 'utf8'));
+        expect(palette.format).toBe(pack.format);
+        if (pack.types) expect(palette.types.map((entry) => entry.type)).toEqual(pack.types);
+        removers.push(Interop.addPalette(palette));
+        const target = new LGraph();
+        for (const entry of palette.types) expect(Interop.create(target, pack.format, entry.id ?? entry.type, { pos: [0, 0] }).ok).toBe(true);
+        const result = Interop.write(target, { format: pack.format, complete: true, verify: true });
+        expect(result.issues.filter((issue) => issue.code !== 'empty-field')).toEqual([]);
+        expect(Interop.read(result.text, { format: pack.format }).counts.nodes).toBe(palette.types.length);
     });
 });

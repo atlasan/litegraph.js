@@ -4,6 +4,11 @@ h1 { font-size: 15px; margin: 0; }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr) 300px; }
 #graph-frame { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 #graph { display: block; }
+#hint { position: absolute; inset: 0; margin: auto; height: fit-content; text-align: center; line-height: 1.7; color: #a0a0a0; pointer-events: none; }
+#clear { font: inherit; color: inherit; background: #18191a; border: 1px solid #4a4b4d; border-radius: 3px; padding: 4px 8px; cursor: pointer; }
+#clear:hover { background: #2f3032; }
+#clear:focus-visible { outline: 2px solid #6f9bd1; outline-offset: 1px; }
+#draft { color: #a0a0a0; padding-right: 12px; }
 
 @media (max-width: 800px) {
     main { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }

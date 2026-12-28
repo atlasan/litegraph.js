@@ -30,7 +30,7 @@ const pack = (html, name = 'node-red-contrib-fixture') => {
 const declaration = `<script type="text/javascript">
   const shared = SomePageGlobal.make({ a: 1 });
   RED.nodes.registerType('fixture', { category: 'function', color: '#aabbcc', paletteLabel: 'Fixture', inputs: 1, outputs: 2,
-    defaults: { name: { value: '_DEFAULT_' }, count: { value: 3, required: true, validate: (v) => v > 0 }, server: { type: 'fixture-server' } },
+    defaults: { name: { value: '_DEFAULT_' }, count: { value: 3, required: true, validate: (v) => v > 0 }, server: { type: 'fixture-server' }, spare: { type: 'fixture-server', required: false } },
     credentials: { token: { type: 'password' } }, oneditprepare() { $('#x').show(); } });
   RED.nodes.registerType('fixture-server', { category: 'config', defaults: { host: { value: '' } } });
   RED.nodes.registerType('keyed', { category: 'function', paletteLabel: 'node-red:keyed.label', inputs: 0, outputs: 1 });
@@ -45,11 +45,19 @@ test('reads ports, settings, references, credentials and help; the runtime half 
   const [fixture, server, keyed] = palette.types;
   assert.deepEqual(fixture, {
     type: 'fixture', title: 'Fixture', category: 'function', module: 'node-red-contrib-fixture', color: '#aabbcc', description: 'Counts things & more.', inputs: 1, outputs: 2, credentials: ['token'],
-    fields: { name: { value: '' }, count: { value: 3, required: true }, server: { ref: 'fixture-server' } },
+    fields: { name: { value: '' }, count: { value: 3, required: true }, server: { ref: 'fixture-server' }, spare: { ref: 'fixture-server', optional: true } },
   });
   assert.equal(server.config, true);
   assert.equal(keyed.title, 'keyed');
   assert.match(stderr, /2 nodes and 1 configuration nodes/);
+});
+
+test('a default made up on every start is left empty, and a type can be hidden', async () => {
+  const folder = pack(`<script>RED.nodes.registerType('hook', { category: 'x', inputs: 0, outputs: 1, defaults: { address: { value: Math.random().toString(36), required: true }, size: { value: 3 } } });
+    RED.nodes.registerType('own', { category: 'config' });</script>`);
+  const { status, stdout, stderr } = await run(['node-red', folder, '--hide', 'own']);
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(JSON.parse(stdout).types.map(({ type, fields, hidden }) => [type, fields, !!hidden]), [['hook', { address: { value: '', required: true }, size: { value: 3 } }, false], ['own', {}, true]]);
 });
 
 test('a pack\'s code gets no files, processes or environment, even outside node:vm', async () => {

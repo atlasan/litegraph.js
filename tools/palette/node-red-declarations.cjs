@@ -49,7 +49,9 @@ function describe(type, definition, file) {
   for (const [name, field] of Object.entries(definition.defaults ?? {})) {
     const declared = plain(field?.value);
     const value = declared === '_DEFAULT_' ? '' : declared; // Node-RED's editor replaces this mark by a numbered name
-    fields[name] = { ...(value !== undefined ? { value } : {}), ...(text(field?.type) ? { ref: field.type } : {}), ...(field?.required === true ? { required: true } : {}) };
+    fields[name] = { ...(value !== undefined ? { value } : {}), ...(text(field?.type) ? { ref: field.type } : {}), ...(field?.required === true ? { required: true } : {}),
+      // Node-RED accepts an empty reference only when the pack says so, or checks it itself
+      ...(text(field?.type) && (field.required === false || typeof field.validate === 'function') ? { optional: true } : {}) };
   }
   const config = definition.category === 'config';
   const label = text(definition.paletteLabel); // a translation key says nothing here
@@ -93,10 +95,22 @@ function read(file) {
   }
 }
 
+/** a default that is new on every start (a webhook address, a key) must not be the same for everyone who uses the list */
+function readSteady(file) {
+  const { types, problems } = read(file);
+  const again = read(file).types;
+  types.forEach((entry, i) => {
+    for (const [name, field] of Object.entries(entry.fields)) {
+      if (JSON.stringify(field.value) !== JSON.stringify(again[i]?.fields[name]?.value)) field.value = '';
+    }
+  });
+  return { types, problems };
+}
+
 let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => { input += chunk; });
 process.stdin.on('end', () => {
-  const results = JSON.parse(input).files.map(read);
+  const results = JSON.parse(input).files.map(readSteady);
   process.stdout.write(JSON.stringify({ types: results.flatMap((result) => result.types), problems: results.flatMap((result) => result.problems) }), () => process.exit(0));
 });
