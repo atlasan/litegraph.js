@@ -33,6 +33,8 @@ export interface InteropNode {
     /** the format's own data (JSON), handed back to `write` */
     raw?: unknown;
     disabled?: boolean;
+    /** its data passes through unchanged */
+    bypassed?: boolean;
     /** a point on a wire; becomes a reroute when one wire comes in */
     reroute?: boolean;
 }
@@ -62,6 +64,7 @@ export interface InteropWriteNode {
     resized?: [number, number];
     properties: Record<string, unknown>;
     disabled: boolean;
+    bypassed: boolean;
     raw?: unknown;
     /** port keys */
     outputs: string[];
@@ -103,10 +106,18 @@ export interface InteropFormat {
         key: string; at: [number, number]; nodes: LGraphNode[]; groups: LGraphGroup[];
         like(item?: LGraphNode | LGraphGroup | null): { pos: [number, number]; drift: [number, number] };
     }): InteropNode & { near?: { drift: [number, number] } };
+    /** LiteGraph opens these files itself: a dropped one is caught only on the canvas of a workbench */
+    native?: boolean;
+    /** where its users find a node list; shown in the workbench */
+    hint?: string;
+    /** The other editor's own list of nodes as a palette, or null when `json` is something else. */
+    palette?(json: unknown): InteropPalette | null;
+    /** Lines shown in a node without a `body`. Remembered until the graph changes. */
+    summary?(node: LGraphNode): string;
     /** a CSS colour for its nodes */
     color?: string;
     /** What a node lacks to work. `has` tells whether the graph has a node with this key. */
-    check?(item: Record<string, unknown>, entry: InteropPaletteType, has: (key: string) => boolean, lookup: (type: string) => InteropPaletteType | null): Array<{ code: string; message: string }>;
+    check?(item: Record<string, unknown>, entry: InteropPaletteType, has: (key: string) => boolean, lookup: (type: string) => InteropPaletteType | null, wired: (input: string) => boolean): Array<{ code: string; message: string }>;
     /** Makes a node's `raw` data independent of the place it came from, before it is kept. */
     detach?(raw: Record<string, any>): void;
     /** A setting of a node was edited; not called while a document loads. */
@@ -129,8 +140,10 @@ export interface InteropPaletteType {
     config: boolean;
     /** known, but not offered in the workbench's node list */
     hidden?: boolean;
-    /** ref: the value is the id of a node of this type; optional: it may be empty */
-    fields: Record<string, { value?: unknown; ref?: string; required?: boolean; optional?: boolean }>;
+    /** ref: the value is the id of a node of this type; optional: it may be empty; choices: the values it can have */
+    fields: Record<string, { value?: unknown; ref?: string; required?: boolean; optional?: boolean; choices?: Array<string | number | boolean> }>;
+    /** its ports, when the list knows their names and types */
+    slots?: Array<InteropPort & { required?: boolean }>;
     /** names of the secrets the other editor asks for */
     credentials: string[];
     /** kept nodes, as text of their own editor */
@@ -144,6 +157,8 @@ export interface InteropPalette {
     format: string;
     sources?: Array<{ name: string; version: string; license: string }>;
     types: Array<Partial<InteropPaletteType> & { type: string; module?: string }>;
+    /** what could not be read when the list was made */
+    problems?: string[];
 }
 
 export interface InteropReadResult {
@@ -160,9 +175,11 @@ export declare const Interop: {
     NODE_TYPE_PREFIX: "interop/";
     /** Adds a format and its node type; returns a function that removes the format. */
     registerFormat(format: InteropFormat): () => void;
-    formats(): Array<{ id: string; title: string; support: InteropSupport }>;
+    formats(): Array<{ id: string; title: string; support: InteropSupport; hint?: string }>;
     /** Adds a host's list of nodes; returns a function that removes it. Throws on data that is not a palette. */
-    addPalette(palette: InteropPalette | string): () => void;
+    addPalette(palette: InteropPalette | string | object): () => void;
+    /** A palette from its text, or from a list in the other editor's own form, such as ComfyUI's `/object_info`. Anything else comes back as it is. */
+    readPalette(palette: InteropPalette | string | object): InteropPalette;
     /** The node types known for a format, by category and title. */
     paletteTypes(format: string): InteropPaletteType[];
     paletteType(format: string, type: string): InteropPaletteType | null;
@@ -213,9 +230,14 @@ export interface InteropPack {
     types?: string[];
     load(): InteropPalette | string | Promise<InteropPalette | string>;
 }
+/** Where the workbench keeps node lists the user loads from files. They can be several megabytes. */
+export interface InteropListStore {
+    load(): Array<{ name: string; palette: InteropPalette }> | Promise<Array<{ name: string; palette: InteropPalette }>>;
+    save(lists: Array<{ name: string; palette: InteropPalette }>): void | Promise<void>;
+}
 /** An editor for another host's graphs around a canvas: toolbar, node list and inspector, each in an element you give. */
 export declare class InteropWorkbench {
-    constructor(canvas: LGraphCanvas, options?: { toolbar?: HTMLElement | null; palette?: HTMLElement | null; inspector?: HTMLElement | null; format?: string | null; packs?: InteropPack[]; kept?: { load(): string | null; save(text: string): void } | null });
+    constructor(canvas: LGraphCanvas, options?: { toolbar?: HTMLElement | null; palette?: HTMLElement | null; inspector?: HTMLElement | null; format?: string | null; packs?: InteropPack[]; kept?: { load(): string | null; save(text: string): void } | null; lists?: InteropListStore | null });
     readonly canvas: LGraphCanvas;
     format: string;
     tab: "node" | "source" | "report";
@@ -235,6 +257,8 @@ export declare class InteropWorkbench {
     /** Keeps the selected nodes as one entry of the node list. */
     keep(title?: string): InteropPaletteType | null;
     forget(id: string): void;
+    /** Takes away a node list the user loaded from a file. */
+    removeList(name: string): void;
     /** Copies the selected nodes, or all, as the other editor's text; call it inside a click. */
     copy(): Promise<{ ok: boolean; copied: boolean; count: number; text: string; issues: InteropIssue[] }>;
     /** The whole graph as a file for the other editor. */
@@ -262,6 +286,8 @@ export declare const jsonCanvasFormat: InteropFormat;
 export declare const interopJsonCanvasExtension: ExtensionDefinition;
 export declare const n8nFormat: InteropFormat;
 export declare const interopN8nExtension: ExtensionDefinition;
+export declare const comfyUIFormat: InteropFormat;
+export declare const interopComfyUIExtension: ExtensionDefinition;
 
 /** A node or edge as React Flow stores it, with the tool's own fields. */
 export interface ReactFlowNode { id: string; type?: string; position?: { x: number; y: number }; data?: any; [key: string]: any }
@@ -308,5 +334,5 @@ export declare const interopLangflowExtension: ExtensionDefinition;
 export declare const interopFlowiseExtension: ExtensionDefinition;
 /** The formats this module brings. */
 export declare const INTEROP_EXTENSIONS: ExtensionDefinition[];
-/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas", "n8n"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
+/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas", "n8n", "comfyui"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
 export declare function registerInterop(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];

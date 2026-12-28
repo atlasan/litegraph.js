@@ -44,10 +44,24 @@ try {
     console.warn("The node lists were not loaded:", error);
 }
 
+// lists loaded from files can be larger than localStorage takes
+const database = (mode, run) => new Promise((resolve, reject) => {
+    const open = indexedDB.open("litegraph.compat", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("lists");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+        const transaction = open.result.transaction("lists", mode);
+        const request = run(transaction.objectStore("lists"));
+        transaction.oncomplete = () => { open.result.close(); resolve(request.result); };
+        transaction.onerror = transaction.onabort = () => { open.result.close(); reject(transaction.error); };
+    };
+});
+
 const asked = new URLSearchParams(location.search).get("format");
 const workbench = new InteropWorkbench(canvas, {
     toolbar: element("toolbar"), palette: element("palette"), inspector: element("inspector"), format: asked ?? "node-red", packs,
     kept: { load: () => stored(KEPT), save: (text) => localStorage.setItem(KEPT, text) },
+    lists: { load: async () => (await database("readonly", (store) => store.get("loaded"))) ?? [], save: (lists) => database("readwrite", (store) => store.put(lists, "loaded")) },
 });
 let chosen = null;
 try { chosen = JSON.parse(stored(LISTS)); } catch { /* the usual lists */ }

@@ -200,5 +200,13 @@
   "description": "The node types every such file can have",
   "file": "react-flow.json",
   "on": true
+ },
+ {
+  "id": "comfyui",
+  "format": "comfyui",
+  "title": "Notes and reroute",
+  "description": "Nodes every ComfyUI editor has",
+  "file": "comfyui.json",
+  "on": true
  }
 ]

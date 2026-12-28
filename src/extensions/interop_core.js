@@ -45,6 +45,8 @@ const INTEROP_ACCENT = 4; // width of the colour strip on a node
 const INTEROP_BODY_TEXT = 4000; // characters of a note that are looked at to show it
 const INTEROP_BODY_LINE = 16;
 const INTEROP_BODY_SCALE = 0.4; // below this zoom a note's text is not drawn
+const INTEROP_OFF = "rgba(20, 20, 20, 0.55)"; // laid over a node that is switched off
+const INTEROP_BYPASSED = "rgba(150, 60, 200, 0.25)";
 const INTEROP_SECRET = /(^token|api[-_]?key|password|passwd|secret|(access|auth|bearer|refresh)[-_]?token|private[-_]?key|credentials?)$/i;
 
 const interopFormats = new Map();
@@ -74,18 +76,20 @@ function interopPaletteEntry(entry, at) {
     const fields = {};
     for (const [name, field] of Object.entries(interopPlain(entry.fields) ? entry.fields : {})) {
         if (name === "__proto__" || !interopPlain(field)) continue;
-        fields[name] = { ...("value" in field ? { value: LiteGraph.cloneObject(field.value) } : {}), ...(text(field.ref) ? { ref: field.ref } : {}), ...(field.required === true ? { required: true } : {}), ...(field.optional === true ? { optional: true } : {}) };
+        fields[name] = { ...("value" in field ? { value: LiteGraph.cloneObject(field.value) } : {}), ...(text(field.ref) ? { ref: field.ref } : {}), ...(field.required === true ? { required: true } : {}), ...(field.optional === true ? { optional: true } : {}),
+            ...(Array.isArray(field.choices) ? { choices: field.choices.filter((choice) => ["string", "number", "boolean"].includes(typeof choice)) } : {}) };
     }
     const sample = text(entry.sample);
     if (sample.length > INTEROP_MAX_SAMPLE) throw new RangeError(`palette entry ${entry.type}: the sample is longer than ${INTEROP_MAX_SAMPLE} characters`);
+    const slots = (list) => list.filter((port) => interopPlain(port) && ["in", "out"].includes(port.dir) && typeof port.key === "string")
+        .map((port) => ({ key: port.key, dir: port.dir, name: text(port.name), type: typeof port.type === "number" ? port.type : text(port.type), ...(text(port.label) ? { label: port.label } : {}), ...(port.multi === true ? { multi: true } : {}), ...(port.required === true ? { required: true } : {}) }));
     const ports = {};
     for (const [key, list] of Object.entries(sample && interopPlain(entry.ports) ? entry.ports : {})) {
         if (key === "__proto__" || !Array.isArray(list) || list.length > INTEROP_MAX_PORTS * 2) continue;
-        ports[key] = list.filter((port) => interopPlain(port) && ["in", "out"].includes(port.dir) && typeof port.key === "string")
-            .map((port) => ({ key: port.key, dir: port.dir, name: text(port.name), type: typeof port.type === "number" ? port.type : text(port.type), ...(text(port.label) ? { label: port.label } : {}), ...(port.multi === true ? { multi: true } : {}) }));
+        ports[key] = slots(list);
     }
     return { id: text(entry.id) || entry.type, ...(sample ? { sample, ports } : {}), type: entry.type, title: text(entry.title) || entry.type, category: text(entry.category) || "other", description: text(entry.description), color: text(entry.color),
-        inputs: count("inputs"), outputs: count("outputs"), config: entry.config === true, ...(entry.hidden === true ? { hidden: true } : {}), fields,
+        inputs: count("inputs"), outputs: count("outputs"), config: entry.config === true, ...(entry.hidden === true ? { hidden: true } : {}), fields, ...(Array.isArray(entry.slots) ? { slots: slots(entry.slots.slice(0, INTEROP_MAX_PORTS * 2)) } : {}),
         credentials: Array.isArray(entry.credentials) ? entry.credentials.filter((name) => typeof name === "string") : [] };
 }
 
@@ -100,8 +104,9 @@ function interopLook(format, node) {
     const cached = node._interop_look;
     if (cached && cached.version === version && cached.revision === interopRevision) return cached;
     const entry = Interop.paletteType(format.id, node.interop.type);
-    const problems = entry && node.graph && format.check ? format.check({ ...node.interop.raw?.data, ...node.properties }, entry, (key) => node.graph._nodes.some((other) => other.interop?.key === key), interopLookup(format.id)) : [];
-    return (node._interop_look = { version, revision: interopRevision, color: entry?.color || format.color || "", config: !!entry?.config, problems });
+    const problems = entry && node.graph && format.check ? format.check({ ...node.interop.raw?.data, ...node.properties }, entry, (key) => node.graph._nodes.some((other) => other.interop?.key === key), interopLookup(format.id),
+        (name) => !!node.inputs?.some((input) => input.name === name && input.link != null)) : [];
+    return (node._interop_look = { version, revision: interopRevision, color: entry?.color || format.color || "", config: !!entry?.config, problems, summary: format.summary?.(node) ?? "" });
 }
 
 /** collects report lines; past the limit it only counts */
@@ -171,6 +176,11 @@ function interopNodeClass(format) {
             const collapsed = this.flags?.collapsed;
             const width = collapsed ? this._collapsed_width ?? LiteGraph.NODE_COLLAPSED_WIDTH : this.size[0];
             ctx.save();
+            const veil = this.mode === LiteGraph.BYPASS ? INTEROP_BYPASSED : this.mode === LiteGraph.NEVER ? INTEROP_OFF : null;
+            if (veil) {
+                ctx.fillStyle = veil;
+                ctx.fillRect(0, -title, width, collapsed ? title : this.size[1] + title);
+            }
             if (color) {
                 ctx.fillStyle = color;
                 ctx.fillRect(0, -title + 6, INTEROP_ACCENT, collapsed ? title - 12 : this.size[1] + title - 12);
@@ -198,7 +208,7 @@ function interopNodeClass(format) {
         onDrawForeground(ctx, canvas) {
             this._drawLook(ctx);
             const { body } = this.interop;
-            const text = body && this.properties?.[body];
+            const text = body ? this.properties?.[body] : format.summary && interopLook(format, this).summary;
             if (typeof text !== "string" || !text || this.flags?.collapsed || canvas.ds.scale < INTEROP_BODY_SCALE) return;
             const top = Math.max(this.inputs?.length ?? 0, this.outputs?.length ?? 0) * LiteGraph.NODE_SLOT_HEIGHT + 6;
             const [width, height] = [this.size[0] - 20, this.size[1] - top - 4];
@@ -288,7 +298,7 @@ function interopBuild(format, foreign, report) {
         nodes.push({
             id: nodes.length + 1, type: INTEROP_TYPE + format.id, title: String(node.title || node.type), pos,
             ...(node.size ? { size: [...node.size] } : {}), ...(node.color ? { color: node.color } : {}),
-            flags: {}, order: nodes.length, mode: node.disabled ? LiteGraph.NEVER : LiteGraph.ALWAYS,
+            flags: {}, order: nodes.length, mode: node.bypassed ? LiteGraph.BYPASS : node.disabled ? LiteGraph.NEVER : LiteGraph.ALWAYS,
             inputs: slots.inputs, outputs: slots.outputs, properties: node.properties ?? {},
             interop: { type: node.type, key: node.key, title: String(node.title || node.type), pos: [...node.pos], at: pos,
                 ...(node.size ? { size: [...node.size] } : {}), ...(node.body ? { body: node.body } : {}),
@@ -407,7 +417,7 @@ function interopExtract(format, graph, nodes, groups, report) {
         nodes: own.map((node) => {
             const data = LiteGraph.cloneObject(node.interop);
             return { key: keyOf.get(node.id), sourceKey: data.key, type: data.type, title: node.title, retitled: node.title !== data.title,
-                pos: position(node.pos, data), properties: LiteGraph.cloneObject(node.properties ?? {}), disabled: node.mode === LiteGraph.NEVER,
+                pos: position(node.pos, data), properties: LiteGraph.cloneObject(node.properties ?? {}), disabled: node.mode === LiteGraph.NEVER, bypassed: node.mode === LiteGraph.BYPASS,
                 ...(data.size && [0, 1].some((axis) => Math.abs(node.size[axis] - data.size[axis]) >= 1) ? { resized: [0, 1].map((axis) => Math.round(node.size[axis] / scale[axis])) } : {}),
                 raw: data.raw, outputs: (node.outputs ?? []).map((output) => output.interop_port), original: data.pos };
         }),
@@ -502,13 +512,27 @@ export const Interop = {
     },
 
     /**
+     * A palette from its text, or from a list in the other editor's own form where the format knows one,
+     * such as the answer of a ComfyUI server to `/object_info`. Anything else comes back as it is.
+     */
+    readPalette(palette) {
+        const data = typeof palette === "string" ? Interop._json(palette) : palette;
+        if (!interopPlain(data) || data.litegraph_palette !== undefined) return data;
+        for (const format of interopFormats.values()) {
+            const read = format.palette?.(data);
+            if (read) return read;
+        }
+        return data;
+    },
+
+    /**
      * Adds a host's list of nodes (a palette file of tools/palette.mjs). It is plain data: nothing in it runs.
      * A type that an earlier palette also has is taken from this one.
      * @param {object|string} palette - `{litegraph_palette: 1, format, types: [{type, title, category, inputs, outputs, fields, …}]}`, or its text
      * @returns {() => void} removes the palette; nodes already in a graph stay
      */
     addPalette(palette) {
-        const data = typeof palette === "string" ? Interop._json(palette) : palette;
+        const data = Interop.readPalette(palette);
         if (!interopPlain(data) || data.litegraph_palette !== 1) throw new TypeError("this is not a palette file (litegraph_palette: 1)");
         if (typeof data.format !== "string" || !Array.isArray(data.types)) throw new TypeError("a palette needs a format and a list of types");
         if (data.types.length > INTEROP_MAX_TYPES) throw new RangeError(`the palette has ${data.types.length} types, more than ${INTEROP_MAX_TYPES}`);
@@ -658,7 +682,7 @@ export const Interop = {
 
     /** @returns {Array<{id: string, title: string, support: {import: number, export: number}}>} */
     formats() {
-        return interopSorted().map(({ id, title, support }) => ({ id, title, support: { ...support } }));
+        return interopSorted().map(({ id, title, support, hint }) => ({ id, title, support: { ...support }, ...(hint ? { hint } : {}) }));
     },
 
     /**
@@ -997,7 +1021,9 @@ function interopPasteKey(canvas, event) {
 /** A dropped file with a graph of another editor opens the dialog; other files go their usual way. */
 function interopDropped(canvas, event) {
     const { text, name, pos } = event.detail;
-    if (canvas.read_only || !LiteGraph.settings.get(INTEROP_DROP) || !Interop.detect(text).length) return;
+    if (canvas.read_only || !LiteGraph.settings.get(INTEROP_DROP)) return;
+    // a file LiteGraph opens itself is left to it, except where a workbench is for foreign graphs
+    if (!Interop.detect(text).some(({ id }) => canvas.interop_workbench || !interopFormats.get(id).native)) return;
     if (showInteropImport(canvas, { text, pos, name })) event.preventDefault();
 }
 

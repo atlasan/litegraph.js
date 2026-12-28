@@ -1408,6 +1408,7 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 | BaklavaJS (`baklava`), versions 1 and 2: `editor.save()` | yes; subgraph definitions are kept but not shown | yes, equal when unchanged; titles, settings, places and wires are included |
 | JSON Canvas (`json-canvas`): Obsidian's `.canvas` files | yes; cards keep size, colour and text, groups are groups | yes, as BaklavaJS, with text, size, colour and groups |
 | n8n (`n8n`): exported or copied workflows | yes; sticky notes around nodes are groups, others show their text | yes, as BaklavaJS, with notes and on/off; a new title also changes the wires and expressions that name the node |
+| ComfyUI (`comfyui`): saved workflows, versions 0.4 and 1 | yes; muted and bypassed nodes look so; reroutes and the insides of subgraphs are kept but not shown | yes, equal when unchanged; titles, values, places, sizes, wires, groups, mute and bypass are included |
 | Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
 
 - **In the editor:** right-click the canvas → **Paste from another editor…**, paste, check the report, **Add to graph**. **Copy as Node-RED…** (or the name of another editor) appears once the graph has nodes of that format; it writes the selected ones, or all of them. A node's menu has **Show original data** and the same copy command. `editor_build.html` has this turned on.
@@ -1424,7 +1425,7 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 - **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them. A credential typed in here later is written with the graph, and the report says so (`secrets-included`).
 - **Checked output:** `Interop.write(graph, {format, verify: true})` reads its own text again and reports nodes or wires that did not come back (`not-verified`). The dialogs and the compatibility editor always do this. It cannot tell whether the other editor accepts the text.
 - **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
-- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas` or `n8n`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
 - **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
 - **An app built on React Flow** needs only a profile that says where its titles, ports and settings are. Everything left out works as in React Flow:
 
@@ -1445,6 +1446,10 @@ Limits of Rete and Drawflow: they have no on/off state either. The program finds
 
 Limits of BaklavaJS and JSON Canvas: no on/off state. BaklavaJS 1 does not say which ports are inputs: ports without a wire are shown as inputs, and the report counts them. In JSON Canvas a title is the first line of a text card or the label of a group; files and links have none to change. Wires to a group are kept but not shown. Cards are free text, so credentials in them are not found.
 
+Limits of ComfyUI: a file lists the values of a node without their names. They are numbered until a [node list](#create-nodes-of-another-editor) of your ComfyUI is loaded. An input that belongs to a value is a socket only when the file has a wire on it. Moving a node leaves its reroutes where they were. Copied nodes are a small workflow of their own, which ComfyUI opens as a new workflow and does not add to the open one. Seeds above 9007199254740991 lose their last digits, as in every JavaScript program.
+
+ComfyUI has two ways in. This one keeps a workflow as it is, beside graphs of other editors. `ComfyInterop`, in the full and extensions bundles, turns a workflow into the graph itself, for hosts with node classes of the same names. A workflow file dropped on a normal canvas is still opened that way. Only the canvas of an `InteropWorkbench` takes it as foreign nodes.
+
 Limits of n8n: a workflow does not list the ports of its nodes. They come from its wires and from well-known node types; a node without an incoming wire may show an input it does not have. n8n needs unique names, so a title already in use gets a number. Renaming follows `$('Name')`, `$items('Name')`, `$node["Name"]` and `$node.Name`; a name put together in code is not found. Credentials are removed by field and header name; a key written inside code or a prompt is not.
 
 ### Create nodes of another editor
@@ -1452,7 +1457,7 @@ Limits of n8n: a workflow does not list the ports of its nodes. They come from i
 `apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node lists of Node-RED 4.1 and seven of its packs, and nodes you keep, for every format.
 
 - **Left:** the node list. Click an entry to add it in the middle of the view, or drag it onto the canvas. Configuration nodes, such as an MQTT broker, are ordinary boxes without wires.
-- **Node lists**, under it: turn on the lists you need (Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random), or load your own. When a graph has nodes of a list that is off, the report offers to turn it on.
+- **Node lists**, under it: turn on the lists you need (Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random), or load your own (**Load a list…**). Loaded lists are kept in this browser until you remove them. When a graph has nodes of a list that is off, the report offers to turn it on.
 - **Keep in the node list:** select one or more nodes and keep them, with their settings and the wires between them. They become one entry under *Kept*. This also works for formats that have no node list, such as n8n or Langflow: paste a graph, keep its nodes, build with them. Credentials and wires to other nodes are left out. **Save my kept** writes them as a node list for someone else. Kept Unreal nodes can be placed but not written back.
 - **Right:** *Node* edits the settings, each as one undo step. Lists and objects are JSON. *Original* shows what the other editor will get. *Report* lists what is missing, such as an empty required setting.
 - **Top:** **Copy** gives the selected nodes, or all, to paste into the other editor. **Save file** writes a complete file: nodes without a tab join the tab of the nodes they are wired to, or get a new one, because Node-RED runs only what is on a tab. **Paste…** and **Open…** work for every format above. **New** empties the canvas, and Ctrl+Z brings it back.
@@ -1472,6 +1477,16 @@ node tools/palette.mjs node-red http://localhost:1880 -o mine.json
 
 A pack declares its nodes in JavaScript. The command (also `./lg.sh palette`) runs that code once, in a separate process without files, other processes or your environment. It can still reach the network, so use packs you trust. The node list is data only, and loading one runs nothing. A default the pack makes up anew each time, such as a webhook address, is left empty. `--hide <type>` keeps a node known but out of the list.
 
+**ComfyUI:** the list comes from your own server and is not shipped. Open `http://127.0.0.1:8188/object_info` in a browser, save the page as a file, and choose **Load a list…**. Or let the command ask the server (it needs a build):
+
+```bash
+node tools/palette.mjs comfyui http://127.0.0.1:8188 -o my-comfyui.json
+```
+
+- Models, samplers and other choices become menus. A workflow that names a model your server does not have gets a mark, and so does a needed input without a wire.
+- The list names the models and input files on that server: look at it before you share it.
+- Nodes with inputs that grow or change, and nodes with widgets of their own, are left out, and the report names them. Such nodes can still be pasted and [kept](#create-nodes-of-another-editor).
+
 **In your own page:** the parts of that editor are one component. Leave out the elements you do not need:
 
 ```js
@@ -1481,6 +1496,7 @@ Interop.addPalette(await (await fetch("node-red-core.json")).json());    // retu
 const workbench = new InteropWorkbench(canvas, { toolbar, palette, inspector, format: "node-red",
     packs: [{ id: "mine", title: "My nodes", format: "node-red", load: () => fetch("mine.json").then((r) => r.json()) }],   // lists to turn on
     kept: { load: () => localStorage.getItem("kept"), save: (text) => localStorage.setItem("kept", text) },                 // where kept nodes go
+    // lists: { load, save }: where node lists loaded from files go; both may be async
 });
 await workbench.setPack("mine", true);
 workbench.dispose();
@@ -1497,7 +1513,7 @@ Interop.addPalette({ litegraph_palette: 1, format: "node-red", types: [entry] })
 Interop.create(graph, "node-red", entry.id, { pos: [400, 100] });         // several nodes come back in `nodes`
 ```
 
-Your own format can be kept without extra code. For node lists it takes part with the hooks `create`, `changed` and `check`; `detach` clears what ties a kept node to its old file; the types are in `src/litegraph.interop.d.ts`.
+Your own format can be kept without extra code. For node lists it takes part with the hooks `create`, `changed`, `check`, `palette` (reads the other editor's own list) and `summary` (lines shown in a node); `detach` clears what ties a kept node to its old file; the types are in `src/litegraph.interop.d.ts`.
 
 ### Convert files on the command line
 
@@ -1525,7 +1541,7 @@ const graph = new LiteGraph.LGraph();
 const { ok, issues } = Interop.load(graph, text);  // adds the nodes; Interop.insert needs a canvas
 ```
 
-For ComfyUI workflows use `ComfyInterop` in the full and extensions bundles.
+ComfyUI workflows work here too; `ComfyInterop` in the full and extensions bundles is the way to open one as native nodes.
 
 ## Changes, saved state and execution state
 

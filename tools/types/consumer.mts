@@ -7,7 +7,7 @@ import DefaultLibraryManager, {
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
-import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, Interop, InteropWorkbench, interopSourceText, copyInteropText, type InteropPack, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, comfyUIFormat, Interop, InteropWorkbench, interopSourceText, copyInteropText, type InteropPack, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -240,7 +240,9 @@ const interopMade = Interop.create(new LGraph(), 'node-red', 'debug', { pos: [0,
 if (interopMade.node) interopSourceText(interopMade.node);
 const workbench = new InteropWorkbench(interopCanvas as unknown as ConstructorParameters<typeof InteropWorkbench>[0], { toolbar: null, format: 'node-red' });
 const interopPack: InteropPack = { id: 'mine', title: 'Mine', types: ['debug'], load: async () => ({ litegraph_palette: 1, format: 'node-red', types: [] }) };
-new InteropWorkbench(interopCanvas as unknown as ConstructorParameters<typeof InteropWorkbench>[0], { packs: [interopPack], kept: { load: () => null, save: (text) => void text.length } }).dispose();
+new InteropWorkbench(interopCanvas as unknown as ConstructorParameters<typeof InteropWorkbench>[0], { packs: [interopPack], kept: { load: () => null, save: (text) => void text.length }, lists: { load: async () => [], save: (lists) => void lists.length } }).dispose();
+const interopComfy: InteropPaletteType[] = Interop.paletteTypes(Interop.readPalette({}).format);
+void [interopComfy[0]?.slots?.[0]?.required, interopComfy[0]?.fields.seed?.choices, comfyUIFormat.hint];
 const interopKept: InteropPaletteType | null = Interop.keep(new LGraph(), [], { title: 'Mine', category: 'kept' }).entry;
 void [interopKept, workbench.setPack('mine', true), workbench.activePacks, workbench.keep('Mine')?.id, copyInteropText(workbench.canvas, 'node-red').then(({ copied, count }) => copied && count)];
 workbench.setFormat('node-red');

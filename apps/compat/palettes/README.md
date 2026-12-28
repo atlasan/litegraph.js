@@ -10,7 +10,7 @@
 | `moment.json` | [`node-red-contrib-moment`](https://www.npmjs.com/package/node-red-contrib-moment) 5.0.0 | Apache-2.0 |
 | `node-email.json` | [`node-red-node-email`](https://github.com/node-red/node-red-nodes) 5.5.3 | Apache-2.0 |
 | `node-random.json` | [`node-red-node-random`](https://github.com/node-red/node-red-nodes) 0.4.1 | Apache-2.0 |
-| `json-canvas.json`, `react-flow.json` | Written here by hand: the node types every such file can have | MIT, as this repository |
+| `json-canvas.json`, `react-flow.json`, `comfyui.json` | Written here by hand: the node types every such file can have; for ComfyUI only its notes and its reroute, because the rest comes from the user's own server | MIT, as this repository |
 | `index.json` | Written here: the lists the page offers, which are on at first (`on`), and the types they know (`types`) | MIT |
 
 The names, sources, versions and licences are also inside each generated file. No code of a pack is included, and the page never runs one.

@@ -112,6 +112,26 @@ test('asks a running Node-RED for its node list', async () => {
   }
 });
 
+test('reads the node list of a ComfyUI server or a saved one', async () => {
+  const file = fileURLToPath(new URL('../../test/fixtures/interop/comfyui-object-info.json', import.meta.url));
+  const asked = [];
+  const server = http.createServer((request, response) => { asked.push(request.url); response.end(fs.readFileSync(file)); });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  try {
+    const [served, saved, wrong] = await Promise.all([run(['comfyui', `http://127.0.0.1:${server.address().port}/`]), run(['comfyui', file]), run(['comfyui', path.join(path.dirname(file), 'node-red-flows.txt')])]);
+    assert.equal(served.status, 0, served.stderr);
+    assert.deepEqual(asked, ['/object_info']);
+    assert.equal(saved.stdout, served.stdout);
+    const palette = JSON.parse(served.stdout);
+    assert.deepEqual([palette.format, palette.types.length], ['comfyui', 7]);
+    assert.match(served.stderr, /not read: DynamicNode/);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stderr, /not a ComfyUI node list/);
+  } finally {
+    server.close();
+  }
+});
+
 test('usage mistakes exit with 2, and a file is not replaced without --force', async () => {
   const folder = pack(declaration);
   const file = path.join(temp, 'mine.json');

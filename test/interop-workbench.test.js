@@ -319,6 +319,16 @@ describe('the look of a node', () => {
     };
     const marks = (node) => draw(node).filter(([name]) => name === 'moveTo').length;
 
+    it('a node that is off or bypassed looks so', () => {
+        const node = make('debug');
+        const veils = () => draw(node).filter(([name, color]) => name === 'color' && color.startsWith('rgba')).length;
+        expect(veils()).toBe(0);
+        for (const mode of [LiteGraph.NEVER, LiteGraph.BYPASS]) {
+            node.mode = mode;
+            expect(veils()).toBe(1);
+        }
+    });
+
     it('has the colour of the list, a mark while a setting is missing, and neither when it is off', () => {
         const node = make('mqtt in');
         expect(draw(node)[1]).toEqual(['color', Interop.paletteType('node-red', 'mqtt in').color]);
@@ -352,6 +362,46 @@ describe('InteropWorkbench', () => {
         input.value = value;
         input.dispatchEvent(new dom.window.Event('change'));
     };
+
+    it('a ComfyUI list loaded from a file: choices, the store, and what was left out', async () => {
+        const info = fs.readFileSync(new URL('./fixtures/interop/comfyui-object-info.json', import.meta.url), 'utf8');
+        const saved = [];
+        const lists = { load: async () => saved.at(-1) ?? [], save: (all) => { saved.push(structuredClone(all)); } };
+        const workbench = open({ format: 'comfyui', lists });
+        await settle();
+        expect(document.querySelector('nav').textContent).toContain('/object_info');
+        await workbench._openPalette({ files: [{ name: 'mine.json', text: async () => info }], value: '' });
+        await settle();
+        expect(workbench.issues.map((issue) => issue.message)).toEqual([expect.stringContaining('PackWidgetNode'), expect.stringContaining('DynamicNode')]);
+        expect(document.querySelector('.lg-interop-lists').textContent).toContain('mine.json');
+        const node = workbench.create('KSampler', [0, 0]);
+        workbench.tab = 'node';
+        await settle();
+        const select = field('scheduler');
+        expect([...select.options].map((option) => option.textContent)).toEqual(['normal', 'karras', 'simple']);
+        select.selectedIndex = 2;
+        change(select, 'simple');
+        expect(node.properties.scheduler).toBe('simple');
+        workbench.dispose();
+        expect(Interop.paletteType('comfyui', 'KSampler')).toBeNull();
+        const again = open({ format: 'comfyui', lists });
+        await settle();
+        expect(Interop.paletteType('comfyui', 'KSampler')).not.toBeNull();
+        button(document.querySelector('nav'), '×').click();
+        await settle();
+        expect([Interop.paletteType('comfyui', 'KSampler'), saved.at(-1)]).toEqual([null, []]);
+        again.dispose();
+    });
+
+    it('a dropped ComfyUI file is opened by LiteGraph, except on the canvas of a workbench', () => {
+        const text = JSON.stringify({ ...smallGraphs.comfyui.graph });
+        const taken = () => canvas._emit('graph-text-dropped', { text, name: 'a.json', pos: [0, 0] }, { cancelable: true }).defaultPrevented;
+        registerInterop({ canvas });
+        expect(taken()).toBe(false);
+        const workbench = open();
+        expect(taken()).toBe(true);
+        workbench.dispose();
+    });
 
     it('a hidden type is known but not offered', () => {
         removers.push(Interop.addPalette(small([{ type: 'seen', inputs: 1 }, { type: 'own', config: true, hidden: true }])));

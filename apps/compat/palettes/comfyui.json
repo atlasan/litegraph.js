@@ -1,0 +1,30 @@
+{
+ "litegraph_palette": 1,
+ "format": "comfyui",
+ "types": [
+  {
+   "id": "new:Note",
+   "type": "Note",
+   "title": "Note",
+   "category": "editor nodes",
+   "description": "A text beside the nodes",
+   "sample": "{\"last_node_id\": 1, \"last_link_id\": 0, \"nodes\": [{\"id\": 1, \"type\": \"Note\", \"pos\": [0, 0], \"size\": [210, 90], \"flags\": {}, \"order\": 0, \"mode\": 0, \"inputs\": [], \"outputs\": [], \"properties\": {}, \"widgets_values\": [\"\"]}], \"links\": [], \"groups\": [], \"config\": {}, \"extra\": {}, \"version\": 0.4}"
+  },
+  {
+   "id": "new:MarkdownNote",
+   "type": "MarkdownNote",
+   "title": "Markdown note",
+   "category": "editor nodes",
+   "description": "A formatted text beside the nodes",
+   "sample": "{\"last_node_id\": 1, \"last_link_id\": 0, \"nodes\": [{\"id\": 1, \"type\": \"MarkdownNote\", \"pos\": [0, 0], \"size\": [210, 90], \"flags\": {}, \"order\": 0, \"mode\": 0, \"inputs\": [], \"outputs\": [], \"properties\": {}, \"widgets_values\": [\"\"]}], \"links\": [], \"groups\": [], \"config\": {}, \"extra\": {}, \"version\": 0.4}"
+  },
+  {
+   "id": "new:Reroute",
+   "type": "Reroute",
+   "title": "Reroute",
+   "category": "editor nodes",
+   "description": "Passes a wire on",
+   "sample": "{\"last_node_id\": 1, \"last_link_id\": 0, \"nodes\": [{\"id\": 1, \"type\": \"Reroute\", \"pos\": [0, 0], \"size\": [75, 26], \"flags\": {}, \"order\": 0, \"mode\": 0, \"inputs\": [{\"name\": \"\", \"type\": \"*\", \"link\": null}], \"outputs\": [{\"name\": \"\", \"type\": \"*\", \"links\": []}], \"properties\": {\"showOutputText\": false, \"horizontal\": false}}], \"links\": [], \"groups\": [], \"config\": {}, \"extra\": {}, \"version\": 0.4}"
+  }
+ ]
+}

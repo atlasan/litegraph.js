@@ -37,6 +37,10 @@ export const smallGraphs = {
         { type: 'Src', id: 'n_1', name: 'Source', options: [['apiKey', 'pw-1']], state: { k: 1 }, interfaces: [['Out', { id: 'ni_1', value: null }]], position: { x: 0, y: 0 }, width: 200, twoColumn: false, customClasses: '' },
         { type: 'Dst', id: 'n_2', name: 'Target', options: [], state: {}, interfaces: [['In', { id: 'ni_2', value: 5 }], ['Free', { id: 'ni_3', value: 6 }]], position: { x: 300, y: 0 }, width: 200, twoColumn: false, customClasses: '' }],
     connections: [{ id: '7', from: 'ni_1', to: 'ni_2' }], panning: { x: 0, y: 0 }, scaling: 1 } },
+    comfyui: { wires: 1, graph: { last_node_id: 2, last_link_id: 5, nodes: [
+        { id: 1, type: 'Loader', pos: [0, 0], size: [270, 90], flags: {}, order: 0, mode: 0, inputs: [{ name: 'api_key', type: 'STRING', widget: { name: 'api_key' }, link: null }], outputs: [{ name: 'MODEL', type: 'MODEL', links: [5] }], properties: { 'Node name for S&R': 'Loader' }, widgets_values: ['pw-1'] },
+        { id: 2, type: 'Sampler', pos: [400, 0], size: [270, 120], flags: {}, order: 1, mode: 0, inputs: [{ name: 'model', type: 'MODEL', link: 5 }], outputs: [], properties: { 'Node name for S&R': 'Sampler' }, widgets_values: [42, 'fixed'] }],
+    links: [[5, 1, 0, 2, 0, 'MODEL']], groups: [], config: {}, extra: {}, version: 0.4 } },
     'json-canvas': { wires: 1, graph: { nodes: [
         { id: 'a', type: 'text', text: 'One', x: 0, y: 0, width: 250, height: 120 }, { id: 'b', type: 'text', text: 'Two', x: 400, y: 0, width: 250, height: 120 }],
     edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] } },

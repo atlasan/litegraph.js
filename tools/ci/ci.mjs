@@ -258,7 +258,8 @@ const EXTRA = {
     fs.cpSync(source, target, { recursive: true, filter: (file) => !file.startsWith(path.join(source, 'node_modules')) });
     fs.symlinkSync(path.join(source, 'node_modules'), path.join(target, 'node_modules'), 'dir');
     let exitCode = 0;
-    for (const probe of ['probe_subgraphs.mjs', 'probe_subgraph_content.mjs']) {
+    for (const probe of ['probe_subgraphs.mjs', 'probe_subgraph_content.mjs', 'probe_interop_format.mjs']) {
+      if (!fs.existsSync(path.join(target, probe))) continue; // an older commit
       const code = await exec([NODE, '--experimental-strip-types', '--no-warnings', probe], { cwd: target, env, log });
       exitCode ||= code;
     }

@@ -3,6 +3,13 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **ComfyUI workflows beside the other editors.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-comfyui-format.md)
+  * New format `comfyui` in the optional interop module: paste, open, edit, copy and save workflows of versions 0.4 and 1. An unchanged workflow is written back equal.
+  * Build workflows in `apps/compat/` from the node list of your own ComfyUI (`/object_info`), loaded as a file or fetched with `lg palette comfyui <address>`. Choices are menus; a missing model or wire is marked.
+  * Node lists loaded from files are kept in the browser (`InteropWorkbench` option `lists`).
+  * Foreign nodes that are off or bypassed look so (`LiteGraph.Interop.HostLook`).
+  * With `LiteGraph.Interop.PasteDetection` on, Ctrl+V now recognises a ComfyUI workflow. Dropped workflow files open as before.
+
 * **Other editors' graphs: reuse nodes, more node lists, safer copies.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-compatibility-editor-reuse.md)
   * **Keep in the node list:** any selected nodes of any format become an entry you can place again. In code: `Interop.keep`.
   * **Seven more Node-RED lists** in `apps/compat/`, turned on as needed: Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random. The report offers the list a pasted flow needs.

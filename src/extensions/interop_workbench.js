@@ -23,8 +23,9 @@ const INTEROP_LEVELS = ["", "can be viewed", "can be edited and sent back"];
 
 export class InteropWorkbench {
 
-    constructor(canvas, { toolbar = null, palette = null, inspector = null, format = null, packs = [], kept = null } = {}) {
+    constructor(canvas, { toolbar = null, palette = null, inspector = null, format = null, packs = [], kept = null, lists = null } = {}) {
         this.canvas = canvas;
+        canvas.interop_workbench = this; // files LiteGraph would open itself are for the workbench here
         this.format = Interop.formats().some((entry) => entry.id === format) ? format : Interop.formats()[0]?.id ?? "";
         this.tab = "node";
         this.query = "";
@@ -34,6 +35,8 @@ export class InteropWorkbench {
         this._disposers = [];
         this._packs = packs.map((pack) => ({ ...pack, remove: null, loading: null }));
         this._keptStore = kept;
+        this._listStore = lists;
+        this._lists = []; // loaded by the user: {name, palette, remove}
         this._kept = new Map(); // format -> {entries, remove}
         this._document = canvas.canvas.ownerDocument;
         this._listenGraph();
@@ -49,6 +52,7 @@ export class InteropWorkbench {
         } catch (error) {
             this._setIssues([{ level: "warn", code: "kept-nodes", message: `Your kept nodes could not be loaded: ${error.message}` }]);
         }
+        if (lists) this._loadLists();
         this._drawToolbar();
         this._drawPalette();
         this._drawInspector();
@@ -57,9 +61,10 @@ export class InteropWorkbench {
     dispose() {
         if (this._disposed) return;
         this._disposed = true;
+        if (this.canvas.interop_workbench === this) this.canvas.interop_workbench = null;
         this._stopGraph?.();
         for (const dispose of this._disposers.splice(0)) dispose();
-        for (const { remove } of [...this._packs, ...this._kept.values()]) remove?.();
+        for (const { remove } of [...this._packs, ...this._kept.values(), ...this._lists.splice(0)]) remove?.();
         for (const [part, element] of Object.entries(this._parts)) {
             element?.classList.remove("lg-interop", `lg-interop-${part}`);
             element?.replaceChildren();
@@ -295,10 +300,52 @@ export class InteropWorkbench {
         input.value = "";
         if (!file) return;
         try {
-            this._disposers.push(Interop.addPalette(await file.text()));
+            const palette = Interop.readPalette(await file.text());
+            this._addList(file.name, palette);
+            this._storeLists();
+            const { problems = [], format } = palette;
+            if (format !== this.format) this.setFormat(format);
+            this._drawPalette();
+            this._setIssues(problems.slice(0, 50).map((problem) => ({ level: "info", code: "palette", message: `Left out: ${problem}` })));
         } catch (error) {
             this._setIssues([{ level: "error", code: "palette", message: `${file.name}: ${error.message}` }]);
         }
+    }
+
+    /** a list of the same name is replaced */
+    _addList(name, palette) {
+        const remove = Interop.addPalette(palette);
+        const old = this._lists.find((list) => list.name === name);
+        this._lists = [...this._lists.filter((list) => list !== old), { name, palette, remove }];
+        old?.remove();
+    }
+
+    /** lists the user loaded earlier; the host may keep them in a slow place */
+    async _loadLists() {
+        try {
+            for (const { name, palette } of (await this._listStore?.load()) ?? []) if (!this._disposed && !this._lists.some((list) => list.name === name)) this._addList(name, palette);
+        } catch (error) {
+            this._setIssues([{ level: "warn", code: "palette", message: `Your node lists could not be loaded: ${error.message}` }]);
+        }
+        if (!this._disposed) this._drawPalette();
+    }
+
+    async _storeLists() {
+        try {
+            await this._listStore?.save(this._lists.map(({ name, palette }) => ({ name, palette })));
+        } catch (error) {
+            this._setIssues([{ level: "warn", code: "palette", message: `The node list works now, but could not be stored: ${error.message}` }]);
+        }
+    }
+
+    /** takes a list away that the user loaded */
+    removeList(name) {
+        const list = this._lists.find((entry) => entry.name === name);
+        if (!list) return;
+        this._lists = this._lists.filter((entry) => entry !== list);
+        list.remove();
+        this._storeLists();
+        this._drawPalette();
     }
 
     _saveFile() {
@@ -350,6 +397,11 @@ export class InteropWorkbench {
             input.checked = !!pack.remove || !!pack.wanted;
             return this._element("label", { title: pack.description }, [input, this._element("span", { text: pack.title })]);
         });
+        for (const { name } of this._lists.filter(({ palette }) => palette.format === this.format)) {
+            rows.push(this._element("div", { className: "lg-interop-kept" }, [this._element("span", { text: name }), this._button("×", () => this.removeList(name), { title: `Remove the list ${name}`, "aria-label": `Remove the list ${name}` })]));
+        }
+        const { hint } = Interop.formats().find((format) => format.id === this.format) ?? {};
+        if (hint) rows.push(this._element("p", { text: hint }));
         const kept = this._kept.get(this.format)?.entries.length;
         const lists = this._element("details", { className: "lg-interop-lists", open: this._listsOpen, ontoggle: () => { this._listsOpen = lists.open; } }, [this._element("summary", { text: "Node lists" }), ...rows,
             this._button("Load a list…", () => file.click()), ...(kept ? [this._button(`Save my ${kept} kept`, () => this._saveKept())] : []), file]);
@@ -453,6 +505,11 @@ export class InteropWorkbench {
                 ...choices.map((other) => this._element("option", { value: other.interop.key, text: other.title }))]);
             if (value && !choices.some((other) => other.interop.key === value)) input.append(this._element("option", { value, text: `${value} (not in this graph)` }));
             input.value = value ?? "";
+        } else if (field.choices?.length) {
+            input = this._element("select", { ...attributes, onchange: () => set(choices[input.selectedIndex]) });
+            const choices = field.choices.includes(value) || value === undefined ? field.choices : [value, ...field.choices];
+            input.append(...choices.map((choice) => this._element("option", { text: choice === value && choices !== field.choices ? `${choice} (not offered)` : String(choice) })));
+            input.selectedIndex = choices.indexOf(value);
         } else if (typeof value === "boolean") {
             input = this._element("input", { ...attributes, type: "checkbox", onchange: () => set(input.checked) });
             input.checked = value;

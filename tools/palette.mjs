@@ -8,14 +8,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { bundlePath } from './local-build.mjs';
 
 const HELP = `Usage: node tools/palette.mjs node-red <package folder | address...> [options]
+       node tools/palette.mjs comfyui <address | object_info.json> [options]
 
-Lists the nodes of Node-RED packs, so they can be created in LiteGraph.
+Lists the nodes of Node-RED packs or of a ComfyUI server, so they can be created in LiteGraph.
 
   palette.mjs node-red node_modules/@node-red/nodes -o core.json      from installed packages
   palette.mjs node-red http://localhost:1880 -o mine.json             from a running Node-RED
+  palette.mjs comfyui http://127.0.0.1:8188 -o comfy.json             from a running ComfyUI
 
 Options:
   -o, --out <file>   write here (default: standard output); --force replaces a file
@@ -27,7 +30,10 @@ A pack declares its nodes in JavaScript. That code runs here once, in a separate
 access to files, other processes or the environment. It is not cut off from the network: use packs
 you trust. The result is data only. A default value that is new on every start, such as the address
 of a webhook, is left empty. An address is asked for its node list (GET /nodes) and nothing
-else; a Node-RED that needs a login is not supported.`;
+else; a Node-RED that needs a login is not supported.
+
+A ComfyUI list is the server's answer to GET /object_info. It names the models and input files on that
+server, so look at it before you share it. This one needs a build (bun run build).`;
 
 class UsageError extends Error {}
 
@@ -114,6 +120,29 @@ export async function nodeRedPalette(sources, { hide = [] } = {}) {
   return { palette: { litegraph_palette: 1, format: 'node-red', sources: read.map((entry) => entry.source), types }, problems };
 }
 
+/**
+ * The nodes of a ComfyUI server, from its address or a saved answer to /object_info.
+ * @returns {Promise<{palette: object, problems: string[]}>}
+ */
+export async function comfyUIPalette(source, { hide = [] } = {}) {
+  let text;
+  if (/^https?:\/\//i.test(source)) {
+    const address = `${source.replace(/\/+$/, '').replace(/\/object_info$/, '')}/object_info`;
+    const response = await fetch(address, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(60000) });
+    if (!response.ok) throw new Error(`${address} answered ${response.status}`);
+    text = await response.text();
+  } else {
+    if (!exists(source)) throw new UsageError(`${source} was not found`);
+    text = fs.readFileSync(source, 'utf8');
+  }
+  const { Interop, registerInterop } = await import(pathToFileURL(bundlePath('build/litegraph.interop.js')).href);
+  registerInterop({ only: ['comfyui'] });
+  const { problems = [], ...palette } = Interop.readPalette(text) ?? {};
+  if (palette.format !== 'comfyui') throw new Error(`${source} is not a ComfyUI node list (/object_info)`);
+  for (const entry of palette.types) if (hide.includes(entry.type)) entry.hidden = true;
+  return { palette, problems };
+}
+
 export async function main(argv = process.argv.slice(2)) {
   try {
     let parsed;
@@ -127,10 +156,10 @@ export async function main(argv = process.argv.slice(2)) {
       process.stdout.write(`${HELP}\n`);
       return 0;
     }
-    if (format !== 'node-red') throw new UsageError(format ? `no palettes for ${format}: only node-red` : 'say which editor: node-red (--help)');
+    if (!['node-red', 'comfyui'].includes(format)) throw new UsageError(format ? `no palettes for ${format}: only node-red and comfyui` : 'say which editor: node-red or comfyui (--help)');
     if (!sources.length) throw new UsageError('no package folder or address given');
     if (values.out && !values.force && exists(values.out)) throw new UsageError(`${values.out} exists (--force replaces it)`);
-    const { palette, problems } = await nodeRedPalette(sources, { hide: values.hide });
+    const { palette, problems } = await (format === 'comfyui' ? comfyUIPalette(sources[0], { hide: values.hide }) : nodeRedPalette(sources, { hide: values.hide }));
     const text = `${JSON.stringify(palette, null, 1)}\n`;
     if (values.out) fs.writeFileSync(values.out, text);
     else process.stdout.write(text);

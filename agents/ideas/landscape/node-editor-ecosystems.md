@@ -14,7 +14,7 @@ Nodes of every format here can be kept from a pasted graph and placed again sinc
 |---|---|---|---|---|---|---|
 | **Node-RED** | 3 | 5 | Run packs in the runner (decision CE-2) | L | adapt (Apache-2.0) | 24 of 24 flows already run in a probe. Node lists: core and seven packs |
 | **Unreal** Blueprint, Material, Niagara, PCG | 1 | 4, in part | Write-back | M | ref; ueblueprint is MIT | Needs a person with UE5. Not in UE6 |
-| **ComfyUI** | 2, by `ComfyInterop` | 3, and 5 on its own server | Palette from `/object_info` | M | ref (GPL-3.0); data only | CFY-33, X-05 |
+| **ComfyUI** | 3 | 5, on its own server | Queue a workflow there (X-29) | M | ref (GPL-3.0); data only | Node list from the user's `/object_info`. `ComfyInterop` opens a workflow as native nodes |
 | **n8n** | 2 | 3, in part | None planned | L | ref (Sustainable Use License) | Its node definitions may not be bundled |
 | **React Flow**, **Langflow** | 2 | 3 for Langflow | Palette from the templates inside nodes | M | adapt (MIT) | |
 | **Flowise** | 2 | 2 | Keep, do not extend | — | Apache-2.0 | Archived 2026-08-13 |
