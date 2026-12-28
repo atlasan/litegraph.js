@@ -3,11 +3,27 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **ComfyUI workflows beside the other editors.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-comfyui-format.md)
+  * New format `comfyui` in the optional interop module: paste, open, edit, copy and save workflows of versions 0.4 and 1. An unchanged workflow is written back equal.
+  * Build workflows in `apps/compat/` from the node list of your own ComfyUI (`/object_info`), loaded as a file or fetched with `lg palette comfyui <address>`. Choices are menus; a missing model or wire is marked.
+  * Node lists loaded from files are kept in the browser (`InteropWorkbench` option `lists`).
+  * Foreign nodes that are off or bypassed look so (`LiteGraph.Interop.HostLook`).
+  * With `LiteGraph.Interop.PasteDetection` on, Ctrl+V now recognises a ComfyUI workflow. Dropped workflow files open as before.
+
+* **Other editors' graphs: reuse nodes, more node lists, safer copies.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-compatibility-editor-reuse.md)
+  * **Keep in the node list:** any selected nodes of any format become an entry you can place again. In code: `Interop.keep`.
+  * **Seven more Node-RED lists** in `apps/compat/`, turned on as needed: Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random. The report offers the list a pasted flow needs.
+  * **Look:** these nodes have a strip in the other editor's colour and a mark when a needed setting is missing (`LiteGraph.Interop.HostLook`, on).
+  * **Copy:** `LiteGraph.Interop.CopyAsHost` (off; on in `apps/compat/`) makes Ctrl+C give the other editor's own text. `copyInteropText` does it from a button.
+  * **Safer writing:** `Interop.write(…, {verify: true})` reads its text again and reports what did not come back; a credential typed in here is named before it leaves. In a complete Node-RED file, nodes join the tab of the nodes they are wired to.
+  * The page keeps the graph, kept nodes and chosen lists in the browser, and has **New** (undoable).
+  * Changed: nodes whose editor stores no size are at least 110 wide. A field that only looks like a credential, such as Email's `token` setting with its default, is no longer emptied.
+
 * **Build Node-RED flows here.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-25-compatibility-editor.md)
   * New page `apps/compat/`: pick Node-RED nodes from their own list, set and wire them, and save a file that Node-RED runs. The nodes do not run in LiteGraph.
   * `InteropWorkbench` in the optional interop module puts the same toolbar, node list and inspector into your own page.
   * `Interop.addPalette`, `paletteTypes`, `paletteType`, `onChange` and `create`; `Interop.write(graph, {format, complete: true})` writes a whole file instead of nodes to paste.
-  * `lg palette node-red <folder or address>` makes the node list of any pack.
+  * `lg palette node-red <folder or address>` makes the node list of any pack. `--hide <type>` keeps a node out of view.
   * A pasted Node-RED flow gets the right inputs for node types on a loaded list, instead of guessed ones. An edited `outputs`, `name` or the rules of a Switch change the node at once.
 
 * **Editor feedback from nunuStudio, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback-2.md)

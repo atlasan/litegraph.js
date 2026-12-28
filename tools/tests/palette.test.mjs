@@ -30,7 +30,7 @@ const pack = (html, name = 'node-red-contrib-fixture') => {
 const declaration = `<script type="text/javascript">
   const shared = SomePageGlobal.make({ a: 1 });
   RED.nodes.registerType('fixture', { category: 'function', color: '#aabbcc', paletteLabel: 'Fixture', inputs: 1, outputs: 2,
-    defaults: { name: { value: '_DEFAULT_' }, count: { value: 3, required: true, validate: (v) => v > 0 }, server: { type: 'fixture-server' } },
+    defaults: { name: { value: '_DEFAULT_' }, count: { value: 3, required: true, validate: (v) => v > 0 }, server: { type: 'fixture-server' }, spare: { type: 'fixture-server', required: false } },
     credentials: { token: { type: 'password' } }, oneditprepare() { $('#x').show(); } });
   RED.nodes.registerType('fixture-server', { category: 'config', defaults: { host: { value: '' } } });
   RED.nodes.registerType('keyed', { category: 'function', paletteLabel: 'node-red:keyed.label', inputs: 0, outputs: 1 });
@@ -45,11 +45,19 @@ test('reads ports, settings, references, credentials and help; the runtime half 
   const [fixture, server, keyed] = palette.types;
   assert.deepEqual(fixture, {
     type: 'fixture', title: 'Fixture', category: 'function', module: 'node-red-contrib-fixture', color: '#aabbcc', description: 'Counts things & more.', inputs: 1, outputs: 2, credentials: ['token'],
-    fields: { name: { value: '' }, count: { value: 3, required: true }, server: { ref: 'fixture-server' } },
+    fields: { name: { value: '' }, count: { value: 3, required: true }, server: { ref: 'fixture-server' }, spare: { ref: 'fixture-server', optional: true } },
   });
   assert.equal(server.config, true);
   assert.equal(keyed.title, 'keyed');
   assert.match(stderr, /2 nodes and 1 configuration nodes/);
+});
+
+test('a default made up on every start is left empty, and a type can be hidden', async () => {
+  const folder = pack(`<script>RED.nodes.registerType('hook', { category: 'x', inputs: 0, outputs: 1, defaults: { address: { value: Math.random().toString(36), required: true }, size: { value: 3 } } });
+    RED.nodes.registerType('own', { category: 'config' });</script>`);
+  const { status, stdout, stderr } = await run(['node-red', folder, '--hide', 'own']);
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(JSON.parse(stdout).types.map(({ type, fields, hidden }) => [type, fields, !!hidden]), [['hook', { address: { value: '', required: true }, size: { value: 3 } }, false], ['own', {}, true]]);
 });
 
 test('a pack\'s code gets no files, processes or environment, even outside node:vm', async () => {
@@ -99,6 +107,26 @@ test('asks a running Node-RED for its node list', async () => {
     const refused = await run(['node-red', address]);
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /needs a login/);
+  } finally {
+    server.close();
+  }
+});
+
+test('reads the node list of a ComfyUI server or a saved one', async () => {
+  const file = fileURLToPath(new URL('../../test/fixtures/interop/comfyui-object-info.json', import.meta.url));
+  const asked = [];
+  const server = http.createServer((request, response) => { asked.push(request.url); response.end(fs.readFileSync(file)); });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  try {
+    const [served, saved, wrong] = await Promise.all([run(['comfyui', `http://127.0.0.1:${server.address().port}/`]), run(['comfyui', file]), run(['comfyui', path.join(path.dirname(file), 'node-red-flows.txt')])]);
+    assert.equal(served.status, 0, served.stderr);
+    assert.deepEqual(asked, ['/object_info']);
+    assert.equal(saved.stdout, served.stdout);
+    const palette = JSON.parse(served.stdout);
+    assert.deepEqual([palette.format, palette.types.length], ['comfyui', 7]);
+    assert.match(served.stderr, /not read: DynamicNode/);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stderr, /not a ComfyUI node list/);
   } finally {
     server.close();
   }

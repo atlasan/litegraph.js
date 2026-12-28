@@ -1408,20 +1408,24 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 | BaklavaJS (`baklava`), versions 1 and 2: `editor.save()` | yes; subgraph definitions are kept but not shown | yes, equal when unchanged; titles, settings, places and wires are included |
 | JSON Canvas (`json-canvas`): Obsidian's `.canvas` files | yes; cards keep size, colour and text, groups are groups | yes, as BaklavaJS, with text, size, colour and groups |
 | n8n (`n8n`): exported or copied workflows | yes; sticky notes around nodes are groups, others show their text | yes, as BaklavaJS, with notes and on/off; a new title also changes the wires and expressions that name the node |
+| ComfyUI (`comfyui`): saved workflows, versions 0.4 and 1 | yes; muted and bypassed nodes look so; reroutes and the insides of subgraphs are kept but not shown | yes, equal when unchanged; titles, values, places, sizes, wires, groups, mute and bypass are included |
 | Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
 
 - **In the editor:** right-click the canvas → **Paste from another editor…**, paste, check the report, **Add to graph**. **Copy as Node-RED…** (or the name of another editor) appears once the graph has nodes of that format; it writes the selected ones, or all of them. A node's menu has **Show original data** and the same copy command. `editor_build.html` has this turned on.
 - **Ctrl+V:** with `LiteGraph.Interop.PasteDetection` on, Ctrl+V looks at the system clipboard. A graph it recognises lands at the pointer; notes such as removed credentials show as a notice, and a text it cannot read opens the dialog. Anything else pastes LiteGraph's own copy. Text fields and Ctrl+Shift+V work as before.
 - **Copy:** with `LiteGraph.Interop.CopyToSystemClipboard` on, copied nodes also go to the system clipboard as text. Turn it on together with paste detection: then the newest copy always wins, and nodes can be pasted into LiteGraph on another site, where they are checked like an opened file.
-- **Defaults:** both are off for library users and on in `editor_build.html`. A host turns them on for its users with `LiteGraph.settings.load({litegraph_settings: 1, values: {"LiteGraph.Interop.PasteDetection": true, "LiteGraph.Interop.CopyToSystemClipboard": true}}, {asDefaults: true})`.
+- **Copy for the other editor:** with `LiteGraph.Interop.CopyAsHost` on, Ctrl+C on nodes that all belong to one editor puts that editor's own text on the system clipboard, ready to paste there. LiteGraph reads the same text back. A mixed selection is copied as LiteGraph nodes. It is off by default and on in the [compatibility editor](#create-nodes-of-another-editor).
+- **Look:** a strip on the left has the colour the other editor gives the node, and a small triangle marks one that lacks a setting it needs, as far as a loaded node list knows. `LiteGraph.Interop.HostLook` (on) turns both off.
+- **Defaults:** paste detection and the clipboard copy are off for library users and on in `editor_build.html`. A host turns them on for its users with `LiteGraph.settings.load({litegraph_settings: 1, values: {"LiteGraph.Interop.PasteDetection": true, "LiteGraph.Interop.CopyToSystemClipboard": true}}, {asDefaults: true})`.
 - **Dropped files:** a `.json`, `.txt` or `.canvas` file with a recognised graph, dropped on empty canvas, opens the dialog with **Add to graph** and **Replace graph** (each one undo step). Other files open as before. `LiteGraph.Interop.FileDrop` (on) turns this off.
 - **These nodes do not run.** Every node of a format has the type `interop/<format>`. What the other editor called it and its original data are in `node.interop`, saved with the graph; its own settings are in `node.properties`. A graph opened without the module keeps them as missing nodes.
 - **Several wires into one input:** a LiteGraph input holds one link, so such an input gets one slot per wire, and writing joins them again.
 - **Reports:** what cannot be shown as it was is listed in `issues` (`{level, code, message, node?}`): wires to nodes that were not copied, wires from a node to itself, guessed inputs.
 - **Flows with a name or view** (Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, n8n) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
-- **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them.
+- **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them. A credential typed in here later is written with the graph, and the report says so (`secrets-included`).
+- **Checked output:** `Interop.write(graph, {format, verify: true})` reads its own text again and reports nodes or wires that did not come back (`not-verified`). The dialogs and the compatibility editor always do this. It cannot tell whether the other editor accepts the text.
 - **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
-- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas` or `n8n`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
 - **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
 - **An app built on React Flow** needs only a profile that says where its titles, ports and settings are. Everything left out works as in React Flow:
 
@@ -1442,19 +1446,26 @@ Limits of Rete and Drawflow: they have no on/off state either. The program finds
 
 Limits of BaklavaJS and JSON Canvas: no on/off state. BaklavaJS 1 does not say which ports are inputs: ports without a wire are shown as inputs, and the report counts them. In JSON Canvas a title is the first line of a text card or the label of a group; files and links have none to change. Wires to a group are kept but not shown. Cards are free text, so credentials in them are not found.
 
+Limits of ComfyUI: a file lists the values of a node without their names. They are numbered until a [node list](#create-nodes-of-another-editor) of your ComfyUI is loaded. An input that belongs to a value is a socket only when the file has a wire on it. Moving a node leaves its reroutes where they were. Copied nodes are a small workflow of their own, which ComfyUI opens as a new workflow and does not add to the open one. Seeds above 9007199254740991 lose their last digits, as in every JavaScript program.
+
+ComfyUI has two ways in. This one keeps a workflow as it is, beside graphs of other editors. `ComfyInterop`, in the full and extensions bundles, turns a workflow into the graph itself, for hosts with node classes of the same names. A workflow file dropped on a normal canvas is still opened that way. Only the canvas of an `InteropWorkbench` takes it as foreign nodes.
+
 Limits of n8n: a workflow does not list the ports of its nodes. They come from its wires and from well-known node types; a node without an incoming wire may show an input it does not have. n8n needs unique names, so a title already in use gets a number. Renaming follows `$('Name')`, `$items('Name')`, `$node["Name"]` and `$node.Name`; a name put together in code is not found. Credentials are removed by field and header name; a key written inside code or a prompt is not.
 
 ### Create nodes of another editor
 
-`apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node list of Node-RED 4.1.
+`apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node lists of Node-RED 4.1 and seven of its packs, and nodes you keep, for every format.
 
 - **Left:** the node list. Click an entry to add it in the middle of the view, or drag it onto the canvas. Configuration nodes, such as an MQTT broker, are ordinary boxes without wires.
+- **Node lists**, under it: turn on the lists you need (Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random), or load your own (**Load a list…**). Loaded lists are kept in this browser until you remove them. When a graph has nodes of a list that is off, the report offers to turn it on.
+- **Keep in the node list:** select one or more nodes and keep them, with their settings and the wires between them. They become one entry under *Kept*. This also works for formats that have no node list, such as n8n or Langflow: paste a graph, keep its nodes, build with them. Credentials and wires to other nodes are left out. **Save my kept** writes them as a node list for someone else. Kept Unreal nodes can be placed but not written back.
 - **Right:** *Node* edits the settings, each as one undo step. Lists and objects are JSON. *Original* shows what the other editor will get. *Report* lists what is missing, such as an empty required setting.
-- **Top:** **Copy as…** gives nodes to paste into the other editor. **Save file** writes a complete file: nodes without a tab get one, because Node-RED runs only what is on a tab. **Paste…** and **Open…** work for every format above.
+- **Top:** **Copy** gives the selected nodes, or all, to paste into the other editor. **Save file** writes a complete file: nodes without a tab join the tab of the nodes they are wired to, or get a new one, because Node-RED runs only what is on a tab. **Paste…** and **Open…** work for every format above. **New** empties the canvas, and Ctrl+Z brings it back.
+- **After a reload** the graph, the kept nodes and the chosen lists come back. They are stored in this browser and sent nowhere. That includes a password typed into a setting, so enter those in the other editor.
 
-The nodes do not run here, and passwords and tokens are entered in Node-RED.
+The nodes do not run here. The marks and the report follow the rules Node-RED uses for its own red triangles: required settings that are empty, and missing configuration nodes. A pack's own checks in code are not known here.
 
-**Your own packs:** make a node list and choose **Load node list…**. The first command reads an installed package, the second asks a running Node-RED without a login:
+**Your own packs:** make a node list and choose **Load a list…**. The first command reads an installed package, the second asks a running Node-RED without a login:
 
 ```bash
 node tools/palette.mjs node-red node_modules/node-red-contrib-moment -o moment.json
@@ -1464,7 +1475,17 @@ node tools/palette.mjs node-red node_modules/node-red-contrib-moment -o moment.j
 node tools/palette.mjs node-red http://localhost:1880 -o mine.json
 ```
 
-A pack declares its nodes in JavaScript. The command (also `./lg.sh palette`) runs that code once, in a separate process without files, other processes or your environment. It can still reach the network, so use packs you trust. The node list is data only, and loading one runs nothing.
+A pack declares its nodes in JavaScript. The command (also `./lg.sh palette`) runs that code once, in a separate process without files, other processes or your environment. It can still reach the network, so use packs you trust. The node list is data only, and loading one runs nothing. A default the pack makes up anew each time, such as a webhook address, is left empty. `--hide <type>` keeps a node known but out of the list.
+
+**ComfyUI:** the list comes from your own server and is not shipped. Open `http://127.0.0.1:8188/object_info` in a browser, save the page as a file, and choose **Load a list…**. Or let the command ask the server (it needs a build):
+
+```bash
+node tools/palette.mjs comfyui http://127.0.0.1:8188 -o my-comfyui.json
+```
+
+- Models, samplers and other choices become menus. A workflow that names a model your server does not have gets a mark, and so does a needed input without a wire.
+- The list names the models and input files on that server: look at it before you share it.
+- Nodes with inputs that grow or change, and nodes with widgets of their own, are left out, and the report names them. Such nodes can still be pasted and [kept](#create-nodes-of-another-editor).
 
 **In your own page:** the parts of that editor are one component. Leave out the elements you do not need:
 
@@ -1472,7 +1493,12 @@ A pack declares its nodes in JavaScript. The command (also `./lg.sh palette`) ru
 import { Interop, InteropWorkbench, registerInterop } from "@litegraph/litegraph/interop";
 registerInterop({ canvas });
 Interop.addPalette(await (await fetch("node-red-core.json")).json());    // returns a function that removes it
-const workbench = new InteropWorkbench(canvas, { toolbar, palette, inspector, format: "node-red" });
+const workbench = new InteropWorkbench(canvas, { toolbar, palette, inspector, format: "node-red",
+    packs: [{ id: "mine", title: "My nodes", format: "node-red", load: () => fetch("mine.json").then((r) => r.json()) }],   // lists to turn on
+    kept: { load: () => localStorage.getItem("kept"), save: (text) => localStorage.setItem("kept", text) },                 // where kept nodes go
+    // lists: { load, save }: where node lists loaded from files go; both may be async
+});
+await workbench.setPack("mine", true);
 workbench.dispose();
 ```
 
@@ -1481,10 +1507,13 @@ workbench.dispose();
 ```js
 const { ok, node, issues } = Interop.create(graph, "node-red", "function", { pos: [100, 100] });
 node.setProperty("outputs", 2);                                          // the node gets two outputs
-const { text } = Interop.write(graph, { format: "node-red", complete: true });
+const { text } = Interop.write(graph, { format: "node-red", complete: true, verify: true });
+const { entry } = Interop.keep(graph, [node], { title: "My function" });  // a palette entry; works for every format
+Interop.addPalette({ litegraph_palette: 1, format: "node-red", types: [entry] });
+Interop.create(graph, "node-red", entry.id, { pos: [400, 100] });         // several nodes come back in `nodes`
 ```
 
-Only Node-RED nodes can be created so far. Your own format takes part with the hooks `create` and `changed`; the types are in `src/litegraph.interop.d.ts`.
+Your own format can be kept without extra code. For node lists it takes part with the hooks `create`, `changed`, `check`, `palette` (reads the other editor's own list) and `summary` (lines shown in a node); `detach` clears what ties a kept node to its old file; the types are in `src/litegraph.interop.d.ts`.
 
 ### Convert files on the command line
 
@@ -1512,7 +1541,7 @@ const graph = new LiteGraph.LGraph();
 const { ok, issues } = Interop.load(graph, text);  // adds the nodes; Interop.insert needs a canvas
 ```
 
-For ComfyUI workflows use `ComfyInterop` in the full and extensions bundles.
+ComfyUI workflows work here too; `ComfyInterop` in the full and extensions bundles is the way to open one as native nodes.
 
 ## Changes, saved state and execution state
 

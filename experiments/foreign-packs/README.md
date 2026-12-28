@@ -19,7 +19,7 @@ What follows from it is in the [research record](../../agents/memories/research/
 | `run-node-red.cjs` | Runs them in the real runtime; writes `work/node-red.json` |
 | `run-litegraph.mjs` | Runs them in LiteGraph with the same node files, and compares |
 | `node-red-palette.cjs` | What each pack declares: ports, fields, credentials, and the `RED` calls it makes |
-| `author-flows.mjs` | Builds flows in LiteGraph from the generated node list: every core type, and a wired flow |
+| `author-flows.mjs` | Builds flows in LiteGraph from the generated node list: every core type, a wired flow, the same flow from kept nodes, and every type of the other lists |
 | `check-authored.cjs` | Has the real Node-RED load and run those flows; also the optional local-CI step `--nodered` |
 | `unreal-edit.mjs` | Moves, unwires and copies nodes in Unreal text and reads it again |
 
@@ -40,6 +40,8 @@ Flows built in LiteGraph, given to Node-RED (needs `bun run build` or `npm run b
 ```bash
 node author-flows.mjs && node check-authored.cjs
 ```
+
+The checker uses the packs its Node-RED finds in `work/`. Packs in another folder with a `package.json` are given as the second argument: `node check-authored.cjs work <folder>`. It compares the nodes Node-RED refuses to start with the settings LiteGraph reported as missing.
 
 The Unreal samples are the tests of [ueblueprint](https://github.com/barsdeveloper/ueblueprint) (MIT) at `750c821`. Clone it outside this repository, because Jest would run its `*.spec.js` files, and pass the folder that contains it:
 

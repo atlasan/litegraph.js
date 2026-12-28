@@ -59,6 +59,7 @@ function rfReplaceIds(value, ids) {
 const reactFlowProfile = {
     id: "react-flow",
     title: "React Flow",
+    color: "#ff0072",
     certainty: 0.6, // a profile that knows its nodes is surer
     scale: [1, 1],
     newKey: (key) => `${key || "node"}-${rfRandom(5)}`,
@@ -125,6 +126,7 @@ const langflowProfile = {
     ...reactFlowProfile,
     id: "langflow",
     title: "Langflow",
+    color: "#7c5cff",
     certainty: 0.95,
     scale: [0.75, 0.6],
     newKey: (key) => `${String(key || "Node").replace(/-[A-Za-z0-9]{5}$/, "")}-${rfRandom(5)}`,
@@ -219,6 +221,7 @@ const flowiseProfile = {
     ...reactFlowProfile,
     id: "flowise",
     title: "Flowise",
+    color: "#4f6bed",
     certainty: 0.95,
     scale: [0.75, 0.6],
     newKey: (key) => `${String(key || "node").replace(/_\d+$/, "")}_${1000 + Math.floor(Math.random() * 9000)}`,
@@ -314,6 +317,7 @@ export function reactFlowFormat(profile = {}) {
     return {
         id: tool.id,
         title: tool.title,
+        color: tool.color,
         support: { import: 2, export: 2 },
         scale: tool.scale,
         newKey: (key) => tool.newKey(key),

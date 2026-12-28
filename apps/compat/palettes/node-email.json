@@ -1,0 +1,171 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "node-red-node-email",
+   "version": "5.5.3",
+   "license": "Apache-2.0"
+  }
+ ],
+ "types": [
+  {
+   "type": "e-mail",
+   "title": "e-mail",
+   "category": "social-output",
+   "module": "node-red-node-email",
+   "color": "#c7e9c0",
+   "description": "Sends the msg.payload as an email, with a subject of msg.topic.",
+   "inputs": 1,
+   "outputs": 0,
+   "credentials": [
+    "userid",
+    "password",
+    "global"
+   ],
+   "fields": {
+    "server": {
+     "value": "smtp.gmail.com",
+     "required": true
+    },
+    "port": {
+     "value": "465",
+     "required": true
+    },
+    "authtype": {
+     "value": "BASIC"
+    },
+    "saslformat": {
+     "value": true
+    },
+    "token": {
+     "value": "oauth2Response.access_token"
+    },
+    "secure": {
+     "value": true
+    },
+    "tls": {
+     "value": true
+    },
+    "name": {
+     "value": ""
+    },
+    "dname": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "e-mail in",
+   "title": "e-mail in",
+   "category": "social-input",
+   "module": "node-red-node-email",
+   "color": "#c7e9c0",
+   "description": "The e-mail in node retrieves emails from a POP3 or IMAP server and forwards the email data as a message if it has not already been seen.",
+   "inputs": 0,
+   "outputs": 1,
+   "credentials": [
+    "userid",
+    "password",
+    "global"
+   ],
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "protocol": {
+     "value": "IMAP",
+     "required": true
+    },
+    "server": {
+     "value": "imap.gmail.com",
+     "required": true
+    },
+    "useSSL": {
+     "value": true
+    },
+    "autotls": {
+     "value": "never"
+    },
+    "port": {
+     "value": "993",
+     "required": true
+    },
+    "authtype": {
+     "value": "BASIC"
+    },
+    "verifyCerts": {
+     "value": true
+    },
+    "saslformat": {
+     "value": true
+    },
+    "token": {
+     "value": "oauth2Response.access_token"
+    },
+    "box": {
+     "value": "INBOX"
+    },
+    "disposition": {
+     "value": "Read"
+    },
+    "criteria": {
+     "value": "UNSEEN"
+    },
+    "repeat": {
+     "value": "300",
+     "required": true
+    },
+    "fetch": {
+     "value": "auto"
+    },
+    "inputs": {
+     "value": 0
+    }
+   }
+  },
+  {
+   "type": "e-mail mta",
+   "title": "e-mail mta",
+   "category": "social",
+   "module": "node-red-node-email",
+   "color": "#c7e9c0",
+   "description": "Mail Transfer Agent - listens on a port for incoming SMTP mails.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "port": {
+     "value": "1025",
+     "required": true
+    },
+    "secure": {
+     "value": false
+    },
+    "starttls": {
+     "value": false
+    },
+    "certFile": {
+     "value": ""
+    },
+    "keyFile": {
+     "value": ""
+    },
+    "mtausers": {
+     "value": []
+    },
+    "auth": {
+     "value": false
+    },
+    "authType": {
+     "value": false
+    },
+    "expert": {
+     "value": "{\"logger\":false}"
+    }
+   }
+  }
+ ]
+}

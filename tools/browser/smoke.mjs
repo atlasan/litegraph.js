@@ -640,7 +640,7 @@ async function main() {
                 const covered = [...new Set(manifest.examples.flatMap(example => example.guide?.extensions ?? []))].sort();
                 return { registered, covered };
             })()`);
-            expect(coverage.registered.length === 22 && same(coverage.registered, coverage.covered),
+            expect(coverage.registered.length === 23 && same(coverage.registered, coverage.covered),
                 `extension guide coverage: ${JSON.stringify(coverage)}`);
             await chooseDemo('reroutes');
             await waitFor(`graph.reroutes.size === 2 && graphcanvas.visible_nodes.length === 2 &&
@@ -2116,14 +2116,14 @@ async function main() {
             }
         });
 
-        await step('compatibility editor: build a Node-RED flow from its node list and export it', async () => {
+        await step('compatibility editor: build a Node-RED flow, export it, keep nodes and find the draft again', async () => {
             const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
             try {
                 await browser.send('browsingContext.navigate', { context: tab, url: origin + '/apps/compat/', wait: 'complete' });
                 const result = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
-                    const wait = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((done) => setTimeout(done, 50)); };
+                    const wait = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((done) => setTimeout(done, 50)); return !!test(); };
                     await wait(() => document.body.dataset.ready);
-                    const button = (text) => [...document.querySelectorAll('#palette button')].find((entry) => entry.textContent === text);
+                    const button = (text) => [...document.querySelectorAll('#palette .lg-interop-types button')].find((entry) => entry.textContent === text);
                     button('inject').click();
                     const data = new DataTransfer(), box = canvas.canvas.getBoundingClientRect();
                     button('debug').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
@@ -2138,10 +2138,32 @@ async function main() {
                     const [flowTab, from, to] = JSON.parse(text);
                     // inserted nodes snap to the 10 px grid
                     const shown = Math.hypot(debug.pos[0] - (box.right - box.x - 160) / canvas.ds.scale + canvas.ds.offset[0], debug.pos[1] - 60 / canvas.ds.scale + canvas.ds.offset[1]);
-                    return JSON.stringify({ types: [flowTab.type, from.type, to.type], wired: from.wires[0][0] === to.id, name: to.name, title: debug.title, issues: issues.length, near: shown < 8, sized: canvas.canvas.clientWidth > 300 });
+                    return JSON.stringify({ types: [flowTab.type, from.type, to.type], wired: from.wires[0][0] === to.id, name: to.name, title: debug.title, issues: issues.length, near: shown < 8, sized: canvas.canvas.clientWidth > 300,
+                        draft: await wait(() => localStorage.getItem('litegraph.compat.draft')?.includes('"Out"')) });
                 })()` });
-                expect(result.type === 'success' && same(JSON.parse(result.result.value), { types: ['tab', 'inject', 'debug'], wired: true, name: 'Out', title: 'Out', issues: 0, near: true, sized: true }),
+                expect(result.type === 'success' && same(JSON.parse(result.result.value), { types: ['tab', 'inject', 'debug'], wired: true, name: 'Out', title: 'Out', issues: 0, near: true, sized: true, draft: true }),
                     `compatibility editor: ${JSON.stringify(result.result ?? result.exceptionDetails?.text)}`);
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/apps/compat/', wait: 'complete' });
+                const again = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    const wait = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((done) => setTimeout(done, 50)); return !!test(); };
+                    await wait(() => document.body.dataset.ready);
+                    const draft = graph._nodes.map((node) => node.title);
+                    canvas.selectNodes(graph._nodes);
+                    workbench.keep('Pair');
+                    const kept = document.querySelector('#palette .lg-interop-types button');
+                    const title = kept.textContent;
+                    kept.click();
+                    const list = [...document.querySelectorAll('#palette .lg-interop-lists input[type=checkbox]')].find((input) => !input.checked);
+                    const before = workbench.activePacks.length;
+                    list.click();
+                    const listed = await wait(() => workbench.activePacks.length === before + 1);
+                    const made = { nodes: graph._nodes.length, wires: Object.keys(graph.links).length };
+                    const remembered = JSON.parse(localStorage.getItem('litegraph.compat.lists'))?.length === before + 1;
+                    localStorage.clear();
+                    return JSON.stringify({ draft, title, ...made, listed, remembered });
+                })()` });
+                expect(again.type === 'success' && same(JSON.parse(again.result.value), { draft: ['inject', 'Out'], title: 'Pair', nodes: 4, wires: 2, listed: true, remembered: true }),
+                    `compatibility editor after a reload: ${JSON.stringify(again.result ?? again.exceptionDetails?.text)}`);
             } finally {
                 await browser.send('browsingContext.close', { context: tab }).catch(() => {});
             }

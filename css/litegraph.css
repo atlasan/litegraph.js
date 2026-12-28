@@ -1624,6 +1624,11 @@
 .lg-interop-types, .lg-interop-body { flex: 1; min-height: 0; overflow: auto; }
 .lg-interop summary { cursor: pointer; padding: 4px 0; color: var(--lg-panel-muted, #a0a0a0); }
 .lg-interop details button { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 2px; text-align: left; }
+.lg-interop summary::first-letter { text-transform: uppercase; }
+.lg-interop-lists { flex: none; max-height: 45%; overflow: auto; border-top: 1px solid var(--lg-panel-input-border, #4a4b4d); }
+.lg-interop .lg-interop-lists label { grid-template-columns: auto minmax(0, 1fr); }
+.lg-interop-kept { display: flex; gap: 2px; }
+.lg-interop .lg-interop-kept button:last-child { width: auto; }
 .lg-interop-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; background: #888; }
 .lg-interop [role="tablist"] { display: flex; gap: 4px; }
 .lg-interop [role="tab"][aria-selected="true"] { border-color: var(--lg-panel-accent, #6f9bd1); }

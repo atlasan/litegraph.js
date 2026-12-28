@@ -72,9 +72,9 @@ describe('shared', () => {
     test('registering is explicit, by format, and repeatable', () => {
         expect(registerInterop()).toEqual([]);
         expect(() => registerInterop({ only: ['nope'] })).toThrow(/nope/);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'drawflow', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete', 'unreal']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'comfyui', 'drawflow', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete', 'unreal']);
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', false);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'drawflow', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'comfyui', 'drawflow', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete']);
         expect(Interop.read(unrealText).issues[0].code).toBe('unknown-format');
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', true);
         expect(Interop.read(unrealText).ok).toBe(true);
@@ -576,6 +576,12 @@ describe('dropped files', () => {
         canvas.onDropItem = onDropItem;
         const file = new dom.window.File([text], name);
         canvas.processDrop({ preventDefault() {}, clientX: 50, clientY: 60, dataTransfer: { types: ['Files'], files: [file] } });
+        // as long as reading a file takes here, then a moment for what follows it
+        await new Promise((done) => {
+            const reader = new dom.window.FileReader();
+            reader.onloadend = done;
+            reader.readAsText(file);
+        });
         await new Promise((done) => setTimeout(done, 30));
         return document.getElementById('interop-import-panel');
     };

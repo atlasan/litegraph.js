@@ -167,6 +167,7 @@ function unrealPorts(object) {
 export const unrealFormat = {
     id: "unreal",
     title: "Unreal Engine",
+    color: "#1b6ec2",
     support: { import: 1, export: 0 },
 
     detect(text) {
