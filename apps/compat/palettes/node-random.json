@@ -1,0 +1,41 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "node-red-node-random",
+   "version": "0.4.1",
+   "license": "Apache-2.0"
+  }
+ ],
+ "types": [
+  {
+   "type": "random",
+   "title": "random",
+   "category": "function",
+   "module": "node-red-node-random",
+   "color": "#E2D96E",
+   "description": "Generates a random number between a low and high value. Defaults to 1 to 10.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "low": {
+     "value": 1
+    },
+    "high": {
+     "value": 10
+    },
+    "inte": {
+     "value": "true"
+    },
+    "property": {
+     "value": "payload",
+     "required": true
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "litegraph_palette": 1,
+ "format": "react-flow",
+ "types": [
+  {
+   "id": "new:input",
+   "type": "input",
+   "title": "Input",
+   "category": "built-in nodes",
+   "description": "One output",
+   "sample": "{\"nodes\": [{\"id\": \"input\", \"type\": \"input\", \"position\": {\"x\": 0, \"y\": 0}, \"data\": {\"label\": \"Input\"}}], \"edges\": []}"
+  },
+  {
+   "id": "new:default",
+   "type": "default",
+   "title": "Default",
+   "category": "built-in nodes",
+   "description": "One input and one output",
+   "sample": "{\"nodes\": [{\"id\": \"default\", \"type\": \"default\", \"position\": {\"x\": 0, \"y\": 0}, \"data\": {\"label\": \"Default\"}}], \"edges\": []}"
+  },
+  {
+   "id": "new:output",
+   "type": "output",
+   "title": "Output",
+   "category": "built-in nodes",
+   "description": "One input",
+   "sample": "{\"nodes\": [{\"id\": \"output\", \"type\": \"output\", \"position\": {\"x\": 0, \"y\": 0}, \"data\": {\"label\": \"Output\"}}], \"edges\": []}"
+  }
+ ]
+}

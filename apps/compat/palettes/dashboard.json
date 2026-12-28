@@ -1,0 +1,1077 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "node-red-dashboard",
+   "version": "3.6.6",
+   "license": "Apache-2.0"
+  }
+ ],
+ "types": [
+  {
+   "type": "ui_base",
+   "title": "Dashboard",
+   "category": "config",
+   "module": "node-red-dashboard",
+   "description": "",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "name": {},
+    "theme": {},
+    "site": {}
+   },
+   "hidden": true
+  },
+  {
+   "type": "ui_button",
+   "title": "button",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a button to the user interface.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "passthru": {
+     "value": false
+    },
+    "label": {
+     "value": "button"
+    },
+    "tooltip": {
+     "value": ""
+    },
+    "color": {
+     "value": ""
+    },
+    "bgcolor": {
+     "value": ""
+    },
+    "className": {
+     "value": ""
+    },
+    "icon": {
+     "value": ""
+    },
+    "payload": {
+     "value": ""
+    },
+    "payloadType": {
+     "value": "str"
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    }
+   }
+  },
+  {
+   "type": "ui_dropdown",
+   "title": "dropdown",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a dropdown select box to the user interface.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": ""
+    },
+    "tooltip": {
+     "value": ""
+    },
+    "place": {
+     "value": "Select option"
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "passthru": {
+     "value": true
+    },
+    "multiple": {
+     "value": false
+    },
+    "options": {
+     "value": [
+      {
+       "value": "",
+       "label": ""
+      }
+     ]
+    },
+    "payload": {
+     "value": ""
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_switch",
+   "title": "switch",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a switch to the user interface.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": "switch"
+    },
+    "tooltip": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "passthru": {
+     "value": true
+    },
+    "decouple": {
+     "value": "false"
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    },
+    "style": {
+     "value": ""
+    },
+    "onvalue": {
+     "value": true,
+     "required": true
+    },
+    "onvalueType": {
+     "value": "bool"
+    },
+    "onicon": {
+     "value": ""
+    },
+    "oncolor": {
+     "value": ""
+    },
+    "offvalue": {
+     "value": false,
+     "required": true
+    },
+    "offvalueType": {
+     "value": "bool"
+    },
+    "officon": {
+     "value": ""
+    },
+    "offcolor": {
+     "value": ""
+    },
+    "animate": {
+     "value": false
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_slider",
+   "title": "slider",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a slider widget to the user interface.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": "slider"
+    },
+    "tooltip": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "passthru": {
+     "value": true
+    },
+    "outs": {
+     "value": "all"
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    },
+    "min": {
+     "value": 0,
+     "required": true
+    },
+    "max": {
+     "value": 10,
+     "required": true
+    },
+    "step": {
+     "value": 1
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_numeric",
+   "title": "numeric",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a numeric input widget to the user interface.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": "numeric"
+    },
+    "tooltip": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "wrap": {
+     "value": false
+    },
+    "passthru": {
+     "value": true
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    },
+    "format": {
+     "value": "{{value}}"
+    },
+    "min": {
+     "value": 0,
+     "required": true
+    },
+    "max": {
+     "value": 10,
+     "required": true
+    },
+    "step": {
+     "value": 1
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_text_input",
+   "title": "text input",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a text input field to the user interface. Mode can be regular text, email or color picker.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": ""
+    },
+    "tooltip": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "passthru": {
+     "value": true
+    },
+    "mode": {
+     "value": "text",
+     "required": true
+    },
+    "delay": {
+     "value": 300
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "sendOnBlur": {
+     "value": true
+    },
+    "className": {
+     "value": ""
+    },
+    "topicType": {
+     "value": "msg"
+    }
+   }
+  },
+  {
+   "type": "ui_date_picker",
+   "title": "date picker",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a date picker widget to the user interface.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": "date"
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "passthru": {
+     "value": true
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_colour_picker",
+   "title": "colour picker",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a colour picker to the dashboard.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "format": {
+     "value": "hex"
+    },
+    "outformat": {
+     "value": "string"
+    },
+    "showSwatch": {
+     "value": true
+    },
+    "showPicker": {
+     "value": false
+    },
+    "showValue": {
+     "value": false
+    },
+    "showHue": {
+     "value": false
+    },
+    "showAlpha": {
+     "value": false
+    },
+    "showLightness": {
+     "value": true
+    },
+    "square": {
+     "value": "false"
+    },
+    "dynOutput": {
+     "value": "false"
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "passthru": {
+     "value": true
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_form",
+   "title": "form",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(176, 223, 227)",
+   "description": "Adds a form to user interface.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "options": {
+     "value": [
+      {
+       "value": "",
+       "label": "",
+       "type": "",
+       "required": true
+      }
+     ],
+     "required": true
+    },
+    "formValue": {
+     "value": {}
+    },
+    "payload": {
+     "value": ""
+    },
+    "submit": {
+     "value": "submit"
+    },
+    "cancel": {
+     "value": "cancel"
+    },
+    "topic": {
+     "value": "topic"
+    },
+    "topicType": {
+     "value": "msg"
+    },
+    "splitLayout": {
+     "value": ""
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_text",
+   "title": "text",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(119, 198, 204)",
+   "description": "Will display a non-editable text field on the user interface.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "name": {
+     "value": ""
+    },
+    "label": {
+     "value": "text"
+    },
+    "format": {
+     "value": "{{msg.payload}}"
+    },
+    "layout": {
+     "value": "row-spread"
+    },
+    "className": {
+     "value": ""
+    },
+    "style": {
+     "value": false
+    },
+    "font": {
+     "value": ""
+    },
+    "fontSize": {
+     "value": 16
+    },
+    "color": {
+     "value": "#000"
+    }
+   }
+  },
+  {
+   "type": "ui_gauge",
+   "title": "gauge",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(119, 198, 204)",
+   "description": "Adds a gauge type widget to the user interface.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "gtype": {
+     "value": "gage"
+    },
+    "title": {
+     "value": "gauge"
+    },
+    "label": {
+     "value": "units"
+    },
+    "format": {
+     "value": "{{value}}"
+    },
+    "min": {
+     "value": 0,
+     "required": true
+    },
+    "max": {
+     "value": 10,
+     "required": true
+    },
+    "colors": {
+     "value": [
+      "#00B500",
+      "#E6E600",
+      "#CA3838"
+     ]
+    },
+    "seg1": {
+     "value": ""
+    },
+    "seg2": {
+     "value": ""
+    },
+    "diff": {
+     "value": false
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_chart",
+   "title": "chart",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(119, 198, 204)",
+   "description": "Plots the input values on a chart. This can either be a time based line chart, a bar chart (vertical or horizontal), or a pie chart.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "label": {
+     "value": "chart"
+    },
+    "chartType": {
+     "value": "line"
+    },
+    "legend": {
+     "value": "false"
+    },
+    "xformat": {
+     "value": "HH:mm:ss"
+    },
+    "interpolate": {
+     "value": "linear",
+     "required": true
+    },
+    "nodata": {
+     "value": ""
+    },
+    "dot": {
+     "value": false
+    },
+    "ymin": {
+     "value": ""
+    },
+    "ymax": {
+     "value": ""
+    },
+    "removeOlder": {
+     "value": 1,
+     "required": true
+    },
+    "removeOlderPoints": {
+     "value": ""
+    },
+    "removeOlderUnit": {
+     "value": "3600",
+     "required": true
+    },
+    "cutout": {
+     "value": 0
+    },
+    "useOneColor": {
+     "value": false
+    },
+    "useUTC": {
+     "value": false
+    },
+    "colors": {
+     "value": [
+      "#1F77B4",
+      "#AEC7E8",
+      "#FF7F0E",
+      "#2CA02C",
+      "#98DF8A",
+      "#D62728",
+      "#FF9896",
+      "#9467BD",
+      "#C5B0D5"
+     ]
+    },
+    "outputs": {
+     "value": 1
+    },
+    "useDifferentColor": {
+     "value": false
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_audio",
+   "title": "audio out",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(119, 198, 204)",
+   "description": "Plays audio or text to speech (TTS) in the dashboard.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "voice": {
+     "value": ""
+    },
+    "always": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_toast",
+   "title": "notification",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb(119, 198, 204)",
+   "description": "Shows msg.payload as a popup notification or OK / Cancel dialog message on the user interface.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "position": {
+     "value": "top right"
+    },
+    "displayTime": {
+     "value": "3"
+    },
+    "highlight": {
+     "value": ""
+    },
+    "sendall": {
+     "value": true
+    },
+    "outputs": {
+     "value": 0
+    },
+    "ok": {
+     "value": "OK",
+     "required": true
+    },
+    "cancel": {
+     "value": ""
+    },
+    "raw": {
+     "value": false
+    },
+    "className": {
+     "value": ""
+    },
+    "topic": {
+     "value": ""
+    },
+    "name": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_ui_control",
+   "title": "ui control",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb( 63, 173, 181)",
+   "description": "Allows dynamic control of the Dashboard.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "events": {
+     "value": "all"
+    }
+   }
+  },
+  {
+   "type": "ui_template",
+   "title": "template",
+   "category": "node-red-dashboard/ui_base:ui_base.label.category",
+   "module": "node-red-dashboard",
+   "color": "rgb( 63, 173, 181)",
+   "description": "The template widget can contain any valid html and Angular/Angular-Material directives.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "group": {
+     "ref": "ui_group",
+     "optional": true
+    },
+    "name": {
+     "value": ""
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "format": {
+     "value": "<div ng-bind-html=\"msg.payload\"></div>"
+    },
+    "storeOutMessages": {
+     "value": true
+    },
+    "fwdInMessages": {
+     "value": true
+    },
+    "resendOnRefresh": {
+     "value": true
+    },
+    "templateScope": {
+     "value": "local"
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_link",
+   "title": "link",
+   "category": "config",
+   "module": "node-red-dashboard",
+   "color": "rgb( 63, 173, 181)",
+   "description": "The Icon can be defined, as either a Material Design icon (e.g. 'check', 'close') or a Font Awesome icon (e.g. 'fa-fire'), or a Weather icon. You can use the full set of google material icons if you add 'mi-' to the icon name. e.g. 'mi-videogame_asset'.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "name": {
+     "value": "Google"
+    },
+    "link": {
+     "value": "https://www.google.com"
+    },
+    "icon": {
+     "value": "open_in_browser"
+    },
+    "target": {
+     "value": "newtab"
+    },
+    "order": {
+     "value": 0
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_tab",
+   "title": "dashboard tab",
+   "category": "config",
+   "module": "node-red-dashboard",
+   "description": "Tab configuration for Dashboard",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "name": {
+     "value": "node-red-dashboard/ui_tab:ui_tab.label.home"
+    },
+    "icon": {
+     "value": "dashboard"
+    },
+    "order": {
+     "value": 0
+    },
+    "disabled": {
+     "value": false
+    },
+    "hidden": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "ui_group",
+   "title": "dashboard group",
+   "category": "config",
+   "module": "node-red-dashboard",
+   "description": "Group",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "name": {
+     "value": "node-red-dashboard/ui_group:ui_group.label.default"
+    },
+    "tab": {
+     "ref": "ui_tab",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "disp": {
+     "value": true
+    },
+    "width": {
+     "value": 6
+    },
+    "collapse": {
+     "value": false
+    },
+    "disabled": {
+     "value": false
+    },
+    "hidden": {
+     "value": false
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ui_spacer",
+   "title": "spacer",
+   "category": "config",
+   "module": "node-red-dashboard",
+   "color": "#D4F0F8",
+   "description": "If a Class is specified, it will be added to the parent card. This way you can style the card and the elements inside it with custom CSS. The Class can be set at runtime by setting a msg.className string property.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "name": {
+     "value": "spacer"
+    },
+    "group": {
+     "ref": "ui_group",
+     "required": true
+    },
+    "order": {
+     "value": 0
+    },
+    "width": {
+     "value": 0
+    },
+    "height": {
+     "value": 0
+    },
+    "className": {
+     "value": ""
+    }
+   }
+  }
+ ]
+}
