@@ -1521,7 +1521,7 @@ Limits of glTF Interactivity: the nodes do not run here. Binary `.glb` files are
 - **Top:** **Copy** gives the selected nodes, or all, to paste into the other editor. **Save file** writes a complete file: nodes without a tab join the tab of the nodes they are wired to, or get a new one, because Node-RED runs only what is on a tab. **Paste…** and **Open…** work for every format above. **New** empties the canvas, and Ctrl+Z brings it back.
 - **After a reload** the graph, the kept nodes and the chosen lists come back. They are stored in this browser and sent nowhere. That includes a password typed into a setting, so enter those in the other editor.
 
-The nodes do not run here. The marks and the report follow the rules Node-RED uses for its own red triangles: required settings that are empty, and missing configuration nodes. A pack's own checks in code are not known here.
+The nodes do not run here; [`apps/node-red-runner`](../apps/node-red-runner/README.md) runs Node-RED ones. The marks and the report follow the rules Node-RED uses for its own red triangles: required settings that are empty, and missing configuration nodes. A pack's own checks in code are not known here.
 
 **Your own packs:** make a node list and choose **Load a list…**. The first command reads an installed package, the second asks a running Node-RED without a login:
 

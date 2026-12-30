@@ -328,6 +328,14 @@ A failed request answers `{type: "error", data: {message, report?}, requestId}`.
 
 Edits are applied in memory only; nothing is written back to the workflow file.
 
+### Node-RED runner
+
+[`apps/node-red-runner`](../apps/node-red-runner/README.md) runs Node-RED flows, and the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed. No node type runs until `--allow` names it. Its tests on a real Node-RED run when `NODE_RED_DIR` names one:
+
+```bash
+NODE_RED_DIR=<folder> node --test tools/tests/node-red-runner.test.mjs
+```
+
 ## Editor and tester
 
 | Page | Notes |

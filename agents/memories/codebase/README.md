@@ -21,6 +21,7 @@ This is a map for finding things, not a contract; contracts are in [docs/develop
 | `apps/compat/` | Compatibility editor: a thin page around `InteropWorkbench` with node lists in `palettes/` (`index.json` names them; the Node-RED ones are generated). Kept nodes, chosen lists and the draft are in `localStorage` under `litegraph.compat.*` |
 | `apps/tester/` | Browser tester that generates per-node scenarios (also served at `/editor_tester/`) |
 | `apps/runner/` | WebSocket runner: Express + `ws`, one worker per graph, on Node or Bun; `headless/graphrunner/server/index.js` is a shim that starts it |
+| `apps/node-red-runner/` | Runs Node-RED flows with the user's installed Node-RED, in process: `policy.mjs` (types allowed by name), `runner.mjs` (`runFlows`: the runtime with an in-memory storage, no editor), `index.mjs` (command line; LiteGraph files through `convertText`). `tools/tests/node-red-runner.test.mjs` needs `NODE_RED_DIR` for its live part |
 | `vendor/` | Third-party browser libraries (litegl, gl-matrix, audiosynth, midi-parser, dds, sillyclient), formerly `editor/js/libs/`; the GL nodes use the global `gl` |
 | `headless/examples/` | Node scripts that run graphs from `build_node/` |
 | `experiments/` | Bounded probes (`comfy-interop/`, `foreign-packs/`) |

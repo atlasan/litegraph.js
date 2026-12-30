@@ -280,6 +280,8 @@ const EXTRA = {
     fs.symlinkSync(packages, path.join(folder, 'work', 'node_modules'), 'dir');
     let exitCode = 0;
     for (const script of ['author-flows.mjs', 'check-authored.cjs']) exitCode ||= await exec([NODE, script], { cwd: folder, env, log });
+    const live = 'tools/tests/node-red-runner.test.mjs';
+    if (fs.existsSync(path.join(checkout, live))) exitCode ||= await exec([NODE, '--test', live], { cwd: checkout, env: { ...env, NODE_RED_DIR: path.join(packages, 'node-red') }, log });
     const counts = parseNodeRed(fs.readFileSync(log, 'utf8'));
     return { exitCode: exitCode || (counts ? 0 : 1), counts };
   },
