@@ -10,6 +10,11 @@ import { nodePinExtension } from "./node_pin.js";
 import { reroutesExtension } from "./reroutes.js";
 import { linkToolsExtension } from "./link_tools.js";
 import { graphStatusExtension } from "./graph_status.js";
+import { selectionInspectorExtension } from "./selection_inspector.js";
+import { nodePresetsExtension } from "./node_presets.js";
+import { settingsProfilesExtension } from "./settings_profiles.js";
+import { problemsExtension } from "./problems.js";
+import { executionTraceExtension } from "./execution_trace.js";
 
 /**
  * The bundled editor extensions, in registration order. The `full` bundles and the source modules
@@ -28,6 +33,11 @@ export const BUNDLED_EXTENSIONS = [
     reroutesExtension,
     linkToolsExtension,
     graphStatusExtension,
+    selectionInspectorExtension,
+    nodePresetsExtension,
+    settingsProfilesExtension,
+    problemsExtension,
+    executionTraceExtension,
 ];
 
 /**

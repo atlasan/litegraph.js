@@ -500,6 +500,24 @@ The demo *Goal: events by name and a dispatcher* shows all of it. A node of your
 
 `graph.pause()` holds the steps and the clock, and `graph.resume()` goes on where the clock stood. `graph.paused` says which. While paused, `start()`'s loop and `step()` do nothing, events still work, and a direct `runStep()` takes one step of `fixedtime_lapse`. A host that calls `runStep()` for every frame checks `graph.paused` itself. Nodes get `onPause` and `onUnpause`; the root graph emits `graph-paused` and `graph-resumed`. Stopping ends a pause. In the editor, the status chip has Pause and Resume.
 
+### Tracing a run
+
+`ExecutionTrace` records which nodes of a document run, in what order, for how long and with what error, inside subgraphs too. It is in the core, so it also works without a canvas.
+
+```js
+const trace = new ExecutionTrace(graph, { limit: 500 });
+trace.start();
+graph.runStep();
+trace.stop();
+trace.summary(); // per node: { path, title, type, executions, actions, dropped, errors, ms, selfMs, maxMs, lastMs }
+trace.entries(); // the last 500 calls: { seq, kind, path, scope, depth, start, ms, selfMs, error, reason }
+```
+
+- `ms` includes the nodes a node called, `selfMs` does not. Entries are in the order the calls ended; `depth` and `start` give the nesting.
+- `kind` is `execute`, `action`, or `dropped` for a run the execution rules refused, with the `reason`. `dropped: false` leaves those out.
+- It costs nothing until `start()`. While it records, every hook in the process is timed, so read the times as a comparison between nodes.
+- It uses the dispatch tap (`LiteGraph.setDispatchTap`) and passes on to a tap that was set before. Values are not recorded.
+
 ### Essential nodes at a glance
 
 The Essential packs hold what most graphs need. Every type explains itself in the editor, with a use, an example and typed slots. The tables of each family below list only what to watch for.
@@ -885,6 +903,20 @@ Extensions register value types as `ctx.valueTypes.register(...)`, and they are 
 
 Each edit is one undo step, and a drag (scrub, slider, colour picker) is one step too. The panel updates when the node changes on the canvas. Its ⌖ button makes it follow the selection (setting `LiteGraph.Panel.FollowSelection`, which is on in the Editor).
 
+**Several items at once:** select two or more nodes, groups or reroutes and press Alt+I, or choose **Edit selection…** in a menu. While Details follows the selection it changes to this panel by itself (setting `LiteGraph.Panel.InspectSelection`).
+- It shows the fields that the selected items share. **mixed** marks a field whose values differ: the field shows the first item's value, the tooltip lists the others, and a click gives that value to all.
+- Each edit is one undo step. A field changes only the items it applies to: Mode the nodes, Colour nodes and groups, X and Y everything that is not pinned. Properties are those every selected node has, with the same type.
+- In code: `showSelectionInspector(canvas)`, and `registerSelectionField({id, label, kinds, info, get, set})` for a field of your own. `registerPanelSection` with `panel: "selection"` adds a section; `ctx.items` holds the items.
+
+**Presets:** right-click a node and choose **Presets → Save as preset…** to keep its values under a name, then apply them to other nodes of its type. Details has the same list. Applying one is one undo step, also for several selected nodes.
+- They are the setting `LiteGraph.Node.Presets`, so settings files carry them. Properties whose name suggests a password, token or key are never saved.
+- A node type brings its own with `static presets = { Loud: { properties: { gain: 2 } } }`.
+- In code: `listNodePresets(type)`, `saveNodePreset(node, name)`, `applyNodePreset(nodes, name)`, `removeNodePreset(type, name)`.
+
+**Problems panel** (Alt+P): the errors, warnings and notes of the document, live. The → button shows the node, also inside a subgraph; some problems offer a fix. It lists `graph.diagnostics`, so what a host or pack reports there appears too. `LiteGraph.Problems.Show` sets the level, `LiteGraph.Problems.Highlight` the outlines on the canvas.
+
+**Trace panel** (Alt+T): press **Record** and run the graph to see which nodes ran, how often and how long, and the last calls in order. It stops when it closes. See [Tracing a run](#tracing-a-run) for the same in code, and `LiteGraph.Trace.*` for its limits.
+
 **Options panel:** opened with "Options" in the canvas menu (`LiteGraph.showCanvasOptions`). It has three tabs:
 - **Graph:** the execution model, with help and document facts.
 - **Canvas:** this canvas's options with labels, tooltips and categories (`LGraphCanvas.optionInfo`). "Save canvas as defaults" writes them to `LiteGraph.Canvas.Defaults`, which new canvases apply.
@@ -903,6 +935,11 @@ Each edit is one undo step, and a drag (scrub, slider, colour picker) is one ste
 - **Startup file:** `asDefaults: true` makes the file's values the defaults: what the user changed still wins and nothing is stored. The editor does this with `?settings=<url>` (same origin only), or `?settings` alone for a `settings.json` beside the page. A host calls `LiteGraph.settings.load(file, {asDefaults: true})` itself.
 - Example: [apps/editor/settings/classic-reroute-gestures.lgsettings.json](../apps/editor/settings/classic-reroute-gestures.lgsettings.json) brings back the reroute gestures from before the reroute editing work.
 - **Writing settings:** every setting needs a `name`, a `type`, a `tooltip` (what each value does, and what off means) and a valid `default`; combo options are `{text, value}` and numbers have `min` and `max`. Stored state that is not a preference is `hidden: true`. A toggleable extension needs a `description`, which its enable switch shows as its tooltip. `test/settings-quality.test.js` checks all of this for the core and the bundled extensions.
+
+**Settings profiles** (Options → **Profiles**) are named settings files to switch between. **Save settings as profile…** keeps what you changed; **Use** sets every setting to the profile's value, or to its default when the profile does not name it.
+- What you had changed before a switch is kept as the profile *Before the last switch*.
+- A profile can switch other extensions on and off. It never sets hidden state such as favourites, settings marked `fromFile: false`, or `allow_scripts`.
+- A host brings its own: `getSettingsProfiles().register("Teaching", file)`, with a settings file as above. Users can switch to it but not change it. `use(name)`, `save(name)`, `add(name, file)`, `list()` and `remove(name)` do the rest.
 
 **Map and list settings** (Options → Settings) show a table instead of a JSON box: **Quick node keys** (`LiteGraph.Canvas.QuickNodes`) is a key → node type table with a picker of the registered node types; **Active link styles** (`LiteGraph.Canvas.LinkStyles`) and **Slots whose links stay hidden** (`LiteGraph.Canvas.HiddenLinkTypes`) are ordered lists. A row that is not valid (an empty or duplicate key, a duplicate item) is flagged and the value is not saved until it is fixed; a name that is not registered (yet) only gets a warning, because an extension may register it later. Entries that are not text, such as the map under a node filter's name in Quick node keys, stay as they are, and **Edit as JSON** shows the raw value. The stored value and settings files are the same JSON as before. A setting of your own asks for the same editors in its definition: `{id, type: "json", editor: "map" | "list", editorOptions: {keyLabel, valueLabel, itemLabel, choices, warnUnknown, keyCase, validateKey, validateValue, addLabel}}`, where `choices` is an array, a function, or one of `nodeTypes`, `linkStyles`, `slotTypes`.
 
@@ -1384,7 +1421,7 @@ Native editing keys (select all, copy, paste, delete, undo and redo) use the cor
 
 ## Extensions
 
-In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, View Tools, Reroute editing or Link tools on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
+In the bundled editor, use **Options → Settings → Extensions** to switch the bundled extensions on or off, for example Auto Connect, Graph Status, Reroute editing, Selection Inspector, Node Presets, Settings Profiles, Problems Panel or Execution Trace. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
 
 If a saved shortcut points to an inactive extension command, the shortcut uses an applicable default while the extension is off. **Keyboard Shortcuts** shows the inactive assignment and the current fallback. Re-enabling the extension restores the saved assignment. An explicitly unbound key stays unbound.
 

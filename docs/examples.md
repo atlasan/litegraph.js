@@ -14,7 +14,7 @@ Run `npm run editor` and open `/editor/editor_build.html`. Open **Workflows → 
 
 ## Editor lessons
 
-The modern editor loads all nine editor extensions. These lessons show where to find their tools and give you a workflow to practice with.
+The modern editor loads all the bundled editor extensions. These lessons show where to find their tools and give you a workflow to practice with.
 
 | Lesson | Tools to try |
 |---|---|
@@ -26,6 +26,7 @@ The modern editor loads all nine editor extensions. These lessons show where to 
 | Copy and paste | Duplicate connected nodes and use F2 to rename the copy. |
 | Node execution modes and Bypass | Use the graph status chip, inspect the node pin and try a different execution mode. |
 | Node packs and missing-node repair | Replace an old selector through the Missing nodes panel while keeping its input link. |
+| Edit many, find problems, trace a run | Edit three nodes at once, save a preset, find a broken text in the Problems panel, see which nodes take the time, and switch settings profiles. |
 
 ## Legacy and minimal editors
 

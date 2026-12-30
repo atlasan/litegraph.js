@@ -41,11 +41,13 @@ Essentials, in order:
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
-Quality of life, next: mixed-selection inspector (Q5, X-14); property presets and named settings profiles (Q3, X-11, X-12); an editor view of the diagnostics store; execution trace (Q7), then the flow debugger (FLW-16).
+Quality of life: the mixed-selection inspector (Q5), presets and settings profiles (Q3), the Problems panel and the execution trace (Q7) are done ([record](../executions/2026-12-30-tool-panels-and-trace.md)). Next is the flow debugger (FLW-16): breakpoints and stepping, whose implementation was deferred by the user.
 
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
+
+**Tool panels and execution trace (2026-12-30), done:** Selection Inspector, Node Presets, Settings Profiles, Problems Panel and Execution Trace, each a bundled extension with its own settings (X-11, X-12, X-14, USE-34). [Record](../executions/2026-12-30-tool-panels-and-trace.md)
 
 **Node-RED runner (2026-12-30), done:** `apps/node-red-runner` runs flows with the installed Node-RED (C6). Not checked: Node-RED 4.1. LiteGraph nodes do not take part in a flow. [Record](../executions/2026-12-30-node-red-runner.md)
 
@@ -91,11 +93,18 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 | C4 | Does Unreal Engine 5 accept a Blueprint written here? | Needs a person with UE5; stays experimental until then | Unreal write-back |
 | C8 | Does a workflow built here run in a real ComfyUI? | Load your `/object_info` in `apps/compat/`, build one workflow and queue it | Removes the untested note on ComfyUI |
 
+**Choose what comes next**
+
+| ID | Question | Recommendation | Unblocks |
+|---|---|---|---|
+| REL-1 | Push `LG/dev` to GitHub and prepare the next 0.18.3 candidate from it? | Yes: everything under Unreleased, with a full local CI run | Finishing 0.18.3 |
+| FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
+
 **Allow a removal**
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| CL-2 | Remove the 13 worktrees and their branches that rc.5 brought into `master`? | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
+| CL-2 | Remove the 14 worktrees and their branches that rc.5 brought into `master`? | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
 | CL-4 | Delete `LG/dev_priorities_refresh` and `LG/dev_nunu-status` on GitHub? Approved 2026-12-30, but agents may not delete remote branches | The user deletes both on GitHub | The same |
 
 ## 0.18.1 legacy editor restoration and editor polish
@@ -403,7 +412,7 @@ Open decisions: see D8 below and the [plan](2026-11-22-event-integration.md#open
 - the node details panel;
 - panel editors and sections.
 
-Follow-ups: movable, dockable and configurable panels (X-13), multi-node editing, property presets (X-11), settings profiles (X-12).
+Follow-ups: movable, dockable and configurable panels (X-13). Multi-node editing (X-14), property presets (X-11) and settings profiles (X-12) are done.
 
 ## Launcher track
 
@@ -529,7 +538,7 @@ Read, show, edit and write graphs of other node editors through one optional ext
 ## Diagnostics store track
 
 - [Plan](2026-12-07-host-runtime-contract.md) row C4, item M8 of the [merged priorities](2026-12-22-merged-priorities.md), on `LG/dev_diagnostics_store` ([record](../executions/2026-12-22-diagnostics-store.md)), paired with nunuStudio `nunu_diagnostics_store`. `graph.diagnostics` (`src/diagnostics.js`): entries `{code, severity, source, path, message, fix?}`, `report`/`clear(source)`/`setProvider`/`refresh`, `diagnostics-changed`; fed by `node-error`, `event-dropped`, `load-report`, dropped links and providers for missing nodes, execution checks and capabilities. Additive and canvas-free; nothing is collected until a host reads it. nunuStudio's diagnostics bar renders the store alone. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/diagnostics.test.js).
-- Open: an editor view of the store (an extension, behind a setting), and C1 `validate` errors reporting into it when reference kinds land.
+- Done since: the Problems panel shows the store in the editor ([record](../executions/2026-12-30-tool-panels-and-trace.md)), and reference kinds report into it through the `references` provider ([record](../executions/2026-12-30-host-stage2.md)).
 
 ## Deferred (each needs its own proposal)
 

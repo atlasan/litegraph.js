@@ -26,10 +26,10 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-08 | Accessibility: keyboard traversal of nodes and slots, ARIA live region, screen-reader outline of the graph | P10 P9 | core | L | — | seed | 2025 improvements ledger |
 | X-09 | Touch and mobile gestures on `CanvasPointer` (pinch zoom, long-press menu, touch-sized hit areas) | P10 P9 | core | M | — | seed | Retires `editor_mobile.html` defaults |
 | X-10 | Runner health and metrics endpoint (runs, step time, worker memory) | P8 | proto | S | — | seed | Fold into X-01 `/features` |
-| X-11 | Node property presets: named value sets per node type, stored as a setting | P10 | ext | S | — | seed | 2025 improvements ledger |
-| X-12 | Settings files and profiles on `LiteGraph.settings`: validated export / import, startup files, named profiles ([card](cards/X-12-settings-files-and-profiles.md)) | P10 | ext | S | — | partly done in R5c: settings files, startup defaults, Export / Import ([record](../executions/2026-12-19-reroutes-r5c.md)); named profiles open | 2025 improvements ledger; FLW-08 |
+| X-11 | Node property presets: named value sets per node type, stored as a setting | P10 | ext | S | — | done ([record](../executions/2026-12-30-tool-panels-and-trace.md)) | 2025 improvements ledger |
+| X-12 | Settings files and profiles on `LiteGraph.settings`: validated export / import, startup files, named profiles ([card](cards/X-12-settings-files-and-profiles.md)) | P10 | ext | S | — | done: settings files, startup defaults, Export / Import ([record](../executions/2026-12-19-reroutes-r5c.md)); named profiles done ([record](../executions/2026-12-30-tool-panels-and-trace.md)) | 2025 improvements ledger; FLW-08 |
 | X-13 | Movable, dockable and configurable panels: floating and docked panels, stacks and tabs, saved layouts, built on `PanelHost` | P10 | core | M | ref | seed | Follow-up of the [panels and widgets plan](../plans/2026-11-22-panels-options-node-details.md); CFY-47 |
-| X-14 | Mixed-value inspector for nodes, groups and reroutes with one edit transaction | P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
+| X-14 | Mixed-value inspector for nodes, groups and reroutes with one edit transaction | P10 | ext | M | — | done ([record](../executions/2026-12-30-tool-panels-and-trace.md)) | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-15 | Graph document tabs with independent draft, dirty state and resource ownership | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-16 | Higher-order graph map and subgraph definitions as values | P6 P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-17 | Live synchronization across linked subgraph instances during edits | P10 | core | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
@@ -85,7 +85,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | USE-31 | Share a graph through a compressed URL | P9 | ext | S | adapt | seed |
 | USE-32 | Pub/sub nodes between users' graphs | P9 | node | M | adapt | seed |
 | USE-33 | Optimistic save conflicts (ETag / If-Match) | P10 | runtime | S | adapt | seed |
-| USE-34 | Per-node execution trace (→ FLW-16; base: the dispatch tap, `LiteGraph.setDispatchTap`) | P10 | runtime | M | adapt | seed |
+| USE-34 | Per-node execution trace (→ FLW-16; base: the dispatch tap, `LiteGraph.setDispatchTap`) | P10 | runtime | M | adapt | done: `ExecutionTrace` and the Trace panel ([record](../executions/2026-12-30-tool-panels-and-trace.md)); values are not recorded |
 | USE-35 | Runaway-node watchdog and deployment limits | P8 | runtime | M | adapt | seed |
 | USE-36 | Portable-format conformance fixtures for other runtimes | P10 | proto | M | adapt | seed |
 | USE-37 | Graph lint before run | P10 | ext | M | ref | seed |

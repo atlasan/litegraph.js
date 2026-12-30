@@ -1,0 +1,484 @@
+{
+ "id": "36e0af1b-a050-5837-a010-e5e2db8a77aa",
+ "revision": 0,
+ "last_node_id": 9,
+ "last_link_id": 7,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "basic/const",
+   "pos": [
+    54,
+    226
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "title": "Price 10",
+   "properties": {
+    "value": 10,
+    "precision": 0,
+    "step": 1,
+    "min": -9007199254740991,
+    "max": 9007199254740991,
+    "unsigned": false
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 2,
+   "type": "basic/const",
+   "pos": [
+    54,
+    346
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      2
+     ]
+    }
+   ],
+   "title": "Price 20",
+   "properties": {
+    "value": 20,
+    "precision": 2,
+    "step": 1,
+    "min": -9007199254740991,
+    "max": 9007199254740991,
+    "unsigned": false
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "basic/const",
+   "pos": [
+    54,
+    466
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Price 30",
+   "properties": {
+    "value": 30,
+    "precision": 2,
+    "step": 5,
+    "min": -9007199254740991,
+    "max": 9007199254740991,
+    "unsigned": false
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 4,
+   "type": "math/operation",
+   "pos": [
+    324,
+    266
+   ],
+   "size": [
+    115,
+    50
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 1
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      3
+     ]
+    }
+   ],
+   "title": "First two",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "+"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 5,
+   "type": "math/operation",
+   "pos": [
+    568,
+    346
+   ],
+   "size": [
+    115,
+    50
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 3
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "All three",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "+"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 6,
+   "type": "basic/watch",
+   "pos": [
+    753,
+    346
+   ],
+   "size": [
+    85,
+    30
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 5,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Total",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 7,
+   "type": "basic/string",
+   "pos": [
+    54,
+    646
+   ],
+   "size": [
+    200,
+    60
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "title": "Settings text",
+   "properties": {
+    "value": "{\"tax\": 1.2"
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 8,
+   "type": "basic/jsonparse",
+   "pos": [
+    324,
+    646
+   ],
+   "size": [
+    174,
+    82
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "parse",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "json",
+     "type": "string",
+     "link": 6
+    }
+   ],
+   "outputs": [
+    {
+     "name": "done",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "object",
+     "type": "object,array,string,number,boolean",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "Read the settings",
+   "properties": {
+    "on_invalid": "inherit",
+    "fallback": ""
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 9,
+   "type": "basic/watch",
+   "pos": [
+    568,
+    646
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 7,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Settings",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   4,
+   0,
+   "number,array,object"
+  ],
+  [
+   2,
+   2,
+   0,
+   4,
+   1,
+   "number"
+  ],
+  [
+   3,
+   4,
+   0,
+   5,
+   0,
+   "number,array,object"
+  ],
+  [
+   4,
+   3,
+   0,
+   5,
+   1,
+   "number"
+  ],
+  [
+   5,
+   5,
+   0,
+   6,
+   0,
+   "number,array,object"
+  ],
+  [
+   6,
+   7,
+   0,
+   8,
+   1,
+   "string"
+  ],
+  [
+   7,
+   8,
+   1,
+   9,
+   0,
+   "object,array,string,number,boolean"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Edit many, find problems, trace a run. Select the prices and press Alt+I to edit them together. Press Step, click parse, then press Alt+P: one text here is broken on purpose. Alt+T records which nodes run and how long they take.",
+   "bounding": [
+    40,
+    40,
+    812,
+    82
+   ],
+   "color": "#3f789e",
+   "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "1 · Prices",
+   "bounding": [
+    40,
+    152,
+    208,
+    360
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "2 · Sum",
+   "bounding": [
+    310,
+    192,
+    387,
+    218
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "3 · A broken text",
+   "bounding": [
+    40,
+    572,
+    650,
+    170
+   ],
+   "color": "#a1309b",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "4 · Result",
+   "bounding": [
+    739,
+    272,
+    113,
+    118
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
+  }
+ ],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
+ },
+ "extra": {
+  "workflowName": "Edit many, find problems, trace a run"
+ },
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.5",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 9,
+  "lastLinkId": 7,
+  "lastGroupId": 5,
+  "lastRerouteId": 0
+ }
+}

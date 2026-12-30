@@ -51,10 +51,10 @@ export class InvalidData {
         object: (value) => typeof value === "object" && !Array.isArray(value),
     });
 
-    /** node -> Map(slot -> issue); kept here, so a document cannot carry one */
-    static _issues = new WeakMap();
+    /** node -> Map(slot -> issue); kept beside the node, so a document cannot carry one */
+    static get _issues() { return LiteGraph._invalid_data.issues; }
     /** root graph -> Set of nodes with an issue */
-    static _nodes = new WeakMap();
+    static get _nodes() { return LiteGraph._invalid_data.nodes; }
 
     /** @returns {string} the policy in effect, for a node or for a graph */
     static policyOf(target) {
