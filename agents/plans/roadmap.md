@@ -97,6 +97,7 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
+| SEC-1 | Update `ws` from 8.23.0 to 8.23.4? Two high advisories let a client crash a WebSocket server (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr). Released 2026-12-18; a version under 14 days old needs one confirmation (decision 0010) | Yes, before the candidate: pin, lockfile, network and Socket.IO tests on Bun and Node. Until then keep `apps/runner` on this computer only, its default | The audit step of the full CI |
 | REL-1 | Push `LG/dev` to GitHub and prepare the next 0.18.3 candidate from it? | Yes: everything under Unreleased, with a full local CI run | Finishing 0.18.3 |
 | FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
 

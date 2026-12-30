@@ -26,6 +26,13 @@ Node-RED 5.0.12 on Bun 1.5.0 gave 20 of the 22 comparable flows. Function nodes 
 |---|---|
 | Published glTF files, tree `2df474fc` | Valid: 174 of 174 equal, no repair reported. Invalid: 122 equal, 56 repaired, 9 refused |
 | Runner tests with Node-RED 5.0.12 on Node 22 | 8 pass; 22 of 22 flows equal plain Node-RED |
+| Node-RED authoring check, by hand | 48 of 48 nodes made, 4 of 4 answers in Node-RED 5.0.12 |
+| Full local CI of `412ddf1e` | Every default step, the packed install and the launcher pass. Two steps failed, see below. ComfyUI and Node-RED steps were skipped: their packages are not in this checkout |
 | Local CI | See the merge commit |
+
+What the full run found:
+
+- **Bun tests:** Bun's test runner ends a test after 5 seconds, and one test of the palette tool waits out a stuck script for longer. The limit is 60 seconds now. The live Node-RED tests are skipped on Bun.
+- **Audit:** `ws` 8.23.0 has two high advisories. The fix is under 14 days old and waits for confirmation (SEC-1 on the [roadmap](../plans/roadmap.md#waiting-for-you)).
 
 Still untried: Node-RED 4.1, packs from a user folder, nodes that need a broker or an account, and opening a written file in another glTF tool.
