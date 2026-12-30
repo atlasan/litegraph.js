@@ -41,8 +41,7 @@ Essentials, in order:
 
 | # | Work | Size | Why here |
 |---|---|---|---|
-| 1 | KHR_interactivity format (C9) | L | The event nodes it maps to exist |
-| 2 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
+| 1 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
@@ -51,6 +50,8 @@ Quality of life, next: mixed-selection inspector (Q5, X-14); property presets an
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
+
+**KHR_interactivity format (2026-12-30), done:** glTF behaviour graphs are read, edited and written; large pastes are fast. Running them, and `.glb` files, are not part of it ([idea 3D-01](../ideas/cards/3D-01-gltf-khr-interactivity.md)). [Record](../executions/2026-12-30-khr-interactivity-format.md)
 
 **Host contract stage 2 (2026-12-30), done here:** reference kinds and packs that own what they register (C1, B3); the rest of the stage was done earlier. Open: nunuStudio adopts them and reruns its suite (H4). [Record](../executions/2026-12-30-host-stage2.md) · [Plan](2026-12-07-host-runtime-contract.md)
 
@@ -505,7 +506,7 @@ Read, show, edit and write graphs of other node editors through one optional ext
 | I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | Node-RED done, with the compatibility editor ([record](../executions/2026-12-25-compatibility-editor.md)); seven more packs, and keeping nodes from a paste for every format, Unreal included, done ([record](../executions/2026-12-28-compatibility-editor-reuse.md)); ComfyUI, from the user's own server, done ([record](../executions/2026-12-28-comfyui-format.md)) |
 | I5 | Convert to native nodes that run, and host to host | planned; FLW-05 and FLW-06 are done |
 
-**Decisions CE-1 to CE-5 are made** ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)): the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan (C1 to C3, C8 and the FBP half of C9 done, C4 without Unreal write-back) details I4 and plans a separate Node-RED runner (C6). In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
+**Decisions CE-1 to CE-5 are made** ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)): the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan (C1 to C3, C8 and C9 done, C4 without Unreal write-back) details I4 and plans a separate Node-RED runner (C6). In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
 
 ## Host customization seams track
 

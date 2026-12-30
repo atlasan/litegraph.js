@@ -275,7 +275,7 @@ export class InteropWorkbench {
         const select = this._element("select", { "aria-label": "Editor to work with", onchange: () => this.setFormat(select.value) },
             formats.map(({ id, title }) => this._element("option", { value: id, text: title })));
         select.value = this.format;
-        const file = this._element("input", { type: "file", accept: ".json,.txt,.canvas", hidden: true, onchange: () => this._openFile(file) });
+        const file = this._element("input", { type: "file", accept: ".json,.txt,.canvas,.gltf", hidden: true, onchange: () => this._openFile(file) });
         const known = Interop.paletteTypes(this.format).filter((entry) => !entry.hidden).length;
         const level = !format ? "No format is turned on"
             : `Its graphs ${INTEROP_LEVELS[Math.max(format.support.import, format.support.export)] || "can be read"}${known ? `; ${known} node types can be created here` : ""}`;
@@ -351,7 +351,7 @@ export class InteropWorkbench {
     _saveFile() {
         const result = this.exportFile();
         if (!result.ok) return;
-        this._download(result.text, this.fileName || `${this.format}-graph.json`);
+        this._download(result.text, this.fileName || `${this.format}-graph.${Interop.formats().find((format) => format.id === this.format)?.extension ?? "json"}`);
     }
 
     _download(text, name) {

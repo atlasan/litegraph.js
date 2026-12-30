@@ -63,3 +63,4 @@ No three.js is needed for this step.
 ## History
 
 - 2026-11-19: created from the 3D libraries investigation.
+- 2026-12-30: reading and writing are done as the interop format `khr-interactivity` ([record](../../executions/2026-12-30-khr-interactivity-format.md)), which also covers most of 3D-02. Left here: nodes that run, a host for `pointer/*`, `.glb` files and the conformance runner (3D-03).

@@ -47,4 +47,6 @@ export const smallGraphs = {
     'json-canvas': { wires: 1, graph: { nodes: [
         { id: 'a', type: 'text', text: 'One', x: 0, y: 0, width: 250, height: 120 }, { id: 'b', type: 'text', text: 'Two', x: 400, y: 0, width: 250, height: 120 }],
     edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] } },
+    'khr-interactivity': { wires: 1, graph: { types: [{ signature: 'float' }], declarations: [{ op: 'math/Pi' }, { op: 'math/add' }], nodes: [
+        { declaration: 0, extras: { apiKey: 'pw-1' } }, { declaration: 1, values: { a: { node: 0, socket: 'value' }, b: { type: 0, value: [2] } } }] } },
 };

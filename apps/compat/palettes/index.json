@@ -208,5 +208,13 @@
   "description": "Nodes every ComfyUI editor has",
   "file": "comfyui.json",
   "on": true
+ },
+ {
+  "id": "khr-interactivity",
+  "format": "khr-interactivity",
+  "title": "glTF operations",
+  "description": "Every operation of the KHR_interactivity specification",
+  "file": "khr-interactivity.json",
+  "on": true
  }
 ]

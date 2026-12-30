@@ -1,4 +1,4 @@
-import { Interop, interopFormatExtension } from "./interop_core.js";
+import { Interop, interopFormatExtension, interopLayout } from "./interop_core.js";
 
 /**
  * FBP graphs as JSON: the files of NoFlo and other flow-based programming tools. Written from the
@@ -44,42 +44,6 @@ const fbpInside = (pos, [x, y, w, h]) => {
     const [cx, cy] = [pos[0] + FBP_NODE[0] / 2, pos[1] + FBP_NODE[1] / 2];
     return cx > x && cx < x + w && cy > y && cy < y + h;
 };
-
-/** places for processes without one: a column further than the last process that feeds them */
-function fbpLayout(names, edges, top) {
-    const targets = new Map(names.map((name) => [name, []]));
-    const waits = new Map(names.map((name) => [name, 0]));
-    for (const { from, to } of edges) {
-        if (!targets.has(from.node) || !targets.has(to.node)) continue;
-        targets.get(from.node).push(to.node);
-        waits.set(to.node, waits.get(to.node) + 1);
-    }
-    const column = new Map();
-    const done = new Set();
-    const ready = names.filter((name) => waits.get(name) === 0);
-    for (let next = 0, at = 0; done.size < names.length; next++) {
-        let name = ready[next];
-        if (name === undefined) { // only rings are left: open one at its first process
-            while (done.has(names[at])) at++;
-            ready.push(name = names[at]);
-        }
-        if (done.has(name)) continue;
-        done.add(name);
-        for (const target of targets.get(name)) {
-            if (done.has(target)) continue;
-            column.set(target, Math.max(column.get(target) ?? 0, (column.get(name) ?? 0) + 1));
-            waits.set(target, waits.get(target) - 1);
-            if (waits.get(target) === 0) ready.push(target);
-        }
-    }
-    const rows = new Map();
-    return new Map(names.map((name) => {
-        const x = column.get(name) ?? 0;
-        const y = rows.get(x) ?? 0;
-        rows.set(x, y + 1);
-        return [name, [x * FBP_STEP[0], top + y * FBP_STEP[1]]];
-    }));
-}
 
 /** empties the credentials of an initial packet; returns the names of what it emptied */
 function fbpDropSecrets(wire) {
@@ -158,7 +122,7 @@ export const fbpFormat = {
 
         const placed = names.filter((name) => fbpPlaced(processes[name]));
         const low = placed.length ? placed.reduce((most, name) => Math.max(most, processes[name].metadata.y), -Infinity) + 200 : 0;
-        const places = fbpLayout(names.filter((name) => !fbpPlaced(processes[name])), foreign.edges, low);
+        const places = interopLayout(names.filter((name) => !fbpPlaced(processes[name])), foreign.edges, { top: low, width: FBP_STEP[0], height: () => FBP_STEP[1] });
         for (const name of placed) places.set(name, fbpPos(processes[name]));
         const around = (members, side, top) => {
             const box = [Infinity, Infinity, -Infinity, -Infinity];

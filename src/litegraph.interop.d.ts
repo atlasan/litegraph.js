@@ -110,6 +110,10 @@ export interface InteropFormat {
     native?: boolean;
     /** where its users find a node list; shown in the workbench */
     hint?: string;
+    /** of a saved file, without the dot; default "json" */
+    extension?: string;
+    /** A node's key is its place in the text, so it changes when the text is written: kept nodes do not remember their ports by it. */
+    numbered?: boolean;
     /** The other editor's own list of nodes as a palette, or null when `json` is something else. */
     palette?(json: unknown): InteropPalette | null;
     /** Lines shown in a node without a `body`. Remembered until the graph changes. */
@@ -175,7 +179,7 @@ export declare const Interop: {
     NODE_TYPE_PREFIX: "interop/";
     /** Adds a format and its node type; returns a function that removes the format. */
     registerFormat(format: InteropFormat): () => void;
-    formats(): Array<{ id: string; title: string; support: InteropSupport; hint?: string }>;
+    formats(): Array<{ id: string; title: string; support: InteropSupport; hint?: string; extension?: string }>;
     /** Adds a host's list of nodes; returns a function that removes it. Throws on data that is not a palette. */
     addPalette(palette: InteropPalette | string | object): () => void;
     /** A palette from its text, or from a list in the other editor's own form, such as ComfyUI's `/object_info`. Anything else comes back as it is. */
@@ -288,6 +292,11 @@ export declare const n8nFormat: InteropFormat;
 export declare const interopN8nExtension: ExtensionDefinition;
 export declare const fbpFormat: InteropFormat;
 export declare const interopFbpExtension: ExtensionDefinition;
+/** Behaviour graphs of glTF files (KHR_interactivity). */
+export declare const khrInteractivityFormat: InteropFormat;
+export declare const interopKhrInteractivityExtension: ExtensionDefinition;
+/** The operations of the KHR_interactivity specification as a node list, for `Interop.addPalette`. */
+export declare function khrInteractivityPalette(): InteropPalette;
 export declare const comfyUIFormat: InteropFormat;
 export declare const interopComfyUIExtension: ExtensionDefinition;
 
@@ -334,7 +343,9 @@ export declare function reactFlowFormat(profile?: ReactFlowProfile): InteropForm
 export declare const interopReactFlowExtension: ExtensionDefinition;
 export declare const interopLangflowExtension: ExtensionDefinition;
 export declare const interopFlowiseExtension: ExtensionDefinition;
+/** Places for nodes whose file has none: a column after the last node that feeds them. For a format of your own. */
+export declare function interopLayout(keys: string[], edges: { from: { node: string }; to: { node: string } }[], options: { top?: number; width: number; height: (key: string) => number }): Map<string, [number, number]>;
 /** The formats this module brings. */
 export declare const INTEROP_EXTENSIONS: ExtensionDefinition[];
-/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas", "n8n", "fbp", "comfyui"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
+/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas", "n8n", "fbp", "khr-interactivity", "comfyui"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
 export declare function registerInterop(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];

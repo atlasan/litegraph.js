@@ -7,7 +7,7 @@ import DefaultLibraryManager, {
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
-import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, fbpFormat, comfyUIFormat, Interop, InteropWorkbench, interopSourceText, copyInteropText, type InteropPack, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, fbpFormat, khrInteractivityPalette, comfyUIFormat, Interop, InteropWorkbench, interopSourceText, copyInteropText, type InteropPack, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -225,6 +225,8 @@ const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
 const nextName: string | undefined = n8nFormat.newKey?.('Fetch', new Set(['Fetch']));
 const nextProcess: string | undefined = fbpFormat.newKey?.('Read', new Set(['Read']));
 void nextName;
+const removeOperations: () => void = Interop.addPalette(khrInteractivityPalette());
+removeOperations();
 void nextProcess;
 void [nextId, reteFormat.id];
 const interopLoaded: boolean = Interop.load(new LGraph(), '[]', { format: 'node-red', pos: [0, 0] }).inserted;

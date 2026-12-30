@@ -237,6 +237,54 @@ function interopNodeClass(format) {
     };
 }
 
+/**
+ * Places for nodes whose file has none: a column further than the last node that feeds them, and a
+ * node nothing feeds right before the first one it feeds.
+ * @param {string[]} keys
+ * @param {Array<{from: {node: string}, to: {node: string}}>} edges - those to other nodes are ignored
+ * @param {{top?: number, width: number, height: (key: string) => number}} options - of a column, and of a node with its gap
+ * @returns {Map<string, [number, number]>}
+ */
+export function interopLayout(keys, edges, { top = 0, width, height }) {
+    const targets = new Map(keys.map((key) => [key, []]));
+    const waits = new Map(keys.map((key) => [key, 0]));
+    for (const { from, to } of edges) {
+        if (!targets.has(from.node) || !targets.has(to.node)) continue;
+        targets.get(from.node).push(to.node);
+        waits.set(to.node, waits.get(to.node) + 1);
+    }
+    const column = new Map();
+    const done = new Set();
+    const ready = keys.filter((key) => waits.get(key) === 0);
+    const starts = [...ready];
+    for (let next = 0, at = 0; done.size < keys.length; next++) {
+        let key = ready[next];
+        if (key === undefined) { // only rings are left: open one at its first node
+            while (done.has(keys[at])) at++;
+            ready.push(key = keys[at]);
+        }
+        if (done.has(key)) continue;
+        done.add(key);
+        for (const target of targets.get(key)) {
+            if (done.has(target)) continue;
+            column.set(target, Math.max(column.get(target) ?? 0, (column.get(key) ?? 0) + 1));
+            waits.set(target, waits.get(target) - 1);
+            if (waits.get(target) === 0) ready.push(target);
+        }
+    }
+    for (const key of starts) {
+        const first = targets.get(key).reduce((least, target) => Math.min(least, column.get(target) ?? 0), Infinity);
+        if (first !== Infinity) column.set(key, Math.max(0, first - 1));
+    }
+    const rows = new Map();
+    return new Map(keys.map((key) => {
+        const x = column.get(key) ?? 0;
+        const y = rows.get(x) ?? 0;
+        rows.set(x, y + height(key));
+        return [key, [x * width, top + y]];
+    }));
+}
+
 /** the type both ends of a wire accept: a foreign wire is never refused by our type check */
 function interopWidenTypes(output, input) {
     if (LiteGraph.isValidConnection(output.type, input.type)) return;
@@ -456,6 +504,10 @@ function interopInsert(graph, text, { canvas = null, action, options }, place) {
     if (canvas?.read_only || !graph) return refuse("read-only", "The graph is read-only");
     const denied = interopDenied(graph, canvas, action, result.format);
     if (denied) return refuse("not-allowed", denied);
+    const most = LiteGraph.MAX_NUMBER_OF_NODES;
+    if (most > 0 && graph._nodes.length + result.fragment.nodes.length > most) { // a part of a graph helps nobody
+        return refuse("too-many-nodes", `The graph would have ${graph._nodes.length + result.fragment.nodes.length} nodes, more than ${most} (LiteGraph.MAX_NUMBER_OF_NODES)`);
+    }
     let nodes, skipped;
     graph.transact("interop.insert", () => {
         let groups;
@@ -655,7 +707,7 @@ export const Interop = {
         }
         // texts of some editors state no ports: the ones known now are kept beside it
         const ports = {};
-        for (const node of nodes) {
+        for (const node of format.numbered ? [] : nodes) { // a node known by its place in the file has another key in the text
             const list = new Map();
             for (const [dir, slots] of [["in", node.inputs ?? []], ["out", node.outputs ?? []]]) {
                 for (const slot of slots) {
@@ -667,10 +719,11 @@ export const Interop = {
         }
         const [node] = nodes;
         const known = Interop.paletteType(id, node.interop.type);
+        const count = (slots) => new Set((slots ?? []).map((slot) => String(slot.interop_port))).size;
         const entry = {
             id: `kept:${LiteGraph.uuidv4()}`, type: node.interop.type, title: title.trim() || (nodes.length > 1 ? `${node.title} + ${nodes.length - 1}` : node.title), category,
             description: nodes.length > 1 ? `${nodes.length} nodes with their wires` : `A kept ${node.interop.type}`, ...(known?.color ? { color: known.color } : {}),
-            ...(nodes.length === 1 ? { inputs: ports[node.interop.key].filter((port) => port.dir === "in").length, outputs: ports[node.interop.key].filter((port) => port.dir === "out").length } : {}), sample, ports,
+            ...(nodes.length === 1 ? { inputs: count(node.inputs), outputs: count(node.outputs) } : {}), sample, ports,
         };
         try {
             interopPaletteEntry(entry, 0);
@@ -682,7 +735,7 @@ export const Interop = {
 
     /** @returns {Array<{id: string, title: string, support: {import: number, export: number}}>} */
     formats() {
-        return interopSorted().map(({ id, title, support, hint }) => ({ id, title, support: { ...support }, ...(hint ? { hint } : {}) }));
+        return interopSorted().map(({ id, title, support, hint, extension }) => ({ id, title, support: { ...support }, ...(hint ? { hint } : {}), ...(extension ? { extension } : {}) }));
     },
 
     /**
@@ -1229,7 +1282,7 @@ export const interopExtension = {
         { id: INTEROP_LOOK, name: "Show the other editor's colours and warnings", default: true, type: "boolean",
             tooltip: "On: a node of another editor has a strip in that editor's colour, and a mark when a setting it needs is missing. Off: it looks like any other node." },
         { id: INTEROP_DROP, name: "Dropped files may be graphs of other editors", default: true, type: "boolean",
-            tooltip: "On: a dropped .json, .txt or .canvas file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other." },
+            tooltip: "On: a dropped .json, .txt, .canvas or .gltf file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other." },
     ],
     commands: [
         {

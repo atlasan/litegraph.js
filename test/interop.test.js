@@ -72,9 +72,9 @@ describe('shared', () => {
     test('registering is explicit, by format, and repeatable', () => {
         expect(registerInterop()).toEqual([]);
         expect(() => registerInterop({ only: ['nope'] })).toThrow(/nope/);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'comfyui', 'drawflow', 'fbp', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete', 'unreal']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'comfyui', 'drawflow', 'fbp', 'flowise', 'khr-interactivity', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete', 'unreal']);
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', false);
-        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'comfyui', 'drawflow', 'fbp', 'flowise', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete']);
+        expect(Interop.formats().map((format) => format.id)).toEqual(['baklava', 'comfyui', 'drawflow', 'fbp', 'flowise', 'khr-interactivity', 'json-canvas', 'langflow', 'n8n', 'node-red', 'react-flow', 'rete']);
         expect(Interop.read(unrealText).issues[0].code).toBe('unknown-format');
         LiteGraph.extensions.setEnabled('litegraph.interop.unreal', true);
         expect(Interop.read(unrealText).ok).toBe(true);
