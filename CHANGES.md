@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Events by name, lifecycle events and pause.** [Guide](docs/guide.md#events-by-name) · [Record](agents/executions/2026-12-30-lifecycle-and-named-events.md)
+  * New nodes: Custom Event, Call Event, Event Dispatcher and Bind Event call and bind events by name, also from inside a subgraph. On Tick, On Stop, On Pause and On Resume join On Start.
+  * New: `graph.callEvent(name, values)`, `graph.pause()`, `graph.resume()`, `graph.paused`, the events `graph-paused` and `graph-resumed`, and the node hook `onBeforeStop`. The status chip in the editor has Pause and Resume.
+  * Audio nodes had `onPause` and `onUnpause`, and nothing called them; pausing the graph now pauses them.
+  * New demo: *Goal: events by name and a dispatcher*.
+
 * **Operator nodes from one table, open to packs.** [Guide](docs/node-packs.md#one-node-many-operators) · [Record](agents/executions/2026-12-30-operator-nodes.md)
   * New `LiteGraph.OperatorFamily` and `LiteGraph.OperatorNode`: a pack lists its operators once and gets the property, its list on the node, the title and search words. `family.extend(...)` builds on a built-in node under a type of your own.
   * Operation, Condition, Compare * and Vector Operation use them. Saved graphs, operators and results are unchanged. Their settings now have tooltips, and a new Operation node is wide enough for its title.

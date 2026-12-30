@@ -64,6 +64,62 @@ export default [
         },
     },
     {
+        id: 'named-events',
+        file: 'flows/named_events.json',
+        title: 'Goal: events by name and a dispatcher',
+        description: 'Goal! calls the dispatcher “goal” by name. On Start binds two events to it, the scoreboard and the crowd, so one call runs both. No wires go from the button to what happens.',
+        category: 'flows/blueprint', profile: 'blueprint', flow: 'blueprint', level: 'intermediate',
+        tags: ['events', 'custom event', 'dispatcher', 'on start'],
+        packs: ['events', 'basic', 'interface'],
+        guide: {
+            steps: [
+                'Press Play, then click Goal! a few times: both counters grow.',
+                'Click Quiet, then Goal!: only the scoreboard counts, because the crowd is no longer bound.',
+                'Click Loud to bind the crowd again. Right-click the Event Dispatcher and choose Add handler to add an event of your own.',
+            ],
+            expected: 'Goals counts every click. Cheers counts the clicks while the crowd is bound.',
+        },
+        build(b) {
+            const start = b.node('events/on_start', b.at(0, 40), { role: 'source' });
+            const bindScore = b.node('events/bind_event', b.at(1, 40), { props: { dispatcher: 'goal', event: 'scoreboard' }, role: 'event' });
+            const bindCrowd = b.node('events/bind_event', b.at(2, 40), { props: { dispatcher: 'goal', event: 'crowd' }, role: 'event' });
+            b.link(start, 0, bindScore, 'bind');
+            b.link(bindScore, 'done', bindCrowd, 'bind');
+            const loud = button(b, b.at(1, 190), 'Loud', 'Loud');
+            const quiet = button(b, b.at(1, 300), 'Quiet', 'Quiet');
+            const crowdSwitch = b.node('events/bind_event', b.at(2, 220), { title: 'Crowd', props: { dispatcher: 'goal', event: 'crowd' }, role: 'event' });
+            b.link(loud, 0, crowdSwitch, 'bind');
+            b.link(quiet, 0, crowdSwitch, 'unbind');
+
+            const dispatcher = b.node('events/dispatcher', b.at(3, 40), { props: { name: 'goal', parameters: 'points:number' }, role: 'event' });
+            const goal = button(b, b.at(0, 600), 'Goal!', 'Goal!');
+            const points = b.node('basic/const', b.at(0, 720), { title: 'Points', props: { value: 3 }, role: 'input' });
+            const call = b.node('events/call_event', b.at(1, 600), { props: { name: 'goal', parameters: 'points:number' }, role: 'event' });
+            b.link(goal, 0, call, 'call');
+            b.link(points, 0, call, 'points');
+
+            const scoreboard = b.node('events/custom_event', b.at(2, 600), { props: { name: 'scoreboard', parameters: 'points:number' }, role: 'event' });
+            const crowd = b.node('events/custom_event', b.at(2, 770), { props: { name: 'crowd', parameters: 'points:number' }, role: 'event' });
+            const goals = b.node('events/counter', b.at(3, 600), { title: 'Goals', role: 'state' });
+            const cheers = b.node('events/counter', b.at(3, 770), { title: 'Cheers', role: 'state' });
+            b.link(scoreboard, 'called', goals, 'inc');
+            b.link(crowd, 'called', cheers, 'inc');
+            const wPoints = b.node('basic/watch', b.at(4, 850), { title: 'Points of the last goal', role: 'output' });
+            const wGoals = b.node('basic/watch', b.at(4, 610), { title: 'Goals', role: 'output' });
+            const wCheers = b.node('basic/watch', b.at(4, 770), { title: 'Cheers', role: 'output' });
+            const wBound = b.node('basic/watch', b.at(4, 90), { title: 'Events bound', role: 'output' });
+            b.link(scoreboard, 'points', wPoints, 0);
+            b.link(goals, 'num', wGoals, 0);
+            b.link(cheers, 'num', wCheers, 0);
+            b.link(dispatcher, 'bound', wBound, 0);
+
+            b.note('Events by name. Call Event finds “goal” in this graph and runs the dispatcher, which runs every event bound to it. Bindings are not saved, so On Start makes them each time the graph starts.');
+            b.section('Bind when the graph starts', [start, bindScore, bindCrowd, loud, quiet, crowdSwitch, dispatcher, wBound], { role: 'event' });
+            b.section('One call', [goal, points, call], { role: 'input' });
+            b.section('What listens', [scoreboard, crowd, goals, cheers, wPoints, wGoals, wCheers], { role: 'output' });
+        },
+    },
+    {
         id: 'random-console',
         file: 'tests/randomConsole.JSON',
         title: 'Lucky draw: timer, random and branch',

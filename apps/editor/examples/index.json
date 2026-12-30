@@ -440,6 +440,35 @@
       }
     },
     {
+      "id": "named-events",
+      "file": "flows/named_events.json",
+      "title": "Goal: events by name and a dispatcher",
+      "description": "Goal! calls the dispatcher “goal” by name. On Start binds two events to it, the scoreboard and the crowd, so one call runs both. No wires go from the button to what happens.",
+      "category": "flows/blueprint",
+      "profile": "blueprint",
+      "flow": "blueprint",
+      "tags": [
+        "events",
+        "custom event",
+        "dispatcher",
+        "on start"
+      ],
+      "packs": [
+        "events",
+        "basic",
+        "interface"
+      ],
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Press Play, then click Goal! a few times: both counters grow.",
+          "Click Quiet, then Goal!: only the scoreboard counts, because the crowd is no longer bound.",
+          "Click Loud to bind the crowd again. Right-click the Event Dispatcher and choose Add handler to add an event of your own."
+        ],
+        "expected": "Goals counts every click. Cheers counts the clicks while the crowd is bound."
+      }
+    },
+    {
       "id": "values-math",
       "file": "basics/values_math.json",
       "title": "Calculator board",
