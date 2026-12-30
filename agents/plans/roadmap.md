@@ -93,11 +93,18 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 | C4 | Does Unreal Engine 5 accept a Blueprint written here? | Needs a person with UE5; stays experimental until then | Unreal write-back |
 | C8 | Does a workflow built here run in a real ComfyUI? | Load your `/object_info` in `apps/compat/`, build one workflow and queue it | Removes the untested note on ComfyUI |
 
+**Choose what comes next**
+
+| ID | Question | Recommendation | Unblocks |
+|---|---|---|---|
+| REL-1 | Push `LG/dev` to GitHub and prepare the next 0.18.3 candidate from it? | Yes: everything under Unreleased, with a full local CI run | Finishing 0.18.3 |
+| FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
+
 **Allow a removal**
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| CL-2 | Remove the 13 worktrees and their branches that rc.5 brought into `master`? | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
+| CL-2 | Remove the 14 worktrees and their branches that rc.5 brought into `master`? | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
 | CL-4 | Delete `LG/dev_priorities_refresh` and `LG/dev_nunu-status` on GitHub? Approved 2026-12-30, but agents may not delete remote branches | The user deletes both on GitHub | The same |
 
 ## 0.18.1 legacy editor restoration and editor polish
@@ -531,7 +538,7 @@ Read, show, edit and write graphs of other node editors through one optional ext
 ## Diagnostics store track
 
 - [Plan](2026-12-07-host-runtime-contract.md) row C4, item M8 of the [merged priorities](2026-12-22-merged-priorities.md), on `LG/dev_diagnostics_store` ([record](../executions/2026-12-22-diagnostics-store.md)), paired with nunuStudio `nunu_diagnostics_store`. `graph.diagnostics` (`src/diagnostics.js`): entries `{code, severity, source, path, message, fix?}`, `report`/`clear(source)`/`setProvider`/`refresh`, `diagnostics-changed`; fed by `node-error`, `event-dropped`, `load-report`, dropped links and providers for missing nodes, execution checks and capabilities. Additive and canvas-free; nothing is collected until a host reads it. nunuStudio's diagnostics bar renders the store alone. [Guide](../../docs/guide.md#hosting-a-graph-in-an-engine) · [tests](../../test/diagnostics.test.js).
-- Open: an editor view of the store (an extension, behind a setting), and C1 `validate` errors reporting into it when reference kinds land.
+- Done since: the Problems panel shows the store in the editor ([record](../executions/2026-12-30-tool-panels-and-trace.md)), and reference kinds report into it through the `references` provider ([record](../executions/2026-12-30-host-stage2.md)).
 
 ## Deferred (each needs its own proposal)
 
