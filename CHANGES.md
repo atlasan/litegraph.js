@@ -3,12 +3,19 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
-* **Faster engine, editing and drawing.** Saved graphs, results and hooks are unchanged. In Node.js a step costs about 1.4 times less, an event delivery 1.9 times, loading a graph 2.4 times and undo 3.9 times; adding or removing a node no longer sorts the whole graph. In Firefox a redraw is 1.3 to 1.9 times faster and a pointer move 3.7 times. [Record](agents/executions/2026-12-30-performance.md) · [What is next](agents/plans/2026-12-30-performance-next.md)
+* **Faster engine, editing and drawing.** Saved graphs, results and hooks are unchanged. In Node.js a step costs about 1.4 times less, an event delivery 1.9 times, loading a graph 1.9 times and undo 4.3 times; adding or removing a node no longer sorts the whole graph. In Firefox a redraw is 1.1 to 1.3 times faster and a pointer move 2.8 times. [Record](agents/executions/2026-12-30-performance-follow-up.md) · [What is next](agents/plans/2026-12-30-performance-next.md)
+  * **Fixed: a saved graph of more than 1000 nodes lost the rest when it was loaded**, and saving it made that permanent. Loading now ignores `LiteGraph.MAX_NUMBER_OF_NODES`, which still limits nodes added by code.
+  * **Undo** keeps one copy of what did not change: at 1000 nodes an entry takes 10 kB instead of 901, and an undo and redo with 40 entries behind them 49 ms instead of 642. Recording an edit takes about 15% longer. Entries in `graph.history` read as before, but they share their parts: copy one before changing it. Undo keeps the `graph.history` object; it used to replace it.
+  * Fixed: a value a node changed in place could change the undo entries before it too.
+  * Fixed: reading data through thousands of nodes in a row overflowed the call stack.
+  * Links that are off screen cost less to skip: with 5000 nodes the library's share of a frame goes from 3.1 to 1.8 ms.
   * Fixed: reading data through paths that split and rejoin took twice as long with every layer.
   * Fixed: `LiteGraph.getTime()` returned nothing where there is no `performance`.
   * `graph._nodes_in_order` and `node.order` are computed when they are read. Code that replaces `updateExecutionOrder` or `computeExecutionOrder` is still called on every change.
 * **Runner:** `RUNNER_STEP_INTERVAL` sets the milliseconds between two steps of a running graph. The default, 0, is as before; 16 takes an idle graph from about 14% of a core to 3%.
-* **Performance suite.** `bun run bench` measures the engine, model, canvas and runner in Node.js, Bun, a compiled binary and Firefox, and compares with any commit. [Guide](tools/bench/README.md)
+  * `RUNNER_SPARE_WORKERS=1` keeps a worker ready: a workflow opens in about 40 ms instead of 350, for the memory of one more loaded library. Default 0.
+  * `RUNNER_COMPILED=1` runs what only computes as compiled code: about 4 times less CPU per step for 1000 numeric nodes on Node.js and 1.5 times on Bun, with the same values. Compiled nodes do not report their status. Default off.
+* **Performance suite.** `bun run bench` measures the engine, model, canvas and runner in Node.js, Bun, a compiled binary and Firefox, and compares with any commit. `bun run bench:report` writes the last result and the trend as a page. The local CI has `--perf`, which checks allocations, and `--bench`, which times against the last release. [Guide](tools/bench/README.md)
 
 # 0.18.3-rc.5
 

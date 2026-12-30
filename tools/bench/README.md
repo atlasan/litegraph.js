@@ -6,7 +6,7 @@ Measures the library in Node, Bun, a compiled Bun binary and Firefox, and the he
 bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 ```
 
-(or `npm run bench -- …`). Results go to `.lg/bench/`, which Git ignores.
+(or `npm run bench -- …`). Results go to `.lg/bench/`, which Git ignores: `latest.json`, and the last 60 runs in `runs/`.
 
 ## What to run
 
@@ -19,11 +19,13 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 | Measure the runner | `bun run bench -- --targets runner:node,runner:bun --filter runner` |
 | Find what is slow | `bun run bench -- --profile engine/turn@1000` |
 | Check allocations against `budgets.json` | `bun run bench:bytes` |
+| Measure a runner setting | `bun run bench -- --targets runner:node,runner:node+compiled --filter runner` |
+| Get a page of the last run and the trend | `bun run bench:report`, then open `.lg/bench/report.html` |
 | Use another browser | `bun run bench -- --serve 8137 --filter canvas`, then open the address |
 
-`--rounds 5` gives steadier times, `--fail-over 1.3` exits with 1 when a case is 1.3 times slower than `--ref`, `--all` adds the large sizes.
+`--rounds 5` gives steadier times, `--fail-over 1.3` exits with 1 when a case is 1.3 times slower than `--ref` in its best and in its middle round, `--all` adds the large sizes.
 
-**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
+**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`; `+compiled`, `+spare` and `+paced` switch on `RUNNER_COMPILED=1`, `RUNNER_SPARE_WORKERS=1` and `RUNNER_STEP_INTERVAL=16`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
 
 ## Reading the results
 
@@ -40,7 +42,7 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 | Path | Holds |
 |---|---|
 | `run.mjs` | The command: targets, rounds, comparison, exit code |
-| `core/` | Timing, loading a build, the case list, the report, another commit's sources |
+| `core/` | Timing, loading a build, the case list, the report as text and as a page, another commit's sources |
 | `packs/graphs.mjs` | Graph shapes: control graph, chain, lattice, document |
 | `packs/probe.mjs` | The `bench/*` nodes, for paths no base node isolates |
 | `scenarios/` | The cases, one file per area |
@@ -72,6 +74,10 @@ Add an object to the file of its area in `scenarios/`:
 - A new area is a new file, listed in `core/suite.mjs`.
 - Runner cases (`scenarios/runner.mjs`) have `run(client, graphs, size)` instead, and talk to the server.
 - Then run `bun run bench -- --bytes --update-budgets --filter <case>` and commit `budgets.json`.
+
+## In the local CI
+
+`bun run ci:local HEAD --perf` checks allocations and can fail the run. `--bench` times against the last release tag and only informs. See [development](../../docs/development.md#performance-suite) for when to run what.
 
 `tools/tests/bench.test.mjs` runs the engine cases for a moment in the gate, so a scenario cannot rot unnoticed.
 

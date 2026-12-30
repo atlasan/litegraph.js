@@ -1123,7 +1123,7 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 
 ## Editing, undo and selection
 
-**Undo:** wrap programmatic edits in a transaction so they undo as one step. Undo history is recorded when `LiteGraph.actionHistory_enabled` is set (the editor defaults set it).
+**Undo:** wrap programmatic edits in a transaction so they undo as one step. Undo history is recorded when `LiteGraph.actionHistory_enabled` is set (the editor defaults set it). Entries in `graph.history` share the parts that did not change between them: read them, and copy one before you change it.
 
 ```js
 graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0); });

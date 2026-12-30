@@ -1,36 +1,35 @@
 # Performance: what to do next
 
-> **Date** 2026-12-30 · **Kind** plan · **Status** proposed · **Base** `LG/dev` content at `a87f5564`, with the changes of the [performance record](../executions/2026-12-30-performance.md)
+> **Date** 2026-12-30 · **Kind** plan · **Status** in progress · **Base** `LG/dev` content at `a87f5564`, with the changes of the [performance record](../executions/2026-12-30-performance.md); updated after the [follow-up](../executions/2026-12-30-performance-follow-up.md)
 
-The [audit](../audits/2026-12-30-performance.md) fixed what could be fixed without changing behaviour. These proposals each need a decision. The order is by value for the effort.
+The [audit](../audits/2026-12-30-performance.md) fixed what could be fixed without changing behaviour. Most of the first proposals are done; the rest needs a decision, a prototype or another machine.
 
 ## Context
 
 The [performance suite](../../tools/bench/README.md) measures every proposal before and after. It covers idea DEV-02 and priority M2.
 
-## Decide first
+## Decide
 
-| # | Proposal | What it touches | Why |
-|---|---|---|---|
-| P0 | Do not lose nodes past `MAX_NUMBER_OF_NODES` (1000) | `src/lgraph.js`, `add` and `configure`. Recommended: loading a document ignores the limit, since the validated loader has its own (10000), and the limit keeps guarding nodes added by code. Alternatives: raise the default to 10000, or refuse to load with an error | A larger saved graph loads without its last nodes, and the next save makes that permanent |
+| # | Proposal | What it touches | Why | Recommended |
+|---|---|---|---|---|
+| P1 | Step the runner 60 times a second by default | `RUNNER_STEP_INTERVAL` default 0 → 16 in `graphRunner.js` | Idle CPU 14% → 3%, measured. A graph that counts steps or polls every step runs about 15 times slower | Yes, in a release that says so |
+| P2 | Keep a spare worker by default | `RUNNER_SPARE_WORKERS` default 0 → 1 in `graphManager.js` | Opening a workflow takes 37 ms instead of about 310. One more loaded library stays in memory | Yes |
+| P6 | Run compiled by default | `RUNNER_COMPILED` default 0 → 1 in `graphRunner.js` | About 4 times less CPU per step for 1000 numeric nodes on Node.js, 1.5 times on Bun. Compiled nodes do not report their status to the runner page | Not yet: leave it an option until it has been used for a while |
 
 ## Improve
 
-| # | Proposal | What it touches | Expected, and why | Effort | Decision |
-|---|---|---|---|---|---|
-| P1 | Step the runner 60 times a second by default | `RUNNER_STEP_INTERVAL` default 0 → 16 in `graphRunner.js` | Idle CPU 14% → 3%, measured. A graph that counts steps or polls every step runs about 15 times slower | S | **Yours: it changes how existing workflows run** |
-| P2 | Keep one spare worker ready | `graphManager.js`: start the next worker after one is taken; the file path becomes its first message. Setting `RUNNER_SPARE_WORKERS`, default 0 | Opening goes from 350–500 ms to about the time to load the graph. Costs the memory of one idle worker | M | Default 0 or 1 |
-| P3 | Undo entries that share what did not change | `src/lgraph.js`: store changed nodes and links, and a full copy every 20 entries | Per edit at 1000 nodes: from 3.2 MB and about 5 ms to roughly the size of the edit. The risk is in undo, so it needs a test that compares each restored state with a full copy | L | Whether entries stay readable by hosts that use `actionHistoryVersions` |
-| P4 | Keep a picture of nodes that did not change | `lgraphcanvas.js`: draw a node into its own small canvas, reuse it until its state changes. Setting, off by default | Not measured. Browser drawing is over 90% of a frame, so it could be large when panning. Risks: blurred text while zooming, memory, and nodes that draw something new each frame | L | Prototype first, then decide |
-| P5 | Fewer slow objects | Replace `delete` on nodes, widgets and links (`_fault`, `last_y`, `hidden`, `label`, `parentId`, `color`) with `undefined`, where saving allows it | Small, but it lasts for the whole life of the node | S | None |
-| P14 | Find visible nodes and links without looking at all of them | `lgraphcanvas.js`: `computeVisibleNodes`, `drawConnections`, with a grid as the drag guides have | At 5000 nodes this is most of the library's 3.3 ms per frame | M | None |
-| P6 | Offer the compiled stepper in the runner | `graphRunner.js`: `createCompiledStepper` behind `RUNNER_COMPILED=1` | A numeric node about 5 times faster in the suite. The stepper leaves the rest to the engine | M | None while it is off by default |
+| # | Proposal | What it touches | Expected, and why | Effort |
+|---|---|---|---|---|
+| P4 | Keep a picture of nodes that did not change | `lgraphcanvas.js`: draw a node into its own small canvas, reuse it until its state changes. Setting, off by default | Not measured. Browser drawing is over 90% of a frame, so it could be large when panning. Risks: blurred text while zooming, memory, and nodes that draw something new each frame. Prototype first, with `canvas/pan` and `canvas/drag` | L |
+| P5 | Fewer slow objects, the rest | `delete` on `color`, and on `hidden`, `label` and `parentId` of links. Code outside may test these with `in` | Small | S |
+| P14 | Find visible nodes with a grid, as the drag guides do | `computeVisibleNodes`. It calls each node's `onBounding`, so a grid needs a rule for nodes that change their box | The library's share at 5000 nodes, 1.8 ms, could halve. Little below that size | M |
+| P15 | Take undo entries without writing out every node | `lgraph.js`, `historyshare.js`: write only nodes touched since the last entry. A change made in place, such as `node.properties.x = 1`, is not announced today, so it would be missed | An edit at 1000 nodes costs 6 ms, nearly all of it writing the document out | L |
+| P16 | Search without building a result for every type | `nodesearch.js` | A key press costs 0.7 to 1.3 ms and 0.9 MB. Not noticeable yet; watch it as packs grow | S |
 
 ## Fix
 
 | # | Proposal | What it touches |
 |---|---|---|
-| P7 | A pull through more than about 5000 pure nodes in a row overflows the stack. Walk with an explicit stack | `src/execution.js`, `ensureFresh` |
 | P8 | Accept or reduce the compiler findings that keep `check:native` red | `tools/native/baseline.json`, or `copyMissingProperties` in `src/litegraph.js`, which is at the top of the list |
 | P9 | Compiled Bun binaries run the engine about 2 times slower than Bun itself, though they start 3 times faster. Report it upstream with the suite's case | [Track B](2026-12-23-native-compilation.md) |
 
@@ -38,24 +37,27 @@ The [performance suite](../../tools/bench/README.md) measures every proposal bef
 
 | # | Proposal | Why |
 |---|---|---|
-| P10 | Put `bench:bytes` in the local CI (`ci:local`), not in every `check` | It takes about 30 s and catches growth that times cannot show reliably |
-| P11 | Time before a release: `--fail-over 1.3` against the last tag, on a quiet machine | A slow release is found before the tag, not after |
-| P12 | A real Chromium run beside Firefox | The app's browser pane limits frames, so only the library's share could be read there |
-| P13 | Cases for extensions, minimap, search and node families | Only the core is covered. `bench:draw` covers extensions on the canvas |
+| P12 | A real Chromium run beside Firefox | The app's browser pane limits frames, so only the library's share could be read there. The machine used so far has no Chromium |
+| P17 | One run on a quiet machine, and on Windows and macOS | Frame times here vary by up to 2 times between rounds |
 
-## Suggested order
+## Done
 
-1. P0: it loses work.
-2. P5, P7 and P10: small, and no choice to make.
-3. P1 and P2: decide the runner's defaults together.
-4. P3: the largest gain left in the editor for big documents.
-5. A prototype of P4, measured with `canvas/pan` and `canvas/drag`.
+| # | What | How it ended |
+|---|---|---|
+| P0 | Nodes past 1000 were lost when loading | Loading ignores `MAX_NUMBER_OF_NODES`; the limit still guards nodes added by code |
+| P3 | Undo entries share what did not change | 901 kB → 10 kB an entry at 1000 nodes. `actionHistory` and `graphSave` read as before |
+| P6 | Compiled stepper in the runner | `RUNNER_COMPILED=1` |
+| P2 | Spare workers | `RUNNER_SPARE_WORKERS=<n>` |
+| P7 | A long row of pure nodes overflowed the stack | Tested with 20000 |
+| P10, P11 | Performance in the local CI | `--perf` (allocations, can fail a run) and `--bench` (times against the last release tag, informs) |
+| P13 | More cases | Node families, search, minimap, long undo. Extensions stay in `bench:draw` |
 
 ## Risks and open questions
 
 - Times come from one laptop that was doing other work. Large ratios are safe; anything under 15% is not.
-- P3 and P4 trade simple code for speed. They are worth it only for documents of 1000 nodes and more.
+- P4 and P15 trade simple code for speed. They are worth it only for documents of 1000 nodes and more.
 
 ## History
 
-- 2026-12-30: proposed.
+- 2026-12-30: proposed (P0 to P14).
+- 2026-12-30: P0, P3, P7, P10, P11 and P13 done; P2 and P6 available as settings; part of P5 and P14 done; P15 to P17 added.

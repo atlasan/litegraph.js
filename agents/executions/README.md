@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-30 | [Performance follow-up](2026-12-30-performance-follow-up.md) | Lost nodes and deep pulls fixed, small undo entries, spare and compiled runner workers, performance in the local CI |
 | 2026-12-30 | [Performance suite and faster paths](2026-12-30-performance.md) | Suite for Node.js, Bun, compiled, Firefox and the runner; faster steps, edits, loading, undo and drawing; same results |
 | 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merge, tag, push and PR wait for approval |
 | 2026-12-23 | [Text and number editors](2026-12-23-text-editors.md) | One value editor on the canvas and in Details; the Text node wraps, clips and has collapsed summaries; saved text keeps its look |

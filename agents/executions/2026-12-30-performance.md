@@ -15,6 +15,8 @@ A suite that measures the library in Node, Bun, compiled Bun and Firefox, and th
 
 ## Results
 
+> **Correction, 2026-12-31:** the Firefox and runner ratios below came from few rounds on a busy machine and are too high. The [follow-up](2026-12-30-performance-follow-up.md) repeated them against the same release: redraw 1.1 to 1.3x, pointer 2.8x, runner step 1.1 to 1.5x on Node.js. The Node.js table held.
+
 Against `a87f5564`, best of 2 to 5 rounds, on a laptop with other work running. Ratios under 1.15 are noise.
 
 | Node.js, from source | Before | After | Faster |
@@ -66,7 +68,6 @@ The gate's parts ran separately, not as one `bun run check`. The local CI (`ci:l
 
 ## Left open
 
-- Saved graphs of more than 1000 nodes lose the rest when loaded (proposal P0).
-- The other proposals, P1 to P14.
+- Saved graphs of more than 1000 nodes lost the rest when loaded (P0), and most other proposals: see the [follow-up](2026-12-30-performance-follow-up.md).
 - Chromium was only profiled, not timed: the pane it ran in limits animation frames.
 - Windows and macOS were not measured.

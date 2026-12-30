@@ -141,11 +141,22 @@ A snap Firefox (Ubuntu) gets its throwaway profile under `~/snap/firefox/common/
 bun run bench -- --targets node:src,firefox:src --filter engine,canvas --ref HEAD
 ```
 
-`bun run bench:bytes` (or `npm run bench:bytes`) checks what each operation allocates against `tools/bench/budgets.json`, in about 30 s. Neither is part of the gate. Run them after changes to execution, graph edits or drawing.
+`bun run bench:bytes` (or `npm run bench:bytes`) checks what each operation allocates against `tools/bench/budgets.json`, in about 40 s. Neither is part of the gate.
+
+| When | Run |
+|---|---|
+| After a change to execution, graph edits or drawing | `bun run bench -- --ref HEAD --filter <area>` before you commit, and `bun run bench:bytes` |
+| Before a merge that touches those paths | `bun run ci:local HEAD --perf` |
+| Before a release | `bun run ci:local HEAD --full`, which also times against the last tag, then `bun run bench:draw` |
+| To see the results and the trend | `bun run bench:report`, then open `.lg/bench/report.html` |
+
+An intended rise in allocations is accepted with `bun run bench -- --bytes --update-budgets --filter <case>`; say why in the commit.
 
 **Fast paths to keep:**
 - Do not `delete` a property of a node, link or graph. Assign `undefined`: a deleted property makes the object slow for the rest of its life.
 - Do not compute the execution order after an edit. Read `graph._nodes_in_order`, which computes it once.
+- Do not change an entry of `graph.history`: entries share their unchanged parts (`src/historyshare.js`).
+- Do not recurse along links. A document may have thousands of nodes in a row.
 - Measure text with `LGraphCanvas.textWidth(ctx, text)` when drawing, not with `ctx.measureText`.
 - Do not read `ctx.fillStyle` or `ctx.font` back while drawing. Keep the value in a variable.
 
@@ -180,7 +191,7 @@ GitHub CI is kept but switched off (roadmap D10); the local CI is the proof for 
 ```sh
 bun run ci:local                       # HEAD: npm ci --ignore-scripts, bun run check, snapshot guard
 bun run ci:local LG/dev my-branch -j 2  # several refs at once, each in its own clone
-bun run ci:local --full                 # plus npm audit, the packed install, the ComfyUI probes, Bun
+bun run ci:local --full                 # plus npm audit, the packed install, the ComfyUI probes, Bun, performance
 bun run ci:local list                   # recent runs; show [run] --md|--json|--summary; clean
 npm run ci:local -- --full              # the same with npm: arguments after --
 ```
@@ -195,6 +206,8 @@ npm run ci:local -- --full              # the same with npm: arguments after --
 | `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
 | `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
+| `perf` | The performance suite's allocations against `tools/bench/budgets.json`. Over budget fails the run | `--perf` |
+| `bench` | The suite's times on Node.js against the last release tag, 3 rounds. A case is reported when its best and its middle round are over 1.3 times slower. Informs only, since times depend on what else the machine does. Leaves `bench.json` and `bench.html` in the run's folder | `--bench` |
 
 Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run` or `bun run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
 
@@ -314,7 +327,7 @@ Introduced in Wave 1:
 
 ## Graph runner
 
-`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`, `RUNNER_STEP_INTERVAL` (milliseconds between two steps of a running graph; 0, the default, is about 900 steps a second).
+`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`, `RUNNER_STEP_INTERVAL` (milliseconds between two steps of a running graph; 0, the default, is about 900 steps a second), `RUNNER_SPARE_WORKERS` (workers that wait with the library loaded, so a workflow opens in about 40 ms instead of 350; default 0, each keeps a loaded library in memory), `RUNNER_COMPILED` (1 runs what only computes as [compiled code](guide.md#compiled-graphs); compiled nodes do not report their status; default 0).
 
 **Security:**
 - **Connections:** the WebSocket accepts only same-origin pages and the runner's own host names.
