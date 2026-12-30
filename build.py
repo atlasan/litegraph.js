@@ -283,8 +283,8 @@ def make_extensions_module(path, core):
     with open(path, "w", encoding="utf-8") as f:
         f.write(header + data)
 
-# Shared by the node files only: their exports stay out of the bundles' public API.
-INTERNAL_MODULES = ["./src/nodes/datanodes.js"]
+# Shared by the modules only: their exports stay out of the bundles' public API.
+INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js"]
 
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"
