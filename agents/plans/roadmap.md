@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-30 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds 0.18.3-rc.5 and the work after it; `master` is at 0.18.1, with rc.5 in review as PR #14 ([current priorities](#current-priorities))
+> **Updated** 2026-12-30 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds 0.18.3-rc.5 and the work after it; `master` is at 0.18.3-rc.5 ([current priorities](#current-priorities))
 
 This is the single place for the current status of planned work.
 
@@ -36,14 +36,21 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 Essentials, in order:
 
-1. **Review and merge 0.18.3-rc.5 into `master`** ([PR #14](https://github.com/atlasan/litegraph.js/pull/14), [record](../executions/2026-12-23-release-rc5.md)). It is merged into `LG/dev`, tagged `v0.18.3-rc.5` and pushed. `master` is still 0.18.1. The work after rc.5 is under Unreleased in [CHANGES](../../CHANGES.md) and is not in the PR; it needs another candidate or the next version.
-2. **Launcher checks on Windows and macOS** (M7, LCH-01). Needs those machines.
-3. **Checks in a Chromium browser.** Browser checks run in Firefox on Linux only; Ctrl+V import needs one try by hand.
-4. **Host contract stage 2**, after the FLW-05/06 decision on lifecycle and custom events.
+1. **Finish 0.18.3.** rc.5 is in `master` (`a87f5564`, [PR #14](https://github.com/atlasan/litegraph.js/pull/14), 2026-12-30). The work after it is under Unreleased in [CHANGES](../../CHANGES.md) and needs the next candidate. The launcher still needs a check on Windows and macOS (M7).
+2. **Accepted work, in this order** (decided 2026-12-30):
+
+| # | Work | Size | Why here |
+|---|---|---|---|
+| 1 | [Node families](2026-12-18-node-class-hierarchy.md), all six steps (HMD-15) | L | Needs nothing else |
+| 2 | [Lifecycle and custom events](../ideas/cards/FLW-05-lifecycle-and-custom-events.md) (FLW-05/06) | M | Unblocks 4 and 5 |
+| 3 | FBP JSON format (C9) | S | Needs nothing else |
+| 4 | [Host contract stage 2](2026-12-07-host-runtime-contract.md) | L | After 2 |
+| 5 | KHR_interactivity format (C9) | L | After 2 |
+| 6 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
-Quality of life, next: mixed-selection inspector (Q5, X-14); property presets and named settings profiles (Q3, X-11, X-12); an editor view of the diagnostics store; execution trace (Q7), then the flow debugger (FLW-16); node families and visible comparison nodes (HMD-15, not yet authorized).
+Quality of life, next: mixed-selection inspector (Q5, X-14); property presets and named settings profiles (Q3, X-11, X-12); an editor view of the diagnostics store; execution trace (Q7), then the flow debugger (FLW-16).
 
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
@@ -76,24 +83,10 @@ See the [pipeline and priority review](2026-11-27-pipeline-priority-review.md) f
 
 The only list of blocked work. Every row has the same four parts, and the recommendation is what happens on a plain "yes". Remove a row once it is answered and record the answer in the linked plan or decision.
 
-**Decide**
-
-| ID | Question | Recommendation | Unblocks |
-|---|---|---|---|
-| CE-2 | May Node-RED's own node code run in our runner? ([plan](2026-12-25-compatibility-editor-and-packs.md#decisions-needed)) | Yes, refused by default and allowed by node name | Runner policy for foreign types (C5), Node-RED packs in the runner (C6) |
-| CE-4 | Flowise is archived upstream: keep the format? ([plan](2026-12-25-compatibility-editor-and-packs.md#decisions-needed)) | Keep it as it is, stop extending it | Closes the question; no work |
-| CE-5 | Which graph format comes next? ([plan](2026-12-25-compatibility-editor-and-packs.md#decisions-needed)) | FBP JSON as the small one; KHR_interactivity if 3D is the goal | One new format (C9) |
-| FLW-05/06 | How do lifecycle and custom events work: names, scope, handler order? ([card](../ideas/cards/FLW-05-lifecycle-and-custom-events.md)) | As on the card: root-wide names looked up locally first, handlers in binding order, typed parameters | Host contract stage 2, flows step 5, conversion to native nodes (I5) |
-| HR-1, HR-2 | Accept [decision 0014](../memories/decisions/0014-host-phases-and-error-policy.md): phases in core, and errors stop a graph by default? | Accept; the code already works this way | Closes host contract stage 1 |
-| HMD-15 | Start the node families work? ([plan](2026-12-18-node-class-hierarchy.md)) | Yes, steps 1 to 3: inventory, one operator table, search by operator; no new type IDs | One search result per operator; shared operator code |
-| NB-1 | Should the example editor offer every pack, or only Essential and Extended? ([record](../executions/2026-12-23-node-baseline-compatibility.md#left-open)) | Keep every pack in the example editor; hosts choose a profile | Closes the node baseline |
-| D13 | Keep the C# port in `csharp/`, unchanged since 2023? | Archive it: remove the folder, the code stays in git history | Closes the question |
-
 **Do by hand**
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| PR-14 | Review and merge [rc.5 into `master`](https://github.com/atlasan/litegraph.js/pull/14)? | Merge it; the work after rc.5 goes into the next version | Release 0.18.3; proving older branches merged |
 | M7 | Does the launcher work on Windows and macOS? | Run `lg setup` and `lg doctor` once on each | LCH-01, release validation |
 | I2 | Does Ctrl+V import work in Chromium? | Paste one Node-RED flow in the editor | Closes interop I2 |
 | C4 | Does Unreal Engine 5 accept a Blueprint written here? | Needs a person with UE5; stays experimental until then | Unreal write-back |
@@ -103,10 +96,8 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| CL-1 | Remove the 12 worktrees and one branch (`claude/events-audit-0c877f`) that are merged into `master`? They hold only local launch files and generated docs | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
-| CL-2 | Remove the worktrees and branches merged into `LG/dev` but not yet into `master`? | After PR-14, when `wt clean` can prove them merged | The same |
-| CL-3 | Discard the `LG/dev_HMD_examples` worktree? Its 34 graph copies are in git history; four authoring scripts (`zz_*.js`) exist only there | Yes: the examples they made are committed, and `wt discard` saves a backup first | The same |
-| CL-4 | Drop `LG/dev_priorities_refresh` and `origin/LG/dev_nunu-status`? | Yes: superseded by the [merged priorities](2026-12-22-merged-priorities.md) and later nunuStudio records | The same |
+| CL-2 | Remove the 13 worktrees and their branches that rc.5 brought into `master`? | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
+| CL-4 | Delete `LG/dev_priorities_refresh` and `LG/dev_nunu-status` on GitHub? Approved 2026-12-30, but agents may not delete remote branches | The user deletes both on GitHub | The same |
 
 ## 0.18.1 legacy editor restoration and editor polish
 
@@ -466,7 +457,7 @@ Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priori
 
 **Drag panning (2026-12-20), done on `LG/dev`:** dragging nodes, reroutes or a group pans the view at the canvas edge and with Space held, with the items kept under the pointer (`LiteGraph.Canvas.DragPan.*`, on). `LGraphCanvas._edgePan` is now shared with link-drag edge panning. Covered by [test/drag-pan.test.js](../../test/drag-pan.test.js).
 
-**Next feedback (2026-12-18, proposed):** [editor feedback plan](2026-12-18-editor-feedback-tooltips-links-search.md) (HMD-09 to HMD-14) and [node families plan](2026-12-18-node-class-hierarchy.md) (HMD-15). Item 1 (the two bugs, HMD-14) done 2026-12-18 on `LG/dev`: sockets without a value keep their name, socket cards sit beside the socket, cards hide while a context menu is open; Jest covers it, no dedicated smoke step yet. Items 2–7 done 2026-12-19 ([record](../executions/2026-12-19-editor-feedback-items-2-7.md)), with nearby-only snapping and a setting for each behaviour; open: a link-centre drag into empty space deletes the link even if the menu is dismissed. HMD-15 (node families) is not yet authorized. **2026-12-19 feedback (HMD-16), done:** menus fit and wheel-scroll, custom outputs and output widgets behind `LiteGraph.Node.CustomOutputs` (off), event-output buttons fire, `widget/color`, the link menu on right click, Jump ranking ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)).
+**Next feedback (2026-12-18):** [editor feedback plan](2026-12-18-editor-feedback-tooltips-links-search.md) (HMD-09 to HMD-14) and [node families plan](2026-12-18-node-class-hierarchy.md) (HMD-15). Item 1 (the two bugs, HMD-14) done 2026-12-18 on `LG/dev`: sockets without a value keep their name, socket cards sit beside the socket, cards hide while a context menu is open; Jest covers it, no dedicated smoke step yet. Items 2–7 done 2026-12-19 ([record](../executions/2026-12-19-editor-feedback-items-2-7.md)), with nearby-only snapping and a setting for each behaviour; open: a link-centre drag into empty space deletes the link even if the menu is dismissed. HMD-15 (node families) is accepted, all six steps (2026-12-30). **2026-12-19 feedback (HMD-16), done:** menus fit and wheel-scroll, custom outputs and output widgets behind `LiteGraph.Node.CustomOutputs` (off), event-output buttons fire, `widget/color`, the link menu on right click, Jump ranking ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)).
 
 **Feedback of 2026-12-24 (HMD-17 and HMD-18 done):** slot click areas, search order, menu keys, removing exposed inputs and widgets, a smallest node size, Details and tooltips after a removal, and the draft bar are fixed ([record](../executions/2026-12-24-editor-feedback.md)). Variables that are easy to switch and rename, 29 everyday nodes, a choice of what collapsed nodes show and controls in Live mode followed ([plan](2026-12-24-everyday-nodes-and-live-mode.md), [record](../executions/2026-12-24-everyday-nodes-and-live-mode.md)).
 
@@ -514,7 +505,7 @@ Read, show, edit and write graphs of other node editors through one optional ext
 | I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | Node-RED done, with the compatibility editor ([record](../executions/2026-12-25-compatibility-editor.md)); seven more packs, and keeping nodes from a paste for every format, Unreal included, done ([record](../executions/2026-12-28-compatibility-editor-reuse.md)); ComfyUI, from the user's own server, done ([record](../executions/2026-12-28-comfyui-format.md)) |
 | I5 | Convert to native nodes that run, and host to host | planned; better after FLW-05 and FLW-06 |
 
-**Decisions CE-2, CE-4 and CE-5 are open** ([Waiting for you](#waiting-for-you)): the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan (C1 to C3 and C8 done, C4 without Unreal write-back) details I4 and proposes running Node-RED packs in the runner. In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
+**Decisions CE-1 to CE-5 are made** ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)): the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan (C1 to C3 and C8 done, C4 without Unreal write-back) details I4 and plans a separate Node-RED runner (C6). In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
 
 ## Host customization seams track
 
@@ -562,7 +553,8 @@ Virtual/broadcast links, link routing as default, app mode / published parameter
 | D9 | Generated node reference `docs/nodes/`: commit it (GitHub renders it, `check:fresh` guards it) or generate it in CI only ([plan](2026-11-22-flows-reference-examples.md#user-decisions-2026-11-22)) | **Postponed (user, 2026-11-22):** generated locally with `npm run docs:nodes` and git-ignored; no CI. Propose again when the reference has settled. **Deferred again (user, 2026-11-25, DEC-1)** |
 | D11 | DEC-4: when to remove the `legacy` execution paths and deprecated flags ([decision 0002](../memories/decisions/0002-execution-models.md) says no earlier than 0.20) | **Keep for now (user, 2026-11-25)**, no removal date; old-API scope = the old global names in a classic-script bundle plus the `legacy` model, stated in a compatibility charter ([decision 0008](../memories/decisions/0008-legacy-compatibility-scope.md)). Tier 5 of the [next priorities](2026-11-25-next-priorities-after-0.18.0-dev.2.md) is on hold |
 | D12 | Release distribution (RD-4) | **Decided (2026-11-27):** Git tag and release artifacts. Keep the packed-install check as a local compatibility test. |
-| D13 | The C# port in `csharp/`: archive, or keep as a check against a shared saved-graph JSON Schema | **Open**, see [Waiting for you](#waiting-for-you) |
+| D13 | The C# port: archive, or keep as a check against a shared saved-graph JSON Schema | **Decided (user, 2026-12-30):** kept as a separate implementation in `apps/csharp/`, unmaintained and unchecked ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) |
+| D14 | NB-1: packs in the example editor | **Decided (user, 2026-12-30):** every pack; hosts choose a smaller profile |
 | D10 | Continuous integration: GitHub Actions or local | **Decided (user, 2026-11-24): local CI; GitHub CI kept but gated off.** The local CI (`bun run ci:local` or `npm run ci:local`, `tools/ci/`, [plan](2026-11-24-local-ci.md)) runs the workflow's steps in clean clones, in parallel, with proof reports (`Local-CI: pass <sha> ...`), before merges into `LG/dev` and PRs to `master`. `.github/workflows/validate.yml` stays, its job gated on the repository variable `LG_GITHUB_CI` = `on` (unset by default); only the user switches it (`bun run ci:github on|off`); a manual run (`workflow_dispatch`) always runs. No PR Auto-fix |
 
 Small node presentation: title reveal, content thresholds and widget bounds are configurable per canvas; resize retains a default minimum with an explicit zero-size opt-in. See [guide](../../docs/guide.md#small-node-presentation).
@@ -597,4 +589,4 @@ R3 source closure: [kept-configuration retirement and RC1 milestone](../executio
 
 **RC4 release candidate (M1):** [record](../executions/2026-12-22-release-rc4.md). `LG/dev_release_rc4` @ `c7a4b31b` is `LG/dev` @ `25d5b6e4` with version 0.18.3-rc.4 and a refreshed milestone, now 14 files with `build/litegraph.extensions{,.mini}.js`. Full clean-clone local CI passes (`Local-CI: pass c7a4b31 … comfy 79/79 bun 247/247`); nunuStudio is re-vendored on `nunu_litegraph_rc4` with the Proving Ground at 33/33. Next, each on the user's OK: merge into `LG/dev`, tag `v0.18.3-rc.4`, push, PR to `master` (body drafted in the record). M3, M4 and Q1+Q2 go to rc.5 or 0.18.3.
 
-**RC5 release candidate:** [record](../executions/2026-12-23-release-rc5.md). `LG/dev_release_rc5` is `LG/dev` @ `e8f21597` with version 0.18.3-rc.5 and a refreshed milestone. Merged into `LG/dev` (`bbfbe82a`), tagged `v0.18.3-rc.5` and pushed; [PR #14](https://github.com/atlasan/litegraph.js/pull/14) to `master` is open and replaces PR #13, which is closed.
+**RC5 release candidate:** [record](../executions/2026-12-23-release-rc5.md). `LG/dev_release_rc5` is `LG/dev` @ `e8f21597` with version 0.18.3-rc.5 and a refreshed milestone. Merged into `LG/dev` (`bbfbe82a`), tagged `v0.18.3-rc.5` and pushed; merged into `master` as `a87f5564` with [PR #14](https://github.com/atlasan/litegraph.js/pull/14), which replaced PR #13.
