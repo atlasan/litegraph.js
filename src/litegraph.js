@@ -23,6 +23,7 @@ import { ValueTypeRegistry } from "./valuetypes.js";
 import { PanelBuilder, defaultPanelEditors } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
 import { PackRegistry } from "./packs.js";
+import { ReferenceKinds } from "./references.js";
 import { NodeDefinitions } from "./nodedefs.js";
 import { OperatorFamily, OperatorNode } from "./operators.js";
 import { NodeProfiles } from "./profiles.js";
@@ -897,6 +898,35 @@ export class LiteGraphClass {
     /** @returns {Readonly<{name: string, order: number, fixed: boolean, description: string}>[]} the phases, in order (then registration) */
     listPhases() {
         return [...this.phases.values()].sort((a, b) => a.order - b.order || a.index - b.index);
+    }
+
+    /** @returns {ReferenceKinds} what properties can point at outside the graph (C1) */
+    get referenceKinds() {
+        return this._referenceKinds ??= new ReferenceKinds();
+    }
+
+    /**
+     * Registers a kind of reference (C1): what a property points at outside the graph, such as an
+     * object of the host's scene. A property opts in with `reference: name` in its definition or in
+     * `addProperty(name, value, type, {reference})`. Every function is optional; `about` is `{node, name}`.
+     * - `remap(value, map, about)`: the value after ids changed. Default: `map.get(value)`, also for
+     *   each entry of a list; what the map does not know stays as it is.
+     * - `validate(value, host, about)`: nothing or true when it is fine; else false, a sentence, or
+     *   `{message, severity?, fix?}` (`graph.checkReferences`, `graph.diagnostics`). Empty values are not asked about.
+     * - `resolve(value, host, about)`: what it stands for (`node.getReference(name)`).
+     * - `describe(value, host, about)`: a name for people.
+     * - `pick(ctx)`: lets the user choose one, in the panel editor of `resource` properties.
+     * @param {string} name
+     * @param {{remap?: Function, validate?: Function, resolve?: Function, describe?: Function, pick?: Function, description?: string}} [spec]
+     * @returns {() => void} disposer (restores the previous registration)
+     */
+    registerReferenceKind(name, spec) {
+        return this.referenceKinds.register(name, spec);
+    }
+
+    /** @returns {Readonly<object>[]} the registered reference kinds */
+    listReferenceKinds() {
+        return this.referenceKinds.list();
     }
 
     /** @returns {boolean} true when the type is registered and this runtime has what it needs */

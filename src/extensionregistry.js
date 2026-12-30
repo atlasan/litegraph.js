@@ -1,7 +1,8 @@
 /** A contribution owner. Cleanup is idempotent and runs in reverse registration order. */
 class ExtensionScope {
-    constructor(name) {
+    constructor(name, owner = "extension") {
         this.name = name;
+        this.owner = owner;
         this.active = true;
         this.disposers = new Set();
     }
@@ -13,7 +14,7 @@ class ExtensionScope {
             if (!pending) return;
             pending = false;
             this.disposers.delete(remove);
-            try { dispose(); } catch (error) { console.error?.(`extension ${this.name}: cleanup failed`, error); }
+            try { dispose(); } catch (error) { console.error?.(`${this.owner} ${this.name}: cleanup failed`, error); }
         };
         if (this.active) this.disposers.add(remove);
         else remove();
@@ -304,3 +305,6 @@ export class ExtensionRegistry {
         return true;
     }
 }
+
+// used by the pack registry too (a static keeps the bundles' export list as it is)
+ExtensionRegistry.Scope = ExtensionScope;

@@ -439,12 +439,13 @@ export function defaultPanelEditors() {
                 const element = panelEl(ctx.doc, "span", "lg-resource");
                 const inner = defaultPanelEditors().string.create(ctx);
                 element.append(inner.element);
-                if (typeof ctx.options.pick === "function" && !ctx.readonly) {
+                const pick = ctx.options.pick ?? LiteGraph.referenceKinds.get(ctx.info?.reference)?.pick;
+                if (typeof pick === "function" && !ctx.readonly) {
                     const button = panelEl(ctx.doc, "button", "lg-icon-btn", "…");
                     button.type = "button";
                     button.title = "Choose";
                     button.addEventListener("click", async () => {
-                        const picked = await ctx.options.pick(ctx);
+                        const picked = await pick(ctx);
                         if (picked !== undefined && picked !== null) ctx.commit(picked);
                     });
                     element.append(button);

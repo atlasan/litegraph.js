@@ -286,6 +286,8 @@ export declare const jsonCanvasFormat: InteropFormat;
 export declare const interopJsonCanvasExtension: ExtensionDefinition;
 export declare const n8nFormat: InteropFormat;
 export declare const interopN8nExtension: ExtensionDefinition;
+export declare const fbpFormat: InteropFormat;
+export declare const interopFbpExtension: ExtensionDefinition;
 export declare const comfyUIFormat: InteropFormat;
 export declare const interopComfyUIExtension: ExtensionDefinition;
 
@@ -334,5 +336,5 @@ export declare const interopLangflowExtension: ExtensionDefinition;
 export declare const interopFlowiseExtension: ExtensionDefinition;
 /** The formats this module brings. */
 export declare const INTEROP_EXTENSIONS: ExtensionDefinition[];
-/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas", "n8n", "comfyui"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
+/** Registers the shared part and the formats ("unreal", "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas", "n8n", "fbp", "comfyui"): all, `only` some, or all `except` some. Returns the ids it registered; unknown ids throw. */
 export declare function registerInterop(options?: { only?: string[]; except?: string[]; canvas?: LGraphCanvas | null }): string[];

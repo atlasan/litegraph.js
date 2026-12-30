@@ -248,7 +248,7 @@ describe('providers', () => {
         await tick(); await tick();
         expect(store.list({ source: 'host' })).toHaveLength(2);
         expect(seen.length).toBeGreaterThan(0);
-        expect(store.listProviders()).toEqual(['missing-nodes', 'execution', 'capabilities', 'host']);
+        expect(store.listProviders()).toEqual(['missing-nodes', 'execution', 'capabilities', 'references', 'host']);
         store.setProvider('host', null);
         expect(store.list({ source: 'host' })).toEqual([]);
     });

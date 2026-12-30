@@ -3439,6 +3439,32 @@ export class LGraph {
     }
 
     /**
+     * Checks the document's references with the registered reference kinds (C1,
+     * `LiteGraph.registerReferenceKind`), inner graphs included. Unregistered kinds are not checked.
+     * @returns {Array<{code: "invalid-reference", severity: string, kind: string, property: string, value: *, node: object, path: string, message: string, fix?: object}>}
+     */
+    checkReferences() {
+        return LiteGraph.referenceKinds.check(this.rootGraph);
+    }
+
+    /**
+     * Renames references in this graph and its inner graphs after the host gave its objects new ids
+     * (one undo step). Definitions follow their instances; one without an instance is not touched.
+     * @param {string} kind - a registered reference kind
+     * @param {Map|object} map - old value → new value; other values stay
+     * @returns {number} the properties changed
+     */
+    remapReferences(kind, map) {
+        const kinds = LiteGraph.referenceKinds;
+        const maps = kinds.maps({ [kind]: map });
+        return this.transact("remapReferences", () => {
+            const count = kinds.remapGraph(this, maps);
+            if (count) this.onGraphChanged({ action: "remapReferences" });
+            return count;
+        }) ?? 0;
+    }
+
+    /**
      * Applies the model's default modes to the nodes of declared types (one undo step).
      * @returns {number} the nodes changed
      */
@@ -3536,13 +3562,15 @@ export class LGraph {
     /**
      * Inserts a subgraph node for a definition (a blueprint), as one undo step.
      * @param {object|string} definition - a definition, or the id of one in the root registry
-     * @param {{pos?: number[], linked?: boolean, definitions?: object[]}} [options]
+     * @param {{pos?: number[], linked?: boolean, definitions?: object[], references?: object}} [options]
      *   linked: use that registry entry (instances share it); default: a copy with a new id.
      *   definitions: nested definitions the definition uses (a copy keeps identical ones shared and
      *   gives new ids to ones that differ from what this document has)
+     *   references: `{kind: map}` renames references inside (C1); a linked definition is then copied
      * @returns {object} the subgraph node
      */
-    insertDefinition(definition, { pos = [0, 0], linked = false, definitions = [] } = {}) {
+    insertDefinition(definition, { pos = [0, 0], linked = false, definitions = [], references = null } = {}) {
+        const maps = references && LiteGraph.referenceKinds.maps(references);
         const root = this.rootGraph;
         const byId = typeof definition === "string";
         let node = null;
@@ -3567,6 +3595,10 @@ export class LGraph {
             node.pos = [pos[0], pos[1]];
             this.add(node);
             node.refreshFromDefinition();
+            if (maps && LiteGraph.referenceKinds.remapInserted(node, maps, new Map([[id, linked ? LiteGraph.uuidv4() : id]]))) {
+                if (!linked) root.subgraphs.delete(id); // registered again, as it is now
+                this.registerSubgraphDefinitions();
+            }
             node.title = root.subgraphs.get(id)?.name ?? node.title;
         });
         return node;
@@ -3956,15 +3988,26 @@ export class LGraph {
      * undo step. Needs no canvas; LGraphCanvas.insertFragment also selects what was inserted.
      * @param {object} fragment
      * @param {number[]|null} [pos] - where its top-left corner goes; default: the places it was saved with
-     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas}} [options] - connectUnselected keeps links
-     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy
+     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas, references?: object}} [options] - connectUnselected keeps links
+     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy;
+     *   references: `{kind: map}` renames references in what is inserted, inner graphs included (C1).
+     *   Listeners of `fragment-inserting` can change these and the fragment, or cancel
      * @returns {{nodes: object[], groups: object[], skipped: string[]}} skipped: types that are not
      *   registered, one entry per node left out
      */
-    insertFragment(fragment, pos = null, { connectUnselected = false, canvas = null } = {}) {
+    insertFragment(fragment, pos = null, { connectUnselected = false, canvas = null, references = null } = {}) {
         const result = { nodes: [], groups: [], skipped: [] };
         if (!fragment || !Array.isArray(fragment.nodes)) return result;
         if (fragment.nodes.length && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", this, canvas ? { canvas } : {})) return result;
+        const root = this.rootGraph;
+        if (root._events?.has("fragment-inserting")) {
+            // a listener gets its own copy: the clipboard may be pasted again
+            const detail = { graph: this, fragment: LiteGraph.cloneObject(fragment), references: { ...references } };
+            if (root._emit("fragment-inserting", detail, { cancelable: true })?.defaultPrevented) return result;
+            ({ fragment, references } = detail);
+        }
+        const maps = references && Object.keys(references).length ? LiteGraph.referenceKinds.maps(references) : null;
+        const definitionIds = new Map(); // definitions whose references changed: old id -> new id
         const nodesData = fragment.nodes;
         const groupsData = Array.isArray(fragment.groups) ? fragment.groups : [];
         // top-left of everything inserted
@@ -3982,6 +4025,7 @@ export class LGraph {
                     return null;
                 }
                 node.configure(LiteGraph.cloneObject(data));
+                if (maps) LiteGraph.referenceKinds.remapInserted(node, maps, definitionIds);
                 node.id = -1; // a fresh id
                 node.pos[0] += dx;
                 node.pos[1] += dy;
@@ -4023,6 +4067,7 @@ export class LGraph {
             this.onGraphChanged({ action: "paste", doSave: true });
         };
         this.transact("insertFragment", insert);
+        root._emit("fragment-inserted", { graph: this, ...result });
         if (result.skipped.length) {
             LiteGraph.logDiagnostic("warn", "graph/paste", `Left out ${result.skipped.length} node(s) of unregistered types: ${[...new Set(result.skipped)].join(", ")}`);
         }

@@ -7,7 +7,7 @@ import DefaultLibraryManager, {
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
-import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, comfyUIFormat, Interop, InteropWorkbench, interopSourceText, copyInteropText, type InteropPack, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, fbpFormat, comfyUIFormat, Interop, InteropWorkbench, interopSourceText, copyInteropText, type InteropPack, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -223,7 +223,9 @@ const removeTool: () => void = Interop.registerFormat(reactFlowFormat({ id: 'my-
 void removeTool;
 const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
 const nextName: string | undefined = n8nFormat.newKey?.('Fetch', new Set(['Fetch']));
+const nextProcess: string | undefined = fbpFormat.newKey?.('Read', new Set(['Read']));
 void nextName;
+void nextProcess;
 void [nextId, reteFormat.id];
 const interopLoaded: boolean = Interop.load(new LGraph(), '[]', { format: 'node-red', pos: [0, 0] }).inserted;
 void interopLoaded;
@@ -269,3 +271,29 @@ class Distance extends LiteGraph.OperatorNode {
 LiteGraph.registerNodeType("acme/distance", Distance);
 // @ts-expect-error an operator needs a run function
 new LiteGraph.OperatorFamily({ blocks: { label: "City blocks" } });
+
+// a host's scene objects as references, brought by its pack and gone with it
+interface Scene { objects: Map<string, { name: string }> }
+const removeScenePack: () => void = LiteGraph.packs.register({ id: "scene", version: "1.0.0" }, (ctx) => {
+    ctx.registerReferenceKind<string, Scene>("scene-object", {
+        validate: (id, scene) => scene?.objects.has(id) || { message: `no object ${id}`, severity: "error" },
+        resolve: (id, scene) => scene?.objects.get(id),
+        describe: (id, scene) => scene?.objects.get(id)?.name,
+    });
+    ctx.registerPhase("late-update", { order: 20 });
+    ctx.registerLinkRouter("scene-router", { path() {}, point: () => [0, 0] } as unknown as Parameters<typeof LiteGraph.linkRouters.register>[1]);
+    const early: () => void = ctx.track(() => {});
+    early();
+    // @ts-expect-error a reference kind's functions are functions
+    ctx.registerReferenceKind("broken", { validate: "yes" });
+});
+const sceneGraph = new LGraph();
+sceneGraph.events.on("fragment-inserting", (event) => {
+    event.detail.references["scene-object"] = new Map([["a", "b"]]);
+    if (!event.detail.fragment.nodes.length) event.preventDefault();
+});
+sceneGraph.events.on("fragment-inserted", ({ detail }) => void detail.nodes.map((node) => node.getReference<{ name: string } | undefined>("target")?.name));
+sceneGraph.insertFragment({ nodes: [] }, null, { references: { "scene-object": { a: "b" } } });
+const sceneIssues: string[] = sceneGraph.checkReferences().map(({ message, node, property }) => `${node.id} ${property}: ${message}`);
+void [sceneIssues, sceneGraph.remapReferences("scene-object", { a: "b" }), LiteGraph.listReferenceKinds()[0]?.name];
+removeScenePack();

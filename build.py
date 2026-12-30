@@ -84,6 +84,7 @@ lib_js_files = [
     "./src/panels.js",
     "./src/nodesearch.js",
     "./src/searchbox.js",
+    "./src/references.js",
     "./src/packs.js",
     "./src/nodedefs.js",
     "./src/operators.js",
@@ -170,6 +171,7 @@ lib_interop_files = [
     "./src/extensions/interop_nodemap.js",
     "./src/extensions/interop_wirelist.js",
     "./src/extensions/interop_n8n.js",
+    "./src/extensions/interop_fbp.js",
     "./src/extensions/interop_comfyui.js",
     "./src/extensions/interop.js",
 ]

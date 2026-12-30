@@ -41,10 +41,8 @@ Essentials, in order:
 
 | # | Work | Size | Why here |
 |---|---|---|---|
-| 1 | FBP JSON format (C9) | S | Needs nothing else |
-| 2 | [Host contract stage 2](2026-12-07-host-runtime-contract.md) | L | Its event names are settled |
-| 3 | KHR_interactivity format (C9) | L | The event nodes it maps to exist |
-| 4 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
+| 1 | KHR_interactivity format (C9) | L | The event nodes it maps to exist |
+| 2 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
@@ -54,7 +52,9 @@ Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestur
 
 ### Recent tracks
 
-**Operator nodes, events by name and pause (2026-12-30), done:** the first two items of the accepted work ([operator nodes](../executions/2026-12-30-operator-nodes.md), [lifecycle and named events](../executions/2026-12-30-lifecycle-and-named-events.md)).
+**Host contract stage 2 (2026-12-30), done here:** reference kinds and packs that own what they register (C1, B3); the rest of the stage was done earlier. Open: nunuStudio adopts them and reruns its suite (H4). [Record](../executions/2026-12-30-host-stage2.md) · [Plan](2026-12-07-host-runtime-contract.md)
+
+**Operator nodes, events by name and pause, FBP JSON (2026-12-30), done:** the first three items of the accepted work ([operator nodes](../executions/2026-12-30-operator-nodes.md), [lifecycle and named events](../executions/2026-12-30-lifecycle-and-named-events.md), [FBP format](../executions/2026-12-30-fbp-format.md)).
 
 **Node baseline and pack authoring** (`LG/dev_node_baseline`, plan accepted 2026-12-22; phases 1 and 2 implemented, [record](../executions/2026-12-22-node-baseline-authoring.md); phase 3, node profiles and host policy, implemented, [record](../executions/2026-12-23-node-profiles.md); phase 4, the pilot on Multiply, Operation, Clamp, Number, Sequence and JSON Parse with the invalid-data policy, implemented, [record](../executions/2026-12-23-node-baseline-pilot.md); phase 5, the Essential families, implemented, [record](../executions/2026-12-23-node-baseline-essential.md); phase 6, the remaining registrations, implemented, [record](../executions/2026-12-23-node-baseline-remaining.md); phase 7, discovery and teaching, implemented, [record](../executions/2026-12-23-node-baseline-discovery.md); phase 8, compatibility and release readiness, implemented, [record](../executions/2026-12-23-node-baseline-compatibility.md); merged into `LG/dev` on 2026-12-23). The [eight-phase plan](2026-12-22-node-baseline.md) expands Q4 and Q8 across all first-party packs. Start with the [inventory](2026-12-22-node-baseline-inventory.md) and verify the [authoring, host and migration contracts](2026-12-22-node-baseline-contracts.md) on a small pilot before converting whole families.
 
@@ -505,7 +505,7 @@ Read, show, edit and write graphs of other node editors through one optional ext
 | I4 | Host node palettes: Node-RED core nodes, Unreal "learn from paste" | Node-RED done, with the compatibility editor ([record](../executions/2026-12-25-compatibility-editor.md)); seven more packs, and keeping nodes from a paste for every format, Unreal included, done ([record](../executions/2026-12-28-compatibility-editor-reuse.md)); ComfyUI, from the user's own server, done ([record](../executions/2026-12-28-comfyui-format.md)) |
 | I5 | Convert to native nodes that run, and host to host | planned; FLW-05 and FLW-06 are done |
 
-**Decisions CE-1 to CE-5 are made** ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)): the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan (C1 to C3 and C8 done, C4 without Unreal write-back) details I4 and plans a separate Node-RED runner (C6). In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
+**Decisions CE-1 to CE-5 are made** ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)): the [compatibility editor and foreign packs](2026-12-25-compatibility-editor-and-packs.md) plan (C1 to C3, C8 and the FBP half of C9 done, C4 without Unreal write-back) details I4 and plans a separate Node-RED runner (C6). In a [probe](../../experiments/foreign-packs/README.md), 24 of 24 flows gave the same results as the real Node-RED. Hosts and next steps are in the [ecosystem catalog](../ideas/landscape/node-editor-ecosystems.md).
 
 ## Host customization seams track
 

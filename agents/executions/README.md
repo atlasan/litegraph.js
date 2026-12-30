@@ -6,6 +6,8 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-30 | [Host contract stage 2: references and packs](2026-12-30-host-stage2.md) | Properties declare what they point at in the host; packs take away all they registered (C1, B3) |
+| 2026-12-30 | [FBP graphs as an interop format](2026-12-30-fbp-format.md) | NoFlo's JSON graphs read, edited and written equal; 15 of 15 published graphs come back the same |
 | 2026-12-30 | [Lifecycle and named events, pause](2026-12-30-lifecycle-and-named-events.md) | Eight event nodes, `graph.callEvent`, `pause` and `resume` (FLW-05/06) |
 | 2026-12-30 | [Operator nodes from one table](2026-12-30-operator-nodes.md) | `OperatorFamily` and `OperatorNode` behind the four operator nodes and public for packs; behaviour compared before and after |
 | 2026-12-30 | [Decisions recorded, foreign nodes refused by the runner](2026-12-30-decisions-and-foreign-node-refusal.md) | Eight decisions answered; the example runner refuses nodes of other editors by name; rc.5 in `master`; C# port in `apps/csharp/` |

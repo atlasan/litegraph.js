@@ -401,6 +401,15 @@ export class LGraphNode {
     }
 
     /**
+     * What a property points at (C1): its value, resolved by the reference kind the property
+     * declares (`LiteGraph.registerReferenceKind`). Without a kind that resolves, the value itself.
+     * @param {string} name - the property
+     */
+    getReference(name) {
+        return LiteGraph.referenceKinds.resolve(this, name);
+    }
+
+    /**
      * The value an output holds now (A6): what the node last set with `setOutputData`, the value
      * its links carry. `serialize` clears the output's own copy; the links keep it, so it is read
      * from them then.

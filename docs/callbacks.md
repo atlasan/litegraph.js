@@ -322,6 +322,8 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `action-denied` | `{ action: NodeProfileAction; type: string \| null; code: string; reason: string }` | a node profile or the host policy refused an action (root graph); reason is a sentence for the user |
 | `load-report` | `{ report: GraphValidationReport; ok: boolean; source: string }` | a validated load (configureValidated, load, the Editor's drop) refused the data or changed it |
 | `node-replaced` | `{ node: LGraphNode; from: string; to: string; dropped: DroppedLink[] }` |  |
+| `fragment-inserting` | `{ graph: LGraph; fragment: { nodes: object[]; links?: any[]; groups?: object[] }; references: Record<string, ReferenceMap> }` | before a fragment is inserted (paste, clone, import; root graph): a copy to change, references to rename; cancelable (C1) |
+| `fragment-inserted` | `{ graph: LGraph; nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] }` | after it, also when every node was left out (root graph) |
 | `graph-changed` | `{ kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' \| 'history' \| 'rollback' \| 'profile' }` | one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load |
 | `modified-changed` | `{ modified: boolean }` | isModified changed |
 | `execution-state` | `{ message: ExecutionStateMessage; node: LGraphNode \| null; remote?: boolean }` | a node's execution state changed (root graph); remote: applied from a received message |

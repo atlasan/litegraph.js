@@ -231,6 +231,26 @@ function frame(dt) {
 - **Traversal and output values (A6).** `graph.visitNodes(fn, {descend, skip_modes})` with `descend` `"none"` (default), `"instances"` (the phase rule) or `"all"`; `fn(node, graph, depth)` returns `false` to skip a node's inner graph or `LGraph.VISIT_STOP` to end. `node.getOutputValue(slot)` (index or name) reads what an output holds now, the value its links carry.
 - **Host metadata (B1).** `static def = { meta: { nunu: { accepts: "Object3D" } } }`, a static `meta`, or `LiteGraph.declareNodeMeta(types, "nunu", value)` puts plain JSON in `getNodeDefinition(type).meta`, frozen. `listNodeDefinitions({meta: (m) => m.nunu?.effect === "write"})` or `{meta: "nunu"}` filters by it. `LiteGraph.getNodeSlots(type)` gives `{inputs, outputs, properties}` from `def.inputs`/`outputs` when declared, else from one probe node, cached. Override `_propertiesForSerialization()` to keep transient state out of saved properties (return a new object; never edit `this.properties`).
 - **Capability probes (B2).** `LiteGraph.registerCapability("xr", {probe: () => !!navigator.xr, description: "WebXR"})`. The built-ins (`browser`, `node`, `sys`, `dom`, `webgl`, `audio`, `midi`, `network`) are registered the same way (`listCapabilities()`). Registered capabilities are checked by `getMissingCapabilities`, `isNodeTypeSupported` and `listNodeDefinitions({supportedOnly})`; unregistered names are not, as before. `graph.checkCapabilities()` returns one `info` issue per missing capability, naming every node that needs it.
+- **References to the host's objects (C1).** A property whose value points outside the graph declares the kind of thing: `reference: "scene-object"` in its definition or in `addProperty(name, value, type, {reference})`. The host says once how that kind works; every function is optional:
+
+  ```js
+  LiteGraph.registerReferenceKind("scene-object", {
+    validate: (id, scene) => scene?.has(id) || `no object ${id}`, // true or nothing: fine
+    resolve: (id, scene) => scene?.get(id),                       // node.getReference("target")
+    describe: (id, scene) => scene?.get(id)?.name,                // LiteGraph.referenceKinds.describe(node, "target")
+    pick: (ctx) => chooseObject(ctx),                             // the Pick button of `resource` properties
+  });
+  graph.insertFragment(fragment, pos, { references: { "scene-object": { oldId: "newId" } } });
+  graph.remapReferences("scene-object", new Map([["oldId", "newId"]])); // in place, one undo step
+  graph.checkReferences(); // [{ message, node, property, value, … }], also in graph.diagnostics
+  graph.events.on("fragment-inserting", ({ detail }) => { detail.references["scene-object"] = idsOfTheCopy(); });
+  ```
+
+  - `scene` above is `node.getHost()`. A value is one id or a list of them; for another shape, give the kind a `remap(value, map)`. Values the map does not know stay.
+  - Inner graphs are included. When an insert renames references inside a subgraph, that copy gets a definition of its own and the original keeps its ids; copies inserted together go on sharing one.
+  - `fragment-inserting` (root graph, before a paste, clone or insert) carries a copy of the fragment and the `references` to rename; a listener can change both or cancel. `fragment-inserted` follows with the nodes, groups and skipped types.
+  - Property changes do not rerun the check: call `graph.diagnostics.refresh("references")`. `remapReferences` does not touch definitions that no node uses.
+- **One pack for all of it (B3).** Register the host's phases, capabilities, kinds, value types and nodes in the `setup(ctx)` of a pack, and unregistering the pack removes them together ([packs](#packs-and-missing-nodes)).
 - **Diagnostics store (C4).** `graph.diagnostics` is one list of a document's problems and notes for a host's diagnostics bar, created on first read (until then nothing is collected), one per root graph; inner graphs return their root's. An entry is `{id, code, severity, source, path, message, fix?, count}`, plus `node`, and `paths`/`nodes` when it names several nodes. `severity` is `error`, `warning` or `info`; `path` is a node path (`node.getPath()`) or null for the whole document; `fix` is `{label, run()}`.
 
   ```js
@@ -249,6 +269,7 @@ function frame(dt) {
   | `missing-nodes` | provider: `getMissingNodes`, one error per type; a fix when the type or its replacement is registered | the provider stops returning it |
   | `execution` | provider: `getExecutionBlockReason` (error) and `checkExecution` (warnings) | same |
   | `capabilities` | provider: `checkCapabilities`, one `info` per missing capability for the whole document | same |
+  | `references` | provider: `checkReferences`, one entry per property its reference kind finds fault with | same |
 
   `report(entry)` adds an entry or updates the one with the same source, code, path and `key`; a repeat only raises `count` and emits nothing. `clear(source?, {path, code, key, node})` removes entries. `setProvider(source, fn)` adds a provider (or replaces a built-in one; `null` removes it and its entries); providers rerun on `refresh(source?)` and after a `graph-changed`: within the microtask when someone listens to `diagnostics-changed`, else on the next read, so a store nobody shows costs only its event listeners. Their result replaces their source's entries, so fixing a cause clears its entry. `list({source, severity, path, code})` gives the entries most severe first. `diagnostics-changed {sources, counts, size}` fires at most once per microtask. `toJSON()` gives plain data (no nodes, a fix keeps its label) for another process. Property changes do not rerun providers (nodes may set properties every step): call `refresh`.
 
@@ -1435,6 +1456,7 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 | BaklavaJS (`baklava`), versions 1 and 2: `editor.save()` | yes; subgraph definitions are kept but not shown | yes, equal when unchanged; titles, settings, places and wires are included |
 | JSON Canvas (`json-canvas`): Obsidian's `.canvas` files | yes; cards keep size, colour and text, groups are groups | yes, as BaklavaJS, with text, size, colour and groups |
 | n8n (`n8n`): exported or copied workflows | yes; sticky notes around nodes are groups, others show their text | yes, as BaklavaJS, with notes and on/off; a new title also changes the wires and expressions that name the node |
+| FBP (`fbp`): graph JSON of NoFlo and other flow-based tools | yes; initial packets are properties, groups are drawn around their members | yes, as BaklavaJS, with packets and group members; a new title also changes the wires, groups and exported ports that name the process |
 | ComfyUI (`comfyui`): saved workflows, versions 0.4 and 1 | yes; muted and bypassed nodes look so; reroutes and the insides of subgraphs are kept but not shown | yes, equal when unchanged; titles, values, places, sizes, wires, groups, mute and bypass are included |
 | Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
 
@@ -1448,11 +1470,11 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 - **These nodes do not run.** Every node of a format has the type `interop/<format>`. What the other editor called it and its original data are in `node.interop`, saved with the graph; its own settings are in `node.properties`. A graph opened without the module keeps them as missing nodes.
 - **Several wires into one input:** a LiteGraph input holds one link, so such an input gets one slot per wire, and writing joins them again.
 - **Reports:** what cannot be shown as it was is listed in `issues` (`{level, code, message, node?}`): wires to nodes that were not copied, wires from a node to itself, guessed inputs.
-- **Flows with a name or view** (Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, n8n) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
+- **Flows with a name or view** (Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, n8n, FBP) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
 - **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them. A credential typed in here later is written with the graph, and the report says so (`secrets-included`).
 - **Checked output:** `Interop.write(graph, {format, verify: true})` reads its own text again and reports nodes or wires that did not come back (`not-verified`). The dialogs and the compatibility editor always do this. It cannot tell whether the other editor accepts the text.
 - **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
-- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n`, `fbp` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
 - **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
 - **An app built on React Flow** needs only a profile that says where its titles, ports and settings are. Everything left out works as in React Flow:
 
@@ -1478,6 +1500,10 @@ Limits of ComfyUI: a file lists the values of a node without their names. They a
 ComfyUI has two ways in. This one keeps a workflow as it is, beside graphs of other editors. `ComfyInterop`, in the full and extensions bundles, turns a workflow into the graph itself, for hosts with node classes of the same names. A workflow file dropped on a normal canvas is still opened that way. Only the canvas of an `InteropWorkbench` takes it as foreign nodes.
 
 Limits of n8n: a workflow does not list the ports of its nodes. They come from its wires and from well-known node types; a node without an incoming wire may show an input it does not have. n8n needs unique names, so a title already in use gets a number. Renaming follows `$('Name')`, `$items('Name')`, `$node["Name"]` and `$node.Name`; a name put together in code is not found. Credentials are removed by field and header name; a key written inside code or a prompt is not.
+
+FBP: an initial packet is a property named after its port, such as `encoding`. Add a property to send a new packet and remove one to take it away; the second packet of a port is called `in (2)`, and `in[1]` is the port with that index. Drag a node into the box of a group or out of it to change its members. Processes without a position are arranged by their wires, and keep these places in the file once you move one of them.
+
+Limits of FBP: no on/off state. A file does not list ports: they come from wires, packets and exported ports, and a process without any shows `in` or `out`. Exported ports, and connections from a process to itself, are kept but not shown. Credentials are found by port and field name and by the connection's `secure` mark. The text form (`.fbp`) is not read.
 
 ### Create nodes of another editor
 
@@ -1754,7 +1780,10 @@ A pack is a manifest (plain JSON) for a group of node types. The code is whateve
 ```js
 const dispose = LiteGraph.packs.register(
   { id: "acme-audio", version: "1.2.0", requires: { litegraph: ">=0.10" } },
-  () => LiteGraph.registerNodeType("acme/filter", Filter),
+  (ctx) => {
+    ctx.registerNodeType("acme/filter", Filter);
+    ctx.registerValueType("audio-bus", { base: "string" });
+  },
 );
 LiteGraph.getNodeDefinition("acme/filter").pack; // { id: "acme-audio", version: "1.2.0", builtin: false }
 LiteGraph.packs.index([{ id: "far", version: "3.0.0", nodes: ["far/thing"] }]); // known, not installed
@@ -1771,7 +1800,8 @@ LiteGraph.packs.index([{ id: "far", version: "3.0.0", nodes: ["far/thing"] }]); 
 | `litegraph/object-tools` | `objects/json_editor`, `objects/properties`, `objects/property_widget` | Editors and inspectors |
 | `litegraph/color` | `color/palette` | Plain data; the other graphics nodes need a canvas |
 
-- **Adding to a pack later:** a pack that registers more types once a library has loaded wraps that code in `LiteGraph.packs.open("my-pack")` and `LiteGraph.packs.close()`, so the late types belong to it too.
+- **What goes with the pack:** what `setup` registers through its `ctx` is removed when the pack is unregistered, and replaced when it is registered again with a setup. A pack listed in `LiteGraph.Packs.Disabled` when it registers again loses it too, but keeps its node types until it is unregistered. `ctx` has `registerNodeType`, `defineNodeType`, `registerCapability`, `registerPhase`, `registerReferenceKind`, `registerValueType`, `registerNodeReplacement`, `registerExtension`, `registerPanelEditor`, `registerPanelSection`, `registerSearchProvider`, `registerLinkStyle`, `registerLinkRouter`, `registerLayout` and `registerFlavor`, plus `track(dispose)` for a cleanup of your own. Keep `ctx` to register more later, once a library has loaded. What `setup` registers on `LiteGraph` directly is not tracked, except node types.
+- **Adding to a pack from elsewhere:** code without that `ctx` goes between `LiteGraph.packs.open("my-pack")` and `LiteGraph.packs.close()`, so its node types belong to the pack.
 - **Provenance:** new nodes of non-builtin packs get `properties.pack` and `properties.pack_ver`; a loaded node keeps what it was saved with.
 - **Missing types:** a node of an unregistered type loads as a placeholder that saves back unchanged. `graph.getMissingNodes()` lists them by type, with the pack they come from (stamp, index, or ComfyUI's `cnr_id`) and a registered replacement. The root graph emits `missing-nodes {report, reason}` after loading, and the Editor shows the report.
 - **Replacements as data:**
