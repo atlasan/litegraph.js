@@ -28,6 +28,7 @@ import { NodeDefinitions } from "./nodedefs.js";
 import { OperatorFamily, OperatorNode } from "./operators.js";
 import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
+import { ExecutionTrace } from "./executiontrace.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
 import { LayoutRegistry } from "./layout.js";
@@ -285,6 +286,12 @@ export class LiteGraphClass {
      */
     exec_slot_layout = null;
 
+    // records of nodes and graphs that every copy of the core in a page reads (a page may load a bundle and `src/`)
+    /** @private InvalidData: node -> its issues, root graph -> its nodes with one */
+    _invalid_data = { issues: new WeakMap(), nodes: new WeakMap() };
+    /** @private NamedEvents: graph -> the nodes that receive events by name */
+    _named_event_receivers = new WeakMap();
+
     allow_multi_output_for_events = true; // [false!] being events, it is strongly reccomended to use them sequentially, one by one
 
     middle_click_slot_add_default_node = false; // [true!] allows to create and connect a ndoe clicking with the third button (wheel)
@@ -369,6 +376,7 @@ export class LiteGraphClass {
         // here, because the modules import each other: LGraphNode may not exist yet when OperatorNode does
         Object.setPrototypeOf(OperatorNode.prototype, LGraphNode.prototype);
         this.ExecutionState = ExecutionState;
+        this.ExecutionTrace = ExecutionTrace;
         this.ExecutionEngine = ExecutionEngine;
         this.FixedStepper = FixedStepper;
         this.LibraryManager ??= new LibraryManager();
@@ -1039,18 +1047,19 @@ export class LiteGraphClass {
     }
 
     /**
-     * Adds a section to a side panel: `panel` "node" (node details) or "options" (graph options;
+     * Adds a section to a side panel: `panel` "node" (node details), "selection" (the panel for
+     * several selected items; ctx.items holds them) or "options" (graph options;
      * `tab` "graph", "canvas", "settings" (default) or a new tab id with `tabTitle`).
      * `render(section, ctx)` fills it: ctx = {panel, section, node?, graph, canvas, tab?}; use
      * ctx.panel.addRow / addWidget / addNote, which add to this section.
-     * @param {{id: string, panel: "node"|"options", title?: string, tab?: string, tabTitle?: string,
+     * @param {{id: string, panel: "node"|"selection"|"options", title?: string, tab?: string, tabTitle?: string,
      *   order?: number, collapsed?: boolean, when?: Function, render: Function}} def
      * @returns {() => void} disposer
      */
     registerPanelSection(def) {
         this.setupPlatform();
         if (!def || typeof def.id !== "string" || !def.id) throw new TypeError("panel section id must be a non-empty string");
-        if (def.panel !== "node" && def.panel !== "options") throw new TypeError(`panel section ${def.id}: panel must be "node" or "options"`);
+        if (!["node", "selection", "options"].includes(def.panel)) throw new TypeError(`panel section ${def.id}: panel must be "node", "selection" or "options"`);
         if (typeof def.render !== "function") throw new TypeError(`panel section ${def.id}: needs render(section, ctx)`);
         const entry = { ...def };
         this.panel_sections.set(def.id, entry);

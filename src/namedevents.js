@@ -1,8 +1,6 @@
 import { ExecutionEngine } from "./execution.js";
 import { LiteGraph } from "./litegraph.js";
 
-/** graph -> the nodes that receive events by name, in the order they were added */
-const RECEIVERS = new WeakMap();
 let calls = 0;
 
 /**
@@ -14,19 +12,22 @@ let calls = 0;
  * added. An inner graph can so replace an event of the document around it.
  */
 export class NamedEvents {
+    /** graph -> the nodes that receive events by name, in the order they were added */
+    static get _receivers() { return LiteGraph._named_event_receivers; }
+
     static add(graph, node) {
-        const nodes = RECEIVERS.get(graph);
+        const nodes = NamedEvents._receivers.get(graph);
         if (nodes) nodes.add(node);
-        else RECEIVERS.set(graph, new Set([node]));
+        else NamedEvents._receivers.set(graph, new Set([node]));
     }
 
     static remove(graph, node) {
-        RECEIVERS.get(graph)?.delete(node);
+        NamedEvents._receivers.get(graph)?.delete(node);
     }
 
     /** The receivers in one graph, not in those around or inside it. */
     static in(graph) {
-        return [...(RECEIVERS.get(graph) ?? [])].filter((node) => node.graph === graph);
+        return [...(NamedEvents._receivers.get(graph) ?? [])].filter((node) => node.graph === graph);
     }
 
     /** The receivers a call of `name` from `graph` reaches; `accepts` leaves some out of the search. */

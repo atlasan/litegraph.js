@@ -467,7 +467,7 @@ export class LGraphCanvas {
         this.dirty_area = null;
 
         // panels show nodes that are gone now
-        if (this.canvas && typeof document !== "undefined") this.closePanels();
+        if (this.canvas && typeof document !== "undefined") this.closePanels({ tools: false });
         this.node_in_panel = null;
         this._endWidgetTransaction();
         this.node_widget = null;
@@ -11171,7 +11171,8 @@ export class LGraphCanvas {
      * will close node-panel and option-panel
      * @returns void 
      */
-    closePanels() {
+    closePanels({ tools = true } = {}) {
+        if (tools) this.tool_panel?.close();
         this.node_panel?.close?.();
         this.options_panel?.close?.();
         this.shortcuts_panel?.close?.();

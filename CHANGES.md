@@ -3,6 +3,15 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Edit many nodes, keep values, find problems, trace runs.** [Guide](docs/guide.md#panels) · [Record](agents/executions/2026-12-30-tool-panels-and-trace.md) · Demo: *Edit many, find problems, trace a run*
+  * **Selection Inspector** (Alt+I): one panel for several selected nodes, groups and reroutes. It marks values that differ and changes all of them in one undo step.
+  * **Node Presets:** save a node's values under a name and apply them to other nodes of its type. A node type can bring its own (`static presets`).
+  * **Settings Profiles:** save your settings under a name, switch between sets, and share them as files. Switching keeps what you had changed.
+  * **Problems Panel** (Alt+P): the document's errors, warnings and notes, with a way to each node and the fixes on offer.
+  * **Execution Trace** (Alt+T): which nodes ran, how often, how long and in what order. In code, also without a canvas: `new ExecutionTrace(graph)`.
+  * Each one is a bundled extension you can switch off. `closePanels()` closes these panels too; the missing-nodes report is one of them now.
+  * **Fixed:** in the editor, a problem with a node's data that came before the first look at `graph.diagnostics` was missing from it, and `graph.triggerNamedEvent` could miss its receivers.
+
 * **Run Node-RED flows.** [README](apps/node-red-runner/README.md) · [Record](agents/executions/2026-12-30-node-red-runner.md)
   * New app `apps/node-red-runner/`: a command that runs a Node-RED flow, or the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed.
   * Node types run only when `--allow` names them.

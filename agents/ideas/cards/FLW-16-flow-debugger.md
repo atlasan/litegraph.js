@@ -66,3 +66,4 @@ A branch with phase 1 plus a resumable `runStep` cursor and `pause` / `step` / `
 
 - 2026-11-23: card created from the depth analysis ([research record](../../memories/research/2026-11-23-flow-debugger.md)); the user deferred the implementation and asked for the analysis first. Absorbs USE-34 (phase 1) and USE-42 (phase 2).
 - 2026-11-23: pull substeps added (the user's proposal): each ancestor a step, with its final node and link chain.
+- 2026-12-30: part of phase 1 built: `ExecutionTrace` (order, times, errors, refusals, scopes) and the Trace panel ([record](../../executions/2026-12-30-tool-panels-and-trace.md)). Open in phase 1: value previews and a timeline to scrub. Phases 2 to 4 (breakpoints, stepping) stay deferred by the user.

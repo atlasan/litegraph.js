@@ -524,6 +524,7 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
      */
     setDispatchTap(tap: DispatchTap | null): DispatchTap | null;
     ExecutionState: typeof ExecutionState;
+    ExecutionTrace: typeof ExecutionTrace;
     RenderLink: typeof RenderLink;
     /** link routers by name: "spline", "linear", "straight", and registered ones */
     linkRouters: LinkRouterRegistry;
@@ -4222,7 +4223,8 @@ export interface PanelEditor {
 /** A section added to a side panel (see LiteGraph.registerPanelSection). */
 export interface PanelSectionDefinition {
     id: string;
-    panel: "node" | "options";
+    /** "selection": the panel for several selected items (extension litegraph.selection_inspector) */
+    panel: "node" | "selection" | "options";
     title?: string;
     /** options panel: "graph", "canvas", "settings" (default) or a new tab id */
     tab?: string;
@@ -4230,7 +4232,7 @@ export interface PanelSectionDefinition {
     order?: number;
     collapsed?: boolean;
     when?(target: any, ctx: object): boolean;
-    render(section: HTMLDetailsElement, ctx: { panel: PanelElement; section: HTMLDetailsElement; node?: LGraphNode; graph?: LGraph; canvas?: LGraphCanvas; tab?: string }): void;
+    render(section: HTMLDetailsElement, ctx: { panel: PanelElement; section: HTMLDetailsElement; node?: LGraphNode; items?: any[]; graph?: LGraph; canvas?: LGraphCanvas; tab?: string }): void;
 }
 export interface CanvasOptionInfo {
     label?: string;
@@ -4312,6 +4314,21 @@ export declare class PanelBuilder {
     static create(title: string, options?: PanelOptions & { canvas?: LGraphCanvas }): PanelElement;
     static watchDismissal(root: HTMLElement, close: () => void): () => void;
     static highlight(el: HTMLElement | null, query: string): void;
+    /** how a panel edits a graph: one undo step per edit or drag; fn returning false changed nothing */
+    static editSession(canvas: LGraphCanvas, getGraph: () => LGraph | null, subject?: unknown): {
+        edit(label: string, fn: () => unknown): void;
+        /** a drag in progress; commit ends it */
+        preview(label: string, fn: () => unknown): void;
+        commit(label: string, fn: () => unknown): void;
+        dispose(): void;
+    };
+    /** draws the sections registered for a panel (LiteGraph.registerPanelSection) */
+    static renderSections(panel: PanelElement, name: "node" | "selection" | "options", context: Record<string, any>): void;
+    /** the connected input that drives a property, if any */
+    static linkedPropertyInput(node: LGraphNode, name: string): INodeInputSlot | undefined;
+    /** a node's outline by name: default, box, round, circle or card */
+    static shapeName(node: LGraphNode): string;
+    static downloadSettings(file: object, filename: string): void;
     /** builds the graph options panel of a canvas */
     static showGraphOptions(canvas: LGraphCanvas): PanelElement;
     /** downloads the settings as a .lgsettings.json file (changed values only by default) */
@@ -4836,6 +4853,55 @@ export interface DiagnosticInput {
     key?: string;
     fix?: DiagnosticFix;
     data?: unknown;
+}
+/** One call of a node, or one that was refused (kind "dropped", with its reason). Times in ms. */
+export interface ExecutionTraceEntry {
+    seq: number;
+    kind: 'execute' | 'action' | 'dropped';
+    /** see LGraphNode.getPath */
+    path: string;
+    title: string;
+    type: string;
+    /** the call scope it ran in; null under the legacy model */
+    scope: number | string | null;
+    /** 1: called by the step or the host; 2 and more: called by another node */
+    depth: number;
+    start: number;
+    /** with the nodes it called */
+    ms: number;
+    /** without the nodes it called */
+    selfMs: number;
+    error: unknown;
+    reason?: string;
+    message?: string;
+}
+/** What one node did since the trace was cleared. */
+export interface ExecutionTraceRow {
+    path: string; title: string; type: string;
+    executions: number; actions: number; dropped: number; errors: number;
+    ms: number; selfMs: number; maxMs: number; lastMs: number;
+}
+/** Records which nodes of a document run, in what order, for how long and with what error. Costs nothing until start(). */
+export declare class ExecutionTrace {
+    static DEFAULT_LIMIT: number;
+    constructor(graph: LGraph, options?: { limit?: number; dropped?: boolean });
+    readonly graph: LGraph;
+    dropped: boolean;
+    /** the most entries kept; the summary counts all */
+    limit: number;
+    readonly recording: boolean;
+    /** entries since the last clear, also those no longer kept */
+    readonly total: number;
+    /** changes with every entry, start, stop and clear */
+    readonly version: number;
+    start(): this;
+    stop(): this;
+    clear(): void;
+    /** oldest first, in the order the calls ended */
+    entries(): ExecutionTraceEntry[];
+    /** one row per node, the highest first */
+    summary(sort?: 'selfMs' | 'ms' | 'maxMs' | 'executions' | 'actions' | 'errors' | 'dropped'): ExecutionTraceRow[];
+    toJSON(): { limit: number; total: number; summary: ExecutionTraceRow[]; entries: Array<Omit<ExecutionTraceEntry, 'error'> & { error: string | null }> };
 }
 /** A stored diagnostic. */
 export interface DiagnosticEntry extends DiagnosticInput {

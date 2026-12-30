@@ -41,11 +41,13 @@ Essentials, in order:
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
-Quality of life, next: mixed-selection inspector (Q5, X-14); property presets and named settings profiles (Q3, X-11, X-12); an editor view of the diagnostics store; execution trace (Q7), then the flow debugger (FLW-16).
+Quality of life: the mixed-selection inspector (Q5), presets and settings profiles (Q3), the Problems panel and the execution trace (Q7) are done ([record](../executions/2026-12-30-tool-panels-and-trace.md)). Next is the flow debugger (FLW-16): breakpoints and stepping, whose implementation was deferred by the user.
 
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
+
+**Tool panels and execution trace (2026-12-30), done:** Selection Inspector, Node Presets, Settings Profiles, Problems Panel and Execution Trace, each a bundled extension with its own settings (X-11, X-12, X-14, USE-34). [Record](../executions/2026-12-30-tool-panels-and-trace.md)
 
 **Node-RED runner (2026-12-30), done:** `apps/node-red-runner` runs flows with the installed Node-RED (C6). Not checked: Node-RED 4.1. LiteGraph nodes do not take part in a flow. [Record](../executions/2026-12-30-node-red-runner.md)
 
@@ -403,7 +405,7 @@ Open decisions: see D8 below and the [plan](2026-11-22-event-integration.md#open
 - the node details panel;
 - panel editors and sections.
 
-Follow-ups: movable, dockable and configurable panels (X-13), multi-node editing, property presets (X-11), settings profiles (X-12).
+Follow-ups: movable, dockable and configurable panels (X-13). Multi-node editing (X-14), property presets (X-11) and settings profiles (X-12) are done.
 
 ## Launcher track
 

@@ -174,6 +174,14 @@ LiteGraph.registerNodeType("acme/arithmetic", class extends Operation {
 
 `math/condition`, `basic/CompareValues` and `math3d/operation` can be extended the same way. [`test/operator-nodes.test.js`](../test/operator-nodes.test.js) tests both examples.
 
+### Offer ready-made values
+
+A node type can bring presets. People choose them in the node menu or in Details when the Node Presets extension is on:
+
+```js
+static presets = { Loud: { properties: { gain: 2 } } };
+```
+
 ## 5. Handle events and growing inputs
 
 `acme/any_event` passes on an event from any of its inputs, and always keeps a free input.
