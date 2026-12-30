@@ -49,7 +49,7 @@ Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestur
 
 **Tool panels and execution trace (2026-12-30), done:** Selection Inspector, Node Presets, Settings Profiles, Problems Panel and Execution Trace, each a bundled extension with its own settings (X-11, X-12, X-14, USE-34). [Record](../executions/2026-12-30-tool-panels-and-trace.md)
 
-**Node-RED runner (2026-12-30), done:** `apps/node-red-runner` runs flows with the installed Node-RED (C6). Not checked: Node-RED 4.1. LiteGraph nodes do not take part in a flow. [Record](../executions/2026-12-30-node-red-runner.md)
+**Node-RED runner (2026-12-30), done:** `apps/node-red-runner` runs flows with the installed Node-RED (C6). It refuses Bun, where Node-RED fails silently ([checks](../executions/2026-12-31-interop-open-checks.md)). Not checked: Node-RED 4.1. LiteGraph nodes do not take part in a flow. [Record](../executions/2026-12-30-node-red-runner.md)
 
 **KHR_interactivity format (2026-12-30), done:** glTF behaviour graphs are read, edited and written; large pastes are fast. Running them, and `.glb` files, are not part of it ([idea 3D-01](../ideas/cards/3D-01-gltf-khr-interactivity.md)). [Record](../executions/2026-12-30-khr-interactivity-format.md)
 
@@ -97,6 +97,7 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
+| SEC-1 | Update `ws` from 8.23.0 to 8.23.4? Two high advisories let a client crash a WebSocket server (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr). Released 2026-12-18; a version under 14 days old needs one confirmation (decision 0010) | Yes, before the candidate: pin, lockfile, network and Socket.IO tests on Bun and Node. Until then keep `apps/runner` on this computer only, its default | The audit step of the full CI |
 | REL-1 | Push `LG/dev` to GitHub and prepare the next 0.18.3 candidate from it? | Yes: everything under Unreleased, with a full local CI run | Finishing 0.18.3 |
 | FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
 

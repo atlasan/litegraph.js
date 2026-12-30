@@ -28,7 +28,7 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/; npm run graphrunner on Node
 |---|---|
 | `bun run check` | Lint, builds, type checks, Jest, integration, package, browser smoke, and execution parity |
 | `bun run check:bun` | Native Bun integration tests with per-file isolation, then the Bun launcher; requires a current local build (`bun run build` or `bun run check`) |
-| `bun run test:integration:bun` | `bun test --isolate tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
+| `bun run test:integration:bun` | `bun test --isolate --timeout 60000 tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
 | `bun run capture:examples` | Local Firefox screenshots and one-step workability audit of the visible examples; [options and limits](examples.md#local-screenshots-and-workability-audit) |
 | `bun run check:browser` | The [browser smoke test](#browser-smoke-test): `editor_build.html` in a headless Firefox, driven by pointer and key input. Skipped (exit 0) when no Firefox is found |
 | `bun run check:execution-parity` | [Browser and Node execution parity](#browser-and-node-execution-parity) across the built editor and Node runner. Requires Firefox. |
@@ -179,7 +179,7 @@ npm run ci:local -- --full              # the same with npm: arguments after --
 | `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema, content, and the `comfyui` format of the interop module), copied into the clone; skipped when absent | `--comfy` |
 | `nodered` | Builds flows from the Node-RED node list and has a real Node-RED load and run them. Uses the packages in the git-ignored `experiments/foreign-packs/work/` ([how to install them](../experiments/foreign-packs/README.md)); skipped when absent | `--nodered` |
-| `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
+| `bun` | `bun test --isolate --timeout 60000 tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
 
 Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run` or `bun run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
 

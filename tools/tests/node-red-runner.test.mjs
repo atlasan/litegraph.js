@@ -21,7 +21,7 @@ const file = (name, content) => {
 };
 /** runs the command to its end, by itself: a timer or a server left behind would fail here */
 const run = (args, env = {}, during) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, NODE_RED_ALLOW: '', ...env } });
+  const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, NODE_RED_ALLOW: '', NODE_RED_ALLOW_BUN: '1', ...env } });
   const result = { out: '', err: '' };
   const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`did not end\n${result.out}${result.err}`)); }, 30000);
   child.stdout.on('data', (data) => { result.out += data; during?.(result, child); });
@@ -58,6 +58,17 @@ test('the command refuses before it looks for Node-RED, and explains what is mis
   assert.match(bad.err, /not valid JSON/);
 });
 
+test('on Bun it refuses, and says how to run it anyway', async () => {
+  const { runFlows } = await import('../../apps/node-red-runner/runner.mjs');
+  const real = Object.getOwnPropertyDescriptor(process.versions, 'bun');
+  if (!real) Object.defineProperty(process.versions, 'bun', { value: '1.5.0', configurable: true });
+  try {
+    const flow = [tab, debug('out')], options = { allow: 'debug', nodeRed: folder };
+    await assert.rejects(runFlows(flow, options), /does not work correctly on Bun.*--allow-bun or NODE_RED_ALLOW_BUN=1/);
+    await assert.rejects(runFlows(flow, { ...options, allowBun: true }), /Node-RED was not found/);
+  } finally { if (!real) delete process.versions.bun; }
+});
+
 test('a LiteGraph file gives its Node-RED nodes, and says what stays behind', async () => {
   const { convertText, loadLibrary } = await import('../convert-graph.mjs');
   const library = await loadLibrary();
@@ -73,7 +84,7 @@ test('a LiteGraph file gives its Node-RED nodes, and says what stays behind', as
 
 let installed = null;
 try { installed = process.env.NODE_RED_DIR && findNodeRed(process.env.NODE_RED_DIR).folder; } catch { /* the test below is skipped */ }
-const live = (name, body) => test(name, { skip: installed ? false : 'NODE_RED_DIR names no Node-RED' }, body);
+const live = (name, body) => test(name, { skip: process.versions.bun ? 'Node-RED does not work correctly on Bun' : installed ? false : 'NODE_RED_DIR names no Node-RED' }, body);
 const values = (result, name) => result.events.filter((event) => event.kind === 'debug' && event.name === name).map((event) => event.value);
 const start = (name, flow, args = [], env = {}, during) => run([file(name, flow), '--allow', '*', '--json', ...args], { NODE_RED_DIR: installed, ...env }, during);
 

@@ -125,6 +125,32 @@ describe('reading and writing', () => {
 });
 
 describe('editing', () => {
+    test('what a damaged file gets repaired is said, and a sound file gets nothing', () => {
+        const mend = (change) => {
+            const json = behaviour();
+            change(json);
+            graph = new LGraph();
+            const read = load(json);
+            const result = write();
+            return { ...result, read: read.issues.map((issue) => issue.code), said: result.issues.map((issue) => issue.message).join('\n') };
+        };
+        expect(mend(() => {}).codes).not.toContain('repaired');
+
+        const missing = mend((json) => { delete json.nodes[2].values.b; });
+        expect(missing.said).toMatch(/1 input\(s\) were missing or had another type.*math\/add: b \(int\)/);
+        expect(missing.json.nodes[2].values.b).toEqual({ type: 1 });
+        expect(mend((json) => { json.nodes[2].values.b.type = 9; }).said).toMatch(/math\/add: b \(int\)/);
+
+        const early = mend((json) => { json.nodes.push(json.nodes[1]); json.nodes[2].values.a.node = 7; });
+        expect(early.read).toContain('wrong-order');
+
+        for (const value of [[], [0.5]]) {
+            const nameless = mend((json) => { json.nodes[1].configuration.variable.value = value; });
+            expect(nameless.codes).toContain('empty-field');
+            expect(nameless.json.variables).toHaveLength(3);
+        }
+    });
+
     test('a value, a setting and a title change only themselves', () => {
         load(behaviour());
         node('math/add').setProperty('b', 7);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { ALLOW_SETTING, flowTypes } from './policy.mjs';
-import { INSTALLATION_SETTING, runFlows } from './runner.mjs';
+import { BUN_SETTING, INSTALLATION_SETTING, runFlows } from './runner.mjs';
 
 const SECRET_SETTING = 'NODE_RED_CREDENTIAL_SECRET';
 const HELP = `Usage: node apps/node-red-runner/index.mjs <flow.json> [options]
@@ -22,6 +22,7 @@ Runs a Node-RED flow, or the Node-RED nodes of a LiteGraph file, with your insta
   --host <address>        default 127.0.0.1
   --send <node=json>      send a message to a node (id or name) after the start; repeatable
   --for <seconds>         stop after this time; default: at Ctrl+C
+  --allow-bun             run on Bun, where Node-RED does not work correctly; also ${BUN_SETTING}=1. Default: only Node
   --json                  one JSON object per line
   --verbose               also what Node-RED says about itself
   -h, --help
@@ -35,7 +36,7 @@ function readArgs(argv) {
   try {
     const text = { type: 'string' }, flag = { type: 'boolean' };
     parsed = parseArgs({ args: argv, allowPositionals: true, options: { 'node-red': text, allow: { type: 'string', multiple: true }, types: flag, 'user-dir': text, credentials: text,
-      'context-dir': text, port: text, host: text, send: { type: 'string', multiple: true }, for: text, json: flag, verbose: flag, help: { type: 'boolean', short: 'h' } } });
+      'context-dir': text, port: text, host: text, send: { type: 'string', multiple: true }, for: text, 'allow-bun': flag, json: flag, verbose: flag, help: { type: 'boolean', short: 'h' } } });
   } catch (error) { throw new UsageError(error.message); }
   const { values, positionals } = parsed;
   if (values.help) return values;
@@ -106,7 +107,7 @@ export async function main(argv = process.argv.slice(2)) {
     const runner = await runFlows(flows, {
       allow: options.allow ?? process.env[ALLOW_SETTING], nodeRed: options['node-red'] ?? process.env[INSTALLATION_SETTING], userDir: options['user-dir'], contextDir: options['context-dir'],
       credentials: options.credentials ? JSON.parse(fs.readFileSync(options.credentials, 'utf8')) : undefined, credentialSecret: process.env[SECRET_SETTING],
-      port: options.port, host: options.host, onEvent: (event) => { if (options.verbose || event.kind !== 'log' || event.level !== 'info' || event.node) show(event); },
+      allowBun: options['allow-bun'] || process.env[BUN_SETTING] === '1', port: options.port, host: options.host, onEvent: (event) => { if (options.verbose || event.kind !== 'log' || event.level !== 'info' || event.node) show(event); },
     });
     const asked = new Promise((done) => {
       for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, done);

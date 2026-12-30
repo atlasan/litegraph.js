@@ -14,12 +14,13 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 * **Run Node-RED flows.** [README](apps/node-red-runner/README.md) · [Record](agents/executions/2026-12-30-node-red-runner.md)
   * New app `apps/node-red-runner/`: a command that runs a Node-RED flow, or the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed.
+  * Run it with Node. On Bun, Node-RED loses context without a message, so the runner refuses to start there (`--allow-bun` lifts it).
   * Node types run only when `--allow` names them.
 
 * **glTF behaviour graphs (KHR_interactivity).** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-khr-interactivity-format.md)
   * New format `khr-interactivity` in the optional interop module: open, edit and save the behaviour graph of a `.gltf` file. An unchanged file is written back equal. The nodes do not run.
   * Every operation of the specification can be created in `apps/compat/`, or in code with `khrInteractivityPalette()`.
-  * Writing keeps the rules of the format: it sorts the nodes, gives every input a value or a type, makes new variables and events, and reports wires that glTF does not allow.
+  * Writing keeps the rules of the format: it sorts the nodes, gives every input a value or a type, makes new variables and events, and reports wires that glTF does not allow and inputs it had to repair.
 
 * **Node-RED flows without positions keep their wires.** Nodes that a script wrote without `x` and `y` were read as configuration nodes, and saving the flow lost their wires. They are arranged in columns now.
 

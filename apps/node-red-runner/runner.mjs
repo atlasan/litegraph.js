@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { assertAllowed, readAllowed } from './policy.mjs';
 
 export const INSTALLATION_SETTING = 'NODE_RED_DIR';
+export const BUN_SETTING = 'NODE_RED_ALLOW_BUN';
 const LEVELS = { 10: 'fatal', 20: 'error', 30: 'warn', 40: 'info', 50: 'debug', 60: 'trace' };
 
 let used = false; // Node-RED keeps its state in its modules: one runtime per process
@@ -57,6 +58,7 @@ function storage(flows, credentials) {
  * @param {object} [options.credentials] - the content of flows_cred.json, encrypted or plain
  * @param {string|false} [options.credentialSecret] - the key of encrypted credentials
  * @param {string} [options.contextDir] - keeps context in this folder; default: in memory
+ * @param {boolean} [options.allowBun] - start on Bun too, where Node-RED does not work correctly
  * @param {number} [options.port] - serves the flow's HTTP and WebSocket nodes; default: none
  * @param {string} [options.host] - default 127.0.0.1
  * @param {object} [options.globals] - values of the global context, as `functionGlobalContext`
@@ -65,6 +67,7 @@ function storage(flows, credentials) {
  */
 export async function runFlows(flows, options = {}) {
   assertAllowed(flows, readAllowed(options.allow));
+  if (process.versions.bun && !options.allowBun) throw new Error(`Node-RED does not work correctly on Bun: Function nodes can lose their context, and an error in one can end the process. Run this with node, or allow it with --allow-bun or ${BUN_SETTING}=1.`);
   const { folder, version } = findNodeRed(options.nodeRed);
   if (options.credentials?.$ && !options.credentialSecret) throw new Error('The credentials are encrypted: give their key in NODE_RED_CREDENTIAL_SECRET');
   if (used) throw new Error('Node-RED can be started once per process');
