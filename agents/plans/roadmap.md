@@ -41,9 +41,8 @@ Essentials, in order:
 
 | # | Work | Size | Why here |
 |---|---|---|---|
-| 1 | [Host contract stage 2](2026-12-07-host-runtime-contract.md) | L | Its event names are settled |
-| 2 | KHR_interactivity format (C9) | L | The event nodes it maps to exist |
-| 3 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
+| 1 | KHR_interactivity format (C9) | L | The event nodes it maps to exist |
+| 2 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
@@ -52,6 +51,8 @@ Quality of life, next: mixed-selection inspector (Q5, X-14); property presets an
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
+
+**Host contract stage 2 (2026-12-30), done here:** reference kinds and packs that own what they register (C1, B3); the rest of the stage was done earlier. Open: nunuStudio adopts them and reruns its suite (H4). [Record](../executions/2026-12-30-host-stage2.md) · [Plan](2026-12-07-host-runtime-contract.md)
 
 **Operator nodes, events by name and pause, FBP JSON (2026-12-30), done:** the first three items of the accepted work ([operator nodes](../executions/2026-12-30-operator-nodes.md), [lifecycle and named events](../executions/2026-12-30-lifecycle-and-named-events.md), [FBP format](../executions/2026-12-30-fbp-format.md)).
 

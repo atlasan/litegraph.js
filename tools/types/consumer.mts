@@ -271,3 +271,29 @@ class Distance extends LiteGraph.OperatorNode {
 LiteGraph.registerNodeType("acme/distance", Distance);
 // @ts-expect-error an operator needs a run function
 new LiteGraph.OperatorFamily({ blocks: { label: "City blocks" } });
+
+// a host's scene objects as references, brought by its pack and gone with it
+interface Scene { objects: Map<string, { name: string }> }
+const removeScenePack: () => void = LiteGraph.packs.register({ id: "scene", version: "1.0.0" }, (ctx) => {
+    ctx.registerReferenceKind<string, Scene>("scene-object", {
+        validate: (id, scene) => scene?.objects.has(id) || { message: `no object ${id}`, severity: "error" },
+        resolve: (id, scene) => scene?.objects.get(id),
+        describe: (id, scene) => scene?.objects.get(id)?.name,
+    });
+    ctx.registerPhase("late-update", { order: 20 });
+    ctx.registerLinkRouter("scene-router", { path() {}, point: () => [0, 0] } as unknown as Parameters<typeof LiteGraph.linkRouters.register>[1]);
+    const early: () => void = ctx.track(() => {});
+    early();
+    // @ts-expect-error a reference kind's functions are functions
+    ctx.registerReferenceKind("broken", { validate: "yes" });
+});
+const sceneGraph = new LGraph();
+sceneGraph.events.on("fragment-inserting", (event) => {
+    event.detail.references["scene-object"] = new Map([["a", "b"]]);
+    if (!event.detail.fragment.nodes.length) event.preventDefault();
+});
+sceneGraph.events.on("fragment-inserted", ({ detail }) => void detail.nodes.map((node) => node.getReference<{ name: string } | undefined>("target")?.name));
+sceneGraph.insertFragment({ nodes: [] }, null, { references: { "scene-object": { a: "b" } } });
+const sceneIssues: string[] = sceneGraph.checkReferences().map(({ message, node, property }) => `${node.id} ${property}: ${message}`);
+void [sceneIssues, sceneGraph.remapReferences("scene-object", { a: "b" }), LiteGraph.listReferenceKinds()[0]?.name];
+removeScenePack();

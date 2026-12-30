@@ -187,15 +187,15 @@ LiteGraph.registerNodeType("acme/arithmetic", class extends Operation {
 
 ```js
 export function register(LiteGraph) {
-    return LiteGraph.packs.register(manifest, () => {
-        LiteGraph.defineNodeType("acme/multiply", multiply, { /* … */ });
+    return LiteGraph.packs.register(manifest, (ctx) => {
+        ctx.defineNodeType("acme/multiply", multiply, { /* … */ });
     });
 }
 
 const dispose = register(LiteGraph);
 ```
 
-`dispose()` takes the types out again. A graph that uses them then loads with placeholders that keep every value and wire, and says which pack is missing.
+`dispose()` takes the types out again, and everything else `setup` registered through `ctx`: value types, panel editors, search providers, phases and more ([the list](guide.md#packs-and-missing-nodes)). A graph that uses them then loads with placeholders that keep every value and wire, and says which pack is missing.
 
 Register each type once. To show two versions of a node, as this example does, load them in separate pages.
 

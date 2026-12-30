@@ -231,6 +231,26 @@ function frame(dt) {
 - **Traversal and output values (A6).** `graph.visitNodes(fn, {descend, skip_modes})` with `descend` `"none"` (default), `"instances"` (the phase rule) or `"all"`; `fn(node, graph, depth)` returns `false` to skip a node's inner graph or `LGraph.VISIT_STOP` to end. `node.getOutputValue(slot)` (index or name) reads what an output holds now, the value its links carry.
 - **Host metadata (B1).** `static def = { meta: { nunu: { accepts: "Object3D" } } }`, a static `meta`, or `LiteGraph.declareNodeMeta(types, "nunu", value)` puts plain JSON in `getNodeDefinition(type).meta`, frozen. `listNodeDefinitions({meta: (m) => m.nunu?.effect === "write"})` or `{meta: "nunu"}` filters by it. `LiteGraph.getNodeSlots(type)` gives `{inputs, outputs, properties}` from `def.inputs`/`outputs` when declared, else from one probe node, cached. Override `_propertiesForSerialization()` to keep transient state out of saved properties (return a new object; never edit `this.properties`).
 - **Capability probes (B2).** `LiteGraph.registerCapability("xr", {probe: () => !!navigator.xr, description: "WebXR"})`. The built-ins (`browser`, `node`, `sys`, `dom`, `webgl`, `audio`, `midi`, `network`) are registered the same way (`listCapabilities()`). Registered capabilities are checked by `getMissingCapabilities`, `isNodeTypeSupported` and `listNodeDefinitions({supportedOnly})`; unregistered names are not, as before. `graph.checkCapabilities()` returns one `info` issue per missing capability, naming every node that needs it.
+- **References to the host's objects (C1).** A property whose value points outside the graph declares the kind of thing: `reference: "scene-object"` in its definition or in `addProperty(name, value, type, {reference})`. The host says once how that kind works; every function is optional:
+
+  ```js
+  LiteGraph.registerReferenceKind("scene-object", {
+    validate: (id, scene) => scene?.has(id) || `no object ${id}`, // true or nothing: fine
+    resolve: (id, scene) => scene?.get(id),                       // node.getReference("target")
+    describe: (id, scene) => scene?.get(id)?.name,                // LiteGraph.referenceKinds.describe(node, "target")
+    pick: (ctx) => chooseObject(ctx),                             // the Pick button of `resource` properties
+  });
+  graph.insertFragment(fragment, pos, { references: { "scene-object": { oldId: "newId" } } });
+  graph.remapReferences("scene-object", new Map([["oldId", "newId"]])); // in place, one undo step
+  graph.checkReferences(); // [{ message, node, property, value, … }], also in graph.diagnostics
+  graph.events.on("fragment-inserting", ({ detail }) => { detail.references["scene-object"] = idsOfTheCopy(); });
+  ```
+
+  - `scene` above is `node.getHost()`. A value is one id or a list of them; for another shape, give the kind a `remap(value, map)`. Values the map does not know stay.
+  - Inner graphs are included. When an insert renames references inside a subgraph, that copy gets a definition of its own and the original keeps its ids; copies inserted together go on sharing one.
+  - `fragment-inserting` (root graph, before a paste, clone or insert) carries a copy of the fragment and the `references` to rename; a listener can change both or cancel. `fragment-inserted` follows with the nodes, groups and skipped types.
+  - Property changes do not rerun the check: call `graph.diagnostics.refresh("references")`. `remapReferences` does not touch definitions that no node uses.
+- **One pack for all of it (B3).** Register the host's phases, capabilities, kinds, value types and nodes in the `setup(ctx)` of a pack, and unregistering the pack removes them together ([packs](#packs-and-missing-nodes)).
 - **Diagnostics store (C4).** `graph.diagnostics` is one list of a document's problems and notes for a host's diagnostics bar, created on first read (until then nothing is collected), one per root graph; inner graphs return their root's. An entry is `{id, code, severity, source, path, message, fix?, count}`, plus `node`, and `paths`/`nodes` when it names several nodes. `severity` is `error`, `warning` or `info`; `path` is a node path (`node.getPath()`) or null for the whole document; `fix` is `{label, run()}`.
 
   ```js
@@ -249,6 +269,7 @@ function frame(dt) {
   | `missing-nodes` | provider: `getMissingNodes`, one error per type; a fix when the type or its replacement is registered | the provider stops returning it |
   | `execution` | provider: `getExecutionBlockReason` (error) and `checkExecution` (warnings) | same |
   | `capabilities` | provider: `checkCapabilities`, one `info` per missing capability for the whole document | same |
+  | `references` | provider: `checkReferences`, one entry per property its reference kind finds fault with | same |
 
   `report(entry)` adds an entry or updates the one with the same source, code, path and `key`; a repeat only raises `count` and emits nothing. `clear(source?, {path, code, key, node})` removes entries. `setProvider(source, fn)` adds a provider (or replaces a built-in one; `null` removes it and its entries); providers rerun on `refresh(source?)` and after a `graph-changed`: within the microtask when someone listens to `diagnostics-changed`, else on the next read, so a store nobody shows costs only its event listeners. Their result replaces their source's entries, so fixing a cause clears its entry. `list({source, severity, path, code})` gives the entries most severe first. `diagnostics-changed {sources, counts, size}` fires at most once per microtask. `toJSON()` gives plain data (no nodes, a fix keeps its label) for another process. Property changes do not rerun providers (nodes may set properties every step): call `refresh`.
 
@@ -1759,7 +1780,10 @@ A pack is a manifest (plain JSON) for a group of node types. The code is whateve
 ```js
 const dispose = LiteGraph.packs.register(
   { id: "acme-audio", version: "1.2.0", requires: { litegraph: ">=0.10" } },
-  () => LiteGraph.registerNodeType("acme/filter", Filter),
+  (ctx) => {
+    ctx.registerNodeType("acme/filter", Filter);
+    ctx.registerValueType("audio-bus", { base: "string" });
+  },
 );
 LiteGraph.getNodeDefinition("acme/filter").pack; // { id: "acme-audio", version: "1.2.0", builtin: false }
 LiteGraph.packs.index([{ id: "far", version: "3.0.0", nodes: ["far/thing"] }]); // known, not installed
@@ -1776,7 +1800,8 @@ LiteGraph.packs.index([{ id: "far", version: "3.0.0", nodes: ["far/thing"] }]); 
 | `litegraph/object-tools` | `objects/json_editor`, `objects/properties`, `objects/property_widget` | Editors and inspectors |
 | `litegraph/color` | `color/palette` | Plain data; the other graphics nodes need a canvas |
 
-- **Adding to a pack later:** a pack that registers more types once a library has loaded wraps that code in `LiteGraph.packs.open("my-pack")` and `LiteGraph.packs.close()`, so the late types belong to it too.
+- **What goes with the pack:** what `setup` registers through its `ctx` is removed when the pack is unregistered, and replaced when it is registered again with a setup. A pack listed in `LiteGraph.Packs.Disabled` when it registers again loses it too, but keeps its node types until it is unregistered. `ctx` has `registerNodeType`, `defineNodeType`, `registerCapability`, `registerPhase`, `registerReferenceKind`, `registerValueType`, `registerNodeReplacement`, `registerExtension`, `registerPanelEditor`, `registerPanelSection`, `registerSearchProvider`, `registerLinkStyle`, `registerLinkRouter`, `registerLayout` and `registerFlavor`, plus `track(dispose)` for a cleanup of your own. Keep `ctx` to register more later, once a library has loaded. What `setup` registers on `LiteGraph` directly is not tracked, except node types.
+- **Adding to a pack from elsewhere:** code without that `ctx` goes between `LiteGraph.packs.open("my-pack")` and `LiteGraph.packs.close()`, so its node types belong to the pack.
 - **Provenance:** new nodes of non-builtin packs get `properties.pack` and `properties.pack_ver`; a loaded node keeps what it was saved with.
 - **Missing types:** a node of an unregistered type loads as a placeholder that saves back unchanged. `graph.getMissingNodes()` lists them by type, with the pack they come from (stamp, index, or ComfyUI's `cnr_id`) and a registered replacement. The root graph emits `missing-nodes {report, reason}` after loading, and the Editor shows the report.
 - **Replacements as data:**

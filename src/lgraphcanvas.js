@@ -2890,14 +2890,14 @@ export class LGraphCanvas {
      * its top-left corner at `pos`, as one undo step.
      * @param {object} fragment
      * @param {number[]} [pos] - graph coordinates; default: the last pointer position
-     * @param {{select?: boolean, connectUnselected?: boolean}} [options] - connectUnselected keeps
-     *   links that came from nodes outside the copied selection (the Ctrl+Shift+V behaviour)
+     * @param {{select?: boolean, connectUnselected?: boolean, references?: object}} [options] - connectUnselected keeps
+     *   links that came from nodes outside the copied selection (the Ctrl+Shift+V behaviour); references: see LGraph.insertFragment
      * @returns {{nodes: object[], groups: object[], skipped: string[]}} skipped: types that are not
      *   registered, one entry per node left out
      */
-    insertFragment(fragment, pos = this.graph_mouse, { select = true, connectUnselected = false } = {}) {
+    insertFragment(fragment, pos = this.graph_mouse, { select = true, connectUnselected = false, references = null } = {}) {
         if (!this.graph) return { nodes: [], groups: [], skipped: [] };
-        const result = this.graph.insertFragment(fragment, pos, { connectUnselected, canvas: this });
+        const result = this.graph.insertFragment(fragment, pos, { connectUnselected, canvas: this, references });
         if (!result.nodes.length && !result.groups.length) return result;
         if (select) {
             this.selectNodes(result.nodes);

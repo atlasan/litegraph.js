@@ -3,6 +3,11 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **For hosts: references to scene objects, and packs that leave nothing behind.** [Guide](docs/guide.md#hosting-a-graph-in-an-engine) · [Record](agents/executions/2026-12-30-host-stage2.md)
+  * A property can declare what it points at in the host (`reference: "<kind>"`, `LiteGraph.registerReferenceKind`). `graph.checkReferences()` and `graph.diagnostics` report the broken ones, `node.getReference(name)` looks one up, and `graph.remapReferences(kind, map)` renames them in one undo step.
+  * `insertFragment` and `insertDefinition` take `references` to rename while inserting. New events `fragment-inserting` (can change or cancel a paste) and `fragment-inserted`.
+  * The `setup(ctx)` of a pack registers phases, capabilities, value types, panel editors, search providers, link styles and more through `ctx`; unregistering the pack removes them.
+
 * **FBP graphs (NoFlo) among the other editors.** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-fbp-format.md)
   * New format `fbp` in the optional interop module: paste, open, edit, copy and save graph JSON. An unchanged file is written back equal.
   * Initial packets are properties. Renaming or copying a process updates the wires, groups and exported ports that name it.
