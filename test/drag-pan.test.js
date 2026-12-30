@@ -437,4 +437,50 @@ describe('Alt + drag clones a node (LiteGraph.Canvas.AltDragClone)', () => {
             LiteGraph.alt_drag_do_clone_nodes = legacy;
         }
     });
+
+    test('is one undo step, with or without the input links, and closes its transaction', () => {
+        for (const shiftKey of [false, true]) {
+            const { canvas, graph, src, dst } = setup();
+            src.connect(0, dst, 1);
+            const before = history(graph);
+            canvas.pointer.lastClick = null;
+            canvas.processMouseDown(ev(450, 110, { altKey: true, shiftKey }));
+            canvas.processMouseMove(ev(470, 130, { altKey: true, shiftKey }));
+            canvas.processMouseMove(ev(500, 300, { altKey: true, shiftKey }));
+            canvas.processMouseUp(ev(500, 300, { altKey: true, shiftKey }));
+            expect(graph._nodes).toHaveLength(3);
+            expect(graph.isInTransaction).toBe(false);
+            expect(history(graph) - before).toBe(1);
+            graph.actionHistoryBack();
+            expect(graph._nodes).toHaveLength(2);
+        }
+    });
+
+    test('a press without a drag and a cancelled drag are one undo step too', () => {
+        for (const end of ['click', 'cancel']) {
+            const { canvas, graph } = setup();
+            const before = history(graph);
+            canvas.pointer.lastClick = null;
+            canvas.processMouseDown(ev(450, 110, { altKey: true }));
+            if (end === 'cancel') {
+                canvas.processMouseMove(ev(500, 300, { altKey: true }));
+                canvas.pointer.cancel();
+            } else canvas.processMouseUp(ev(450, 110, { altKey: true }));
+            expect(graph.isInTransaction).toBe(false);
+            expect(graph._nodes).toHaveLength(3);
+            expect(history(graph) - before).toBe(1);
+        }
+    });
+
+    test('with node dragging off, the copy is still one undo step', () => {
+        const { canvas, graph } = setup();
+        canvas.allow_dragnodes = false;
+        const before = history(graph);
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(450, 110, { altKey: true }));
+        expect(graph.isInTransaction).toBe(false);
+        canvas.processMouseUp(ev(450, 110, { altKey: true }));
+        expect(graph._nodes).toHaveLength(3);
+        expect(history(graph) - before).toBe(1);
+    });
 });
