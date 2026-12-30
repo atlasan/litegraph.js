@@ -771,6 +771,14 @@ export declare class LGraph {
     startAsync(interval?: number, options?: { manual?: boolean }): Promise<boolean>;
     whenReady(): Promise<this>;
     hasPendingInitialization(): boolean;
+    /** true while the document is paused */
+    readonly paused: boolean;
+    /** holds the steps and the clock of a running document; events still work */
+    pause(): boolean;
+    /** goes on after pause(), with the time where it stood */
+    resume(): boolean;
+    /** calls an event of this graph, or of the graphs around it, by name; returns how many nodes have the name */
+    callEvent(name: string, values?: Record<string, any>, param?: any): number;
     /** Stops the execution loop of the graph */
     /** dropQueued: clear actions queued for deferred delivery (here and in inner graphs) */
     /** reason: what `graph-stopped` reports (default "stop"; errors report "error") */
@@ -1605,6 +1613,11 @@ export declare class LGraphNode {
      */
     onRemoved?(graph: LGraph): void | Promise<void>;
     onStop?(): void | Promise<void>;
+    /** the graph stops, and no node has let go of anything yet */
+    onBeforeStop?(reason: string): void;
+    /** graph.pause() and graph.resume() */
+    onPause?(): void;
+    onUnpause?(): void;
     onStart?(): void;
     onPostConstruct?(): void;
     /**
@@ -1782,6 +1795,10 @@ export interface LGraphEventMap {
     "invalid-data-cleared": { node: LGraphNode; path: string | null; slot: string };
     /** once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) */
     "graph-stopped": { reason: 'stop' | 'error' | string; error?: unknown; node: LGraphNode | null };
+    /** pause() holds the steps and the clock (root graph) */
+    "graph-paused": Record<string, never>;
+    /** resume() goes on where the clock stood (root graph) */
+    "graph-resumed": Record<string, never>;
     /** an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit */
     "event-dropped": { node: LGraphNode | null; path: string | null; reason: EventDropReason; setting?: string; message: string };
     /** the diagnostics store's entries changed (root graph, once per microtask; a repeat report only counts) */
@@ -2785,6 +2802,9 @@ export interface LGraphNodeHooks {
     // execution (graph.sendEventToAllNodes dispatches onStart, onStop and other names to every node)
     onStart: [];
     onStop: [];
+    onBeforeStop: [reason: string];
+    onPause: [];
+    onUnpause: [];
     onExecute: [param?: any, options?: ExecutionOptions];
     onAction: [action: string, param: any, options?: ExecutionOptions, slot?: number];
     onAfterExecuteNode: [param?: any, options?: ExecutionOptions];
@@ -3658,7 +3678,7 @@ export declare class ExecutionState {
     static clear(graph: LGraph): void;
 }
 
-export type EventDropReason = 'reentry' | 'refreshing' | 'no-handler' | 'mode' | 'stopped-queue' | 'max-passes' | 'max-depth' | 'cycle' | 'once-per-frame';
+export type EventDropReason = 'reentry' | 'refreshing' | 'no-handler' | 'mode' | 'stopped-queue' | 'max-passes' | 'max-depth' | 'cycle' | 'once-per-frame' | 'no-event' | 'unbound';
 export interface ExecutionModelRules {
     /** "immediate": actions run when sent; "deferred": actions to nodes that execute wait for their turn */
     delivery?: 'deferred' | 'immediate';
@@ -3847,6 +3867,16 @@ export interface Operator {
     call?: boolean;
     /** runs in saved graphs, and is not offered */
     hidden?: boolean;
+}
+/** Events called by name, in the nearest graph that has the name (see LGraph.callEvent). A receiver gets the action `receive`. */
+export declare class NamedEvents {
+    static add(graph: LGraph, node: LGraphNode): void;
+    static remove(graph: LGraph, node: LGraphNode): void;
+    static in(graph: LGraph): LGraphNode[];
+    static find(graph: LGraph, name: string, accepts?: (node: LGraphNode) => boolean): LGraphNode[];
+    static names(graph: LGraph, accepts?: (node: LGraphNode) => boolean): string[];
+    static call(graph: LGraph, name: string, values?: Record<string, any>, param?: any): number;
+    static deliver(node: LGraphNode, values?: Record<string, any>, param?: any): boolean;
 }
 /** The operators of a node, by the id a graph saves (see OperatorNode). */
 export declare class OperatorFamily {

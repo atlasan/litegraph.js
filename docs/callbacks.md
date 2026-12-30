@@ -195,6 +195,9 @@ The tables below are generated from those maps by `npm run docs:callbacks` (`too
 |  | `onGetPropertyInfo` | `name: string` |
 | Execution (graph.sendEventToAllNodes dispatches onStart, onStop and other names to every node) | `onStart` | none |
 |  | `onStop` | none |
+|  | `onBeforeStop` | `reason: string` |
+|  | `onPause` | none |
+|  | `onUnpause` | none |
 |  | `onExecute` | `param?: any, options?: ExecutionOptions` |
 |  | `onAction` | `action: string, param: any, options?: ExecutionOptions, slot?: number` |
 |  | `onAfterExecuteNode` | `param?: any, options?: ExecutionOptions` |
@@ -336,6 +339,8 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `invalid-data` | `{ node: LGraphNode; path: string \| null } & InvalidDataIssue` | a node got data it cannot use (root graph); a repeat of the same problem emits nothing |
 | `invalid-data-cleared` | `{ node: LGraphNode; path: string \| null; slot: string }` | the node got a usable value for that slot again (root graph) |
 | `graph-stopped` | `{ reason: 'stop' \| 'error' \| string; error?: unknown; node: LGraphNode \| null }` | once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) |
+| `graph-paused` | `Record<string, never>` | pause() holds the steps and the clock (root graph) |
+| `graph-resumed` | `Record<string, never>` | resume() goes on where the clock stood (root graph) |
 | `event-dropped` | `{ node: LGraphNode \| null; path: string \| null; reason: EventDropReason; setting?: string; message: string }` | an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit |
 | `diagnostics-changed` | `{ sources: string[]; counts: DiagnosticCounts; size: number }` | the diagnostics store's entries changed (root graph, once per microtask; a repeat report only counts) |
 | `execution-model-changed` | `{ model: string }` | setExecutionModel changed the document's model (root graph) |

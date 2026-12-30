@@ -454,10 +454,30 @@ class Player {
     - `edges`: arrows without labels on the line between title and body, at both ends; on a vertical node (`horizontal` slots), `onTrigger` above the pin and `onExecuted` at the bottom in the same column. The other slots keep their rows.
     - Your own layout: `LiteGraph.registerExecSlotLayout(name, {normal, vertical})`, where each slot is `{x, y, dx, dy, dir}`. Anchors are `left` / `center` / `right` / `pin` and `top` / `title` / `body` / `middle` / `bottom`; offsets are in canvas units or `"N%"`. `LiteGraph.exec_slot_layout`, `node.exec_slot_layout` or a class's static `exec_slot_layout` pick one.
 - **Subgraphs:** an event entering a subgraph node sees fresh interface data, and a subgraph node in any mode but NEVER delivers its inner events (bounded by `LiteGraph.Execution.MaxEventPasses` and `LiteGraph.subgraph_max_depth`).
-- **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`.
+- **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`, `no-event`, `unbound` ([events by name](#events-by-name)).
 - **Errors** in an event chain outside a step are reported like errors in a step (`node-error` with the path, an `error` state); outside `legacy` they are rethrown only when `LiteGraph.throw_errors`.
 
 Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
+
+### Events by name
+
+A **Custom Event** starts a chain of events and has a name. **Call Event** runs it from the same graph or from a subgraph inside it, without a wire. The host can call it too:
+
+```js
+graph.callEvent("hit", { amount: 3 }); // returns how many nodes have the name; 0: nothing
+```
+
+- **Which one answers:** the caller's own graph is searched first, then the graphs around it up to the root. The nearest graph with the name answers. Two events with one name in one graph both run, in the order they were added.
+- **Values:** list them in `parameters`, as `amount:number, target:string`. Each one is an output of the event and an input of its callers; an edit on the event updates the callers.
+- **Order:** the event runs first, then `done` fires. Each call reads current data.
+- **An Event Dispatcher** runs every Custom Event bound to it, in binding order, and is called by name in the same way. **Bind Event** binds and unbinds while the graph runs. Bindings are not saved and end with a stop, so bind from On Start. **Add handler** in its menu makes a Bind Event and a Custom Event.
+- **Problems** are reported as `event-dropped`: `no-event` when nothing has the name, `unbound` when a dispatcher has nothing to call.
+
+The demo *Goal: events by name and a dispatcher* shows all of it. A node of your own can receive events by name through `NamedEvents`.
+
+### Pause
+
+`graph.pause()` holds the steps and the clock, and `graph.resume()` goes on where the clock stood. `graph.paused` says which. While paused, `start()`'s loop and `step()` do nothing, events still work, and a direct `runStep()` takes one step of `fixedtime_lapse`. A host that calls `runStep()` for every frame checks `graph.paused` itself. Nodes get `onPause` and `onUnpause`; the root graph emits `graph-paused` and `graph-resumed`. Stopping ends a pause. In the editor, the status chip has Pause and Resume.
 
 ### Essential nodes at a glance
 
@@ -471,7 +491,7 @@ The Essential packs hold what most graphs need. Every type explains itself in th
 | Text | Concatenate, Join, Split, Format, Trim, Replace, Lowercase, Uppercase, Slice, Index Of, Contains, Starts With, Ends With, To Fixed, Match Pattern, Replace Pattern, Repeat, Pad, Title Case, Base64 and URL encode and decode |
 | Lists | Make List, Concat, Insert, Remove At, Slice, Includes, Index Of, Reverse, First, Last, Sort, Filter by Field, Pluck Field, Unique, Flatten, Number Range, Sum, Average, Smallest, Largest, Shuffle, Pick Random |
 | Objects | Make Object, Get Property, Get Path, Has Key, Keys, Values, Entries, Remove Key, Merge |
-| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once, On Start, Sample and Hold |
+| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once, On Start, On Tick, On Stop, On Pause, On Resume, Custom Event, Call Event, Event Dispatcher, Bind Event, Sample and Hold |
 
 - **A missing value means wait.** When an input has no value, the new value nodes clear their result until it arrives. Wrong data follows the [invalid-data policy](#invalid-data).
 - **Nothing is changed in place.** The new list and object nodes return a new list or object. Set Property and Append still change what they receive.
@@ -497,6 +517,9 @@ The Essential packs hold what most graphs need. Every type explains itself in th
 | Counter and Timer | Counter publishes `num` before `change`. Timer publishes the optional boolean `tick` before `on_tick`, regardless of where the optional port was added. |
 | Delay | Positive durations use graph time. Events queued during a delivery begin counting down on the following step. A duration of zero or less keeps immediate delivery. Non-finite durations are ignored. |
 | On Change, Rising Edge and Falling Edge | The first value sets the starting point and fires nothing; `emit_first` on On Change fires for it too. An object counts as changed when it is another object, not when its content changes. |
+| On Tick | Fires once per step, under every execution model, after its outputs are set. `graph.start()` or a host's `step()` drives it. |
+| On Stop | Fires before any node gets `onStop`, so the nodes it starts still work. Work that waits for a later step does not run. |
+| Custom Event, Call Event, Dispatcher and Bind Event | See [Events by name](#events-by-name). |
 | Toggle State and Previous Value | Each node keeps its own state and starts over with the graph. State outputs are set before the event fires. |
 | Debounce and Throttle | Times are milliseconds of graph time, so they pause with the graph. Debounce passes the last event after the quiet time. Throttle passes the first event of an interval; `trailing` adds the last one. Stopping the graph drops a waiting event. |
 | Data Store | Capture a value with `assign` or Store. With `serialize` off, runtime data stays available to the graph and the saved value is null. |

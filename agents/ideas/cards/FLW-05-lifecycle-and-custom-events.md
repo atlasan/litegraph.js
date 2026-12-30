@@ -8,7 +8,7 @@
 | Inspiration | UE Blueprints (BeginPlay, Tick, EndPlay, Custom Events, Event Dispatchers); glTF KHR_interactivity (`event/onStart`, `event/onTick`, `event/send`/`receive`); Pd `send`/`receive` |
 | License of the inspiration | UE: proprietary, design reference only. KHR: open standard. Babylon.js FlowGraph: Apache-2.0, adaptable with attribution. Pd: BSD-3 |
 | Effort | M |
-| Maturity | sketched |
+| Maturity | done 2026-12-30 ([record](../../executions/2026-12-30-lifecycle-and-named-events.md)) |
 | Depends on | Wave 6 (execution models, `_dispatchEvent`, `event-dropped`); Wave 7 event integration, done (the listener engine that dispatchers should run on, [plan](../../plans/2026-11-22-event-integration.md)); FLW-01 (a new scope per event entry); FLW-08 (the blueprint profile) |
 | Last reviewed | 2026-11-22 |
 
@@ -54,7 +54,7 @@ These are the gaps between this fork and an event-scripting editor (Blueprints, 
 
 ## Decided (user, 2026-12-30)
 
-The proposals below hold: names are root-wide with a local-first lookup, handlers run in binding order, and parameters are typed slots declared in properties. `events/on_start` exists already. How `on_tick` behaves under `event` is settled when it is built.
+The proposals below hold: names are root-wide with a local-first lookup, handlers run in binding order, and parameters are typed slots declared in properties. `events/on_start` exists already. `on_tick` fires in every step under every model, `event` too; only `graph.start` or the host's `step()` makes steps.
 
 ## Open questions
 
