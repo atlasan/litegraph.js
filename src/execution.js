@@ -383,16 +383,45 @@ export class ExecutionEngine {
      * pull this belongs to: a node several paths lead to is settled once, not once per path.
      */
     static ensureFresh(node, walk = new PullWalk()) {
-        const state = walk.stateOf(node, this._edits);
-        if (state === false) return;
-        if (state) return this.drop(node, "cycle", { message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run` });
+        if (!this._entersPull(node, walk)) return;
+        let origins = node.graph && node.inputs ? this.requestOrigins(node) : NO_ORIGINS;
+        if (origins === NO_ORIGINS) return this._settle(node, walk);
+        // a loop with its own stack: a row of thousands of nodes would overflow the call stack
         walk.nodes.set(node, true);
+        let frame = { node, origins, next: 0, outer: null };
         try {
-            this.pull(node, walk);
+            while (frame) {
+                if (frame.next === frame.origins.length) {
+                    const done = frame.node;
+                    frame = frame.outer;
+                    walk.nodes.delete(done); // off the path before it runs
+                    this._settle(done, walk);
+                    continue;
+                }
+                const origin = frame.origins[frame.next++];
+                if (!this._entersPull(origin, walk)) continue;
+                origins = origin.graph && origin.inputs ? this.requestOrigins(origin) : NO_ORIGINS;
+                if (origins === NO_ORIGINS) this._settle(origin, walk);
+                else {
+                    walk.nodes.set(origin, true);
+                    frame = { node: origin, origins, next: 0, outer: frame };
+                }
+            }
         } finally {
-            walk.nodes.delete(node); // off the path before it runs
+            for (; frame; frame = frame.outer) walk.nodes.delete(frame.node);
         }
-        node.graph._compiled?.handOver(node); // src/compile/mixed.js
+    }
+
+    /** false for a node this pull settled already, and for one on the current path (a cycle, reported) */
+    static _entersPull(node, walk) {
+        const state = walk.stateOf(node, this._edits);
+        if (state) this.drop(node, "cycle", { message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run` });
+        return state === undefined;
+    }
+
+    /** the inputs of a node are current: runs it if it is not, and remembers that for the pull */
+    static _settle(node, walk) {
+        node.graph?._compiled?.handOver(node); // src/compile/mixed.js
         this.runStale(node);
         // outside a call scope a node that is not deterministic runs again on every read, as before
         if (this._scope) walk.settle(node, this._edits);

@@ -103,3 +103,97 @@ describe('drawing', () => {
         expect(ctx.measured).toContain('Title');
     });
 });
+
+describe('long rows', () => {
+    test('a pull through thousands of nodes does not overflow the call stack', () => {
+        const graph = new LGraph();
+        graph.config.execution = 'ancestors';
+        const limit = LiteGraph.MAX_NUMBER_OF_NODES;
+        LiteGraph.MAX_NUMBER_OF_NODES = 0;
+        let last = node(graph);
+        for (let index = 1; index < 20000; index++) { const made = node(graph); last.connect(0, made, 0); last = made; }
+        LiteGraph.MAX_NUMBER_OF_NODES = limit;
+        for (const made of graph._nodes) made.mode = LiteGraph.ON_REQUEST;
+        last.mode = LiteGraph.ALWAYS;
+        graph.runStep(1);
+        expect(calls).toBe(20000);
+        expect(last.getOutputData(0)).toBe(1);
+    });
+});
+
+describe('the node limit', () => {
+    test('stops code that adds nodes, and never cuts a document that is loaded', () => {
+        const limit = LiteGraph.MAX_NUMBER_OF_NODES;
+        const big = new LGraph();
+        LiteGraph.MAX_NUMBER_OF_NODES = 0;
+        for (let index = 0; index < 30; index++) node(big);
+        for (let index = 1; index < 30; index++) big._nodes[index - 1].connect(0, big._nodes[index], 0);
+        const saved = big.serialize();
+        try {
+            LiteGraph.MAX_NUMBER_OF_NODES = 20;
+            jest.spyOn(console, 'error').mockImplementation(() => {});
+            const graph = new LGraph();
+            graph.configure(structuredClone(saved));
+            expect(graph._nodes).toHaveLength(30);
+            expect(graph.serialize().nodes).toHaveLength(30);
+            expect(graph.serialize().links).toHaveLength(29);
+            node(graph);
+            expect(graph._nodes).toHaveLength(30);
+        } finally { LiteGraph.MAX_NUMBER_OF_NODES = limit; }
+    });
+});
+
+describe('undo entries', () => {
+    let enabled, most;
+    beforeEach(() => { enabled = LiteGraph.actionHistory_enabled; most = LiteGraph.actionHistoryMaxSave; LiteGraph.actionHistory_enabled = true; });
+    afterEach(() => { LiteGraph.actionHistory_enabled = enabled; LiteGraph.actionHistoryMaxSave = most; });
+    const entry = (graph, back = 0) => graph.history.actionHistory[graph.history.actionHistoryPtr - back].graphSave;
+
+    test('an entry holds only what changed since the one before', () => {
+        const graph = new LGraph();
+        graph.transact('build', () => { for (let index = 0; index < 10; index++) node(graph); graph._nodes[0].connect(0, graph._nodes[1], 0); });
+        graph.transact('move', () => { graph._nodes[4].pos = [500, 5]; graph.onGraphChanged({ action: 'move' }); });
+        const [before, after] = [entry(graph, 1), entry(graph)];
+        expect(after.nodes.map((item, index) => item === before.nodes[index])).toEqual(Array.from({ length: 10 }, (_, index) => index !== 4));
+        expect(after.links).toBe(before.links);
+        graph.transact('remove', () => graph.remove(graph._nodes[2]));
+        const shared = entry(graph).nodes.filter((item) => after.nodes.includes(item));
+        expect(entry(graph).nodes).toHaveLength(9);
+        expect(shared.length).toBeGreaterThan(0);
+    });
+
+    test('every entry reads as the full document did, and undo and redo restore it', () => {
+        const graph = new LGraph();
+        const full = [];
+        const edit = (label, fn) => graph.transact(label, () => { fn(); graph.onGraphChanged({ action: label }); });
+        const inner = LiteGraph.createNode('graph/subgraph');
+        const steps = [
+            () => { for (let index = 0; index < 8; index++) node(graph); },
+            () => graph._nodes[0].connect(0, graph._nodes[1], 0),
+            () => graph.add(inner),
+            () => node(inner.subgraph),
+            () => { node(inner.subgraph).connect(0, inner.subgraph._nodes[0], 0); },
+            () => { graph._nodes[3].properties.list = [1, { a: 2 }]; },
+            () => { graph._nodes[3].properties.list[1].a = 3; }, // changed in place
+            () => graph.remove(graph._nodes[2]),
+            () => { graph.extra.note = { deep: [1] }; },
+            () => { graph.extra.note.deep.push(2); },
+        ];
+        for (const [index, step] of steps.entries()) {
+            edit(`s${index}`, step);
+            full.push(JSON.stringify(graph.serialize({ format: 'inline', syncSubgraphs: false })));
+        }
+        const { history } = graph;
+        const first = history.actionHistoryPtr - steps.length + 1;
+        const read = () => full.map((_, index) => JSON.stringify(history.actionHistory[first + index].graphSave));
+        expect(read()).toEqual(full);
+        const state = () => { const { nodes, links, extra } = graph.serialize({ format: 'inline', syncSubgraphs: false }); return JSON.stringify([nodes.map(({ id, pos, properties, subgraph }) => [id, pos, properties, subgraph?.nodes.length]), links, extra]); };
+        const states = [state()];
+        for (let index = 1; index < steps.length; index++) { expect(graph.actionHistoryBack()).toBe(true); states.unshift(state()); }
+        expect(graph._nodes).toHaveLength(8);
+        for (let index = 1; index < steps.length; index++) { expect(graph.actionHistoryForward()).toBe(true); expect(state()).toBe(states[index]); }
+        expect(new Set(states).size).toBe(steps.length);
+        expect(read()).toEqual(full); // loading an entry changes none of them
+        expect(graph.history).toBe(history);
+    });
+});

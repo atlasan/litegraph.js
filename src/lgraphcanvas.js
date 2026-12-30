@@ -8359,7 +8359,7 @@ export class LGraphCanvas {
         for (let i = 0; i < widgets.length; ++i) {
             var w = widgets[i];
             if (!isCanvasWidgetVisible(node, w) || (!compact && w.options?.collapsedOnly)) {
-                if (w) delete w.last_y;
+                if (w) w.last_y = undefined;
                 continue;
             }
             var y = posY;
@@ -8368,7 +8368,7 @@ export class LGraphCanvas {
             }
             const rowHeight = w.computeSize ? w.computeSize(w.width || width)[1] : (w.height || H);
             if (!compact && (!this.nodeContentVisible(node) || !this.nodeWidgetFits(node, w.width || width, y, rowHeight))) {
-                delete w.last_y;
+                w.last_y = undefined;
                 posY += rowHeight + 4;
                 continue;
             }

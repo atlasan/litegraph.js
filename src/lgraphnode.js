@@ -423,7 +423,7 @@ export class LGraphNode {
         const index = typeof slot === "string" ? this.findOutputSlot(slot) : slot;
         const output = Number.isInteger(index) ? this.outputs?.[index] : null;
         if (!output) return undefined;
-        if ("_data" in output) return output._data;
+        if (output._data !== undefined) return output._data;
         for (const id of output.links ?? []) {
             const link = this.graph?.links?.[id];
             if (link && "data" in link) return link.data;
@@ -456,7 +456,7 @@ export class LGraphNode {
      */
     clearFault() {
         if (!this._fault) return false;
-        delete this._fault;
+        this._fault = undefined; // not deleted: that makes every later read of the node slower
         this.graph?.rootGraph._faults?.delete(this);
         this.graph?.rootGraph._diagnostics?._faultCleared(this);
         if (this.execution_state?.status === "error") this.graph?.reportExecutionState(this, "reset");
@@ -504,7 +504,7 @@ export class LGraphNode {
         if (this.outputs) {
             // clear outputs last data (because data in connections is never serialized but stored inside the outputs info)
             this.outputs.forEach((output) => {
-                delete output._data;
+                output._data = undefined; // undefined fields are not saved; deleting makes the slot slow to read
             });
             o.outputs = LiteGraph.cloneObject(this.outputs);
         }

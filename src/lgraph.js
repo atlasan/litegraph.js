@@ -9,6 +9,7 @@ import { SubgraphDefs } from "./subgraphdefs.js";
 import { PackRegistry } from "./packs.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine } from "./execution.js";
+import { storeDocument } from "./historyshare.js";
 import { GraphLoader } from "./graphloader.js";
 import { GraphDiagnostics } from "./diagnostics.js";
 import { InvalidData } from "./invaliddata.js";
@@ -1522,7 +1523,9 @@ export class LGraph {
             }
         }
 
-        if (LiteGraph.MAX_NUMBER_OF_NODES > 0 && this._nodes.length >= LiteGraph.MAX_NUMBER_OF_NODES) {
+        // a guard against code that adds nodes for ever; a document being loaded is never cut short
+        // (the validated loader has its own limit, LiteGraph.Loader.MaxNodes)
+        if (!this.isConfiguring && LiteGraph.MAX_NUMBER_OF_NODES > 0 && this._nodes.length >= LiteGraph.MAX_NUMBER_OF_NODES) {
             LiteGraph.log_error("lgraph", "add", "max number of nodes in a graph reached", LiteGraph.MAX_NUMBER_OF_NODES);
             return;
             // throw new Error("LiteGraph: max number of nodes in a graph reached");
@@ -4141,6 +4144,8 @@ export class LGraph {
             if(opts.doSaveGraph) {
                 // this seems a heavy method, but the alternative is way more complex: every action has to have its contrary
                 oHistory = Object.assign(oHistory, this._historySnapshot());
+                const before = this.history.actionHistory[this.history.actionHistoryVersions[this.history.actionHistoryPtr]];
+                oHistory.graphSave = storeDocument(oHistory.graphSave, before?.graphSave);
                 LiteGraph.log_debug("LG_history","onGraphChanged SAVED",oHistory); // debug history
             }
 
@@ -4246,14 +4251,16 @@ export class LGraph {
 
         if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
         if(obH.actionHistory[opts.iVersion] && obH.actionHistory[opts.iVersion].graphSave) {
-            var tmpHistory = JSON.stringify(this.history);
             this._configureReason = "history";
+            // changes that loading itself makes are not part of this history
+            this.history = { actionHistory: [], actionHistoryVersions: [], actionHistoryPtr: 0 };
             try {
-                this._configureHistorySnapshot(obH.actionHistory[opts.iVersion]);
+                // a copy: loading may keep or change what it is given, and entries share their parts
+                this._configureHistorySnapshot(LiteGraph.cloneObject(obH.actionHistory[opts.iVersion]));
             } finally {
                 this._configureReason = null;
+                this.history = obH;
             }
-            this.history = JSON.parse(tmpHistory);
             LiteGraph.log_debug("history loaded: "+opts.iVersion,obH.actionHistory[opts.iVersion].actionName); // debug history
             this.onGraphLoaded({ iVersion: opts.iVersion });
             return true;

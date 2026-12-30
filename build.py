@@ -55,6 +55,7 @@ lib_js_files = [
     "./src/eventtarget.js",
     "./src/callbackhandler.js",
     "./src/litegraph.js",
+    "./src/historyshare.js",
     "./src/execution.js",
     "./src/diagnostics.js",
     "./src/invaliddata.js",
