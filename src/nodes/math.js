@@ -1366,12 +1366,12 @@ LiteGraph.registerNodeType("math/condition", MathCondition);
 
 // The dedicated comparisons of Condition.
 for (const [type, title, OP, words, aliases, [a, b]] of [
-    ["equal", "Equal", "==", "equal to", ["equals", "same", "==", "="], [7, 7]],
-    ["not_equal", "Not Equal", "!=", "not equal to", ["different", "!=", "≠"], [6, 7]],
-    ["less_than", "Less Than", "<", "less than", ["smaller", "below", "<"], [6, 7]],
-    ["less_than_or_equal", "Less Than or Equal", "<=", "less than or equal to", ["at most", "<=", "≤"], [7, 7]],
-    ["greater_than", "Greater Than", ">", "greater than", ["bigger", "above", ">"], [7, 6]],
-    ["greater_than_or_equal", "Greater Than or Equal", ">=", "greater than or equal to", ["at least", ">=", "≥"], [7, 7]],
+    ["equal", "Equal", "==", "equal to", ["equals", "same", "eq", "==", "="], [7, 7]],
+    ["not_equal", "Not Equal", "!=", "not equal to", ["different", "neq", "!=", "≠"], [6, 7]],
+    ["less_than", "Less Than", "<", "less than", ["less", "smaller", "below", "lt", "<"], [6, 7]],
+    ["less_than_or_equal", "Less Than or Equal", "<=", "less than or equal to", ["at most", "lte", "<=", "≤"], [7, 7]],
+    ["greater_than", "Greater Than", ">", "greater than", ["greater", "bigger", "above", "gt", ">"], [7, 6]],
+    ["greater_than_or_equal", "Greater Than or Equal", ">=", "greater than or equal to", ["at least", "gte", ">=", "≥"], [7, 7]],
 ]) {
     defineDataNode(`math/${type}`, {
         display_name: title, category: "math/comparison", family: "math/condition", search_aliases: aliases,
@@ -1682,4 +1682,4 @@ LiteGraph.declareNodeExecution(["math/formula"], { pure: "volatile" }); // may r
 LiteGraph.packs.close("litegraph/math-tools");
 
 // basic nodes come first in search (def.common)
-LiteGraph.declareNodeSearch(["math/add", "math/subtract", "math/multiply", "math/divide", "math/compare", "math/rand", "math/round", "math/to_number"], { common: 0.25 });
+LiteGraph.declareNodeSearch(["math/add", "math/subtract", "math/multiply", "math/divide", "math/equal", "math/greater_than", "math/less_than", "math/compare", "math/rand", "math/round", "math/to_number"], { common: 0.25 });
