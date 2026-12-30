@@ -136,6 +136,23 @@ live('HTTP nodes answer on the port, and Ctrl+C ends the run', async () => {
   assert.equal(result.code, 0);
 });
 
+live('a pack installed in a user folder gives its nodes, once their type is allowed', async () => {
+  const user = path.join(folder, 'user-with-pack'), pack = path.join(user, 'node_modules', 'node-red-contrib-fixture');
+  fs.mkdirSync(pack, { recursive: true });
+  fs.writeFileSync(path.join(user, 'package.json'), JSON.stringify({ private: true, dependencies: { 'node-red-contrib-fixture': '1.0.0' } }));
+  fs.writeFileSync(path.join(pack, 'package.json'), JSON.stringify({ name: 'node-red-contrib-fixture', version: '1.0.0', 'node-red': { nodes: { twice: 'twice.js' } } }));
+  fs.writeFileSync(path.join(pack, 'twice.js'), "module.exports = (RED) => RED.nodes.registerType('twice', function (config) { RED.nodes.createNode(this, config); this.on('input', (msg, send, done) => { msg.payload *= config.by; send(msg); done(); }); });");
+  fs.writeFileSync(path.join(pack, 'twice.html'), "<script type=\"text/javascript\">RED.nodes.registerType('twice', { category: 'function', defaults: { by: { value: 2 } }, inputs: 1, outputs: 1 });</script>");
+  const flow = [tab, node('in', 'twice', { by: 3 }, [['out']]), debug('out')];
+  const args = ['--user-dir', user, '--send', 'in={"payload":7}', '--for', '0.3'];
+  const result = await start('pack.json', flow, args);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(values(result, 'out'), ['21']);
+  const refused = await run([file('pack.json', flow), '--allow', 'debug', ...args], { NODE_RED_DIR: installed });
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /not allowed: twice \(1\)/);
+});
+
 live('unknown types and missing modules stop the start; flows of a user folder do not run', async () => {
   const userDir = path.join(folder, 'user');
   fs.mkdirSync(userDir);
