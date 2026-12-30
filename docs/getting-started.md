@@ -126,6 +126,7 @@ Or use [the launcher](#the-launcher): `./lg.sh start`, `./lg.sh open editor`.
 - **Runner:** runs each graph in its own worker.
   - It only accepts its own page (Origin and Host checks).
   - It refuses dangerous node types; the refusal names the setting that allows them, for example `RUNNER_ALLOW_TYPES=@host-read`.
+  - It runs LiteGraph nodes only. Nodes of other editors, such as Node-RED or ComfyUI, are always refused by name.
   - Script evaluation stays off unless `RUNNER_ALLOW_SCRIPTS=1`.
 
 ## The launcher

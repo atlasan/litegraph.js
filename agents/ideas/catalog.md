@@ -43,7 +43,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-25 |
 | X-26 | Compatibility editor: one page and an embeddable extension for working with another host's graphs ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C2) | P10 P8 P3 | ext | M | — | promoted | X-23; [area](landscape/node-editor-ecosystems.md) |
 | X-27 | Palette files: one data format for the node lists of Node-RED, ComfyUI, FBP runtimes and learned Unreal nodes ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C1) | P10 P1 P8 | io | M | adapt | promoted | X-05, CFY-33 |
-| X-28 | Pack hosts: run unmodified nodes of a JavaScript host in the runner, Node-RED first ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C5, C6; [probe](../../experiments/foreign-packs/README.md)) | P8 P5 | runtime | L | adapt | investigated | X-23, BUN-01 |
+| X-28 | Pack hosts: run unmodified nodes of a JavaScript host in a runner of its own ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)), Node-RED first ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C5, C6; [probe](../../experiments/foreign-packs/README.md)) | P8 P5 | runtime | L | adapt | investigated | X-23, BUN-01 |
 | X-29 | Live connection to a running host: load, deploy and follow (Node-RED, ComfyUI) | P8 P1 | proto | L | ref | seed | X-01, X-28; needs a security proposal |
 
 ## Census of litegraph users (`USE`)

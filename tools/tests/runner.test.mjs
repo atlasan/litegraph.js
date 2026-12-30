@@ -94,6 +94,11 @@ test('oversized and malformed workflows are refused with a structured report (va
     const denied = await manager.updateGraph('empty.json', { ...workflow, nodes: [{ id: 4, type: 'sys/runCommand' }] }, logger);
     assert.match(denied.error ?? '', /not allowed in the runner: sys\/runCommand \(node 4\)/);
     assert.equal(denied.report.issues.find((i) => i.code === 'type-refused').node, 4);
+    // a node of another editor, inside a subgraph definition, is refused by its own name
+    const foreign = await manager.updateGraph('empty.json', { ...workflow, nodes: [], definitions: { subgraphs: [
+      { id: 'aaaa-1', nodes: [{ id: 7, type: 'interop/node-red', interop: { type: 'function' } }], links: [], inputs: [], outputs: [] },
+    ] } }, logger);
+    assert.match(foreign.error ?? '', /cannot run in this runner: node-red: function \(node definition aaaa-1\/7\)/);
   } finally { await manager.unloadAllGraphs(logger); }
 });
 

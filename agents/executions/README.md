@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-30 | [Decisions recorded, foreign nodes refused by the runner](2026-12-30-decisions-and-foreign-node-refusal.md) | Eight decisions answered; the example runner refuses nodes of other editors by name; rc.5 in `master`; C# port in `apps/csharp/` |
 | 2026-12-30 | [Open work closed](2026-12-30-open-work-closure.md) | Roadmap matched to git, install tag fixed, Alt + drag clone as one undo step, basic nodes first in search; every blocker in one table |
 | 2026-12-28 | [ComfyUI as an interop format](2026-12-28-comfyui-format.md) | Workflows read, edited and written equal; new ones built from the user's own `/object_info`; 165 of 165 checks with ComfyUI's schema on 41 real workflows |
 | 2026-12-28 | [Compatibility editor: reuse, more lists, safer copies](2026-12-28-compatibility-editor-reuse.md) | Nodes of every format can be kept and placed again; seven more Node-RED lists; host colours and missing-setting marks; copies checked by reading them again |
@@ -14,7 +15,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | 2026-12-24 | [Editor feedback from nunuStudio](2026-12-24-editor-feedback-2.md) | Property choices of every shape (Properties menu crash), Alt + drag clone setting, slot colours by type, socket card name; spawn limit in nunuStudio |
 | 2026-12-24 | [Everyday nodes, variables and Live mode](2026-12-24-everyday-nodes-and-live-mode.md) | Variables with rename everywhere, types and a parents scope; 29 nodes; collapsed display choices; controls in Live mode |
 | 2026-12-24 | [Editor feedback](2026-12-24-editor-feedback.md) | Closer slot click areas, exact names first in search, removable exposed inputs and widgets, a smallest node size, removal and draft bar fixes; wider wishes planned |
-| 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merged into `LG/dev` and tagged; PR #14 to `master` is open |
+| 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merged into `LG/dev` and, with PR #14, into `master`; tagged |
 | 2026-12-23 | [Text and number editors](2026-12-23-text-editors.md) | One value editor on the canvas and in Details; the Text node wraps, clips and has collapsed summaries; saved text keeps its look |
 | 2026-12-23 | [Mixed graphs](2026-12-23-mixed-graphs.md) | Graphs with events run their numeric parts compiled, the engine the rest; a fix for nodes activated after a bypass |
 | 2026-12-23 | [Compiled graphs: the public entry](2026-12-23-compiled-graphs.md) | `@litegraph/litegraph/compile`: plan, stepper with fallback, built-in forms, subgraphs; decision 0016 accepted |

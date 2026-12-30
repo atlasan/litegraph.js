@@ -1,6 +1,6 @@
 # 0014: Host phases in core, `stop` as the default error policy
 
-> **Date** 2026-12-22 · **Kind** decision · **Status** proposed · **Base** `LG/dev_host_stage1` @ `25d5b6e4`
+> **Date** 2026-12-22 · **Kind** decision · **Status** accepted · **Base** `LG/dev_host_stage1` @ `25d5b6e4`
 
 ## Context
 
@@ -25,12 +25,10 @@ The evidence comes from the [nunuStudio host integration audit](../../audits/202
 
 ## Decision
 
-Proposed (the plan's recommendations, applied on `LG/dev_host_stage1`):
+Accepted by the user on 2026-12-30, as the plan recommended and as built on `LG/dev_host_stage1`:
 
 - **HR-1 A.** Phases are a core registry. A profile may later choose a phase set, but it does not own the phases. `FixedStepper` stays an optional helper; the host still owns its frame loop.
 - **HR-2 A.** `stop` stays the default. `isolate` and `continue` are opt-ins through the root's `config.on_error`, which `graph.getErrorPolicy()` reads. Execution, action and phase errors all go through the policy. `graph-stopped {reason}` is the one cleanup point.
-
-The user accepting or changing these settles them.
 
 ## Consequences
 

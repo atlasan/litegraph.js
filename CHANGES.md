@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **The example runner refuses nodes of other editors by name.** [Decision](agents/memories/decisions/0017-library-and-separate-implementations.md)
+  * A workflow with Node-RED, ComfyUI or other foreign nodes, also inside a subgraph, is refused with a list such as *node-red: function (node 2)*. Before, the message was only "Unknown node type". No setting allows them: each foreign system gets a runner of its own.
+  * The C# port moved from `csharp/` to `apps/csharp/`. It is unmaintained and not part of the package.
+
 * **ComfyUI workflows beside the other editors.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-comfyui-format.md)
   * New format `comfyui` in the optional interop module: paste, open, edit, copy and save workflows of versions 0.4 and 1. An unchanged workflow is written back equal.
   * Build workflows in `apps/compat/` from the node list of your own ComfyUI (`/object_info`), loaded as a file or fetched with `lg palette comfyui <address>`. Choices are menus; a missing model or wire is marked.

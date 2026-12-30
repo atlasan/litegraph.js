@@ -1,6 +1,6 @@
 # Node families and class hierarchy
 
-> **Date** 2026-12-18 · **Kind** plan · **Status** proposed (to work on later) · **Base** `LG/dev` @ `823b5208`
+> **Date** 2026-12-18 · **Kind** plan · **Status** accepted (all six steps, 2026-12-30) (to work on later) · **Base** `LG/dev` @ `823b5208`
 
 Human feedback of 2026-12-18: the node base refactoring left no obvious greater, greater-or-equal or less node. Consider nodes derived from more general nodes (math operation and math compare, and more), and the general concept of inheritance and a node class hierarchy. Idea [HMD-15](../ideas/cards/HMD-15-node-class-hierarchy.md). Related: [node base unification](2026-12-06-node-base.md), decisions [0005 porting style](../memories/decisions/0005-porting-style.md), [0006 node metadata](../memories/decisions/0006-node-metadata.md), [0008 legacy compatibility scope](../memories/decisions/0008-legacy-compatibility-scope.md).
 
