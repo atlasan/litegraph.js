@@ -5,9 +5,10 @@
 //                            [--ref <git ref>] [--rounds 2] [--all] [--json <file>] [--fail-over 1.3]
 //   node tools/bench/run.mjs --bytes [--check | --update-budgets]
 //   node tools/bench/run.mjs --profile engine/turn@1000 [--targets node:src]
+//   node tools/bench/run.mjs --report [file.json] [--html <file>]    a page of the last run and the runs before it
 //   node tools/bench/run.mjs --list | --serve [port]
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -15,6 +16,7 @@ import { listCases, RUNNER_SCENARIOS } from './core/suite.mjs';
 import { BUILDS, loadLibrary } from './core/library.mjs';
 import { makeGraphs } from './packs/graphs.mjs';
 import { budgetVerdicts, formatReport, merge, mismatches, slower } from './core/report.mjs';
+import { renderHtml } from './core/html.mjs';
 import { extractRef } from './core/refs.mjs';
 import { summarizeProfile } from './core/profile.mjs';
 import { openFirefox, pageUrl, serve } from './hosts/browser.mjs';
@@ -29,6 +31,18 @@ const args = process.argv.slice(2);
 const has = (name) => args.includes(name);
 const option = (name, fallback) => { const at = args.indexOf(name); return at >= 0 && args[at + 1] && !args[at + 1].startsWith('--') ? args[at + 1] : fallback; };
 const stop = (message, code = 2) => { console.error(message); process.exit(code); };
+
+// ---- the runs kept in .lg/bench/runs, oldest first; the last KEEP_RUNS stay ----
+const KEEP_RUNS = 60, runsDir = path.join(out, 'runs');
+const pastRuns = () => (existsSync(runsDir) ? readdirSync(runsDir).filter((name) => name.endsWith('.json')).sort() : []);
+if (has('--report')) {
+    const file = path.resolve(option('--report', path.join(out, 'latest.json')));
+    if (!existsSync(file)) stop(`no result at ${path.relative(process.cwd(), file)}; run the suite first`);
+    const page = path.resolve(option('--html', path.join(out, 'report.html')));
+    writeFileSync(page, renderHtml(JSON.parse(readFileSync(file, 'utf8')), pastRuns().map((name) => JSON.parse(readFileSync(path.join(runsDir, name), 'utf8')))));
+    console.log(path.relative(process.cwd(), page));
+    process.exit(0);
+}
 
 const filter = option('--filter') ?? option('--profile');
 const suite = { filter, all: has('--all'), bytes: has('--bytes'), samples: Number(option('--samples', 60)) };
@@ -68,11 +82,16 @@ if (has('--profile')) {
 }
 
 // ---- targets: <runtime>:<build> ------------------------------------------------------------------
+// runner:node+compiled measures the runner with a setting switched on
+const RUNNER_FLAGS = { compiled: { RUNNER_COMPILED: '1' }, spare: { RUNNER_SPARE_WORKERS: '1' }, paced: { RUNNER_STEP_INTERVAL: '16' } };
 const targets = option('--targets', suite.bytes ? 'node:src' : 'node:src,bun:src,firefox:src').split(',').map((text) => {
     const [runtime, build = runtime === 'bun-compiled' ? 'headless' : runtime === 'runner' ? 'node' : 'src'] = text.split(':');
     if (runtime === 'runner') { // the build here is the runtime of the server
-        if (!['node', 'bun'].includes(build)) stop(`unknown runner runtime "${build}" (node, bun)`);
-        return { runtime, build };
+        const [host, ...flags] = build.split('+');
+        if (!['node', 'bun'].includes(host)) stop(`unknown runner runtime "${host}" (node, bun)`);
+        const unknown = flags.find((flag) => !(flag in RUNNER_FLAGS));
+        if (unknown) stop(`unknown runner option "${unknown}" (${Object.keys(RUNNER_FLAGS).join(', ')})`);
+        return { runtime, build, host, env: Object.assign({}, ...flags.map((flag) => RUNNER_FLAGS[flag])) };
     }
     if (!['node', 'bun', 'bun-compiled', 'firefox'].includes(runtime)) stop(`unknown runtime "${runtime}" (node, bun, bun-compiled, firefox, runner)`);
     if (!BUILDS.includes(build)) stop(`unknown build "${build}" (${BUILDS.join(', ')})`);
@@ -99,14 +118,14 @@ if (targets.some(({ runtime }) => runtime === 'runner')) {
 const columns = [];
 const started = performance.now();
 try {
-    for (const { runtime, build } of targets) for (const [index, variant] of variants.entries()) {
+    for (const { runtime, build, host, env } of targets) for (const [index, variant] of variants.entries()) {
         const column = { label: `${runtime}:${build}`, variant: variant.name, base: !!variant.base, runs: [] };
         if (runtime === 'firefox' && !firefox) continue;
         if (runtime === 'bun-compiled') {
             const binary = buildCompiled(baseOf(variant.dir, build), path.join(out, `compiled-${index}`));
             if (binary.error) { console.error(`${column.label} skipped: ${binary.error}`); continue; }
             column.start = () => run(binary.file, [], { LG_BENCH_OPTIONS: JSON.stringify(suite) }); // its library is inside
-        } else if (runtime === 'runner') column.start = () => runRunner(variant.dir, build, runnerCases, model);
+        } else if (runtime === 'runner') column.start = () => runRunner(variant.dir, host, runnerCases, model, env);
         else if (runtime === 'firefox') column.start = () => firefox.run(`${build === 'src' ? 'v' : 'b'}${index}`, build, suite);
         else column.start = () => run(runtime, [...(suite.bytes ? ['--expose-gc', '--min-semi-space-size=128', '--max-semi-space-size=128'] : []), worker], environment(variant.dir, build));
         columns.push(column);
@@ -137,6 +156,11 @@ if (has('--update-budgets')) {
 if (option('--fail-over')) problems.push(...slower(report, Number(option('--fail-over'))));
 const file = path.resolve(option('--json', path.join(out, 'latest.json')));
 writeFileSync(file, JSON.stringify(report, null, 1));
+if (!suite.bytes) {
+    mkdirSync(runsDir, { recursive: true });
+    writeFileSync(path.join(runsDir, `${report.date.replace(/[:.]/g, '-')}-${report.commit}.json`), JSON.stringify(report));
+    for (const name of pastRuns().slice(0, -KEEP_RUNS)) rmSync(path.join(runsDir, name));
+}
 for (const problem of problems) console.log(`PROBLEM ${problem}`);
 console.log(`${problems.length ? `${problems.length} problems` : 'ok'}; ${report.seconds} s; ${path.relative(process.cwd(), file)}`);
 process.exit(problems.length ? 1 : 0);

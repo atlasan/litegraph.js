@@ -8,13 +8,15 @@ import subgraphs from '../scenarios/subgraphs.mjs';
 import model from '../scenarios/model.mjs';
 import history from '../scenarios/history.mjs';
 import compiled from '../scenarios/compiled.mjs';
+import families from '../scenarios/families.mjs';
+import editor from '../scenarios/editor.mjs';
 import canvas from '../scenarios/canvas.mjs';
 import runner from '../scenarios/runner.mjs';
 import { registerProbePack } from '../packs/probe.mjs';
 import { makeGraphs } from '../packs/graphs.mjs';
 import { measure, measureBytes, measureFrames } from './measure.mjs';
 
-export const SCENARIOS = [...engine, ...events, ...subgraphs, ...model, ...history, ...compiled, ...canvas];
+export const SCENARIOS = [...engine, ...events, ...subgraphs, ...model, ...history, ...compiled, ...families, ...editor, ...canvas];
 /** driven from outside the library (hosts/runner.mjs), only by the runner targets */
 export const RUNNER_SCENARIOS = runner;
 

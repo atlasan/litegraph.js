@@ -21,10 +21,10 @@ export function duration(ns) {
     return `${value.toPrecision(3)} ${unit}`;
 }
 const value = (entry) => (!entry ? '-' : entry.error ? 'ERROR' : entry.skipped ? '-' : entry.bytes !== undefined ? `${entry.bytes} B` : duration(entry.ns));
-const number = (entry) => entry?.bytes ?? entry?.ns;
+export const number = (entry) => entry?.bytes ?? entry?.ns;
 
 /** the base column a column is compared with */
-const baseOf = (report, column) => (column.base ? null : report.columns.find((other) => other.base && other.label === column.label));
+export const baseOf = (report, column) => (column.base ? null : report.columns.find((other) => other.base && other.label === column.label));
 
 export function formatReport(report, cases) {
     const head = ['case', 'per'], rows = [];
@@ -61,12 +61,20 @@ export function mismatches(report) {
     return Object.entries(seen).filter(([, values]) => values.size > 1).map(([key, values]) => `${key}: results differ (${[...values].join(' / ')})`);
 }
 
-/** cases slower than their base column by more than `limit` in every round pairing (best against best) */
+/** the middle time of the rounds, or the only one */
+const middle = (entry) => (entry.times?.length > 1 ? [...entry.times].sort((a, b) => a - b)[entry.times.length >> 1] : number(entry));
+
+/**
+ * Cases slower than their base column by more than `limit`, in the best round and in the middle one:
+ * a busy moment of the machine rarely moves both.
+ */
 export function slower(report, limit) {
     return report.columns.flatMap((column) => {
         const base = baseOf(report, column);
-        return base ? Object.values(column.cases).filter((entry) => number(entry) > number(base.cases[entry.key]) * limit)
-            .map((entry) => `${column.label} ${entry.key}: ${(number(entry) / number(base.cases[entry.key])).toFixed(2)} times the time of ${base.variant}`) : [];
+        return base ? Object.values(column.cases).filter((entry) => {
+            const before = base.cases[entry.key];
+            return number(entry) > number(before) * limit && middle(entry) > middle(before) * limit;
+        }).map((entry) => `${column.label} ${entry.key}: ${(number(entry) / number(base.cases[entry.key])).toFixed(2)} times the time of ${base.variant}`) : [];
     });
 }
 

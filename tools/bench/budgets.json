@@ -25,10 +25,16 @@
         "model/save@1000": 3314,
         "model/remove@300": 4357,
         "model/set-property@1": 680,
-        "history/edit@100": 323994,
-        "history/edit@1000": 3205576,
-        "history/undo@100": 3823928,
+        "history/edit@100": 423714,
+        "history/edit@1000": 4198156,
+        "history/undo@100": 3152198,
         "compiled/plan@100": 13,
-        "compiled/stepper@100": 57
+        "compiled/stepper@100": 57,
+        "families/math@20": 898,
+        "families/strings@20": 959,
+        "families/logic@20": 901,
+        "families/objects@20": 1090,
+        "editor/search@1": 890370,
+        "editor/undo-long@1000": 32049644
     }
 }

@@ -14,6 +14,8 @@ export const EXTRA_STEPS = {
   pack: { title: 'npm pack, installed with --omit=optional, entries checked', advisory: false },
   comfy: { title: 'ComfyUI probes (experiments/comfy-interop, when present)', advisory: false },
   bun: { title: 'Bun: bun test --isolate tools/tests and the launcher', advisory: false },
+  perf: { title: 'Performance: allocations within tools/bench/budgets.json', advisory: false },
+  bench: { title: 'Performance: times against the last release tag', advisory: true },
 };
 
 /** The steps the GitHub workflow runs (.github/workflows/validate.yml), in its order. */
@@ -60,7 +62,7 @@ Commands:
 
 Run options:
   --jobs N, -j N         refs run at the same time (default 2)
-  --audit --pack --comfy --bun, or --with audit,pack,...   optional steps; --full for all of them
+  --audit --pack --comfy --bun --perf --bench, or --with audit,pack,...   optional steps; --full for all of them
   --keep                 keep the work clone (default: removed when the run passes, kept when it fails)
   --note                 also add the git note; --pr N / --issue N print the comment command
   --post                 with --pr / --issue: post the comment with gh
@@ -99,7 +101,7 @@ export function parseArgs(argv, env = {}) {
     };
     switch (flag) {
       case '--jobs': case '-j': options.jobs = whole(flag, value()); break;
-      case '--audit': case '--pack': case '--comfy': case '--bun': options.extras.push(flag.slice(2)); break;
+      case '--audit': case '--pack': case '--comfy': case '--bun': case '--perf': case '--bench': options.extras.push(flag.slice(2)); break;
       case '--with': options.extras.push(...value().split(',').map((s) => s.trim()).filter(Boolean)); break;
       case '--full': options.extras.push(...Object.keys(EXTRA_STEPS)); break;
       case '--keep': {
@@ -227,6 +229,14 @@ export function parseComfy(log) {
   };
 }
 
+/** The performance suite's last lines: `PROBLEM <case>: ...`, then `ok; 12 s; <file>`; `ref` is the tag compared with. */
+export function parseBench(log, ref = null) {
+  const text = strip(log);
+  if (!/^(ok|\d+ problems?); \d+ s; /m.test(text)) return null;
+  const cases = [...text.matchAll(/^\| [a-z]+\/[\w-]+@\d+ /gm)].length;
+  return { cases, problems: [...text.matchAll(/^PROBLEM (.*)$/gm)].map((match) => match[1]), ref };
+}
+
 /** The `fresh` step's `--stat` output: files that differ from the committed build. */
 export function parseFresh(log) {
   const files = strip(log).split('\n').map((line) => line.match(/^\s*(\S+)\s+\|/)).filter(Boolean).map((match) => match[1]);
@@ -270,6 +280,7 @@ export function summaryLine(report) {
     if (name === 'pack' && s.counts) detail = packedCounts(s.counts);
     if (name === 'comfy' && s.counts?.schema) detail = `${s.counts.schema.passed}/${s.counts.schema.total}`;
     if (name === 'bun' && s.counts) detail = `${s.counts.passed}/${s.counts.total}${s.status !== 'pass' && s.advisory ? ' (advisory)' : ''}`;
+    if ((name === 'perf' || name === 'bench') && s.counts) detail = `${s.counts.cases - s.counts.problems.length}/${s.counts.cases}${s.status !== 'pass' && s.advisory ? ' (advisory)' : ''}`;
     parts.push(`${name} ${detail}`);
   }
   if (report.result !== 'pass') {
@@ -304,6 +315,7 @@ function stepDetail(step) {
     case 'pack': return `${packedCounts(c)} checks; ${c.files ?? '?'} files, ${c.size ?? '?'}`;
     case 'comfy': return [c.schema && `schema ${pair(c.schema)}`, c.content && `${c.content.differing} of ${c.content.total} fixtures with a content difference`].filter(Boolean).join('; ');
     case 'bun': return `bun test ${pair(c)}${c.failed ? ` (${c.failed} failing${step.advisory ? '; advisory' : ''})` : ''}${c.launcher ? `, launcher ${c.launcher}` : ''}`;
+    case 'perf': case 'bench': return `${c.cases} cases${c.ref ? ` against ${c.ref}` : ''}${c.problems.length ? `: ${c.problems.join('; ')}` : ''}`;
     default: return '';
   }
 }

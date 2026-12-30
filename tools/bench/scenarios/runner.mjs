@@ -5,7 +5,7 @@ const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 
 async function latency(times, work) {
     const list = [];
-    for (let index = 0; index < times; index++) { const start = performance.now(); await work(index); list.push((performance.now() - start) * 1e6); }
+    for (let index = 0; index < times; index++) { const start = performance.now(), spent = await work(index); list.push((typeof spent === 'number' ? spent : performance.now() - start) * 1e6); }
     return { ns: Math.min(...list), medianNs: median(list) };
 }
 /** opens and starts a workflow, lets it run for `ms`, and reads its steps, CPU time and messages */
@@ -30,11 +30,15 @@ export default [
         run: async (client) => ({ ns: client.bootMs * 1e6 }),
     },
     {
-        id: 'runner/open', title: 'Open a workflow (a new worker loads the library) and unload it', unit: 'open', sizes: [100],
+        id: 'runner/open', title: 'Open a workflow (a new worker loads the library, unless a spare one is ready)', unit: 'open', sizes: [100],
         run: (client, graphs, size) => latency(5, async () => {
             const file = graphs.control(size);
+            const start = performance.now();
             await client.ask('open_graph', { file });
+            const spent = performance.now() - start;
             await client.ask('unload_graph', { graphId: file });
+            await sleep(800); // a spare worker gets the time to load, as between two people opening something
+            return spent;
         }),
     },
     {

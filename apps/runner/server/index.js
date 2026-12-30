@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { runnerRoot, repositoryRoot } from './config.js';
 import { setupWebSocket } from './wsHandler.js';
 import { router } from './routes.js';
-import { unloadAllGraphs } from './graphManager.js';
+import { closeSpareWorkers, prepareWorkers, unloadAllGraphs } from './graphManager.js';
 import { logger } from '../logger.js';
 import { hostGuard } from './security.js';
 import { describePolicy } from '../nodePolicy.js';
@@ -23,8 +23,10 @@ export function createRunnerServer() {
   app.use('/api', router);
   const server = http.createServer(app);
   const wss = setupWebSocket(server);
+  server.once('listening', prepareWorkers);
   return { server, async close() {
     await unloadAllGraphs(logger);
+    await closeSpareWorkers();
     for (const client of wss.clients) client.terminate();
     await new Promise((resolve) => wss.close(resolve));
     if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

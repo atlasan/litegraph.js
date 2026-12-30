@@ -75,6 +75,80 @@ test('RUNNER_STEP_INTERVAL sets the time between steps', async () => {
   }
 });
 
+test('RUNNER_SPARE_WORKERS keeps workers ready, uses one per workflow and replaces it', async () => {
+  process.env.RUNNER_SPARE_WORKERS = '1';
+  const started = [];
+  const onWorker = (worker) => started.push(worker.threadId);
+  process.on('worker', onWorker);
+  const loaded = () => new Promise((resolve) => setTimeout(resolve, 1200));
+  try {
+    manager.prepareWorkers();
+    await loaded();
+    assert.equal(started.length, 1);
+    assert.deepEqual(manager.getCurrentProcesses(), []); // a spare is not a graph
+    assert.equal((await manager.openGraph('empty.json', logger)).status, 'stopped');
+    await new Promise((resolve) => setImmediate(resolve)); // the event comes a turn later
+    assert.equal(started.length, 2); // the spare took the workflow, and only its replacement started
+    assert.equal((await manager.controlGraph('empty.json', 'start', logger)).status, 'running');
+    await manager.unloadGraph('empty.json', logger);
+    // a workflow a spare refuses is reported as always
+    const refused = await manager.openGraph('invalid.json', logger);
+    assert.match(refused.error, /nodes and links/);
+  } finally {
+    process.off('worker', onWorker);
+    delete process.env.RUNNER_SPARE_WORKERS;
+    await manager.unloadAllGraphs(logger);
+    await manager.closeSpareWorkers();
+  }
+});
+
+test('RUNNER_COMPILED runs the same graph to the same values, and follows stop, update and errors', async () => {
+  const file = 'compiled.json';
+  const node = (id, type, x) => ({ id, type, pos: [x, 0], size: [180, 40], flags: {}, order: id, mode: 0 });
+  const made = (value) => ({ ...workflow, last_node_id: 3, last_link_id: 2,
+    nodes: [
+      { ...node(1, 'basic/const', 0), properties: { value }, outputs: [{ name: 'value', type: 'number', links: [1, 2] }] },
+      { ...node(2, 'math/operation', 200), properties: { A: 1, B: 1, OP: '+' }, inputs: [{ name: 'A', type: 'number', link: 1 }, { name: 'B', type: 'number', link: 2 }], outputs: [{ name: '=', type: 'number', links: [3] }] },
+      { ...node(3, 'basic/watch', 400), properties: { value: '' }, inputs: [{ name: 'value', type: 0, link: 3 }] },
+    ],
+    links: [[1, 1, 0, 2, 0, 'number'], [2, 1, 0, 2, 1, 'number'], [3, 2, 0, 3, 0, 'number']] });
+  fs.writeFileSync(path.join(process.env.WORKFLOWS_DIR, file), JSON.stringify(made(21)));
+  const errors = [];
+  const results = {};
+  manager.setConsolePipeCallback((id, level, message) => { if (level !== 'info') errors.push(message); });
+  try {
+    for (const compiled of ['0', '1']) {
+      process.env.RUNNER_COMPILED = compiled;
+      const wait = () => new Promise((resolve) => setTimeout(resolve, 60));
+      const opened = await manager.openGraph(file, logger);
+      assert.equal(opened.status, 'stopped', opened.error);
+      assert.equal((await manager.controlGraph(file, 'start', logger)).status, 'running');
+      assert.equal((await manager.controlGraph(file, 'start', logger)).status, 'running'); // twice is once
+      await wait();
+      const first = (await manager.controlGraph(file, 'status', logger)).iteration;
+      assert.ok(first > 5, `${first} steps`);
+      assert.equal((await manager.updateGraph(file, made(4), logger)).status, 'running');
+      await wait();
+      const synced = (await manager.requestSync(file, logger)).serializedGraph;
+      const stopped = await manager.controlGraph(file, 'stop', logger);
+      assert.equal(stopped.status, 'stopped');
+      await wait();
+      assert.equal((await manager.controlGraph(file, 'status', logger)).iteration, stopped.iteration);
+      assert.equal((await manager.controlGraph(file, 'start', logger)).status, 'running');
+      await wait();
+      assert.ok((await manager.controlGraph(file, 'status', logger)).iteration > stopped.iteration);
+      results[compiled] = synced.nodes.map(({ id, properties, outputs }) => ({ id, properties, outputs }));
+      await manager.unloadGraph(file, logger);
+    }
+    assert.deepEqual(results['1'], results['0']);
+    assert.deepEqual(errors, []);
+  } finally {
+    manager.setConsolePipeCallback(null);
+    delete process.env.RUNNER_COMPILED;
+    await manager.unloadAllGraphs(logger);
+  }
+});
+
 test('oversized and malformed workflows are refused with a structured report (validated loader)', async () => {
   const many = Array.from({ length: 10001 }, (_, i) => ({ id: i + 1, type: 'basic/const' }));
   fs.writeFileSync(path.join(process.env.WORKFLOWS_DIR, 'oversized.json'), JSON.stringify({ ...workflow, nodes: many }));

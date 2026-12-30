@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   HELP, CORE_STEPS, EXTRA_STEPS, checkStep, ciPackageManager, REPORT_SCHEMA, UsageError, parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest,
-  parseAudit, parseComfy, parseFresh, runId, summaryLine, overallResult, renderMarkdown, commentCommand,
+  parseAudit, parseBench, parseComfy, parseFresh, runId, summaryLine, overallResult, renderMarkdown, commentCommand,
   githubCommand, githubState, shellQuote, repositoryRoot,
 } from './core.mjs';
 
@@ -187,7 +187,7 @@ export async function runOne({ ref, extras = [], keep = null, root = repositoryR
     return { exitCode, counts };
   });
 
-  for (const name of extras) await runStep(name, (log, step) => EXTRA[name]({ checkout, env, log, root, tmp, step, report, localBuild }));
+  for (const name of extras) await runStep(name, (log, step) => EXTRA[name]({ checkout, env, log, root, tmp, step, report, localBuild, runDir }));
 
   report.finishedAt = new Date().toISOString();
   report.durationMs = Date.now() - started;
@@ -276,7 +276,27 @@ const EXTRA = {
     exitCode ||= launcher;
     return { exitCode, counts };
   },
+
+  async perf({ checkout, env, log }) {
+    if (!hasSuite(checkout)) return { skip: 'this commit has no performance suite' };
+    const exitCode = await exec([NODE, BENCH, '--bytes', '--check'], { cwd: checkout, env, log });
+    return { exitCode, counts: parseBench(fs.readFileSync(log, 'utf8')) };
+  },
+
+  // times depend on what else the machine does, so this step informs and never fails a run
+  async bench({ checkout, env, log, runDir }) {
+    if (!hasSuite(checkout)) return { skip: 'this commit has no performance suite' };
+    const tag = spawnSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD^'], { cwd: checkout, encoding: 'utf8' });
+    if (tag.status !== 0) return { skip: 'no release tag before this commit' };
+    const ref = tag.stdout.trim(), json = path.join(runDir, 'bench.json');
+    const exitCode = await exec([NODE, BENCH, '--targets', 'node:src', '--ref', ref, '--rounds', '3', '--fail-over', '1.3', '--json', json], { cwd: checkout, env, log });
+    if (fs.existsSync(json)) await exec([NODE, BENCH, '--report', json, '--html', path.join(runDir, 'bench.html')], { cwd: checkout, env, log });
+    return { exitCode, counts: parseBench(fs.readFileSync(log, 'utf8'), ref) };
+  },
 };
+
+const BENCH = 'tools/bench/run.mjs';
+const hasSuite = (checkout) => fs.existsSync(path.join(checkout, BENCH));
 
 export function collectVersions() {
   return {

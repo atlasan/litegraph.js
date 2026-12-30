@@ -8,6 +8,38 @@ let executionStateCallback = null;
 let statusCallback = null;
 const timeoutMs = 10000;
 
+// workers that have loaded the library and wait for a workflow (RUNNER_SPARE_WORKERS, default none)
+const spares = [];
+
+function startWorker(filePath) {
+  return new Worker(new URL('../graphRunners/graphRunner.js', import.meta.url), { workerData: filePath });
+}
+
+/** Starts the missing spare workers. Each keeps the memory of one loaded library. */
+export function prepareWorkers() {
+  const wanted = Math.max(0, Math.floor(Number(process.env.RUNNER_SPARE_WORKERS) || 0));
+  while (spares.length < wanted) {
+    const worker = startWorker(null);
+    const drop = () => { const at = spares.indexOf(worker); if (at >= 0) spares.splice(at, 1); };
+    worker.on('error', drop);
+    worker.on('exit', drop);
+    worker.unref(); // a waiting worker does not keep the process alive
+    spares.push(worker);
+  }
+}
+
+export async function closeSpareWorkers() {
+  await Promise.all(spares.splice(0).map((worker) => worker.terminate()));
+}
+
+function takeWorker(filePath) {
+  const spare = spares.shift();
+  if (!spare) return startWorker(filePath);
+  spare.ref();
+  spare.postMessage({ open: filePath });
+  return spare;
+}
+
 function publish(entry, status) {
   entry.status = status;
   statusCallback?.(entry.graphId, status);
@@ -61,7 +93,7 @@ export async function openGraph(file, logger) {
     let entry = runners.get(graphId);
     if (entry?.unloading) throw new Error('Graph is unloading');
     if (!entry) {
-      const worker = new Worker(new URL('../graphRunners/graphRunner.js', import.meta.url), { workerData: filePath });
+      const worker = takeWorker(filePath);
       entry = { graphId, worker, status: 'loading', pending: new Map() };
       runners.set(graphId, entry);
       worker.on('message', (message) => {
@@ -93,7 +125,9 @@ export async function openGraph(file, logger) {
     }
     try {
       await entry.ready;
-      return await request(entry, 'sync');
+      const opened = await request(entry, 'sync');
+      prepareWorkers(); // after this one is ready, so the two do not share a core
+      return opened;
     } catch (error) {
       await entry.worker.terminate();
       if (runners.get(graphId) === entry) runners.delete(graphId);

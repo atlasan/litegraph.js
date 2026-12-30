@@ -268,6 +268,25 @@ function slotTextWidth(node, input, index, pos) {
     return Math.max(0, room - 10);
 }
 
+/** a connection of this node lies within its box: the built-in rule, and no position of its own */
+function slotIsInside(node, slot) {
+    return node.getConnectionPos.staysInside === true && !slot?.pos && !slot?.exec && slot?.name !== "onTrigger" && slot?.name !== "onExecuted";
+}
+
+/**
+ * True when a link without reroutes is certainly outside `area`, from the nodes alone: both lie on
+ * the same side of it. Working out where the slots are costs several times more, and most links of
+ * a large graph are off screen. False only means "look closer".
+ */
+function linkIsFarOff(origin, origin_slot, target, target_slot, area) {
+    const a = origin.pos, b = target.pos, room = 40;
+    const right = area[0] + area[2] + room, below = area[1] + area[3] + room + LiteGraph.NODE_TITLE_HEIGHT;
+    if (!((a[0] > right && b[0] > right) || (a[1] > below && b[1] > below)
+        || (rightEdge(origin) < area[0] - room && rightEdge(target) < area[0] - room))) return false;
+    return slotIsInside(origin, origin.outputs?.[origin_slot]) && slotIsInside(target, target.inputs[target_slot]);
+}
+const rightEdge = (node) => node.pos[0] + Math.max(node.size[0], node._collapsed_width || 0, LiteGraph.NODE_COLLAPSED_WIDTH);
+
 /**
  * This class is in charge of rendering one graph inside a canvas. And provides all the interaction required.
  * Valid callbacks are: onNodeSelected, onNodeDeselected, onShowNodePanel, onNodeDblClicked
@@ -7341,6 +7360,9 @@ export class LGraphCanvas {
                 // find link info
                 var start_node = this.graph.getNodeById(link.origin_id);
                 if (start_node == null) {
+                    continue;
+                }
+                if (link.parentId === undefined && linkIsFarOff(start_node, link.origin_slot, node, i, margin_area)) {
                     continue;
                 }
                 var start_node_slot = link.origin_slot;

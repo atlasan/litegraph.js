@@ -104,6 +104,34 @@ describe('drawing', () => {
     });
 });
 
+describe('links off screen', () => {
+    test('are skipped from the boxes of their nodes, and no visible link is', () => {
+        const graph = new LGraph();
+        const place = (x, y) => { const made = node(graph); made.pos = [x, y]; made.size = [140, 60]; return made; };
+        const spots = [-900, -200, -60, 300, 900, 1100, 2000];
+        const nodes = spots.flatMap((x) => spots.map((y) => place(x, y)));
+        for (let index = 0; index < nodes.length * 2; index++) nodes[(index * 17) % nodes.length].connect(0, nodes[(index * 31 + 5) % nodes.length], index % 2);
+        nodes[3].flags.collapsed = true;
+        nodes[9].horizontal = true;
+        const draw = () => {
+            const drawn = [];
+            const ctx = new Proxy({}, { get: (_, name) => (name === 'canvas' ? null : () => {}), set: () => true });
+            const canvas = Object.create(LGraphCanvas.prototype);
+            Object.assign(canvas, { graph, visible_area: new Float32Array([0, 0, 1000, 1000]), editor_alpha: 1, connections_width: 3, _linkActivityOn: () => false, renderLinkPath: (_ctx, _points, link) => drawn.push(link.id), drawFloatingLinks() {}, drawReroutes() {}, _drawOverlays() {} });
+            canvas.drawConnections(ctx);
+            return drawn;
+        };
+        const quick = draw();
+        let calls = 0;
+        const count = (made) => { const own = made.getConnectionPos; made.getConnectionPos = function counted(...args) { calls++; return own.apply(this, args); }; };
+        nodes.forEach(count); // a method of the node's own: every link is looked at
+        expect(quick).toEqual(draw());
+        expect(quick.length).toBeGreaterThan(5);
+        expect(quick.length).toBeLessThan(Object.keys(graph.links).length);
+        expect(calls).toBe(Object.keys(graph.links).length * 2);
+    });
+});
+
 describe('long rows', () => {
     test('a pull through thousands of nodes does not overflow the call stack', () => {
         const graph = new LGraph();

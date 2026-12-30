@@ -4003,3 +4003,7 @@ export class LGraphNode {
 
 // the hook API (registerCallbackHandler, processCallbackHandlers, onHook, ...)
 installHooks(LGraphNode);
+
+// the canvas may skip a link from the boxes of its nodes; a node class with a getConnectionPos of its
+// own, or a patched one, does not have this mark and is asked every time
+LGraphNode.prototype.getConnectionPos.staysInside = true;

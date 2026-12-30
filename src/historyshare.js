@@ -15,12 +15,14 @@ function sameSaved(stored, value) {
     // a class may save as something else than its fields (toJSON, typed arrays): it is copied instead
     const proto = Object.getPrototypeOf(value);
     if ((proto !== Object.prototype && proto !== null) || typeof value.toJSON === "function") return false;
-    const keys = Object.keys(stored);
+    const keys = Object.keys(stored), others = Object.keys(value);
     let at = 0;
-    for (const key of Object.keys(value)) {
-        if (value[key] === undefined) continue;
-        if (key !== keys[at] || !sameSaved(stored[key], value[key])) return false;
-        at++;
+    for (let index = 0; index < others.length; index++) {
+        const key = others[index], now = value[key];
+        if (now === undefined) continue;
+        if (key !== keys[at++]) return false;
+        const was = stored[key];
+        if (was !== now && (typeof now !== "object" || !sameSaved(was, now))) return false;
     }
     return at === keys.length;
 }

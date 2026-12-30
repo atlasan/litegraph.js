@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest, parseAudit, parseComfy, parseFresh, runId, summaryLine,
-  overallResult, renderMarkdown, commentCommand, githubCommand, githubState, shellQuote, UsageError, EXTRA_STEPS, checkStep, ciPackageManager,
+  overallResult, renderMarkdown, commentCommand, githubCommand, githubState, shellQuote, UsageError, EXTRA_STEPS, parseBench, checkStep, ciPackageManager,
 } from '../ci/core.mjs';
 import { main, runMany, listRuns, findRun } from '../ci/ci.mjs';
 
@@ -51,7 +51,7 @@ test('parseArgs: commands, refs, steps and options', () => {
   assert.equal(run.options.jobs, 3);
   assert.deepEqual(run.options.extras, ['audit', 'pack', 'bun'], 'in the fixed step order');
   assert.equal(run.options.pr, 11);
-  assert.deepEqual(parseArgs(['--full']).options.extras, ['audit', 'pack', 'comfy', 'bun']);
+  assert.deepEqual(parseArgs(['--full']).options.extras, ['audit', 'pack', 'comfy', 'bun', 'perf', 'bench']);
   assert.equal(parseArgs(['status']).command, 'list');
   assert.equal(parseArgs(['run', 'list']).args[0], 'list', 'a ref named like a command after run');
   assert.equal(parseArgs(['--keep']).options.keep, true);
@@ -381,4 +381,19 @@ test('CLI: show, note (dry run), comment without --post, clean', { skip: !posix,
   assert.equal(await main(['clean', '--all'], env, out), 0);
   assert.match(lines.log[0], /removed 1 work clone\(s\) and 1 run\(s\)/);
   assert.deepEqual(listRuns(dir), []);
+});
+
+test('the performance steps report their cases, and only the allocation budgets can fail a run', () => {
+  const log = '| case | per |\n| engine/turn@100    | node |\n| history/edit@100   | edit |\nPROBLEM node:src history/edit@100: 1.50 times the time of v1\n1 problems; 20 s; bench.json\n';
+  assert.deepEqual(parseBench(log, 'v1'), { cases: 2, problems: ['node:src history/edit@100: 1.50 times the time of v1'], ref: 'v1' });
+  assert.equal(parseBench('no summary line'), null);
+  const report = sampleReport();
+  const step = { exitCode: 1, durationMs: 1000, log: 'logs/bench.log', counts: parseBench(log, 'v1') };
+  report.steps.push({ name: 'bench', ...EXTRA_STEPS.bench, status: 'fail', ...step });
+  report.result = overallResult(report.steps);
+  assert.equal(report.result, 'pass');
+  assert.match(summaryLine(report), /bench 1\/2 \(advisory\)$/);
+  assert.match(renderMarkdown({ ...report, summary: '' }), /2 cases against v1: node:src history/);
+  report.steps.push({ name: 'perf', ...EXTRA_STEPS.perf, status: 'fail', ...step });
+  assert.equal(overallResult(report.steps), 'fail');
 });

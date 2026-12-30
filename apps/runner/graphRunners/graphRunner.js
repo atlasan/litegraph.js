@@ -15,6 +15,8 @@ LiteGraph.allow_scripts = scriptsAllowed();
 // milliseconds between two steps of a running graph; 0 steps as often as the timer allows (about 1 ms),
 // which keeps a core busy even for a graph that has nothing to do
 const stepInterval = Math.max(0, Number(process.env.RUNNER_STEP_INTERVAL) || 0);
+// runs the parts of a graph that only compute as compiled code (docs/guide.md, "Compiled execution")
+const createCompiledStepper = process.env.RUNNER_COMPILED === '1' ? require(bundlePath('build_node/litegraph.compile.cjs')).createCompiledStepper : null;
 
 for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
   console[level] = (...args) => parentPort.postMessage({
@@ -69,16 +71,54 @@ async function configure(data) {
   }
 }
 
-// a workflow that fails to load is reported to the first command (with its report), not thrown
 let graph = null;
 let loadError = null;
-try { graph = await configure(JSON.parse(fs.readFileSync(workerData, 'utf8'))); }
-catch (error) { loadError = error; }
-const status = () => !graph ? 'error' : graph.status === LGraph.STATUS_RUNNING ? 'running' : 'stopped';
+/** a workflow that fails to load is reported to the first command (with its report), not thrown */
+async function load(file) {
+  try { graph = await configure(JSON.parse(fs.readFileSync(file, 'utf8'))); }
+  catch (error) { loadError = error; }
+}
+const running = () => graph.status === LGraph.STATUS_RUNNING;
+const status = () => !graph ? 'error' : running() ? 'running' : 'stopped';
 
-let commands = Promise.resolve();
+// the compiled steps of the graph while it runs (RUNNER_COMPILED)
+let compiled = null;
+
+async function start() {
+  if (!createCompiledStepper) return graph.startAsync(stepInterval);
+  await graph.startAsync(0, { manual: true });
+  if (compiled || !running()) return;
+  const target = graph;
+  const run = { stepper: createCompiledStepper(target), timer: null };
+  run.timer = setInterval(() => {
+    if (target.status !== LGraph.STATUS_RUNNING) { halt(run); return; }
+    const timing = { time: 0.001 * (target.now() - target.starttime) };
+    if (!run.stepper) { target.step(timing); return; }
+    try {
+      run.stepper.step(timing);
+      if (run.stepper.compiled) target.iteration++; // the engine counts its own steps
+    }
+    catch (error) {
+      // the engine runs this graph from here on: it applies the graph's error policy
+      console.warn(`Compiled execution stopped${error.node ? ` at ${error.node.getPath?.()} (${error.node.type})` : ''}: ${error.message}`);
+      run.stepper.flush();
+      run.stepper = null;
+    }
+  }, stepInterval);
+  compiled = run;
+}
+
+function halt(run = compiled) {
+  if (!run) return;
+  clearInterval(run.timer);
+  run.stepper?.flush();
+  if (compiled === run) compiled = null;
+}
+
+// started with a workflow, or without one as a spare that gets it in its first message
+let commands = workerData ? load(workerData) : Promise.resolve();
 parentPort.on('message', (message) => {
-  commands = commands.then(() => handleCommand(message));
+  commands = commands.then(() => message.open ? load(message.open) : handleCommand(message));
 });
 
 async function handleCommand({ requestId, action, serializedGraph, dropQueued }) {
@@ -92,23 +132,24 @@ async function handleCommand({ requestId, action, serializedGraph, dropQueued })
       case 'start': {
         const reason = graph.getExecutionBlockReason();
         if (reason) throw new Error(reason);
-        await graph.startAsync(stepInterval);
+        await start();
         break;
       }
-      case 'stop': await graph.stopAsync({ dropQueued: dropQueued === true }); break;
-      case 'clear': await graph.clearAsync(); break;
+      case 'stop': await graph.stopAsync({ dropQueued: dropQueued === true }); halt(); break;
+      case 'clear': halt(); await graph.clearAsync(); break;
       case 'status': break;
-      case 'sync': data.serializedGraph = graph.serialize(); break;
+      case 'sync': compiled?.stepper?.flush(); data.serializedGraph = graph.serialize(); break;
       case 'update': {
         const replacement = await configure(serializedGraph);
         const wasRunning = status() === 'running';
+        halt();
         try { await graph.clearAsync(); }
         catch (error) {
           await replacement.clearAsync();
           throw error;
         }
         graph = replacement;
-        if (wasRunning && !graph.getExecutionBlockReason()) await graph.startAsync(stepInterval);
+        if (wasRunning && !graph.getExecutionBlockReason()) await start();
         data.serializedGraph = graph.serialize();
         break;
       }
