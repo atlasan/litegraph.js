@@ -27,7 +27,7 @@ The user answered every open decision, rc.5 went into `master`, and the first ac
 | Check | Result |
 |---|---|
 | `tools/tests/runner-security.test.mjs`, `tools/tests/runner.test.mjs` | 18 pass; one sends a foreign node inside a subgraph definition to the real worker |
-| Local CI | RESULT_CI |
+| Local CI | `Local-CI: pass 42ae8b9 node22.23.4 jest 2438/2440 int 325/325 browser 54/54 execution parity 5/5 snapshot ok` |
 
 ## Left open
 
