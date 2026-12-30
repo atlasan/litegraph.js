@@ -103,7 +103,7 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| CL-1 | Remove the worktrees that are merged into `master`? They hold only local launch files and generated docs | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
+| CL-1 | Remove the 12 worktrees and one branch (`claude/events-audit-0c877f`) that are merged into `master`? They hold only local launch files and generated docs | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
 | CL-2 | Remove the worktrees and branches merged into `LG/dev` but not yet into `master`? | After PR-14, when `wt clean` can prove them merged | The same |
 | CL-3 | Discard the `LG/dev_HMD_examples` worktree? Its 34 graph copies are in git history; four authoring scripts (`zz_*.js`) exist only there | Yes: the examples they made are committed, and `wt discard` saves a backup first | The same |
 | CL-4 | Drop `LG/dev_priorities_refresh` and `origin/LG/dev_nunu-status`? | Yes: superseded by the [merged priorities](2026-12-22-merged-priorities.md) and later nunuStudio records | The same |
