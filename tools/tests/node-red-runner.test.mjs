@@ -58,6 +58,16 @@ test('the command refuses before it looks for Node-RED, and explains what is mis
   assert.match(bad.err, /not valid JSON/);
 });
 
+test('on Bun it refuses, and says how to run it anyway', async () => {
+  const { runFlows } = await import('../../apps/node-red-runner/runner.mjs');
+  Object.defineProperty(process.versions, 'bun', { value: '1.5.0', configurable: true });
+  try {
+    const flow = [tab, debug('out')], options = { allow: 'debug', nodeRed: folder };
+    await assert.rejects(runFlows(flow, options), /does not work correctly on Bun.*--allow-bun or NODE_RED_ALLOW_BUN=1/);
+    await assert.rejects(runFlows(flow, { ...options, allowBun: true }), /Node-RED was not found/);
+  } finally { delete process.versions.bun; }
+});
+
 test('a LiteGraph file gives its Node-RED nodes, and says what stays behind', async () => {
   const { convertText, loadLibrary } = await import('../convert-graph.mjs');
   const library = await loadLibrary();

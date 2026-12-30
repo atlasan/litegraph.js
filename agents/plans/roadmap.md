@@ -49,7 +49,7 @@ Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestur
 
 **Tool panels and execution trace (2026-12-30), done:** Selection Inspector, Node Presets, Settings Profiles, Problems Panel and Execution Trace, each a bundled extension with its own settings (X-11, X-12, X-14, USE-34). [Record](../executions/2026-12-30-tool-panels-and-trace.md)
 
-**Node-RED runner (2026-12-30), done:** `apps/node-red-runner` runs flows with the installed Node-RED (C6). Not checked: Node-RED 4.1. LiteGraph nodes do not take part in a flow. [Record](../executions/2026-12-30-node-red-runner.md)
+**Node-RED runner (2026-12-30), done:** `apps/node-red-runner` runs flows with the installed Node-RED (C6). It refuses Bun, where Node-RED fails silently ([checks](../executions/2026-12-31-interop-open-checks.md)). Not checked: Node-RED 4.1. LiteGraph nodes do not take part in a flow. [Record](../executions/2026-12-30-node-red-runner.md)
 
 **KHR_interactivity format (2026-12-30), done:** glTF behaviour graphs are read, edited and written; large pastes are fast. Running them, and `.glb` files, are not part of it ([idea 3D-01](../ideas/cards/3D-01-gltf-khr-interactivity.md)). [Record](../executions/2026-12-30-khr-interactivity-format.md)
 

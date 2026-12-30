@@ -442,9 +442,10 @@ export const khrInteractivityFormat = {
 
         // sockets that only a wire names
         const wired = nodes.map(() => ({ in: new Set(), out: new Set() }));
-        let broken = 0;
+        let broken = 0, backward = 0;
         const wire = (from, output, to, input) => {
             if (!nodes[from] || !nodes[to] || from === to) return void broken++;
+            if (from > to) backward++;
             wired[from].out.add(output);
             wired[to].in.add(input);
             foreign.edges.push({ from: { node: String(from), port: output }, to: { node: String(to), port: input } });
@@ -498,6 +499,7 @@ export const khrInteractivityFormat = {
 
         if (more) issue("warn", "more-graphs", `The file has ${more} more interactivity graph(s): only graph ${at} is shown, the others are kept`);
         if (broken) issue("warn", "broken-wires", `${broken} wire(s) lead to a node that is not there, or to their own: they are left out`);
+        if (backward) issue("info", "wrong-order", `${backward} wire(s) lead back to an earlier node, which glTF does not allow: the nodes are sorted when written`);
         const strange = [...new Set(declarations.map((entry) => entry.op).filter((op) => !khrOperation(op)))];
         if (strange.length) issue("info", "unknown-types", `Not in the specification itself: ${strange.join(", ")}. Shown with the sockets the file gives`);
         if (loose.length) issue("info", "no-position", `${loose.length} node(s) have no position, as is usual in glTF, and are arranged here`);
@@ -637,6 +639,7 @@ function khrCompose(foreign, issue) {
     const shifted = (member) => member.raw.fresh || member.pos.some((value, axis) => value !== member.original?.[axis]);
     const arranged = members.some((member) => !khrPlace(member.raw.item) && shifted(member));
     const types = new Map(); // "node output" -> signature
+    const repaired = []; // inputs the file left out or gave another type
     const written = members.map((member) => {
         const { raw, type: op, key, title } = member;
         const item = khrCopy(raw.item);
@@ -660,7 +663,7 @@ function khrCompose(foreign, issue) {
         const reference = (kind, name, type) => {
             const held = raw[kind]?.find((entry) => entry.handle === name) ?? (tables.handles[kind].has(name) ? null : all.get(`${kind} ${name}`));
             if (held) return tables.place(kind, held);
-            if (Number.isInteger(name)) return name;
+            if (typeof name !== "string") return name; // a place, or what the file has instead of one
             return tables.named(kind, String(name), type, key);
         };
         const inputType = (id, port = sockets.in.find((socket) => socket.id === id && socket.kind === "value")) => (port && real(port)) || wireType(id) || stored(id) || (valueOf(id) === undefined || valueOf(id) === null ? "float" : khrGuess(valueOf(id)));
@@ -676,8 +679,8 @@ function khrCompose(foreign, issue) {
             if (type === "variables") {
                 list = khrList(value).map((handle) => reference("variables", handle, inputType(String(handle))));
                 khrList(value).forEach((handle, n) => places.set(String(handle), list[n]));
-            } else if (type === "variable" && value !== "" && value !== null) list = [reference("variables", value, op === "variable/interpolate" ? inputType("value") : khrReaderType(key, edges, byKey))];
-            else if (type === "event" && value !== "" && value !== null) list = [reference("events", value, "", key)];
+            } else if (type === "variable" && value !== "" && value !== null && value?.length !== 0) list = [reference("variables", value, op === "variable/interpolate" ? inputType("value") : khrReaderType(key, edges, byKey))];
+            else if (type === "event" && value !== "" && value !== null && value?.length !== 0) list = [reference("events", value, "", key)];
             else if (type === "type" && KHR_SIZES[value]) list = [tables.type(khrSame(value, fields.get(name)?.value) ? Object.values(raw.types ?? {}).find((entry) => entry.signature === value) ?? { signature: value } : { signature: value })];
             configuration[name] = { ...old, value: list };
         }
@@ -718,6 +721,8 @@ function khrCompose(foreign, issue) {
             const index = KHR_SIZES[type] ? tables.type({ signature: type }) : raw.types?.[old?.type] ? tables.type(raw.types[old.type]) : tables.type({ signature: "float" });
             const fit = value === undefined || value === null ? null : khrFit(value, type);
             if (value !== undefined && value !== null && !fit) issue("warn", "bad-value", `${title}: ${id} is not a ${type}; its default is written`, key);
+            const asRead = !raw.fresh && khrSame(value, fields.get(field)?.value);
+            if (asRead && (old ? old.node === undefined && !(KHR_SIZES[type] && stored(id) === type) : past.in.some((port) => port.kind === "value" && port.id === id))) repaired.push({ key, text: `${title}: ${id} (${type})` });
             const { node: _node, socket: _socket, value: _value, type: _type, ...rest } = old ?? {};
             values[name] = { ...rest, type: index, ...(fit ? { value: fit } : {}) };
         }
@@ -743,13 +748,15 @@ function khrCompose(foreign, issue) {
             else delete item[name];
         }
         for (const [name, type] of config) {
-            if (["variable", "variables", "event"].includes(type) && !khrList(configuration[name]?.value).some(Number.isInteger)) issue("warn", "empty-field", `${title}: ${name} is empty, and glTF refuses a graph with such a node`, key);
+            if (["variable", "variables", "event"].includes(type) && !khrList(configuration[name]?.value).some(Number.isInteger)) issue("warn", "empty-field", `${title}: ${name} names nothing, and glTF refuses a graph with such a node`, key);
         }
         const note = { ...(shifted(member) || (arranged && !khrPlace(raw.item)) ? { pos: member.pos } : {}), ...(member.retitled ? { title } : {}) };
         if (Object.keys(note).length) item.extras = { ...item.extras, litegraph: { ...khrExtras(item), ...note } };
         if (member.disabled || member.bypassed) issue("warn", "mode-left-out", `${title} is off here; glTF has no such state`, key);
         return item;
     });
+
+    if (repaired.length) issue("info", "repaired", `${repaired.length} input(s) were missing or had another type and are written with the type they need: ${repaired.slice(0, 5).map(({ text }) => text).join(", ")}${repaired.length > 5 ? ", …" : ""}`, repaired[0].key);
 
     for (const name of KHR_TABLES) if (graph[name] === null || (Array.isArray(graph[name]) && !graph[name].length && !holder)) delete graph[name];
     // `nodes` keeps its place among the keys of the file

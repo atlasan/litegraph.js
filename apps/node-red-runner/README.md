@@ -43,5 +43,6 @@ A debug event has the message as Node-RED's text, with its `format`. Node-RED ca
 
 ## Limits
 
-- Checked with Node-RED 5.0.12 on Node 22. Other versions, and Bun, are untested.
+- Checked with Node-RED 5.0.12 on Node 22. Other versions are untested.
+- **Run it with Node.** On Bun 1.5.0, Function nodes lost their context and an error in one ended the process, so the runner refuses to start there. `--allow-bun` (or `NODE_RED_ALLOW_BUN=1`) starts it anyway.
 - No page to watch a flow in.

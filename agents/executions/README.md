@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-31 | [Open checks of the glTF format and the Node-RED runner](2026-12-31-interop-open-checks.md) | Repairs of invalid glTF graphs are reported; the runner refuses Bun, where Node-RED fails silently |
 | 2026-12-30 | [Tool panels and execution trace](2026-12-30-tool-panels-and-trace.md) | Selection inspector, node presets, settings profiles, Problems and Trace panels as five extensions; `ExecutionTrace` in the core (Q3, Q5, Q7) |
 | 2026-12-30 | [Node-RED runner](2026-12-30-node-red-runner.md) | Flows run with the installed Node-RED, types allowed by name; 22 of 22 comparable flows equal plain Node-RED 5.0.12 (C6) |
 | 2026-12-30 | [glTF behaviour graphs as an interop format](2026-12-30-khr-interactivity-format.md) | KHR_interactivity read, edited and written; published files come back equal; large pastes 50 times faster |
