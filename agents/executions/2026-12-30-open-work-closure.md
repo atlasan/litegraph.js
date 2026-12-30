@@ -1,0 +1,25 @@
+# Open work closed
+
+> **Date** 2026-12-30 · **Kind** execution · **Status** final · **Base** `LG/dev` @ `338cd15a` · **Plan** none (direct request)
+
+Two fixes were finished but not merged, and the roadmap was behind the repository. Both fixes are in, the documents match git, and everything that waits for a person is in one table.
+
+## Changes
+
+- **Alt + drag clone** (`wt/fix/alt-drag-one-undo`): the copy, the input links kept with Shift and the drag are one undo step. It also holds for a click, a cancelled drag and with node dragging off.
+- **Basic nodes first in search** (`wt/search-primitive-nodes-ff5efa`): [its record](2026-12-26-search-basic-nodes.md).
+- **Install instructions** named the tag `v0.18.1`, which was never created. [Getting started](../../docs/getting-started.md) names `v0.18.3-rc.5`.
+- **Roadmap:** rc.5 is shown as merged and tagged, committed work is no longer called uncommitted, and blocked work is in [Waiting for you](../plans/roadmap.md#waiting-for-you). The [writing rules](../README.md#writing-rules) keep it there.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| Affected Jest suites: drag, search, settings, editor feedback | 273 tests in 11 suites pass |
+| `node tools/bench-search.mjs --golden` | 65 of 65 cases pass |
+| Local CI | RESULT_CI |
+| The tag `v0.18.3-rc.5` | on the remote; `./core` loads from its files. A full `npm install` from the Git URL was stopped after 100 seconds and is not confirmed |
+
+## Left open
+
+Everything is in [Waiting for you](../plans/roadmap.md#waiting-for-you).

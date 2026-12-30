@@ -592,8 +592,10 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     execSlotLayoutName(): string | ExecSlotLayout;
     /** declares the execution needs of registered types (in-class form: static def.execution) */
     declareNodeExecution(types: string | string[], execution: NodeExecutionDeclaration): void;
-    /** appends search tags and keywords to registered types (the in-class form is `static tags` / `static keywords`) */
-    declareNodeSearch(types: string | string[], search?: { tags?: string[]; keywords?: string[] }): void;
+    /** appends search tags and keywords to registered types (the in-class form is `static tags` / `static keywords`); `common` sets how basic they are */
+    declareNodeSearch(types: string | string[], search?: { tags?: string[]; keywords?: string[]; common?: number | boolean }): void;
+    /** a definition's `common` as a number from 0 to 1 */
+    normalizeCommon(value: unknown): number;
     /** tags a definition earns from its declarations: pure, volatile, ticks, loop, branches, event */
     deriveNodeTags(def: object, execution: Readonly<NodeExecutionDeclaration> | null): string[];
     /** the modes a node may use under its graph's model */
@@ -3325,6 +3327,8 @@ export interface NodeTypeDefinition {
     search_aliases?: string[];
     tags?: string[];
     keywords?: string[];
+    /** how basic the node is for search: 1 (or true) a primitive, 0.25 an everyday node, 0 (default) the rest */
+    common?: number | boolean;
     capabilities?: string[];
     deprecated?: boolean;
     experimental?: boolean;
@@ -3355,6 +3359,8 @@ export interface NodeDefinition {
     tags: readonly string[];
     /** lower-case searchable synonyms, not shown */
     keywords: readonly string[];
+    /** how basic the node is for search, 0 to 1 (1: a primitive, 0.25: an everyday node) */
+    common: number;
     /** what the type needs from its runtime: "browser", "node", "webgl", "audio", "midi", "dom", "network", "sys", or custom */
     capabilities: readonly string[];
     deprecated: boolean;
@@ -4441,6 +4447,8 @@ export interface NodeSearchRankState {
     /** the definition of the node a link comes from */
     source: NodeDefinition | null;
     usage: NodeSearchUsageSnapshot;
+    /** points of a primitive; 0 when LiteGraph.Search.CommonFirst is off */
+    common: number;
     rankers: Array<{ id: string; rank(def: NodeDefinition, state: NodeSearchRankState): number; weight: number }>;
 }
 /** Favourites, recents (the palette's settings) and frecency counts (LiteGraph.Search.Usage); LiteGraph.nodeSearch.usage. */
@@ -4512,6 +4520,8 @@ export interface NodeSearchResult {
     provider?: string; item?: NodeSearchItem;
     /** matched character ranges of the title */
     ranges: Array<[number, number]>;
+    /** the definition's `common`, and the share of the words that match the node's own name (set while common nodes rank) */
+    common?: number; named?: number;
     /** with a context: the slot to connect (index -1 when only its type is known), null in the "other" group */
     slot?: Readonly<NodeSearchSlot> | null;
     /** with several contexts: the slot for each (null where it does not connect) */
@@ -4557,7 +4567,7 @@ export declare class NodeSearch {
     /** adds a `prefix:value` filter; built-ins cannot be replaced */
     registerQueryPrefix(prefix: string, spec: { describe?: string; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean; values?(): string[] }): () => void;
     listQueryPrefixes(): Array<{ prefix: string; describe: string; builtin: boolean; values: string[] | null }>;
-    /** default weights: per field (title, type, aliases, tags, keywords, category, pack, description); points for `context` (per slot grade), `sameCategory`, `samePack`, `favorite`, `recent`, `frequent`; penalties `deprecated`, `experimental` */
+    /** default weights: per field (title, type, aliases, tags, keywords, category, pack, description); points for `context` (per slot grade), `sameCategory`, `samePack`, `favorite`, `recent`, `frequent`, `common`; penalties `deprecated`, `experimental` */
     static readonly WEIGHTS: Readonly<Record<string, number>>;
     /** named weight sets: balanced, strict (no fuzzy, no habits), habit */
     static readonly PRESETS: Readonly<Record<string, Readonly<{ fuzzy?: NodeSearchFuzzy; weights: Readonly<Record<string, number>> }>>>;

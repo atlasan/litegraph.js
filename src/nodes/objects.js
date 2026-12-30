@@ -864,3 +864,6 @@ LiteGraph.registerNodeType("objects/method_widget", objMethodWidget);
 LiteGraph.registerNodeType("objects/evaluate", objEvalGlo);
 LiteGraph.registerNodeType("objects/event_function", EventAsFunction);
 LiteGraph.packs.close("litegraph/scripting");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["objects/get_property", "objects/set_property"], { common: 0.25 });

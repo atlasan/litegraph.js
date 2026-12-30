@@ -65,6 +65,64 @@ describe('search order', () => {
     });
 });
 
+describe('basic nodes come first in search', () => {
+    const search = (text, options) => LiteGraph.nodeSearch.search(text, options);
+    const types = (text, options) => search(text, options).map(({ type }) => type);
+    const score = (text, type) => search(text).find((result) => result.type === type).score;
+    beforeAll(async () => { for (const name of ['math', 'strings', 'events']) await import(`../src/nodes/${name}.js`); });
+    beforeEach(() => LiteGraph.nodeSearch.usage.clear({ favorites: true }));
+    afterEach(() => {
+        for (const id of ['CommonFirst', 'StrongFirst', 'Weights']) LiteGraph.settings.reset(`LiteGraph.Search.${id}`);
+        LiteGraph.nodeSearch.usage.clear({ favorites: true });
+    });
+
+    test.each(['relevance', 'az', 'category'])('%s: "num" lists the number primitives before Length', (sort) => {
+        expect(types('num', { sort }).slice(0, 2).sort()).toEqual(['basic/const', 'widget/number']);
+        expect(types('num', { sort })).toContain('basic/length');
+    });
+
+    test('a definition declares it; only the words that match the name of the node count', () => {
+        expect(LiteGraph.getNodeDefinition('basic/const').common).toBe(1);
+        expect(LiteGraph.getNodeDefinition('math/add').common).toBe(0.25);
+        expect(LiteGraph.getNodeDefinition('basic/length').common).toBe(0);
+        const on = { number: score('number', 'math/add'), add: score('plus', 'math/add') };
+        LiteGraph.settings.set('LiteGraph.Search.CommonFirst', false);
+        expect(score('number', 'math/add')).toBe(on.number); // the tag of its pack
+        expect(score('plus', 'math/add')).toBeLessThan(on.add); // an alias
+    });
+
+    test('an exact title and your own habits still win', () => {
+        expect(types('switch')[0]).toBe('events/switch'); // Toggle has the alias
+        LiteGraph.nodeSearch.usage.toggleFavorite('basic/length', true);
+        for (let i = 0; i < 5; i++) LiteGraph.nodeSearch.usage.record('basic/length');
+        expect(types('num').indexOf('basic/length')).toBeLessThan(types('num').indexOf('basic/const'));
+    });
+
+    test('the setting and the strict weights switch it off', () => {
+        const before = () => types('num', { sort: 'category' })[0];
+        expect(before()).toBe('basic/const');
+        LiteGraph.settings.set('LiteGraph.Search.CommonFirst', false);
+        expect(before()).toBe('basic/length');
+        LiteGraph.settings.reset('LiteGraph.Search.CommonFirst');
+        LiteGraph.settings.set('LiteGraph.Search.Weights', 'strict');
+        expect(before()).toBe('basic/length');
+    });
+
+    test('declareNodeSearch sets it for any type; subclasses and presets do not inherit it', () => {
+        class Base { static title = 'Zorp Base'; }
+        class Child extends Base { static title = 'Zorp Child'; }
+        LiteGraph.registerNodeType('feedback/zorp_base', Base);
+        LiteGraph.registerNodeType('feedback/zorp_child', Child);
+        LiteGraph.declareNodeSearch('feedback/zorp_base', { common: true });
+        LiteGraph.refreshNodeDefinition('feedback/zorp_child');
+        expect(LiteGraph.getNodeDefinition('feedback/zorp_base').common).toBe(1);
+        expect(LiteGraph.getNodeDefinition('feedback/zorp_child').common).toBe(0);
+        const preset = { id: 'p', title: 'Zorp Preset', type: 'feedback/zorp_base' };
+        expect(LiteGraph.nodeSearch.providerDefinition({ id: 'x', kind: 'preset' }, preset).common).toBe(0);
+        expect([true, 3, -1, 'yes', undefined, NaN].map((v) => LiteGraph.normalizeCommon(v))).toEqual([1, 1, 0, 0, 0, 0]);
+    });
+});
+
 test('menu arrow keys skip separators', () => {
     const menu = new LiteGraph.ContextMenu([{ content: 'a' }, null, { content: 'b' }], { event: null }, dom.window);
     const press = (key) => menu.root.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true }));

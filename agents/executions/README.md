@@ -6,8 +6,10 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-30 | [Open work closed](2026-12-30-open-work-closure.md) | Roadmap matched to git, install tag fixed, Alt + drag clone as one undo step, basic nodes first in search; every blocker in one table |
 | 2026-12-28 | [ComfyUI as an interop format](2026-12-28-comfyui-format.md) | Workflows read, edited and written equal; new ones built from the user's own `/object_info`; 165 of 165 checks with ComfyUI's schema on 41 real workflows |
 | 2026-12-28 | [Compatibility editor: reuse, more lists, safer copies](2026-12-28-compatibility-editor-reuse.md) | Nodes of every format can be kept and placed again; seven more Node-RED lists; host colours and missing-setting marks; copies checked by reading them again |
+| 2026-12-26 | [Basic nodes first in search](2026-12-26-search-basic-nodes.md) | Primitives and everyday nodes rank higher when the words match their name; one setting, one definition field |
 | 2026-12-25 | [Compatibility editor](2026-12-25-compatibility-editor.md) | Node-RED flows built here from its own node list; a real Node-RED loads and runs them. Foreign nodes still do not run in LiteGraph |
 | 2026-12-24 | [Editor feedback from nunuStudio](2026-12-24-editor-feedback-2.md) | Property choices of every shape (Properties menu crash), Alt + drag clone setting, slot colours by type, socket card name; spawn limit in nunuStudio |
 | 2026-12-24 | [Everyday nodes, variables and Live mode](2026-12-24-everyday-nodes-and-live-mode.md) | Variables with rename everywhere, types and a parents scope; 29 nodes; collapsed display choices; controls in Live mode |
