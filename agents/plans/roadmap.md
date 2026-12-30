@@ -32,7 +32,7 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 ## Current priorities
 
-**Now (reviewed 2026-12-30 against `LG/dev` at `338cd15a`).** The must-haves M1–M4, M6 and M8 and the editor slice Q1+Q2 of the [merged priorities](2026-12-22-merged-priorities.md) are done. Since rc.5, `LG/dev` also has the [24 December editor feedback](#human-feedback-usability-track) and the compatibility editor with ComfyUI workflows ([interop track](#multi-format-interop-track)). Its files are the same as those of `0c559f5f`, which passed local CI on 2026-12-28 (without `--full`).
+**Now (reviewed 2026-12-30).** The must-haves M1–M4, M6 and M8 and the editor slice Q1+Q2 of the [merged priorities](2026-12-22-merged-priorities.md) are done. Since rc.5, `LG/dev` also has the [24 December editor feedback](#human-feedback-usability-track) and the compatibility editor with ComfyUI workflows ([interop track](#multi-format-interop-track)). It also has two fixes with a local CI pass of 2026-12-30, without `--full` ([record](../executions/2026-12-30-open-work-closure.md)).
 
 Essentials, in order:
 

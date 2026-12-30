@@ -17,7 +17,7 @@ Two fixes were finished but not merged, and the roadmap was behind the repositor
 |---|---|
 | Affected Jest suites: drag, search, settings, editor feedback | 273 tests in 11 suites pass |
 | `node tools/bench-search.mjs --golden` | 65 of 65 cases pass |
-| Local CI | RESULT_CI |
+| Local CI | `Local-CI: pass d16a68f node22.23.4 jest 2438/2440 int 324/324 browser 54/54 execution parity 5/5 snapshot ok` |
 | The tag `v0.18.3-rc.5` | on the remote; `./core` loads from its files. A full `npm install` from the Git URL was stopped after 100 seconds and is not confirmed |
 
 ## Left open
