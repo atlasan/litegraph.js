@@ -18,7 +18,10 @@ Two fixes were finished but not merged, and the roadmap was behind the repositor
 | Affected Jest suites: drag, search, settings, editor feedback | 273 tests in 11 suites pass |
 | `node tools/bench-search.mjs --golden` | 65 of 65 cases pass |
 | Local CI | `Local-CI: pass d16a68f node22.23.4 jest 2438/2440 int 324/324 browser 54/54 execution parity 5/5 snapshot ok` |
-| The tag `v0.18.3-rc.5` | on the remote; `./core` loads from its files. A full `npm install` from the Git URL was stopped after 100 seconds and is not confirmed |
+| `npm install` from the Git URL with the tag `v0.18.3-rc.5`, in an empty folder | pass in 85 seconds; `.`, `./core`, `./headless`, `./compile`, `./interop` and `./extensions` load with `require` |
+| Editor in Chromium 156: Alt + drag and Alt + Shift + drag, with pointer events sent by script | one undo removes the copy with its links, one redo restores it |
+| Editor in Chromium 156: search for *num* | Const Number is second; with `CommonFirst` off it is not in the first five |
+| Ctrl+V of a Node-RED flow in Chromium | not tested: the automated browser blocks clipboard keys (I2) |
 
 ## Left open
 
