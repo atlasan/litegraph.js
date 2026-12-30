@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/others" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/others", version: LiteGraph.VERSION, title: "Others", description: "Default node suggestions per slot type for the search box (registers no node types).", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/others", version: LiteGraph.VERSION, title: "Others", description: "Default node suggestions per slot type for the search box (registers no node types).", tier: "essential", builtin: true });
 
 /* in types :: run in console :: var s=""; LiteGraph.slot_types_in.forEach(function(el){s+=el+"\n";}); console.log?.(s); */
 
@@ -11,6 +11,7 @@ if (typeof LiteGraph.slot_types_default_in == "undefined")
 LiteGraph.slot_types_default_in["_event_"] = "widget/button";
 LiteGraph.slot_types_default_in["array"] = "basic/array";
 LiteGraph.slot_types_default_in["boolean"] = "basic/boolean";
+LiteGraph.slot_types_default_in["color"] = "widget/color";
 LiteGraph.slot_types_default_in["number"] = "widget/number";
 LiteGraph.slot_types_default_in["object"] = "basic/data";
 LiteGraph.slot_types_default_in["string"] = [
@@ -51,13 +52,13 @@ LiteGraph.slot_types_default_out["boolean"] = [
 ];
 LiteGraph.slot_types_default_out["number"] = [
     "basic/watch",
-    { node: "math/operation", properties: { OP: "*" }, title: "A*B" },
-    { node: "math/operation", properties: { OP: "/" }, title: "A/B" },
-    { node: "math/operation", properties: { OP: "+" }, title: "A+B" },
-    { node: "math/operation", properties: { OP: "-" }, title: "A-B" },
-    { node: "math/compare", outputs: [["A==B", "boolean"]], title: "A==B" },
-    { node: "math/compare", outputs: [["A>B", "boolean"]], title: "A>B" },
-    { node: "math/compare", outputs: [["A<B", "boolean"]], title: "A<B" },
+    { node: "math/multiply", title: "A*B" },
+    { node: "math/divide", title: "A/B" },
+    { node: "math/add", title: "A+B" },
+    { node: "math/subtract", title: "A-B" },
+    { node: "math/equal", title: "A==B" },
+    { node: "math/greater_than", title: "A>B" },
+    { node: "math/less_than", title: "A<B" },
 ];
 LiteGraph.slot_types_default_out["object"] = [
     "objects/property_widget",

@@ -1,23 +1,23 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 200,
- "last_node_id": 9,
- "last_link_id": 8,
+ "id": "c262cf1c-774c-5a99-a0a8-c8e4a516020b",
+ "revision": 0,
+ "last_node_id": 14,
+ "last_link_id": 16,
  "nodes": [
   {
    "id": 1,
    "type": "basic/time",
    "pos": [
-    40,
-    170
+    54,
+    250
    ],
    "size": [
-    88,
+    86,
     50
    ],
    "flags": {},
    "order": 0,
-   "mode": 0,
+   "mode": 5,
    "inputs": [],
    "outputs": [
     {
@@ -29,22 +29,25 @@
      "name": "in sec",
      "type": "number",
      "links": [
-      1
+      1,
+      4
      ]
     }
    ],
-   "properties": {}
+   "properties": {},
+   "color": "#233",
+   "bgcolor": "#355"
   },
   {
    "id": 2,
    "type": "widget/knob",
    "pos": [
-    40,
-    270
+    54,
+    380
    ],
    "size": [
-    86,
-    100
+    90,
+    110
    ],
    "flags": {},
    "order": 1,
@@ -67,21 +70,93 @@
     "color": "#7AF",
     "precision": 1
    },
-   "boxcolor": "rgba(-255,-255,-255,1.0)"
+   "color": "#232",
+   "bgcolor": "#353",
+   "boxcolor": "rgba(51,51,51,1.0)"
   },
   {
    "id": 3,
-   "type": "math/operation",
+   "type": "widget/knob",
    "pos": [
-    260,
-    190
+    54,
+    540
    ],
    "size": [
-    78,
-    50
+    90,
+    110
    ],
    "flags": {},
    "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "Mix",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0.3,
+    "color": "#7AF",
+    "precision": 2
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 4,
+   "type": "widget/knob",
+   "pos": [
+    54,
+    700
+   ],
+   "size": [
+    115,
+    110
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      9
+     ]
+    }
+   ],
+   "title": "Smoothing",
+   "properties": {
+    "min": 0.01,
+    "max": 1,
+    "value": 0.1,
+    "color": "#7AF",
+    "precision": 2
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 5,
+   "type": "math/operation",
+   "pos": [
+    239,
+    270
+   ],
+   "size": [
+    137,
+    50
+   ],
+   "flags": {},
+   "order": 6,
    "mode": 5,
    "inputs": [
     {
@@ -98,32 +173,34 @@
    "outputs": [
     {
      "name": "=",
-     "type": "number",
+     "type": "number,array,object",
      "links": [
       3
      ]
     }
    ],
-   "title": "seconds × speed",
+   "title": "time × speed",
    "properties": {
-    "A": 0,
-    "B": 2,
+    "A": 1,
+    "B": 1,
     "OP": "*"
-   }
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 4,
+   "id": 6,
    "type": "math/trigonometry",
    "pos": [
-    480,
-    190
+    446,
+    210
    ],
    "size": [
-    111.06400299072266,
-    30
+    159,
+    50
    ],
    "flags": {},
-   "order": 3,
+   "order": 8,
    "mode": 5,
    "inputs": [
     {
@@ -137,27 +214,35 @@
      "name": "sin",
      "type": "number",
      "links": [
-      4,
       5,
-      8
+      10
+     ]
+    },
+    {
+     "name": "cos",
+     "type": "number",
+     "links": [
+      15
      ]
     }
    ],
-   "title": "sin",
+   "title": "sin / cos (0…1)",
    "properties": {
-    "amplitude": 1,
-    "offset": 0
-   }
+    "amplitude": 0.5,
+    "offset": 0.5
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 5,
-   "type": "math/scale",
+   "id": 7,
+   "type": "math/noise",
    "pos": [
-    480,
-    310
+    446,
+    360
    ],
    "size": [
-    85,
+    90,
     30
    ],
    "flags": {},
@@ -167,8 +252,7 @@
     {
      "name": "in",
      "type": "number",
-     "link": 5,
-     "label": ""
+     "link": 4
     }
    ],
    "outputs": [
@@ -176,155 +260,281 @@
      "name": "out",
      "type": "number",
      "links": [
-      6
-     ],
-     "label": ""
+      6,
+      11
+     ]
     }
    ],
-   "title": "to 0..1",
    "properties": {
-    "factor": 0.5
-   }
+    "min": 0,
+    "max": 1,
+    "smooth": true,
+    "seed": 0,
+    "octaves": 3,
+    "persistence": 0.8,
+    "speed": 2
+   },
+   "color": "#233",
+   "bgcolor": "#355"
   },
   {
-   "id": 6,
-   "type": "math/operation",
+   "id": 8,
+   "type": "math/spikes",
    "pos": [
-    690,
-    310
+    239,
+    470
    ],
    "size": [
-    81,
-    50
+    93,
+    30
    ],
    "flags": {},
-   "order": 7,
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "properties": {
+    "min_time": 0.6,
+    "max_time": 1.6,
+    "duration": 0.15
+   },
+   "color": "#233",
+   "bgcolor": "#355"
+  },
+  {
+   "id": 9,
+   "type": "math/lerp",
+   "pos": [
+    675,
+    270
+   ],
+   "size": [
+    167,
+    70
+   ],
+   "flags": {},
+   "order": 9,
    "mode": 5,
    "inputs": [
     {
      "name": "A",
-     "type": "number,array,object",
-     "link": 6
+     "type": "number",
+     "link": 5
     },
     {
      "name": "B",
      "type": "number",
-     "link": null
+     "link": 6
+    },
+    {
+     "name": "f",
+     "type": "number",
+     "link": 7
     }
    ],
    "outputs": [
     {
-     "name": "=",
+     "name": "out",
      "type": "number",
      "links": [
-      7
+      8,
+      12
      ]
     }
    ],
-   "title": "+ 0.5",
+   "title": "Mix wave → noise",
    "properties": {
-    "A": 1,
-    "B": 0.5,
-    "OP": "+"
-   }
+    "f": 0.5
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 7,
-   "type": "graphics/plot",
+   "id": 10,
+   "type": "math/tendTo",
    "pos": [
-    700,
-    150
+    675,
+    430
    ],
    "size": [
-    260,
-    120
+    104,
+    50
    ],
    "flags": {},
-   "order": 4,
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "number",
+     "link": 8
+    },
+    {
+     "name": "factor",
+     "type": "number",
+     "link": 9
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      13,
+      14
+     ]
+    }
+   ],
+   "title": "Smooth",
+   "properties": {
+    "factor": 0.1
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 11,
+   "type": "graphics/plot",
+   "pos": [
+    912,
+    230
+   ],
+   "size": [
+    340,
+    180
+   ],
+   "flags": {},
+   "order": 12,
    "mode": 0,
    "inputs": [
     {
      "name": "A",
      "type": "Number",
-     "link": 4
+     "link": 10
     },
     {
      "name": "B",
      "type": "Number",
-     "link": null
+     "link": 11
     },
     {
      "name": "C",
      "type": "Number",
-     "link": null
+     "link": 12
     },
     {
      "name": "D",
      "type": "Number",
-     "link": null
+     "link": 13
     }
    ],
    "outputs": [],
+   "title": "A sine · B noise · C mix · D smooth",
    "properties": {
-    "scale": 2
-   }
+    "scale": 1
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   },
   {
-   "id": 8,
+   "id": 12,
    "type": "widget/progress",
    "pos": [
-    900,
-    330
+    912,
+    510
    ],
    "size": [
-    160,
-    30
+    340,
+    40
    ],
    "flags": {},
-   "order": 8,
+   "order": 13,
    "mode": 0,
    "inputs": [
     {
      "name": "",
      "type": "number",
-     "link": 7
+     "link": 14
     }
    ],
    "outputs": [],
+   "title": "Smoothed level",
    "properties": {
     "min": 0,
     "max": 1,
     "value": 0,
     "color": "#AAF"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   },
   {
-   "id": 9,
+   "id": 13,
    "type": "basic/watch",
    "pos": [
-    900,
-    430
+    912,
+    610
+   ],
+   "size": [
+    115,
+    30
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 15,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "cos (0…1)",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 14,
+   "type": "basic/watch",
+   "pos": [
+    912,
+    700
    ],
    "size": [
     85,
     30
    ],
    "flags": {},
-   "order": 6,
+   "order": 7,
    "mode": 0,
    "inputs": [
     {
      "name": "value",
      "type": 0,
-     "link": 8,
+     "link": 16,
      "label": ""
     }
    ],
    "outputs": [],
-   "title": "Value",
+   "title": "Spike",
    "properties": {
     "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
@@ -332,7 +542,7 @@
    1,
    1,
    1,
-   3,
+   5,
    0,
    "number,array,object"
   ],
@@ -340,55 +550,119 @@
    2,
    2,
    0,
-   3,
+   5,
    1,
    "number"
   ],
   [
    3,
-   3,
+   5,
    0,
-   4,
+   6,
    0,
    "number"
   ],
   [
    4,
+   1,
+   1,
+   7,
+   0,
+   "number"
+  ],
+  [
+   5,
+   6,
+   0,
+   9,
+   0,
+   "number"
+  ],
+  [
+   6,
+   7,
+   0,
+   9,
+   1,
+   "number"
+  ],
+  [
+   7,
+   3,
+   0,
+   9,
+   2,
+   "number"
+  ],
+  [
+   8,
+   9,
+   0,
+   10,
+   0,
+   "number"
+  ],
+  [
+   9,
    4,
    0,
-   7,
+   10,
+   1,
+   "number"
+  ],
+  [
+   10,
+   6,
+   0,
+   11,
    0,
    "Number"
   ],
   [
-   5,
-   4,
-   0,
-   5,
-   0,
-   "number"
-  ],
-  [
-   6,
-   5,
-   0,
-   6,
-   0,
-   "number,array,object"
-  ],
-  [
+   11,
    7,
-   6,
    0,
-   8,
+   11,
+   1,
+   "Number"
+  ],
+  [
+   12,
+   9,
+   0,
+   11,
+   2,
+   "Number"
+  ],
+  [
+   13,
+   10,
+   0,
+   11,
+   3,
+   "Number"
+  ],
+  [
+   14,
+   10,
+   0,
+   12,
    0,
    "number"
   ],
   [
-   8,
-   4,
+   15,
+   6,
+   1,
+   13,
    0,
-   9,
+   "number"
+  ],
+  [
+   16,
+   8,
+   0,
+   14,
    0,
    "number"
   ]
@@ -396,30 +670,84 @@
  "groups": [
   {
    "id": 1,
-   "title": "Realtime: every frame. Time (ALWAYS) gives the seconds since Play; sin() turns them into a wave, scaled by the knob; the Plot, the Progress bar and the Watch show it as it moves. Press Play; Stop freezes it, Step advances one frame.",
+   "title": "Signal lab. Realtime graphs run every frame: Time is the clock, everything downstream is recomputed while the graph plays. Press Play, then turn the knobs; Step advances exactly one frame.",
    "bounding": [
     40,
-    20,
-    700,
-    80
+    40,
+    1226,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Clock and knobs",
+   "bounding": [
+    40,
+    176,
+    159,
+    648
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Generate",
+   "bounding": [
+    225,
+    136,
+    394,
+    378
+   ],
+   "color": "#8AA",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Shape",
+   "bounding": [
+    661,
+    196,
+    195,
+    298
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Look",
+   "bounding": [
+    898,
+    156,
+    368,
+    588
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "ancestors"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Signal lab"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 9,
-  "lastLinkId": 8,
-  "lastGroupId": 1,
+  "lastNodeId": 14,
+  "lastLinkId": 16,
+  "lastGroupId": 5,
   "lastRerouteId": 0
  }
 }

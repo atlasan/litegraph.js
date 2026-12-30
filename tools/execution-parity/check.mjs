@@ -7,6 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { createEditorApp } from '../../apps/editor/server.js';
 import { findFirefox, launchFirefox } from '../browser/firefox-bidi.mjs';
+import { loadCatalog } from '../node-reference.mjs';
+import { captureAllResults, captureExamples, compareHosts } from '../node-results.mjs';
 
 const editorPath = '/editor/editor_build.html';
 const unavailable = 'execution-parity-unavailable-model';
@@ -175,6 +177,12 @@ async function withBrowser(firefox, exercise) {
             inspect: () => call('inspect'),
             tryControls: (nodePath) => call('tryControls', nodePath),
             takeTrace: async () => (await call('takeTrace')).map(traceEntry).filter(Boolean),
+            // the same module as in Node, on the bundle the editor loaded
+            nodeResults: async () => evaluate(`import(${JSON.stringify('data:text/javascript;base64,' + await readFile(new URL('../node-results.mjs', import.meta.url), 'base64'))})
+                .then((capture) => {
+                    const page = { LiteGraph: window.LiteGraph, LGraph: window.graph.constructor };
+                    return { results: capture.captureAllResults(page), examples: capture.captureExamples(page) };
+                })`),
         });
         assert.deepEqual(pageErrors, [], 'editor page errors');
         return result;
@@ -317,8 +325,11 @@ async function main() {
     const exerciseCases = async (host) => {
         const reports = {};
         for (const scenario of cases) reports[scenario.id] = await exercise(host, scenario);
+        // a separate step: it creates graphs of its own
+        if (host.nodeResults) nodeResults = await host.nodeResults();
         return reports;
     };
+    let nodeResults = null;
     const results = await Promise.allSettled([
         firefox.executable ? withBrowser(firefox, exerciseCases) : Promise.resolve(null),
         withRunner(exerciseCases),
@@ -330,7 +341,30 @@ async function main() {
     if (values.json) await writeFile(values.json, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
     if (browser) assert.deepEqual(browser, runner, 'Browser and Node runner diverged');
     else console.log(`execution parity: browser skipped: ${firefox.reason}`);
+    if (browser) await compareNodeResults(nodeResults);
     console.log(`execution parity: ${cases.length}/${cases.length} cases passed (${browser ? 'browser and Node' : 'Node only'})`);
+}
+
+/** Every node type whose result follows from its inputs gives the same in the browser and in Node.js. */
+async function compareNodeResults(browser) {
+    const log = Object.fromEntries(['log', 'info', 'debug', 'warn', 'error'].map((level) => [level, console[level]]));
+    let node;
+    try {
+        for (const level of Object.keys(log)) console[level] = () => {}; // the captures report bad input on purpose
+        const catalog = await loadCatalog();
+        node = { results: captureAllResults(catalog), examples: captureExamples(catalog) };
+    } finally { Object.assign(console, log); }
+    const only = (types) => types.filter((type) => !(type in browser.results) || !(type in node.results));
+    const types = Object.keys(node.results);
+    console.log(`execution parity: on one host only: ${only([...new Set([...types, ...Object.keys(browser.results)])]).join(', ') || 'none'}`);
+    const shared = types.filter((type) => type in browser.results);
+    const pick = (host) => ({
+        results: Object.fromEntries(shared.map((type) => [type, host.results[type]])),
+        examples: Object.fromEntries(Object.keys(node.examples).filter((type) => type in browser.examples).map((type) => [type, host.examples[type]])),
+    });
+    assert.deepEqual(compareHosts(pick(browser), pick(node)), [], 'A node type gives other results in the browser');
+    assert.ok(shared.length > 120, `${shared.length} types compared`);
+    console.log(`execution parity: ${shared.length} node types give the same results in both`);
 }
 
 main().catch((error) => {

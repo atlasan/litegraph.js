@@ -1,0 +1,41 @@
+Begin Object Class=/Script/BlueprintGraph.K2Node_Event Name="K2Node_Event_0" ExportPath=/Script/BlueprintGraph.K2Node_Event'"/Game/Demo.Demo:EventGraph.K2Node_Event_0"'
+   EventReference=(MemberParent=/Script/CoreUObject.Class'"/Script/Engine.Actor"',MemberName="ReceiveBeginPlay")
+   bOverrideFunction=True
+   NodePosX=-400
+   NodePosY=16
+   NodeGuid=11111111111111111111111111111111
+   CustomProperties Pin (PinId=A0000000000000000000000000000001,PinName="OutputDelegate",Direction="EGPD_Output",PinType.PinCategory="delegate",PinType.PinSubCategory="",PersistentGuid=00000000000000000000000000000000,bHidden=False,)
+   CustomProperties Pin (PinId=A0000000000000000000000000000002,PinName="then",Direction="EGPD_Output",PinType.PinCategory="exec",LinkedTo=(K2Node_Knot_0 B0000000000000000000000000000001,),bHidden=False,)
+End Object
+Begin Object Class=/Script/BlueprintGraph.K2Node_Knot Name="K2Node_Knot_0"
+   NodePosX=-160
+   NodePosY=48
+   NodeGuid=22222222222222222222222222222222
+   CustomProperties Pin (PinId=B0000000000000000000000000000001,PinName="InputPin",PinType.PinCategory="exec",LinkedTo=(K2Node_Event_0 A0000000000000000000000000000002,),bHidden=False,)
+   CustomProperties Pin (PinId=B0000000000000000000000000000002,PinName="OutputPin",Direction="EGPD_Output",PinType.PinCategory="exec",LinkedTo=(K2Node_CallFunction_0 C0000000000000000000000000000001,),bHidden=False,)
+End Object
+Begin Object Class=/Script/BlueprintGraph.K2Node_CallFunction Name="K2Node_CallFunction_0"
+   FunctionReference=(MemberParent=/Script/CoreUObject.Class'"/Script/Engine.KismetSystemLibrary"',MemberName="PrintString")
+   NodePosX=0
+   NodePosY=0
+   NodeGuid=33333333333333333333333333333333
+   CustomProperties Pin (PinId=C0000000000000000000000000000001,PinName="execute",PinType.PinCategory="exec",LinkedTo=(K2Node_Knot_0 B0000000000000000000000000000002,),bHidden=False,)
+   CustomProperties Pin (PinId=C0000000000000000000000000000002,PinName="then",Direction="EGPD_Output",PinType.PinCategory="exec",LinkedTo=(K2Node_IfThenElse_7 E0000000000000000000000000000001,),bHidden=False,)
+   CustomProperties Pin (PinId=C0000000000000000000000000000003,PinName="self",PinFriendlyName=NSLOCTEXT("K2Node", "Target", "Target"),PinType.PinCategory="object",PinType.PinSubCategoryObject=/Script/CoreUObject.Class'"/Script/Engine.KismetSystemLibrary"',bHidden=True,)
+   CustomProperties Pin (PinId=C0000000000000000000000000000004,PinName="InString",PinType.PinCategory="string",DefaultValue="Hello, (world) \"quoted\"",bHidden=False,)
+   CustomProperties Pin (PinId=C0000000000000000000000000000005,PinName="Duration",PinType.PinCategory="real",PinType.PinSubCategory="double",DefaultValue="2.000000",LinkedTo=(K2Node_VariableGet_0 D0000000000000000000000000000001,),bHidden=False,)
+End Object
+Begin Object Class=/Script/BlueprintGraph.K2Node_VariableGet Name="K2Node_VariableGet_0"
+   VariableReference=(MemberName="HoldTime",bSelfContext=True)
+   NodePosX=-240
+   NodePosY=160
+   CustomProperties Pin (PinId=D0000000000000000000000000000001,PinName="HoldTime",Direction="EGPD_Output",PinType.PinCategory="real",PinType.PinSubCategory="double",LinkedTo=(K2Node_CallFunction_0 C0000000000000000000000000000005,),bHidden=False,)
+End Object
+Begin Object Class=/Script/UnrealEd.EdGraphNode_Comment Name="EdGraphNode_Comment_0"
+   CommentColor=(R=1.000000,G=0.000000,B=0.000000,A=1.000000)
+   NodePosX=-440
+   NodePosY=-60
+   NodeWidth=760
+   NodeHeight=320
+   NodeComment="Say <b>hello</b>"
+End Object

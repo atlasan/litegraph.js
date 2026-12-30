@@ -2,7 +2,9 @@
 
 import { LiteGraph } from "./litegraph.js";
 import { CallbackHandler, installHooks } from "./callbackhandler.js";
+import { InvalidData } from "./invaliddata.js";
 import { ExecutionEngine } from "./execution.js";
+import { PackRegistry } from "./packs.js";
 import { getRuntime, isBrowser, isNode } from "./global.js";
 
 const localInputProperties = new WeakMap();
@@ -41,7 +43,7 @@ supported callbacks:
     + onMouseEnter
     + onMouseLeave
     + onExecute: execute the node
-    + onPropertyChanged: when a property is changed in the panel (return true to skip default behaviour)
+    + onPropertyChanged: after assigning a property (return false to veto and restore its previous value)
     + onGetInputs: returns an array of possible extra inputs
     + onGetOutputs: returns an array of possible extra outputs
     + onBounding: in case this node has a bigger bounding than the node itself (the callback receives the bounding as [x,y,w,h])
@@ -208,6 +210,8 @@ export class LGraphNode {
      * @method configure
      */
     configure(info) {
+        // Resolve before property callbacks can acquire resources (notably Image).
+        if (info.litegraph_compatibility !== undefined) this.litegraph_compatibility = LiteGraph.LGraph.compatibilityMarker(info.litegraph_compatibility);
         
         LiteGraph.log_debug("lgraphnode", "configure",this,info);
 
@@ -225,6 +229,9 @@ export class LGraphNode {
                 }
                 return;
             }
+
+            // a placeholder keeps the inner graph of its missing type as saved data only: it cannot run it
+            if (key === "subgraph" && this.has_errors && this.last_serialization === info) return;
 
             if (LiteGraph.reprocess_slot_while_node_configure && !this.constructor.preserveSlotIndices) {
                 // process inputs and outputs, checking for name to handle node changes
@@ -260,6 +267,9 @@ export class LGraphNode {
                 this[key] = value;
             }
         });
+
+        // a restored size is a chosen one: adding the node to a graph (as a paste does) keeps it
+        if (info.size) LGraphNode._default_sizes.delete(this.size);
 
         if (!info.title) {
             this.title = this.constructor.title;
@@ -330,9 +340,126 @@ export class LGraphNode {
     }
 
     /**
+     * Selects the properties `serialize` saves, before their JSON clone (B1, a documented hook).
+     * Override it to keep transient state out of saved properties: return a new object without
+     * those keys (never edit `this.properties`). The default saves every property.
+     * @returns {object}
+     */
+    _propertiesForSerialization() {
+        return this.properties;
+    }
+
+    /** the value an input falls back to: the saved property, also while a wire drives that property */
+    getLocalInputValue(name, property = name) {
+        const input = this.inputs?.find((slot) => slot.name === name);
+        return input && localInputProperties.has(input) ? localInputProperties.get(input) : this.properties?.[property];
+    }
+
+    // ---- invalid data (src/invaliddata.js) ----
+
+    /**
+     * The value of an input, or of its saved property when nothing is wired; `undefined` when it is
+     * missing, or not usable under the invalid-data policy. Saved values are never changed.
+     * @param {string} name - input name
+     * @param {{expected?: string, property?: string, accept?: (value: *) => boolean, fallback?: *, reason?: string}} options
+     *   expected: number, string, boolean, array or object, or any words together with `accept`;
+     *   fallback: the replacement under the `fallback` policy (default: the saved property)
+     */
+    getValidInput(name, options) {
+        return InvalidData.read(this, name, options);
+    }
+
+    /**
+     * Reports data this node cannot use and applies the policy (see InvalidData).
+     * @param {{slot?: string, expected?: string, reason?: string, fallback?: *}} issue - reason: shown to
+     *   the user; never put the value in it
+     * @returns {*} the replacement to go on with, or undefined
+     */
+    reportInvalidData(issue) {
+        return InvalidData.report(this, issue);
+    }
+
+    /** the data is valid again: for one slot, or for all */
+    clearInvalidData(slot) {
+        InvalidData.clear(this, slot);
+        InvalidData.publish(this);
+    }
+
+    /** @returns {ReadonlyArray<object>} what this node reported and has not cleared: {slot, expected, reason, policy, substituted} */
+    getInvalidData() {
+        return InvalidData.listOf(this);
+    }
+
+    /** @returns {"recover"|"fallback"|"stop"|"keep"} what this node does with invalid data */
+    getInvalidDataPolicy() {
+        return InvalidData.policyOf(this);
+    }
+
+    /** @returns {*} the host context of this node's root graph (`graph.host`, A3), or null */
+    getHost() {
+        return this.graph?.host ?? null;
+    }
+
+    /**
+     * The value an output holds now (A6): what the node last set with `setOutputData`, the value
+     * its links carry. `serialize` clears the output's own copy; the links keep it, so it is read
+     * from them then.
+     * @param {number|string} slot - index or name
+     * @returns {*} the value, or undefined for an unknown slot
+     */
+    getOutputValue(slot) {
+        const index = typeof slot === "string" ? this.findOutputSlot(slot) : slot;
+        const output = Number.isInteger(index) ? this.outputs?.[index] : null;
+        if (!output) return undefined;
+        if ("_data" in output) return output._data;
+        for (const id of output.links ?? []) {
+            const link = this.graph?.links?.[id];
+            if (link && "data" in link) return link.data;
+        }
+        return undefined;
+    }
+
+    /**
+     * The fault the isolate error policy set (A4): `{error, phase, time}`, or null. A faulted node is
+     * skipped by steps, actions and phases until `clearFault()` or the next start.
+     */
+    get fault() {
+        return this._fault ?? null;
+    }
+
+    /** faults this node under the isolate policy: its data outputs go `undefined` */
+    _setFault(error, phase) {
+        const root = this.graph?.rootGraph;
+        this._fault = { error, phase: phase ?? null, time: LiteGraph.getTime() };
+        (root ? (root._faults ??= new Set()) : null)?.add(this);
+        this.outputs?.forEach((output, index) => {
+            if (output.type === LiteGraph.EVENT || output.type === LiteGraph.ACTION) return;
+            this.setOutputData(index, undefined);
+        });
+    }
+
+    /**
+     * Clears a fault the isolate policy set: the node runs again.
+     * @returns {boolean} true when the node was faulted
+     */
+    clearFault() {
+        if (!this._fault) return false;
+        delete this._fault;
+        this.graph?.rootGraph._faults?.delete(this);
+        this.graph?.rootGraph._diagnostics?._faultCleared(this);
+        if (this.execution_state?.status === "error") this.graph?.reportExecutionState(this, "reset");
+        return true;
+    }
+
+    /**
      * serialize the content
      * @method serialize
      */
+
+    getCompatibilityProfile() {
+        if (this.litegraph_compatibility !== undefined) return LiteGraph.LGraph.compatibilityMarker(this.litegraph_compatibility).profile;
+        return this.graph?.getCompatibilityProfile() ?? "current";
+    }
 
     serialize() {
         // create serialization object
@@ -346,6 +473,10 @@ export class LGraphNode {
             order: this.order,
             mode: this.mode,
         };
+
+        if (LiteGraph.LGraph?.compatibilityNodeTypes.includes(this.type) || this.litegraph_compatibility !== undefined) {
+            o.litegraph_compatibility = { version: 1, profile: this.getCompatibilityProfile() };
+        }
 
         // placeholder for a missing node type: serialize current state (position, title, links, ...)
         // and keep every stored field this runtime does not model, so edits persist and nothing is lost
@@ -378,7 +509,7 @@ export class LGraphNode {
         }
 
         if (this.properties) {
-            o.properties = LiteGraph.cloneObject(this.properties);
+            o.properties = LiteGraph.cloneObject(this._propertiesForSerialization());
             for (const slot of this.inputs ?? []) {
                 const property = this._inputWidgetProperty(slot);
                 if (localInputProperties.has(slot)) {
@@ -444,6 +575,7 @@ export class LGraphNode {
 
     /* Creates a clone of this node */
     clone() {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("clone", this.graph, { type: PackRegistry.storedNodeType(this) })) return null;
         var node = LiteGraph.createNode(this.type);
         if (!node) {
             return null;
@@ -538,6 +670,7 @@ export class LGraphNode {
         if (value === this.properties[name]) {
             return;
         }
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this.graph)) return;
 
         const prevValue = this.properties[name];
         this.properties[name] = value;
@@ -594,14 +727,14 @@ export class LGraphNode {
         output_info._data = data;
 
         // if there are connections, pass the data to the connections
-        this.outputs[slot].links?.forEach((link_id) => {
-            const link = this.graph.links[link_id];
-            if (link) {
-                link.data = data;
-            }
-        });
+        const links = output_info.links;
+        if (!links?.length) return;
+        for (let index = 0; index < links.length; index++) {
+            const link = this.graph.links[links[index]];
+            if (link) link.data = data;
+        }
         // a new data version on the links: the ancestors model re-runs pure consumers only on newer data
-        ExecutionEngine.stamp(this.outputs[slot].links, this.graph);
+        ExecutionEngine.stamp(links, this.graph);
     }
 
     /**
@@ -641,7 +774,7 @@ export class LGraphNode {
      * @method getInputData
      * @param {number|string} slot
      * @param {boolean} force_update if set to true it will force the connected node of this slot to output data into this link
-     * @return {*} data or if it is not connected returns undefined
+     * @return {*} linked data (including undefined); local input value or null when unconnected; undefined for a missing slot
      */
     getInputData(slot, force_update, refresh_tree) {
         if (!this.inputs) {
@@ -652,7 +785,7 @@ export class LGraphNode {
             // not a niche case: consider that removable and optional slots will move indexes! just pass int value if preferred
             slot = this.findInputSlot(slot);
         }
-        if (slot == -1 || slot >= this.inputs.length) {
+        if (!Number.isInteger(slot) || !this.inputs[slot]) {
             return;
         }
 
@@ -699,7 +832,7 @@ export class LGraphNode {
 
         if (refresh_tree) {
             LiteGraph.log_debug("lgraphnode", "getInputData","Refreshing ancestors tree by ForcedUpdateSlotData", link, slot, this);
-            let uIdRand = this.id+"_getInputData_forced_"+LiteGraph.uuidv4();
+            let uIdRand = ExecutionEngine.newCallId(this, "getInputData_forced");
             let optsAncestors = {action: uIdRand, options: {action_call: uIdRand}};
             this.refreshAncestors(optsAncestors);
         }
@@ -727,17 +860,17 @@ export class LGraphNode {
             // not a niche case: consider that removable and optional slots will move indexes! just pass int value if preferred
             slot = this.findInputSlot(slot);
         }
-        if (slot >= this.inputs.length || this.inputs[slot].link == null) {
+        if (!Number.isInteger(slot) || !this.inputs[slot] || this.inputs[slot].link == null) {
             return null;
         }
 
         if(this.inputs[slot].type==LiteGraph.ACTION){
             // DBG EXCESS LiteGraph.log_verbose("lgraphnode", "getInputDataType", "skip getting data for event type", this.inputs[slot]);
-            return;
+            return null;
         }
 
         var link_id = this.inputs[slot].link;
-        var link = this.graph.links[link_id];
+        var link = this.graph?.links[link_id];
         if (!link) {
             // bug: weird case but it happens sometimes
             LiteGraph.log_warn("lgraphnode", "getInputDataType", "No link", link_id, slot, this);
@@ -780,7 +913,7 @@ export class LGraphNode {
         if (!this.inputs) {
             return false;
         }
-        return slot < this.inputs.length && this.inputs[slot].link != null;
+        return Number.isInteger(slot) && this.inputs[slot]?.link != null;
     }
 
     /**
@@ -793,7 +926,7 @@ export class LGraphNode {
         if (!this.inputs) {
             return null;
         }
-        if (slot < this.inputs.length) {
+        if (Number.isInteger(slot) && this.inputs[slot]) {
             return this.inputs[slot];
         }
         return null;
@@ -806,14 +939,8 @@ export class LGraphNode {
      * @return {LiteGraph.LLink} object or null
      */
     getInputLink(slot) {
-        if (!this.inputs) {
-            return null;
-        }
-        if (slot < this.inputs.length) {
-            var slot_info = this.inputs[slot];
-            return this.graph.links[slot_info.link];
-        }
-        return null;
+        const input = this.getInputInfo(slot);
+        return this.graph?.links[input?.link] ?? null;
     }
 
     /**
@@ -833,7 +960,7 @@ export class LGraphNode {
         if (!input || input.link === null) {
             return null;
         }
-        var link_info = this.graph.links[input.link];
+        var link_info = this.graph?.links[input.link];
         if (!link_info) {
             return null;
         }
@@ -843,8 +970,9 @@ export class LGraphNode {
     /**
      * returns the value of an input with this name, otherwise checks if there is a property with that name
      * @method getInputOrProperty
-     * @param {string} name
-     * @return {*} value
+     * @param {string} name input name
+     * @param {string} [property=name] fallback property name
+     * @return {*} linked or local input value (including null and undefined), otherwise the saved property
      */
     getInputOrProperty(name, property = name) {
         if (this.inputs) {
@@ -867,7 +995,7 @@ export class LGraphNode {
         if (!this.outputs) {
             return null;
         }
-        if (slot >= this.outputs.length) {
+        if (!Number.isInteger(slot) || !this.outputs[slot]) {
             return null;
         }
 
@@ -885,7 +1013,7 @@ export class LGraphNode {
         if (!this.outputs) {
             return null;
         }
-        if (slot < this.outputs.length) {
+        if (Number.isInteger(slot) && this.outputs[slot]) {
             return this.outputs[slot];
         }
         return null;
@@ -898,14 +1026,7 @@ export class LGraphNode {
      * @return {boolean}
      */
     isOutputConnected(slot) {
-        if (!this.outputs) {
-            return false;
-        }
-        return (
-            slot < this.outputs.length &&
-            this.outputs[slot].links &&
-            this.outputs[slot].links.length
-        );
+        return Boolean(this.getOutputInfo(slot)?.links?.length);
     }
 
     /**
@@ -924,7 +1045,7 @@ export class LGraphNode {
      * @return {array}
      */
     getOutputNodes(slot) {
-        if (!this.outputs || slot >= this.outputs.length) {
+        if (!Number.isInteger(slot) || !this.outputs?.[slot] || !this.graph) {
             return null;
         }
 
@@ -1070,6 +1191,10 @@ export class LGraphNode {
     }
 
     changeMode(modeTo) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this.graph)) {
+            this.mode_refusal = LiteGraph.profiles.canPerform("edit", { graph: this.graph }).reason || "Editing this graph is not allowed.";
+            return false;
+        }
         // a declared type refuses modes it cannot run in (LiteGraph.Execution.AllowAnyMode lifts this)
         if (this.type && !ExecutionEngine.isModeValid(this, modeTo)) {
             this.mode_refusal = ExecutionEngine.modeRefusal(this, modeTo);
@@ -1130,10 +1255,11 @@ export class LGraphNode {
         if (this.graph?.getExecutionBlockReason()) return;
         if (!(LiteGraph._dispatch_depth > 0) && this.graph) return this._dispatchEvent(() => this.doExecute(param, options));
         const graph = this.graph;
-        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment) return;
+        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment || this._fault) return;
+        graph._compiled?.handOver(this); // src/compile/mixed.js
         const rules = ExecutionEngine.rulesFor(graph);
         // outside legacy the call id is the scope id (one call id, flows step 4)
-        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || `${this.id}_exec_${LiteGraph.uuidv4()}`;
+        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || ExecutionEngine.newCallId(this, "exec");
         if (!rules.legacy) {
             if (!ExecutionEngine.enter(this, "execute", options, rules)) return;
         } else {
@@ -1169,9 +1295,12 @@ export class LGraphNode {
             this.exec_version = previousExecution;
             graph.nodes_executedAction[this.id] = previousAction;
             // the innermost failing node names itself; outer graphs (subgraphs) report it and its path
+            const innermost = !(error && typeof error === "object" && error.node);
             if (error && typeof error === "object" && !error.node) {
                 try { error.node = this; } catch { /* a frozen error keeps its fields */ }
             }
+            // the isolate and continue policies stop the error here (A4); stop rethrows, as before
+            if (innermost && graph._handleNodeError(error, this, "execute")) return;
             throw error;
         } finally {
             // A callback may remove this node or clear its graph.
@@ -1187,6 +1316,8 @@ export class LGraphNode {
      */
     _dispatchEvent(run) {
         if (this.graph?.getExecutionBlockReason()) return;
+        // starting work by hand while the graph is stopped; the timers and events of a running graph go on
+        if (LiteGraph.profiles?.active && this.graph?.rootGraph.status !== LiteGraph.LGraph.STATUS_RUNNING && !LiteGraph.profiles.permits("trigger", this.graph)) return;
         LiteGraph._dispatch_depth = (LiteGraph._dispatch_depth || 0) + 1;
         const outerScope = ExecutionEngine.openRoot("call");
         try {
@@ -1197,6 +1328,7 @@ export class LGraphNode {
             }
             const root = this.graph?.rootGraph ?? this.graph;
             try { root?._reportNodeError(error); } catch (reportError) { LiteGraph.log_error("lgraphnode", "event error report failed", reportError); }
+            if (error?.stops_graph) root?.stop({ reason: "error", error, node: error.node });
             // legacy rethrows always (as before); the other models follow LiteGraph.throw_errors
             if (!root || ExecutionEngine.rulesFor(root).legacy || LiteGraph.throw_errors) throw error;
             LiteGraph.log_warn("lgraphnode", "Error in an event chain", error);
@@ -1210,13 +1342,13 @@ export class LGraphNode {
     /** reports "running" for a run outside the node's own step turn, unless it already reported done */
     _reportRunStart() {
         const status = this.execution_state?.status;
-        if (status === "done" || status === "running" || !this.graph) return false;
+        if (this.constructor.reportsExecutionStatus || status === "done" || status === "running" || !this.graph) return false;
         this.graph.reportExecutionState(this, "status", { status: "running" });
         return true;
     }
 
     _reportRunDone() {
-        if (this.graph && this.execution_state?.status === "running") this.graph.reportExecutionState(this, "status", { status: "done" });
+        if (!this.constructor.reportsExecutionStatus && this.graph && this.execution_state?.status === "running") this.graph.reportExecutionState(this, "status", { status: "done" });
     }
 
     /**
@@ -1246,9 +1378,10 @@ export class LGraphNode {
             });
         }
         const graph = this.graph;
-        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment) return;
+        if (!graph || this.mode === LiteGraph.NEVER || this.initialization_state === "loading" || this.initialization_error || this.wrong_environment || this._fault) return;
+        graph._compiled?.handOver(this); // src/compile/mixed.js
         const rules = ExecutionEngine.rulesFor(graph);
-        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || `${this.id}_${action || "action"}_${LiteGraph.uuidv4()}`;
+        options.action_call ??= (!rules.legacy && ExecutionEngine.scopeId) || ExecutionEngine.newCallId(this, action || "action");
         if (!rules.legacy) {
             if (!ExecutionEngine.enter(this, "action", options, rules)) return;
             // a refresh input (FLW-03): run the node again now, whatever its own actions do
@@ -1282,9 +1415,11 @@ export class LGraphNode {
             if (reportRun) this._reportRunDone();
         } catch (error) {
             graph.nodes_executedAction[this.id] = previousCall;
+            const innermost = !(error && typeof error === "object" && error.node);
             if (error && typeof error === "object" && !error.node) {
                 try { error.node = this; } catch { /* a frozen error keeps its fields */ }
             }
+            if (innermost && graph._handleNodeError(error, this, "action")) return;
             throw error;
         } finally {
             graph.nodes_actioning[this.id] = previousAction || false;
@@ -1399,12 +1534,12 @@ export class LGraphNode {
             var target_slot = node.inputs[link_info.target_slot];
             if (node.mode === LiteGraph.BYPASS) {
                 // a bypassed node is a wire: the event passes through now
-                if (!options.action_call) options.action_call = `${this.id}_act_${LiteGraph.uuidv4()}`;
+                if (!options.action_call) options.action_call = ExecutionEngine.newCallId(this, "act");
                 node.actionDo(target_slot?.name, param, options, link_info.target_slot);
             } else if (node.mode === LiteGraph.ON_TRIGGER || target_slot?.name === "onTrigger") {
                 // generate unique trigger ID if not present
                 if (!options.action_call)
-                    options.action_call = `${this.id}_trigg_${LiteGraph.uuidv4()}`; // TODO replace here and there fakeunique ID with real unique
+                    options.action_call = ExecutionEngine.newCallId(this, "trigg");
                 if (LiteGraph.refreshAncestorsOnTriggers)
                     node.refreshAncestors({action: "trigger", param: param, options: options});
                 if (node.onExecute) {
@@ -1413,7 +1548,7 @@ export class LGraphNode {
                 }
             } else if (node.onAction) {
                 // generate unique action ID if not present
-                if (!options.action_call) options.action_call = `${this.id}_act_${LiteGraph.uuidv4()}`;
+                if (!options.action_call) options.action_call = ExecutionEngine.newCallId(this, "act");
                 // pass the action name
                 let target_connection = node.inputs[link_info.target_slot];
                 
@@ -1475,10 +1610,13 @@ export class LGraphNode {
     }
 
     doUpdateBindedInputProperties() {
-        for (const [index, input] of (this.inputs ?? []).entries()) {
+        const inputs = this.inputs;
+        if (!inputs) return;
+        for (let index = 0; index < inputs.length; index++) {
+            const input = inputs[index];
+            if (input.link == null) continue;
             const property = input.property ?? (LiteGraph.properties_allow_input_binding && input.param_bind ? this._inputWidgetProperty(input) : null);
             if (!property || !Object.hasOwn(this.properties ?? {}, property)) continue;
-            if (input.link == null) continue;
             const widget = this.getWidgetFromSlot(input);
             // These nodes consume the effective widget value directly during execution.
             if (widget?.options?.readsInput) continue;
@@ -1493,9 +1631,12 @@ export class LGraphNode {
     }
 
     doUpdateBindedOutputProperties() {
-        for (const [index, output] of (this.outputs ?? []).entries()) {
+        const outputs = this.outputs;
+        if (!outputs) return;
+        for (let index = 0; index < outputs.length; index++) {
+            const output = outputs[index];
             const property = output.property ?? (LiteGraph.properties_allow_output_binding && output.param_bind ? output.name : null);
-            const widget = output.widget?.fallback && this.getWidgetFromSlot(output);
+            const widget = output.widget?.fallback && output.type !== LiteGraph.EVENT && this.isCustomOutput(output) && this.getWidgetFromSlot(output);
             if (widget && (!property || this.isWidgetLinked(widget))) this.setOutputData(index, this.getSlotWidgetValue(widget));
             else if (property && Object.hasOwn(this.properties ?? {}, property)) this.setOutputData(index, this.properties[property]);
         }
@@ -2084,6 +2225,26 @@ export class LGraphNode {
         this.widgets.splice(this.widgets.indexOf(widget), 1);
     }
 
+    /**
+     * Whether the editor offers custom outputs and output widgets on this node. Off unless the class sets
+     * `static allowCustomOutputs = true` or the setting `LiteGraph.Node.CustomOutputs` is on; a class can
+     * refuse them with `false` whatever the setting.
+     */
+    canCreateCustomOutputs() {
+        return this.constructor.allowCustomOutputs ?? LiteGraph.settings?.get("LiteGraph.Node.CustomOutputs") ?? false;
+    }
+
+    /** An output a user made (Create output, or a property exposed as an output), whose widget is its value. */
+    isCustomOutput(slot) {
+        return !!slot && (slot.custom === true || slot.property != null || !!slot.param_bind);
+    }
+
+    /** A widget on a computed output only shows that output's value. */
+    isOutputWidgetReadOnly(widget) {
+        const output = this.getOutputFromWidget(widget);
+        return !!output && !this.isCustomOutput(output);
+    }
+
     /** The output, if any, using this widget as its source. */
     getOutputFromWidget(widget) {
         return widget && !widget._autoInputSlot ? this.outputs?.find((output) => output.widget?.name === widget.name) : undefined;
@@ -2176,8 +2337,14 @@ export class LGraphNode {
     attachSlotWidget(input, index, { widget, type, value } = {}) {
         const slots = input ? this.inputs : this.outputs;
         const slot = slots?.[index];
-        if (!slot || slot.type === LiteGraph.EVENT) return null;
+        if (!slot) return null;
         if (slot.widget && this.getWidgetFromSlot(slot)) return this.getWidgetFromSlot(slot);
+        if (slot.type === LiteGraph.EVENT) {
+            // an event output gets a button that fires it; an event input gets no widget
+            if (input || widget) return null;
+            type = "button";
+            value = null;
+        }
         const property = input ? this._inputWidgetProperty(slot) : slot.property ?? (slot.param_bind ? slot.name : null);
         if (!widget && property) widget = this.widgets?.find((w) => w.options?.property === property);
         const other = widget && (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget));
@@ -2254,6 +2421,7 @@ export class LGraphNode {
 
     /** Expose a property or widget through a typed input or output, reusing a matching port. */
     exposeSlotValue(input, name, widget, slotType) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return null;
         const property = widget?.options?.property ?? (!widget ? name : null);
         const info = property ? this.getPropertyInfo(property) : null;
         if (input ? info?.readonly || info?.prevent_input_bind : info?.prevent_output_bind) return null;
@@ -2726,6 +2894,8 @@ export class LGraphNode {
      * @param {number|string} slot Slot number or name of the output slot
      * @param {LGraphNode} target_node The target node
      * @param {string} target_slotType The expected input slot type of the target node
+     * @param {object} [optsIn] - `preferFreeSlot`: free inputs first; with `doNotUseOccupied` too,
+     *   an input that already has a link is never used (its link is never replaced)
      * @return {Object|null} Link info if created, otherwise null
      */
     connectByType(slot, target_node, target_slotType = "*", optsIn = {}) {
@@ -2734,6 +2904,7 @@ export class LGraphNode {
             firstFreeIfOutputGeneralInCase: true,
             generalTypeInCase: true,
             preferFreeSlot: false,
+            doNotUseOccupied: false,
         }, optsIn);
 
         if (typeof target_node === "number") {
@@ -2741,7 +2912,7 @@ export class LGraphNode {
         }
         if (!target_node) return null;
 
-        let target_slot = target_node.findSlotByType(true, target_slotType, false, opts.preferFreeSlot);
+        let target_slot = target_node.findSlotByType(true, target_slotType, false, opts.preferFreeSlot || opts.doNotUseOccupied, opts.doNotUseOccupied);
         if (target_slot >= 0) {
             LiteGraph.log_debug("lgraphnode", "connectByType", "Connecting type", target_slotType, "to slot", target_slot);
             return this.connect(slot, target_node, target_slot);
@@ -2753,7 +2924,7 @@ export class LGraphNode {
         }
 
         if (opts.generalTypeInCase) {
-            target_slot = target_node.findSlotByType(true, 0, false, true);
+            target_slot = target_node.findSlotByType(true, 0, false, true, opts.doNotUseOccupied);
             if (target_slot >= 0) {
                 return this.connect(slot, target_node, target_slot);
             }
@@ -2830,12 +3001,14 @@ export class LGraphNode {
      * @param {number|string} target_slot the input slot of the target node (could be the number of the slot or the string with the name of the slot, or -1 to connect a trigger)
      * @return {Object} the link_info is created, otherwise null
      */
-    connect(slot, target_node, target_slot = 0, { keepEventLinks = false } = {}) {
+    connect(slot, target_node, target_slot = 0, { keepEventLinks = false, fixedInput = false } = {}) {
         if (!this.graph) {
             // could be connected before adding it to a graph
             LiteGraph.log_warn("lgraphnode","connect", "Error, node doesn't belong to any graph. Nodes must be added first to a graph before connecting them.", this); // due to link ids being associated with graphs
             return null;
         }
+
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("connect", this.graph)) return null;
 
         let r = null;
 
@@ -2933,6 +3106,7 @@ export class LGraphNode {
             return null;
         }
         if (typeof(redirect)=="number" && redirect !== target_slot) {
+            if (fixedInput) return null; // a rebind must never replace a different input
             LiteGraph.log_debug("lgraphnode","connect", "Node onBeforeConnectInput changing target_slot",target_slot,redirect);
             target_slot = redirect;
             input = target_node.inputs[target_slot];
@@ -3067,6 +3241,7 @@ export class LGraphNode {
         const output = this.outputs[slot];
         const graph = this.graph;
         if (!graph || !output?.links?.length) return false;
+        if (this._linksLocked()) return false;
         let links = output.links.slice();
         if (target_node !== undefined && target_node !== null && target_node !== false) {
             const targetId = typeof target_node === "object" ? target_node.id : target_node;
@@ -3081,11 +3256,16 @@ export class LGraphNode {
         return true;
     }
 
+    /** the host policy keeps the links as they are; a node being removed still lets go of its own */
+    _linksLocked() {
+        return !!LiteGraph.profiles?.active && !this.graph._removingNodes?.has(this) && !LiteGraph.profiles.permits("connect", this.graph);
+    }
+
     /** Disconnect one input, accepting its slot number or name. */
     disconnectInput(slot, optsIn = {}) {
         slot = this.getInputSlot(slot);
         const input = this.inputs[slot];
-        if (!input || !this.graph) return false;
+        if (!input || !this.graph || (input.link != null && this._linksLocked())) return false;
         const link = input.link;
         input.link = null;
         this._disconnectLinks(link == null ? [] : [link], "disconnectInput", optsIn);

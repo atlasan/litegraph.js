@@ -94,3 +94,146 @@ test('create_element keeps content, class and ID independent', () => {
     expect([element.tagName, element.innerHTML, element.id, element.className])
         .toEqual(['DIV', '<b>Hello</b>', 'demo', 'tile']);
 });
+
+test('an unchanged HTML preview preserves DOM state and hides when collapsed', () => {
+    const { graph } = attachedGraph();
+    const node = graph.add(LiteGraph.createNode('html/node_html'));
+    node.setProperty('html', '<input value="initial">');
+    const element = node.getOutputData(0);
+    const input = element.querySelector('input');
+    input.value = 'edited';
+    const listener = jest.fn();
+    input.addEventListener('change', listener);
+    node.onExecute();
+    expect(element.querySelector('input')).toBe(input);
+    expect(input.value).toBe('edited');
+    input.dispatchEvent(new window.Event('change'));
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    node.flags.collapsed = true;
+    node.onExecute();
+    expect(node._el.style.display).toBe('none');
+    node.flags.collapsed = false;
+    node.onExecute();
+    expect(node._el.style.display).toBe('');
+});
+
+test('JSON Viewer displays literal keys and values, tracks cycles, and leaves getters untouched', () => {
+    const { graph } = attachedGraph();
+    const node = graph.add(LiteGraph.createNode('html/json_viewer'));
+    const getter = jest.fn(() => 'hidden');
+    const shared = { count: 1 };
+    const value = { '<img>': '<b>literal</b> & $&', first: shared, second: shared };
+    value.self = value;
+    Object.defineProperty(value, 'accessor', { enumerable: true, get: getter });
+    jest.spyOn(node, 'getInputData').mockReturnValue(value);
+    node.onExecute();
+    const preview = node._el_cont;
+    expect(preview.textContent).toContain('<img>');
+    expect(preview.textContent).toContain('<b>literal</b> & $&');
+    expect(preview.querySelector('img, b')).toBeNull();
+    expect(preview.textContent.split('[OBJ_CYCLE]')).toHaveLength(2);
+    expect(preview.textContent.match(/count/g)).toHaveLength(2);
+    expect(preview.textContent).toContain('[ACCESSOR]');
+    expect(getter).not.toHaveBeenCalled();
+    const toggle = preview.querySelector('.json__toggle');
+    toggle.checked = true;
+    node.onExecute();
+    expect(preview.querySelector('.json__toggle')).toBe(toggle);
+    expect(toggle.checked).toBe(true);
+});
+
+test('listener handles are independent, deduplicated per node, and cleaned up on removal', () => {
+    const { graph } = attachedGraph();
+    const element = document.createElement('button');
+    const attach = node => {
+        jest.spyOn(node, 'getInputData').mockReturnValue(element);
+        node.setProperty('eventType', 'click');
+        node.onAction('add_listener');
+        return node;
+    };
+    const first = attach(graph.add(LiteGraph.createNode('html/event_listener')));
+    const second = attach(graph.add(LiteGraph.createNode('html/event_listener')));
+    expect(first.widgets.some(widget => widget.name === 'eventType')).toBe(true);
+    const firstEvent = jest.spyOn(first, 'triggerSlot').mockImplementation(() => {});
+    const secondEvent = jest.spyOn(second, 'triggerSlot').mockImplementation(() => {});
+    const handle = first.getOutputData(0);
+    first.onAction('add_listener');
+    expect(first.getOutputData(0)).toBe(handle);
+    expect(Object.keys(handle)).toEqual(['element', 'function', 'event']);
+    expect(second.getOutputData(4)).toEqual(['click']);
+    expect(element.attributes['data-listeners']).toBeUndefined();
+    const click = new window.Event('click');
+    element.dispatchEvent(click);
+    expect(first.getOutputData(2)).toBe(click);
+    expect(second.getOutputData(3)).toBe(click);
+    expect(firstEvent.mock.calls).toEqual([[1]]);
+    expect(secondEvent.mock.calls).toEqual([[1]]);
+
+    const remove = graph.add(LiteGraph.createNode('html/event_listener_remove'));
+    jest.spyOn(remove, 'getInputData').mockReturnValue({ ...handle });
+    remove.onAction('remove_listener');
+    expect(remove.getOutputData(0)).toBe(true);
+    expect(first.getOutputData(0)).toBeNull();
+    element.dispatchEvent(new window.Event('click'));
+    expect(firstEvent).toHaveBeenCalledTimes(1);
+    expect(secondEvent).toHaveBeenCalledTimes(2);
+    graph.remove(second);
+    element.dispatchEvent(new window.Event('click'));
+    expect(secondEvent).toHaveBeenCalledTimes(2);
+});
+
+test('HTML mutations report the actual outcome and CSS accepts custom properties', () => {
+    const node = type => LiteGraph.createNode('html/' + type);
+    const create = node('create_element');
+    create.setProperty('type', 'invalid tag');
+    expect(() => create.onAction('create')).not.toThrow();
+    expect(create.getOutputData(0)).toBeNull();
+
+    const parent = document.querySelector('main');
+    const child = document.createElement('div');
+    const append = node('append_child');
+    jest.spyOn(append, 'getInputData').mockImplementation(slot => [parent, child][slot]);
+    append.onAction('add');
+    expect(append.getOutputData(0)).toBe(true);
+    jest.spyOn(append, 'getInputData').mockImplementation(slot => [child, parent][slot]);
+    append.onAction('add');
+    expect(append.getOutputData(0)).toBe(false);
+
+    const style = node('apply_element_css');
+    jest.spyOn(style, 'getInputData').mockReturnValue(child);
+    style.setProperty('cssProperty', '--tone');
+    style.setProperty('cssValue', 'teal');
+    style.onAction('apply');
+    expect(child.style.getPropertyValue('--tone')).toBe('teal');
+    expect(style.getOutputData(0)).toBe('teal');
+
+    const remove = node('remove_element');
+    jest.spyOn(remove, 'getInputData').mockReturnValue(child);
+    remove.onAction('remove');
+    expect(remove.getOutputData(0)).toBe(true);
+    remove.onAction('remove');
+    expect(remove.getOutputData(0)).toBe(false);
+    expect(child.parentNode).toBeNull();
+});
+
+test('HTML value nodes read and write checked controls without replacing their value attributes', () => {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = 'label';
+    const get = LiteGraph.createNode('html/element_value');
+    const set = LiteGraph.createNode('html/element_value_set');
+    jest.spyOn(get, 'getInputData').mockReturnValue(input);
+    jest.spyOn(set, 'getInputData').mockReturnValue(input);
+    get.onExecute();
+    expect(get.getOutputData(0)).toBe(false);
+    set.setProperty('value', true);
+    set.onExecute();
+    get.onExecute();
+    expect(get.getOutputData(0)).toBe(true);
+    expect(input.value).toBe('label');
+    input.type = 'file';
+    input.value = '';
+    expect(() => set.onExecute()).not.toThrow();
+    expect(set.getOutputData(0)).toBe(false);
+});

@@ -26,3 +26,7 @@ coverage/*
 
 # Local builds, CI runs, and launcher state (pid records, logs, config)
 /.lg/
+
+# Bun reads package-lock.json; a bun.lock would be a second lockfile (decision 0013)
+bun.lock
+bun.lockb

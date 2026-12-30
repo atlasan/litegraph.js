@@ -2,11 +2,13 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { dataRoot, isCompiled } from '../../../tools/app-root.mjs';
 
 export const runnerRoot = fileURLToPath(new URL('../', import.meta.url));
 export const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
-dotenv.config({ path: path.join(runnerRoot, '.env') });
-export const workflowsDir = path.resolve(runnerRoot, process.env.WORKFLOWS_DIR || 'workflows');
+// an executable reads no .env: a file beside it must not change the runner's policy
+if (!isCompiled(import.meta.url)) dotenv.config({ path: path.join(runnerRoot, '.env') });
+export const workflowsDir = path.resolve(dataRoot(import.meta.url, runnerRoot), process.env.WORKFLOWS_DIR || 'workflows');
 
 export function resolveWorkflow(file) {
   if (typeof file !== 'string' || !file || path.isAbsolute(file) || file.includes('\\') || file.split('/').includes('..') || !file.toLowerCase().endsWith('.json')) {

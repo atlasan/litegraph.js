@@ -1,0 +1,779 @@
+{
+ "id": "e48d9ad7-a123-59d2-a04f-72c6a29ec775",
+ "revision": 0,
+ "last_node_id": 11,
+ "last_link_id": 14,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "events/timer",
+   "pos": [
+    54,
+    248
+   ],
+   "size": [
+    160,
+    40
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "on_tick",
+     "type": -1,
+     "links": [
+      1
+     ]
+    }
+   ],
+   "title": "Tick",
+   "properties": {
+    "interval": 250,
+    "event": "tick"
+   },
+   "color": "#233",
+   "bgcolor": "#355"
+  },
+  {
+   "id": 2,
+   "type": "events/sequence",
+   "pos": [
+    284,
+    248
+   ],
+   "size": [
+    48,
+    56
+   ],
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
+   "order": 1,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": -1,
+     "link": 1,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      2
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      3
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      4
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 3,
+   "type": "events/counter",
+   "pos": [
+    402,
+    228
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 2
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": 12
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": [
+      5,
+      6
+     ]
+    }
+   ],
+   "title": "Count",
+   "properties": {
+    "doCountExecution": false
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 4,
+   "type": "math/greater_than_or_equal",
+   "pos": [
+    612,
+    228
+   ],
+   "size": [
+    174,
+    86
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number",
+     "link": 5,
+     "property": "A",
+     "widget": {
+      "name": "A",
+      "fallback": true,
+      "value": 0
+     }
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": null,
+     "property": "B",
+     "widget": {
+      "name": "B",
+      "fallback": true,
+      "value": 5
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "result",
+     "type": "boolean",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "At the threshold?",
+   "properties": {
+    "A": 0,
+    "B": 5,
+    "on_invalid": "inherit"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 5,
+   "type": "math/greater_than_or_equal",
+   "pos": [
+    612,
+    448
+   ],
+   "size": [
+    174,
+    86
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number",
+     "link": 6,
+     "property": "A",
+     "widget": {
+      "name": "A",
+      "fallback": true,
+      "value": 0
+     }
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": null,
+     "property": "B",
+     "widget": {
+      "name": "B",
+      "fallback": true,
+      "value": 8
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "result",
+     "type": "boolean",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "End of the round?",
+   "properties": {
+    "A": 0,
+    "B": 8,
+    "on_invalid": "inherit"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 6,
+   "type": "logic/IF",
+   "pos": [
+    856,
+    228
+   ],
+   "size": [
+    133,
+    50
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 3,
+   "inputs": [
+    {
+     "name": "onTrigger",
+     "type": -1,
+     "link": 3
+    },
+    {
+     "name": "condition",
+     "type": "boolean",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "true",
+     "type": -1,
+     "links": [
+      9
+     ]
+    },
+    {
+     "name": "false",
+     "type": -1,
+     "links": null
+    }
+   ],
+   "title": "Then act",
+   "properties": {},
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 7,
+   "type": "logic/IF",
+   "pos": [
+    856,
+    448
+   ],
+   "size": [
+    133,
+    50
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 3,
+   "inputs": [
+    {
+     "name": "onTrigger",
+     "type": -1,
+     "link": 4
+    },
+    {
+     "name": "condition",
+     "type": "boolean",
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "true",
+     "type": -1,
+     "links": [
+      11
+     ]
+    },
+    {
+     "name": "false",
+     "type": -1,
+     "links": null
+    }
+   ],
+   "title": "Then reset",
+   "properties": {},
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 8,
+   "type": "events/once",
+   "pos": [
+    1059,
+    228
+   ],
+   "size": [
+    140,
+    82
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 1,
+   "inputs": [
+    {
+     "name": "in",
+     "type": -1,
+     "link": 9
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": -1,
+     "links": [
+      10
+     ]
+    }
+   ],
+   "title": "Only once",
+   "properties": {},
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 9,
+   "type": "events/sequence",
+   "pos": [
+    1059,
+    448
+   ],
+   "size": [
+    48,
+    42
+   ],
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": -1,
+     "link": 11,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      12
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      13
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 10,
+   "type": "events/counter",
+   "pos": [
+    1269,
+    228
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 10
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "title": "Results",
+   "properties": {
+    "doCountExecution": false
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 11,
+   "type": "basic/watch",
+   "pos": [
+    1479,
+    228
+   ],
+   "size": [
+    170,
+    40
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 14,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Results so far",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   -1
+  ],
+  [
+   2,
+   2,
+   0,
+   3,
+   0,
+   -1
+  ],
+  [
+   3,
+   2,
+   1,
+   6,
+   0,
+   -1
+  ],
+  [
+   4,
+   2,
+   2,
+   7,
+   0,
+   -1
+  ],
+  [
+   5,
+   3,
+   1,
+   4,
+   0,
+   "number"
+  ],
+  [
+   6,
+   3,
+   1,
+   5,
+   0,
+   "number"
+  ],
+  [
+   7,
+   4,
+   0,
+   6,
+   1,
+   "boolean"
+  ],
+  [
+   8,
+   5,
+   0,
+   7,
+   1,
+   "boolean"
+  ],
+  [
+   9,
+   6,
+   0,
+   8,
+   0,
+   -1
+  ],
+  [
+   10,
+   8,
+   0,
+   10,
+   0,
+   -1
+  ],
+  [
+   11,
+   7,
+   0,
+   9,
+   0,
+   -1
+  ],
+  [
+   12,
+   9,
+   0,
+   3,
+   2,
+   -1
+  ],
+  [
+   13,
+   9,
+   1,
+   8,
+   1,
+   -1
+  ],
+  [
+   14,
+   10,
+   1,
+   11,
+   0,
+   "number"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Automation with Essential nodes. The Sequence runs its outputs in order for every tick: count first, then test the threshold, then test for the end of the round. Once lets only the first event of each round through.",
+   "bounding": [
+    40,
+    40,
+    1623,
+    66
+   ],
+   "color": "#3f789e",
+   "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "1 · Every tick",
+   "bounding": [
+    40,
+    154,
+    516,
+    190
+   ],
+   "color": "#a1309b",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "2 · Decide",
+   "bounding": [
+    598,
+    154,
+    405,
+    394
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "3 · Act once, then reset",
+   "bounding": [
+    1045,
+    136,
+    198,
+    368
+   ],
+   "color": "#b06634",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "4 · Result",
+   "bounding": [
+    1255,
+    154,
+    408,
+    190
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
+  }
+ ],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
+ },
+ "extra": {
+  "workflowName": "Automation: count, act once, reset"
+ },
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.4",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 11,
+  "lastLinkId": 14,
+  "lastGroupId": 5,
+  "lastRerouteId": 0
+ }
+}

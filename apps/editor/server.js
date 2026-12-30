@@ -24,6 +24,7 @@ export function createEditorApp() {
     // the apps live in apps/; their old URLs (/editor/..., /editor_tester/...) keep working
     app.use('/apps/editor', serve('apps/editor'));
     app.use('/apps/tester', serve('apps/tester'));
+    app.use('/apps/node-pack', serve('apps/node-pack')); // the teaching pack of docs/node-packs.md
     app.use('/editor_tester', serve('apps/tester'));
     app.use('/editor', serve('apps/editor'));
     app.use('/', serve('apps/editor'));

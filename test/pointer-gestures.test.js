@@ -122,7 +122,8 @@ describe('link dragging (wave 2b)', () => {
         expect(canvas.selectedItems).toContain(reroute);
     });
 
-    test('dragging a link center moves the link; clicking it opens the link menu', () => {
+    test('dragging a link center moves the link (WireDrag move-input); clicking it opens the link menu', () => {
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireDrag', 'move-input'); // the default adds a reroute (reroute-editing tests)
         const { canvas, src, dst, graph } = setup();
         const link = src.connect(0, dst, 1);
         const extra = LiteGraph.createNode('pg/dst'); extra.pos = [400, 400]; extra.size = [160, 60]; graph.add(extra);
@@ -140,6 +141,7 @@ describe('link dragging (wave 2b)', () => {
         expect(menu).toHaveBeenCalledTimes(1);
         expect(canvas.dragging_canvas).toBe(false);
         void before;
+        LiteGraph.settings.reset('LiteGraph.Canvas.Reroute.WireDrag');
     });
 });
 
@@ -188,6 +190,61 @@ describe('quick connect extension', () => {
         expect(graph.links[dst.inputs[1].link].origin_id).toBe(src.id);
         expect(graph.links[third.inputs[1].link].origin_id).toBe(dst.id);
         expect(quick.chainNodes(graph, [src])).toBe(0);
+    });
+
+    test('a link drop respects the first claim and keeps the native fallback during live disable', () => {
+        const { canvas, src } = setup();
+        const name = quick.quickConnectExtension.name;
+        const setting = 'LiteGraph.LinkRelease.Action';
+        const was = LiteGraph.release_link_on_empty_shows_menu;
+        const out = src.getConnectionPos(false, 0);
+        const move = [out[0] + 50, out[1]];
+        const empty = [700, 600];
+        const show = jest.spyOn(canvas, 'showLinkReleaseAction').mockImplementation(action => action !== 'search-box');
+        const observed = jest.fn();
+        const stopObserving = canvas.events.on('link-dropped-on-empty', observed, { priority: -1 });
+        const claim = canvas.events.on('link-dropped-on-empty', event => event.preventDefault(), { priority: 1 });
+        try {
+            LiteGraph.release_link_on_empty_shows_menu = true;
+            LiteGraph.settings.set(setting, 'search-box');
+            drag(canvas, [out, move, empty]);
+            expect(show).not.toHaveBeenCalled();
+            expect(observed.mock.calls[0][0].defaultPrevented).toBe(true);
+
+            claim();
+            drag(canvas, [out, move, empty]);
+            expect(show.mock.calls.map(([action]) => action)).toEqual(['search-box', 'context-menu']);
+            show.mockClear();
+
+            LiteGraph.settings.set(setting, 'context-menu');
+            const second = jest.fn(event => canvas.tryLinkReleaseAction(event, 'none'));
+            const stopCompeting = canvas.events.on('link-dropped-on-empty', second, { priority: -1 });
+            try {
+                drag(canvas, [out, move, empty]);
+                expect(show.mock.calls.map(([action]) => action)).toEqual(['context-menu']);
+                expect(second).toHaveReturnedWith(false);
+            } finally { stopCompeting(); }
+            show.mockClear();
+            LiteGraph.settings.set(setting, 'search-box');
+
+            canvas.processMouseDown(ev(...out));
+            canvas.processMouseMove(ev(...move));
+            expect(canvas.linkConnector.isConnecting).toBe(true);
+            LiteGraph.extensions.setEnabled(name, false);
+            expect(canvas.linkConnector.isConnecting).toBe(true);
+            canvas.processMouseUp(ev(...empty, { buttons: 0 }));
+            expect(show.mock.calls.map(([action]) => action)).toEqual(['context-menu']);
+            LiteGraph.extensions.setEnabled(name, true);
+            expect(LiteGraph.settings.get(setting)).toBe('search-box');
+        } finally {
+            claim();
+            stopObserving();
+            LiteGraph.release_link_on_empty_shows_menu = was;
+            LiteGraph.extensions.setEnabled(name, true);
+            LiteGraph.settings.reset(setting);
+            LiteGraph.settings.reset(`LiteGraph.Extensions.${name}.Enabled`);
+            canvas.dispose();
+        }
     });
 });
 
@@ -251,6 +308,35 @@ describe('gestures on CanvasPointer (wave 2b)', () => {
         expect(canvas.selected_group).toBeNull();
     });
 
+    test('group drag moves a shared reroute once and leaves newly enclosed reroutes alone', () => {
+        const { canvas, graph, src, dst } = setup();
+        const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [220, 160]; graph.add(group);
+        const other = LiteGraph.createNode('pg/dst'); other.pos = [400, 300]; graph.add(other);
+        const link = src.connect(0, dst, 1);
+        const inside = graph.addReroute([290, 130], link);
+        src.connect(0, other, 1).parentId = inside.id;
+        const outside = graph.addReroute([305, 140], link);
+        graph.onGraphChanged({ action: 'seed', doSave: true });
+        const before = history(graph);
+        drag(canvas, [[90, 60], [100, 70], [120, 90]]);
+        expect(inside.pos).toEqual([320, 160]);
+        expect(outside.pos).toEqual([305, 140]);
+        expect(history(graph) - before).toBe(1);
+        graph.actionHistoryBack();
+        expect(graph.reroutes.get(inside.id).pos).toEqual([290, 130]);
+        graph.actionHistoryForward();
+        expect(graph.reroutes.get(inside.id).pos).toEqual([320, 160]);
+    });
+
+    test('Ctrl-dragging a group leaves its reroutes in place', () => {
+        const { canvas, graph, src, dst } = setup();
+        const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [220, 160]; graph.add(group);
+        const inside = graph.addReroute([290, 130], src.connect(0, dst, 1));
+        drag(canvas, [[90, 60], [100, 70], [120, 90]], { ctrlKey: true });
+        expect(Array.from(group.pos)).toEqual([110, 70]);
+        expect(inside.pos).toEqual([290, 130]);
+    });
+
     test('Ctrl-dragging a group title moves the group without its nodes; Ctrl on the body box-selects', () => {
         const { canvas, graph, src } = setup();
         const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [220, 160]; graph.add(group);
@@ -277,15 +363,26 @@ describe('gestures on CanvasPointer (wave 2b)', () => {
         expect(Array.from(group.pos)).toEqual([600, 400]);
     });
 
-    test('a press on an output released without dragging creates no link', () => {
+    test('a socket click holds a wire until Escape, or cancels immediately in drag-only mode', () => {
         const { canvas, graph, src } = setup();
         const ends = [];
         canvas.events.on('link-drag-end', (event) => ends.push(event.detail.outcome));
         const out = src.getConnectionPos(false, 0);
         drag(canvas, [out, out]);
         expect(Object.keys(graph.links)).toHaveLength(0);
+        expect(ends).toEqual([]);
+        expect(canvas.linkConnector.isConnecting).toBe(true);
+        canvas.processKey({ type: 'keydown', key: 'Escape', target: canvas.canvas, preventDefault() {} });
         expect(ends).toEqual(['cancelled']);
         expect(canvas.linkConnector.isConnecting).toBe(false);
+
+        LiteGraph.settings.set('LiteGraph.Canvas.ClickToConnect', false);
+        try {
+            drag(canvas, [out, out]);
+            expect(Object.keys(graph.links)).toHaveLength(0);
+            expect(ends).toEqual(['cancelled', 'cancelled']);
+            expect(canvas.linkConnector.isConnecting).toBe(false);
+        } finally { LiteGraph.settings.reset('LiteGraph.Canvas.ClickToConnect'); }
     });
 });
 
@@ -384,18 +481,28 @@ describe('node badges and title buttons', () => {
 });
 
 describe('group header toggle, lifecycle badges, reroute multi-select', () => {
-    test('the group header toggle mutes and unmutes the group nodes, one undo step each', () => {
+    test('group header opens actions without changing modes, and explicit restore preserves mixed modes', () => {
         const { canvas, graph, src, dst } = setup();
         const group = new LGraphGroup('G'); group.pos = [80, 40]; group.size = [520, 200]; graph.add(group);
         const rect = canvas.getGroupToggleRect(group);
         expect(rect).not.toBeNull();
         const at = [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2];
+        src.mode = LiteGraph.ON_EVENT;
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
         drag(canvas, [at, at]);
-        expect([src.mode, dst.mode]).toEqual([LiteGraph.NEVER, LiteGraph.NEVER]);
+        expect(menu).toHaveBeenCalledTimes(1);
+        expect([src.mode, dst.mode]).toEqual([LiteGraph.ON_EVENT, LiteGraph.ALWAYS]);
+        const modes = menu.mock.calls[0][0].find(item => item?.content === 'Mode for all nodes').submenu;
+        modes.callback({ mode: LiteGraph.BYPASS });
+        modes.callback({ mode: LiteGraph.NEVER });
         expect(canvas.isGroupMuted(group)).toBe(true);
         expect(Array.from(group.pos)).toEqual([80, 40]);
-        drag(canvas, [at, at]);
-        expect([src.mode, dst.mode]).toEqual([LiteGraph.ALWAYS, LiteGraph.ALWAYS]);
+        const saved = graph.serialize();
+        graph.configure(saved);
+        const reloaded = graph._groups[0];
+        canvas.getGroupMenuOptions(reloaded).find(item => item?.content === 'Restore previous node modes').callback();
+        expect(graph._nodes.map(node => node.mode)).toEqual([LiteGraph.ON_EVENT, LiteGraph.ALWAYS]);
+        expect(reloaded.serialize().litegraphNodeModes).toBeUndefined();
         LiteGraph.settings.set('LiteGraph.Group.HeaderToggle', false);
         try { expect(canvas.getGroupToggleRect(group)).toBeNull(); } finally { LiteGraph.settings.set('LiteGraph.Group.HeaderToggle', true); }
     });
@@ -460,4 +567,220 @@ test('an active wire stays under the pointer during edge panning and Space panni
     canvas.processMouseUp(ev(...screen, { buttons: 0 }));
     expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
     expect(frames.size).toBe(0);
+});
+
+test('restoring group execution preserves later manual mode edits', () => {
+    const { canvas, graph, src, dst } = setup();
+    const group = new LGraphGroup('Modes');
+    group.pos = [80, 40]; group.size = [520, 200]; graph.add(group);
+    src.mode = LiteGraph.ON_EVENT;
+    const actions = () => canvas.getGroupMenuOptions(group);
+    actions().find(item => item?.content === 'Mode for all nodes').submenu.callback({ mode: LiteGraph.BYPASS });
+    expect([src.mode, dst.mode]).toEqual([LiteGraph.BYPASS, LiteGraph.BYPASS]);
+    dst.changeMode(LiteGraph.NEVER);
+    actions().find(item => item?.content === 'Restore previous node modes').callback();
+    expect([src.mode, dst.mode]).toEqual([LiteGraph.ON_EVENT, LiteGraph.NEVER]);
+});
+
+test('Remove group leaves selected nodes in place', () => {
+    const { canvas, graph, src, dst } = setup();
+    const group = new LGraphGroup('Keep members');
+    graph.add(group);
+    canvas.selectNodes([src, dst]);
+    canvas.getGroupMenuOptions(group).find(item => item?.content === 'Remove group').callback();
+    expect(graph._groups).toHaveLength(0);
+    expect(graph._nodes).toEqual([src, dst]);
+});
+
+describe('link drop choices (editor feedback plan, item 5)', () => {
+    afterEach(() => { LiteGraph.settings.reset?.('LiteGraph.Canvas.LinkDropChoices'); LiteGraph.settings.reset?.('LiteGraph.Canvas.ReconnectChoice'); });
+
+    test('a link dropped from a connected output offers a new node or an insert, with a target preview', async () => {
+        const { canvas, src, dst } = setup();
+        src.connect(0, dst, 1);
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
+        const search = jest.spyOn(canvas, 'showSearchBox').mockImplementation(() => {});
+        const connection = jest.spyOn(canvas, 'showConnectionMenu').mockImplementation(() => {});
+        const e = ev(300, 300);
+        expect(canvas.showLinkReleaseAction('context-menu', { node: src, output: src.outputs[0] }, e)).toBe(true);
+        const [items, options] = menu.mock.calls[0];
+        expect(options.title).toBe('Link dropped');
+        expect(items[0].content).toMatch(/^New node/);
+        const insert = items[2];
+        expect(insert.content).toContain(dst.title);
+        insert.onHover(true);
+        expect(canvas._linkDropPreview.target_id).toBe(dst.id);
+        insert.onHover(false);
+        expect(canvas._linkDropPreview).toBeNull();
+        items[0].callback(null, null, { type: 'click' }); // the menu click: the new node still goes where the link was dropped
+        await new Promise((resolve) => setTimeout(resolve, 0)); // opens after the first menu closed
+        expect(connection).toHaveBeenCalledTimes(1);
+        expect(connection.mock.calls[0][0].e).toBe(e);
+        insert.callback(null, null, e);
+        expect(search.mock.calls.at(-1)[1].splice_link).toBeDefined();
+        // the earlier behaviour: straight to inserting into the only link
+        LiteGraph.settings.set('LiteGraph.Canvas.LinkDropChoices', 'insert');
+        search.mockClear();
+        canvas.showLinkReleaseAction('context-menu', { node: src, output: src.outputs[0] }, e);
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(menu).toHaveBeenCalledTimes(1);
+    });
+
+    test('shift-dragging a connected input asks: move, keep both or cancel', () => {
+        const { graph, canvas, src, dst } = setup();
+        const other = LiteGraph.createNode('pg/dst'); other.pos = [400, 300]; graph.add(other);
+        const menu = jest.spyOn(LiteGraph, 'ContextMenu').mockImplementation(() => {});
+        const pick = (label) => menu.mock.calls.at(-1)[0].find((item) => item?.content === label).callback();
+        const start = () => { src.connect(0, dst, 1); canvas.linkConnector.moveInputLink(dst, 1); canvas.linkConnector.askOnDrop = true; return canvas._askReconnect(other, 1, ev(450, 350)); };
+
+        expect(start()).toBe(true);
+        expect(canvas._linkDropPreview).toMatchObject({ target_id: other.id, target_slot: 1 });
+        canvas.cancelClickConnection(); // the drag gesture's end must not cancel the move the menu holds
+        expect(canvas.linkConnector.isConnecting).toBe(true);
+        canvas._dropLink(ev(450, 350)); // a second drop for the same release (pointer up) asks nothing more
+        expect(menu).toHaveBeenCalledTimes(1);
+        pick('Keep both links');
+        expect([dst.inputs[1].link, other.inputs[1].link].every((id) => graph.links[id]?.origin_id === src.id)).toBe(true);
+        expect(canvas._pendingReconnect).toBeNull();
+        expect(graph.isInTransaction).toBe(false);
+
+        other.disconnectInput(1);
+        expect(start()).toBe(true);
+        pick('Move the link here');
+        expect([dst.inputs[1].link, graph.links[other.inputs[1].link]?.origin_id]).toEqual([null, src.id]);
+
+        other.disconnectInput(1);
+        expect(start()).toBe(true);
+        canvas.processMouseDown(ev(900, 700)); // a click elsewhere cancels: the link is back
+        expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(other.inputs[1].link).toBeNull();
+
+        LiteGraph.settings.set('LiteGraph.Canvas.ReconnectChoice', 'move');
+        canvas.linkConnector.moveInputLink(dst, 1);
+        canvas.linkConnector.askOnDrop = true;
+        expect(canvas._askReconnect(other, 1, ev(450, 350))).toBe(false);
+        canvas.linkConnector.cancel();
+    });
+});
+
+describe('Live mode visibility (editor feedback plan, item 7)', () => {
+    test('legacy rule, class default and per-node flag; saved with the document; one undo step', () => {
+        const { graph, canvas, src, dst } = setup();
+        class Shown { static live = true; constructor() { this.addOutput('o', 'number'); } }
+        LiteGraph.registerNodeType('pg/shown', Shown);
+        const shown = LiteGraph.createNode('pg/shown'); shown.pos = [100, 300]; graph.add(shown);
+        dst.onDrawForeground = () => {};
+        canvas.visible_area.set([0, 0, 2000, 2000]);
+        expect([canvas.isNodeShownLive(src), canvas.isNodeShownLive(dst), canvas.isNodeShownLive(shown)]).toEqual([false, true, true]);
+        expect([canvas.liveDrawsWholeNode(dst), canvas.liveDrawsWholeNode(shown)]).toEqual([false, true]);
+        canvas.live_mode = true;
+        const visible = () => canvas.computeVisibleNodes().map((n) => n.id);
+        expect(visible()).toEqual([dst.id, shown.id]);
+
+        LiteGraph.actionHistory_enabled = true;
+        try {
+            graph.transact('baseline', () => { src.pos[0] += 1; graph.onGraphChanged({ action: 'baseline' }); });
+            const item = canvas.getNodeMenuOptions(src).find((o) => o?.content?.endsWith('Show in Live mode'));
+            expect(item.content).toBe('Show in Live mode');
+            item.callback();
+            expect(src.flags.live).toBe(true);
+            expect(visible()).toEqual([src.id, dst.id, shown.id]);
+            expect(canvas.getNodeMenuOptions(src).find((o) => o?.content?.endsWith('Show in Live mode')).content).toBe('✓ Show in Live mode');
+            const saved = graph.serialize();
+            expect(saved.nodes.find((n) => n.id === src.id).flags.live).toBe(true);
+            graph.actionHistoryBack();
+            expect(graph.getNodeById(src.id).flags.live).toBeUndefined();
+        } finally { LiteGraph.actionHistory_enabled = false; }
+
+        // in Live mode the canvas menu can show every node to toggle them
+        canvas.getCanvasMenuOptions().find((o) => o?.content === 'Edit Live visibility').callback();
+        expect(canvas.live_edit_visibility).toBe(true);
+        canvas.visible_area.set([0, 0, 2000, 2000]); // undo reloaded the graph
+        expect(visible().length).toBe(graph._nodes.length);
+        canvas.switchLiveMode();
+        expect(canvas.live_edit_visibility).toBe(false);
+        // class defaults can be switched off; the node's own choice still wins
+        const reloaded = graph.getNodeById(shown.id);
+        LiteGraph.settings.set('LiteGraph.Canvas.LiveClassDefaults', false);
+        try { expect(canvas.isNodeShownLive(reloaded)).toBe(false); } finally { LiteGraph.settings.reset('LiteGraph.Canvas.LiveClassDefaults'); }
+        expect(canvas.isNodeShownLive(reloaded)).toBe(true);
+    });
+});
+
+describe('a moved link dropped on empty space (setting MovedLinkOnDismiss)', () => {
+    const quiet = () => new Promise((resolve) => setTimeout(resolve, 350));
+    let was, history;
+    beforeEach(() => {
+        was = LiteGraph.release_link_on_empty_shows_menu; LiteGraph.release_link_on_empty_shows_menu = true;
+        history = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true;
+        LiteGraph.settings.set('LiteGraph.Canvas.Reroute.WireDrag', 'move-input'); // these drag a link by its centre to move it
+    });
+    afterEach(() => LiteGraph.settings.reset('LiteGraph.Canvas.Reroute.WireDrag'));
+    afterEach(() => {
+        LiteGraph.release_link_on_empty_shows_menu = was; LiteGraph.actionHistory_enabled = history;
+        LiteGraph.settings.reset('LiteGraph.Canvas.MovedLinkOnDismiss');
+    });
+
+    /** drags the link to dst's input b by its centre into empty space; the release "menu" is a bare element */
+    function dropCentre(canvas, src, dst) {
+        const link = src.graph.links[dst.inputs[1].link];
+        link._pos = [330, 200];
+        canvas.visible_links = [link];
+        const menu = document.createElement('div');
+        menu.className = 'litecontextmenu';
+        jest.spyOn(canvas, 'showLinkReleaseAction').mockImplementation(() => { document.body.appendChild(menu); return true; });
+        drag(canvas, [[330, 200], [360, 260], [700, 600]]);
+        return menu;
+    }
+    const steps = (graph) => graph.history.actionHistoryVersions.length;
+
+    test('dismissing the menu puts the link back and leaves no undo step', async () => {
+        const { canvas, graph, src, dst } = setup();
+        graph.transact('connect', () => { src.connect(0, dst, 1); graph.onGraphChanged({ action: 'connect' }); });
+        const before = steps(graph);
+        const menu = dropCentre(canvas, src, dst);
+        expect(dst.inputs[1].link).toBeNull(); // detached while the menu is open
+        expect(graph.isInTransaction).toBe(true);
+        menu.remove();
+        await quiet();
+        expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(graph.isInTransaction).toBe(false);
+        expect(steps(graph)).toBe(before);
+    });
+
+    test('a node connected to the dropped end keeps the move, one undo step', async () => {
+        const { canvas, graph, src, dst } = setup();
+        graph.transact('connect', () => { src.connect(0, dst, 1); graph.onGraphChanged({ action: 'connect' }); });
+        const before = steps(graph);
+        const menu = dropCentre(canvas, src, dst);
+        const added = LiteGraph.createNode('pg/dst'); added.pos = [700, 600]; graph.add(added);
+        src.connect(0, added, 1);
+        menu.remove();
+        await quiet();
+        expect(dst.inputs[1].link).toBeNull();
+        expect(graph.links[added.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(steps(graph)).toBe(before + 1);
+        graph.actionHistoryBack();
+        const node = graph.getNodeById(dst.id);
+        expect(graph.links[node.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(graph.getNodeById(added.id)).toBeFalsy();
+    });
+
+    test('a pointer down on the canvas settles at once; "remove" keeps the earlier behaviour', () => {
+        const { canvas, graph, src, dst } = setup();
+        src.connect(0, dst, 1);
+        dropCentre(canvas, src, dst);
+        canvas.processMouseDown(ev(900, 700));
+        canvas.processMouseUp(ev(900, 700, { buttons: 0 }));
+        expect(graph.links[dst.inputs[1].link]?.origin_id).toBe(src.id);
+        expect(graph.isInTransaction).toBe(false);
+        jest.restoreAllMocks();
+        for (const level of ['info', 'debug', 'log', 'warn']) jest.spyOn(console, level).mockImplementation(() => {});
+
+        LiteGraph.settings.set('LiteGraph.Canvas.MovedLinkOnDismiss', 'remove');
+        dropCentre(canvas, src, dst);
+        expect(dst.inputs[1].link).toBeNull();
+        expect(graph.isInTransaction).toBe(false);
+        expect(canvas._heldMove).toBeFalsy();
+    });
 });

@@ -13,11 +13,14 @@ import {
 } from './core.mjs';
 import { serverStatus, startServer, stopServer, isPortFree, tail, logFile } from './state.mjs';
 import { useColor, useUnicode, terminal, table } from './term.mjs';
+import { runSetup } from './setup.mjs';
 
 const HELP = `Usage: lg <command> [app] [options]
 
 Commands:
   (none)               interactive menu (on a terminal); help and status otherwise
+  setup                check Bun, Node, Python, dependencies, build and Firefox, and offer
+                       the fixes (alias: doctor); --check reports only, --yes runs them
   start [app|all]      start servers in the background (default: all)
   stop [app|all]       stop servers started by lg (default: all)
   restart [app|all]    stop, then start
@@ -26,12 +29,16 @@ Commands:
   logs <app>           last lines of a server's log
   info                 versions, runtimes, ports, URLs, state folder
   ci [args]            local CI: runs, reports, the GitHub switch (tools/ci/ci.mjs; lg ci help)
+  convert [args]       graphs of other editors to LiteGraph files and back (lg convert --help)
   help, version
 
 Apps: editor, runner (servers); tester, docs (pages of the editor server)
 
 Options:
   --runtime bun|node   runtime for the servers (default: the launcher's; env LG_RUNTIME)
+  --check              setup: report only; exit 1 when the gate cannot run
+  --yes, -y            setup: run the automatic fixes (install, build) without asking
+  --install-bun        setup --yes: also run the official Bun installer (downloads)
   --json               machine-readable status and info
   --no-browser         print the URL instead of opening a browser (env LG_NO_BROWSER=1)
   --no-color, --color  force colours off or on (env NO_COLOR, FORCE_COLOR)
@@ -184,11 +191,18 @@ async function info(ctx) {
     ['apps run on', `${appsRuntime.name} ${t.gray(`(${appsRuntime.source})`)}`],
     ['repository', data.repository],
     ['state', `${data.stateDir} ${t.gray('(run/, logs/, config.json)')}`],
-    ['dependencies', data.nodeModules ? 'installed' : t.yellow('missing: run npm ci (or bun install)')],
+    ['dependencies', data.nodeModules ? 'installed' : t.yellow('missing: run lg setup')],
     ...Object.entries(data.urls).map(([name, url]) => [name, t.cyan(url)]),
     ['runner opt-ins', Object.keys(data.runnerSettings).length ? Object.entries(data.runnerSettings).map(([key, value]) => `${key}=${value}`).join(' ') : t.gray('none (safe defaults)')],
   ]));
   return true;
+}
+
+/** One line pointing to lg setup when the dependencies are missing or Bun is not installed; null when all is well. */
+function setupHint({ bun = true } = {}) {
+  if (!fs.existsSync(path.join(repositoryRoot, 'node_modules', 'express'))) return 'dependencies are not installed: run lg setup (./lg.sh setup, or bun run setup / npm run setup)';
+  if (bun && currentRuntime() !== 'bun' && !probeVersion('bun')) return 'Bun is not installed; npm and Node work, Bun is faster: lg setup shows how to add it';
+  return null;
 }
 
 async function logs(ctx, app) {
@@ -211,6 +225,8 @@ async function runCommand(ctx, command, target) {
       return true;
     }
     case 'start': {
+      const hint = setupHint({ bun: false });
+      if (hint) ctx.term.warn(hint);
       let ok = true;
       for (const name of serversFor(target)) ok = (await startOne(ctx, name)) && ok;
       return ok;
@@ -230,12 +246,14 @@ async function runCommand(ctx, command, target) {
     case 'open': return openApp(ctx, target);
     case 'logs': return logs(ctx, target);
     case 'info': return info(ctx);
+    case 'setup': return runSetup(ctx, ctx.inMenu ? { interactive: false } : undefined);
     case 'menu': return menu(ctx);
     default: throw new UsageError(`Unknown command ${command}`);
   }
 }
 
 const MENU = [
+  ['u', 'Setup check', ['setup', null]],
   ['1', 'Start all', ['start', 'all']],
   ['2', 'Stop all', ['stop', 'all']],
   ['3', 'Restart all', ['restart', 'all']],
@@ -262,11 +280,13 @@ async function menu(ctx) {
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   let closed = false;
+  let nudged = false;
   rl.on('close', () => { closed = true; });
   try {
     while (!closed) {
       term.print('');
       term.print(`${t.bold(t.cyan('litegraph'))} ${t.gray(`${packageVersion()} ${s.line} launcher on ${currentRuntime()}`)}`);
+      if (!nudged) { nudged = true; const hint = setupHint(); if (hint) term.warn(hint); }
       await printStatus(ctx);
       term.print('');
       const half = Math.ceil(MENU.length / 2);
@@ -278,7 +298,7 @@ async function menu(ctx) {
       const item = MENU.find(([key, label]) => key === answer || label.toLowerCase() === answer);
       if (!item) { term.warn(`unknown choice "${answer}"`); continue; }
       if (!item[2]) break;
-      try { await runCommand(ctx, ...item[2]); }
+      try { await runCommand({ ...ctx, inMenu: true, options: item[2][0] === 'setup' ? { ...ctx.options, check: true } : ctx.options }, ...item[2]); }
       catch (error) { term.fail(error.message); }
     }
   } finally {
@@ -289,7 +309,8 @@ async function menu(ctx) {
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
-  // the local CI has its own commands and options (tools/ci/ci.mjs)
+  // these have their own commands and options
+  if (argv[0] === 'convert') return (await import('../convert-graph.mjs')).main(argv.slice(1));
   if (argv[0] === 'ci') return (await import('../ci/ci.mjs')).main(argv.slice(1), env);
   let parsed;
   try { parsed = parseArgs(argv); }

@@ -5,7 +5,7 @@ import { CurveEditor } from "../curveeditor.js";
 
 // built-in pack: node types registered below belong to "litegraph/gltextures" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/gltextures", version: LiteGraph.VERSION, title: "WebGL textures", description: "WebGL texture nodes: load, filter, mix, blur, warp and preview textures on the GPU.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/gltextures", version: LiteGraph.VERSION, title: "WebGL textures", description: "WebGL texture nodes: load, filter, mix, blur, warp and preview textures on the GPU.", tags: ["texture", "webgl", "image"], tier: "specialist", builtin: true });
 
 // TODO move this
 // LiteGraph.LGraphCanvas.link_type_colors["Texture"] = "#987";
@@ -20,7 +20,25 @@ function clamp(v, a, b) {
 export class LGraphTexture {
 
     static title = "Texture";
-    static desc = "Texture";
+    static def = {
+        display_name: "Load Texture",
+        description: "Load a named or dropped texture and expose its name and dimensions.",
+        usage: "Select a texture by name, drop an image or DDS file, or connect the optional in port.",
+        search_aliases: ["image to texture", "texture file", "dds"],
+        properties: {
+            name: { default: "", description: "The name or address of the texture." },
+            filter: { default: true, description: "Smooth the texture when it is enlarged." },
+        },
+        inputs: [{ name: "in", type: "Texture", optional: true, tooltip: "A texture to use instead of the named one." }],
+        outputs: [
+            { name: "tex", type: "Texture", tooltip: "The texture." },
+            { name: "name", type: "string", tooltip: "Its name." },
+            { name: "width", type: "number", optional: true, tooltip: "The width in pixels." },
+            { name: "height", type: "number", optional: true, tooltip: "The height in pixels." },
+            { name: "aspect", type: "number", optional: true, tooltip: "The width divided by the height." },
+        ],
+        examples: ["Drop a picture on the node and connect tex to Preview to see it."],
+    };
 
     constructor() {
         this.addOutput("tex", "Texture");
@@ -201,6 +219,39 @@ export class LGraphTexture {
         return type;
     }
 
+    // Both an explicit REUSE target and a cached output fed back into a pass can alias a sampler.
+    static _drawToTexture(target, inputs, draw) {
+        const aliases = inputs.some(input => input === target ||
+            (target.handler && input?.handler === target.handler));
+        if (!aliases) {
+            target.drawTo(draw);
+            return;
+        }
+
+        const context = target.gl || gl;
+        const scratch = GL.Texture.getTemporary(target.width, target.height, target, context);
+        try {
+            let failed = false;
+            let error;
+            scratch.drawTo(() => {
+                try {
+                    draw();
+                } catch (cause) {
+                    // Let LiteGL restore its framebuffer before propagating the failure.
+                    failed = true;
+                    error = cause;
+                }
+            });
+            if (failed) throw error;
+            // A previous pool user may have left a mipmap filter on this texture.
+            scratch.setParameter(context.TEXTURE_MIN_FILTER, context.NEAREST);
+            scratch.setParameter(context.TEXTURE_MAG_FILTER, context.NEAREST);
+            scratch.copyTo(target);
+        } finally {
+            GL.Texture.releaseTemporary(scratch, context);
+        }
+    }
+
     static getWhiteTexture() {
         if (this._white_texture) {
             return this._white_texture;
@@ -234,24 +285,78 @@ export class LGraphTexture {
     }
 
     onDropFile(data, filename, file) {
+        if (typeof Blob !== "undefined" && data instanceof Blob) {
+            const Reader = globalThis.FileReader;
+            if (!LGraphTexture.hasWebGL() || typeof Reader !== "function") return false;
+            const name = filename ?? data.name ?? "";
+            const reader = new Reader();
+            this.cancelDropRead();
+            this._dropReader = reader;
+            reader.onloadend = () => {
+                if (this._dropReader !== reader) return;
+                this._dropReader = null;
+                try {
+                    if (reader.error) throw reader.error;
+                    if (reader.result != null && LGraphTexture.hasWebGL()) {
+                        const apply = () => this.onDropFile(reader.result, name);
+                        if (this.graph) this.graph.transact("Drop texture", apply);
+                        else apply();
+                    }
+                } catch (error) {
+                    LiteGraph.logDiagnostic("warn", "texture/texture", "Could not read the dropped texture", error);
+                }
+            };
+            if (/\.dds$/i.test(name)) reader.readAsArrayBuffer(data);
+            else reader.readAsDataURL(data);
+            return true;
+        }
+
+        if (data && !LGraphTexture.hasWebGL()) return false;
+        this.cancelDropRead();
         if (!data) {
             this._drop_texture = null;
-            this.properties.name = "";
+            this.setProperty("name", "");
         } else {
-            var texture = null;
+            let texture;
             if (typeof data == "string") {
-                texture = GL.Texture.fromURL(data);
-            } else if (filename.toLowerCase().indexOf(".dds") != -1) {
+                texture = GL.Texture.fromURL(data, {}, loaded => {
+                    if (this._drop_texture !== texture) return;
+                    if (!loaded) LiteGraph.logDiagnostic("warn", "texture/texture", "Could not decode the dropped texture");
+                    this.setDirtyCanvas(true);
+                });
+            } else if (/\.dds$/i.test(filename)) {
                 texture = GL.Texture.fromDDSInMemory(data);
             } else {
-                var blob = new Blob([file]);
-                var url = URL.createObjectURL(blob);
-                texture = GL.Texture.fromURL(url);
+                const blob = file ?? new Blob([data]);
+                return this.onDropFile(blob, filename);
             }
 
+            this.setProperty("name", filename ?? "");
+            this._dropName = this.properties.name;
             this._drop_texture = texture;
-            this.properties.name = filename;
         }
+        this.setDirtyCanvas(true);
+        return true;
+    }
+
+    cancelDropRead() {
+        const reader = this._dropReader;
+        this._dropReader = null;
+        reader?.abort();
+    }
+
+    onPropertyChanged(name) {
+        if (name !== "name") return;
+        this.cancelDropRead();
+        if (this.properties.name !== this._dropName) this._drop_texture = null;
+        this._last_tex = this._last_preview_tex = this._canvas = null;
+        this.setDirtyCanvas(true);
+    }
+
+    onRemoved() {
+        this.cancelDropRead();
+        this._drop_texture = this._last_tex = this._last_preview_tex = this._canvas = null;
+        this._dropName = null;
     }
 
     getExtraMenuOptions() {
@@ -263,18 +368,16 @@ export class LGraphTexture {
             {
                 content: "Clear",
                 callback: function () {
-                    that._drop_texture = null;
-                    that.properties.name = "";
+                    const clear = () => that.onDropFile(null);
+                    if (that.graph) that.graph.transact("Clear texture", clear);
+                    else clear();
                 },
             },
         ];
     }
 
     onExecute() {
-        var tex = null;
-        if (this.isOutputConnected(1)) {
-            tex = this.getInputData(0);
-        }
+        let tex = this.getInputData(0);
 
         if (!tex && this._drop_texture) {
             tex = this._drop_texture;
@@ -285,8 +388,10 @@ export class LGraphTexture {
         }
 
         if (!tex) {
+            this._last_tex = this._last_preview_tex = this._canvas = null;
             this.setOutputData(0, null);
             this.setOutputData(1, "");
+            for (let i = 2; i < this.outputs.length; i++) this.setOutputData(i, null);
             return;
         }
 
@@ -299,7 +404,7 @@ export class LGraphTexture {
         }
 
         this.setOutputData(0, tex);
-        this.setOutputData(1, tex.fullpath || tex.filename);
+        this.setOutputData(1, tex.fullpath || tex.filename || (tex === this._drop_texture ? this._dropName : undefined));
 
         for (var i = 2; i < this.outputs.length; i++) {
             var output = this.outputs[i];
@@ -329,25 +434,24 @@ export class LGraphTexture {
             return;
         }
 
-        if (this._drop_texture && ctx.webgl) {
-            ctx.drawImage(this._drop_texture, 0, 0, this.size[0], this.size[1]);
-            // this._drop_texture.renderQuad(this.pos[0],this.pos[1],this.size[0],this.size[1]);
-            return;
-        }
+        const texture = this._last_tex ?? this._drop_texture;
+        if (!texture || texture.ready === false) return;
 
         // Different texture? then get it from the GPU
-        if (this._last_preview_tex != this._last_tex) {
-            if (ctx.webgl) {
-                this._canvas = this._last_tex;
+        const direct = !!ctx.webgl && (!texture.gl || texture.gl === ctx);
+        if (this._last_preview_tex !== texture || this._previewWebGL !== direct) {
+            if (direct) {
+                this._canvas = texture;
             } else {
-                var tex_canvas = LGraphTexture.generateLowResTexturePreview(this._last_tex);
+                var tex_canvas = LGraphTexture.generateLowResTexturePreview(texture);
                 if (!tex_canvas) {
                     return;
                 }
 
-                this._last_preview_tex = this._last_tex;
                 this._canvas = GL.cloneCanvas(tex_canvas);
             }
+            this._last_preview_tex = texture;
+            this._previewWebGL = direct;
         }
 
         if (!this._canvas) {
@@ -367,14 +471,14 @@ export class LGraphTexture {
 
     // very slow, used at your own risk
     static generateLowResTexturePreview(tex) {
-        if (!tex) {
+        if (!tex || tex.ready === false || !LGraphTexture.hasWebGL()) {
             return null;
         }
 
         var size = LGraphTexture.image_preview_size;
         var temp_tex = tex;
 
-        if (tex.format == gl.DEPTH_COMPONENT) {
+        if (tex.format == gl.DEPTH_COMPONENT || tex.format == gl.DEPTH_STENCIL) {
             return null;
         } // cannot generate from depth
 
@@ -443,7 +547,18 @@ class LGraphTexturePreview {
     }
 
     static title = "Preview";
-    static desc = "Show a texture in the graph canvas";
+    static def = {
+        display_name: "Preview Texture",
+        description: "Show a texture in the graph canvas",
+        usage: "Connect a texture to see it on the node. It does not change the texture. Turn flipY on when the picture is upside down.",
+        search_aliases: ["show texture", "view texture"],
+        properties: {
+            flipY: { default: false, description: "Turn the picture upside down." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to show." }],
+        outputs: [],
+        examples: ["Connect the result of Blur to compare it with the original."],
+    };
     static allow_preview = false;
 
     onDrawBackground(ctx) {
@@ -462,11 +577,12 @@ class LGraphTexturePreview {
 
         var tex_canvas = null;
 
-        if (!tex.handle && ctx.webgl) {
+        if (ctx.webgl && (!tex.gl || tex.gl === ctx)) {
             tex_canvas = tex;
         } else {
             tex_canvas = LGraphTexture.generateLowResTexturePreview(tex);
         }
+        if (!tex_canvas) return;
 
         // render to graph canvas
         ctx.save();
@@ -491,7 +607,22 @@ class LGraphTextureSave {
     }
 
     static title = "Save";
-    static desc = "Save a texture in the repository";
+    static def = {
+        display_name: "Store Texture",
+        description: "Store a texture under a name, for other nodes to load.",
+        usage: "Set name and connect a texture. Load Texture finds it by that name. It stays in memory and is not written to disk.",
+        search_aliases: ["named texture", "save texture"],
+        properties: {
+            name: { default: "", description: "The name to store it under. Empty stores nothing." },
+            generate_mipmaps: { default: false, description: "Create the smaller versions used when it is drawn small." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to store." }],
+        outputs: [
+            { name: "tex", type: "Texture", tooltip: "The same texture." },
+            { name: "name", type: "string", tooltip: "The name it is stored under." },
+        ],
+        examples: ["Store a result as blurred, then set the name of a Load Texture node to blurred."],
+    };
 
     getPreviewTexture() {
         return this._texture;
@@ -558,7 +689,25 @@ class LGraphTextureOperation {
     };
 
     static title = "Operation";
-    static desc = "Texture shader operation";
+    static def = {
+        display_name: "Texture Operation",
+        description: "Compute each pixel with a GLSL expression.",
+        usage: "Write pixelcode with color, colorB, uv and value, and use uvcode to move the sample position. One expression needs no semicolon; several statements need them. It works only while an output is connected.",
+        search_aliases: ["pixel code", "glsl expression", "combine textures"],
+        properties: {
+            value: { default: 1, description: "The number while its input is not connected." },
+            pixelcode: { default: "color + colorB * value", description: "The GLSL code for the colour of each pixel." },
+            uvcode: { default: "", description: "The GLSL code for the position to sample. Empty keeps it." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, reuse draws into the input and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The first texture, read as color." },
+            { name: "TextureB", type: "Texture", tooltip: "The second texture, read as colorB. White while not connected." },
+            { name: "value", type: "number", property: "value", widget: false, tooltip: "A number the code reads as value." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["The pixelcode color * value with value 0.5 makes the texture half as bright."],
+    };
 
     static presets = {};
 
@@ -588,18 +737,17 @@ class LGraphTextureOperation {
             return;
         }
 
-        if (!this._tex) {
-            return;
-        }
+        const texture = this._previewTexture;
+        if (!texture) return;
 
         // only works if using a webgl renderer
-        if (this._tex.gl != ctx) {
+        if (texture.gl != ctx) {
             return;
         }
 
         // render to graph canvas
         ctx.save();
-        ctx.drawImage(this._tex, 0, 0, this.size[0], this.size[1]);
+        ctx.drawImage(texture, 0, 0, this.size[0], this.size[1]);
         ctx.restore();
     }
 
@@ -635,19 +783,22 @@ class LGraphTextureOperation {
 
         var type = LGraphTexture.getTextureType(this.properties.precision, tex);
 
+        const precision = this.properties.precision;
+        let target;
         if (!tex && !this._tex) {
-            this._tex = new GL.Texture(width, height, {
+            target = new GL.Texture(width, height, {
                 type: type,
                 format: gl.RGBA,
                 filter: gl.LINEAR,
             });
         } else {
-            this._tex = LGraphTexture.getTargetTexture(
+            target = LGraphTexture.getTargetTexture(
                 tex || this._tex,
                 this._tex,
-                this.properties.precision,
+                precision,
             );
         }
+        if (!tex || precision !== LGraphTexture.REUSE) this._tex = target;
 
         var uvcode = "";
         if (this.properties.uvcode) {
@@ -680,7 +831,7 @@ class LGraphTextureOperation {
 
             try {
                 shader = new GL.Shader(
-                    Shader.SCREEN_VERTEX_SHADER,
+                    GL.Shader.SCREEN_VERTEX_SHADER,
                     final_pixel_code,
                 );
                 this.boxcolor = "#00FF00";
@@ -688,7 +839,7 @@ class LGraphTextureOperation {
                 // console.log?.("Error compiling shader: ", err, final_pixel_code );
                 GL.Shader.dumpErrorToConsole(
                     err,
-                    Shader.SCREEN_VERTEX_SHADER,
+                    GL.Shader.SCREEN_VERTEX_SHADER,
                     final_pixel_code,
                 );
                 this.boxcolor = "#FF0000";
@@ -706,7 +857,7 @@ class LGraphTextureOperation {
 
         var time = this.graph.getTime();
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex, texB], function () {
             gl.disable(gl.DEPTH_TEST);
             gl.disable(gl.CULL_FACE);
             gl.disable(gl.BLEND);
@@ -728,7 +879,8 @@ class LGraphTextureOperation {
                 .draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this._previewTexture = target;
+        this.setOutputData(0, target);
     }
 
     static pixel_shader = `
@@ -857,7 +1009,6 @@ class LGraphTextureShader {
     }
 
     static title = "Shader";
-    static desc = "Texture shader";
     static widgets_info = {
         code: { type: "code", lang: "glsl" },
         precision: { widget: "combo", values: LGraphTexture.MODE_VALUES },
@@ -964,7 +1115,7 @@ class LGraphTextureShader {
 
         this._shader_code = this.properties.code;
         this._shader = new GL.Shader(
-            Shader.SCREEN_VERTEX_SHADER,
+            GL.Shader.SCREEN_VERTEX_SHADER,
             this.properties.code,
         );
         if (!this._shader) {
@@ -1079,6 +1230,24 @@ class LGraphTextureShader {
             gl_FragColor = vec4(color, 1.0);
         }
     `;
+
+    static def = {
+        display_name: "Texture Shader",
+        description: "Run a GLSL fragment shader and draw the result into a texture.",
+        usage: "Edit code. Each uniform you declare becomes an input. A width or height of 0 uses the size of the input texture or the viewport. It works only while an output is connected.",
+        search_aliases: ["fragment shader", "glsl"],
+        properties: {
+            code: { default: LGraphTextureShader.pixel_shader, description: "The fragment shader." },
+            u_value: { default: 1, description: "The value of the uniform u_value." },
+            u_color: { default: [1, 1, 1, 1], description: "The value of the uniform u_color." },
+            width: { default: 512, description: "The width in pixels. 0 uses the input or the viewport." },
+            height: { default: 512, description: "The height in pixels. 0 uses the input or the viewport." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more." },
+        },
+        inputs: [],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Declare uniform float speed; in the code to get an input named speed."],
+    };
 }
 LiteGraph.registerNodeType("texture/shader", LGraphTextureShader);
 
@@ -1107,7 +1276,24 @@ class LGraphTextureScaleOffset {
     };
 
     static title = "Scale/Offset";
-    static desc = "Applies an scaling and offseting";
+    static def = {
+        display_name: "Scale and Offset Texture",
+        description: "Scale and move a texture inside its own size.",
+        usage: "Set or wire scale and offset. A scale above 1 enlarges the picture. Offset is a part of the size, so 0.5 moves it by half. It works only while an output is connected.",
+        search_aliases: ["tile texture", "move texture", "zoom texture"],
+        properties: {
+            offset: { default: new Float32Array([0, 0]), description: "The move while its input is not connected." },
+            scale: { default: new Float32Array([1, 1]), description: "The scale while its input is not connected." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "in", type: "Texture", tooltip: "The texture to change." },
+            { name: "scale", type: "vec2", property: "scale", widget: false, tooltip: "The horizontal and vertical scale." },
+            { name: "offset", type: "vec2", property: "offset", widget: false, tooltip: "The horizontal and vertical move." },
+        ],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["A scale of [0.5, 0.5] on a repeating texture shows it twice in each direction."],
+    };
 
     onExecute() {
         var tex = this.getInputData(0);
@@ -1123,13 +1309,7 @@ class LGraphTextureScaleOffset {
 
         var width = tex.width;
         var height = tex.height;
-        var type =
-            this.precision === LGraphTexture.LOW
-                ? gl.UNSIGNED_BYTE
-                : gl.HIGH_PRECISION_FORMAT;
-        if (this.precision === LGraphTexture.DEFAULT) {
-            type = tex.type;
-        }
+        const type = LGraphTexture.getTextureType(this.properties.precision, tex);
 
         if (
             !this._tex ||
@@ -1226,7 +1406,25 @@ class LGraphTextureWarp {
     };
 
     static title = "Warp";
-    static desc = "Texture warp operation";
+    static def = {
+        display_name: "Warp Texture",
+        description: "Move the pixels of a texture by the colours of another one.",
+        usage: "Connect a warp texture. Its red and green channels push pixels sideways and up; the middle value 0.5 leaves them in place. Use factor for the strength. It works only while an output is connected.",
+        search_aliases: ["displace texture", "distort", "ripple"],
+        properties: {
+            factor: { default: 0.01, description: "The strength while its input is not connected." },
+            scale: { default: [1, 1], description: "The strength of the move per axis." },
+            offset: { default: [0, 0], description: "A move added to every pixel." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, reuse draws into the input and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "in", type: "Texture", tooltip: "The texture to change." },
+            { name: "warp", type: "Texture", tooltip: "The texture whose red and green channels move the pixels." },
+            { name: "factor", type: "number", property: "factor", widget: false, tooltip: "The strength of the move." },
+        ],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Connect a Perlin Noise texture to warp for a wavy picture."],
+    };
 
     onExecute() {
         var tex = this.getInputData(0);
@@ -1255,22 +1453,22 @@ class LGraphTextureWarp {
         //  type = texB.type;
         }
 
+        const precision = this.properties.precision;
+        let target;
         if (!tex && !this._tex) {
-            this._tex = new GL.Texture(width, height, {
-                type:
-                    this.precision === LGraphTexture.LOW
-                        ? gl.UNSIGNED_BYTE
-                        : gl.HIGH_PRECISION_FORMAT,
+            target = new GL.Texture(width, height, {
+                type: LGraphTexture.getTextureType(precision),
                 format: gl.RGBA,
                 filter: gl.LINEAR,
             });
         } else {
-            this._tex = LGraphTexture.getTargetTexture(
+            target = LGraphTexture.getTargetTexture(
                 tex || this._tex,
                 this._tex,
-                this.properties.precision,
+                precision,
             );
         }
+        if (!tex || precision !== LGraphTexture.REUSE) this._tex = target;
 
         var shader = LGraphTextureWarp._shader;
         if (!shader) {
@@ -1287,7 +1485,7 @@ class LGraphTextureWarp {
         uniforms.u_scale.set(this.properties.scale);
         uniforms.u_offset.set(this.properties.offset);
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex, texB], function () {
             gl.disable(gl.DEPTH_TEST);
             gl.disable(gl.CULL_FACE);
             gl.disable(gl.BLEND);
@@ -1301,7 +1499,7 @@ class LGraphTextureWarp {
             shader.uniforms(uniforms).draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader = `
@@ -1341,7 +1539,26 @@ class LGraphTextureToViewport {
     }
 
     static title = "to Viewport";
-    static desc = "Texture to viewport";
+    static def = {
+        display_name: "Draw to Viewport",
+        description: "Draw a texture on the WebGL viewport.",
+        usage: "Connect a texture and set the part of the viewport to fill. Additive adds it to what is already there. The node draws on every step.",
+        search_aliases: ["show on screen", "render texture", "output"],
+        properties: {
+            additive: { default: false, description: "Add the colours to the ones already on the viewport." },
+            antialiasing: { default: false, description: "Smooth jagged edges." },
+            filter: { default: true, description: "Smooth the texture when it is enlarged." },
+            disable_alpha: { default: false, description: "Ignore transparency." },
+            gamma: { default: 1, description: "The gamma correction while its input is not connected. 1 changes nothing." },
+            viewport: { default: [0, 0, 1, 1], description: "The part to fill as x, y, width and height, each from 0 to 1." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The texture to draw." },
+            { name: "gamma", type: "number", property: "gamma", widget: false, optional: true, tooltip: "The gamma correction to apply." },
+        ],
+        outputs: [],
+        examples: ["A viewport of [0, 0, 0.5, 0.5] draws the texture in one quarter of the screen."],
+    };
 
     static _prev_viewport = new Float32Array(4);
 
@@ -1502,7 +1719,20 @@ class LGraphTextureCopy {
     }
 
     static title = "Copy";
-    static desc = "Copy Texture";
+    static def = {
+        display_name: "Copy Texture",
+        description: "Copy a texture, with another size or number format if needed.",
+        usage: "Connect a texture. A size of 0 keeps the size of the input. It works only while an output is connected.",
+        search_aliases: ["duplicate texture", "keep frame"],
+        properties: {
+            size: { default: 0, description: "The width and height in pixels. 0 keeps the size." },
+            generate_mipmaps: { default: false, description: "Create the smaller versions used when it is drawn small." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to copy." }],
+        outputs: [{ name: "", type: "Texture", tooltip: "The copy." }],
+        examples: ["Copy a texture before a node that draws over it."],
+    };
 
     static widgets_info = {
         size: {
@@ -1589,7 +1819,20 @@ class LGraphTextureDownsample {
     }
 
     static title = "Downsample";
-    static desc = "Downsample Texture";
+    static def = {
+        display_name: "Shrink Texture",
+        description: "Halve a 2D texture's dimensions per iteration using a four-sample average.",
+        usage: "Set iterations for how many times to halve the size. Each pass averages four pixels, so details fade evenly. It works only while an output is connected.",
+        search_aliases: ["half size", "smaller texture", "downscale"],
+        properties: {
+            iterations: { default: 1, description: "How many times to halve the size." },
+            generate_mipmaps: { default: false, description: "Create the smaller versions used when it is drawn small." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to shrink." }],
+        outputs: [{ name: "", type: "Texture", tooltip: "The smaller texture." }],
+        examples: ["With iterations 2, a texture of 512 by 512 becomes 128 by 128."],
+    };
 
     static widgets_info = {
         iterations: { type: "number", step: 1, precision: 0, min: 0 },
@@ -1598,9 +1841,6 @@ class LGraphTextureDownsample {
 
     onExecute() {
         var tex = this.getInputData(0);
-        if (!tex && !this._temp_texture) {
-            return;
-        }
 
         if (!this.isOutputConnected(0)) {
             return;
@@ -1635,8 +1875,6 @@ class LGraphTextureDownsample {
         var iterations = this.properties.iterations || 1;
 
         var origin = tex;
-        var target = null;
-
         var temp = [];
         var options = {
             type: type,
@@ -1646,48 +1884,56 @@ class LGraphTextureDownsample {
         var offset = vec2.create();
         var uniforms = {u_offset: offset};
 
-        if (this._texture) {
-            GL.Texture.releaseTemporary(this._texture);
-        }
-
-        for (let i = 0; i < iterations; ++i) {
-            offset[0] = 1 / width;
-            offset[1] = 1 / height;
-            width = Math.max(1, width >> 1);
-            height = Math.max(1, height >> 1);
-            target = GL.Texture.getTemporary(width, height, options);
-            temp.push(target);
-            var magFilter = origin.magFilter;
-            origin.setParameter(GL.TEXTURE_MAG_FILTER, GL.NEAREST);
-            try {
-                origin.copyTo(target, shader, uniforms);
-            } finally {
-                origin.setParameter(GL.TEXTURE_MAG_FILTER, magFilter);
+        const context = gl;
+        try {
+            for (let i = 0; i < iterations; ++i) {
+                offset[0] = 1 / width;
+                offset[1] = 1 / height;
+                width = Math.max(1, width >> 1);
+                height = Math.max(1, height >> 1);
+                const target = GL.Texture.getTemporary(width, height, options);
+                temp.push(target);
+                const magFilter = origin.magFilter;
+                origin.setParameter(GL.TEXTURE_MAG_FILTER, GL.NEAREST);
+                try {
+                    origin.copyTo(target, shader, uniforms);
+                } finally {
+                    origin.setParameter(GL.TEXTURE_MAG_FILTER, magFilter);
+                }
+                origin = target;
+                if (width === 1 && height === 1) break;
             }
-            if (width == 1 && height == 1) {
-                break;
-            } // nothing else to do
-            origin = target;
+
+            const generateMipmaps = this.properties.generate_mipmaps &&
+                (gl.webgl_version > 1 || (GL.isPowerOfTwo(width) && GL.isPowerOfTwo(height)));
+            origin.setParameter(GL.TEXTURE_MIN_FILTER, generateMipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+            if (generateMipmaps) {
+                origin.bind(0);
+                try {
+                    gl.generateMipmap(origin.texture_type);
+                } finally {
+                    origin.unbind(0);
+                }
+            }
+
+            // The input can be our previous output through a feedback path.
+            this.setOutputData(0, origin);
+            this.releaseOutputTexture();
+            this._texture = temp.pop();
+        } finally {
+            for (const texture of temp) GL.Texture.releaseTemporary(texture, texture.gl || context);
         }
+    }
 
-        // keep the last texture used
-        this._texture = temp.pop();
-
-        // free the rest
-        for (let i = 0; i < temp.length; ++i) {
-            GL.Texture.releaseTemporary(temp[i]);
+    releaseOutputTexture() {
+        if (this._texture) {
+            GL.Texture.releaseTemporary(this._texture, this._texture.gl);
+            this._texture = null;
         }
+    }
 
-        var generateMipmaps = this.properties.generate_mipmaps &&
-            (gl.webgl_version > 1 || (GL.isPowerOfTwo(width) && GL.isPowerOfTwo(height)));
-        this._texture.setParameter(GL.TEXTURE_MIN_FILTER, generateMipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-        if (generateMipmaps) {
-            this._texture.bind(0);
-            gl.generateMipmap(this._texture.texture_type);
-            this._texture.unbind(0);
-        }
-
-        this.setOutputData(0, this._texture);
+    onRemoved() {
+        this.releaseOutputTexture();
     }
 
     static pixel_shader = `
@@ -1720,7 +1966,20 @@ class LGraphTextureResize {
     }
 
     static title = "Resize";
-    static desc = "Resize Texture";
+    static def = {
+        display_name: "Resize Texture",
+        description: "Draw a texture at another size.",
+        usage: "Set size to a width and height in pixels. The picture is stretched to fit. It works only while an output is connected.",
+        search_aliases: ["scale texture", "change resolution"],
+        properties: {
+            size: { default: [512, 512], description: "The width and height in pixels." },
+            generate_mipmaps: { default: false, description: "Create the smaller versions used when it is drawn small." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to resize." }],
+        outputs: [{ name: "", type: "Texture", tooltip: "The resized texture." }],
+        examples: ["A size of [256, 128] gives a texture twice as wide as high."],
+    };
 
     static widgets_info = {
         iterations: { type: "number", step: 1, precision: 0, min: 0 },
@@ -1794,11 +2053,27 @@ class LGraphTextureAverage {
     }
 
     static title = "Average";
-    static desc =
-        "Compute a partial average (32 random samples) of a texture and stores it as a 1x1 pixel texture.\n If high_quality is true, then it generates the mipmaps first and reads from the lower one.";
+    static def = {
+        display_name: "Average Colour",
+        description: "Get the average colour and brightness of a texture.",
+        usage: "The fast mode samples 32 random points. Turn high_quality on to average the whole texture. Reading avg or lum brings the result back from the graphics card, which can slow the graph down.",
+        search_aliases: ["mean color", "brightness", "luminance"],
+        properties: {
+            use_previous_frame: { default: true, description: "Let a host that announces its frames measure before it draws. Other hosts measure on every step." },
+            high_quality: { default: false, description: "Average the whole texture instead of 32 points." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to measure." }],
+        outputs: [
+            { name: "tex", type: "Texture", tooltip: "A texture of one pixel with the average colour." },
+            { name: "avg", type: "vec4", tooltip: "The average colour as numbers." },
+            { name: "lum", type: "number", tooltip: "The average brightness." },
+        ],
+        examples: ["Connect lum to avg of Tone Mapping to adapt the exposure to the scene."],
+    };
 
     onExecute() {
-        if (!this.properties.use_previous_frame) {
+        // a host that announces its frames has measured already (onPreRenderExecute)
+        if (!this.properties.use_previous_frame || !this._hostMeasures) {
             this.updateAverage();
         }
 
@@ -1810,6 +2085,7 @@ class LGraphTextureAverage {
 
     // executed before rendering the frame
     onPreRenderExecute() {
+        this._hostMeasures = true;
         this.updateAverage();
     }
 
@@ -1832,8 +2108,8 @@ class LGraphTextureAverage {
                 GL.Shader.SCREEN_VERTEX_SHADER,
                 LGraphTextureAverage.pixel_shader,
             );
-            // creates 256 random numbers and stores them in two mat4
-            var samples = new Float32Array(16);
+            // x and y of the 16 sample points (mirrored in the shader), one mat4 each
+            var samples = new Float32Array(32);
             for (var i = 0; i < samples.length; ++i) {
                 samples[i] = Math.random(); // poorly distributed samples
             }
@@ -1882,7 +2158,7 @@ class LGraphTextureAverage {
 
         var shader = LGraphTextureAverage._shader;
         var uniforms = this._uniforms;
-        uniforms.u_mipmap_offset = this.properties.mipmap_offset;
+        if (Number.isFinite(this.properties.mipmap_offset)) uniforms.u_mipmap_offset = this.properties.mipmap_offset;
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
         this._temp_texture.drawTo(function () {
@@ -1942,7 +2218,19 @@ class LGraphTextureMinMax {
     }
 
     static title = "MinMax";
-    static desc = "Per-channel minimum, maximum, and average of a 2D texture.";
+    static def = {
+        display_name: "Texture Minimum and Maximum",
+        description: "Per-channel minimum, maximum, and average of a 2D texture.",
+        usage: "Connect a 2D texture and read min, max and avg. It reads the result back from the graphics card, which can slow the graph down.",
+        search_aliases: ["darkest", "brightest", "histogram range"],
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to measure." }],
+        outputs: [
+            { name: "min", type: "vec4", tooltip: "The lowest value of each channel." },
+            { name: "max", type: "vec4", tooltip: "The highest value of each channel." },
+            { name: "avg", type: "vec4", tooltip: "The average of each channel." },
+        ],
+        examples: ["A black texture with one white pixel gives a max of 1 in each channel."],
+    };
 
     onStop() {
         for (const chain of this._chains) chain.splice(0).forEach((target) => target.delete());
@@ -2063,7 +2351,21 @@ class LGraphTextureTemporalSmooth {
     }
 
     static title = "Smooth";
-    static desc = "Smooth texture over time";
+    static def = {
+        display_name: "Smooth over Time",
+        description: "Blend each frame of a texture with the frames before it.",
+        usage: "Set factor to how much of the previous result to keep: 0 shows only the new frame and values near 1 leave long trails. It works only while an output is connected.",
+        search_aliases: ["motion blur", "trails", "accumulate frames"],
+        properties: {
+            factor: { default: 0.5, description: "How much to keep while its input is not connected." },
+        },
+        inputs: [
+            { name: "in", type: "Texture", tooltip: "The new frame." },
+            { name: "factor", type: "Number", property: "factor", widget: false, tooltip: "How much of the previous result to keep." },
+        ],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The blended texture." }],
+        examples: ["With factor 0.9, a moving light leaves a fading trail."],
+    };
 
     onExecute() {
         var tex = this.getInputData(0);
@@ -2152,7 +2454,22 @@ class LGraphTextureLinearAvgSmooth {
     }
 
     static title = "Lineal Avg Smooth";
-    static desc = "Smooth texture linearly over time";
+    static def = {
+        display_name: "Average over Frames",
+        description: "Average the colour of a texture over its latest frames.",
+        usage: "Connect a texture of one pixel, such as the result of Average Colour. Set samples to the number of frames, up to 64, and frames_interval to skip frames. It works only while an output is connected.",
+        search_aliases: ["rolling average", "moving average"],
+        properties: {
+            samples: { default: 64, description: "How many frames to average, up to 64." },
+            frames_interval: { default: 1, description: "Take a sample every this many frames." },
+        },
+        inputs: [{ name: "in", type: "Texture", tooltip: "The texture to sample." }],
+        outputs: [
+            { name: "avg", type: "Texture", tooltip: "A texture of one pixel with the average." },
+            { name: "array", type: "Texture", tooltip: "A texture with one pixel per sample." },
+        ],
+        examples: ["Average the brightness of 64 frames to avoid sudden exposure changes."],
+    };
 
     static ["@samples"] = {
         type: "number",
@@ -2277,7 +2594,15 @@ class LGraphImageToTexture {
     }
 
     static title = "Image to Texture";
-    static desc = "Uploads an image to the GPU";
+    static def = {
+        display_name: "Image to Texture",
+        description: "Copy an image or canvas to a texture.",
+        usage: "Connect an image, a canvas or a video. It is copied to the graphics card on every step, so large pictures cost time.",
+        search_aliases: ["upload image", "canvas to texture"],
+        inputs: [{ name: "Image", type: "image", tooltip: "The image, canvas or video." }],
+        outputs: [{ name: "", type: "Texture", tooltip: "The texture." }],
+        examples: ["Connect the frame of Load Image to use the picture with the texture nodes."],
+    };
     // LGraphImageToTexture.widgets_info = { size: { widget:"combo", values:[0,32,64,128,256,512,1024,2048]} };
 
     onExecute() {
@@ -2345,7 +2670,7 @@ class LGraphTextureLUT {
     static initShader() {
         if (LGraphTextureLUT._shader) return;
         LGraphTextureLUT._shader = new GL.Shader(
-            Shader.SCREEN_VERTEX_SHADER,
+            GL.Shader.SCREEN_VERTEX_SHADER,
             LGraphTextureLUT.pixel_shader,
         );
     }
@@ -2356,7 +2681,25 @@ class LGraphTextureLUT {
     };
 
     static title = "LUT";
-    static desc = "Apply LUT to Texture";
+    static def = {
+        display_name: "Apply Colour Table",
+        description: "Change the colours of a texture with a colour lookup table.",
+        usage: "Connect a 512 by 512 lookup texture or name one in texture. Intensity mixes the result with the original. Without a table the texture passes through. It works only while an output is connected.",
+        search_aliases: ["lookup table", "color grading", "lut"],
+        properties: {
+            enabled: { default: true, description: "Apply the table." },
+            intensity: { default: 1, description: "The strength while its input is not connected." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, reuse draws into the input and pass through gives the input unchanged." },
+            texture: { default: null, description: "The name of the lookup texture while its input is not connected." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The texture to change." },
+            { name: "LUT", type: "Texture", tooltip: "The lookup texture." },
+            { name: "Intensity", type: "number", property: "intensity", widget: false, tooltip: "How strong the effect is, from 0 to 1." },
+        ],
+        outputs: [{ name: "", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Use a warm colour table with intensity 0.5 for a light tint."],
+    };
 
     onExecute() {
         if (!this.isOutputConnected(0)) {
@@ -2397,15 +2740,17 @@ class LGraphTextureLUT {
         const intensity = this.getInputOrProperty("Intensity", "intensity");
         if (intensity == null) return this.setOutputData(0, undefined);
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         // var mesh = GL.Mesh.getScreenQuad();
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex, lut_tex], function () {
             lut_tex.bind(1);
             tex.toViewport(LGraphTextureLUT._shader, {
                 u_texture: 0,
@@ -2414,7 +2759,7 @@ class LGraphTextureLUT {
             });
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader =
@@ -2482,7 +2827,7 @@ class LGraphTextureEncode {
     static initShader() {
         if (LGraphTextureEncode._shader) return;
         LGraphTextureEncode._shader = new GL.Shader(
-            Shader.SCREEN_VERTEX_SHADER,
+            GL.Shader.SCREEN_VERTEX_SHADER,
             LGraphTextureEncode.pixel_shader,
         );
     }
@@ -2493,7 +2838,30 @@ class LGraphTextureEncode {
     };
 
     static title = "Encode";
-    static desc = "Apply a texture atlas to encode a texture";
+    static def = {
+        display_name: "Draw with Symbols",
+        description: "Redraw a texture with symbols from an atlas, such as letters.",
+        usage: "Connect an atlas of symbols ordered from dark to bright, or name one in texture. Each cell takes the symbol that matches its brightness. Without an atlas the texture passes through. It works only while an output is connected.",
+        search_aliases: ["ascii art", "mosaic", "symbols"],
+        properties: {
+            enabled: { default: true, description: "Apply the effect." },
+            num_row_symbols: { default: 4, description: "How many symbols are in each row of the atlas." },
+            symbol_size: { default: 16, description: "The size of a symbol on the result, in pixels." },
+            brightness: { default: 1, description: "Multiplies the brightness before a symbol is chosen." },
+            colorize: { default: false, description: "Tint the symbols with the colours of the texture." },
+            filter: { default: false, description: "Smooth the symbols." },
+            invert: { default: false, description: "Use the symbols from bright to dark." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+            generate_mipmaps: { default: false, description: "Create the smaller versions used when it is drawn small." },
+            texture: { default: null, description: "The name of the atlas while its input is not connected." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The texture to change." },
+            { name: "Atlas", type: "Texture", tooltip: "The texture that holds the symbols." },
+        ],
+        outputs: [{ name: "", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["An atlas of 16 characters turns a video into letters."],
+    };
 
     onExecute() {
         if (!this.isOutputConnected(0)) return;
@@ -2536,7 +2904,7 @@ class LGraphTextureEncode {
             });
             gl.disable(gl.DEPTH_TEST);
             gl.disable(gl.BLEND);
-            this._tex.drawTo(function() {
+            LGraphTexture._drawToTexture(this._tex, [tex, atlas], function() {
                 atlas.bind(1);
                 tex.toViewport(LGraphTextureEncode._shader, uniforms);
             });
@@ -2608,13 +2976,26 @@ class LGraphTextureChannels {
     static initShader() {
         if (LGraphTextureChannels._shader) return;
         LGraphTextureChannels._shader = new GL.Shader(
-            Shader.SCREEN_VERTEX_SHADER,
+            GL.Shader.SCREEN_VERTEX_SHADER,
             LGraphTextureChannels.pixel_shader,
         );
     }
 
     static title = "Texture to Channels";
-    static desc = "Split texture channels";
+    static def = {
+        display_name: "Split Texture Channels",
+        description: "Split a texture into separate red, green, blue and alpha textures.",
+        usage: "Connect a texture and use the channels you need. Each result is a grey picture. Channels without a connection cost nothing.",
+        search_aliases: ["rgb split", "separate channels"],
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to split." }],
+        outputs: [
+            { name: "R", type: "Texture", tooltip: "The red channel." },
+            { name: "G", type: "Texture", tooltip: "The green channel." },
+            { name: "B", type: "Texture", tooltip: "The blue channel." },
+            { name: "A", type: "Texture", tooltip: "The alpha channel." },
+        ],
+        examples: ["Use A to see which parts of a picture are transparent."],
+    };
 
     onExecute() {
         var texA = this.getInputData(0);
@@ -2725,7 +3106,27 @@ class LGraphChannelsTexture {
     }
 
     static title = "Channels to Texture";
-    static desc = "Split texture channels";
+    static def = {
+        display_name: "Combine Texture Channels",
+        description: "Combine separate red, green, blue and alpha inputs into one texture.",
+        usage: "Connect one texture per channel. A channel without a texture is white. R, G, B and A in the settings multiply each channel.",
+        search_aliases: ["rgb merge", "join channels"],
+        properties: {
+            precision: { default: 2, description: "The number format of the result: default and low use 8 bits per channel, high uses more." },
+            R: { default: 1, description: "Multiplies the red channel." },
+            G: { default: 1, description: "Multiplies the green channel." },
+            B: { default: 1, description: "Multiplies the blue channel." },
+            A: { default: 1, description: "Multiplies the alpha channel." },
+        },
+        inputs: [
+            { name: "R", type: "Texture", tooltip: "The texture for the red channel." },
+            { name: "G", type: "Texture", tooltip: "The texture for the green channel." },
+            { name: "B", type: "Texture", tooltip: "The texture for the blue channel." },
+            { name: "A", type: "Texture", tooltip: "The texture for the alpha channel." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Swap red and blue by connecting them the other way round."],
+    };
     static widgets_info = {
         precision: {
             widget: "combo",
@@ -2746,7 +3147,7 @@ class LGraphChannelsTexture {
         var mesh = GL.Mesh.getScreenQuad();
         if (!LGraphChannelsTexture._shader) {
             LGraphChannelsTexture._shader = new GL.Shader(
-                Shader.SCREEN_VERTEX_SHADER,
+                GL.Shader.SCREEN_VERTEX_SHADER,
                 LGraphChannelsTexture.pixel_shader,
             );
         }
@@ -2815,6 +3216,7 @@ class LGraphTextureColor {
     constructor() {
         this.addOutput("Texture", "Texture");
 
+        this._sampledColor = vec4.create();
         this._tex_color = vec4.create();
         this.properties = {
             color: vec4.create(),
@@ -2823,7 +3225,26 @@ class LGraphTextureColor {
     }
 
     static title = "Color";
-    static desc = "Generates a 1x1 texture with a constant color";
+    static def = {
+        display_name: "Colour Texture",
+        description: "Make a texture of one pixel with one colour.",
+        usage: "Optional channel inputs override the saved color for the current sample. Disconnect them to restore the saved color.",
+        search_aliases: ["solid color", "fill"],
+        properties: {
+            color: { default: new Float32Array([0, 0, 0, 0]), description: "The colour as red, green, blue and alpha." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more." },
+        },
+        inputs: [
+            { name: "RGB", type: "vec3", optional: true, tooltip: "Red, green and blue together." },
+            { name: "RGBA", type: "vec4", optional: true, tooltip: "Red, green, blue and alpha together." },
+            { name: "R", type: "number", optional: true, tooltip: "The red channel." },
+            { name: "G", type: "number", optional: true, tooltip: "The green channel." },
+            { name: "B", type: "number", optional: true, tooltip: "The blue channel." },
+            { name: "A", type: "number", optional: true, tooltip: "The alpha channel." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The texture." }],
+        examples: ["Mix a picture with a red Colour Texture to tint it."],
+    };
 
     static widgets_info = {
         precision: {
@@ -2833,7 +3254,7 @@ class LGraphTextureColor {
     };
 
     onDrawBackground(ctx) {
-        var c = this.properties.color;
+        const c = this.inputs?.some(input => input.link != null) ? this._sampledColor : this.properties.color;
         ctx.fillStyle =
             "rgb(" +
             Math.floor(clamp(c[0], 0, 1) * 255) +
@@ -2855,26 +3276,33 @@ class LGraphTextureColor {
                 ? gl.HIGH_PRECISION_FORMAT
                 : gl.UNSIGNED_BYTE;
 
-        if (!this._tex || this._tex.type != type) {
+        const needsTexture = !this._tex || this._tex.type !== type;
+        if (needsTexture) {
             this._tex = new GL.Texture(1, 1, {
                 format: gl.RGBA,
                 type: type,
                 minFilter: gl.NEAREST,
             });
         }
-        var color = this.properties.color;
+        const color = this._sampledColor;
+        color.set(this.properties.color);
 
         if (this.inputs) {
             for (var i = 0; i < this.inputs.length; i++) {
                 var input = this.inputs[i];
                 var v = this.getInputData(i);
-                if (v === undefined) {
+                if (v == null) {
                     continue;
                 }
                 switch (input.name) {
                     case "RGB":
                     case "RGBA":
-                        color.set(v);
+                        if (v.length >= 3) {
+                            color[0] = v[0];
+                            color[1] = v[1];
+                            color[2] = v[2];
+                            if (input.name === "RGBA" && v.length >= 4) color[3] = v[3];
+                        }
                         break;
                     case "R":
                         color[0] = v;
@@ -2892,7 +3320,7 @@ class LGraphTextureColor {
             }
         }
 
-        if (vec4.sqrDist(this._tex_color, color) > 0.001) {
+        if (needsTexture || vec4.sqrDist(this._tex_color, color) > 0.001) {
             this._tex_color.set(color);
             this._tex.fill(color);
         }
@@ -2940,13 +3368,33 @@ class LGraphTextureGradient {
     static initShader() {
         if (LGraphTextureGradient._shader) return;
         LGraphTextureGradient._shader = new GL.Shader(
-            Shader.SCREEN_VERTEX_SHADER,
+            GL.Shader.SCREEN_VERTEX_SHADER,
             LGraphTextureGradient.pixel_shader,
         );
     }
 
     static title = "Gradient";
-    static desc = "Generates a gradient";
+    static def = {
+        display_name: "Gradient Texture",
+        description: "Draw a gradient between two colours.",
+        usage: "Set or wire the colours A and B. Turn the gradient with angle, in degrees, and make it shorter with a larger scale.",
+        search_aliases: ["color ramp", "fade"],
+        properties: {
+            angle: { default: 0, description: "The direction while its input is not connected." },
+            scale: { default: 1, description: "The scale while its input is not connected." },
+            A: { default: [0, 0, 0], description: "The first colour while its input is not connected." },
+            B: { default: [1, 1, 1], description: "The second colour while its input is not connected." },
+            texture_size: { default: 32, description: "The width and height in pixels." },
+        },
+        inputs: [
+            { name: "A", type: "color", property: "A", widget: false, tooltip: "The first colour." },
+            { name: "B", type: "color", property: "B", widget: false, tooltip: "The second colour." },
+            { name: "angle", type: "number", property: "angle", widget: false, optional: true, tooltip: "The direction in degrees." },
+            { name: "scale", type: "number", property: "scale", widget: false, optional: true, tooltip: "How often the gradient fits. Larger values make it shorter." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The gradient." }],
+        examples: ["Black, white and an angle of 90 give a vertical gradient."],
+    };
     static ["@A"] = { type: "color" };
     static ["@B"] = { type: "color" };
     static ["@texture_size"] = {
@@ -3046,7 +3494,26 @@ class LGraphTextureMix {
     }
 
     static title = "Mix";
-    static desc = "Generates a texture mixing two textures";
+    static def = {
+        display_name: "Mix Textures",
+        description: "Blend two textures.",
+        usage: "Set factor from 0 for A to 1 for B, or connect a Mixer texture to choose per pixel. Both textures are needed. It works only while an output is connected.",
+        search_aliases: ["blend", "crossfade", "mask"],
+        properties: {
+            factor: { default: 0.5, description: "How much of B to use while its input is not connected." },
+            size_from_biggest: { default: true, description: "Use the size of B when it is wider than A." },
+            invert: { default: false, description: "Swap A and B." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, reuse draws into the input and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "A", type: "Texture", tooltip: "The texture at factor 0." },
+            { name: "B", type: "Texture", tooltip: "The texture at factor 1." },
+            { name: "Mixer", type: "Texture", tooltip: "A texture that sets the factor of each pixel." },
+            { name: "factor", type: "number", property: "factor", widget: false, optional: true, tooltip: "How much of B to use." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["With factor 0.5 both textures show at half strength."],
+    };
 
     static widgets_info = {
         precision: {
@@ -3076,13 +3543,15 @@ class LGraphTextureMix {
 
         const factor = this.getInputOrProperty("factor");
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             this.properties.size_from_biggest && texB.width > texA.width
                 ? texB
                 : texA,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -3094,7 +3563,7 @@ class LGraphTextureMix {
             shader = LGraphTextureMix._shader_tex;
             if (!shader) {
                 shader = LGraphTextureMix._shader_tex = new GL.Shader(
-                    Shader.SCREEN_VERTEX_SHADER,
+                    GL.Shader.SCREEN_VERTEX_SHADER,
                     LGraphTextureMix.pixel_shader,
                     { MIX_TEX: "" },
                 );
@@ -3103,7 +3572,7 @@ class LGraphTextureMix {
             shader = LGraphTextureMix._shader_factor;
             if (!shader) {
                 shader = LGraphTextureMix._shader_factor = new GL.Shader(
-                    Shader.SCREEN_VERTEX_SHADER,
+                    GL.Shader.SCREEN_VERTEX_SHADER,
                     LGraphTextureMix.pixel_shader,
                 );
             }
@@ -3113,7 +3582,7 @@ class LGraphTextureMix {
 
         var invert = this.properties.invert;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [texA, texB, texMix], function () {
             texA.bind(invert ? 1 : 0);
             texB.bind(invert ? 0 : 1);
             if (texMix) {
@@ -3122,7 +3591,7 @@ class LGraphTextureMix {
             shader.uniforms(uniforms).draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     onGetInputs() {
@@ -3172,13 +3641,27 @@ class LGraphTextureEdges {
     static initShader() {
         if (LGraphTextureEdges._shader) return;
         LGraphTextureEdges._shader = new GL.Shader(
-            Shader.SCREEN_VERTEX_SHADER,
+            GL.Shader.SCREEN_VERTEX_SHADER,
             LGraphTextureEdges.pixel_shader,
         );
     }
 
     static title = "Edges";
-    static desc = "Detects edges";
+    static def = {
+        display_name: "Find Edges",
+        description: "Draw the edges of a texture.",
+        usage: "Use factor to make edges stronger. Turn threshold on for plain black and white. Invert draws dark lines on white. It works only while an output is connected.",
+        search_aliases: ["outline", "edge detection", "contours"],
+        properties: {
+            invert: { default: true, description: "Draw dark edges on a light background." },
+            threshold: { default: false, description: "Use only full or no colour in each channel." },
+            factor: { default: 1, description: "How strong the edges are." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, reuse draws into the input and pass through gives the input unchanged." },
+        },
+        inputs: [{ name: "Tex.", type: "Texture", tooltip: "The texture to read." }],
+        outputs: [{ name: "Edges", type: "Texture", tooltip: "A texture with the edges." }],
+        examples: ["Turn threshold on for a drawing made of outlines."],
+    };
 
     static widgets_info = {
         precision: {
@@ -3203,11 +3686,13 @@ class LGraphTextureEdges {
             return;
         }
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -3218,7 +3703,7 @@ class LGraphTextureEdges {
         var factor = this.properties.factor;
         var threshold = this.properties.threshold ? 1 : 0;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex], function () {
             tex.bind(0);
             shader
                 .uniforms({
@@ -3231,7 +3716,7 @@ class LGraphTextureEdges {
                 .draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader =
@@ -3287,7 +3772,25 @@ class LGraphTextureDepthRange {
     }
 
     static title = "Depth Range";
-    static desc = "Generates a texture with a depth range";
+    static def = {
+        display_name: "Depth Range",
+        description: "Make a mask from a depth texture, dark near a chosen distance.",
+        usage: "Connect a depth texture. The result is 0 at distance, rises to 1 at the edge of range and stays 1 outside. Turn only_depth on to get the depth itself. It works only while an output is connected.",
+        search_aliases: ["focus", "depth of field", "depth mask"],
+        properties: {
+            distance: { default: 100, description: "The distance while its input is not connected." },
+            range: { default: 50, description: "The range while its input is not connected." },
+            only_depth: { default: false, description: "Give the depth instead of the mask." },
+            high_precision: { default: false, description: "Use a more precise number format." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "A depth texture." },
+            { name: "Distance", type: "number", property: "distance", widget: false, tooltip: "The distance in focus." },
+            { name: "Range", type: "number", property: "range", widget: false, tooltip: "How far the focus reaches." },
+        ],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The mask." }],
+        examples: ["Connect the result to Mask of Bokeh to blur what is out of focus."],
+    };
 
     onExecute() {
         if (!this.isOutputConnected(0)) {
@@ -3335,11 +3838,11 @@ class LGraphTextureDepthRange {
         var mesh = GL.Mesh.getScreenQuad();
         if (!LGraphTextureDepthRange._shader) {
             LGraphTextureDepthRange._shader = new GL.Shader(
-                Shader.SCREEN_VERTEX_SHADER,
+                GL.Shader.SCREEN_VERTEX_SHADER,
                 LGraphTextureDepthRange.pixel_shader,
             );
             LGraphTextureDepthRange._shader_onlydepth = new GL.Shader(
-                Shader.SCREEN_VERTEX_SHADER,
+                GL.Shader.SCREEN_VERTEX_SHADER,
                 LGraphTextureDepthRange.pixel_shader,
                 { ONLY_DEPTH: "" },
             );
@@ -3426,7 +3929,19 @@ class LGraphTextureLinearDepth {
     };
 
     static title = "Linear Depth";
-    static desc = "Creates a color texture with linear depth";
+    static def = {
+        display_name: "Linear Depth",
+        description: "Turn a depth texture into even steps from near to far.",
+        usage: "Connect a depth texture from a 3D view. Its near and far planes are used when it has them, otherwise 0.1 and 1000. Invert makes near parts bright. It works only while an output is connected.",
+        search_aliases: ["depth buffer", "z buffer", "distance"],
+        properties: {
+            precision: { default: 2, description: "The number format of the result: default and low use 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+            invert: { default: false, description: "Make near parts bright and far parts dark." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "A depth texture." }],
+        outputs: [{ name: "Texture", type: "Texture", tooltip: "The depth, from 0 near to 1 far." }],
+        examples: ["Use the result as a Mixer in Mix Textures to add fog."],
+    };
 
     onExecute() {
         if (!this.isOutputConnected(0)) {
@@ -3541,7 +4056,26 @@ class LGraphTextureBlur {
     }
 
     static title = "Blur";
-    static desc = "Blur a texture";
+    static def = {
+        display_name: "Blur Texture",
+        description: "Blur a texture.",
+        usage: "Raise iterations for a wider blur and set scale to blur one direction more. An iterations of 0 passes the texture through. It works only while an output is connected.",
+        search_aliases: ["soften", "gaussian", "smooth"],
+        properties: {
+            intensity: { default: 1, description: "The strength while its input is not connected." },
+            iterations: { default: 1, description: "The passes while their input is not connected." },
+            preserve_aspect: { default: false, description: "Correct the blur for the shape of the view." },
+            scale: { default: [1, 1], description: "The size of the blur per axis." },
+            precision: { default: 2, description: "Saved for old graphs. The result has the number format of the input." },
+        },
+        inputs: [
+            { name: "Texture", type: "Texture", tooltip: "The texture to blur." },
+            { name: "Iterations", type: "number", property: "iterations", widget: false, tooltip: "How many passes to run." },
+            { name: "Intensity", type: "number", property: "intensity", widget: false, tooltip: "How strong each pass is." },
+        ],
+        outputs: [{ name: "Blurred", type: "Texture", tooltip: "The blurred texture." }],
+        examples: ["A scale of [1, 0] blurs only sideways."],
+    };
 
     static widgets_info = {
         precision: {
@@ -3891,7 +4425,38 @@ class LGraphTextureGlow {
     }
 
     static title = "Glow";
-    static desc = "Filters a texture giving it a glow effect";
+    static def = {
+        display_name: "Glow",
+        description: "Add a glow around the bright parts of a texture.",
+        usage: "Raise threshold so that only bright parts glow. Iterations and persistence set how far the glow spreads. Connect dirt to show marks on the lens.",
+        search_aliases: ["bloom", "shine", "light bleed"],
+        properties: {
+            enabled: { default: true, description: "Apply the glow." },
+            intensity: { default: 1, description: "How strong the glow is." },
+            persistence: { default: 0.99, description: "How much of the glow each wider pass keeps." },
+            iterations: { default: 16, description: "How many passes to run." },
+            threshold: { default: 0, description: "How bright a pixel must be to glow." },
+            scale: { default: 1, description: "How far each pass spreads." },
+            dirt_factor: { default: 0.5, description: "How strongly the dirt shows." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "in", type: "Texture", tooltip: "The texture to change." },
+            { name: "dirt", type: "Texture", tooltip: "A texture of marks that shows inside the glow." },
+            { name: "enabled", type: "boolean", optional: true, tooltip: "Applies the glow while true." },
+            { name: "threshold", type: "number", optional: true, tooltip: "How bright a pixel must be to glow." },
+            { name: "intensity", type: "number", optional: true, tooltip: "How strong the glow is." },
+            { name: "persistence", type: "number", optional: true, tooltip: "How much of the glow each wider pass keeps." },
+            { name: "iterations", type: "number", optional: true, tooltip: "How many passes to run." },
+            { name: "dirt_factor", type: "number", optional: true, tooltip: "How strongly the dirt shows." },
+        ],
+        outputs: [
+            { name: "out", type: "Texture", tooltip: "The texture with the glow." },
+            { name: "glow", type: "Texture", tooltip: "The glow alone." },
+            { name: "average", type: "Texture", optional: true, tooltip: "A texture of one pixel with the average colour." },
+        ],
+        examples: ["With threshold 0.8, only lamps and highlights glow."],
+    };
 
     static widgets_info = {
         iterations: {
@@ -4028,7 +4593,19 @@ LiteGraph.registerNodeType("texture/glow", LGraphTextureGlow);
 class LGraphTextureKuwaharaFilter {
 
     static title = "Kuwahara Filter";
-    static desc = "Filters a texture giving an artistic oil canvas painting";
+    static def = {
+        display_name: "Oil Painting",
+        description: "Give a texture the look of an oil painting.",
+        usage: "Raise radius for larger strokes. High values are slow. A radius of 0 passes the texture through. It works only while an output is connected.",
+        search_aliases: ["kuwahara", "painting", "artistic filter"],
+        properties: {
+            intensity: { default: 1, description: "How strong the effect is, from 0 to 1." },
+            radius: { default: 5, description: "The size of the strokes in pixels." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to change." }],
+        outputs: [{ name: "Filtered", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["A radius of 5 turns a photo into broad strokes of colour."],
+    };
 
     constructor() {
         this.addInput("Texture", "Texture");
@@ -4090,7 +4667,7 @@ class LGraphTextureKuwaharaFilter {
 
         if (!LGraphTextureKuwaharaFilter._shaders[radius]) {
             LGraphTextureKuwaharaFilter._shaders[radius] = new GL.Shader(
-                Shader.SCREEN_VERTEX_SHADER,
+                GL.Shader.SCREEN_VERTEX_SHADER,
                 LGraphTextureKuwaharaFilter.pixel_shader,
                 { RADIUS: radius.toFixed(0) },
             );
@@ -4219,7 +4796,22 @@ LiteGraph.registerNodeType("texture/kuwahara", LGraphTextureKuwaharaFilter);
 class LGraphTextureXDoGFilter {
 
     static title = "XDoG Filter";
-    static desc = "Filters a texture giving an artistic ink style";
+    static def = {
+        display_name: "Ink Drawing",
+        description: "Give a texture the look of an ink drawing.",
+        usage: "Sigma sets the width of the lines and epsilon how bright a part must be to stay white. Phi sets how hard the edges are. It works only while an output is connected.",
+        search_aliases: ["xdog", "sketch", "comic"],
+        properties: {
+            sigma: { default: 1.4, description: "The width of the finer blur." },
+            k: { default: 1.6, description: "How much wider the second blur is." },
+            p: { default: 21.7, description: "How strongly the edges are sharpened." },
+            epsilon: { default: 79, description: "The brightness above which the result is white." },
+            phi: { default: 0.017, description: "How hard the change from black to white is." },
+        },
+        inputs: [{ name: "Texture", type: "Texture", tooltip: "The texture to change." }],
+        outputs: [{ name: "Filtered", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Use it on a portrait for black lines on white."],
+    };
 
     constructor() {
         this.addInput("Texture", "Texture");
@@ -4262,7 +4854,7 @@ class LGraphTextureXDoGFilter {
 
         if (!LGraphTextureXDoGFilter._xdog_shader) {
             LGraphTextureXDoGFilter._xdog_shader = new GL.Shader(
-                Shader.SCREEN_VERTEX_SHADER,
+                GL.Shader.SCREEN_VERTEX_SHADER,
                 LGraphTextureXDoGFilter.xdog_pixel_shader,
             );
         }
@@ -4342,7 +4934,26 @@ class LGraphTextureWebcam {
     }
 
     static title = "Webcam";
-    static desc = "Webcam texture";
+    static def = {
+        display_name: "Webcam Texture",
+        description: "Show the camera picture as a texture.",
+        usage: "Run the graph and allow the camera. It opens only while an output is connected or texture_name is set, and closes when the graph stops.",
+        search_aliases: ["camera", "video input"],
+        properties: {
+            texture_name: { default: "", description: "A name under which other nodes can load the picture. Empty does not store it." },
+            facingMode: { default: "user", description: "Which camera to prefer: user (front) or environment (back)." },
+        },
+        inputs: [],
+        outputs: [
+            { name: "Webcam", type: "Texture", tooltip: "The current picture of the camera." },
+            { name: "width", type: "number", optional: true, tooltip: "The width of the picture in pixels." },
+            { name: "height", type: "number", optional: true, tooltip: "The height of the picture in pixels." },
+            { name: "stream_ready", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the camera starts." },
+            { name: "stream_closed", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the camera stops." },
+            { name: "stream_error", type: LiteGraph.EVENT, optional: true, tooltip: "Fires when the camera cannot start, for example when permission is refused." },
+        ],
+        examples: ["Connect Webcam to Find Edges for a live line drawing."],
+    };
 
     static is_webcam_open = false;
 
@@ -4524,7 +5135,24 @@ class LGraphLensFX {
     }
 
     static title = "Lens FX";
-    static desc = "distortion and chromatic aberration";
+    static def = {
+        display_name: "Lens Effect",
+        description: "Bend a texture like a lens and split its colours at the edges.",
+        usage: "Raise factor for a stronger effect. With enabled off the texture passes through. It works only while an output is connected.",
+        search_aliases: ["distortion", "chromatic aberration", "barrel"],
+        properties: {
+            enabled: { default: true, description: "Apply the effect." },
+            factor: { default: 1, description: "The strength while its input is not connected." },
+            precision: { default: 3, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "in", type: "Texture", tooltip: "The texture to change." },
+            { name: "f", type: "number", property: "factor", widget: false, tooltip: "How strong the effect is." },
+            { name: "enabled", type: "boolean", optional: true, tooltip: "Applies the effect while true." },
+        ],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["A factor of 1 bends the corners and adds coloured edges."],
+    };
 
     static widgets_info = {precision: { widget: "combo", values: LGraphTexture.MODE_VALUES }};
 
@@ -4649,7 +5277,21 @@ LiteGraph.registerNodeType("texture/lensfx", LGraphLensFX);
 class LGraphTextureFromData {
 
     static title = "Data->Tex";
-    static desc = "Generates or applies a curve to a texture";
+    static def = {
+        display_name: "Data to Texture",
+        description: "Upload numeric data as a texture with one, three or four source channels.",
+        usage: "Connect a list or typed array and set width, height and channels. Without a size, all values make one row. A list that is too short gives no texture. It works only while an output is connected.",
+        search_aliases: ["array to texture", "upload data"],
+        properties: {
+            precision: { default: 3, description: "The number format of the result: default and low use 8 bits per channel, high uses more." },
+            width: { default: 0, description: "The width in pixels. 0 makes one row." },
+            height: { default: 0, description: "The height in pixels. 0 makes one row." },
+            channels: { default: 1, description: "The numbers per pixel: 1, 3 or 4." },
+        },
+        inputs: [{ name: "in", type: "", tooltip: "The numbers, channel after channel and row after row." }],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The texture, or null when the data does not fit." }],
+        examples: ["Connect the freqs of Analyser to see a spectrum as a row of pixels."],
+    };
 
     constructor() {
         this.addInput("in", "");
@@ -4719,7 +5361,19 @@ LiteGraph.registerNodeType("texture/fromdata", LGraphTextureFromData);
 class LGraphTextureCurve {
 
     static title = "Curve";
-    static desc = "Generates or applies a curve to a texture";
+    static def = {
+        display_name: "Colour Curve",
+        description: "Change the brightness of a texture with a curve.",
+        usage: "Drag the points of the curve on the node. Turn split_channels on for one curve per colour. Without an input, the output is a texture of the curve. It works only while an output is connected.",
+        search_aliases: ["curves", "contrast", "levels"],
+        properties: {
+            precision: { default: 3, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, and pass through gives the input unchanged." },
+            split_channels: { default: false, description: "Use a separate curve for red, green and blue." },
+        },
+        inputs: [{ name: "in", type: "Texture", tooltip: "The texture to change." }],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Pull the lower half down and the upper half up for more contrast."],
+    };
 
     constructor() {
         this.addInput("in", "Texture");
@@ -5023,7 +5677,22 @@ class LGraphExposition {
     }
 
     static title = "Exposition";
-    static desc = "Controls texture exposition";
+    static def = {
+        display_name: "Exposure",
+        description: "Make a texture brighter or darker.",
+        usage: "Set or wire exp. It multiplies the colours, so 2 is twice as bright. Transparency does not change. It works only while an output is connected.",
+        search_aliases: ["brightness", "exposure", "gain"],
+        properties: {
+            exposition: { default: 1, description: "The number while its input is not connected." },
+            precision: { default: 3, description: "Saved for old graphs. The result has the number format of the input." },
+        },
+        inputs: [
+            { name: "in", type: "Texture", tooltip: "The texture to change." },
+            { name: "exp", type: "number", property: "exposition", widget: false, tooltip: "The number that multiplies the colours." },
+        ],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["An exposure of 0.5 makes the picture half as bright."],
+    };
 
     static widgets_info = {
         exposition: { widget: "slider", min: 0, max: 3 },
@@ -5118,7 +5787,27 @@ class LGraphToneMapping {
     }
 
     static title = "Tone Mapping";
-    static desc = "Applies Tone Mapping to convert from high to low";
+    static def = {
+        display_name: "Tone Mapping",
+        description: "Bring very bright colours into the range a screen can show.",
+        usage: "Connect the average brightness to avg, as a number or a texture. Lum_white is the brightness that becomes white. With enabled off the texture passes through. It works only while an output is connected.",
+        search_aliases: ["hdr", "exposure", "reinhard"],
+        properties: {
+            enabled: { default: true, description: "Apply the effect." },
+            scale: { default: 1, description: "How bright the average becomes." },
+            gamma: { default: 1, description: "The gamma correction. 1 changes nothing." },
+            average_lum: { default: 1, description: "The average brightness while avg is not connected." },
+            lum_white: { default: 1, description: "The brightness that becomes white." },
+            precision: { default: 3, description: "The result has the number format of the input. Pass through gives the input unchanged." },
+        },
+        inputs: [
+            { name: "in", type: "Texture", tooltip: "The texture to change." },
+            { name: "avg", type: "number,Texture", property: "average_lum", widget: false, tooltip: "The average brightness of the scene." },
+            { name: "enabled", type: "boolean", optional: true, tooltip: "Applies the effect while true." },
+        ],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The resulting texture." }],
+        examples: ["Connect lum of Average Colour to avg so the exposure follows the scene."],
+    };
 
     static widgets_info = {precision: { widget: "combo", values: LGraphTexture.MODE_VALUES }};
 
@@ -5279,7 +5968,33 @@ class LGraphTexturePerlin {
     }
 
     static title = "Perlin";
-    static desc = "Generates a perlin noise texture";
+    static def = {
+        display_name: "Perlin Noise",
+        description: "Draw a cloudy noise texture.",
+        usage: "Change seed for another pattern and offset to move it. More octaves add detail and take longer. The texture is drawn again only when a value changes. It works only while an output is connected.",
+        search_aliases: ["clouds", "random texture", "fractal noise"],
+        properties: {
+            width: { default: 512, description: "The width in pixels. 0 uses the viewport." },
+            height: { default: 512, description: "The height in pixels. 0 uses the viewport." },
+            seed: { default: 0, description: "Another number gives another pattern." },
+            persistence: { default: 0.1, description: "How strong the finer details are, from 0 to 1." },
+            octaves: { default: 8, description: "How many layers of detail to add, from 1 to 50." },
+            scale: { default: 1, description: "How small the pattern is." },
+            offset: { default: [0, 0], description: "Moves the pattern." },
+            amplitude: { default: 1, description: "Multiplies the result." },
+            precision: { default: 2, description: "The number format of the result: default and low use 8 bits per channel, high uses more." },
+        },
+        inputs: [
+            { name: "seed", type: "number", optional: true, tooltip: "Another number gives another pattern." },
+            { name: "persistence", type: "number", optional: true, tooltip: "How strong the finer details are, from 0 to 1." },
+            { name: "octaves", type: "number", optional: true, tooltip: "How many layers of detail to add, from 1 to 50." },
+            { name: "scale", type: "number", optional: true, tooltip: "How small the pattern is." },
+            { name: "amplitude", type: "number", optional: true, tooltip: "Multiplies the result." },
+            { name: "offset", type: "vec2", optional: true, tooltip: "Moves the pattern." },
+        ],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The noise texture." }],
+        examples: ["Connect the time to offset, through a vector, for drifting clouds."],
+    };
 
     static widgets_info = {
         precision: { widget: "combo", values: LGraphTexture.MODE_VALUES },
@@ -5442,7 +6157,6 @@ class LGraphTextureCanvas2D {
     }
 
     static title = "Canvas2D";
-    static desc = "Executes Canvas2D code inside a texture or the viewport.";
     static help = "Set width and height to 0 to match viewport size.";
     static default_code = "//vars: canvas,ctx,time\nctx.fillStyle='red';\nctx.fillRect(0,0,50,50);\n";
 
@@ -5604,6 +6318,24 @@ class LGraphTextureCanvas2D {
 
         this.setOutputData(0, temp);
     }
+
+    static def = {
+        display_name: "Canvas 2D Texture",
+        description: "Executes Canvas2D code inside a texture or the viewport.",
+        usage: "Edit code with canvas, ctx, time and v. It runs only while LiteGraph.allow_scripts is on, so use it with code you trust. A width or height of 0 uses the viewport. It works only while an output is connected.",
+        search_aliases: ["draw code", "javascript canvas"],
+        properties: {
+            code: { default: LGraphTextureCanvas2D.default_code, description: "The JavaScript code that draws." },
+            width: { default: 512, description: "The width in pixels. 0 uses the viewport." },
+            height: { default: 512, description: "The height in pixels. 0 uses the viewport." },
+            clear: { default: true, description: "Erase the drawing before each step." },
+            precision: { default: 2, description: "The number format of the result: default and low use 8 bits per channel, high uses more." },
+            use_html_canvas: { default: false, description: "Draw on a separate canvas of the browser." },
+        },
+        inputs: [{ name: "v", type: 0, tooltip: "A value the code reads as v." }],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The drawing, or null while scripts are off." }],
+        examples: ["With LiteGraph.allow_scripts on, ctx.fillText(v, 20, 40) writes the input on the texture."],
+    };
 }
 LiteGraph.registerNodeType("texture/canvas2D", LGraphTextureCanvas2D);
 
@@ -5623,7 +6355,21 @@ class LGraphTextureMatte {
     }
 
     static title = "Matte";
-    static desc = "Extracts background";
+    static def = {
+        display_name: "Remove Background",
+        description: "Make the pixels near one colour transparent.",
+        usage: "Set key_color to the colour of the background, such as green. Raise threshold to remove more colours and slope for softer edges. It works only while an output is connected.",
+        search_aliases: ["green screen", "chroma key", "cut out"],
+        properties: {
+            key_color: { default: new Float32Array([0, 1, 0]), description: "The colour to remove." },
+            threshold: { default: 0.8, description: "How different a colour must be to stay." },
+            slope: { default: 0.2, description: "How soft the edge is, from 0 to 1." },
+            precision: { default: 2, description: "The number format of the result: default is that of the input, low uses 8 bits per channel, high uses more, reuse draws into the input and pass through gives the input unchanged." },
+        },
+        inputs: [{ name: "in", type: "Texture", tooltip: "The texture to change." }],
+        outputs: [{ name: "out", type: "Texture", tooltip: "The texture with a transparent background." }],
+        examples: ["Film in front of a green wall and mix the result over a landscape."],
+    };
 
     static widgets_info = {
         key_color: { widget: "color" },
@@ -5646,11 +6392,13 @@ class LGraphTextureMatte {
             return;
         }
 
-        this._tex = LGraphTexture.getTargetTexture(
+        const precision = this.properties.precision;
+        const target = LGraphTexture.getTargetTexture(
             tex,
             this._tex,
-            this.properties.precision,
+            precision,
         );
+        if (precision !== LGraphTexture.REUSE) this._tex = target;
 
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -5678,12 +6426,12 @@ class LGraphTextureMatte {
         uniforms.u_threshold = this.properties.threshold;
         uniforms.u_slope = this.properties.slope;
 
-        this._tex.drawTo(function () {
+        LGraphTexture._drawToTexture(target, [tex], function () {
             tex.bind(0);
             shader.uniforms(uniforms).draw(mesh);
         });
 
-        this.setOutputData(0, this._tex);
+        this.setOutputData(0, target);
     }
 
     static pixel_shader =
@@ -5714,7 +6462,21 @@ class LGraphCubemapToTexture2D {
     }
 
     static title = "CubemapToTexture2D";
-    static desc = "Transforms a CUBEMAP texture into a TEXTURE2D in Polar Representation";
+    static def = {
+        display_name: "Cubemap to Texture",
+        description: "Unfold a cubemap into a flat panorama.",
+        usage: "Connect a cubemap. Yaw turns the panorama around. Any other kind of texture gives null. It works only while an output is connected.",
+        search_aliases: ["panorama", "equirectangular", "environment map"],
+        properties: {
+            yaw: { default: 0, description: "The turn while its input is not connected." },
+        },
+        inputs: [
+            { name: "in", type: "texture", tooltip: "A cubemap texture." },
+            { name: "yaw", type: "number", tooltip: "How far to turn the panorama." },
+        ],
+        outputs: [{ name: "out", type: "texture", tooltip: "The panorama." }],
+        examples: ["Use it to check the six sides of an environment map in one picture."],
+    };
 
     onExecute() {
         if (!this.isOutputConnected(0)) return;

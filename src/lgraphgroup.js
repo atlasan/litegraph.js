@@ -17,13 +17,38 @@ export class LGraphGroup {
     constructor(title = "Group") {
         this.title = title;
         this.font_size = 24;
-        this.color = LiteGraph.LGraphCanvas.node_colors.pale_blue?.groupcolor ?? "#AAA";
+        this.color = LiteGraph.LGraphCanvas?.node_colors?.pale_blue?.groupcolor ?? "#AAA";
         this._bounding = new Float32Array([10, 10, 140, 80]);
         this._pos = this._bounding.subarray(0, 2);
         this._size = this._bounding.subarray(2, 4);
         this._nodes = [];
         this._groups = [];
+        this._reroutes = [];
         this.graph = null;
+        /** free key/value data of the group; serialized only when it has entries */
+        this.properties = {};
+    }
+
+    /**
+     * Sets a group property. `onPropertyChanged(name, value, previous)` may return false to refuse it.
+     * @returns {boolean} true when the value changed
+     */
+    setProperty(name, value) {
+        if (!name) return false;
+        this.properties ??= {};
+        const previous = this.properties[name];
+        if (Object.is(previous, value)) return false;
+        if (this.onPropertyChanged?.(name, value, previous) === false) return false;
+        if (value === undefined) delete this.properties[name];
+        else this.properties[name] = value;
+        this.setDirtyCanvas?.(true, true);
+        return true;
+    }
+
+    /** removes a group property; true when there was one */
+    removeProperty(name) {
+        if (!this.properties || !(name in this.properties)) return false;
+        return this.setProperty(name, undefined);
     }
 
     set pos(v) {
@@ -65,10 +90,12 @@ export class LGraphGroup {
         this.color = o.color;
         if(o.font_size)
             this.font_size = o.font_size;
+        this.properties = o.properties && typeof o.properties === "object" && !Array.isArray(o.properties)
+            ? LiteGraph.cloneObject(o.properties) : {};
         // keep fields this runtime does not model (e.g. another editor's id/flags/locked) for serialize
         this.extra_fields = {};
         for (const key in o) {
-            if (!["id", "title", "bounding", "color", "font_size"].includes(key)) {
+            if (!["id", "title", "bounding", "color", "font_size", "properties"].includes(key)) {
                 this.extra_fields[key] = LiteGraph.cloneObject(o[key]);
             }
         }
@@ -81,6 +108,7 @@ export class LGraphGroup {
      * - bounding: Array<number> - The bounding box coordinates [x, y, width, height].
      * - color: string - The color of the group.
      * - font_size: number - The font size of the group.
+     * - properties: Object - the group's properties, only when it has some.
      */
     serialize() {
         var b = this._bounding;
@@ -91,14 +119,16 @@ export class LGraphGroup {
             bounding: Array.from(b, (value) => Math.round(value)), // plain array, not a typed array (JSON tuple)
             color: this.color,
             font_size: this.font_size,
+            // only when set, so documents without group properties keep their exact form
+            ...(this.properties && Object.keys(this.properties).length ? { properties: LiteGraph.cloneObject(this.properties) } : {}),
         };
     }
 
     /**
-     * Moves the LGraphGroup instance by the specified deltas and optionally updates the positions of contained nodes.
+     * Moves the LGraphGroup instance by the specified deltas and optionally moves its nodes, reroutes and nested groups.
      * @param {number} deltax - The amount to move the group along the x-axis.
      * @param {number} deltay - The amount to move the group along the y-axis.
-     * @param {boolean} ignore_nodes - Flag to indicate whether to move contained nodes along with the group.
+     * @param {boolean} ignore_nodes - When true, move only the group frame.
      */
     move(deltax, deltay, ignore_nodes) {
         if(isNaN(deltax))
@@ -116,6 +146,7 @@ export class LGraphGroup {
             node.pos[0] += deltax;
             node.pos[1] += deltay;
         });
+        for (const reroute of this._reroutes) reroute.move(deltax, deltay);
         this._groups.forEach((group) => {
             group.pos[0] += deltax;
             group.pos[1] += deltay;
@@ -143,7 +174,9 @@ export class LGraphGroup {
             box[3] = Math.max(box[3], bounding[1] + bounding[3]);
         }
         if (!Number.isFinite(box[0])) return false;
-        const title = (this.font_size ?? LiteGraph.DEFAULT_GROUP_FONT_SIZE ?? 24) * 1.4;
+        // room for every title line (a title with line breaks has several)
+        const lines = String(this.title ?? "").split("\n").length;
+        const title = (this.font_size ?? LiteGraph.DEFAULT_GROUP_FONT_SIZE ?? 24) * (0.4 + lines);
         this._bounding[0] = box[0] - padding;
         this._bounding[1] = box[1] - padding - title;
         this._bounding[2] = box[2] - box[0] + padding * 2;
@@ -164,12 +197,18 @@ export class LGraphGroup {
      * @returns {Array<object>} the nodes changed, with `skipped` (the nodes that refused the mode)
      */
     setNodesMode(mode) {
+        return this._changeNodeModes(() => mode);
+    }
+
+    _changeNodeModes(resolve) {
         const changed = [];
         // the nodes that refused the mode (not enumerable: the result stays a plain list)
         Object.defineProperty(changed, "skipped", { value: [], enumerable: false });
         if (!this.graph) return changed;
         this.recomputeInsideNodes();
-        for (const node of this._nodes.filter((n) => n.mode !== mode)) {
+        for (const node of this._nodes) {
+            const mode = resolve(node);
+            if (node.mode === mode) continue;
             const ok = node.changeMode ? node.changeMode(mode) !== false : ((node.mode = mode), true);
             (ok ? changed : changed.skipped).push(node);
         }
@@ -180,7 +219,7 @@ export class LGraphGroup {
     }
 
     /**
-     * Recomputes and updates the list of nodes inside the LGraphGroup based on their bounding boxes.
+     * Recomputes the nodes, reroutes and nested groups that move with this group.
      * This method checks for nodes that overlap with the group's bounding box and updates the internal nodes list accordingly.
      */
     recomputeInsideNodes() {
@@ -192,6 +231,11 @@ export class LGraphGroup {
             node.getBounding(node_bounding);
             return LiteGraph.overlapBounding(this._bounding, node_bounding, -LGraphGroup.opts.inclusion_distance);
         });
+        // Snapshot each point once at drag start, even when several links share it.
+        this._reroutes.length = 0;
+        for (const reroute of this.graph.reroutes.values()) {
+            if (LiteGraph.isInsideRectangle(...reroute.pos, ...this._bounding)) this._reroutes.push(reroute);
+        }
         this.recomputeInsideGroups();
     }
 

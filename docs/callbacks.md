@@ -255,6 +255,7 @@ The tables below are generated from those maps by `npm run docs:callbacks` (`too
 |  | `onOpenSubgraph` | `graph: LGraph, previous: LGraph` |
 |  | `onCloseSubgraph` | `graph: LGraph, previous: LGraph, node: LGraphNode \| undefined` |
 |  | `onShowNodePanel` | `node: LGraphNode` |
+|  | `onShowGroupPanel` | `group: LGraphGroup` |
 |  | `onSearchBoxSelection` | `type: string, event: Event, canvas: LGraphCanvas` |
 | Drawing | `onRender` | `element: HTMLCanvasElement, ctx: CanvasRenderingContext2D` |
 |  | `onRenderBackground` | `element: HTMLCanvasElement, ctx: CanvasRenderingContext2D` |
@@ -268,7 +269,7 @@ The tables below are generated from those maps by `npm run docs:callbacks` (`too
 |  | `onDropItem` | `event: DragEvent` |
 | Selection and moves | `onNodeSelected` | `node: LGraphNode` |
 |  | `onNodeDeselected` | `node: LGraphNode` |
-|  | `onSelectionChange` | `selected: Record<string, LGraphNode>` |
+|  | `onSelectionChange` | `selected: Record<string, LGraphNode>, info: { reason: SelectionChangeReason }` |
 |  | `onNodeMoved` | `node: LGraphNode, selected: Record<string, LGraphNode>` |
 |  | `onNodeDblClicked` | `node: LGraphNode` |
 |  | `onGroupMoving` | `group: LGraphGroup, dx: number, dy: number` |
@@ -314,10 +315,11 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 |---|---|---|
 | `configuring` | `{ data: Record<string, unknown>; keep_old: boolean }` | before a document loads; mutate detail.data to migrate it, preventDefault() to cancel |
 | `configured` | `{ data: Record<string, unknown>; error: boolean; replaced: { id: GraphId; from: string; to: string; dropped: DroppedLink[] }[] }` | replaced: nodes changed by automatic replacement mappings while loading |
-| `missing-nodes` | `{ report: MissingNodeReport[]; reason: 'load' \| 'history' \| 'rollback' }` | a document with missing node types loaded (root graph; only when someone listens); reason: "load", or "history" / "rollback" when undo, redo or a failed transaction reloads the graph |
+| `missing-nodes` | `{ report: MissingNodeReport[]; reason: 'load' \| 'history' \| 'rollback' \| 'profile' }` | a document with missing node types loaded (root graph; only when someone listens); reason: "load", or "history" / "rollback" when undo, redo or a failed transaction reloads the graph, "profile" when a node profile change does |
+| `action-denied` | `{ action: NodeProfileAction; type: string \| null; code: string; reason: string }` | a node profile or the host policy refused an action (root graph); reason is a sentence for the user |
 | `load-report` | `{ report: GraphValidationReport; ok: boolean; source: string }` | a validated load (configureValidated, load, the Editor's drop) refused the data or changed it |
 | `node-replaced` | `{ node: LGraphNode; from: string; to: string; dropped: DroppedLink[] }` |  |
-| `graph-changed` | `{ kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' \| 'history' \| 'rollback' }` | one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load |
+| `graph-changed` | `{ kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' \| 'history' \| 'rollback' \| 'profile' }` | one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load |
 | `modified-changed` | `{ modified: boolean }` | isModified changed |
 | `execution-state` | `{ message: ExecutionStateMessage; node: LGraphNode \| null; remote?: boolean }` | a node's execution state changed (root graph); remote: applied from a received message |
 | `node-added` | `{ node: LGraphNode }` |  |
@@ -330,10 +332,14 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `node-property-changed` | `{ node: LGraphNode; name: string; value: unknown; previous: unknown }` |  |
 | `widget-changed` | `{ node: LGraphNode; widget: IWidget; value: unknown; previous: unknown }` |  |
 | `execution-step` | `{ iteration: number }` | after each runStep iteration (only dispatched when someone listens) |
-| `node-error` | `{ error: unknown; node: LGraphNode \| null; path: string \| null }` | execution stopped on an error; node: the innermost failing node (also inside subgraphs); path: its LGraphNode.getPath() |
+| `node-error` | `{ error: unknown; node: LGraphNode \| null; path: string \| null; policy: ErrorPolicy; phase: string \| null }` | execution stopped on an error; node: the innermost failing node (also inside subgraphs); path: its LGraphNode.getPath(); policy: the error policy that handled it (A4); phase: "step", "execute", "action" or a phase name |
+| `invalid-data` | `{ node: LGraphNode; path: string \| null } & InvalidDataIssue` | a node got data it cannot use (root graph); a repeat of the same problem emits nothing |
+| `invalid-data-cleared` | `{ node: LGraphNode; path: string \| null; slot: string }` | the node got a usable value for that slot again (root graph) |
+| `graph-stopped` | `{ reason: 'stop' \| 'error' \| string; error?: unknown; node: LGraphNode \| null }` | once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) |
 | `event-dropped` | `{ node: LGraphNode \| null; path: string \| null; reason: EventDropReason; setting?: string; message: string }` | an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit |
+| `diagnostics-changed` | `{ sources: string[]; counts: DiagnosticCounts; size: number }` | the diagnostics store's entries changed (root graph, once per microtask; a repeat report only counts) |
 | `execution-model-changed` | `{ model: string }` | setExecutionModel changed the document's model (root graph) |
-| `execution-check` | `{ report: ExecutionReport; reason: 'load' \| 'history' \| 'rollback' }` | execution diagnostics after the root graph loads (only when someone listens) |
+| `execution-check` | `{ report: ExecutionReport; reason: 'load' \| 'history' \| 'rollback' \| 'profile' }` | execution diagnostics after the root graph loads (only when someone listens) |
 | `subgraph-definition-changed` | `{ id: string; node: LGraphNode; revision: number }` | a subgraph definition changed by a commit; linked instances were refreshed (root graph) |
 | `subgraph-forked` | `{ node: LGraphNode; from: string; to: string; reason: string }` | an instance got its own definition: inserted content differed under the same id, or make unique (root graph) |
 | `group-added` | `{ group: LGraphGroup }` |  |
@@ -346,8 +352,12 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `link-dropped-on-empty` | `{ node: LGraphNode; slot: number; output: INodeOutputSlot \| null; input: INodeInputSlot \| null; type: string \| number \| undefined; canvasX: number; canvasY: number; event: PointerEvent }` | a dragged link was released on empty canvas; preventDefault() skips the default menu |
 | `subgraph-opened` | `{ graph: LGraph; parent: LGraph \| null }` |  |
 | `subgraph-closed` | `{ graph: LGraph; subgraph: LGraph; node: LGraphNode \| null }` |  |
-| `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute> }` |  |
+| `canvas-graph-changed` | `{ graph: LGraph \| null; previous: LGraph \| null }` | the viewport attached to, switched to, or detached from a graph |
+| `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute \| LLink>; reason: SelectionChangeReason }` |  |
+| `selection-copied` | `{ fragment: object }` | the selection was copied to LiteGraph's clipboard (serializeSelection) |
+| `graph-text-dropped` | `{ text: string; name: string; pos: [number, number] }` | a dropped .json or .txt file was read, before it is opened; preventDefault() skips opening it |
 | `disposed` | `{ canvas: LGraphCanvas }` |  |
+| `command-executed` | `{ canvas: LGraphCanvas; commandId: string; source: string }` | a registered command ran on this canvas; source identifies the keyboard, menu, panel or API |
 | `viewport-changed` | `{ offset: [number, number]; scale: number; visible_area: number[] }` | the view moved or zoomed (checked once per drawn frame) |
 | `blueprint-error` | `{ error: unknown; file: unknown }` | a dropped blueprint file could not be inserted |
 | `link-drag-start` | `LinkDragDetail & { canvas: LGraphCanvas }` | re-emitted from the canvas LinkConnector |

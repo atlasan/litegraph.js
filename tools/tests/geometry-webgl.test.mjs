@@ -23,6 +23,11 @@ test('geometry WebGL nodes wait for litegl, then register once', () => {
     try {
         ready.fn();
         for (const type of WEBGL_TYPES) assert.equal(typeof LiteGraph.registered_node_types[type], 'function', type);
+        // late types belong to the pack too, and publish what they build
+        for (const type of WEBGL_TYPES) {
+            assert.equal(LiteGraph.packs.packOf(type)?.id, 'litegraph/geometry', type);
+            assert.ok(LiteGraph.getNodeDefinition(type).usage, type);
+        }
         const first = LiteGraph.registered_node_types['geometry/render_mesh'];
         ready.fn();
         assert.equal(LiteGraph.registered_node_types['geometry/render_mesh'], first, 'not registered twice');

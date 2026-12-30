@@ -59,8 +59,31 @@ test('reconnecting to a new url closes the old socket without a second reconnect
 test('a socket that drops by itself reconnects once per drop', () => {
     const { node } = connectedNode();
     FakeSocket.created[0].drop();
+    node.onExecute();
+    expect(FakeSocket.created).toHaveLength(1);
     jest.advanceTimersByTime(100);
     expect(FakeSocket.created).toHaveLength(2);
     expect(node._ws).toBe(FakeSocket.created[1]);
+    node.disconnectSocket();
+});
+
+test('an active URL edit replaces the socket, and disabling retries holds until a new start', () => {
+    const { node } = connectedNode();
+    const old = FakeSocket.created[0];
+    const lateMessage = old.onmessage;
+    node.setProperty('url', 'ws://127.0.0.1:8020');
+    const current = FakeSocket.created[1];
+    expect(current.url).toBe('ws://127.0.0.1:8020');
+    lateMessage({ data: '"obsolete"' });
+    expect(node.getOutputData(1)).toBeUndefined();
+    node.setProperty('auto_reconnect', false);
+    current.drop();
+    node.onExecute();
+    jest.advanceTimersByTime(1000);
+    expect(FakeSocket.created).toHaveLength(2);
+    node.onStop();
+    node.onStart();
+    node.onExecute();
+    expect(FakeSocket.created).toHaveLength(3);
     node.disconnectSocket();
 });

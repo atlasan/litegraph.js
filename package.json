@@ -1,6 +1,6 @@
 {
     "name": "@litegraph/litegraph",
-    "version": "0.18.1",
+    "version": "0.18.3-rc.5",
     "description": "A flow graph node editor on the web.",
     "main": "build_node/litegraph.cjs",
     "type": "module",
@@ -12,26 +12,39 @@
         "build:milestone": "python3 build.py --milestone",
         "docs": "jsdoc -c ./docs/.jsdoc.config -d ./docs/api -r --verbose --debug",
         "docs:nodes": "node tools/node-reference.mjs",
-    "docs:callbacks": "node tools/hook-docs.mjs",
-        "editor": "nodemon apps/editor/server.js",
+        "docs:callbacks": "node tools/hook-docs.mjs",
+        "docs:settings": "node tools/settings-reference.mjs",
+        "docs:gestures": "node tools/gesture-reference.mjs",
+        "bench:draw": "node tools/browser/draw-bench.mjs",
+        "editor": "nodemon --legacy-watch --watch apps/editor/server.js --watch tools/local-build.mjs apps/editor/server.js",
         "graphrunner": "nodemon --exec node apps/runner/server/index.js",
         "editor:bun": "bun apps/editor/server.js",
+        "editor:bun:watch": "bun --watch apps/editor/server.js",
+        "graphrunner:bun:watch": "bun --watch apps/runner/server/index.js",
+        "setup": "node tools/lg/lg.mjs setup",
         "graphrunner:bun": "bun apps/runner/server/index.js",
-        "start": "concurrently \"npm run editor\" \"npm run graphrunner\"",
+        "start": "node tools/run-scripts.mjs --parallel editor graphrunner",
         "lg": "node tools/lg/lg.mjs",
         "test": "node --experimental-vm-modules node_modules/jest-cli/bin/jest.js",
         "lint": "eslint src",
         "lint:fix": "eslint --fix src",
         "nodemon": "nodemon",
         "test:integration": "node --test tools/tests/*.test.mjs",
+        "test:integration:bun": "bun test --isolate tools/tests",
+        "check:bun": "bun run test:integration:bun && bun tools/lg/lg.mjs version",
         "check:build": "node tools/check-build.mjs",
-        "check:classic": "npm run build:classic && node tools/check-classic.mjs",
-        "check": "npm run lint -- --quiet && npm run build && npm run check:types && npm test -- --runInBand && npm run test:integration && npm run check:build && npm run check:classic && npm run check:browser && npm run check:execution-parity -- --if-browser",
+        "check:classic": "node tools/run-scripts.mjs build:classic && node tools/check-classic.mjs",
+        "check": "node tools/run-scripts.mjs \"lint --quiet\" build check:types \"test --runInBand\" test:integration check:build check:classic check:browser \"check:execution-parity --if-browser\"",
         "check:types": "node tools/check-types.mjs",
         "check:browser": "node tools/browser/smoke.mjs",
+        "check:native": "node tools/native/audit.mjs",
+        "plan:native": "node tools/native/audit.mjs status",
+        "check:shaders": "node tools/browser/shader-authoring-probe.mjs && node tools/browser/texture-nodes-probe.mjs",
+        "capture:examples": "node tools/browser/examples.mjs",
+        "examples:build": "node tools/examples/build-examples.mjs",
         "check:execution-parity": "node tools/execution-parity/check.mjs",
-        "check:all": "npm run check && node tools/check-build.mjs --snapshot",
-        "check:fresh": "npm run build && node tools/check-build.mjs --snapshot",
+        "check:all": "node tools/run-scripts.mjs check && node tools/check-build.mjs --snapshot",
+        "check:fresh": "node tools/run-scripts.mjs build && node tools/check-build.mjs --snapshot",
         "ci:local": "node tools/ci/ci.mjs",
         "ci:github": "node tools/ci/ci.mjs github"
     },
@@ -49,7 +62,13 @@
         "src/litegraph.d.cts",
         "src/litegraph.core.d.ts",
         "src/litegraph.full.d.cts",
-        "src/litegraph.node.d.cts"
+        "src/litegraph.node.d.cts",
+        "src/litegraph.extensions.d.ts",
+        "src/litegraph.interop.d.ts",
+        "src/litegraph.headless.d.ts",
+        "src/litegraph.headless.d.cts",
+        "src/litegraph.compile.d.ts",
+        "src/litegraph.compile.d.cts"
     ],
     "bugs": {
         "url": "https://github.com/atlasan/litegraph.js/issues"
@@ -102,16 +121,32 @@
             "types": "./src/litegraph.node.d.cts",
             "default": "./build_node/litegraph_nodejs.full.cjs"
         },
+        "./extensions": {
+            "types": "./src/litegraph.extensions.d.ts",
+            "default": "./build/litegraph.extensions.js"
+        },
+        "./build/litegraph.compile.js": "./build/litegraph.compile.js",
+        "./interop": {
+            "types": "./src/litegraph.interop.d.ts",
+            "default": "./build/litegraph.interop.js"
+        },
         "./build/litegraph.core.js": "./build/litegraph.core.js",
+        "./build/litegraph.extensions.js": "./build/litegraph.extensions.js",
+        "./build/litegraph.extensions.mini.js": "./build/litegraph.extensions.mini.js",
         "./build/litegraph.full.js": "./build/litegraph.full.js",
         "./build/litegraph.full.mini.js": "./build/litegraph.full.mini.js",
+        "./build/litegraph.headless.js": "./build/litegraph.headless.js",
+        "./build/litegraph.interop.js": "./build/litegraph.interop.js",
+        "./build/litegraph.interop.mini.js": "./build/litegraph.interop.mini.js",
         "./build/litegraph.js": "./build/litegraph.js",
         "./build/litegraph.mini.js": "./build/litegraph.mini.js",
         "./build/litegraph_nodejs.full.js": "./build/litegraph_nodejs.full.js",
         "./build_node/litegraph.cjs": "./build_node/litegraph.cjs",
+        "./build_node/litegraph.compile.cjs": "./build_node/litegraph.compile.cjs",
         "./build_node/litegraph.core.cjs": "./build_node/litegraph.core.cjs",
         "./build_node/litegraph.full.cjs": "./build_node/litegraph.full.cjs",
         "./build_node/litegraph.full.mini.cjs": "./build_node/litegraph.full.mini.cjs",
+        "./build_node/litegraph.headless.cjs": "./build_node/litegraph.headless.cjs",
         "./build_node/litegraph.mini.cjs": "./build_node/litegraph.mini.cjs",
         "./build_node/litegraph_nodejs.full.cjs": "./build_node/litegraph_nodejs.full.cjs",
         "./css/*": "./css/*",
@@ -124,6 +159,26 @@
             "require": {
                 "types": "./src/litegraph.d.cts",
                 "default": "./build_node/litegraph.core.cjs"
+            }
+        },
+        "./headless": {
+            "import": {
+                "types": "./src/litegraph.headless.d.ts",
+                "default": "./build/litegraph.headless.js"
+            },
+            "require": {
+                "types": "./src/litegraph.headless.d.cts",
+                "default": "./build_node/litegraph.headless.cjs"
+            }
+        },
+        "./compile": {
+            "import": {
+                "types": "./src/litegraph.compile.d.ts",
+                "default": "./build/litegraph.compile.js"
+            },
+            "require": {
+                "types": "./src/litegraph.compile.d.cts",
+                "default": "./build_node/litegraph.compile.cjs"
             }
         }
     },
@@ -139,8 +194,9 @@
         ]
     },
     "overrides": {
-        "engine.io": "6.6.11",
+        "engine.io": "6.6.13",
         "engine.io-client": "6.6.7",
+        "ws": "$ws",
         "brace-expansion@^2": "2.1.7",
         "brace-expansion@^1": "1.1.21"
     },
@@ -154,6 +210,6 @@
         "ps-list": "^8.1.1",
         "socket.io": "^4.8.1",
         "socket.io-client": "^4.8.1",
-        "ws": "^8.22.1"
+        "ws": "8.23.0"
     }
 }

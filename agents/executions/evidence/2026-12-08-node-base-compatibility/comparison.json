@@ -1,0 +1,224 @@
+{
+  "base": "LG/dev @ 46e86409",
+  "before": "c19e52f4 (cc523800 parent)",
+  "scope": [
+    "cc523800",
+    "3a7fcd82",
+    "ff7b82fe",
+    "47716746"
+  ],
+  "construction": {
+    "beforeRegistered": 273,
+    "afterRegistered": 273,
+    "beforeCreated": 273,
+    "afterCreated": 273,
+    "removed": [],
+    "added": [],
+    "defaultsUnchanged": [
+      "input names/types/order",
+      "output names/types/order",
+      "node mode"
+    ]
+  },
+  "deltas": [
+    {
+      "type": "basic/array_length",
+      "field": "size",
+      "before": [
+        103.2979965209961,
+        30
+      ],
+      "after": [
+        111.06400299072266,
+        30
+      ]
+    },
+    {
+      "type": "basic/array_length",
+      "field": "connectionPositions",
+      "before": {
+        "inputs": [
+          [
+            110,
+            114
+          ]
+        ],
+        "outputs": [
+          [
+            194.29800415039062,
+            114
+          ]
+        ]
+      },
+      "after": {
+        "inputs": [
+          [
+            110,
+            114
+          ]
+        ],
+        "outputs": [
+          [
+            202.06399536132812,
+            114
+          ]
+        ]
+      }
+    },
+    {
+      "type": "basic/script",
+      "field": "optionalInputs",
+      "before": null,
+      "after": [
+        [
+          "C",
+          0
+        ]
+      ]
+    },
+    {
+      "type": "basic/script",
+      "field": "optionalOutputs",
+      "before": [
+        [
+          "C",
+          ""
+        ]
+      ],
+      "after": null
+    },
+    {
+      "type": "widget/internal_slider",
+      "field": "widgets",
+      "before": [
+        [
+          "V",
+          "slider",
+          0.5,
+          null
+        ]
+      ],
+      "after": [
+        [
+          "V",
+          "slider",
+          0.5,
+          "value"
+        ]
+      ]
+    }
+  ],
+  "behavior": {
+    "before": {
+      "remoteObject": [
+        {
+          "slot": 0,
+          "customInstance": true,
+          "value": 42
+        }
+      ],
+      "websocketStop": {
+        "closeCount": 0,
+        "retainsSocket": true
+      },
+      "gamepadClassFields": {
+        "zero": "object",
+        "buttons": "object",
+        "mapping": "object",
+        "mapping_array": "object",
+        "LEFT": "number",
+        "RIGHT": "number",
+        "UP": "number",
+        "DOWN": "number",
+        "CENTER": "number"
+      },
+      "peerHostMethods": {
+        "handleOffer": "function",
+        "handleAnswer": "function",
+        "setupDataChannel": "function",
+        "applyDescription": "undefined"
+      },
+      "legacyScriptC": {
+        "outputs": [
+          "out",
+          "C"
+        ],
+        "linkAtC": 1,
+        "optionalInputs": null,
+        "optionalOutputs": [
+          [
+            "C",
+            ""
+          ]
+        ]
+      },
+      "fileSetter": {
+        "fetchesBeforeMicrotask": 1,
+        "fetchesAfterMicrotask": 1
+      },
+      "textCRLFHeight": 22
+    },
+    "after": {
+      "remoteObject": [
+        {
+          "slot": 0,
+          "customInstance": false,
+          "value": 42
+        }
+      ],
+      "websocketStop": {
+        "closeCount": 1,
+        "retainsSocket": false
+      },
+      "gamepadClassFields": {
+        "zero": "undefined",
+        "buttons": "undefined",
+        "mapping": "undefined",
+        "mapping_array": "undefined",
+        "LEFT": "undefined",
+        "RIGHT": "undefined",
+        "UP": "undefined",
+        "DOWN": "undefined",
+        "CENTER": "undefined"
+      },
+      "peerHostMethods": {
+        "handleOffer": "undefined",
+        "handleAnswer": "undefined",
+        "setupDataChannel": "function",
+        "applyDescription": "function"
+      },
+      "legacyScriptC": {
+        "outputs": [
+          "out",
+          "C"
+        ],
+        "linkAtC": 1,
+        "optionalInputs": [
+          [
+            "C",
+            0
+          ]
+        ],
+        "optionalOutputs": null
+      },
+      "fileSetter": {
+        "fetchesBeforeMicrotask": 0,
+        "fetchesAfterMicrotask": 1
+      },
+      "textCRLFHeight": 40
+    }
+  },
+  "tests": {
+    "suites": 16,
+    "tests": 148,
+    "result": "passed"
+  },
+  "limits": [
+    "Fresh local bundles built in isolated snapshots without minification/prettification; not a full release gate.",
+    "Constructor/context/audio stand-ins; no device/audio/GPU acceptance.",
+    "No claim that all dynamic slot edits or old documents were covered.",
+    "WebGL geometry conditional registrations not enabled.",
+    "Other worktree unfinished shader code excluded.",
+    "Prototype-owner changes alone are not API removals: restartServer is inherited after refactor."
+  ]
+}

@@ -6,7 +6,8 @@ import { LiteGraph } from "./litegraph.js";
  * can draw their own from the same data.
  *
  * Favourites live in the setting `LiteGraph.Palette.Favorites`, recently used types in
- * `LiteGraph.Palette.Recent`, so they persist with the other settings.
+ * `LiteGraph.Palette.Recent`, so they persist with the other settings. Both go through the node
+ * search's usage store (LiteGraph.nodeSearch.usage), so search ranking sees them too.
  */
 export class NodePalette {
 
@@ -32,30 +33,65 @@ export class NodePalette {
     /** the definitions the palette offers: not hidden, supported here, deprecated only on request */
     definitions({ includeDeprecated = false } = {}) {
         const host = this.host;
-        return (host.listNodeDefinitions?.({ includeDeprecated, supportedOnly: true }) ?? [])
-            .filter((def) => !def.hidden && !def.type.startsWith("graph/input") && !def.type.startsWith("graph/output"));
+        return this._listed(host.listNodeDefinitions?.({ includeDeprecated, supportedOnly: true }) ?? []);
+    }
+
+    /** what a palette can show at all: subgraph inputs and outputs are added from their subgraph instead */
+    _listed(definitions) {
+        return definitions.filter((def) => !def.hidden && !def.type.startsWith("graph/input") && !def.type.startsWith("graph/output"));
     }
 
     /**
      * Definitions matching a query (through LiteGraph.nodeSearch) or every one, with a
-     * `favorite` flag, optionally limited to a pack, a category or the favourites.
-     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean}} [options]
+     * `favorite` flag, optionally limited to a pack, a category or the favourites. With `graph`,
+     * only the types that belong in that graph (see acceptsInGraph); without it, every type.
+     * Only types the active flavour offers (LiteGraph.packs); a query also lists the others with `is:all`.
+     * @param {{query?: string, pack?: string, category?: string, favoritesOnly?: boolean, sort?: string, graph?: object, canvas?: object}} [options]
+     *   `graph` and `canvas` also apply their node profile (LiteGraph.profiles)
      * @returns {Array<object>} definitions (frozen) wrapped as `{...def, favorite}`
      */
-    list({ query = "", pack, category, favoritesOnly = false } = {}) {
+    list({ query = "", pack, category, favoritesOnly = false, sort, graph, canvas } = {}) {
         const favorites = new Set(this.favorites());
-        let defs;
-        if (query && this.host.nodeSearch) {
-            const allowed = new Set(this.definitions().map((def) => def.type));
-            defs = this.host.nodeSearch.search(query).map((result) => this.host.getNodeDefinition(result.type)).filter((def) => def && allowed.has(def.type));
-        } else {
-            defs = this.definitions().sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
-        }
-        return defs
-            .filter((def) => (pack === undefined || (def.pack?.id ?? "") === pack)
+        const nodeSearch = this.host.nodeSearch;
+        const search = query ? nodeSearch : null;
+        // the same rule as the search box, Add Node and the wire suggestions
+        const offered = nodeSearch?.offering({ graph, canvas, anyGraph: graph === undefined, query: search ? nodeSearch.constructor.parseQuery(query) : undefined })
+            ?? ((def) => this.offers(def.type) && (graph === undefined || this.acceptsInGraph(def.type, graph)));
+        const eligible = (nodeSearch ? this._listed(this.host.listNodeDefinitions()) : this.definitions())
+            .filter((def) => offered(def)
+                && (pack === undefined || (def.pack?.id ?? "") === pack)
                 && (category === undefined || def.category === category || def.category.startsWith(category + "/"))
-                && (!favoritesOnly || favorites.has(def.type)))
-            .map((def) => ({ ...def, favorite: favorites.has(def.type) }));
+                && (!favoritesOnly || favorites.has(def.type)));
+        const defs = search
+            ? search.search(query, { types: eligible.map((def) => def.type), sort, probe: search.constructor.probeSetting?.() ?? false }).map(({ def }) => def)
+            : eligible.sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
+        return defs.map((def) => ({ ...def, favorite: favorites.has(def.type) }));
+    }
+
+    /**
+     * Whether a node type belongs in a graph's palette: its `filter` equals the graph's (both
+     * absent for ordinary graphs), the rule the canvas menu uses. Shader types stay in shader graphs.
+     * @param {string} type
+     * @param {{filter?: string}|null} graph
+     * @returns {boolean}
+     */
+    acceptsInGraph(type, graph) {
+        const ctor = this.host.registered_node_types?.[type];
+        return !!ctor && (ctor.filter ?? null) === (graph?.filter ?? null);
+    }
+
+    /** Whether the active flavour offers a type (LiteGraph.packs.offersType); true without a pack registry. */
+    offers(type) {
+        return this.host.packs?.offersType?.(type) ?? true;
+    }
+
+    /** Search sections use the shared sort and grouping. Browse sections use groups(). */
+    searchGroups({ groupBy, ...options } = {}) {
+        const items = this.list(options);
+        const search = this.host.nodeSearch;
+        if (!search) return items.length ? [{ key: "", label: "", items }] : [];
+        return search.groupResults(items.map((def) => ({ def })), groupBy)
+            .map((group) => ({ ...group, items: group.items.map(({ def }) => def) }));
     }
 
     /**
@@ -82,7 +118,7 @@ export class NodePalette {
 
     /** Preview a section/pack inventory without constructing or executing any nodes. */
     starterPreview({ pack, category } = {}) {
-        return this.host.listNodeDefinitions({ category }).filter((def) => !pack || def.pack?.id === pack)
+        return this.host.listNodeDefinitions({ category, includeHidden: false }).filter((def) => !pack || def.pack?.id === pack)
             .sort((a, b) => a.category.localeCompare(b.category) || a.type.localeCompare(b.type))
             .map((def) => {
                 const sensitive = def.capabilities.filter((cap) => !["browser", "node"].includes(cap));
@@ -106,28 +142,42 @@ export class NodePalette {
         // Append below all existing content, preserving manual layouts and annotations.
         let y = Math.max(80, ...graph._nodes.map((node) => node.pos[1] + node.size[1] + 120),
             ...graph._groups.map((group) => group.pos[1] + group.size[1] + 120));
+        // Lay out each section independently, then pack its measured bounds into rows.
+        const rowWidth = Math.max(1100, Math.min(3600, (canvas.cssWidth || 1200) * 2));
+        let nextX = 40, rowBottom = y;
         graph.transact("starterWorkflow", () => {
             for (const category of new Set(entries.map((entry) => entry.category))) {
                 const section = [];
-                let x = 80, rowHeight = 0;
+                let x = 80, localY = 100, rowHeight = 0;
                 for (const entry of entries.filter((item) => item.category === category && !item.reason)) {
                     let node;
                     try { node = this.host.createNode(entry.type); }
                     catch (error) { skipped.push({ type: entry.type, reason: String(error?.message ?? error) }); continue; }
                     if (!node) { skipped.push({ type: entry.type, reason: "Constructor failed" }); continue; }
-                    node.pos = [x, y];
-                    graph.add(node);
+                    node.pos = [x, localY];
+                    if (!graph.add(node)) { skipped.push({ type: entry.type, reason: "Not allowed here" }); continue; }
                     nodes.push(node);
                     section.push(node);
                     rowHeight = Math.max(rowHeight, node.size[1] + 70);
                     x += Math.max(220, node.size[0] + 50);
-                    if (section.length % 3 === 0) { x = 80; y += rowHeight; rowHeight = 0; }
+                    if (section.length % 3 === 0) { x = 80; localY += rowHeight; rowHeight = 0; }
                 }
                 if (section.length) {
                     const group = new this.host.LGraphGroup(category || "Nodes");
                     group.resizeTo(section, 30);
+                    if (nextX > 40 && nextX + group.size[0] > rowWidth + 40) {
+                        nextX = 40;
+                        y = rowBottom + 60;
+                    }
+                    const dx = nextX - group.pos[0], dy = y - group.pos[1];
+                    for (const node of section) {
+                        node.pos[0] += dx;
+                        node.pos[1] += dy;
+                    }
+                    group.pos = [nextX, y];
                     graph.add(group);
-                    y = Math.max(...section.map((node) => node.pos[1] + node.size[1])) + 140;
+                    nextX += group.size[0] + 60;
+                    rowBottom = Math.max(rowBottom, y + group.size[1]);
                 }
             }
         }, { rollback: true });
@@ -136,9 +186,14 @@ export class NodePalette {
         return { nodes, skipped, entries };
     }
 
+    /** the search's usage store (LiteGraph.nodeSearch.usage), which owns favourites and recents */
+    get _usage() {
+        return this.host?.nodeSearch?.usage ?? null;
+    }
+
     /** @returns {string[]} favourite node types */
     favorites() {
-        return this._list("LiteGraph.Palette.Favorites");
+        return this._usage?.favorites() ?? this._list("LiteGraph.Palette.Favorites");
     }
 
     isFavorite(type) {
@@ -147,20 +202,23 @@ export class NodePalette {
 
     /** Adds or removes a favourite; returns whether it is now a favourite. */
     toggleFavorite(type, on = !this.isFavorite(type)) {
+        if (this._usage) return this._usage.toggleFavorite(type, on);
         const list = this.favorites().filter((entry) => entry !== type);
         if (on) list.push(type);
         this._settings?.set("LiteGraph.Palette.Favorites", list);
         return on;
     }
 
-    /** @returns {string[]} recently used node types, newest first */
+    /** @returns {string[]} recently used node types, newest first (at most RECENT_LIMIT) */
     recent() {
-        return this._list("LiteGraph.Palette.Recent");
+        const recent = this._usage?.recent() ?? this._list("LiteGraph.Palette.Recent");
+        return recent.filter((type) => this.host.getNodeDefinition(type)).slice(0, NodePalette.RECENT_LIMIT);
     }
 
-    /** Records that a type was inserted (newest first, at most RECENT_LIMIT). */
+    /** Records that a type was inserted (NodeSearchUsage.record: recents and search frequency). */
     recordUse(type) {
         if (typeof type !== "string" || !type) return;
+        if (this._usage) { this._usage.record(type); return; }
         const list = [type, ...this.recent().filter((entry) => entry !== type)].slice(0, NodePalette.RECENT_LIMIT);
         this._settings?.set("LiteGraph.Palette.Recent", list);
     }
@@ -205,6 +263,7 @@ export class NodePalette {
     insert(canvas, type, pos) {
         const graph = canvas?.graph;
         if (!graph) return null;
+        if (this.host.profiles?.active && !this.host.profiles.permits("create", graph, { canvas, type })) return null;
         let node = null;
         graph.transact("paletteInsert", () => {
             node = this.host.createNode(type);

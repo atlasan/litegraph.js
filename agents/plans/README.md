@@ -4,12 +4,33 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 **Start here:** the [roadmap](roadmap.md) has the current waves, the branch model and the open decisions.
 
+- 2026-12-23: [Read and write other node editors' graphs](2026-12-23-multi-format-interop.md) — accepted, I1, I2 and I3 except Unreal write-back done; paste, round trip, host nodes and conversion for Unreal, Node-RED, React Flow, Rete and others, in independent steps.
+
+- 2026-12-06: [Node base unification](2026-12-06-node-base.md) — accepted; shared API and Basics first, then remaining built-in categories.
+
+- 2026-12-06: [Shared node edits and Basics lifecycle proposal](2026-12-06-node-base-lifecycle.md) — proposed; coherent property commits, hydration, file/Watch/console/script lifecycle and compatibility choices.
+
+- 2026-12-11: [RC0 review closure](2026-12-11-rc0-review-closure.md) — proposed; canonical behavior adoption, host artifact publication, kept-owner cleanup and evidence precision.
+
+- 2026-12-18: [Editor feedback: tooltips, link drops, search symbols, group titles and Live mode](2026-12-18-editor-feedback-tooltips-links-search.md) — proposed; two socket-label and tooltip bugs first, then symbol search, tooltip profiles, link drop choices, group title overlay and Live mode visibility.
+
+- 2026-12-18: [Node families and class hierarchy](2026-12-18-node-class-hierarchy.md) — proposed, to work on later; operator tables, search variants and documented base classes, without changing saved types.
+
+- 2026-12-19: [Bun track: setup, dev loop, single executables](2026-12-19-bun-track.md) — accepted, phase 1 done; `lg setup`, Bun watch scripts, measurements, a `bun build --compile` prototype and phases 2–7.
+- 2026-12-19: [Reroute editing extension and settings files](2026-12-19-reroutes-extension-and-settings-files.md) — accepted, R5b and R5c done; decision R-F in detail: basic reroutes in the core (safe with extensions off), the `litegraph.reroutes` extension, canvas interaction hooks (X-22), settings quality and settings files (X-12).
+- 2026-12-19: [Reroutes and wire editing](2026-12-19-reroutes-and-wire-editing.md) — done (R0–R9); one hit-test order and gesture table for wires and reroutes, drop on reroutes, waypoints while dragging, legacy `Reroute` nodes, ComfyUI-compatible documents.
+- 2026-12-19: [Groups, multi-line text and tag search](2026-12-19-groups-text-and-search.md) — accepted; zoomed-out group drag, "Edit group" entry, multi-line group titles and group properties, one shared multi-line text editor and widget, search synonyms and tags on core nodes.
+- 2026-12-20: [Host customization seams](2026-12-20-host-customization-seams.md) — done (H1–H4, `LG/dev_host_customization`); quick nodes honour the node filter, an ESM extensions module, a selection-change reason, and node highlight without selection, found by the nunuStudio editor refresh.
+
+- 2026-12-22: [Merged priorities](2026-12-22-merged-priorities.md) — proposed; one must-have and quality-of-life list across LiteGraph and nunuStudio; supersedes `LG/dev_priorities_refresh`.
+
 ## Lifecycle
 
 **Idea → proposal → plan → done**, or deferred, rejected, superseded.
 
 | Stage | Where | Content |
 |---|---|---|
+| 2026-12-23 | [Native compilation](2026-12-23-native-compilation.md): engine hot-path fixes, an opt-in compiled execution plan, a JavaScript exporter, compiled runner and graph executables | in progress |
 | 2026-11-23 | [Human feedback usability first pass](2026-11-23-hmd-usability-first-pass.md): pack/section starter generator, six explained examples, boolean/auto-watch improvements and glyph slot labels; future contracts deferred | done ([execution](../executions/2026-11-24-hmd-usability-first-pass.md)) |
 | Idea | [ideas/](../ideas/README.md) | Problem or opportunity, purpose, source |
 | Proposal | here, `Status: proposed` | Alternatives, tradeoffs, compatibility, a recommendation |
@@ -24,6 +45,16 @@ New plans start from the [plan template](../_templates/plan.md).
 
 | Date | Plan | Status |
 |---|---|---|
+| 2026-12-22 | [Node baseline and pack authoring](2026-12-22-node-baseline.md) — eight phases and acceptance checks for all first-party families | implemented, all eight phases |
+| 2026-12-22 | [Node baseline inventory and proposed pack coverage](2026-12-22-node-baseline-inventory.md) — measured types, missing operations and family checks | accepted planning inventory |
+| 2026-12-22 | [Node baseline authoring, host controls and migration contracts](2026-12-22-node-baseline-contracts.md) — both authoring styles, pack profiles and compatibility | accepted design direction, API details proposed |
+| 2026-12-10 | [Native shader resource lifecycle follow-up](2026-12-10-native-shader-resource-lifecycle.md) | implemented in the compatibility checkpoint; [native recovery and actual N18 integration verified](../executions/2026-12-10-shader-integration.md); original topic preserved |
+| 2026-12-10 | [Node-base result and session policy ledger](2026-12-10-node-base-result-session-ledger.md) | proposed; measured old/current workflows, two maintainer choices, lifecycle and presentation dispositions |
+| 2026-12-10 | [Node-base compatibility consolidation after parallel work](2026-12-10-node-base-compatibility-consolidation.md) | in progress; [P0 verified](../executions/2026-12-10-basics-shared-compatibility.md) and [P1 host/protocol adapters verified](../executions/2026-12-10-network-host-compatibility.md), uncommitted; [NBC-3 and shader/host review](../executions/2026-12-10-node-base-follow-up.md) completed with explicit acceptance limits; result/session and GPU policies proposed |
+| 2026-12-08 | [Node-base compatibility consolidation](2026-12-08-node-base-compatibility.md) | original detailed proposal; ordering superseded by December 10 follow-up |
+| 2026-12-07 | [Host runtime contract](2026-12-07-host-runtime-contract.md): host clock, phases, host context, error policy, per-root execution state, open metadata and capability probes, reference kinds, definition library, diagnostics store, history adapter, debugger primitives, an optional behavior pack upstreamed from nunuStudio, typed codegen; after `LG/dev_node_base`; updated 2026-12-08 for the node base merge and nunuStudio N1–N11 (C5 replacement reports, C6 seedable ids, D4 palette filter, H4 re-vendor check, shader fixes in the `glshaders.js` pass) | proposed |
+| 2026-12-06 | [Practical node authoring](2026-12-06-node-authoring.md) | proposed; evidence-backed contracts and five worked examples, Basics first |
+| 2026-12-04 | [Node search](2026-12-04-node-search.md): search index, forgiving matching, connection-aware ranking, usage memory, structured search box, tunables | implemented; steps 1–9 done |
 | 2026-11-29 | [Peer review and automatic widgets for typed inputs](2026-11-29-automatic-input-widget-review.md) | accepted for 0.18.1 |
 | 2026-11-29 | [Typed inputs as widgets](2026-11-29-input-widgets.md) | implemented |
 | 2026-11-28 | [Fork follow-up roadmap cards](2026-11-28-fork-follow-up.md) | 0.18 regression checks passed on the working tree, later work proposed |
@@ -54,3 +85,7 @@ New plans start from the [plan template](../_templates/plan.md).
 | 2026-11-01 | [Workspace structure and memory](2026-11-01-workspace-structure-and-memory.md): repository and documentation model | accepted; `agents/` and `docs/` are done, the app moves were done in Wave 5c |
 | 2026-11-01 | [Ecosystem study plan](2026-11-01-ecosystem-study-plan.md): research scope | done |
 | 2024-05-05 | [Goals for 1.0](2024-05-05-goals-for-1-0.md): the former root `TODO.md` | historical |
+
+The [December 11 closure](../executions/2026-12-11-node-base-closure.md) records implementation of the node-base consolidation, remaining-family reviews and shader/host acceptance. The result/session ledger remains a proposal for optional policy alternatives; current defaults stay in force.
+
+The [publication ledger](../executions/2026-12-11-node-base-publication.md) supersedes uncommitted implementation statuses with component commits, independent clean-clone proof and a shared downstream checkpoint tag.

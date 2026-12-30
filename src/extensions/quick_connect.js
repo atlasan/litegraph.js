@@ -12,6 +12,11 @@ import { LiteGraph } from "../litegraph.js";
  */
 
 const ACTIONS = ["context-menu", "search-box", "none"];
+const ACTION_OPTIONS = [
+    { text: "The link menu (new node, search…)", value: "context-menu" },
+    { text: "The node search box", value: "search-box" },
+    { text: "Nothing: the link is dropped", value: "none" },
+];
 
 /**
  * Connects nodes in order: each node's first output with a compatible free input on the next node.
@@ -36,9 +41,14 @@ export function chainNodes(graph, nodes) {
 
 export const quickConnectExtension = {
     name: "litegraph.quickconnect",
+    label: "Quick Connect",
+    description: "Chooses what a link released on empty space opens (with and without Shift), and adds Connect selected nodes left to right. Off: the canvas defaults apply (menu; Shift: search box).",
+    toggleable: true,
     settings: [
-        { id: "LiteGraph.LinkRelease.Action", name: "Link released on empty space", type: "combo", options: ACTIONS, default: "context-menu" },
-        { id: "LiteGraph.LinkRelease.ShiftAction", name: "Link released on empty space with Shift", type: "combo", options: ACTIONS, default: "search-box" },
+        { id: "LiteGraph.LinkRelease.Action", name: "Link released on empty space", type: "combo", options: ACTION_OPTIONS, default: "context-menu",
+            tooltip: "What opens when you drop a dragged link on empty canvas: the link menu, the node search box (the new node is connected), or nothing." },
+        { id: "LiteGraph.LinkRelease.ShiftAction", name: "Link released on empty space with Shift", type: "combo", options: ACTION_OPTIONS, default: "search-box",
+            tooltip: "The same, when Shift is held as the link is released, so each gesture can open something different." },
     ],
     commands: [{
         id: "litegraph.link.chainSelection",
@@ -52,15 +62,14 @@ export const quickConnectExtension = {
         },
     }],
     setup(ctx) {
-        ctx.onCanvas((canvas) => {
-            ctx.onEvent(canvas, "link-dropped-on-empty", (event) => {
+        ctx.onCanvas((canvas, scope) => {
+            scope.onEvent("link-dropped-on-empty", (event) => {
                 if (!LiteGraph.release_link_on_empty_shows_menu) return;
                 const e = event.detail.event;
                 const id = e?.shiftKey ? "LiteGraph.LinkRelease.ShiftAction" : "LiteGraph.LinkRelease.Action";
                 const action = ctx.settings.get(id);
                 if (!ACTIONS.includes(action)) return; // unknown value: the canvas default applies
-                event.preventDefault();
-                canvas.showLinkReleaseAction(action, event.detail, e);
+                canvas.tryLinkReleaseAction(event, action);
             });
         });
     },

@@ -2588,9 +2588,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -3205,9 +3206,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -3822,9 +3824,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -4439,9 +4442,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -4656,6 +4660,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -4697,6 +4702,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -4804,6 +4810,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -4814,6 +4821,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -4849,6 +4857,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -4887,6 +4896,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -4897,6 +4907,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -4907,6 +4918,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -5037,6 +5049,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -5078,6 +5091,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -5185,6 +5199,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -5195,6 +5210,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -5230,6 +5246,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -5268,6 +5285,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -5278,6 +5296,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -5288,6 +5307,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -5418,6 +5438,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -5459,6 +5480,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -5566,6 +5588,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -5576,6 +5599,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -5611,6 +5635,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -5649,6 +5674,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -5659,6 +5685,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -5669,6 +5696,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -5799,6 +5827,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -5840,6 +5869,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -5947,6 +5977,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -5957,6 +5988,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -5992,6 +6024,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -6030,6 +6063,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -6040,6 +6074,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -6050,6 +6085,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -6622,6 +6658,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -6838,6 +6875,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -6893,6 +6931,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",
@@ -7011,6 +7050,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -7227,6 +7267,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -7282,6 +7323,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",
@@ -7400,6 +7442,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -7616,6 +7659,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -7671,6 +7715,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",
@@ -7789,6 +7834,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -8005,6 +8051,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -8060,6 +8107,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",
@@ -14401,9 +14449,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -15018,9 +15067,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -15635,9 +15685,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -16252,9 +16303,10 @@ Object {
         ],
         "properties": Object {
           "max": 9007199254740991,
-          "min": 0,
+          "min": -9007199254740991,
           "precision": 12,
           "step": 1,
+          "unsigned": false,
           "value": 5000,
         },
         "type": "basic/const",
@@ -16469,6 +16521,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -16510,6 +16563,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -16617,6 +16671,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -16627,6 +16682,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -16662,6 +16718,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -16700,6 +16757,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -16710,6 +16768,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -16720,6 +16779,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -16850,6 +16910,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -16891,6 +16952,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -16998,6 +17060,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -17008,6 +17071,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -17043,6 +17107,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -17081,6 +17146,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -17091,6 +17157,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -17101,6 +17168,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -17231,6 +17299,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -17272,6 +17341,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -17379,6 +17449,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -17389,6 +17460,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -17424,6 +17496,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -17462,6 +17535,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -17472,6 +17546,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -17482,6 +17557,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -17612,6 +17688,7 @@ Object {
           "<undefined>",
         ],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -17653,6 +17730,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "192335 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395 | 192.395",
         },
         "type": "basic/console",
@@ -17760,6 +17838,7 @@ Object {
         "mode": 1,
         "outputs": Array [],
         "properties": Object {
+          "include_payload": false,
           "msg": "",
         },
         "type": "basic/console",
@@ -17770,6 +17849,7 @@ Object {
           "",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "",
         },
         "type": "basic/string",
@@ -17805,6 +17885,7 @@ Object {
           " :: ",
         ],
         "properties": Object {
+          "multiline": false,
           "value": " :: ",
         },
         "type": "basic/string",
@@ -17843,6 +17924,7 @@ Object {
           "whileVALUE",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileVALUE",
         },
         "type": "basic/string",
@@ -17853,6 +17935,7 @@ Object {
           "whileEND",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileEND",
         },
         "type": "basic/string",
@@ -17863,6 +17946,7 @@ Object {
           "whileSTART",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "whileSTART",
         },
         "type": "basic/string",
@@ -18435,6 +18519,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -18651,6 +18736,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -18706,6 +18792,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",
@@ -18824,6 +18911,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -19040,6 +19128,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -19095,6 +19184,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",
@@ -19213,6 +19303,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -19429,6 +19520,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -19484,6 +19576,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",
@@ -19602,6 +19695,7 @@ Object {
           "A,B,C,D,E,F,G",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,D,E,F,G",
         },
         "type": "basic/string",
@@ -19818,6 +19912,7 @@ Object {
           "A,B,C,B",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "A,B,C,B",
         },
         "type": "basic/string",
@@ -19873,6 +19968,7 @@ Object {
           "D,E,F,G,F,E",
         ],
         "properties": Object {
+          "multiline": false,
           "value": "D,E,F,G,F,E",
         },
         "type": "basic/string",

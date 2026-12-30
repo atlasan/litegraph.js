@@ -6,6 +6,114 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merge, tag, push and PR wait for approval |
+| 2026-12-23 | [Text and number editors](2026-12-23-text-editors.md) | One value editor on the canvas and in Details; the Text node wraps, clips and has collapsed summaries; saved text keeps its look |
+| 2026-12-23 | [Mixed graphs](2026-12-23-mixed-graphs.md) | Graphs with events run their numeric parts compiled, the engine the rest; a fix for nodes activated after a bypass |
+| 2026-12-23 | [Compiled graphs: the public entry](2026-12-23-compiled-graphs.md) | `@litegraph/litegraph/compile`: plan, stepper with fallback, built-in forms, subgraphs; decision 0016 accepted |
+| 2026-12-23 | [Native compilation, first steps](2026-12-23-native-compilation.md) | Audit suite and baseline, cheap call ids, leaner engine step, runner data folder, compiled plan prototype |
+| 2026-12-23 | [Node baseline phase 8](2026-12-23-node-baseline-compatibility.md) | Implemented: a document with every node type of rc.4, results compared between Firefox and Node.js, a list of what is not verified, faster loading |
+| 2026-12-23 | [Node baseline phase 7](2026-12-23-node-baseline-discovery.md) | Implemented: one rule for what search, palette, Add Node and wire suggestions offer, descriptions on sockets and in Details, a node pack tutorial in both styles, a signed Number |
+| 2026-12-23 | [Node baseline phase 6](2026-12-23-node-baseline-remaining.md) | Implemented: full definitions for every other bundled type, five packs split by need, evidence per pack, a drawing check for texture nodes and the faults it found |
+| 2026-12-23 | [Node baseline phase 5](2026-12-23-node-baseline-essential.md) | Implemented: 73 Essential types, the lists pack, full definitions for every Essential type, three Essential-only workflows |
+| 2026-12-23 | [Node baseline phase 4](2026-12-23-node-baseline-pilot.md) | Implemented: invalid-data policy, Multiply, reviewed Operation, Clamp, Number, Sequence and JSON Parse, upgrades for saved nodes |
+| 2026-12-23 | [Node baseline phase 3](2026-12-23-node-profiles.md) | Implemented: node profiles and host policy (`LiteGraph.profiles`), inactive placeholders, locked actions, pack tiers; off until a host attaches one |
+| 2026-12-22 | [Node baseline phases 1 and 2](2026-12-22-node-baseline-authoring.md) | In progress: inventory of every registered type, frozen slots, defaults and results of 275 types, `defineNodeType` and `checkNodeDefinition`; phases 3 to 8 open |
+| 2026-12-23 | [Multi-format interop I3: command-line converter](2026-12-23-interop-convert-cli.md) | `tools/convert-graph.mjs` (`lg convert`): foreign files to LiteGraph files and back (444 of 444 samples equal), with a report |
+| 2026-12-23 | [Multi-format interop I3: BaklavaJS, JSON Canvas and n8n](2026-12-23-interop-baklava-canvas-n8n.md) | Three more formats read, edited and written back (203 of 203 sample files equal); pasted nodes of any kind keep their size |
+| 2026-12-23 | [Multi-format interop I3: Rete v1 and Drawflow](2026-12-23-interop-rete-drawflow.md) | Rete v1 and Drawflow graphs read, edited and written back (136 of 136 recognised sample files equal); bends of wires as reroutes |
+| 2026-12-23 | [Multi-format interop I3: React Flow tools](2026-12-23-interop-react-flow.md) | Langflow, Flowise and generic React Flow graphs read, edited and written back (104 of 104 sample flows equal); profiles for other tools |
+| 2026-12-23 | [Multi-format interop I2](2026-12-23-interop-clipboard.md) | Graphs of other editors paste with Ctrl+V and open from dropped files; copies also reach the system clipboard (off for library users, on in the editor); core paste, copy and drop seams |
+| 2026-12-23 | [Multi-format interop I1](2026-12-23-interop-first-slice.md) | Optional `./interop` module: Unreal Engine graphs shown, Node-RED flows read, edited and written back (113 of 113 sample flows equal); core fixes for dropped files, pasted unknown types and shared inputs |
+| 2026-12-22 | [Merged priorities run](2026-12-22-merged-priorities-run.md) | In progress: status of M1–M8 and Q1–Q10, file ownership during the parallel wave, merges into `LG/dev` with their Local-CI lines |
+| 2026-12-22 | [M8: diagnostics store](2026-12-22-diagnostics-store.md) | `graph.diagnostics` (C4): event feeds, providers for missing nodes, execution and capabilities, fixes; nunuStudio's bar renders the store alone; heavy checks pending |
+| 2026-12-22 | [M6: headless entry](2026-12-22-headless-entry.md) | `./headless` (ESM, CJS, types) without canvas, DOM or editor modules; saved-graph fixture on the host clock, identical across headless and standard bundles; `./core` require types checked; `Local-CI: pass 4567103` |
+| 2026-12-22 | [M4: activity link style and menu item ids](2026-12-22-link-activity-menu-ids.md) | Built-in opt-in `activity` link style (E1, clock-agnostic), stable canvas and node menu ids with `menus.hide` (D2); nunuStudio drops its override and label filter |
+| 2026-12-22 | [Host runtime contract stage 1](2026-12-22-host-stage1.md) | A1 clock, A2 phases, A3 host, A4 error policy, A6 traversal, B1 metadata, B2 capability probes; nunuStudio pairing on `nunu_host_stage1`; Proving Ground 33/33, nunu 144/145 (one pre-existing failure) |
+| 2026-12-22 | [Settings editors and gestures (Q1, Q2)](2026-12-22-settings-editors.md) | Map and list table editors for Quick node keys, link styles and hidden link types; gestures in the `?` panel from one table that generates the guide's gesture tables |
+| 2026-12-22 | [0.18.3-rc.4 release candidate](2026-12-22-release-rc4.md) | `c7a4b31b`: version, 14-file milestone, full local CI pass (ComfyUI 79/79); nunuStudio re-vendored, suites 141/145 (three load timeouts pass alone, one older failure), Proving Ground 33/33; tag, push and PR wait for approval |
+| 2026-12-20 | [Reroutes R9: wires and reroutes docs, settings reference](2026-12-20-reroutes-r9.md) | The guide's "Wires and reroutes" section with one gesture table; generated `docs/settings.md` with a freshness test |
+| 2026-12-20 | [Reroutes R8: legacy Reroute nodes](2026-12-20-reroutes-r8.md) | Built-in pass-through `Reroute` node type; convert to native reroutes and back; `RerouteNodesOnLoad`; runner test |
+| 2026-12-20 | [Reroutes R7: reroute commands](2026-12-20-reroutes-r7.md) | Straighten (Q), Select the chains, Remove the reroutes on links, Insert a reroute (R); `straightenReroutes`, `unrouteLinks` |
+| 2026-12-20 | [Reroutes R6: reroute drawing](2026-12-20-reroutes-r6.md) | Rings with a flow arrow, smooth curves through reroutes, hovered route highlight, link handle, hint on unconnected reroutes; `addRerouteRenderer`, `addLinkPathDirections` |
+| 2026-12-20 | [Reroutes R5d: fewer reroutes, reroute menu, safe Auto-connect](2026-12-20-reroutes-r5d.md) | Reroutes added only on purpose, rerouted links without centre markers, floating chains drag a link, reroute menu and hover card, Auto-connect keeps links, group titles at every zoom out |
+| 2026-12-19 | [Reroutes R5c: complete settings and settings files](2026-12-19-reroutes-r5c.md) | Every setting with tooltip, option texts and range, checked by a test; `.lgsettings.json` export, import, reset and `?settings=` startup defaults |
+| 2026-12-19 | [Reroutes R5b: the Reroute editing extension and canvas interaction hooks](2026-12-19-reroutes-r5b.md) | Advanced reroute gestures and their settings move to `litegraph.reroutes` (on by default); the core keeps basic, compatible reroutes; eight canvas hooks and two menu locations |
+| 2026-12-19 | [Reroutes R5: waypoints while dragging a link](2026-12-19-reroutes-r5.md) | R or a click in click-to-connect drops a waypoint reroute; Escape removes them; floating chain on empty space; "Add reroute here" in the release menu |
+| 2026-12-19 | [Bun track, phase 1](2026-12-19-bun-track-phase-1.md) | `lg setup` / `doctor` with guided fixes, `bun --watch` server scripts, Bun measurements, `bun build --compile` prototype; plan, ideas and card |
+| 2026-12-19 | [Reroutes R4: reroutes on a wire](2026-12-19-reroutes-r4.md) | Drag or double click a wire to add a reroute in that segment; Alt+click, right-click menu; `WireDrag` and `NodeOnWire` settings |
+| 2026-12-19 | [Reroutes R3: drop a link on a reroute](2026-12-19-reroutes-r3.md) | Tap a reroute's source, rewire every link through it, revive a floating chain; hover ring and hint, refusal reasons |
+| 2026-12-19 | [Reroutes R2: reroute gestures](2026-12-19-reroutes-r2.md) | Drag and double-click settings, chain selection, Alt+click removal, Shift+Delete with links |
+| 2026-12-19 | [Reroutes R0–R1: audit and hit testing](2026-12-19-reroutes-r0-r1.md) | Reroute audit tests and ComfyUI round trips, version 1 subgraph-definition export fix, `canvas.hitTest` with screen-pixel grab sizes |
+| 2026-12-19 | [Editor feedback: menus, custom outputs, colour picker, link menu and Jump](2026-12-19-editor-menus-custom-outputs.md) | Wheel-scrolled menus, custom outputs off by default with event buttons, `widget/color`, link menu on right click, Jump ranking |
+| 2026-12-19 | [Bun-first toolchain](2026-12-19-bun-first-toolchain.md) | Bun runs scripts, apps and local CI by default, npm/Node 22 the fallback; `tools/run-scripts.mjs`; one lockfile (decision 0013) |
+| 2026-12-19 | [Demos deep pass](2026-12-19-demos-deep-pass.md) | 26 demos rebuilt in code with guides, three new; demo builder and headless runner; `demos.js` refactor |
+| 2026-12-18 | [Recovery of unmerged worktree work](2026-12-18-worktree-recovery.md) | Six sources checked; four recovered, two already landed; editor recovery 1,677 Jest / 224 integration / 44 Firefox / five parity |
+| 2026-12-19 | [Editor feedback items 2–7](2026-12-19-editor-feedback-items-2-7.md) | Operator search, tooltip profiles and interactive card, link drop and reconnect choices, group title overlay, Live mode visibility, nearby-only snapping |
+| 2026-12-15 | [Node Packs and View Tools cleanup](2026-12-15-node-packs-view-tools-cleanup.md) | Live switches and scoped cleanup for missing-node reports and minimaps |
+| 2026-12-14 | [Bundled editor extension lifecycle](2026-12-14-bundled-editor-extension-lifecycle.md) | Live switches and scoped cleanup for Auto Connect, Quick Connect, and Graph Status |
+| 2026-12-14 | [RC3 linked release closure](2026-12-14-rc3-closure.md) | Full clean-clone release CI; exact RC3 host vendor/embedded version, fresh production save/reopen/ZIP, 23 standalone cases and 277 committed asset hashes |
+| 2026-12-14 | [RC3 source milestone](2026-12-14-rc3-milestone.md) | Version-aligned 12-bundle milestone; required gate phases and snapshot passed, clean-clone release proof follows |
+| 2026-12-13 | [Host dependency and render-check closure](2026-12-13-host-dependency-render-checks.md) | 13 production findings resolved; committed lock; full host 163/163, production 23/23, NSP save/reopen/ZIP and 277 committed asset hashes; upstream candidates reviewed |
+| 2026-12-13 | [RC2 linked release closure](2026-12-13-rc2-closure.md) | Full library release CI; 163 host cases functionally completed with two explicit diagnostic timing limits; exact production save/reopen/ZIP and 277 committed assets |
+| 2026-12-13 | [RC2 source milestone](2026-12-13-rc2-milestone.md) | 0.18.3-rc.2, fresh 12-bundle milestone, full gate and native WebGL checks |
+| 2026-12-12 | [Post-RC1 loader and reference follow-up](2026-12-12-loader-dispatch-followup.md) | RC1-1/2 closed; preserved canonical preflight, rebuilt production publication and compatibility checks |
+| 2026-12-12 | [RC1 review closure](2026-12-12-rc1-closure.md) | R1/R2/R3 closed; full release proof, actual save/reopen and ZIP playback |
+| 2026-12-12 | [Kept configuration ownership and RC1 milestone](2026-12-12-kept-configuration-retirement.md) | R3/R4 closed; full gate, fresh milestone and native WebGL passed |
+| 2026-12-11 | [Canonical host behavior compatibility](2026-12-11-canonical-behavior-compatibility.md) | R1 source closed; three historical editor cases and static checks pass |
+| 2026-12-11 | [0.18.3-rc.0 linked compatibility acceptance](2026-12-11-rc0-publication.md) | Final full clean-clone release proof; 145 distinct host cases; exact linked revisions |
+| 2026-12-11 | [RC0 Bun cyclic logging correction](2026-12-11-rc0-bun-logging.md) | Required gate, fresh milestone and 15 Bun Sys cases passed |
+| 2026-12-11 | [RC0 optional Engine.IO security patch](2026-12-11-rc0-engineio-security.md) | One-package patch; audit clean and 22 affected integrations passed |
+| 2026-12-11 | [chore: prepare 0.18.3-rc.0 milestone](2026-12-11-0.18.3-rc0.md) | Implemented; combined working-tree gate passed |
+| 2026-12-11 | [fix: preserve explicit historical output retention](2026-12-11-nbc5-retention-policy.md) | Implemented; combined working-tree gate passed |
+| 2026-12-11 | [fix: preserve explicit legacy network session lifetime](2026-12-11-nbc4-session-policy.md) | Implemented; combined working-tree gate passed |
+| 2026-12-11 | [feat: add versioned graph compatibility profiles](2026-12-11-compatibility-profiles.md) | Implemented; combined working-tree gate passed |
+| 2026-12-11 | [Node-base component commits and linked host checkpoint](2026-12-11-node-base-publication.md) | Five component clean-clone checks passed; shared checkpoint, exact final-target proof in tag annotations, immutable host/source links |
+| 2026-12-11 | [Node-base compatibility closure and host cross-link](2026-12-11-node-base-closure.md) | Final bounded: 1,609 Jest / 221 integration / 38 Firefox / five parity; native WebGL 1/2; final host 52/52 and preceding candidate 142/142; uncommitted |
+| 2026-12-10 | [Shader integration and native resource recovery](2026-12-10-shader-integration.md) | Final bounded; frozen full gate 1,591 Jest / 205 integration / 38 Firefox / five parity; native recovery/ownership and actual N18 host 142/142; uncommitted |
+| 2026-12-10 | [Gamepad metadata and remaining node-base compatibility review](2026-12-10-node-base-follow-up.md) | NBC-3 verified; full gate and native WebRTC passed; exact dev bundle re-vendored to nunuStudio after 51 host checks; shader review and policy limits recorded; uncommitted |
+| 2026-12-10 | [WebRTC and WebSocket host compatibility adapters](2026-12-10-network-host-compatibility.md) | Verified P1 host/protocol slice; 22 new tests, 1,588 Jest / 194 integration / 38 browser / five parity; uncommitted |
+| 2026-12-10 | [Basics and shared compatibility fixtures](2026-12-10-basics-shared-compatibility.md) | Verified P0; historical corpus, 24 new compatibility tests, Details history correction; gate stages completed, uncommitted |
+| 2026-12-09 | [Pack flavours](2026-12-09-pack-flavors.md) (host runtime contract B5, for nunuStudio N12) | Final; clean-clone CI passed; merged into `LG/dev` in `ec7212ad` |
+| 2026-12-09 | [Host seams: palette graph filter, seedable ids, replacement warnings](2026-12-09-host-seams.md) (host runtime contract D4, C6, C5) | Final; clean-clone CI passed; merged into `LG/dev` in `2263dcc3` |
+| 2026-12-08 | [nunuStudio check of the node base merge](2026-12-08-nunustudio-node-base-check.md): `LG/dev` `46e86409` vendored into nunuStudio, its LiteGraph and shader suites (host runtime contract H4) | Final; 141 of 142, the one timing failure passed alone |
+| 2026-12-08 | [Node base integration into LG/dev](2026-12-08-node-base-integration.md) | Final; clean-clone local CI passed on `b6e7a37` |
+| 2026-12-07 | [Node base unification handoff](2026-12-07-node-base-handoff.md) | Commit series, validation and remaining work |
+| 2026-12-07 | [WebGL FX authoring pass](2026-12-07-webgl-fx-authoring.md) | Shared reuse, FX feedback and Bokeh target ownership |
+| 2026-12-07 | [WebGL Textures authoring pass](2026-12-07-webgl-textures-authoring.md) | Texture drops, Color fallback and Downsample feedback |
+| 2026-12-07 | [Watch authoring pass](2026-12-07-watch-authoring.md) | Tree interaction, input refresh and saved compatibility |
+| 2026-12-07 | [Interface authoring pass](2026-12-07-interface-authoring.md) | Widget authoring, lifecycle and workflow verification |
+| 2026-12-07 | [HTML authoring pass](2026-12-07-html-authoring.md) | Preview, listener and DOM mutation regressions |
+| 2026-12-07 | [Network authoring pass](2026-12-07-network-authoring.md) | Request, socket, signaling and server regressions |
+| 2026-12-07 | [Audio authoring pass](2026-12-07-audio-authoring.md) | Web Audio lifecycle and compatibility regressions |
+| 2026-12-07 | [MIDI authoring pass](2026-12-07-midi-authoring.md) | MIDI lifecycle, message encoding and compatibility regressions |
+| 2026-12-07 | [Input authoring pass](2026-12-07-input-authoring.md) | Gamepad host sampling and compatibility regressions |
+| 2026-12-07 | [Color authoring pass](2026-12-07-color-authoring.md) | Palette validation and compatibility regressions |
+| 2026-12-07 | [Graphics authoring pass](2026-12-07-graphics-authoring.md) | Node help, canvas state and media lifecycle regressions |
+| 2026-12-07 | [Objects authoring pass](2026-12-07-objects-authoring.md) | Node help, script permission, cache and editor regressions |
+| 2026-12-07 | [Strings authoring pass](2026-12-07-strings-authoring.md) | Named classes, node help and targeted regressions |
+| 2026-12-06 | [Geometry authoring pass](2026-12-06-geometry-authoring.md) | Node help, CPU geometry fixes and compatibility regressions |
+| 2026-12-06 | [Math3D authoring pass](2026-12-06-math3d-authoring.md) | Node help, host rotation compatibility and vector regressions |
+| 2026-12-06 | [Math authoring pass](2026-12-06-math-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [Logic authoring pass](2026-12-06-logic-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [Events authoring pass](2026-12-06-events-authoring.md) | Category documentation, targeted bug fixes and workflow verification |
+| 2026-12-06 | [File persistence and execution status](2026-12-06-file-persistence-and-status.md) | Backward-compatible drop metadata and explicit I/O status ownership |
+| 2026-12-06 | [Basics lifecycle fixes](2026-12-06-basics-lifecycle.md) | Five implementation priorities and regression checks |
+| 2026-12-06 | [Node behavior and authoring investigation](2026-12-06-node-authoring-investigation.md) | final; source inventory, deterministic probes, worked examples and validation |
+| 2026-12-06 | [Shared node API and Basics contract pass](2026-12-06-node-base.md) | final; 1,238 Jest, 34 browser, 5 parity; integration worker timeout passed in isolated retry |
+| 2026-12-06 | [Node search polish](2026-12-06-node-search-polish.md): safe slot probing (`LiteGraph.Search.ProbeSlots`), tighter subsequences, highlight mapping, search box key, focus and insertion fixes, palette sync | final; 54/54 golden cases; clean-clone local CI passed on `89d61036` |
+| 2026-12-06 | [LG/dev local and remote integration](2026-12-06-dev-remote-merge.md) | final; clean-clone local CI passed on `921b9047` |
+| 2026-12-04 | [Node search track](2026-12-04-node-search.md): step 1 baseline (54 golden ranking cases, keystroke benchmark); step 2 tags and keywords; step 3 index and forgiving matcher; step 4 query language; step 5 type compatibility; step 6 ranking and usage; step 7 providers; step 8 search box; step 9 shared palette search | 54/54 cases pass; p95 4.24 ms at 1,000 synthetic types |
+| 2026-12-03 | [Socket and widget labels at editing zoom](2026-12-03-editing-zoom-labels.md) | final; default editing visibility and hover-only option |
+| 2026-12-03 | [Connection and keyboard controls](2026-12-03-connection-and-keyboard-controls.md) | final; click wiring, drop search, configurable shortcuts, working-tree gate passed |
+| 2026-12-03 | [Shared canvas tooltip appearance](2026-12-03-shared-tooltip-appearance.md) | final, node/widget/socket tooltip settings |
+| 2026-12-03 | [Socket values and binding controls](2026-12-03-socket-and-binding-polish.md) | final, editor screenshot follow-up |
+| 2026-12-02 | [Examples screenshots and editor workability](2026-12-02-example-workability.md): guide docking, presets, source startup and local capture module | final; full working-tree gate passed |
+| 2026-12-02 | [Dependency-free core release checks](2026-12-02-dependency-free-core-ci.md) for 0.18.1 | final, full local CI passed on `6332609f`, packed consumers 11/11 on each runtime |
+| 2026-12-02 | [0.18.1 full local CI](2026-12-02-0181-full-local-ci.md): committed security fixes and required Bun/Node checks in a clean clone | final; `Local-CI: pass 40eecfa`, audit 0, Jest 1211/1211, Node/Bun integration 185/185 on each |
+| 2026-12-02 | [Engine.IO security verification](2026-12-02-engineio-security-verification.md): approved Engine.IO 6.6.12 patch, flexible release-age policy and invalid-upgrade regression | final; zero runtime audit findings, Bun/Node integration 185/185 on each |
+| 2026-12-02 | [WebSocket dependency security](2026-12-02-websocket-dependency-security.md): ws 8.23.0 throughout the tree; Bun and Node Socket.IO transport checks | final; remaining findings resolved by the Engine.IO follow-up above |
+| 2026-12-02 | [Bun and Node verification for 0.18.1](2026-12-02-bun-node-0181-verification.md): isolated Bun suite, required Bun CI results, portable packed-consumer checks and fresh Linux gate | final; Bun 182/182, Node integration 182/182; dependency audit has five high findings |
+| 2026-11-27 | [LiteGraph 0.18.0 release rehearsal](2026-11-27-0.18-release-rehearsal.md) | Linux release gate and both host checks passed on rehearsal candidate `612925d` |
 | 2026-11-27 | [LiteGraph host support and pipeline integration](2026-11-27-host-pipeline-merge.md) | final, full local CI passed on `6d65e20` |
 | 2026-11-27 | [Development plan integration](2026-11-27-dev-plan-merge.md) into `LG/dev` | final, full local CI passed on `9308cea` |
 | 2026-11-27 | [LiteGraph scripts in nunuStudio](2026-11-27-nunustudio-litegraph.md): host-driven execution, prototype-format import, editor and exported preview | final |
@@ -85,3 +193,5 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 From Wave 2 on, each wave gets a dated execution record: what changed, the gate result, browser checks, and what was left open.
 
 **Evidence:** capture screenshots or logs only when they prove something a test cannot. Store them in `evidence/YYYY-MM-DD-topic/`, next to the record that cites them. The 2026-10 screenshots were dropped as outdated.
+
+| [2026-12-03 Small node presentation](2026-12-03-small-node-presentation.md) | Configurable title reveal, content thresholds and bounded widget interaction |

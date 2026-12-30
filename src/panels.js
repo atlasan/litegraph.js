@@ -1,5 +1,6 @@
 import { LiteGraph } from "./litegraph.js";
 import { LGraphCanvas } from "./lgraphcanvas.js";
+import { KeybindingRegistry, GESTURE_GROUPS } from "./keybindings.js";
 import { CallbackHandler } from "./callbackhandler.js";
 
 /**
@@ -69,6 +70,7 @@ function panelIsEditing(el) {
 function panelBindText(input, ctx, getCurrent, multiline = false) {
     let reverting = false;
     input.addEventListener("keydown", (e) => {
+        if (e.isComposing) { e.stopPropagation(); return; }
         if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
@@ -76,7 +78,7 @@ function panelBindText(input, ctx, getCurrent, multiline = false) {
             input.value = getCurrent();
             input.blur();
             reverting = false;
-        } else if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) {
+        } else if (e.key === "Enter" && PanelBuilder.appliesOnEnter(e, input, multiline, ctx.options)) {
             e.preventDefault();
             input.blur();
         }
@@ -122,13 +124,53 @@ function panelNumberText(value, options) {
     return String(parseFloat(value.toFixed(options.precision ?? 3)));
 }
 
+function panelTextEditor(ctx) {
+    // An automatic field starts compact. Keep a textarea so pasting line breaks is lossless.
+    const options = ctx.options;
+    const flexible = !options.singleWord && options.multiline !== false;
+    const input = panelEl(ctx.doc, flexible ? "textarea" : "input", "lg-input");
+    input.readOnly = !!ctx.readonly;
+    input.setAttribute("aria-label", ctx.options.label || ctx.name);
+    PanelBuilder.setTextLimits(input, options);
+    const grow = () => {
+        if (!flexible) return;
+        const multiline = PanelBuilder.useMultiline(input.value, options);
+        ctx.row?.classList.toggle("lg-multiline", multiline);
+        input.classList.toggle("lg-textarea", multiline);
+        input.rows = multiline ? 2 : 1;
+        input.title = multiline ? "Ctrl/⌘ + Enter to apply" : "Shift + Enter for a new line";
+        input.style.height = "auto";
+        if (multiline && input.scrollHeight) input.style.height = Math.min(input.scrollHeight + 2, 240) + "px";
+    };
+    if (flexible) {
+        input.addEventListener("input", grow);
+        input.addEventListener("focus", grow);
+        input.addEventListener("keydown", event => {
+            if (event.key === "Escape") queueMicrotask(grow);
+        });
+        queueMicrotask(grow);
+    }
+    let current;
+    const set = value => {
+        current = value == null ? "" : String(value);
+        if (input.value !== current) { input.value = current; grow(); }
+    };
+    set(ctx.value);
+    panelBindText(input, ctx, () => current, flexible);
+    return { element: input, set, focus: () => input.focus() };
+}
+
 /** The built-in panel editors (names used by value types and `info.widget` / `info.editor`). */
 export function defaultPanelEditors() {
     return {
         readonly: {
             create(ctx) {
                 const element = panelEl(ctx.doc, "span", "lg-readonly");
-                const set = (value) => { element.textContent = value == null ? String(value) : LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value); };
+                const set = (value) => {
+                    const text = value == null ? String(value) : LiteGraph.valueTypes?.format(ctx.type, value, ctx.options) ?? String(value);
+                    if (element.textContent !== text) element.textContent = text;
+                    ctx.row?.classList.toggle("lg-multiline", PanelBuilder.useMultiline(text, ctx.options));
+                };
                 set(ctx.value);
                 if (!ctx.valueType && ctx.type && !["object", "array"].includes(ctx.type)) element.title = `No editor is registered for type "${ctx.type}"`;
                 return { element, set };
@@ -208,35 +250,8 @@ export function defaultPanelEditors() {
                 return { element, set, focus: () => number.focus() };
             },
         },
-        string: {
-            create(ctx) {
-                const input = panelEl(ctx.doc, "input", "lg-input");
-                input.type = "text";
-                input.readOnly = !!ctx.readonly;
-                if (ctx.options.placeholder) input.placeholder = ctx.options.placeholder;
-                let current = ctx.value;
-                const set = (value) => { current = value; input.value = value == null ? "" : String(value); };
-                set(ctx.value);
-                panelBindText(input, ctx, () => (current == null ? "" : String(current)));
-                return { element: input, set, focus: () => input.focus() };
-            },
-        },
-        text: {
-            create(ctx) {
-                const input = panelEl(ctx.doc, "textarea", "lg-input lg-textarea");
-                input.rows = 1;
-                input.readOnly = !!ctx.readonly;
-                if (ctx.options.placeholder) input.placeholder = ctx.options.placeholder;
-                const grow = () => { input.style.height = "auto"; if (input.scrollHeight) input.style.height = Math.min(input.scrollHeight + 2, 240) + "px"; };
-                let current = ctx.value;
-                const set = (value) => { current = value; input.value = value == null ? "" : String(value); grow(); };
-                set(ctx.value);
-                input.addEventListener("input", grow);
-                input.title ||= "Ctrl+Enter to apply";
-                panelBindText(input, ctx, () => (current == null ? "" : String(current)), true);
-                return { element: input, set, focus: () => input.focus() };
-            },
-        },
+        string: { create: panelTextEditor },
+        text: { create: ctx => panelTextEditor({ ...ctx, options: { multiline: true, ...ctx.options } }) },
         combo: {
             create(ctx) {
                 const element = panelEl(ctx.doc, "span", "lg-combo");
@@ -306,8 +321,8 @@ export function defaultPanelEditors() {
                 const set = (value) => {
                     current = value;
                     text.value = value == null ? "" : String(value);
-                    const m = hex(value);
-                    picker.value = m ? String(value).slice(0, 7) : "#000000";
+                    const rgb = String(value).replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, "#$1$1$2$2$3$3");
+                    picker.value = hex(rgb) ? rgb.slice(0, 7) : "#000000";
                     element.classList.toggle("lg-color-empty", !value);
                 };
                 set(ctx.value);
@@ -388,9 +403,15 @@ export function defaultPanelEditors() {
                     input.rows = Math.min(8, Math.max(1, input.value.split("\n").length));
                 };
                 set(ctx.value);
-                panelBindText(input, ctx, () => text(current), true);
+                panelBindText(input, { ...ctx, options: { multiline: true } }, () => text(current), true);
                 return { element: input, set, focus: () => input.focus() };
             },
+        },
+        map: {
+            create(ctx) { return panelStructuredEditor(ctx, "map"); },
+        },
+        list: {
+            create(ctx) { return panelStructuredEditor(ctx, "list"); },
         },
         code: {
             create(ctx) {
@@ -433,6 +454,267 @@ export function defaultPanelEditors() {
     };
 }
 
+// ---- structured editors: a key → value table ("map") and an ordered list ("list") ----
+
+/**
+ * Where the choices of a map or list editor come from (`info.choices`: a name from this table, an
+ * array of strings or `{value, label}`, or a function returning one of those). Settings name a
+ * source as text so that a definition stays plain data.
+ */
+const PANEL_CHOICE_SOURCES = {
+    nodeTypes: () => Object.entries(LiteGraph.registered_node_types ?? {})
+        .map(([type, ctor]) => ({ value: type, label: ctor?.title ?? ctor?.def?.title ?? "" }))
+        .sort((a, b) => a.value.localeCompare(b.value)),
+    linkStyles: () => LiteGraph.linkStyles?.list?.() ?? [],
+    slotTypes: () => {
+        const types = new Set(Object.keys(LGraphCanvas.link_type_colors ?? {}));
+        for (const table of [LiteGraph.slot_types_default_in, LiteGraph.slot_types_default_out]) for (const type of Object.keys(table ?? {})) types.add(type);
+        return [...types].filter(Boolean).sort();
+    },
+};
+
+function panelChoices(ctx) {
+    let source = ctx.options.choices;
+    if (typeof source === "string") source = PANEL_CHOICE_SOURCES[source];
+    if (typeof source === "function") source = source(ctx);
+    return (Array.isArray(source) ? source : []).map((c) => (c && typeof c === "object" ? { value: String(c.value), label: c.label ?? "" } : { value: String(c), label: "" }));
+}
+
+/**
+ * The editor of a `map` (an object of text values, as a key and value per row) or a `list` (an
+ * array of text items, in order). A value that is not of that shape, and entries that are not text
+ * (for example a map under a node filter's name), stay as they are and show as read-only rows; "Edit as
+ * JSON" shows the raw editor beside the table. A row that is not valid is flagged and the value is not
+ * saved until it is; a text not among the choices is only warned about (it may be registered later).
+ *
+ * Options (`info`): `keyLabel`, `valueLabel`, `itemLabel`, `keyPlaceholder`, `valuePlaceholder`,
+ * `choices`, `warnUnknown` (flag texts not among the choices), `keyCase: "lower"` (keys are
+ * compared in lower case), `validateKey(key)` / `validateValue(text)` (return a reason or null),
+ * `addLabel`, `addTooltip`.
+ */
+function panelStructuredEditor(ctx, kind) {
+    const { doc, options } = ctx;
+    const isMap = kind === "map";
+    const lower = options.keyCase === "lower";
+    const noun = isMap ? "entry" : "item";
+    const root = panelEl(doc, "div", "lg-structured lg-" + kind);
+    root.dataset.structured = kind;
+    const table = panelEl(doc, "div", "lg-struct-rows");
+    const foot = panelEl(doc, "div", "lg-struct-foot");
+    const message = panelEl(doc, "div", "lg-struct-message");
+    message.setAttribute("role", "status");
+    const raw = defaultPanelEditors().json.create({ ...ctx, options: { ...options } });
+    raw.element.hidden = true;
+    raw.element.classList.add("lg-struct-raw");
+    const addButton = panelEl(doc, "button", "lg-btn lg-struct-add", options.addLabel ?? (isMap ? "Add entry" : "Add item"));
+    addButton.type = "button";
+    addButton.title = options.addTooltip ?? (isMap ? "Adds an empty row: type the key, then pick or type the value" : "Adds an empty row at the end");
+    const rawButton = panelEl(doc, "button", "lg-btn lg-struct-raw-toggle", "Edit as JSON");
+    rawButton.type = "button";
+    rawButton.title = "Shows the value as JSON text, the form a settings file holds. Ctrl+Enter applies it";
+    rawButton.setAttribute("aria-pressed", "false");
+    addButton.disabled = !!ctx.readonly;
+    foot.append(addButton, rawButton);
+    root.append(table, foot, message, raw.element);
+
+    let list = null;
+    const listId = "lg-choices-" + Math.random().toString(36).slice(2, 9);
+    const choices = () => {
+        if (!list) {
+            list = panelEl(doc, "datalist");
+            list.id = listId;
+            for (const choice of panelChoices(ctx)) {
+                const option = panelEl(doc, "option");
+                option.value = choice.value;
+                if (choice.label) option.label = choice.label;
+                list.append(option);
+            }
+            root.append(list);
+        }
+        return new Set([...list.children].map((o) => o.value));
+    };
+
+    /** @type {Array<{key: string, value: string, fixed?: *}>} the rows; `fixed` rows keep a value that is not text */
+    let rows = [];
+    let current = ctx.value;
+    let shape = true;
+    const fromValue = (value) => {
+        if (isMap) {
+            shape = !!value && typeof value === "object" && !Array.isArray(value);
+            return shape ? Object.entries(value).map(([key, v]) => (typeof v === "string" ? { key, value: v } : { key, value: "", fixed: v })) : [];
+        }
+        shape = Array.isArray(value);
+        return shape ? value.map((v) => (typeof v === "string" ? { key: "", value: v } : { key: "", value: "", fixed: v })) : [];
+    };
+    const norm = (key) => (lower ? key.toLowerCase() : key);
+    /** the value the rows stand for, or the reasons it cannot be saved yet */
+    const build = () => {
+        const problems = new Map(); // row → reason
+        const warnings = new Map();
+        const seen = new Map();
+        const known = options.warnUnknown ? choices() : null;
+        const out = isMap ? {} : [];
+        const text = (row) => row.value.trim();
+        for (const row of rows) {
+            if (row.fixed !== undefined) {
+                if (isMap) out[row.key] = row.fixed; else out.push(row.fixed);
+                continue;
+            }
+            const key = row.key.trim();
+            const value = text(row);
+            if (!key && !value) continue; // a row just added
+            if (isMap) {
+                if (!key) { problems.set(row, `${options.keyLabel ?? "Key"} is empty`); continue; }
+                const reason = options.validateKey?.(key);
+                if (reason) { problems.set(row, reason); continue; }
+                if (seen.has(norm(key))) {
+                    problems.set(row, `Duplicate ${options.keyLabel?.toLowerCase() ?? "key"} “${key}”: only one row can use it`);
+                    if (!problems.has(seen.get(norm(key)))) problems.set(seen.get(norm(key)), `Duplicate ${options.keyLabel?.toLowerCase() ?? "key"} “${key}”: only one row can use it`);
+                    continue;
+                }
+                seen.set(norm(key), row);
+            } else if (seen.has(value)) {
+                problems.set(row, `Duplicate item “${value}”`);
+                if (!problems.has(seen.get(value))) problems.set(seen.get(value), `Duplicate item “${value}”`);
+                continue;
+            } else seen.set(value, row);
+            if (!value) { problems.set(row, `${isMap ? options.valueLabel ?? "Value" : options.itemLabel ?? "Item"} is empty`); continue; }
+            const reason = options.validateValue?.(value);
+            if (reason) { problems.set(row, reason); continue; }
+            if (known && !known.has(value)) warnings.set(row, `“${value}” is not registered (yet): it is skipped until it is`);
+            if (isMap) out[key] = value; else out.push(value);
+        }
+        return { value: out, problems, warnings };
+    };
+    const decorate = (built) => {
+        for (const el of table.children) {
+            const row = el._row;
+            const problem = built.problems.get(row);
+            const warning = built.warnings.get(row);
+            el.classList.toggle("lg-invalid", !!problem);
+            el.classList.toggle("lg-warn", !problem && !!warning);
+            const flag = el.querySelector(".lg-struct-flag");
+            flag.textContent = problem ? "✖" : warning ? "⚠" : "";
+            flag.title = problem ?? warning ?? "";
+            el.querySelector(".lg-struct-key, .lg-struct-item")?.setAttribute("aria-invalid", problem ? "true" : "false");
+        }
+        const first = [...built.problems.values()][0] ?? [...built.warnings.values()][0];
+        message.textContent = !shape ? "This value is not " + (isMap ? "a key → value map" : "a list") + ": edit it as JSON."
+            : first ? (built.problems.size ? first + " (not saved yet)" : first) : "";
+        message.classList.toggle("lg-struct-error", built.problems.size > 0);
+    };
+    const valueInput = (row, parent, className, placeholder, label) => {
+        const el = panelEl(doc, "input", "lg-input " + className);
+        el.type = "text";
+        el.spellcheck = false;
+        el.autocomplete = "off";
+        el.placeholder = placeholder ?? "";
+        el.readOnly = !!ctx.readonly;
+        el.setAttribute("aria-label", label);
+        el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.blur(); } e.stopPropagation(); });
+        parent.append(el);
+        return el;
+    };
+    const commitRows = () => {
+        const built = build();
+        decorate(built);
+        if (built.problems.size || !shape) return false;
+        const same = JSON.stringify(built.value) === JSON.stringify(current);
+        if (!same) { current = built.value; if (ctx.commit(built.value) === false) return false; }
+        raw.set(built.value);
+        return true;
+    };
+    const render = () => {
+        table.replaceChildren();
+        rows.forEach((row, index) => {
+            const el = panelEl(doc, "div", "lg-struct-row");
+            el._row = row;
+            if (row.fixed !== undefined) {
+                el.classList.add("lg-struct-fixed");
+                const shownKey = isMap ? row.key : JSON.stringify(row.fixed);
+                const label = panelEl(doc, "span", "lg-struct-fixed-text", isMap ? `${shownKey} → ${JSON.stringify(row.fixed)}` : shownKey);
+                label.title = "Not text: kept as it is. Change it with Edit as JSON";
+                el.append(label);
+            } else {
+                if (isMap) {
+                    const key = valueInput(row, el, "lg-struct-key", options.keyPlaceholder ?? "key", options.keyLabel ?? "Key");
+                    key.value = row.key;
+                    key.title = options.keyTooltip ?? "The key: a single character or a key name, in lower case";
+                    key.addEventListener("input", () => { row.key = key.value; decorate(build()); });
+                    key.addEventListener("change", commitRows);
+                }
+                const value = valueInput(row, el, "lg-struct-item", options.valuePlaceholder ?? options.itemPlaceholder ?? "", isMap ? options.valueLabel ?? "Value" : options.itemLabel ?? "Item");
+                value.value = row.value;
+                value.title = options.valueTooltip ?? options.itemTooltip ?? "Type or pick from the suggestions";
+                value.setAttribute("list", listId);
+                value.addEventListener("focus", () => choices());
+                value.addEventListener("input", () => { row.value = value.value; decorate(build()); });
+                value.addEventListener("change", commitRows);
+                el._input = value;
+            }
+            el.append(panelEl(doc, "span", "lg-struct-flag"));
+            if (!isMap && !ctx.readonly) {
+                for (const [text, tip, delta] of [["↑", `Moves this ${noun} up`, -1], ["↓", `Moves this ${noun} down`, 1]]) {
+                    const move = panelEl(doc, "button", "lg-icon-btn lg-struct-move", text);
+                    move.type = "button";
+                    move.title = tip;
+                    move.setAttribute("aria-label", tip);
+                    move.disabled = index + delta < 0 || index + delta >= rows.length;
+                    move.addEventListener("click", () => {
+                        rows.splice(index + delta, 0, rows.splice(index, 1)[0]);
+                        render();
+                        commitRows();
+                    });
+                    el.append(move);
+                }
+            }
+            if (!ctx.readonly) {
+                const remove = panelEl(doc, "button", "lg-icon-btn lg-struct-remove", "✕");
+                remove.type = "button";
+                remove.title = `Removes this ${noun}`;
+                remove.setAttribute("aria-label", `Remove this ${noun}`);
+                remove.addEventListener("click", () => {
+                    rows.splice(index, 1);
+                    render();
+                    commitRows();
+                });
+                el.append(remove);
+            }
+            table.append(el);
+        });
+        decorate(build());
+    };
+    addButton.addEventListener("click", () => {
+        rows.push({ key: "", value: "" });
+        render();
+        const last = [...table.children].pop();
+        (last?.querySelector("input"))?.focus();
+    });
+    rawButton.addEventListener("click", () => {
+        const showRaw = raw.element.hidden;
+        raw.element.hidden = !showRaw;
+        table.hidden = !showRaw ? true : false;
+        addButton.hidden = !showRaw;
+        rawButton.textContent = showRaw ? "Edit as table" : "Edit as JSON";
+        rawButton.setAttribute("aria-pressed", String(showRaw));
+        rawButton.title = showRaw ? "Back to the table" : "Shows the value as JSON text, the form a settings file holds. Ctrl+Enter applies it";
+        if (showRaw) raw.focus?.(); else raw.element.blur?.();
+    });
+    rows = fromValue(ctx.value);
+    render();
+    if (!shape) rawButton.click();
+    const set = (value) => {
+        // a value the table itself just saved leaves the rows (and the focus) alone
+        if (value === current && build().problems.size === 0 && JSON.stringify(build().value) === JSON.stringify(value)) { raw.set(value); return; }
+        current = value;
+        rows = fromValue(value);
+        render();
+        raw.set(value);
+        if (!shape && raw.element.hidden) rawButton.click();
+    };
+    return { element: root, set, focus: () => (table.querySelector("input") ?? addButton).focus() };
+}
+
 // ---- the panel shell ----
 
 /**
@@ -440,6 +722,22 @@ export function defaultPanelEditors() {
  * plus sections, tabs, a toolbar and typed rows. See the module comment.
  */
 export class PanelBuilder {
+    static useMultiline(value, options) {
+        return !options.singleWord && (options.multiline ?? (typeof value === "string" && (value.length > 80 || /[\r\n]/.test(value))));
+    }
+
+    static appliesOnEnter(event, input, flexible, options) {
+        return !flexible || event.ctrlKey || event.metaKey || (!event.shiftKey && !PanelBuilder.useMultiline(input.value, options));
+    }
+
+    static setTextLimits(input, options) {
+        if (Number.isInteger(options.maxLength) && options.maxLength >= 0) input.maxLength = options.maxLength;
+        if (options.placeholder) input.placeholder = options.placeholder;
+        if (options.singleWord) {
+            input.pattern = "\\S*";
+            input.title = "One word without spaces";
+        }
+    }
 
     /**
      * @param {string} title
@@ -1243,6 +1541,8 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                         description: def.description,
                         examples: def.examples,
                         min: def.min, max: def.max, step: def.step, unit: def.unit,
+                        // a map or list setting gets its table editor (settings.js EDITOR_HINTS, or the definition's own)
+                        editor: def.editor, ...def.editorOptions,
                     };
                     if (def.type === "combo" && Array.isArray(def.options)) {
                         rowInfo.type = "enum";
@@ -1262,7 +1562,8 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                         commit: (v) => {
                             try {
                                 settings.set(def.id, v);
-                                if (def.id === "LiteGraph.Node.AutoInputWidgets") graphcanvas.node_panel?.refresh();
+                                if (!Object.is(settings.get(def.id), v)) return false;
+                                if (def.id === "LiteGraph.Node.AutoInputWidgets" || def.id === "LiteGraph.Node.CustomOutputs") graphcanvas.node_panel?.refresh();
                             } catch (error) {
                                 graphcanvas.showExecutionNotice(error.message);
                                 return false;
@@ -1288,12 +1589,50 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                 refresh();
             }).title = "Sets the mode each node type declares under this execution model (one undo step)";
         }
+        panel.addButton("Keyboard Shortcuts", () => LiteGraph.commands.execute("litegraph.canvas.shortcuts",
+            LiteGraph.commands.contextFor(graphcanvas, { source: "panel" })));
         panel.addButton("Save canvas as defaults", () => {
             const values = {};
             for (const key of panelCanvasOptionKeys()) values[key] = graphcanvas[key];
             panelSaveSetting("LiteGraph.Canvas.Defaults", values);
             graphcanvas.showExecutionNotice?.("Canvas options saved as defaults for new canvases", 2500);
         }).title = "New canvases start with these Canvas options (setting LiteGraph.Canvas.Defaults)";
+        if (settings) {
+            panel.addButton("Export settings…", (e) => {
+                const save = (all) => PanelBuilder.exportSettings({ changed: !all });
+                if (!LiteGraph.ContextMenu) return save(false);
+                new LiteGraph.ContextMenu([
+                    { content: "Changed settings only", callback: () => save(false) },
+                    { content: "All settings", callback: () => save(true) },
+                ], { event: e, title: "Export settings" });
+            }).title = "Saves your settings to a .lgsettings.json file: only those you changed, or all of them";
+            panel.addButton("Import settings…", () => {
+                const input = document.createElement("input");
+                input.type = "file";
+                input.accept = ".json,application/json";
+                input.addEventListener("change", async () => {
+                    const file = input.files?.[0];
+                    if (!file) return;
+                    PanelBuilder.importSettings(graphcanvas, await file.text());
+                    refresh();
+                });
+                input.click();
+            }).title = "Loads a .lgsettings.json file; each value is checked, and a summary says what was applied or refused and why";
+            panel.addButton("Reset settings…", () => {
+                const confirmed = globalThis.confirm ? globalThis.confirm("Reset every setting to its default? Favourites, recent nodes and panel layout are kept.") : true;
+                if (!confirmed) return;
+                const count = PanelBuilder.resetSettings();
+                graphcanvas.showExecutionNotice?.(`${count} setting${count === 1 ? "" : "s"} reset to the default`, 2500);
+                graphcanvas.setDirty(true, true);
+                refresh();
+            }).title = "Every setting back to its default; stored state (favourites, recent nodes, panel layout) is kept";
+        }
+        if (LiteGraph.nodeSearch?.usage) {
+            panel.addButton("Forget node search history", () => {
+                LiteGraph.nodeSearch.usage.clear();
+                graphcanvas.showExecutionNotice?.("Recent nodes and search frequency cleared (favourites kept)", 2500);
+            }).title = "Clears recently inserted nodes and how often each was inserted; favourites stay (NodeSearchUsage.clear)";
+        }
 
         panel.filter_state.query = query;
         panel.filter_state.modified = modified;
@@ -1308,7 +1647,251 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
     });
     refresh();
     panel.refresh = refresh;
+    panel.addDisposer(LiteGraph.extensions?.onChange(() => queueMicrotask(() => {
+        if (graphcanvas.options_panel === panel) refresh();
+    })));
     PanelHost.place(panel, graphcanvas.canvas.parentNode);
+    return panel;
+};
+
+/**
+ * Downloads the settings as a settings file (`LiteGraph.settings.toJSON`).
+ * @param {{changed?: boolean, filename?: string}} [options] - `changed` (default true): only the changed values
+ * @returns {object} the file's content
+ */
+PanelBuilder.exportSettings = function({ changed = true, filename = "litegraph.lgsettings.json" } = {}) {
+    const data = LiteGraph.settings.toJSON({ changed, about: `LiteGraph settings, ${changed ? "changed values" : "all values"}, ${new Date().toISOString().slice(0, 10)}` });
+    const doc = globalThis.document;
+    if (doc && globalThis.URL?.createObjectURL) {
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+        const link = doc.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+    return data;
+};
+
+/**
+ * Applies a settings file and shows what happened: applied, unchanged, waiting for an extension,
+ * refused (with the reasons). A file that is not a settings file changes nothing.
+ * @returns {{applied: string[], unchanged: string[], pending: string[], refused: object[]}|null}
+ */
+PanelBuilder.importSettings = function(graphcanvas, text) {
+    let result;
+    try {
+        result = LiteGraph.settings.load(text);
+    } catch (error) {
+        graphcanvas?.showExecutionNotice?.(`Not imported: ${error.message}`, 5000);
+        return null;
+    }
+    const parts = [`${result.applied.length} applied`];
+    if (result.unchanged.length) parts.push(`${result.unchanged.length} unchanged`);
+    if (result.pending.length) parts.push(`${result.pending.length} kept for extensions not loaded`);
+    if (result.refused.length) parts.push(`${result.refused.length} refused`);
+    let message = `Settings imported: ${parts.join(", ")}`;
+    if (result.refused.length) {
+        message += ". " + result.refused.slice(0, 3).map((r) => `${r.id}: ${r.reason}`).join("; ") + (result.refused.length > 3 ? "; …" : "");
+    }
+    graphcanvas?.showExecutionNotice?.(message, result.refused.length ? 8000 : 3000);
+    graphcanvas?.setDirty?.(true, true);
+    return result;
+};
+
+/** Every visible setting back to its default; hidden state (favourites, panel layout) stays. @returns {number} how many were reset */
+PanelBuilder.resetSettings = function() {
+    const settings = LiteGraph.settings;
+    return settings.list().filter((def) => !def.hidden && settings.reset(def.id)).length;
+};
+
+// ---- keyboard shortcuts panel ----
+
+PanelBuilder.showKeyboardShortcuts = function(canvas) {
+    if (canvas.shortcuts_panel) {
+        canvas.shortcuts_panel.querySelector("input")?.focus();
+        return canvas.shortcuts_panel;
+    }
+    canvas.closePanels();
+    const window = canvas.getCanvasWindow();
+    const doc = canvas.canvas.ownerDocument;
+    const { commands, keybindings: keys } = LiteGraph;
+    const panel = canvas.createPanel("Keyboard Shortcuts", {
+        id: "shortcuts", window, closable: true,
+        onClose() {
+            canvas.shortcuts_panel = null;
+            if (panel.contains(doc.activeElement)) canvas.canvas.focus();
+        },
+    });
+    canvas.shortcuts_panel = panel;
+    panel.id = "shortcuts-panel";
+    panel.classList.add("settings", "lg-shortcuts");
+    const header = panelEl(doc, "div", "lg-shortcut-tools");
+    const search = panelEl(doc, "input", "lg-shortcut-search");
+    search.type = "search";
+    search.placeholder = "Find a command, key or gesture";
+    search.setAttribute("aria-label", "Find a command, key or gesture");
+    const status = panelEl(doc, "div", "lg-shortcut-status");
+    status.setAttribute("role", "status");
+    const actions = panelEl(doc, "div", "lg-shortcut-actions");
+    header.append(search, status, actions);
+    panel.content.before(header);
+    const labels = { canvas: "Editor", edit: "Editing", selection: "Selection", view: "View" };
+    const label = (command) => String(typeof command.label === "function" ? command.label(commands.contextFor(canvas)) : (command.label ?? command.id));
+    const format = (combo) => combo.replace(/ $/, "space").replace(/arrow(left|right|up|down)/g, (_, key) => ({ left: "←", right: "→", up: "↑", down: "↓" })[key])
+        .replace(/(^|\+)([a-z])/g, (_, prefix, letter) => prefix + letter.toUpperCase());
+    const button = (parent, text, tooltip, callback) => {
+        const el = panelEl(doc, "button", "btn", text);
+        el.type = "button";
+        el.title = tooltip;
+        el.setAttribute("aria-label", tooltip);
+        el.addEventListener("click", callback);
+        parent.append(el);
+        return el;
+    };
+    let capture = null;
+    const reset = (message = "Select a key to change it, or use + to add one.") => {
+        capture = null;
+        actions.replaceChildren();
+        status.textContent = message;
+    };
+    const begin = (command, combo, target) => {
+        reset(`Press a new shortcut for ${label(command)}. Escape cancels.`);
+        capture = { command, combo, target };
+        target.focus();
+        if (combo) button(actions, "Remove shortcut", `Remove ${format(combo)} from ${label(command)}`, () => {
+            keys.unbind(combo, command.id);
+            reset(`Removed ${format(combo)} from ${label(command)}.`);
+            render();
+            search.focus();
+        });
+    };
+    function render() {
+        const query = search.value.trim().toLowerCase();
+        const groups = new Map();
+        const inactive = LiteGraph.extensions?.inactiveCommands() ?? [];
+        for (const command of [...commands.list(), ...inactive]) {
+            const category = labels[command.category] ?? (command.category || "Other");
+            const combos = keys.combosFor(command.id);
+            const disabled = !commands.has(command.id);
+            if (disabled && !combos.length) continue;
+            if (![label(command), category, ...combos, ...combos.map(format)].join(" ").toLowerCase().includes(query)) continue;
+            if (!groups.has(category)) groups.set(category, []);
+            groups.get(category).push({ command, combos, disabled });
+        }
+        panel.content.replaceChildren();
+        for (const [category, rows] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+            panel.content.append(panelEl(doc, "h3", "lg-shortcut-category", category));
+            for (const { command, combos, disabled } of rows.sort((a, b) => label(a.command).localeCompare(label(b.command)))) {
+                const row = panelEl(doc, "div", "lg-shortcut-row");
+                row.dataset.command = command.id;
+                row.append(panelEl(doc, "span", "lg-shortcut-label", label(command)));
+                const binding = panelEl(doc, "div", "lg-shortcut-keys");
+                for (const combo of combos) button(binding, format(combo), `Change ${format(combo)} for ${label(command)}`,
+                    (event) => begin(command, combo, event.currentTarget));
+                if (!combos.length) binding.append(panelEl(doc, "span", "lg-shortcut-unbound", "Unbound"));
+                if (disabled) {
+                    const context = commands.contextFor(canvas);
+                    for (const combo of combos) {
+                        const effective = keys.resolve(combo).find(entry => commands.isEnabled(entry.commandId, context));
+                        const fallback = effective && commands.get(effective.commandId);
+                        binding.append(panelEl(doc, "span", "lg-shortcut-unbound",
+                            fallback ? `Extension off · ${format(combo)} uses ${label(fallback)}` : `Extension off · ${format(combo)} has no default here`));
+                    }
+                }
+                button(binding, "+", `Add a shortcut for ${label(command)}`, (event) => begin(command, null, event.currentTarget));
+                row.append(binding);
+                panel.content.append(row);
+            }
+        }
+        // gestures: the pointer and hold gestures, from the table the guide is generated from
+        const gestures = keys.gestures?.list() ?? [];
+        const plain = (text) => String(text).replace(/\*\*|`/g, "");
+        let shownGestures = 0;
+        for (const [group, title] of Object.entries(GESTURE_GROUPS)) {
+            const rows = gestures.filter((row) => row.group === group).filter((row) => !query
+                || [row.where, row.gesture, row.does, title, "gesture", ...(row.settings ?? [])].join(" ").toLowerCase().includes(query));
+            if (!rows.length) continue;
+            panel.content.append(panelEl(doc, "h3", "lg-shortcut-category lg-gesture-category", "Gestures: " + title));
+            for (const row of rows) {
+                const off = !!row.ext && LiteGraph.extensions?.isEnabled?.(row.ext) !== true;
+                const el = panelEl(doc, "div", "lg-shortcut-row lg-gesture-row");
+                el.dataset.gesture = row.id;
+                const settingsText = (row.settings ?? []).join(", ");
+                el.title = [`${row.where}: ${plain(row.gesture)}`, plain(row.does),
+                    settingsText ? `Setting: ${settingsText}` : "Fixed: no setting changes it",
+                    off ? `Extension ${row.ext} is off` : (row.ext ? `Provided by the ${row.ext} extension` : "Core")].join("\n");
+                el.append(panelEl(doc, "span", "lg-shortcut-label", `${row.where}: ${plain(row.does)}`));
+                const binding = panelEl(doc, "div", "lg-shortcut-keys");
+                binding.append(panelEl(doc, "kbd", "lg-gesture-keys", plain(row.gesture)));
+                if (off) binding.append(panelEl(doc, "span", "lg-shortcut-unbound", `Extension off · ${row.ext}`));
+                el.append(binding);
+                panel.content.append(el);
+                ++shownGestures;
+            }
+        }
+        if (!groups.size && !shownGestures) panel.content.append(panelEl(doc, "p", "lg-shortcut-unbound", "No matching shortcuts."));
+    }
+    search.addEventListener("input", () => { reset(); render(); });
+    panel.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (capture || actions.childElementCount) { reset(); search.focus(); }
+            else panel.close();
+            return;
+        }
+        if (!capture || event.target !== capture.target) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.repeat || ["Unidentified", "Dead", "Process"].includes(event.key)) return;
+        const combo = KeybindingRegistry.fromEvent(event);
+        if (!combo) return;
+        if (combo === "space") {
+            status.textContent = "Space is reserved for hold-to-pan. Try a different key or add a modifier.";
+            return;
+        }
+        const previous = capture;
+        apply(previous.command, previous.combo, combo);
+    }, { capture: true });
+    function apply(command, previous, combo) {
+        combo = KeybindingRegistry.normalize(combo);
+        if (keys.combosFor(command.id).includes(combo)) {
+            reset(`${format(combo)} is already assigned to ${label(command)}.`);
+            search.focus();
+            return;
+        }
+        const saved = keys.exportUserLayer().bindings;
+        const existing = Object.hasOwn(saved, combo) ? [saved[combo]] : [];
+        const conflicts = [...new Set([...existing, ...keys.resolve(combo).map(entry => entry.commandId)])].filter(id => id && id !== command.id);
+        const save = () => {
+            if (previous) keys.unbind(previous, command.id);
+            keys.setUserBinding(combo, command.id);
+            reset(`Assigned ${format(combo)} to ${label(command)}.`);
+            render();
+            search.focus();
+        };
+        if (!conflicts.length) { save(); return; }
+        reset(`${format(combo)} is assigned to ${conflicts.map(id => commands.get(id) ? label(commands.get(id)) : id).join(", ")}. Replace these bindings?`);
+        button(actions, "Replace", `Replace bindings for ${format(combo)}`, save).focus();
+        button(actions, "Cancel", "Keep existing shortcuts", () => { reset(); search.focus(); });
+    }
+    panel.addButton("Restore defaults", () => {
+        reset("Restore all default shortcuts and clear custom bindings?");
+        button(actions, "Restore", "Restore all default shortcuts", () => {
+            keys.resetUserLayer();
+            reset("Default shortcuts restored.");
+            render();
+            search.focus();
+        }).focus();
+        button(actions, "Cancel", "Keep custom shortcuts", () => { reset(); search.focus(); });
+    });
+    reset();
+    render();
+    panel.addDisposer(LiteGraph.extensions?.onChange(() => { reset(); render(); }));
+    PanelHost.place(panel, canvas.canvas.parentNode);
+    search.focus();
     return panel;
 };
 
@@ -1365,14 +1948,22 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const graph = node.graph;
     let signature = "";
 
+    // Keep the setter's public return unchanged; the editor records accepted edits only.
+    const setProperty = (name, value) => {
+        const previous = node.properties[name];
+        node.setProperty(name, value);
+        return !Object.is(previous, node.properties[name]);
+    };
+
     // one undo step per edit; beforeChange/afterChange still fire for hosts that listen to them
     const edit = (label, fn) => {
         const g = node.graph;
         if (!g) { fn(); return; }
         const run = () => {
             g.beforeChange(node);
-            try { fn(); } finally {
-                g.onGraphChanged({ action: label, doSave: true });
+            let changed;
+            try { changed = fn(); } finally {
+                if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
                 g.afterChange();
             }
         };
@@ -1385,21 +1976,22 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const previewEdit = (label, fn) => {
         const g = node.graph;
         if (!g?.beginTransaction) { fn(); return; }
+        if (!session && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", g, { canvas: graphcanvas })) return;
         if (!session) {
             g.beginTransaction(label);
             g.beforeChange(node);
             session = { graph: g };
         }
-        fn();
-        g.onGraphChanged({ action: label, doSave: true });
+        if (fn() !== false) g.onGraphChanged({ action: label, doSave: true });
         graphcanvas.setDirty?.(true, true);
     };
     const commitEdit = (label, fn) => {
         if (!session) { edit(label, fn); return; }
         const g = session.graph;
         session = null;
-        try { fn(); } finally {
-            g.onGraphChanged({ action: label, doSave: true });
+        let changed;
+        try { changed = fn(); } finally {
+            if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
             g.afterChange();
             g.commitTransaction();
         }
@@ -1435,8 +2027,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                     }
                     break;
                 default:
-                    node.setProperty(name, value);
-                    break;
+                    return setProperty(name, value);
             }
         });
     };
@@ -1491,7 +2082,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
 
         // General
         panel.addSection("General", { id: "general" });
-        panel.addRow({ name: "Title", value: node.title, info: { type: "string", tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
+        panel.addRow({ name: "Title", value: node.title, info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
         panel.addRow({
             name: "node-tooltip", label: "Tooltip",
             value: node.tooltip ?? node.properties?.tooltip ?? "",
@@ -1528,19 +2119,22 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         });
         panel.addRow({ name: "Collapsed", value: !!node.flags?.collapsed, info: { type: "boolean", tooltip: "Show only the title bar" }, commit: (v) => edit("Collapse", () => { if (!!node.flags.collapsed !== v) node.collapse(true); }) });
         panel.addRow({ name: "Pinned", value: !!node.flags?.pinned, info: { type: "boolean", tooltip: "Pinned nodes cannot be moved or resized" }, commit: (v) => edit("Pin", () => node.pin(v)) });
+        panel.addRow({ name: "Show in Live mode", value: graphcanvas.isNodeShownLive?.(node) ?? true, info: { type: "boolean", tooltip: "Draw this node in Live mode. Unset, nodes that draw content show." },
+            commit: (v) => graphcanvas.setNodesShownLive?.([node], !!v) });
 
         const bindingButtons = (row, actions) => {
             if (!actions.length) return;
             const controls = panelEl(doc, "span", "lg-slot-actions");
             for (const entry of actions) {
-                const button = panelEl(doc, "button", "lg-btn", entry.content);
+                const button = panelEl(doc, "button", `lg-btn lg-binding-button ${entry.className ?? ""}`);
                 button.type = "button";
                 button.disabled = !!entry.disabled;
-                button.title = entry.title ?? entry.content;
+                button.title = entry.tooltip ?? entry.content;
+                button.setAttribute("aria-label", button.title);
                 button.addEventListener("click", entry.callback);
                 controls.appendChild(button);
             }
-            row.appendChild(controls);
+            (row.querySelector(".lg-row-tail") ?? row).prepend(controls);
         };
 
         // Properties
@@ -1550,7 +2144,23 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             const bulk = panelEl(doc, "div", "lg-expose-all", "Expose all");
             bindingButtons(bulk, graphcanvas.getBulkExposureOptions(node));
             panel._target.appendChild(bulk);
-            const entries = props.map((pName, index) => ({ pName, index, info: node.getPropertyInfo(pName) ?? {} }))
+            // the node type's own words, where the property carries none
+            const described = (pName, info) => {
+                const text = info.tooltip || info.description ? "" : def?.properties && Object.hasOwn(def.properties, pName) ? def.properties[pName].description : "";
+                return text ? { ...info, tooltip: text } : info;
+            };
+            const entries = props.map((pName, index) => {
+                const info = described(pName, node.getPropertyInfo(pName) ?? {});
+                const widget = node.widgets?.find(w => w?.options?.property === pName);
+                if (widget && ["string", "text"].includes(info.type)) {
+                    const limits = {};
+                    for (const key of ["multiline", "singleWord", "maxLength"]) {
+                        if (widget.options[key] != null) limits[key] = widget.options[key];
+                    }
+                    return { pName, index, info: { ...info, ...limits } };
+                }
+                return { pName, index, info };
+            })
                 .filter((entry) => !entry.info.hidden);
             const sortMode = panelSetting("LiteGraph.Panel.PropertySort", "declared");
             entries.sort((a, b) => ((a.info.order ?? 0) - (b.info.order ?? 0)) || (sortMode === "az" ? a.pName.localeCompare(b.pName) : a.index - b.index));
@@ -1585,8 +2195,8 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                         value,
                         info: { ...info, readonly: !!(info.readonly || connected), ...(connected ? { editor: "readonly" } : {}), type: info.type ?? (typeof value === "number" ? "number" : undefined) },
                         target: node,
-                        commit: (v) => commitEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
-                        preview: (v) => previewEdit(`Edit ${pName}`, () => node.setProperty(pName, v)),
+                        commit: (v) => commitEdit(`Edit ${pName}`, () => setProperty(pName, v)),
+                        preview: (v) => previewEdit(`Edit ${pName}`, () => setProperty(pName, v)),
                     });
                     bindingButtons(row, graphcanvas.getValueExposureOptions(node, pName));
                 }
@@ -1636,7 +2246,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         // Inputs and outputs
         const slotRows = (title, id, slots, isInput) => {
             panel.addSection(title, { id, collapsed: false });
-            if (!isInput || node.constructor.allowCustomInputs === true) {
+            if (isInput ? node.constructor.allowCustomInputs === true : node.canCreateCustomOutputs?.()) {
                 const create = panelEl(doc, "button", "lg-btn", isInput ? "Create input" : "Create output");
                 create.type = "button";
                 create.addEventListener("click", (event) => graphcanvas.showNewSlotMenu(node, isInput, event));
@@ -1691,13 +2301,16 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 row.append(name, value);
                 const widgetOptions = graphcanvas.getSlotWidgetMenu(node, isInput, index);
                 if (widgetOptions.length) {
-                    const control = panelEl(doc, "button", "lg-btn", node.getWidgetFromSlot(slot) ? "Widget…" : "Add typed widget");
+                    const hasWidget = !!node.getWidgetFromSlot(slot);
+                    const control = panelEl(doc, "button", `lg-btn lg-binding-button lg-bind-widget${hasWidget ? " lg-bind-active" : ""}`);
                     control.type = "button";
+                    control.title = hasWidget ? "Slot widget settings" : (widgetOptions[0].tooltip ?? widgetOptions[0].content);
+                    control.setAttribute("aria-label", control.title);
                     control.addEventListener("click", (event) => {
                         if (!node.getWidgetFromSlot(slot)) widgetOptions[0].callback();
                         else LiteGraph.ContextMenu(widgetOptions, { event }, graphcanvas.getCanvasWindow());
                     });
-                    value.appendChild(control);
+                    row.appendChild(control);
                 }
                 row.dataset.search = [slot.name, slot.label, slot.type].filter(Boolean).join(" ").toLowerCase();
                 row.setValue = () => {};
@@ -1756,6 +2369,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const copy = panelEl(doc, "button", "lg-btn", "Copy JSON");
         copy.type = "button";
         copy.addEventListener("click", () => {
+            if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("export", node.graph, { canvas: graphcanvas })) return;
             const text = json.textContent;
             const clip = ref_window?.navigator?.clipboard;
             if (clip?.writeText) clip.writeText(text).catch(() => {});
@@ -1858,6 +2472,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 rowFor("Color")?.setValue(panelNodeColorName(node));
                 rowFor("Collapsed")?.setValue(!!node.flags?.collapsed);
                 rowFor("Pinned")?.setValue(!!node.flags?.pinned);
+                rowFor("Show in Live mode")?.setValue(graphcanvas.isNodeShownLive?.(node) ?? true);
                 rowFor("pos")?.setValue([...node.pos]);
                 rowFor("size")?.setValue([...node.size]);
                 for (const w of node.widgets ?? []) panel._rows.find((r) => r.dataset.widget && r.dataset.property === w?.name)?.setValue(node.getSlotWidgetValue(w));
@@ -1875,7 +2490,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         panel.addDisposer(events.on("graph-changed", soon));
         panel.addDisposer(events.on("changed", soon));
         panel.addDisposer(events.on("execution-step", () => {
-            if (node.inputs?.some((slot) => slot.link != null && (slot.widget || node.getAutoInputWidget?.(slot)))) soon();
+            if (node.inputs?.some((slot) => slot.link != null && (slot.widget || node._inputWidgetProperty(slot) || node.getAutoInputWidget?.(slot)))) soon();
         }));
         panel.addDisposer(() => clearTimeout(timer));
         const root = graph.rootGraph ?? graph;
@@ -1883,6 +2498,120 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         else panel.addDisposer(events.on("execution-state", () => soon()));
     }
 
+    PanelHost.place(panel, graphcanvas.canvas.parentNode);
+    return panel;
+};
+
+/**
+ * Builds the group panel: title (multi-line when LiteGraph.Group.MultilineTitle is on), colour,
+ * font size and the group's properties (add, edit, remove). One undo step per edit.
+ * @param {LGraphCanvas} graphcanvas
+ * @param {LGraphGroup} group
+ * @returns {HTMLElement} the panel
+ */
+PanelBuilder.showGroup = function(graphcanvas, group) {
+    graphcanvas.closePanels();
+    const ref_window = graphcanvas.getCanvasWindow();
+    const firstLine = () => String(group.title ?? "").split("\n")[0];
+    const panel = graphcanvas.createPanel(firstLine(), {
+        closable: true,
+        window: ref_window,
+        id: "group",
+        onClose() { graphcanvas.group_panel = null; },
+    });
+    graphcanvas.group_panel = panel;
+    panel.id = "group-panel";
+    panel.group = group;
+    panel.classList.add("settings", "lg-group-panel");
+    const readonly = !!graphcanvas.read_only;
+
+    const edit = (label, fn) => {
+        const g = group.graph;
+        let changed;
+        const run = () => {
+            changed = fn();
+            if (changed !== false) g?.onGraphChanged?.({ action: label, doSave: true });
+        };
+        if (g?.transact) g.transact(label, run); else run();
+        group.setDirtyCanvas?.(true, true);
+        graphcanvas.setDirty?.(true, true);
+        return changed;
+    };
+    const valueInfo = (value) => {
+        if (typeof value === "boolean") return { type: "boolean" };
+        if (typeof value === "number") return { type: "number" };
+        if (typeof value === "string") return { type: value.includes("\n") ? "text" : "string" };
+        return { type: "json" };
+    };
+    const colorNames = Object.entries(graphcanvas.constructor.node_colors ?? {})
+        .filter(([, c]) => c?.groupcolor).map(([name]) => name);
+    const colorName = () => colorNames.find((name) => graphcanvas.constructor.node_colors[name].groupcolor === group.color) ?? group.color ?? "";
+
+    const render = () => {
+        panel.clear();
+        panel.title_element.textContent = firstLine();
+        panel.addSection("General", { id: "general" });
+        const multiline = graphcanvas.isMultilineTitle?.(group) ?? true;
+        panel.addRow({
+            name: "Title", value: group.title ?? "", readonly,
+            info: { type: multiline ? "text" : "string", tooltip: multiline ? "The group's title. Each line is drawn on its own line (Ctrl+Enter applies)." : "The group's title" },
+            commit: (v) => { edit("groupEdit", () => { if (group.title === v) return false; group.title = v; }); panel.title_element.textContent = firstLine(); },
+        });
+        panel.addRow({
+            name: "Color", value: group.color ?? "", readonly,
+            info: { type: "color", tooltip: "The group's colour. Palette names: " + colorNames.join(", ") },
+            commit: (v) => edit("groupEdit", () => {
+                const named = graphcanvas.constructor.node_colors?.[v]?.groupcolor;
+                const color = named ?? v;
+                if (group.color === color) return false;
+                group.color = color;
+            }),
+        });
+        panel.addRow({
+            name: "Font size", value: group.font_size, readonly,
+            info: { type: "number", min: 4, max: 256, step: 1, precision: 0, tooltip: "Title size in graph units (see the group title settings for the on-screen limits)" },
+            commit: (v) => edit("groupEdit", () => { const n = Number(v); if (!(n > 0) || group.font_size === n) return false; group.font_size = n; }),
+        });
+
+        panel.addSection("Properties", { id: "properties" });
+        const names = Object.keys(group.properties ?? {});
+        if (!names.length) panel.addNote("No properties. Add one below.", "lg-note");
+        for (const name of names) {
+            const row = panel.addRow({
+                name, value: group.properties[name], readonly, info: valueInfo(group.properties[name]),
+                commit: (v) => edit("groupProperty", () => group.setProperty(name, v)),
+            });
+            if (!readonly && row) {
+                const remove = panelEl(panel._doc, "button", "lg-icon-btn", "✕");
+                remove.type = "button";
+                remove.title = `Remove the property "${name}"`;
+                remove.addEventListener("click", () => { edit("groupProperty", () => group.removeProperty(name)); render(); });
+                (row.querySelector(".lg-row-tail") ?? row).append(remove);
+            }
+        }
+        if (!readonly) {
+            const add = panelEl(panel._doc, "button", "lg-btn", "Add property…");
+            add.type = "button";
+            add.addEventListener("click", (e) => {
+                graphcanvas.prompt("Property name", "", (name) => {
+                    name = String(name ?? "").trim();
+                    if (!name || name in (group.properties ?? {})) return;
+                    edit("groupProperty", () => group.setProperty(name, ""));
+                    render();
+                }, e);
+            });
+            panel._target.appendChild(add);
+        }
+        panel.addSection("Contents", { id: "contents", collapsed: true });
+        group.recomputeInsideNodes?.();
+        panel.addRow({ name: "Nodes", value: group._nodes?.length ?? 0, readonly: true, info: { type: "number" } });
+        panel.addRow({ name: "Groups", value: group._groups?.length ?? 0, readonly: true, info: { type: "number" } });
+    };
+    render();
+    const events = group.graph?.events;
+    if (events?.on) {
+        panel.addDisposer(events.on("group-removed", (e) => { if (e.detail?.group === group) panel.close(); }));
+    }
     PanelHost.place(panel, graphcanvas.canvas.parentNode);
     return panel;
 };

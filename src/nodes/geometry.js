@@ -2,7 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/geometry" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/geometry", version: LiteGraph.VERSION, title: "Geometry", description: "WebGL geometry: points, primitives, polygons, extrusion, transforms and rendering of meshes.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/geometry", version: LiteGraph.VERSION, title: "Geometry", description: "WebGL geometry: points, primitives, polygons, extrusion, transforms and rendering of meshes.", tags: ["3d", "mesh", "webgl"], tier: "specialist", builtin: true });
 
 // @BUG: Gotta finish cleaning the file up so this doesn't cause the whole thing to crash
 // import { GL } from "../../vendor/litegl.js";
@@ -31,6 +31,18 @@ const LGraphRender = { onRequestCameraMatrices: null };
 
 function generateGeometryId() {
     return (Math.random() * 100000) | 0;
+}
+
+function setMatrixTranslation(matrix, point) {
+    matrix[12] = point[0];
+    matrix[13] = point[1];
+    matrix[14] = point[2];
+}
+
+function transformVector(out, matrix, x, y, z, position) {
+    out[0] = matrix[0] * x + matrix[4] * y + matrix[8] * z + (position ? matrix[12] : 0);
+    out[1] = matrix[1] * x + matrix[5] * y + matrix[9] * z + (position ? matrix[13] : 0);
+    out[2] = matrix[2] * x + matrix[6] * y + matrix[10] * z + (position ? matrix[14] : 0);
 }
 
 class LGraphPoints3D {
@@ -135,6 +147,9 @@ class LGraphPoints3D {
             obj,
         );
 
+        if (this.normals && this.normals.length !== this.points.length) {
+            this.normals = new Float32Array(this.normals.subarray(0, this.points.length));
+        }
         this.version++;
     }
 
@@ -246,13 +261,12 @@ class LGraphPoints3D {
     }
 
     static generateSphericalNormals(points, normals) {
-        var temp = new Float32Array(3);
-        for (var i = 0; i < normals.length; i += 3) {
-            temp[0] = points[i];
-            temp[1] = points[i + 1];
-            temp[2] = points[i + 2];
-            vec3.normalize(temp, temp);
-            normals.set(temp, i);
+        for (let i = 0; i < points.length; i += 3) {
+            const x = points[i], y = points[i + 1], z = points[i + 2];
+            const length = Math.sqrt(x * x + y * y + z * z);
+            normals[i] = length ? x / length : 0;
+            normals[i + 1] = length ? y / length : 0;
+            normals[i + 2] = length ? z / length : 0;
         }
     }
 
@@ -339,7 +353,7 @@ class LGraphPoints3D {
             return imid;
         }
 
-        if (obj.constructor === GL.Mesh) {
+        if (typeof GL !== "undefined" && obj.constructor === GL.Mesh) {
             vertices = obj.vertexBuffers.vertices.data;
             mesh_normals = obj.vertexBuffers.normals
                 ? obj.vertexBuffers.normals.data
@@ -433,7 +447,7 @@ class LGraphPoints3D {
     }
 
     static generateFromInsideObject(points, size, mesh) {
-        if (!mesh || mesh.constructor !== GL.Mesh)
+        if (!mesh || typeof GL === "undefined" || mesh.constructor !== GL.Mesh)
             return;
 
         var aabb = mesh.getBoundingBox();
@@ -501,13 +515,34 @@ class LGraphPoints3D {
     };
 
     static title = "list of points";
-    static desc = "returns an array of points";
+    static def = {
+        display_name: "Points on a Shape",
+        description: "Generate packed XYZ positions for a shape.",
+        usage: "Choose a shape, radius and point count. Regular grids can round the count down. Connect a mesh for mesh-sampling modes. Update regenerates the cached points.",
+        search_aliases: ["point cloud", "sphere points", "scatter"],
+        properties: {
+            radius: { default: 1, description: "The size while its input is not connected." },
+            num_points: { default: 4096, description: "How many points to make." },
+            generate_normals: { default: true, description: "Also make the direction each point faces." },
+            regular: { default: false, description: "Place the points in a grid instead of at random." },
+            mode: { default: 11, description: "The shape: rectangle, circle, cube, sphere, hemisphere, inside a sphere, or on or inside a mesh." },
+            force_update: { default: false, description: "Make new points on every step." },
+        },
+        inputs: [
+            { name: "obj", type: "", tooltip: "A mesh to place points on, for the object modes." },
+            { name: "radius", type: "number", property: "radius", widget: false, tooltip: "The size of the shape." },
+        ],
+        outputs: [
+            { name: "out", type: "geometry", tooltip: "The points as a geometry." },
+            { name: "points", type: "[vec3]", tooltip: "The positions as one list of numbers: x, y, z and so on." },
+        ],
+        examples: ["Set mode to sphere and connect out to Render Points for a ball of points."],
+    };
 }
 LiteGraph.registerNodeType("geometry/points3D", LGraphPoints3D);
 
 
 class LGraphPointsToInstances {
-    static desc = "Turns the vertices of a geometry into an array of instance matrices.";
     constructor() {
         this.addInput("points", "geometry");
         this.addOutput("instances", "[mat4]");
@@ -523,7 +558,7 @@ class LGraphPointsToInstances {
 
     onExecute() {
         var geo = this.getInputData(0);
-        if (!geo) {
+        if (!geo?.vertices || geo.vertices.length % 3 !== 0) {
             this.setOutputData(0, null);
             return;
         }
@@ -531,7 +566,7 @@ class LGraphPointsToInstances {
         if (!this.isOutputConnected(0)) return;
 
         var has_changed =
-            geo._version != this._version || geo._id != this._geometry_id;
+            geo !== this._source || geo._version != this._version || geo._id != this._geometry_id || this.properties.mode !== this._mode;
 
         if ((has_changed && this.properties.autoupdate) || this.first_time) {
             this.first_time = false;
@@ -551,6 +586,7 @@ class LGraphPointsToInstances {
         if (matrices.length != num_points) matrices.length = num_points;
         var identity = mat4.create();
         var temp = vec3.create();
+        const point = vec3.create();
         var UP = vec3.fromValues(0, 1, 0);
         var FRONT = vec3.fromValues(0, 0, -1);
         var R = quat.create();
@@ -564,14 +600,13 @@ class LGraphPointsToInstances {
             var m = matrices[index];
             if (!m) m = matrices[index] = mat4.create();
             m.set(identity);
-            var point = vertices.subarray(i, i + 3);
+            vec3.set(point, vertices[i], vertices[i + 1], vertices[i + 2]);
 
             switch (this.properties.mode) {
                 case LGraphPointsToInstances.NORMAL:
-                    mat4.setTranslation(m, point);
-                    if (normals) {
-                        var normal = normals.subarray(i, i + 3);
-                        top.set(normal);
+                    setMatrixTranslation(m, point);
+                    if (normals?.length >= i + 3) {
+                        vec3.set(top, normals[i], normals[i + 1], normals[i + 2]);
                         vec3.normalize(top, top);
                         vec3.cross(right, FRONT, top);
                         vec3.normalize(right, right);
@@ -580,11 +615,11 @@ class LGraphPointsToInstances {
                         m.set(right, 0);
                         m.set(top, 4);
                         m.set(front, 8);
-                        mat4.setTranslation(m, point);
+                        setMatrixTranslation(m, point);
                     }
                     break;
                 case LGraphPointsToInstances.VERTICAL:
-                    mat4.setTranslation(m, point);
+                    setMatrixTranslation(m, point);
                     break;
                 case LGraphPointsToInstances.SPHERICAL:
                     front.set(point);
@@ -596,7 +631,7 @@ class LGraphPointsToInstances {
                     m.set(right, 0);
                     m.set(top, 4);
                     m.set(front, 8);
-                    mat4.setTranslation(m, point);
+                    setMatrixTranslation(m, point);
                     break;
                 case LGraphPointsToInstances.RANDOM:
                     temp[0] = Math.random() * 2 - 1;
@@ -605,16 +640,18 @@ class LGraphPointsToInstances {
                     vec3.normalize(temp, temp);
                     quat.setAxisAngle(R, temp, Math.random() * 2 * Math.PI);
                     mat4.fromQuat(m, R);
-                    mat4.setTranslation(m, point);
+                    setMatrixTranslation(m, point);
                     break;
                 case LGraphPointsToInstances.RANDOM_VERTICAL:
                     quat.setAxisAngle(R, UP, Math.random() * 2 * Math.PI);
                     mat4.fromQuat(m, R);
-                    mat4.setTranslation(m, point);
+                    setMatrixTranslation(m, point);
                     break;
             }
         }
 
+        this._source = geometry;
+        this._mode = this.properties.mode;
         this._version = geometry._version;
         this._geometry_id = geometry._id;
     }
@@ -640,12 +677,24 @@ class LGraphPointsToInstances {
     };
 
     static title = "points to inst";
+    static def = {
+        display_name: "Points to Instances",
+        description: "Turns the vertices of a geometry into an array of instance matrices.",
+        usage: "Connect geometry with packed XYZ vertices. Choose an orientation mode. Autoupdate follows input revisions. Requires gl-matrix.",
+        search_aliases: ["place copies", "instancing", "matrices"],
+        properties: {
+            mode: { default: 1, description: "How copies turn: along the normal, upright, away from the centre, at random, or at random but upright." },
+            autoupdate: { default: true, description: "Follow changes of the input geometry." },
+        },
+        inputs: [{ name: "points", type: "geometry", tooltip: "A geometry with one point per copy." }],
+        outputs: [{ name: "instances", type: "[mat4]", tooltip: "One 4×4 matrix per point." }],
+        examples: ["Use a sphere of points to place copies of a mesh all around it."],
+    };
 }
 LiteGraph.registerNodeType("geometry/points_to_instances", LGraphPointsToInstances);
 
 
 class LGraphGeometryTransform {
-    static desc = "Transforms a geometry, or an array of instance matrices, by a 4×4 matrix.";
     constructor() {
         this.addInput("in", "geometry,[mat4]");
         this.addInput("mat4", "mat4");
@@ -670,12 +719,14 @@ class LGraphGeometryTransform {
         var input = this.getInputData(0);
         var model = this.getInputData(1);
 
-        if (!input) return;
+        if (!input) {
+            this.setOutputData(0, input);
+            return;
+        }
 
         // array of matrices
         if (input.constructor === Array) {
-            if (input.length == 0) return;
-            this.outputs[0].type = "[mat4]";
+            this.setOutputDataType(0, "[mat4]");
             if (!this.isOutputConnected(0)) return;
 
             if (!model) {
@@ -697,10 +748,12 @@ class LGraphGeometryTransform {
         }
 
         // geometry
-        if (!input.vertices || !input.vertices.length)
+        if (!input.vertices || input.vertices.length % 3 !== 0) {
+            this.setOutputData(0, null);
             return;
+        }
         var geo = input;
-        this.outputs[0].type = "geometry";
+        this.setOutputDataType(0, "geometry");
         if (!this.isOutputConnected(0))
             return;
         if (!model) {
@@ -712,11 +765,13 @@ class LGraphGeometryTransform {
 
         if (
             this.must_update ||
+            geo !== this._last_geometry ||
             geo._id != this._last_geometry_id ||
             geo._version != this._last_version ||
             key != this._last_key
         ) {
             this.updateGeometry(geo, model);
+            this._last_geometry = geo;
             this._last_key = key;
             this._last_version = geo._version;
             this._last_geometry_id = geo._id;
@@ -727,54 +782,55 @@ class LGraphGeometryTransform {
     }
 
     updateGeometry(geometry, model) {
-        var old_vertices = geometry.vertices;
-        var vertices = this.geometry.vertices;
-        if (!vertices || vertices.length != old_vertices.length)
-            vertices = this.geometry.vertices = new Float32Array(old_vertices.length);
-        var temp = vec3.create();
-
-        for (let i = 0, l = vertices.length; i < l; i += 3) {
-            temp[0] = old_vertices[i];
-            temp[1] = old_vertices[i + 1];
-            temp[2] = old_vertices[i + 2];
-            mat4.multiplyVec3(temp, model, temp);
-            vertices[i] = temp[0];
-            vertices[i + 1] = temp[1];
-            vertices[i + 2] = temp[2];
+        const output = this.geometry;
+        for (const key of ["indices", "coords", "colors", "weights", "bone_indices"]) {
+            if (geometry[key] != null) output[key] = geometry[key];
+            else delete output[key];
         }
 
-        if (geometry.normals) {
-            if (
-                !this.geometry.normals ||
-                this.geometry.normals.length != geometry.normals.length
-            )
-                this.geometry.normals = new Float32Array(geometry.normals.length);
-            var normals = this.geometry.normals;
-            var normal_model = mat4.invert(mat4.create(), model);
-            if (normal_model) mat4.transpose(normal_model, normal_model);
-            var old_normals = geometry.normals;
-            for (let i = 0, l = normals.length; i < l; i += 3) {
-                temp[0] = old_normals[i];
-                temp[1] = old_normals[i + 1];
-                temp[2] = old_normals[i + 2];
-                mat4.multiplyVec3(temp, normal_model, temp);
-                normals[i] = temp[0];
-                normals[i + 1] = temp[1];
-                normals[i + 2] = temp[2];
+        const source = geometry.vertices;
+        if (output.vertices?.length !== source.length) output.vertices = new Float32Array(source.length);
+        const temp = vec3.create();
+        for (let i = 0; i < source.length; i += 3) {
+            transformVector(temp, model, source[i], source[i + 1], source[i + 2], true);
+            output.vertices.set(temp, i);
+        }
+
+        const normalSource = geometry.normals;
+        const normalMatrix = normalSource && mat4.invert(mat4.create(), model);
+        if (normalMatrix && normalSource.length === source.length) {
+            mat4.transpose(normalMatrix, normalMatrix);
+            if (output.normals?.length !== normalSource.length) output.normals = new Float32Array(normalSource.length);
+            for (let i = 0; i < normalSource.length; i += 3) {
+                transformVector(temp, normalMatrix, normalSource[i], normalSource[i + 1], normalSource[i + 2], false);
+                output.normals.set(temp, i);
             }
+        } else {
+            delete output.normals;
         }
 
-        this.geometry.type = geometry.type;
+        output.type = geometry.type;
         this.geometry._version++;
     }
 
     static title = "Transform";
+    static def = {
+        display_name: "Transform Geometry",
+        description: "Transforms a geometry, or an array of instance matrices, by a 4×4 matrix.",
+        usage: "Connect a geometry or instance matrix array and an optional mat4. Without a matrix, the input passes through. Requires gl-matrix for transforms.",
+        search_aliases: ["move geometry", "rotate", "scale"],
+        inputs: [
+            { name: "in", type: "geometry,[mat4]", tooltip: "A geometry, or a list of matrices." },
+            { name: "mat4", type: "mat4", tooltip: "The matrix to apply. Without it the input passes through." },
+        ],
+        outputs: [{ name: "out", type: "geometry", tooltip: "The transformed geometry or matrices." }],
+        examples: ["Connect Transform Matrix to mat4 to move all points of a shape."],
+    };
 }
 LiteGraph.registerNodeType("geometry/transform", LGraphGeometryTransform);
 
 
 class LGraphGeometryPolygon {
-    static desc = "Builds a regular polygon geometry from a number of sides and a radius.";
     constructor() {
         this.addInput("sides", "number");
         this.addInput("radius", "number");
@@ -834,12 +890,28 @@ class LGraphGeometryPolygon {
         this.last_info.radius = radius;
     }
     static title = "Polygon";
+    static def = {
+        display_name: "Polygon",
+        description: "Builds a regular polygon geometry from a number of sides and a radius.",
+        usage: "Set or wire sides and radius. The output is a closed line loop on the XZ plane.",
+        search_aliases: ["regular polygon", "hexagon", "ring"],
+        properties: {
+            sides: { default: 6, description: "The sides while their input is not connected." },
+            radius: { default: 1, description: "The radius while its input is not connected." },
+            uvs: { default: false, description: "Also make texture coordinates." },
+        },
+        inputs: [
+            { name: "sides", type: "number", tooltip: "How many sides." },
+            { name: "radius", type: "number", tooltip: "The distance from the centre to a corner." },
+        ],
+        outputs: [{ name: "out", type: "geometry", tooltip: "A closed line around the shape." }],
+        examples: ["With sides 6 the result is a hexagon."],
+    };
 }
 LiteGraph.registerNodeType("geometry/polygon", LGraphGeometryPolygon);
 
 
 class LGraphGeometryExtrude {
-    static desc = "Extrudes a 2D shape geometry along an offset, with optional top and bottom caps.";
     constructor() {
         this.addInput("", "geometry");
         this.addOutput("", "geometry");
@@ -859,12 +931,19 @@ class LGraphGeometryExtrude {
     }
 
     onExecute() {
-        var geo = this.getInputData(0);
-        if (!geo || !this.isOutputConnected(0)) return;
+        const geo = this.getInputData(0);
+        if (!this.isOutputConnected(0)) return;
+        if (geo?.type !== "line_loop" || !geo.vertices?.length || geo.vertices.length % 3 !== 0) {
+            this.setOutputData(0, null);
+            return;
+        }
 
-        if (geo.version != this._last_geo_version || this._must_update) {
-            this._geo = this.extrudeGeometry(geo, this._geo);
-            if (this._geo) this._geo.version = this.version++;
+        const version = geo._version ?? geo.version;
+        if (geo !== this._last_geo || version !== this._last_geo_version || this._must_update) {
+            this._geo = this.extrudeGeometry(geo);
+            this._geo._version = this._geo.version = this.version++;
+            this._last_geo = geo;
+            this._last_geo_version = version;
             this._must_update = false;
         }
 
@@ -929,6 +1008,20 @@ class LGraphGeometryExtrude {
         return out_geo;
     }
     static title = "extrude";
+    static def = {
+        display_name: "Extrude",
+        description: "Build the side walls of a closed line loop.",
+        usage: "Connect a line-loop geometry and set the offset vector. The output contains side triangles. The saved cap options are reserved.",
+        search_aliases: ["walls", "raise outline"],
+        properties: {
+            top_cap: { default: true, description: "Saved for later use. No cap is made yet." },
+            bottom_cap: { default: true, description: "Saved for later use. No cap is made yet." },
+            offset: { default: [0, 100, 0], description: "How far to pull the line, as x, y and z." },
+        },
+        inputs: [{ name: "", type: "geometry", tooltip: "A closed line, such as a Polygon." }],
+        outputs: [{ name: "", type: "geometry", tooltip: "The walls as triangles." }],
+        examples: ["Extrude a hexagon by [0, 100, 0] for a tube with six walls."],
+    };
 }
 LiteGraph.registerNodeType("geometry/extrude", LGraphGeometryExtrude);
 
@@ -957,7 +1050,9 @@ class LGraphGeometryEval {
     }
 
     compileCode() {
-        if (!this.properties.code) return;
+        this.func = null;
+        this._compiledCode = this.properties.code;
+        if (!LiteGraph.allow_scripts || !this.properties.code) return;
 
         try {
             this.func = new Function("V", "I", "T", this.properties.code);
@@ -979,26 +1074,39 @@ class LGraphGeometryEval {
         var geometry = this.getInputData(0);
         if (!geometry) return;
 
+        if (!LiteGraph.allow_scripts) {
+            this.func = null;
+            this._compiledCode = undefined;
+            this.setOutputData(0, geometry);
+            return;
+        }
+        if (this._compiledCode !== this.properties.code) this.compileCode();
+
         if (!this.func) {
             this.setOutputData(0, geometry);
             return;
         }
 
         if (
+            this._source !== geometry ||
             this.geometry_id != geometry._id ||
             this.version != geometry._version ||
             this.must_update ||
             this.properties.execute_every_frame
         ) {
             this.must_update = false;
+            this._source = geometry;
             this.geometry_id = geometry._id;
             if (this.properties.execute_every_frame) this.version++;
             else this.version = geometry._version;
             var func = this.func;
             var T = performance.now();
 
-            // clone
-            if (!this.geometry) this.geometry = {};
+            // Retain output identity and remove attributes the current source no longer has.
+            this.geometry ??= {};
+            for (const key of Object.keys(this.geometry)) {
+                if (geometry[key] == null) delete this.geometry[key];
+            }
             for (let i in geometry) {
                 if (geometry[i] == null) continue;
                 if (geometry[i].constructor == Float32Array)
@@ -1006,9 +1114,9 @@ class LGraphGeometryEval {
                 else this.geometry[i] = geometry[i];
             }
             this.geometry._id = geometry._id;
-            if (this.properties.execute_every_frame)
-                this.geometry._version = this.version;
-            else this.geometry._version = geometry._version + 1;
+            const sourceVersion = Number.isFinite(geometry._version) ? geometry._version : -1;
+            this._outputVersion = Math.max((this._outputVersion ?? -1) + 1, sourceVersion + 1);
+            this.geometry._version = this._outputVersion;
 
             var V = vec3.create();
             var vertices = this.vertices;
@@ -1031,7 +1139,19 @@ class LGraphGeometryEval {
     }
 
     static title = "geoeval";
-    static desc = "eval code";
+    static def = {
+        display_name: "Geometry Script",
+        description: "Edit geometry vertices using trusted JavaScript.",
+        usage: "Set code using V for the current vertex, I for its index and T for time in milliseconds. Evaluation requires LiteGraph.allow_scripts.",
+        search_aliases: ["vertex code", "deform", "javascript"],
+        properties: {
+            code: { default: "V[1] += 0.01 * Math.sin(I + T*0.001);", description: "The JavaScript code to run for each point." },
+            execute_every_frame: { default: false, description: "Run the code on every step instead of once per change." },
+        },
+        inputs: [{ name: "in", type: "geometry", tooltip: "The geometry to change." }],
+        outputs: [{ name: "out", type: "geometry", tooltip: "The changed geometry." }],
+        examples: ["With LiteGraph.allow_scripts on, V[1] += 1 moves every point up by 1."],
+    };
     static widgets_info = { code: { widget: "code" } };
 }
 LiteGraph.registerNodeType("geometry/eval", LGraphGeometryEval);
@@ -1129,14 +1249,19 @@ class LGraphConnectPoints {
 
     onExecute() {
         var geometry = this.getInputData(0);
-        if (!geometry || !geometry.vertices || typeof geometry.vertices.length !== "number") return;
+        if (!geometry?.vertices || typeof geometry.vertices.length !== "number") {
+            this.setOutputData(0, null);
+            return;
+        }
 
         if (
+            this._source !== geometry ||
             this.geometry_id != geometry._id ||
             this.version != geometry._version ||
             this.must_update
         ) {
             this.must_update = false;
+            this._source = geometry;
             this.geometry_id = geometry._id;
             this.version = geometry._version;
 
@@ -1175,7 +1300,7 @@ class LGraphConnectPoints {
                         continue;
                     indices.push(i / 3, j / 3);
                     connections += 1;
-                    if (max_connections && connections > max_connections) break;
+                    if (max_connections && connections >= max_connections) break;
                 }
             }
             this.geometry.indices = this.indices = new Uint32Array(indices);
@@ -1188,7 +1313,21 @@ class LGraphConnectPoints {
     }
 
     static title = "connect points";
-    static desc = "adds indices between near points";
+    static def = {
+        display_name: "Connect Points",
+        description: "Connect nearby vertices using line-pair indices.",
+        usage: "Set the distance bounds, sampling probability and per-source connection limit. Zero leaves the limit unrestricted.",
+        search_aliases: ["link points", "plexus", "network lines"],
+        properties: {
+            min_dist: { default: 0.4, description: "The shortest line." },
+            max_dist: { default: 0.5, description: "The longest line." },
+            max_connections: { default: 0, description: "The most lines per point. 0 sets no limit." },
+            probability: { default: 1, description: "The chance of each line, from 0 to 1." },
+        },
+        inputs: [{ name: "in", type: "geometry", tooltip: "A geometry with points." }],
+        outputs: [{ name: "out", type: "geometry", tooltip: "The points with lines between them." }],
+        examples: ["Connect points on a sphere for a web of lines."],
+    };
 }
 LiteGraph.registerNodeType("geometry/connectPoints", LGraphConnectPoints);
 
@@ -1198,6 +1337,15 @@ LiteGraph.registerNodeType("geometry/connectPoints", LGraphConnectPoints);
 function registerWebGLGeometryNodes() {
     if (typeof GL == "undefined" || registerWebGLGeometryNodes.done) return;
     registerWebGLGeometryNodes.done = true;
+    LiteGraph.packs.open("litegraph/geometry"); // may run after this file closed the pack
+    try {
+        defineWebGLGeometryNodes();
+    } finally {
+        LiteGraph.packs.close("litegraph/geometry");
+    }
+}
+
+function defineWebGLGeometryNodes() {
 
     class LGraphToGeometry {
         constructor() {
@@ -1210,10 +1358,15 @@ function registerWebGLGeometryNodes() {
 
         onExecute() {
             var mesh = this.getInputData(0);
-            if (!mesh) return;
+            if (!mesh) {
+                this.setOutputData(0, null);
+                return;
+            }
 
-            if (mesh != this.last_mesh) {
+            if (mesh !== this.last_mesh || mesh.version !== this.last_version) {
                 this.last_mesh = mesh;
+                this.last_version = mesh.version;
+                this.geometry = {};
                 for (var i in mesh.vertexBuffers) {
                     var buffer = mesh.vertexBuffers[i];
                     this.geometry[i] = buffer.data;
@@ -1226,11 +1379,19 @@ function registerWebGLGeometryNodes() {
             }
 
             this.setOutputData(0, this.geometry);
-            if (this.geometry) this.setOutputData(1, this.geometry.vertices);
+            if (this.outputs[1]) this.setOutputData(1, this.geometry.vertices);
         }
 
         static title = "to geometry";
-        static desc = "converts a mesh to geometry";
+        static def = {
+            display_name: "Mesh to Geometry",
+            description: "Expose a mesh's CPU-side geometry buffers.",
+            usage: "Connect a LiteGL mesh. The geometry references existing vertex and index data.",
+            search_aliases: ["read mesh", "mesh vertices"],
+            inputs: [{ name: "mesh", type: "mesh", tooltip: "The mesh to read." }],
+            outputs: [{ name: "out", type: "geometry", tooltip: "The mesh data as a geometry." }],
+            examples: ["Turn a loaded mesh into points for Connect Points."],
+        };
     }
     LiteGraph.registerNodeType("geometry/toGeometry", LGraphToGeometry);
 
@@ -1303,6 +1464,15 @@ function registerWebGLGeometryNodes() {
             this.setOutputData(0, this.mesh);
         }
         static title = "Geo to Mesh";
+        static def = {
+            display_name: "Geometry to Mesh",
+            description: "Build a LiteGL mesh from geometry buffers.",
+            usage: "Connect versioned geometry. Buffer changes are uploaded to an active LiteGL context.",
+            search_aliases: ["upload geometry", "make mesh"],
+            inputs: [{ name: "in", type: "geometry", tooltip: "The geometry to upload." }],
+            outputs: [{ name: "mesh", type: "mesh", tooltip: "The mesh, ready to draw." }],
+            examples: ["Connect Extrude to it, then the result to Render Mesh."],
+        };
     }
     LiteGraph.registerNodeType("geometry/toMesh", LGraphGeometryToMesh);
 
@@ -1394,7 +1564,26 @@ function registerWebGLGeometryNodes() {
         }
 
         static title = "Render Mesh";
-        static desc = "renders a mesh flat";
+        static def = {
+            display_name: "Render Mesh",
+            description: "Draw a mesh with an optional transform and texture.",
+            usage: "Requires a LiteGL context and host camera matrices. Set enabled, primitive, color, opacity and blend mode.",
+            search_aliases: ["draw mesh", "3d view"],
+            properties: {
+                enabled: { default: true, description: "Draw it." },
+                primitive: { default: 4, description: "How to draw the mesh: triangles, lines or points." },
+                additive: { default: false, description: "Add the colours to the ones already drawn." },
+                color: { default: [1, 1, 1], description: "The colour as red, green and blue from 0 to 1." },
+                opacity: { default: 1, description: "How solid it is, from 0 to 1." },
+            },
+            inputs: [
+                { name: "mesh", type: "mesh", tooltip: "The mesh to draw." },
+                { name: "mat4", type: "mat4", tooltip: "The matrix that places it." },
+                { name: "tex", type: "texture", tooltip: "A texture to draw on it." },
+            ],
+            outputs: [],
+            examples: ["Connect Mesh Primitive to draw a sphere in the scene."],
+        };
 
         static PRIMITIVE_VALUES = {
             points: GL.POINTS,
@@ -1533,6 +1722,20 @@ function registerWebGLGeometryNodes() {
         }
 
         static title = "Primitive";
+        static def = {
+            display_name: "Mesh Primitive",
+            description: "Create a mesh from a built-in primitive.",
+            usage: "Select a primitive type and set size and subdivisions. Requires an active LiteGL context.",
+            search_aliases: ["cube", "sphere", "cylinder", "plane", "shape"],
+            properties: {
+                type: { default: 1, description: "The shape: cube, plane, cylinder, sphere, circle, hemisphere, icosahedron, cone or quad." },
+                size: { default: 1, description: "The size while its input is not connected." },
+                subdivisions: { default: 32, description: "How finely the shape is divided." },
+            },
+            inputs: [{ name: "size", type: "number", tooltip: "The size of the shape." }],
+            outputs: [{ name: "out", type: "mesh", tooltip: "The mesh." }],
+            examples: ["Choose sphere and connect the result to Render Mesh."],
+        };
         static VALID = {
             CUBE: 1,
             PLANE: 2,
@@ -1681,7 +1884,27 @@ function registerWebGLGeometryNodes() {
         }
 
         static title = "renderPoints";
-        static desc = "render points with a texture";
+        static def = {
+            display_name: "Render Points",
+            description: "Draw geometry vertices as points.",
+            usage: "Requires a LiteGL context and host camera matrices. Set point size, color, opacity and blend mode.",
+            search_aliases: ["draw points", "point cloud", "particles"],
+            properties: {
+                enabled: { default: true, description: "Draw it." },
+                point_size: { default: 0.1, description: "The size of a point." },
+                fixed_size: { default: false, description: "Keep the same size at any distance." },
+                additive: { default: true, description: "Add the colours to the ones already drawn." },
+                color: { default: [1, 1, 1], description: "The colour as red, green and blue from 0 to 1." },
+                opacity: { default: 1, description: "How solid it is, from 0 to 1." },
+            },
+            inputs: [
+                { name: "in", type: "geometry", tooltip: "The points to draw." },
+                { name: "mat4", type: "mat4", tooltip: "The matrix that places it." },
+                { name: "tex", type: "texture", tooltip: "A texture to draw on it." },
+            ],
+            outputs: [],
+            examples: ["Connect Points on a Shape to see a cloud of points."],
+        };
         static widgets_info = { color: { widget: "color" } };
 
         static vertex_shader_code = `

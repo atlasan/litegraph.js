@@ -1,19 +1,19 @@
 {
- "id": "53aa2dab-8376-4ca1-a60c-d87c99bcec91",
- "revision": 1,
- "last_node_id": 16,
- "last_link_id": 16,
+ "id": "a245c925-367a-5b70-af96-d95f360d50ec",
+ "revision": 0,
+ "last_node_id": 15,
+ "last_link_id": 15,
  "nodes": [
   {
-   "id": 9,
-   "type": "widget/knob",
+   "id": 1,
+   "type": "widget/button",
    "pos": [
-    440,
-    81
+    54,
+    310
    ],
    "size": [
-    86,
-    100
+    110,
+    50
    ],
    "flags": {},
    "order": 0,
@@ -22,93 +22,36 @@
    "outputs": [
     {
      "name": "",
-     "type": "number",
+     "type": -1,
      "links": [
-      8,
-      9
+      1
      ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
     }
    ],
+   "title": "Start",
    "properties": {
-    "min": 0,
-    "max": 4,
-    "value": 0.24000000000000002,
-    "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "text": "▶ Play",
+    "font_size": 20,
+    "message": ""
    },
-   "boxcolor": "rgba(-255,-255,-255,1.0)"
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 10,
-   "type": "basic/watch",
+   "id": 2,
+   "type": "widget/button",
    "pos": [
-    537,
-    81
+    54,
+    400
    ],
    "size": [
-    140,
-    30
-   ],
-   "flags": {},
-   "order": 6,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "link": 9,
-     "label": "0.240"
-    }
-   ],
-   "outputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "links": null,
-     "label": ""
-    }
-   ],
-   "properties": {
-    "display": "value",
-    "value": 0.24000000000000002
-   }
-  },
-  {
-   "id": 1,
-   "type": "audio/destination",
-   "pos": [
-    699,
-    83
-   ],
-   "size": [
-    140,
-    30
-   ],
-   "flags": {},
-   "order": 10,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "in",
-     "type": "audio",
-     "link": 1
-    }
-   ],
-   "outputs": [],
-   "properties": {}
-  },
-  {
-   "id": 6,
-   "type": "widget/knob",
-   "pos": [
-    116,
-    179
-   ],
-   "size": [
-    86,
-    100
+    110,
+    50
    ],
    "flags": {},
    "order": 1,
@@ -117,57 +60,130 @@
    "outputs": [
     {
      "name": "",
+     "type": -1,
+     "links": [
+      2
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Stop",
+   "properties": {
+    "text": "■ Stop",
+    "font_size": 20,
+    "message": ""
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "widget/knob",
+   "pos": [
+    54,
+    510
+   ],
+   "size": [
+    90,
+    110
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
      "type": "number",
      "links": [
-      5
+      3
      ]
     }
    ],
+   "title": "Speed",
+   "properties": {
+    "min": 0.25,
+    "max": 2,
+    "value": 1,
+    "color": "#7AF",
+    "precision": 2
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 4,
+   "type": "widget/knob",
+   "pos": [
+    54,
+    670
+   ],
+   "size": [
+    93,
+    110
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Volume",
    "properties": {
     "min": 0,
     "max": 1,
-    "value": 0.5099999999999996,
+    "value": 0.5,
     "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "precision": 2
    },
-   "boxcolor": "rgba(128,128,128,1.0)"
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 0,
+   "id": 5,
    "type": "audio/source",
    "pos": [
-    272,
-    192
+    234,
+    350
    ],
    "size": [
-    146,
+    145,
     90
    ],
    "flags": {},
-   "order": 8,
+   "order": 7,
    "mode": 0,
    "inputs": [
     {
      "name": "gain",
      "type": "number",
-     "link": 5
+     "link": 4
     },
     {
      "name": "Play",
      "type": -1,
-     "link": 6
+     "link": 1
     },
     {
      "name": "Stop",
      "type": -1,
-     "link": 7
+     "link": 2
     },
     {
      "name": "playbackRate",
      "type": "number",
-     "link": 8
+     "link": 3
     }
    ],
    "outputs": [
@@ -175,29 +191,102 @@
      "name": "out",
      "type": "audio",
      "links": [
-      0
+      5
      ]
     }
    ],
+   "title": "Sample (loop)",
    "properties": {
     "src": "demodata/audio.wav",
     "gain": 0.5,
     "loop": true,
-    "autoplay": true,
-    "playbackRate": 0.24000000000000002
+    "autoplay": false,
+    "playbackRate": 1
    },
-   "boxcolor": "#666"
+   "color": "#322",
+   "bgcolor": "#533",
+   "boxcolor": "#AA4"
   },
   {
-   "id": 2,
-   "type": "audio/biquadfilter",
+   "id": 6,
+   "type": "widget/knob",
    "pos": [
-    442,
-    228
+    234,
+    630
    ],
    "size": [
-    140,
-    50
+    115,
+    110
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "title": "Cutoff Hz",
+   "properties": {
+    "min": 80,
+    "max": 16000,
+    "value": 4000,
+    "color": "#7AF",
+    "precision": 0
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 7,
+   "type": "widget/knob",
+   "pos": [
+    234,
+    790
+   ],
+   "size": [
+    115,
+    110
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "title": "Resonance",
+   "properties": {
+    "min": 0.1,
+    "max": 20,
+    "value": 1,
+    "color": "#7AF",
+    "precision": 1
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 8,
+   "type": "audio/biquadfilter",
+   "pos": [
+    449,
+    350
+   ],
+   "size": [
+    159,
+    70
    ],
    "flags": {},
    "order": 9,
@@ -206,12 +295,17 @@
     {
      "name": "in",
      "type": "audio",
-     "link": 0
+     "link": 5
     },
     {
      "name": "frequency",
      "type": "number",
-     "link": 4
+     "link": 6
+    },
+    {
+     "name": "Q",
+     "type": "number",
+     "link": 7
     }
    ],
    "outputs": [
@@ -219,37 +313,40 @@
      "name": "out",
      "type": "audio",
      "links": [
-      1,
-      2
+      8,
+      9
      ]
     }
    ],
+   "title": "Low-pass filter",
    "properties": {
     "frequency": 350,
     "detune": 0,
     "Q": 1,
     "type": "lowpass"
-   }
+   },
+   "color": "#322",
+   "bgcolor": "#533"
   },
   {
-   "id": 3,
+   "id": 9,
    "type": "audio/analyser",
    "pos": [
-    704,
-    231
+    678,
+    350
    ],
    "size": [
-    140,
+    108,
     50
    ],
    "flags": {},
-   "order": 11,
+   "order": 10,
    "mode": 0,
    "inputs": [
     {
      "name": "in",
      "type": "audio",
-     "link": 2
+     "link": 8
     }
    ],
    "outputs": [
@@ -257,8 +354,8 @@
      "name": "freqs",
      "type": "array",
      "links": [
-      3,
-      10
+      10,
+      12
      ]
     },
     {
@@ -272,21 +369,87 @@
     "minDecibels": -100,
     "maxDecibels": -10,
     "smoothingTimeConstant": 0.5
-   }
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 10,
+   "type": "audio/destination",
+   "pos": [
+    678,
+    210
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "audio",
+     "link": 9
+    }
+   ],
+   "outputs": [],
+   "title": "Speakers",
+   "properties": {},
+   "color": "#322",
+   "bgcolor": "#533"
   },
   {
    "id": 11,
-   "type": "audio/signal",
+   "type": "widget/knob",
    "pos": [
-    882,
-    395
+    449,
+    630
    ],
    "size": [
-    140,
+    100,
+    110
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      11,
+      13,
+      15
+     ]
+    }
+   ],
+   "title": "Band Hz",
+   "properties": {
+    "min": 50,
+    "max": 12000,
+    "value": 1000,
+    "color": "#7AF",
+    "precision": 0
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 12,
+   "type": "audio/signal",
+   "pos": [
+    678,
+    650
+   ],
+   "size": [
+    145,
     50
    ],
    "flags": {},
-   "order": 13,
+   "order": 12,
    "mode": 0,
    "inputs": [
     {
@@ -305,35 +468,37 @@
      "name": "signal",
      "type": "number",
      "links": [
-      12
+      14
      ]
     }
    ],
+   "title": "Level at band",
    "properties": {
     "band": 440,
-    "amplitude": 1,
-    "samplerate": 44100
-   }
+    "amplitude": 1
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 4,
+   "id": 13,
    "type": "audio/visualization",
    "pos": [
-    885,
-    503
+    893,
+    620
    ],
    "size": [
-    140,
-    50
+    320,
+    150
    ],
    "flags": {},
-   "order": 12,
+   "order": 13,
    "mode": 0,
    "inputs": [
     {
-     "name": "freqs",
+     "name": "data",
      "type": "array",
-     "link": 3
+     "link": 12
     },
     {
      "name": "mark",
@@ -342,98 +507,27 @@
     }
    ],
    "outputs": [],
+   "title": "Spectrum",
    "properties": {
     "continuous": true,
-    "mark": 12000.000000000005,
-    "samplerate": 44100
-   }
-  },
-  {
-   "id": 5,
-   "type": "widget/knob",
-   "pos": [
-    112,
-    314
-   ],
-   "size": [
-    86,
-    100
-   ],
-   "flags": {},
-   "order": 2,
-   "mode": 0,
-   "inputs": [],
-   "outputs": [
-    {
-     "name": "",
-     "type": "number",
-     "links": [
-      4
-     ]
-    }
-   ],
-   "properties": {
-    "min": 0,
-    "max": 20000,
-    "value": 14800.00000000001,
-    "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "mark": -1
    },
-   "boxcolor": "rgba(128,128,128,1.0)"
-  },
-  {
-   "id": 13,
-   "type": "basic/watch",
-   "pos": [
-    110,
-    458
-   ],
-   "size": [
-    140,
-    30
-   ],
-   "flags": {},
-   "order": 14,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "link": 12,
-     "label": "null"
-    }
-   ],
-   "outputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "links": [
-      14
-     ],
-     "label": ""
-    }
-   ],
-   "title": "Max. Signal",
-   "properties": {
-    "display": "value",
-    "value": 0.3843137254901945
-   }
+   "color": "#432",
+   "bgcolor": "#653"
   },
   {
    "id": 14,
    "type": "widget/progress",
    "pos": [
-    300,
-    460
+    893,
+    820
    ],
    "size": [
-    140,
-    30
+    320,
+    40
    ],
    "flags": {},
-   "order": 15,
+   "order": 14,
    "mode": 0,
    "inputs": [
     {
@@ -443,304 +537,250 @@
     }
    ],
    "outputs": [],
+   "title": "Band level",
    "properties": {
     "min": 0,
     "max": 1,
-    "value": 0.3843137254901945,
-    "color": "#AAF",
-    "wcolor": "#AAF"
-   }
-  },
-  {
-   "id": 12,
-   "type": "widget/knob",
-   "pos": [
-    460,
-    458
-   ],
-   "size": [
-    86,
-    100
-   ],
-   "flags": {},
-   "order": 3,
-   "mode": 0,
-   "inputs": [],
-   "outputs": [
-    {
-     "name": "",
-     "type": "number",
-     "links": [
-      11,
-      13,
-      15
-     ]
-    }
-   ],
-   "properties": {
-    "min": 0,
-    "max": 24000,
-    "value": 12000.000000000005,
-    "color": "#7AF",
-    "precision": 2,
-    "wcolor": "#7AF",
-    "size": 50
+    "value": 0,
+    "color": "#AAF"
    },
-   "boxcolor": "rgba(-255,-255,-255,1.0)"
+   "color": "#432",
+   "bgcolor": "#653"
   },
   {
    "id": 15,
    "type": "basic/watch",
    "pos": [
-    888,
-    598
+    678,
+    770
    ],
    "size": [
-    142,
+    78,
     30
    ],
    "flags": {},
-   "order": 7,
+   "order": 8,
    "mode": 0,
    "inputs": [
     {
      "name": "value",
      "type": 0,
      "link": 15,
-     "label": "12000.000"
-    }
-   ],
-   "outputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "links": null,
      "label": ""
     }
    ],
+   "outputs": [],
+   "title": "Band",
    "properties": {
-    "display": "value",
-    "value": 12000.000000000005
-   }
-  },
-  {
-   "id": 7,
-   "type": "widget/button",
-   "pos": [
-    113,
-    83
-   ],
-   "size": [
-    141,
-    60
-   ],
-   "flags": {},
-   "order": 4,
-   "mode": 0,
-   "inputs": [],
-   "outputs": [
-    {
-     "name": "clicked",
-     "type": -1,
-     "links": [
-      6
-     ]
-    }
-   ],
-   "properties": {
-    "text": "Play",
-    "font_size": 30,
-    "message": "",
-    "font": "40px Arial"
-   }
-  },
-  {
-   "id": 8,
-   "type": "widget/button",
-   "pos": [
-    273,
-    83
-   ],
-   "size": [
-    143,
-    62
-   ],
-   "flags": {},
-   "order": 5,
-   "mode": 0,
-   "inputs": [],
-   "outputs": [
-    {
-     "name": "clicked",
-     "type": -1,
-     "links": [
-      7
-     ]
-    }
-   ],
-   "properties": {
-    "text": "Stop",
-    "font_size": 30,
-    "message": "",
-    "font": "40px Arial"
-   }
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
   [
-   0,
-   0,
-   0,
-   2,
-   0,
-   null
-  ],
-  [
    1,
-   2,
-   0,
    1,
    0,
-   null
+   5,
+   1,
+   -1
   ],
   [
    2,
    2,
    0,
-   3,
-   0,
-   null
+   5,
+   2,
+   -1
   ],
   [
    3,
    3,
    0,
-   4,
-   0,
-   null
+   5,
+   3,
+   "number"
   ],
   [
    4,
+   4,
+   0,
    5,
    0,
-   2,
-   1,
-   null
+   "number"
   ],
   [
    5,
-   6,
+   5,
    0,
-   0,
-   0,
-   null
-  ],
-  [
-   6,
-   7,
-   0,
-   0,
-   1,
-   null
-  ],
-  [
-   7,
    8,
    0,
+   "audio"
+  ],
+  [
+   6,
+   6,
    0,
+   8,
+   1,
+   "number"
+  ],
+  [
+   7,
+   7,
+   0,
+   8,
    2,
-   null
+   "number"
   ],
   [
    8,
+   8,
+   0,
    9,
    0,
-   0,
-   3,
-   null
+   "audio"
   ],
   [
    9,
-   9,
+   8,
    0,
    10,
    0,
-   null
+   "audio"
   ],
   [
    10,
-   3,
+   9,
    0,
-   11,
+   12,
    0,
-   null
+   "array"
   ],
   [
    11,
-   12,
-   0,
    11,
+   0,
+   12,
    1,
-   null
+   "number"
   ],
   [
    12,
-   11,
+   9,
    0,
    13,
    0,
-   null
+   "array"
   ],
   [
    13,
-   12,
+   11,
    0,
-   4,
+   13,
    1,
-   null
+   "number"
   ],
   [
    14,
-   13,
+   12,
    0,
    14,
    0,
-   null
+   "number"
   ],
   [
    15,
-   12,
+   11,
    0,
    15,
    0,
-   null
+   "number"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Web Audio: click Play on the left to start the sound source (a click is needed before a browser plays audio). The knobs set the filter frequency and the gain; the analyser feeds the spectrum view, the signal level and the Watches. Press Play in the toolbar for the analyser.",
+   "title": "Sound lab. Audio links (thick) carry sound between Web Audio nodes; number links set their parameters live. Press Play in the toolbar, then ▶ Play on the left. Headphones recommended.",
    "bounding": [
-    110,
-    -59,
-    760,
-    80
+    40,
+    40,
+    1187,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Transport",
+   "bounding": [
+    40,
+    236,
+    138,
+    558
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Sound path",
+   "bounding": [
+    220,
+    136,
+    580,
+    318
+   ],
+   "color": "#A88",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Filter",
+   "bounding": [
+    220,
+    556,
+    143,
+    358
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Measure",
+   "bounding": [
+    435,
+    546,
+    792,
+    328
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
-  "execution": "ancestors"
+  "align_to_grid": true,
+  "links_ontop": false,
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Sound lab: filter and spectrum"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 16,
-  "lastLinkId": 16,
-  "lastGroupId": 1,
+  "lastNodeId": 15,
+  "lastLinkId": 15,
+  "lastGroupId": 5,
   "lastRerouteId": 0
  }
 }

@@ -24,6 +24,13 @@ Template: [decision](../_templates/decision.md).
 | [0007 Hook "handled" rule](decisions/0007-hook-handled-rule.md) | **accepted** 2026-11-25 (strict rule behind `LiteGraph.Hooks.StrictHandled` with one-time warnings, no removal; no `node.events`; no async hooks; D8) |
 | [0008 Legacy compatibility scope](decisions/0008-legacy-compatibility-scope.md) | **accepted** 2026-11-25 (`legacy` kept with no removal date; classic-script bundle with the old global names; a compatibility charter; DEC-4) |
 | [0009 Call scopes](decisions/0009-call-scopes.md) | **accepted** 2026-11-27 (hierarchical call scopes outside `legacy`; volatile and undeclared ON_REQUEST nodes memoized per scope, deterministic pure nodes by data, property and graph version; `refresh` input; flows step 4, DEC-5) |
+| [0010 Dependency-free core](decisions/0010-dependency-free-core.md) | **accepted** 2026-12-02 |
+| [0011 Session lifetime compatibility](decisions/0011-session-lifetime-compatibility.md) | **accepted** 2026-12-11 (NBC-4: graph-owned new default, explicit historical persistence, versioned import choice) |
+| [0012 Output retention compatibility](decisions/0012-output-retention-compatibility.md) | **accepted** 2026-12-11 (NBC-5: per-node current defaults, historical hold/timing profiles, no automatic rewiring) |
+| [0013 Bun-first toolchain](decisions/0013-bun-first-toolchain.md) | **accepted** 2026-12-19 (Bun runs scripts and apps, npm/Node 22 the fallback; `package-lock.json` the only lockfile; `tools/run-scripts.mjs` keeps the invoking package manager; no `packageManager`/`engines`) |
+| [0014 Host phases and error policy](decisions/0014-host-phases-and-error-policy.md) | **proposed** 2026-12-22 (named host phases in core with a fixed stepper; `stop` stays the default root error policy, `isolate` and `continue` opt-in; HR-1, HR-2 open) |
+| [0015 Invalid-data policy](decisions/0015-invalid-data-policy.md) | **accepted** 2026-12-23 (`recover` by default, `fallback` and `stop` by choice; new JSON Parse nodes clear stale results, saved ones keep them until upgraded) |
+| [0016 Compiled execution](decisions/0016-compiled-execution.md) | **accepted** 2026-12-23 (compiled form declared per node type, an explicit plan the host steps, its own entry) |
 
 ## Research
 
@@ -31,7 +38,12 @@ Template: [research](../_templates/research.md). Research that yields *ideas* go
 
 | Date | Record |
 |---|---|
+| 2026-12-23 | [Compiling node graphs: state of the art](research/2026-12-23-graph-compilation.md): Houdini, Unreal, RNBO; closures and generated code; Bun, Porffor and Static Hermes |
+| 2026-12-23 | [Node editor formats](research/2026-12-23-node-editor-formats.md): Unreal, Node-RED, n8n, React Flow, Rete and others compared by ports, links, paste support and license, with parser probes on real samples |
+| 2026-12-06 | [Node behavior and authoring investigation](research/2026-12-06-node-authoring-investigation.md): all registrations, source/fixture/host coverage, lifecycle probes and compatibility ledger |
+| 2026-11-23 | [Flow debugger](research/2026-11-23-flow-debugger.md): how the synchronous engine can pause and step; native debug scheduler, record and replay, generators, Worker + `Atomics.wait` compared; hybrid recommended (FLW-16) |
 | 2026-11-22 | [Call scopes and pure nodes](research/2026-11-22-call-scopes-and-pure-nodes.md): when an on-request value is computed again; three options compared, scoped and versioned recommended, with tests |
 | 2026-11-19 | [Upstream issue triage](research/2026-11-19-upstream-issue-triage.md): 50 upstream defects checked against this fork |
+| 2026-12-20 | [ComfyUI LiteGraph feature map](research/ecosystem-study/2026-12-20-comfyui-litegraph-feature-map.md) — integration choices and workflow fidelity checks |
 | 2026-11-01 → 11-19 | [Ecosystem study](research/ecosystem-study/README.md) (series): ComfyUI, LiteGraph-TSX, plugin UIs, the relationship with Comfy |
 | 2026-10-30 | [Fork investigation](research/2026-10-30-fork-investigation.md): history, upstream and forks, branch choice, baseline defects |

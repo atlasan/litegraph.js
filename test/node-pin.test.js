@@ -234,4 +234,48 @@ describe('graph_status extension', () => {
         drawGraphStatus(canvas, recorder());
         expect(isOverGraphStatus(canvas, 15, 15)).toBe(false);
     });
+
+    test('two views update for one graph, and closing or switching a view releases its status', () => {
+        const { graph, canvas: first } = setup();
+        const { canvas: second } = setup();
+        second.setGraph(graph);
+        const redrawFirst = jest.spyOn(first, 'setDirty');
+        const redrawSecond = jest.spyOn(second, 'setDirty');
+        const name = graphStatusExtension.name;
+        try {
+            LiteGraph.settings.set(GRAPH_STATUS_SETTING, true);
+            first.processCallbackHandlers('onDrawOverlay', {}, recorder());
+            second.processCallbackHandlers('onDrawOverlay', {}, recorder());
+            expect(isOverGraphStatus(first, 15, 15)).toBe(true);
+            expect(isOverGraphStatus(second, 15, 15)).toBe(true);
+            graph.events.dispatch('execution-model-changed', { model: 'step' });
+            expect(redrawFirst).toHaveBeenCalledTimes(1);
+            expect(redrawSecond).toHaveBeenCalledTimes(1);
+
+            first.dispose();
+            expect(first._graph_status_rect).toBeNull();
+            redrawFirst.mockClear();
+            graph.events.dispatch('execution-model-changed', { model: 'step' });
+            expect(redrawFirst).not.toHaveBeenCalled();
+            expect(redrawSecond).toHaveBeenCalledTimes(2);
+            second.setGraph(new LGraph());
+            expect(second._graph_status_rect).toBeNull();
+            redrawSecond.mockClear();
+            graph.events.dispatch('execution-model-changed', { model: 'step' });
+            expect(redrawSecond).not.toHaveBeenCalled();
+
+            LiteGraph.extensions.setEnabled(name, false);
+            second.processCallbackHandlers('onDrawOverlay', {}, recorder());
+            expect(isOverGraphStatus(second, 15, 15)).toBe(false);
+            LiteGraph.extensions.setEnabled(name, true);
+            second.processCallbackHandlers('onDrawOverlay', {}, recorder());
+            expect(isOverGraphStatus(second, 15, 15)).toBe(true);
+        } finally {
+            LiteGraph.extensions.setEnabled(name, true);
+            LiteGraph.settings.reset(`LiteGraph.Extensions.${name}.Enabled`);
+            LiteGraph.settings.reset(GRAPH_STATUS_SETTING);
+            first.dispose();
+            second.dispose();
+        }
+    });
 });

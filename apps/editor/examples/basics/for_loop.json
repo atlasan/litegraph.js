@@ -1,19 +1,19 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 98,
- "last_node_id": 10,
- "last_link_id": 12,
+ "id": "d945f20b-d17a-57f0-aa90-8329f7c6d492",
+ "revision": 0,
+ "last_node_id": 20,
+ "last_link_id": 23,
  "nodes": [
   {
    "id": 1,
    "type": "widget/button",
    "pos": [
-    40,
-    170
+    54,
+    330
    ],
    "size": [
-    110,
-    50
+    150,
+    56
    ],
    "flags": {},
    "order": 0,
@@ -35,21 +35,23 @@
    ],
    "title": "Run",
    "properties": {
-    "text": "Run",
-    "font_size": 24,
+    "text": "Print table",
+    "font_size": 18,
     "message": ""
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 2,
    "type": "widget/number",
    "pos": [
-    40,
-    270
+    54,
+    460
    ],
    "size": [
-    80,
-    60
+    130,
+    50
    ],
    "flags": {},
    "order": 1,
@@ -60,28 +62,31 @@
      "name": "",
      "type": "number",
      "links": [
-      2
+      4,
+      6
      ]
     }
    ],
-   "title": "From",
+   "title": "Table of",
    "properties": {
-    "min": -1000,
-    "max": 1000,
-    "value": 1,
+    "min": 1,
+    "max": 20,
+    "value": 7,
     "step": 1
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 3,
    "type": "widget/number",
    "pos": [
-    40,
-    370
+    54,
+    560
    ],
    "size": [
-    84,
-    60
+    130,
+    50
    ],
    "flags": {},
    "order": 2,
@@ -96,63 +101,64 @@
      ]
     }
    ],
-   "title": "Count",
+   "title": "Rows",
    "properties": {
-    "min": -1000,
-    "max": 1000,
-    "value": 5,
+    "min": 1,
+    "max": 30,
+    "value": 10,
     "step": 1
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 4,
-   "type": "widget/button",
+   "type": "basic/const",
    "pos": [
-    40,
-    470
+    54,
+    660
    ],
    "size": [
-    110,
-    50
+    180,
+    32
    ],
    "flags": {},
    "order": 3,
-   "mode": 0,
+   "mode": 5,
    "inputs": [],
    "outputs": [
     {
-     "name": "",
-     "type": -1,
+     "name": "value",
+     "type": "number",
      "links": [
-      12
+      2
      ]
-    },
-    {
-     "name": "",
-     "type": "boolean",
-     "links": null
     }
    ],
-   "title": "Reset",
+   "title": "First row",
    "properties": {
-    "text": "Reset",
-    "font_size": 20,
-    "message": ""
-   }
+    "value": 1,
+    "precision": 12,
+    "step": 1,
+    "min": 0,
+    "max": 9007199254740991
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 5,
    "type": "logic/CycleFOR",
    "pos": [
-    260,
-    230
+    304,
+    410
    ],
    "size": [
-    169,
+    157,
     90
    ],
    "flags": {},
-   "order": 4,
+   "order": 7,
    "mode": 1,
    "inputs": [
     {
@@ -181,65 +187,437 @@
      "name": "do",
      "type": -1,
      "links": [
-      4
+      17
      ]
     },
     {
      "name": "index",
      "type": "number",
      "links": [
-      7,
-      9
+      5,
+      7
      ]
     },
     {
      "name": "completed",
      "type": -1,
      "links": [
+      22
+     ]
+    }
+   ],
+   "title": "FOR each row",
+   "properties": {},
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 6,
+   "type": "math/operation",
+   "pos": [
+    304,
+    710
+   ],
+   "size": [
+    100,
+    50
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 4
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "N × row",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "*"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 7,
+   "type": "string/toString",
+   "pos": [
+    304,
+    810
+   ],
+   "size": [
+    115,
+    30
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": 0,
+     "link": 6
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      9
+     ]
+    }
+   ],
+   "title": "N as text",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 8,
+   "type": "string/toString",
+   "pos": [
+    304,
+    910
+   ],
+   "size": [
+    130,
+    30
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": 0,
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      12
+     ]
+    }
+   ],
+   "title": "row as text",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 9,
+   "type": "string/toString",
+   "pos": [
+    531,
+    710
+   ],
+   "size": [
+    152,
+    30
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": 0,
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "title": "result as text",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 10,
+   "type": "basic/string",
+   "pos": [
+    531,
+    810
+   ],
+   "size": [
+    140,
+    60
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
       10
      ]
     }
    ],
-   "properties": {}
+   "title": "\" × \"",
+   "properties": {
+    "value": " × "
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 6,
-   "type": "events/sequence",
+   "id": 11,
+   "type": "basic/string",
    "pos": [
-    480,
-    170
+    531,
+    910
    ],
    "size": [
-    146,
-    102
+    140,
+    60
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "title": "\" = \"",
+   "properties": {
+    "value": " = "
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 12,
+   "type": "string/concatenate",
+   "pos": [
+    753,
+    760
+   ],
+   "size": [
+    105.14199829101562,
+    50
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "string",
+     "link": 9
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      11
+     ]
+    }
+   ],
+   "title": "N ×",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 13,
+   "type": "string/concatenate",
+   "pos": [
+    753,
+    870
+   ],
+   "size": [
+    105.14199829101562,
+    50
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "string",
+     "link": 11
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "link": 12
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "title": "N × row",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 14,
+   "type": "string/concatenate",
+   "pos": [
+    1023,
+    760
+   ],
+   "size": [
+    115,
+    50
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "string",
+     "link": 13
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "link": 14
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      15
+     ]
+    }
+   ],
+   "title": "N × row =",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 15,
+   "type": "string/concatenate",
+   "pos": [
+    1023,
+    870
+   ],
+   "size": [
+    122,
+    50
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "string",
+     "link": 15
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "link": 16
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      19,
+      21
+     ]
+    }
+   ],
+   "title": "whole line",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 16,
+   "type": "events/sequence",
+   "pos": [
+    531,
+    390
+   ],
+   "size": [
+    48,
+    42
    ],
    "flags": {
-    "horizontal": true,
-    "render_box": false
+    "render_box": false,
+    "sequenceCompact": true
    },
-   "order": 5,
+   "order": 9,
    "mode": 0,
    "inputs": [
     {
      "name": "",
      "type": -1,
-     "link": 4,
-     "removable": true,
-     "nameLocked": false
+     "link": 17,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
      "name": "",
      "type": -1,
      "link": null,
-     "removable": true,
-     "nameLocked": false
-    },
-    {
-     "name": "",
-     "type": -1,
-     "link": null,
-     "removable": true,
-     "nameLocked": false
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     }
    ],
    "outputs": [
@@ -247,51 +625,134 @@
      "name": "",
      "type": -1,
      "links": [
-      5
+      18
      ],
-     "removable": true,
-     "nameLocked": false
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
      "name": "",
      "type": -1,
      "links": [
-      6
+      20
      ],
-     "removable": true,
-     "nameLocked": false
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
      "name": "",
      "type": -1,
-     "links": [
-      8
-     ],
-     "removable": true,
-     "nameLocked": false
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     }
    ],
-   "properties": {}
+   "title": "Loop body",
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
   },
   {
-   "id": 7,
-   "type": "events/counter",
+   "id": 17,
+   "type": "basic/console",
    "pos": [
-    700,
-    150
+    753,
+    330
    ],
    "size": [
-    146,
+    130,
+    50
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 1,
+   "inputs": [
+    {
+     "name": "log",
+     "type": -1,
+     "link": 18
+    },
+    {
+     "name": "msg",
+     "type": 0,
+     "link": 19
+    }
+   ],
+   "outputs": [],
+   "title": "Log the row",
+   "properties": {
+    "msg": "",
+    "include_payload": false
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 18,
+   "type": "basic/watch",
+   "pos": [
+    753,
+    440
+   ],
+   "size": [
+    200,
+    40
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 3,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 21,
+     "label": ""
+    },
+    {
+     "name": "onTrigger",
+     "type": -1,
+     "link": 20,
+     "removable": true,
+     "nameLocked": true,
+     "exec": "trigger"
+    }
+   ],
+   "outputs": [],
+   "title": "Last row",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 19,
+   "type": "events/counter",
+   "pos": [
+    531,
+    210
+   ],
+   "size": [
+    152,
     102
    ],
    "flags": {},
-   "order": 6,
+   "order": 12,
    "mode": 0,
    "inputs": [
     {
      "name": "inc",
      "type": -1,
-     "link": 5
+     "link": 22
     },
     {
      "name": "dec",
@@ -301,7 +762,7 @@
     {
      "name": "reset",
      "type": -1,
-     "link": 12
+     "link": null
     }
    ],
    "outputs": [
@@ -314,118 +775,46 @@
      "name": "num",
      "type": "number",
      "links": [
-      11
+      23
      ]
     }
    ],
-   "title": "Iterations",
+   "title": "Tables printed",
    "properties": {
     "doCountExecution": false
-   }
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
   },
   {
-   "id": 8,
+   "id": 20,
    "type": "basic/watch",
    "pos": [
-    700,
-    300
+    1023,
+    210
    ],
    "size": [
-    107,
-    50
+    152,
+    30
    ],
    "flags": {},
-   "order": 7,
-   "mode": 3,
+   "order": 15,
+   "mode": 0,
    "inputs": [
     {
      "name": "value",
      "type": 0,
-     "link": 7,
+     "link": 23,
      "label": ""
-    },
-    {
-     "name": "onTrigger",
-     "type": -1,
-     "link": 6,
-     "removable": true,
-     "nameLocked": true,
-     "exec": "trigger"
     }
    ],
    "outputs": [],
-   "title": "Index",
+   "title": "Tables printed",
    "properties": {
     "display": "value"
-   }
-  },
-  {
-   "id": 9,
-   "type": "basic/console",
-   "pos": [
-    700,
-    410
-   ],
-   "size": [
-    107,
-    50
-   ],
-   "flags": {},
-   "order": 8,
-   "mode": 1,
-   "inputs": [
-    {
-     "name": "log",
-     "type": -1,
-     "link": 8
-    },
-    {
-     "name": "msg",
-     "type": 0,
-     "link": 9
-    }
-   ],
-   "outputs": [],
-   "title": "Log index",
-   "properties": {
-    "msg": ""
-   }
-  },
-  {
-   "id": 10,
-   "type": "basic/watch",
-   "pos": [
-    480,
-    430
-   ],
-   "size": [
-    201,
-    50
-   ],
-   "flags": {},
-   "order": 9,
-   "mode": 3,
-   "inputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "link": 11,
-     "label": ""
-    },
-    {
-     "name": "onTrigger",
-     "type": -1,
-     "link": 10,
-     "removable": true,
-     "nameLocked": true,
-     "exec": "trigger"
-    }
-   ],
-   "outputs": [],
-   "title": "Rounds when completed",
-   "properties": {
-    "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
@@ -439,7 +828,7 @@
   ],
   [
    2,
-   2,
+   4,
    0,
    5,
    0,
@@ -455,27 +844,27 @@
   ],
   [
    4,
-   5,
+   2,
    0,
    6,
    0,
-   -1
+   "number,array,object"
   ],
   [
    5,
+   5,
+   1,
    6,
+   1,
+   "number"
+  ],
+  [
+   6,
+   2,
    0,
    7,
    0,
-   -1
-  ],
-  [
-   6,
-   6,
-   1,
-   8,
-   1,
-   -1
+   "number"
   ],
   [
    7,
@@ -488,71 +877,213 @@
   [
    8,
    6,
-   2,
+   0,
    9,
    0,
-   -1
+   "number,array,object"
   ],
   [
    9,
-   5,
-   1,
-   9,
-   1,
-   "number"
+   7,
+   0,
+   12,
+   0,
+   "string"
   ],
   [
    10,
-   5,
-   2,
    10,
+   0,
+   12,
    1,
-   -1
+   "string"
   ],
   [
    11,
-   7,
-   1,
-   10,
+   12,
    0,
-   "number"
+   13,
+   0,
+   "string"
   ],
   [
    12,
-   4,
+   8,
    0,
-   7,
-   2,
+   13,
+   1,
+   "string"
+  ],
+  [
+   13,
+   13,
+   0,
+   14,
+   0,
+   "string"
+  ],
+  [
+   14,
+   11,
+   0,
+   14,
+   1,
+   "string"
+  ],
+  [
+   15,
+   14,
+   0,
+   15,
+   0,
+   "string"
+  ],
+  [
+   16,
+   9,
+   0,
+   15,
+   1,
+   "string"
+  ],
+  [
+   17,
+   5,
+   0,
+   16,
+   0,
    -1
+  ],
+  [
+   18,
+   16,
+   0,
+   17,
+   0,
+   -1
+  ],
+  [
+   19,
+   15,
+   0,
+   17,
+   1,
+   "string"
+  ],
+  [
+   20,
+   16,
+   1,
+   18,
+   1,
+   -1
+  ],
+  [
+   21,
+   15,
+   0,
+   18,
+   0,
+   "string"
+  ],
+  [
+   22,
+   5,
+   2,
+   19,
+   0,
+   -1
+  ],
+  [
+   23,
+   19,
+   1,
+   20,
+   0,
+   "number"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "FOR loop. Click Run: the loop fires \"do\" once per index, from From to From + Count - 1, all within the click. For each index a Sequence counts the iteration, shows the index in the Watch and logs it to the browser console; \"completed\" then shows the number of rounds. Change From and Count, Reset, and Run again.",
+   "title": "FOR loop. One click on Print table makes FOR fire its “do” output once per row, with index counting from First row. The body logs “N × row = result”, then shows it; when all rows are done, “completed” fires once. No Play needed.",
    "bounding": [
     40,
-    20,
-    760,
-    80
+    40,
+    1149,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Inputs",
+   "bounding": [
+    40,
+    256,
+    208,
+    450
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Loop",
+   "bounding": [
+    290,
+    136,
+    407,
+    378
+   ],
+   "color": "#a1309b",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Build the text of one row",
+   "bounding": [
+    290,
+    636,
+    869,
+    348
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Output",
+   "bounding": [
+    739,
+    136,
+    450,
+    358
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "ancestors"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "FOR loop: times table"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 10,
-  "lastLinkId": 12,
-  "lastGroupId": 1,
+  "lastNodeId": 20,
+  "lastLinkId": 23,
+  "lastGroupId": 5,
   "lastRerouteId": 0
  }
 }

@@ -1,7 +1,8 @@
 import { jest } from '@jest/globals';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
-import { BaseWidget, NumberWidget, SliderWidget, ComboWidget, ToggleWidget, TextWidget, ButtonWidget, widgetImplementation, evaluateMathExpression } from '../src/widgets.js';
+import { BaseWidget, NumberWidget, SliderWidget, ComboWidget, ToggleWidget, TextWidget, ButtonWidget, widgetImplementation } from '../src/widgets.js';
+import { evaluateMathExpression } from '../src/valuetypes.js';
 
 beforeAll(async () => {
     LiteGraph.initialize();
@@ -26,6 +27,45 @@ test('addWidget returns class instances with the same fields; plain objects stil
     const custom = { type: 'mine', draw() {}, mouse() {} };
     expect(widgetImplementation(custom)).toBeNull();
     expect(node.addWidget('unknowntype', 'u', 1)).not.toBeInstanceOf(BaseWidget);
+});
+
+test.each(['number', 'combo', 'toggle', 'text', 'slider', 'color'])('%s keeps narrow labels and values apart', (type) => {
+    const node = LiteGraph.createNode('wdg/host');
+    const widget = node.addWidget(type, 'A long description of this input', type === 'color' ? '#123456' : 1,
+        null, { min: 0, max: 2, values: [0, 1] });
+    const runs = [];
+    const ctx = new Proxy({
+        measureText: text => ({ width: String(text).length * 7 }),
+        fillText(text, x) {
+            const width = this.measureText(text).width;
+            const left = this.textAlign === 'right' ? x - width : x;
+            runs.push([left, left + width, String(text)]);
+        },
+    }, { get: (target, key) => target[key] ?? (() => {}) });
+    const env = { show_text: true, show_label: true, margin: 2, colors: {} };
+    // narrow: the value is drawn whole, the long label shortens with an ellipsis instead of disappearing
+    widget.draw(ctx, node, 100, 0, 18, env);
+    expect(runs.length).toBeGreaterThanOrEqual(1);
+    const value = runs[runs.length - 1];
+    expect(value[2]).not.toBe(widget.name);
+    for (const run of runs) {
+        expect(run[0]).toBeGreaterThanOrEqual(0);
+        expect(run[1]).toBeLessThanOrEqual(100);
+    }
+    if (runs.length === 2) { // a long label shortens and never runs into the value
+        expect(runs[0][2].endsWith('…')).toBe(true);
+        expect(runs[0][1] + 4).toBeLessThanOrEqual(runs[1][0]);
+    }
+    runs.length = 0;
+    widget.name = 'Gain';
+    widget.draw(ctx, node, 180, 0, 18, env);
+    expect(runs).toHaveLength(2);
+    expect(runs[0][2]).toBe('Gain');
+    expect(runs[0][1] + 4).toBeLessThanOrEqual(runs[1][0]);
+    if (type === 'number' || type === 'combo') {
+        expect(runs[0][0]).toBeGreaterThan(18);
+        expect(runs[1][1]).toBeLessThan(162);
+    }
 });
 
 test('registerWidgetType: custom classes are used by addWidget and the dispatcher', () => {
@@ -74,12 +114,14 @@ test('text widgets report the new value and the old one (used to report the stal
     const text = node.addWidget('text', 'label', 'old');
     const seen = [];
     graph.events.on('widget-changed', (event) => seen.push([event.detail.value, event.detail.previous]));
-    const canvas = {
+    const canvas = Object.assign(Object.create(LiteGraph.LGraphCanvas.prototype), {
+        ds: { scale: 1 },
         allow_interaction: true,
         getCanvasWindow: () => ({}),
         prompt: (title, value, callback) => callback('new'),
         processNodeWidgets: LiteGraph.LGraphCanvas.prototype.processNodeWidgets,
-    };
+    });
+    node.size = [140, 60];
     text.last_y = 10;
     node.pos = [0, 0];
     canvas.processNodeWidgets(node, [50, 15], { type: 'pointerdown' });
@@ -258,6 +300,26 @@ describe('widgets for value types', () => {
         expect(widgetImplementation(foreign)).toBe(NumberWidget.prototype);
         // pre-existing types keep the old rule: the class wins over an own draw
         expect(widgetImplementation({ type: 'number', draw() {} })).toBe(NumberWidget.prototype);
+    });
+
+    test.each(['event', 'action', 'unknown'])('a subgraph input of type %s ignores the previous value control until retyped', (type) => {
+        const input = LiteGraph.createNode('graph/input');
+        input.pos = [0, 0];
+        input.setProperty('value', 7);
+        input.value_widget.last_y = 50;
+        const canvas = Object.create(LiteGraph.LGraphCanvas.prototype);
+        canvas.ds = { scale: 1 };
+        canvas.allow_interaction = true;
+        canvas.getCanvasWindow = () => ({});
+        expect(canvas.processNodeWidgets(input, [50, 55])).toBe(input.value_widget);
+
+        input.setProperty('type', type);
+        // A pointer event can arrive before the next draw clears the old hit area.
+        expect(canvas.processNodeWidgets(input, [50, 55])).toBeNull();
+        input.setProperty('type', 'number');
+        expect(input.value_widget.value).toBe(7);
+        input.value_widget.last_y = 50;
+        expect(canvas.processNodeWidgets(input, [50, 55])).toBe(input.value_widget);
     });
 
     test('a subgraph input switched to boolean draws a toggle, and a number value is kept on reload', () => {

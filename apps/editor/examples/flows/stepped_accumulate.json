@@ -1,19 +1,19 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 215,
- "last_node_id": 8,
- "last_link_id": 6,
+ "id": "7f64e893-ce6d-534d-a32c-48f7105c52ff",
+ "revision": 0,
+ "last_node_id": 16,
+ "last_link_id": 15,
  "nodes": [
   {
    "id": 1,
    "type": "widget/number",
    "pos": [
-    40,
-    170
+    54,
+    290
    ],
    "size": [
-    109,
-    60
+    160,
+    50
    ],
    "flags": {},
    "order": 0,
@@ -28,60 +28,26 @@
      ]
     }
    ],
-   "title": "Increment",
+   "title": "Monthly deposit",
    "properties": {
-    "min": -1000,
-    "max": 1000,
-    "value": 2,
-    "step": 1
-   }
+    "min": 0,
+    "max": 5000,
+    "value": 50,
+    "step": 10
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 2,
-   "type": "math/accumulate",
+   "type": "widget/number",
    "pos": [
-    250,
-    170
+    54,
+    420
    ],
    "size": [
-    99.22000122070312,
-    30
-   ],
-   "flags": {},
-   "order": 2,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "inc",
-     "type": "number",
-     "link": 1
-    }
-   ],
-   "outputs": [
-    {
-     "name": "total",
-     "type": "number",
-     "links": [
-      2
-     ]
-    }
-   ],
-   "title": "Total",
-   "properties": {
-    "increment": 1,
-    "value": 0
-   }
-  },
-  {
-   "id": 3,
-   "type": "basic/const",
-   "pos": [
-    40,
-    290
-   ],
-   "size": [
-    180,
-    32
+    160,
+    50
    ],
    "flags": {},
    "order": 1,
@@ -89,27 +55,64 @@
    "inputs": [],
    "outputs": [
     {
-     "name": "value",
+     "name": "",
      "type": "number",
      "links": [
-      3
+      7,
+      8
      ]
     }
    ],
-   "title": "One",
+   "title": "Goal",
+   "properties": {
+    "min": 10,
+    "max": 100000,
+    "value": 1000,
+    "step": 50
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "basic/const",
+   "pos": [
+    54,
+    550
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      2
+     ]
+    }
+   ],
+   "title": "One month",
    "properties": {
     "value": 1,
     "precision": 12,
     "step": 1,
     "min": 0,
     "max": 9007199254740991
-   }
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 4,
    "type": "math/accumulate",
    "pos": [
-    250,
+    304,
     290
    ],
    "size": [
@@ -123,7 +126,7 @@
     {
      "name": "inc",
      "type": "number",
-     "link": 3
+     "link": 1
     }
    ],
    "outputs": [
@@ -131,31 +134,152 @@
      "name": "total",
      "type": "number",
      "links": [
-      4,
+      6,
+      9,
+      11
+     ]
+    }
+   ],
+   "title": "Saved",
+   "properties": {
+    "increment": 1,
+    "value": 0
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 5,
+   "type": "math/accumulate",
+   "pos": [
+    304,
+    550
+   ],
+   "size": [
+    99.22000122070312,
+    30
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": "number",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "total",
+     "type": "number",
+     "links": [
+      3,
       5
      ]
     }
    ],
-   "title": "Steps",
+   "title": "Months",
    "properties": {
     "increment": 1,
     "value": 0
-   }
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
   },
   {
-   "id": 5,
+   "id": 6,
    "type": "math/operation",
    "pos": [
-    470,
-    290
+    473,
+    480
    ],
    "size": [
-    85,
+    130,
     50
    ],
    "flags": {},
-   "order": 6,
-   "mode": 0,
+   "order": 8,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 3
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "months ÷ 12",
+   "properties": {
+    "A": 1,
+    "B": 12,
+    "OP": "/"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 7,
+   "type": "math/floor",
+   "pos": [
+    688,
+    480
+   ],
+   "size": [
+    122,
+    30
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "number",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "title": "full years",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 8,
+   "type": "math/operation",
+   "pos": [
+    473,
+    620
+   ],
+   "size": [
+    145,
+    50
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 5,
    "inputs": [
     {
      "name": "A",
@@ -171,84 +295,156 @@
    "outputs": [
     {
      "name": "=",
-     "type": "number",
+     "type": "number,array,object",
      "links": [
-      6
+      15
      ]
     }
    ],
-   "title": "Steps % 4",
+   "title": "month of year",
    "properties": {
     "A": 1,
-    "B": 4,
+    "B": 12,
     "OP": "%"
-   }
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 6,
-   "type": "basic/watch",
+   "id": 9,
+   "type": "math/operation",
    "pos": [
-    690,
-    170
+    473,
+    310
    ],
    "size": [
-    85,
-    30
-   ],
-   "flags": {},
-   "order": 4,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "link": 2,
-     "label": ""
-    }
-   ],
-   "outputs": [],
-   "title": "Total",
-   "properties": {
-    "display": "value"
-   }
-  },
-  {
-   "id": 7,
-   "type": "basic/watch",
-   "pos": [
-    690,
-    290
-   ],
-   "size": [
-    85,
-    30
+    137,
+    50
    ],
    "flags": {},
    "order": 5,
-   "mode": 0,
+   "mode": 5,
    "inputs": [
     {
-     "name": "value",
-     "type": 0,
-     "link": 4,
-     "label": ""
+     "name": "A",
+     "type": "number,array,object",
+     "link": 6
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 7
     }
    ],
-   "outputs": [],
-   "title": "Steps",
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      12
+     ]
+    }
+   ],
+   "title": "saved ÷ goal",
    "properties": {
-    "display": "value"
-   }
+    "A": 1,
+    "B": 1,
+    "OP": "/"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 8,
-   "type": "basic/watch",
+   "id": 10,
+   "type": "math/operation",
    "pos": [
-    690,
-    400
+    688,
+    310
    ],
    "size": [
-    110,
+    145,
+    50
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 8
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 9
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      10
+     ]
+    }
+   ],
+   "title": "still to save",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "-"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 11,
+   "type": "math/clamp",
+   "pos": [
+    903,
+    310
+   ],
+   "size": [
+    130,
+    30
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "in",
+     "type": "number",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "title": "not below 0",
+   "properties": {
+    "min": 0,
+    "max": 1000000000
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 12,
+   "type": "basic/watch",
+   "pos": [
+    1103,
+    210
+   ],
+   "size": [
+    85,
     30
    ],
    "flags": {},
@@ -258,15 +454,139 @@
     {
      "name": "value",
      "type": 0,
-     "link": 6,
+     "link": 11,
      "label": ""
     }
    ],
    "outputs": [],
-   "title": "Steps % 4",
+   "title": "Saved",
    "properties": {
     "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 13,
+   "type": "widget/progress",
+   "pos": [
+    1103,
+    310
+   ],
+   "size": [
+    220,
+    40
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": "number",
+     "link": 12
+    }
+   ],
+   "outputs": [],
+   "title": "Toward the goal",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0,
+    "color": "#AAF"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 14,
+   "type": "basic/watch",
+   "pos": [
+    1103,
+    400
+   ],
+   "size": [
+    145,
+    30
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 13,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Still to save",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 15,
+   "type": "basic/watch",
+   "pos": [
+    1103,
+    500
+   ],
+   "size": [
+    122,
+    30
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 14,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Full years",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 16,
+   "type": "basic/watch",
+   "pos": [
+    1103,
+    600
+   ],
+   "size": [
+    196,
+    30
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 15,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Months into the year",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
@@ -274,29 +594,29 @@
    1,
    1,
    0,
-   2,
+   4,
    0,
    "number"
   ],
   [
    2,
-   2,
+   3,
+   0,
+   5,
+   0,
+   "number"
+  ],
+  [
+   3,
+   5,
    0,
    6,
    0,
-   "number"
-  ],
-  [
-   3,
-   3,
-   0,
-   4,
-   0,
-   "number"
+   "number,array,object"
   ],
   [
    4,
-   4,
+   6,
    0,
    7,
    0,
@@ -304,48 +624,174 @@
   ],
   [
    5,
-   4,
-   0,
    5,
+   0,
+   8,
    0,
    "number,array,object"
   ],
   [
    6,
-   5,
+   4,
    0,
+   9,
+   0,
+   "number,array,object"
+  ],
+  [
+   7,
+   2,
+   0,
+   9,
+   1,
+   "number"
+  ],
+  [
    8,
+   2,
+   0,
+   10,
+   0,
+   "number,array,object"
+  ],
+  [
+   9,
+   4,
+   0,
+   10,
+   1,
+   "number"
+  ],
+  [
+   10,
+   10,
+   0,
+   11,
    0,
    "number"
+  ],
+  [
+   11,
+   4,
+   0,
+   12,
+   0,
+   "number"
+  ],
+  [
+   12,
+   9,
+   0,
+   13,
+   0,
+   "number"
+  ],
+  [
+   13,
+   11,
+   0,
+   14,
+   0,
+   "number"
+  ],
+  [
+   14,
+   7,
+   0,
+   15,
+   0,
+   "number"
+  ],
+  [
+   15,
+   8,
+   0,
+   16,
+   0,
+   "number,array,object"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Stepped: one frame per Step. Under the \"strict\" model every node runs at most once per frame and actions wait for the next step, so the result after N steps is always the same. Press Step in the toolbar: Accumulate adds the increment once per step, and the Watches show the total and the step count. Play runs the steps continuously.",
+   "title": "Savings plan. Under the “strict” model every node runs at most once per frame and actions wait for the next step, so one Step is exactly one month and the same number of steps always gives the same result. Press Step.",
    "bounding": [
     40,
-    20,
-    740,
-    80
+    40,
+    1297,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Plan",
+   "bounding": [
+    40,
+    216,
+    208,
+    380
+   ],
+   "color": "#8A8",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Running totals",
+   "bounding": [
+    290,
+    216,
+    150,
+    378
+   ],
+   "color": "#b06634",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Derived",
+   "bounding": [
+    459,
+    236,
+    588,
+    448
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Statement",
+   "bounding": [
+    1089,
+    136,
+    248,
+    508
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "strict"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Savings plan, one month per step"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 8,
-  "lastLinkId": 6,
-  "lastGroupId": 1,
+  "lastNodeId": 16,
+  "lastLinkId": 15,
+  "lastGroupId": 5,
   "lastRerouteId": 0
  }
 }

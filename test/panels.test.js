@@ -5,6 +5,7 @@ import { LGraph } from '../src/lgraph.js';
 import { LGraphCanvas } from '../src/lgraphcanvas.js';
 import { PanelBuilder, defaultPanelEditors } from '../src/panels.js';
 import { SettingsRegistry } from '../src/settings.js';
+import '../src/nodes/interface.js';
 
 let dom;
 beforeAll(async () => { LiteGraph.initialize(); await LiteGraph.LibraryManager.ready; });
@@ -550,4 +551,115 @@ describe('panel contributions', () => {
 test('SettingsRegistry is untouched by the panels (smoke)', () => {
     expect(new SettingsRegistry().list()).toEqual([]);
     expect(PanelBuilder.highlight).toBeInstanceOf(Function);
+});
+
+describe('shared value editors', () => {
+    const key = (el, name, modifiers = {}) => el.dispatchEvent(new dom.window.KeyboardEvent('keydown', {
+        key: name, cancelable: true, bubbles: true, ...modifiers,
+    }));
+
+    test('Text uses a full-width editor, Enter adds a line, and applying is one undo step', () => {
+        const graph = new LGraph();
+        const canvas = makeCanvas(graph);
+        const node = graph.add(LiteGraph.createNode('widget/text'));
+        node.properties.value = 'first\nsecond';
+        withHistory(graph, () => {
+            const panel = canvas.showShowNodePanel(node);
+            const row = rowOf(panel, 'value');
+            const area = input(row, 'textarea');
+            expect(area.value).toBe('first\nsecond');
+            expect(row.classList.contains('lg-multiline')).toBe(true);
+            expect(rowOf(panel, 'wrap').dataset.editor).toBe('boolean');
+            expect(rowOf(panel, 'clip').dataset.editor).toBe('boolean');
+            area.focus();
+            expect(key(area, 'Enter')).toBe(true);
+            area.value = 'first\nsecond\nthird';
+            key(area, 'Enter', { ctrlKey: true });
+            expect(node.properties.value).toBe('first\nsecond\nthird');
+            graph.actionHistoryBack();
+            expect(graph.getNodeById(node.id).properties.value).toBe('first\nsecond');
+        });
+    });
+
+    test('the popup keeps newlines and cancels without changing the property', () => {
+        const canvas = makeCanvas();
+        const node = canvas.graph.add(LiteGraph.createNode('widget/text'));
+        node.onDblClick({ clientX: 10, clientY: 10 }, [25, 10], canvas);
+        const area = canvas.prompt_box.querySelector('textarea');
+        area.value = 'one\ntwo';
+        expect(key(area, 'Enter')).toBe(true);
+        expect(canvas.prompt_box.isConnected).toBe(true);
+        key(area, 'Enter', { metaKey: true });
+        expect(node.properties.value).toBe('one\ntwo');
+        expect(canvas.prompt_box).toBeNull();
+        const next = canvas.showEditPropertyValue(node, 'value').querySelector('textarea');
+        next.value = 'discard';
+        key(next, 'Escape');
+        expect(node.properties.value).toBe('one\ntwo');
+    });
+
+    test('automatic text fields expand for pasted paragraphs and long values', () => {
+        const canvas = makeCanvas();
+        const panel = canvas.createPanel('Example');
+        const row = panel.addRow({ name: 'note', value: 'short', info: { type: 'string' } });
+        const area = input(row);
+        expect(row.classList.contains('lg-multiline')).toBe(false);
+        area.value = 'a\nb';
+        area.dispatchEvent(new dom.window.Event('input'));
+        expect(row.classList.contains('lg-multiline')).toBe(true);
+        expect(key(area, 'Enter')).toBe(true);
+        const save = jest.fn();
+        const dialog = canvas.prompt('Text', 'a'.repeat(100), save);
+        expect(dialog.classList.contains('multiline')).toBe(true);
+        key(input(dialog), 'Enter', { ctrlKey: true });
+        expect(save).toHaveBeenCalledWith('a'.repeat(100));
+    });
+
+    test('single-line, word and length constraints apply in Details and the popup', () => {
+        const canvas = makeCanvas();
+        const panel = canvas.createPanel('Limits');
+        const info = { type: 'string', singleWord: true, multiline: true, maxLength: 6 };
+        const commit = jest.fn();
+        const row = panel.addRow({ name: 'key', info, value: 'old', commit });
+        const field = input(row, 'input');
+        expect(field.maxLength).toBe(6);
+        type(field, 'a b');
+        expect(commit).not.toHaveBeenCalled();
+        expect(row.querySelector('.lg-row-error').textContent).toMatch(/one word/i);
+        const dialog = canvas.prompt('Key', 'old', commit, undefined, info);
+        const box = input(dialog, 'input');
+        expect(box.maxLength).toBe(6);
+        for (const bad of ['a b', 'toolong']) {
+            box.value = bad;
+            key(box, 'Enter');
+            expect(dialog.isConnected).toBe(true);
+            expect(commit).not.toHaveBeenCalled();
+        }
+        box.value = 'valid';
+        key(box, 'Enter');
+        expect(commit).toHaveBeenCalledWith('valid');
+        const line = canvas.prompt('Line', 'a'.repeat(100), commit, undefined, false);
+        expect(input(line).tagName).toBe('INPUT');
+    });
+
+    test('numeric input previews arithmetic, steps in range, and rejects invalid expressions', () => {
+        const canvas = makeCanvas();
+        const save = jest.fn();
+        const dialog = canvas.prompt('Speed', 2, save, undefined, { type: 'number', min: 0, max: 10, step: 0.25 });
+        const box = input(dialog);
+        expect(box.inputMode).toBe('decimal');
+        box.value = '1/0';
+        key(box, 'Enter');
+        expect(save).not.toHaveBeenCalled();
+        box.value = '2*4';
+        box.dispatchEvent(new dom.window.Event('input'));
+        expect(dialog.querySelector('.hint').textContent).toContain('8');
+        key(box, 'ArrowUp');
+        expect(box.value).toBe('8.25');
+        dialog.querySelector('.increase').click();
+        expect(box.value).toBe('8.5');
+        key(box, 'ArrowUp', { shiftKey: true });
+        key(box, 'Enter');
+        expect(save).toHaveBeenCalledWith(10);
+    });
 });

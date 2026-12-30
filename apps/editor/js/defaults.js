@@ -36,7 +36,7 @@ LiteGraph.pointerevents_method = "mouse"; // "mouse"|"pointer" use mouse for com
 LiteGraph.ctrl_shift_v_paste_connect_unselected_outputs = true; //[true!] allows ctrl + shift + v to paste nodes with the outputs of the unselected nodes connected with the inputs of the newly pasted nodes
 LiteGraph.backspace_delete = false;  // [false!] delete key is enough, don't mess with text edit and custom
 
-LiteGraph.actionHistory_enabled = false; // [true!] cntrlZ, cntrlY
+LiteGraph.actionHistory_enabled = true; // [true!] cntrlZ, cntrlY
 LiteGraph.actionHistoryMaxSave = 40;
 
 LiteGraph.showCanvasOptions = true;// enable canvas options panel, customize in LiteGrpah.availableCanvasOptions
@@ -105,14 +105,20 @@ const PRESETS = {
     },
 };
 
+// Reset only the flags owned by presets, preserving the model-controlled exec-slot
+// override as undefined. Switching presets must not retain mobile/debug flags.
+const PRESET_DEFAULTS = Object.fromEntries([...new Set(Object.values(PRESETS).flatMap(Object.keys))]
+    .map(key => [key, key === "logging_level" ? LiteGraph.debug_level
+        : key === "do_add_triggers_slots" ? LiteGraph._do_add_triggers_slots : LiteGraph[key]]));
+
 /** applies a preset by name (also usable from a page script) */
 export function applyEditorPreset(name) {
-    const preset = PRESETS[name];
+    const preset = Object.hasOwn(PRESETS, name) ? PRESETS[name] : null;
     if (!preset) {
         if (name) console.warn(`editor defaults: unknown preset "${name}"; known: ${Object.keys(PRESETS).join(", ")}`);
         return false;
     }
-    for (const [key, value] of Object.entries(preset)) {
+    for (const [key, value] of Object.entries({ ...PRESET_DEFAULTS, ...preset })) {
         if (key === "logging_level") LiteGraph.logging_set_level(value);
         else LiteGraph[key] = value;
     }

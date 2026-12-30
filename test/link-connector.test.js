@@ -191,3 +191,19 @@ test('one branch of a shared reroute reconnects in one undo step and survives re
     graph.clear();
     reopened.clear();
 });
+
+test('a moved input link can keep the original: both links, one undo step', () => {
+    const { graph, s1, d1, d2 } = setup();
+    s1.connect(0, d1, 0);
+    const before = entries(graph);
+    const lc = new LinkConnector();
+    expect(lc.moveInputLink(d1, 0)).toBe(true);
+    expect(lc.isMovingInputLink).toBe(true);
+    lc.dropOnNode(d2, 1, { keepOriginal: true });
+    expect([linkOf(d1, 0).origin_id, linkOf(d2, 1).origin_id]).toEqual([s1.id, s1.id]);
+    expect(entries(graph) - before).toBe(1);
+    graph.actionHistoryBack();
+    expect(graph.getNodeById(d1.id).inputs[0].link).not.toBeNull();
+    expect(graph.getNodeById(d2.id).inputs[1].link).toBeNull();
+    graph.clear();
+});

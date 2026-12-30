@@ -5,8 +5,8 @@ import { LiteGraph } from "./litegraph.js";
  * and decoration layers drawn on top (selection and execution state by default).
  *
  * It redraws on events, never on a timer: `graph-changed` and `execution-state` of the open
- * graph, and `viewport-changed`, `selection-changed`, `subgraph-opened` / `subgraph-closed` of
- * the canvas; redraws are coalesced to one per animation frame. A click or drag on it centres
+ * graph, and viewport, selection and graph changes of the canvas. Redraws are coalesced
+ * to one per animation frame. A click or drag on it centres
  * the canvas on that point.
  *
  * ```js
@@ -35,6 +35,7 @@ export class MiniMap {
         this._abort = new AbortController();
         this._unsubscribe = [];
         this._frame = null;
+        this._disposed = false;
         this._graph = null;
         this._transform = null;
 
@@ -70,6 +71,10 @@ export class MiniMap {
         for (const type of ["viewport-changed", "selection-changed", "subgraph-opened", "subgraph-closed"]) {
             this._unsubscribe.push(events.on(type, () => this.requestDraw()));
         }
+        this._unsubscribe.push(events.on("canvas-graph-changed", () => {
+            this._watchGraph();
+            this.requestDraw();
+        }));
         this._watchGraph();
         this.draw();
     }
@@ -105,13 +110,13 @@ export class MiniMap {
 
     /** Redraws once on the next animation frame (or now without one). */
     requestDraw() {
-        if (this._frame !== null) return;
-        const raf = this.canvas.canvas?.ownerDocument?.defaultView?.requestAnimationFrame;
-        if (typeof raf !== "function") {
+        if (this._disposed || this._frame !== null) return;
+        const view = this.element?.ownerDocument?.defaultView;
+        if (typeof view?.requestAnimationFrame !== "function") {
             this.draw();
             return;
         }
-        this._frame = raf(() => {
+        this._frame = view.requestAnimationFrame(() => {
             this._frame = null;
             this.draw();
         });
@@ -169,6 +174,7 @@ export class MiniMap {
 
     /** Centres the canvas on a graph point. */
     centerOn(gx, gy) {
+        if (this._disposed) return;
         const ds = this.canvas.ds;
         ds.computeVisibleArea?.(this.canvas.viewport); // the view may have moved since the last frame
         const area = this.canvas.visible_area ?? ds.visible_area;
@@ -183,6 +189,7 @@ export class MiniMap {
 
     /** Draws the minimap now. */
     draw() {
+        if (this._disposed) return;
         this._watchGraph();
         this.redraws++;
         this._transform = null;
@@ -217,13 +224,17 @@ export class MiniMap {
     }
 
     dispose() {
-        if (this._frame !== null) this.canvas.canvas?.ownerDocument?.defaultView?.cancelAnimationFrame?.(this._frame);
+        if (this._disposed) return;
+        this._disposed = true;
+        if (this._frame !== null) this.element?.ownerDocument?.defaultView?.cancelAnimationFrame?.(this._frame);
         this._frame = null;
         this._abort.abort();
         this._unsubscribe.forEach((off) => off());
         this._graphUnsubscribe?.forEach((off) => off());
         this._unsubscribe = [];
         this._graphUnsubscribe = [];
+        this._graph = null;
+        this.layers.length = 0;
         this.element?.remove();
         this.element = null;
     }

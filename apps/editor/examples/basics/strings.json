@@ -1,19 +1,19 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 157,
- "last_node_id": 11,
- "last_link_id": 10,
+ "id": "0df2fc07-0317-5705-ae93-1bacbd161df7",
+ "revision": 0,
+ "last_node_id": 24,
+ "last_link_id": 21,
  "nodes": [
   {
    "id": 1,
    "type": "basic/string",
    "pos": [
-    40,
-    170
+    54,
+    194
    ],
    "size": [
-    190,
-    32
+    170,
+    60
    ],
    "flags": {},
    "order": 0,
@@ -28,24 +28,57 @@
      ]
     }
    ],
-   "title": "First",
+   "title": "First name",
    "properties": {
-    "value": "red,green"
-   }
+    "value": "Ada"
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
    "id": 2,
    "type": "basic/string",
    "pos": [
-    40,
-    270
+    54,
+    294
    ],
    "size": [
-    190,
-    32
+    170,
+    60
    ],
    "flags": {},
    "order": 1,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Last name",
+   "properties": {
+    "value": "Lovelace"
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "basic/string",
+   "pos": [
+    54,
+    394
+   ],
+   "size": [
+    140,
+    60
+   ],
+   "flags": {},
+   "order": 2,
    "mode": 5,
    "inputs": [],
    "outputs": [
@@ -57,24 +90,57 @@
      ]
     }
    ],
-   "title": "Second",
+   "title": "\" \"",
    "properties": {
-    "value": ",blue"
-   }
+    "value": " "
+   },
+   "color": "#232",
+   "bgcolor": "#353"
   },
   {
-   "id": 3,
-   "type": "string/concatenate",
+   "id": 4,
+   "type": "basic/string",
    "pos": [
-    290,
-    210
+    54,
+    494
    ],
    "size": [
-    137,
-    50
+    170,
+    60
    ],
    "flags": {},
    "order": 3,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "Greeting",
+   "properties": {
+    "value": "Hello, "
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 5,
+   "type": "string/concatenate",
+   "pos": [
+    364,
+    234
+   ],
+   "size": [
+    130,
+    50
+   ],
+   "flags": {},
+   "order": 8,
    "mode": 5,
    "inputs": [
     {
@@ -93,102 +159,69 @@
      "name": "out",
      "type": "string",
      "links": [
-      3,
-      4,
-      5,
-      7
+      3
      ]
     }
    ],
-   "title": "First + Second",
-   "properties": {}
+   "title": "first + \" \"",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 4,
-   "type": "string/toUpperCase",
+   "id": 6,
+   "type": "string/concatenate",
    "pos": [
-    520,
-    310
+    364,
+    354
    ],
    "size": [
-    118,
-    30
+    115,
+    50
    ],
    "flags": {},
-   "order": 4,
+   "order": 11,
    "mode": 5,
    "inputs": [
     {
      "name": "a",
      "type": "string",
      "link": 3
-    }
-   ],
-   "outputs": [
-    {
-     "name": "out",
-     "type": "string",
-     "links": [
-      8
-     ]
-    }
-   ],
-   "title": "Upper case",
-   "properties": {}
-  },
-  {
-   "id": 5,
-   "type": "string/split",
-   "pos": [
-    520,
-    430
-   ],
-   "size": [
-    124,
-    50
-   ],
-   "flags": {},
-   "order": 5,
-   "mode": 5,
-   "inputs": [
-    {
-     "name": "str",
-     "type": "string,array",
-     "link": 4
     },
     {
-     "name": "separator",
+     "name": "b",
      "type": "string",
-     "link": null
+     "link": 4
     }
    ],
    "outputs": [
     {
      "name": "out",
-     "type": "array",
+     "type": "string",
      "links": [
-      9
+      6,
+      7
      ]
     }
    ],
-   "title": "Split at \",\"",
-   "properties": {
-    "separator": ","
-   }
+   "title": "full name",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 6,
-   "type": "string/contains",
+   "id": 7,
+   "type": "string/concatenate",
    "pos": [
-    520,
-    550
+    571,
+    394
    ],
    "size": [
-    102,
+    108,
     50
    ],
    "flags": {},
-   "order": 6,
+   "order": 16,
    "mode": 5,
    "inputs": [
     {
@@ -205,85 +238,65 @@
    "outputs": [
     {
      "name": "out",
-     "type": "boolean",
-     "links": [
-      10
-     ]
-    }
-   ],
-   "title": "Contains",
-   "properties": {}
-  },
-  {
-   "id": 7,
-   "type": "basic/string",
-   "pos": [
-    290,
-    590
-   ],
-   "size": [
-    190,
-    32
-   ],
-   "flags": {},
-   "order": 2,
-   "mode": 5,
-   "inputs": [],
-   "outputs": [
-    {
-     "name": "string",
      "type": "string",
      "links": [
-      6
+      9
      ]
     }
    ],
-   "title": "Look for",
-   "properties": {
-    "value": "green"
-   }
+   "title": "greeting",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
    "id": 8,
-   "type": "basic/watch",
+   "type": "string/toUpperCase",
    "pos": [
-    780,
-    190
+    571,
+    234
    ],
    "size": [
-    200,
+    105.14199829101562,
     30
    ],
    "flags": {},
-   "order": 7,
-   "mode": 0,
+   "order": 17,
+   "mode": 5,
    "inputs": [
     {
-     "name": "value",
-     "type": 0,
-     "link": 7,
-     "label": ""
+     "name": "a",
+     "type": "string",
+     "link": 7
     }
    ],
-   "outputs": [],
-   "title": "Joined",
-   "properties": {
-    "display": "value"
-   }
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "shout",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
    "id": 9,
    "type": "basic/watch",
    "pos": [
-    780,
-    310
+    756,
+    234
    ],
    "size": [
     200,
-    30
+    40
    ],
    "flags": {},
-   "order": 8,
+   "order": 22,
    "mode": 0,
    "inputs": [
     {
@@ -294,66 +307,525 @@
     }
    ],
    "outputs": [],
-   "title": "Upper case",
+   "title": "Shout",
    "properties": {
     "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   },
   {
    "id": 10,
-   "type": "basic/watch",
+   "type": "widget/text",
    "pos": [
-    780,
-    430
+    756,
+    364
    ],
    "size": [
-    200,
-    30
+    260,
+    60
+   ],
+   "flags": {},
+   "order": 21,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": 0,
+     "link": 9
+    }
+   ],
+   "outputs": [],
+   "title": "Greeting",
+   "properties": {
+    "value": "...",
+    "font": "Arial",
+    "fontsize": 20,
+    "color": "#AEF",
+    "align": "left",
+    "glowSize": 0,
+    "decimals": 1
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 11,
+   "type": "basic/string",
+   "pos": [
+    54,
+    664
+   ],
+   "size": [
+    240,
+    60
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      10
+     ]
+    }
+   ],
+   "title": "Tags (comma separated)",
+   "properties": {
+    "value": "math,poetry,engines,notes"
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 12,
+   "type": "basic/string",
+   "pos": [
+    54,
+    764
+   ],
+   "size": [
+    170,
+    60
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "title": "Search",
+   "properties": {
+    "value": "poetry"
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 13,
+   "type": "string/split",
+   "pos": [
+    364,
+    664
+   ],
+   "size": [
+    137,
+    50
    ],
    "flags": {},
    "order": 9,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "str",
+     "type": "string,array",
+     "link": 10
+    },
+    {
+     "name": "separator",
+     "type": "string",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "array",
+     "links": [
+      11,
+      12,
+      15
+     ]
+    }
+   ],
+   "title": "split at \",\"",
+   "properties": {
+    "separator": ","
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 14,
+   "type": "basic/length",
+   "pos": [
+    571,
+    664
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "v",
+     "type": 0,
+     "link": 11
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "number",
+     "links": [
+      16
+     ]
+    }
+   ],
+   "title": "how many",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 15,
+   "type": "string/contains",
+   "pos": [
+    571,
+    774
+   ],
+   "size": [
+    115,
+    50
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "string",
+     "link": 13
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "link": 14
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "boolean",
+     "links": [
+      17
+     ]
+    }
+   ],
+   "title": "contains?",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 16,
+   "type": "basic/cast",
+   "pos": [
+    364,
+    774
+   ],
+   "size": [
+    115,
+    30
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "in",
+     "type": 0,
+     "link": 12
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": 0,
+     "links": [
+      13
+     ]
+    }
+   ],
+   "title": "as a list",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 17,
+   "type": "basic/watch",
+   "pos": [
+    756,
+    644
+   ],
+   "size": [
+    240,
+    40
+   ],
+   "flags": {},
+   "order": 14,
    "mode": 0,
    "inputs": [
     {
      "name": "value",
      "type": 0,
-     "link": 9,
+     "link": 15,
      "label": ""
     }
    ],
    "outputs": [],
-   "title": "Parts (array)",
+   "title": "Tag list",
    "properties": {
     "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   },
   {
-   "id": 11,
+   "id": 18,
    "type": "basic/watch",
    "pos": [
-    780,
-    550
+    756,
+    734
    ],
    "size": [
-    200,
+    115,
+    30
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 16,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Tag count",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 19,
+   "type": "basic/watch",
+   "pos": [
+    756,
+    824
+   ],
+   "size": [
+    137,
+    30
+   ],
+   "flags": {},
+   "order": 23,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 17,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Has the tag?",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 20,
+   "type": "widget/number",
+   "pos": [
+    1086,
+    664
+   ],
+   "size": [
+    130,
+    50
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": "number",
+     "links": [
+      18
+     ]
+    }
+   ],
+   "title": "Price",
+   "properties": {
+    "min": 0,
+    "max": 10000,
+    "value": 18.5,
+    "step": 0.25
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 21,
+   "type": "string/toFixed",
+   "pos": [
+    1286,
+    664
+   ],
+   "size": [
+    122,
     30
    ],
    "flags": {},
    "order": 10,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "number",
+     "link": 18
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      20
+     ]
+    }
+   ],
+   "title": "2 decimals",
+   "properties": {
+    "precision": 2
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 22,
+   "type": "basic/string",
+   "pos": [
+    1286,
+    764
+   ],
+   "size": [
+    140,
+    60
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "string",
+     "type": "string",
+     "links": [
+      19
+     ]
+    }
+   ],
+   "title": "Currency",
+   "properties": {
+    "value": "€ "
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 23,
+   "type": "string/concatenate",
+   "pos": [
+    1496,
+    714
+   ],
+   "size": [
+    130,
+    50
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "a",
+     "type": "string",
+     "link": 19
+    },
+    {
+     "name": "b",
+     "type": "string",
+     "link": 20
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out",
+     "type": "string",
+     "links": [
+      21
+     ]
+    }
+   ],
+   "title": "price label",
+   "properties": {},
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 24,
+   "type": "basic/watch",
+   "pos": [
+    1696,
+    714
+   ],
+   "size": [
+    130,
+    30
+   ],
+   "flags": {},
+   "order": 20,
    "mode": 0,
    "inputs": [
     {
      "name": "value",
      "type": 0,
-     "link": 10,
+     "link": 21,
      "label": ""
     }
    ],
    "outputs": [],
-   "title": "Contains",
+   "title": "Price label",
    "properties": {
     "display": "value"
-   }
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
@@ -361,110 +833,240 @@
    1,
    1,
    0,
-   3,
+   5,
    0,
    "string"
   ],
   [
    2,
-   2,
-   0,
    3,
+   0,
+   5,
    1,
    "string"
   ],
   [
    3,
-   3,
+   5,
    0,
-   4,
+   6,
    0,
    "string"
   ],
   [
    4,
-   3,
+   2,
    0,
+   6,
+   1,
+   "string"
+  ],
+  [
    5,
+   4,
+   0,
+   7,
+   0,
+   "string"
+  ],
+  [
+   6,
+   6,
+   0,
+   7,
+   1,
+   "string"
+  ],
+  [
+   7,
+   6,
+   0,
+   8,
+   0,
+   "string"
+  ],
+  [
+   8,
+   8,
+   0,
+   9,
+   0,
+   "string"
+  ],
+  [
+   9,
+   7,
+   0,
+   10,
+   0,
+   "string"
+  ],
+  [
+   10,
+   11,
+   0,
+   13,
    0,
    "string,array"
   ],
   [
-   5,
-   3,
+   11,
+   13,
    0,
-   6,
-   0,
-   "string"
-  ],
-  [
-   6,
-   7,
-   0,
-   6,
-   1,
-   "string"
-  ],
-  [
-   7,
-   3,
-   0,
-   8,
-   0,
-   "string"
-  ],
-  [
-   8,
-   4,
-   0,
-   9,
-   0,
-   "string"
-  ],
-  [
-   9,
-   5,
-   0,
-   10,
+   14,
    0,
    "array"
   ],
   [
-   10,
-   6,
+   12,
+   13,
    0,
-   11,
+   16,
+   0,
+   "array"
+  ],
+  [
+   13,
+   16,
+   0,
+   15,
+   0,
+   "string"
+  ],
+  [
+   14,
+   12,
+   0,
+   15,
+   1,
+   "string"
+  ],
+  [
+   15,
+   13,
+   0,
+   17,
+   0,
+   "array"
+  ],
+  [
+   16,
+   14,
+   0,
+   18,
+   0,
+   "number"
+  ],
+  [
+   17,
+   15,
+   0,
+   19,
    0,
    "boolean"
+  ],
+  [
+   18,
+   20,
+   0,
+   21,
+   0,
+   "number"
+  ],
+  [
+   19,
+   22,
+   0,
+   23,
+   0,
+   "string"
+  ],
+  [
+   20,
+   21,
+   0,
+   23,
+   1,
+   "string"
+  ],
+  [
+   21,
+   23,
+   0,
+   24,
+   0,
+   "string"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Strings. The string nodes are pure: they run when a Watch asks for their value. Press Play and edit the texts.",
+   "title": "Text toolkit. Three small text pipelines, each from the inputs on the left to a Watch on the right. Text nodes are pure: they run only when something downstream needs their value. Press Play, then edit any text.",
    "bounding": [
     40,
-    20,
-    640,
-    80
+    40,
+    1800,
+    50
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Name and greeting",
+   "bounding": [
+    40,
+    120,
+    990,
+    448
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Split and search a list",
+   "bounding": [
+    40,
+    570,
+    970,
+    298
+   ],
+   "color": "#8AA",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "Format a number",
+   "bounding": [
+    1072,
+    590,
+    768,
+    248
+   ],
+   "color": "#8A8",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "ancestors"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Text toolkit"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 11,
-  "lastLinkId": 10,
-  "lastGroupId": 1,
+  "lastNodeId": 24,
+  "lastLinkId": 21,
+  "lastGroupId": 4,
   "lastRerouteId": 0
  }
 }

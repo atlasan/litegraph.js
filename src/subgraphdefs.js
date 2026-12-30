@@ -289,6 +289,13 @@ function materialize(definition, definitions, context = {}) {
     graph.extra.litegraph = { ...(graph.extra.litegraph ?? {}), io_bounds: { input: inBox, output: outBox } };
     delete graph.extra.litegraph.io;
     graph.nodes = nodes;
+    // Inline graphs use six-field tuples. Move object-link presentation into this definition's table.
+    const presentation = { ...graph.extra.linkPresentation };
+    for (const link of links) {
+        const style = LiteGraph.LLink.presentation(link);
+        if (style) presentation[link.id] = { ...presentation[link.id], ...style };
+    }
+    if (Object.keys(presentation).length) graph.extra.linkPresentation = presentation;
     graph.links = links.map(linkArray);
     // links of the definition keep their reroute parents as 0.4 link extensions
     const parents = links.filter((link) => link.parentId !== undefined && link.parentId !== null);

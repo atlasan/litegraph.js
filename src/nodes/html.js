@@ -3,61 +3,69 @@ import { LiteGraph } from "../litegraph.js";
 
 // built-in pack: node types registered below belong to "litegraph/html" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
-LiteGraph.packs.open({ id: "litegraph/html", version: LiteGraph.VERSION, title: "HTML", description: "DOM nodes: select elements, read and set attributes and content, listen to DOM events.", builtin: true });
+LiteGraph.packs.open({ id: "litegraph/html", version: LiteGraph.VERSION, title: "HTML", description: "DOM nodes: select elements, read and set attributes and content, listen to DOM events.", tags: ["html", "dom"], tier: "specialist", builtin: true });
 
-/**
- * will extend a node class creating an html element for it available in this._el_cont, use this._html to set his content
- * @param {object} nodeX
- */
-function nodeEmpower_htmlElement(nodeX) {
-    nodeX.htmlRemoveElement = function() {
-        for (const [event, id] of this._htmlCanvasHandlers || []) {
+/** Attach a DOM overlay to the canvas displaying this node. */
+function nodeEmpower_htmlElement(node) {
+    let displayBeforeHide;
+    function setVisible(element, visible) {
+        if (visible) {
+            if (displayBeforeHide !== undefined) element.style.display = displayBeforeHide;
+            displayBeforeHide = undefined;
+        } else if (element.style.display !== "none") {
+            displayBeforeHide = element.style.display;
+            element.style.display = "none";
+        }
+    }
+
+    node.htmlRemoveElement = function () {
+        for (const [event, id] of this._htmlCanvasHandlers ?? []) {
             this._htmlCanvas.unregisterCallbackHandler(event, id);
         }
         this._htmlCanvasHandlers = [];
         this._htmlCanvas = null;
         this._el?.remove();
-        this._el = null;
-        this._el_cont = null;
+        this._el = this._el_cont = null;
+        this._renderedHtml = undefined;
         this._added = false;
+        displayBeforeHide = undefined;
     };
-    nodeX.htmlCreateElement = function() {
+    node.htmlCreateElement = function () {
         const canvas = this.graph?.getCanvas();
-        if (!canvas?.canvas?.parentNode || (this._added && this._htmlCanvas === canvas)) return;
+        const parent = canvas?.canvas?.parentNode;
+        if (!parent || (this._htmlCanvas === canvas && this._el?.parentNode === parent)) return;
         this.htmlRemoveElement();
         const document = canvas.canvas.ownerDocument;
         const element = this._el = document.createElement("div");
         element.classList.add("lg-html-element");
         element.style.position = "absolute";
-        canvas.canvas.parentNode.appendChild(element);
         const content = this._el_cont = document.createElement("div");
         Object.assign(content.style, {
             overflow: "auto", position: "relative", width: "100%", height: "100%", margin: "0px", padding: "0px",
         });
-        content.innerHTML = this._html || "";
         element.appendChild(content);
+        parent.appendChild(element);
         this._added = true;
         this._htmlCanvas = canvas;
         const ownerGraph = this.graph;
-        let displayBeforeHide;
-        const updateVisibility = (_info, graph) => {
-            if (graph === ownerGraph) {
-                element.style.display = displayBeforeHide ?? "";
-            } else {
-                // Nested navigation must not replace the saved display with "none".
-                if (element.style.display !== "none") displayBeforeHide = element.style.display;
-                element.style.display = "none";
-            }
-        };
-        this._htmlCanvasHandlers = ["onOpenSubgraph", "onCloseSubgraph"].map((event) => [
+        const updateVisibility = (_info, graph) => setVisible(element, graph === ownerGraph && !this.flags.collapsed);
+        this._htmlCanvasHandlers = ["onOpenSubgraph", "onCloseSubgraph"].map(event => [
             event, canvas.registerCallbackHandler(event, updateVisibility),
         ]);
     };
-    nodeX.htmlRefreshElement = function() {
+    node.htmlRefreshElement = function () {
         const canvas = this.graph?.getCanvas();
-        if (!canvas || !this.pos || !this.size) return;
+        if (!canvas?.canvas?.parentNode || !this.pos || !this.size) {
+            if (this._el) setVisible(this._el, false);
+            return;
+        }
         this.htmlCreateElement();
         if (!this._el) return;
+        setVisible(this._el, !this.flags.collapsed);
+        if (this._renderedHtml !== this._html) {
+            this._el_cont.innerHTML = this._html;
+            this._renderedHtml = this._html;
+        }
         const position = canvas.convertOffsetToCanvas(this.pos);
         const scale = canvas.ds.scale;
         const slotsHeight = this.getSlotsHeight();
@@ -68,20 +76,28 @@ function nodeEmpower_htmlElement(nodeX) {
             height: Math.max(0, Math.round((this.size[1] - slotsHeight) * scale)) + "px",
         });
     };
-    nodeX.setHtml = function(html) {
-        this._html = html;
+    node.setHtml = function (html) {
+        this._html = html == null ? "" : String(html);
         this.htmlRefreshElement();
-        if (this._el_cont) this._el_cont.innerHTML = html;
     };
-    nodeX.registerCallbackHandler("onConfigure", function() { this.refreshSlots(); });
-    nodeX.registerCallbackHandler("onDrawForeground", function() { this.htmlRefreshElement(); });
-    nodeX.registerCallbackHandler("onRemoved", function() { this.htmlRemoveElement(); });
+    node.registerCallbackHandler("onConfigure", function () { this.refreshSlots(); });
+    node.registerCallbackHandler("onDrawForeground", function () { this.htmlRefreshElement(); });
+    node.registerCallbackHandler("onDrawCollapsed", function () { if (this._el) setVisible(this._el, false); });
+    node.registerCallbackHandler("onRemoved", function () { this.htmlRemoveElement(); });
 }
 
 export class DOMSelector {
 
     static title = "DOMSelector";
-    static desc = "Execute a selection query on the document returning the corresponging DOM element";
+    static def = {
+        display_name: "Find Element",
+        description: "Select the first element matching a CSS selector.",
+        usage: "Wire a selector. The result is null when no element matches and false for invalid CSS.",
+        search_aliases: ["query selector", "css selector", "get element"],
+        inputs: [{ name: "selector", type: "string", tooltip: "A CSS selector, such as #title." }],
+        outputs: [{ name: "result", type: "htmlelement", tooltip: "The first element that matches, or null." }],
+        examples: ["The selector #title finds the element with the id title."],
+    };
 
     constructor() {
         this.addInput("selector", "string");
@@ -90,17 +106,18 @@ export class DOMSelector {
     }
 
     onExecute() {
-        var sSel = this.getInputData(0);
-        var res = null;
-        if (sSel) {
-            try{
-                res = document.querySelector(sSel);
-            }catch(e) {
-                res = false;
+        const selector = this.getInputData(0);
+        let result = null;
+        if (selector && globalThis.document) {
+            try {
+                result = document.querySelector(selector);
+            } catch {
+                result = false;
             }
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, result);
     }
+
 }
 LiteGraph.registerNodeType("html/dom_selector", DOMSelector);
 // the jQuery nodes (never in a build) are folded into the html family; their selector maps here (offered, not automatic)
@@ -114,8 +131,19 @@ export class HtmlNode {
     static inputProperties = { html: "html" };
 
     static title = "Html Node";
+    static def = {
+        display_name: "Show HTML",
+        description: "Display trusted HTML inside a graph node.",
+        usage: "Set or wire html. The element output exposes the preview container while the node is attached to a canvas.",
+        search_aliases: ["html view", "embed", "web content"],
+        properties: {
+            html: { default: "", description: "The HTML while its input is not connected." },
+        },
+        inputs: [{ name: "html", type: "string,html", property: "html", widget: false, tooltip: "The HTML to show. Use only HTML you trust." }],
+        outputs: [{ name: "element", type: "htmlelement", tooltip: "The element that holds the content." }],
+        examples: ["The text <b>Hello</b> shows a bold word on the node."],
+    };
     static size = [210, 130];
-    static desc = "Have html inside a node";
 
     constructor() {
         this.addInput("html", "string,html", {param_bind: true});
@@ -125,20 +153,14 @@ export class HtmlNode {
         this._html = "";
         this.size = [210, 210/1.618];
     }
-    refreshSlots(){
-        this.htmlRefreshElement?.();
-        var sHtml = this.getInputOrProperty("html");
-        if (sHtml) {
-            try{
-                this.setHtml?.(sHtml); // this._html = sHtml;
-            }catch(e) {
-                LiteGraph.logDiagnostic("trace", "html/node_html", this, "failed setting html content");
-                this.setHtml?.(""); // this._html = "";
-            }
-        }else{
-            this.setHtml?.(""); // this._html = "";
+    refreshSlots() {
+        try {
+            this.setHtml?.(this.getInputOrProperty("html") || "");
+        } catch (error) {
+            LiteGraph.logDiagnostic("trace", "html/node_html", "Could not set HTML content", error);
+            this.setHtml?.("");
         }
-        this.setOutputData(0,this._el_cont?this._el_cont:false);
+        this.setOutputData(0, this._el_cont ?? false);
     }
     onPropertyChanged(){
         this.refreshSlots();
@@ -154,8 +176,21 @@ LiteGraph.registerNodeType("html/node_html", HtmlNode);
 
 export class JsonViewerNode{
     static title = "Json View";
+    static def = {
+        display_name: "Show JSON",
+        description: "Explore object values as a tree.",
+        usage: "Connect a value and expand its entries. Keys and values are displayed as text, and max_depth limits nesting.",
+        search_aliases: ["inspect object", "tree view"],
+        properties: {
+            html: { default: "", description: "Saved for old graphs." },
+            collapsed: { default: false, description: "Start with all entries closed." },
+            max_depth: { default: 3, description: "How many levels to show." },
+        },
+        inputs: [{ name: "value", type: 0, tooltip: "The value to show." }],
+        outputs: [],
+        examples: ["Connect the answer of an API to explore its fields."],
+    };
     static size = [210, 130];
-    static desc = "Show and navigate a value structure";
     constructor() {
         this.addInput("value", 0);
         this.properties = { html: "", collapsed: false, max_depth: 3 }; // scale_content: false
@@ -166,21 +201,9 @@ export class JsonViewerNode{
     onPostConstruct(){
         nodeEmpower_htmlElement(this);
     }
-    refreshSlots(){
-        this.htmlRefreshElement?.();
-        var sHtml = htmlJsonViewerHelper(this.getInputData(0), this.properties.collapsed, this.properties.max_depth);
-        if (sHtml) {
-            try{
-                this.setHtml?.(sHtml); // this._html = sHtml;
-                // this._el_cont.innerHTML = sHtml;
-            }catch(e) {
-                this.setHtml?.("");
-                LiteGraph.logDiagnostic("trace", "html/json_viewer", this, "failed setting html content");
-            }
-        }else{
-            this.setHtml?.("");
-        }
-        this.setOutputData(0,this._el_cont?this._el_cont:false);
+    refreshSlots() {
+        this.setHtml?.(htmlJsonViewerHelper(this.getInputData(0), this.properties.collapsed, this.properties.max_depth));
+        this.setOutputData(0, this._el_cont ?? false);
     }
     onPropertyChanged(){
         this.refreshSlots();
@@ -190,145 +213,92 @@ export class JsonViewerNode{
     }
 }
 LiteGraph.registerNodeType("html/json_viewer", JsonViewerNode);
-// helper function 
-function htmlJsonViewerHelper(json, collapsed=false, max_depth=6) {
-    var TEMPLATES = {
-        item:   '<div class="json__item">'
-                    +'<div class="json__key">%KEY%</div>'
-                    +'<div class="json__value json__value--%TYPE%">%VALUE%</div>'
-                +'</div>',
-        itemCollapsible:    '<label class="json__item json__item--collapsible">'
-                                +'<input type="checkbox" class="json__toggle"/><div class="json__key">%KEY%</div>'
-                                +'<div class="json__value json__value--type-%TYPE%">%VALUE%</div>'
-                                +'%CHILDREN%'
-                            +'</label>',
-        itemCollapsibleOpen:    '<label class="json__item json__item--collapsible">'
-                                    +'<input type="checkbox" checked class="json__toggle"/><div class="json__key">%KEY%</div>'
-                                    +'<div class="json__value json__value--type-%TYPE%">%VALUE%</div>'
-                                    +'%CHILDREN%'
-                                +'</label>'
-    };
-    function createItem(key, value, type, max_depth=6, cur_depth=0){
-        var element = TEMPLATES.item.replace('%KEY%', key);
-        if(value===null){
-            element = element.replace('%VALUE%', "[NULL]");
-            element = element.replace('%TYPE%', "null");
-        }else{
-            try{
-                if(type == 'string') {
-                    element = element.replace('%VALUE%', '"' + value + '"');
-                } else {
-                    if(type === 'object' || type === 'array' || type === 'function') {
-                        if(value.constructor === Array){
-                            value = "array ["+value.length+"]";
-                            // TODO should cut array (value)
-                        }else if(type === 'function'){
-                            value = type+" {"+value.constructor+"}";
-                        }else{
-                            value = type+" {"+Object.keys(value).length+"}";
-                        }
-                        if(cur_depth >= max_depth){
-                            value += " [MAX_DEPTH]";
-                        }
-                    }
-                    element = element.replace('%VALUE%', value);
-                }
-                element = element.replace('%TYPE%', type);
-            }catch(e){
-                LiteGraph.logDiagnostic("warn", "litegraph/html", "html createItem error", type, value, e);
-                element = element.replace('%VALUE%', "[ERR]");
-                element = element.replace('%TYPE%', type);
-            }
-        }
-        return element;
-    }
-    function createCollapsibleItem(key, value, type, html_children){
-        var tpl = 'itemCollapsible';   
-        if(collapsed) {
-            tpl = 'itemCollapsibleOpen';
-        }
-        var element = TEMPLATES[tpl].replace('%KEY%', key);
-        if(value===null){
-            type = "[NULL]";
-            value = "null";
-        }else{
-            if(typeof value === 'object') {
-                if(value.constructor === Array){
-                    value = "array ["+value.length+"]";
-                    // TODO should cut array (value)
-                }else{
-                    value = "object {"+Object.keys(value).length+"}"
-                }
-            }else if(typeof(value) == "function"){
-                value = "function";
-            }
-        }
-        element = element.replace('%VALUE%', value);
-        element = element.replace('%TYPE%', type);
-        element = element.replace('%CHILDREN%', html_children);
-        return element;
-    }
-    function handleChildren(key, value, type, already_processed, max_depth=6, cur_depth=0) {
-        if(!already_processed) already_processed = [];
-        let html = '';
-        let nItems = 0;
-        for(var item in value) { 
-            var _key = item;
-            var _val = value[item];
-            if(typeof(_val)!=="object" || !already_processed.includes(_val)){
-                if(typeof(_val)=="object"){
-                    already_processed.push(_val);
-                }
-                html += handleItem(_key, _val, already_processed, max_depth, cur_depth+1);
-            }else{
-                html += createItem(_key, "[OBJ_CYCLE]");
-            }
-            nItems++;
-        }
-        if(nItems){
-            return createCollapsibleItem(key, value, type, html);
-        }else{
-            return createItem(key, value, type, max_depth, cur_depth);
-        }
-    }
-
-    function handleItem(key, value, already_processed, max_depth=6, cur_depth=0) {
-        if(!already_processed) already_processed = [];
-        var type = typeof value;
-        if(type === 'object') {
-            // if(value.constructor === Array){
-            //     type = "array";
-            //     // TODO should cut array (value)
-            // }
-            if(cur_depth >= max_depth){
-                // value += " [MAX_DEPTH]";
-            }else{
-                return handleChildren(key, value, type, already_processed, max_depth, cur_depth);
-            }
-        }
-        return createItem(key, value, type, max_depth, cur_depth);
-    }
-
-    function parseObject(obj) {
-        var _result = '<div class="html__json">';
-        for(var item in obj) { 
-            var key = item;
-            var value = obj[item];
-            var type = typeof value;
-            _result += handleItem(key, value, false, max_depth, 0);
-        }
-        _result += '</div>';
-        return _result;
-    }
-    return parseObject(json);
+// Viewer markup is generated here. Graph data only contributes escaped text.
+const jsonViewerEscapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+function escapeJsonViewerText(value) {
+    return value.replace(/[&<>]/g, character => jsonViewerEscapes[character]);
 }
 
+function htmlJsonViewerHelper(value, expanded, maxDepth) {
+    const depthLimit = Number.isFinite(Number(maxDepth)) ? LiteGraph.clamp(Number(maxDepth), 0, 12) : 3;
+    let budget = 128;
+    const path = new WeakSet();
+    function item(key, text, type, children = "") {
+        const label = '<div class="json__key">' + escapeJsonViewerText(key.slice(0, 256)) + '</div>';
+        const content = escapeJsonViewerText(text);
+        if (children) {
+            const toggle = '<input type="checkbox" class="json__toggle"' + (expanded ? ' checked' : '') + '/>';
+            return '<label class="json__item json__item--collapsible">' + toggle + label +
+                '<div class="json__value json__value--type-' + type + '">' + content + '</div>' + children + '</label>';
+        }
+        return '<div class="json__item">' + label + '<div class="json__value json__value--' + type + '">' + content + '</div></div>';
+    }
 
+    function childrenOf(object, keys, depth) {
+        let html = "";
+        for (const key of keys) {
+            if (budget <= 0) return html + item("…", "[MORE]", "string");
+            const descriptor = Object.getOwnPropertyDescriptor(object, key);
+            if (descriptor && "value" in descriptor) html += visit(key, descriptor.value, depth);
+            else {
+                budget--;
+                html += item(key, "[ACCESSOR]", "string");
+            }
+        }
+        return html;
+    }
+
+    function visit(key, entry, depth) {
+        budget--;
+        if (entry === null) return item(key, "[NULL]", "null");
+        const type = typeof entry;
+        if (type === "string") {
+            const text = entry.length > 2048 ? entry.slice(0, 2048) + "…" : entry;
+            return item(key, '"' + text + '"', type);
+        }
+        if (type === "function") return item(key, "[FUNCTION]", type);
+        if (type !== "object") return item(key, String(entry), type);
+        if (path.has(entry)) return item(key, "[OBJ_CYCLE]", type);
+        path.add(entry);
+        try {
+            const keys = Object.keys(entry);
+            const array = Array.isArray(entry);
+            const summary = array ? "array [" + Object.getOwnPropertyDescriptor(entry, "length")?.value + "]" : "object {" + keys.length + "}";
+            if (depth >= depthLimit) return item(key, summary + " [MAX_DEPTH]", type);
+            return item(key, summary, type, childrenOf(entry, keys, depth + 1));
+        } catch {
+            return item(key, "[ERR]", type);
+        } finally {
+            path.delete(entry);
+        }
+    }
+
+    let content = "";
+    if (value != null && typeof value === "object") {
+        try {
+            path.add(value);
+            content = childrenOf(value, Object.keys(value), 0);
+        } catch {
+            content = item("value", "[ERR]", "object");
+        }
+    } else if (value !== undefined) {
+        content = visit("value", value, 0);
+    }
+    return '<div class="html__json">' + content + '</div>';
+}
 
 export class DOMSelectorAll {
 
     static title = "DOMSelectorAll";
-    static desc = "Execute a querySelectorAll() on the document returning the corresponding Elements";
+    static def = {
+        display_name: "Find All Elements",
+        description: "Select all elements matching a CSS selector.",
+        usage: "Wire a selector. A valid query returns a static NodeList. Invalid or missing selectors yield null.",
+        search_aliases: ["query selector all", "css selector"],
+        inputs: [{ name: "selector", type: "string", tooltip: "A CSS selector, such as .item." }],
+        outputs: [{ name: "result", type: "array", tooltip: "The elements that match." }],
+        examples: ["The selector p finds every paragraph of the page."],
+    };
 
     constructor() {
         this.addInput("selector", "string");
@@ -337,26 +307,72 @@ export class DOMSelectorAll {
     }
 
     onExecute() {
-        var sSel = this.getInputData(0);
-        var res = null;
-        if (sSel && typeof sSel === "string") {
+        const selector = this.getInputData(0);
+        let result = null;
+        if (typeof selector === "string" && selector && globalThis.document) {
             try {
-                res = document.querySelectorAll(sSel);
-            } catch (e) {
-                LiteGraph.logDiagnostic("warn", "html/dom_selector_all", "DOMSelectorAll: invalid selector", sSel, e.message);
-            }
+                result = document.querySelectorAll(selector);
+            } catch { /* Invalid selectors have no result. */ }
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, result);
     }
+
 }
 LiteGraph.registerNodeType("html/dom_selector_all", DOMSelectorAll);
 
+
+// DOM listener handles remain plain objects. Ownership stays outside the host element.
+const htmlElementListeners = new WeakMap();
+
+function htmlListenerNames(element) {
+    return [...new Set(Array.from(htmlElementListeners.get(element) ?? [], subscription => subscription.handle.event))];
+}
+
+function updateHtmlListenerNames(element, removedOwner) {
+    const owners = new Set(Array.from(htmlElementListeners.get(element) ?? [], subscription => subscription.owner));
+    if (removedOwner) owners.add(removedOwner);
+    const names = htmlListenerNames(element);
+    for (const owner of owners) {
+        if (owner.getInputData(0) === element) owner.setOutputData(4, names);
+    }
+}
+
+function releaseHtmlListener(subscription) {
+    const { handle, owner } = subscription;
+    const records = htmlElementListeners.get(handle.element);
+    if (!records?.delete(subscription)) return;
+    if (!records.size) htmlElementListeners.delete(handle.element);
+    owner._subscriptions.delete(subscription);
+    handle.element.removeEventListener(handle.event, handle.function);
+    if (owner.getOutputData(0) === handle) owner.setOutputData(0, null);
+    updateHtmlListenerNames(handle.element, owner);
+}
 
 export class HtmlEventListener {
     static inputProperties = { eventType: "eventType" };
 
     static title = "HTML Listener";
-    static desc = "Add an event listener on an html element";
+    static def = {
+        display_name: "Listen to Element",
+        description: "Register a DOM event listener.",
+        usage: "Connect element, set or wire eventType, then trigger add_listener. Read last_event and current_event when on_event fires.",
+        search_aliases: ["click event", "dom event", "add event listener"],
+        properties: {
+            eventType: { default: "", description: "The kind of event, such as click." },
+        },
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "add_listener", type: LiteGraph.ACTION, tooltip: "Starts listening." },
+        ],
+        outputs: [
+            { name: "listener", type: "htmlelement_listener", tooltip: "A handle for Stop Listening." },
+            { name: "on_event", type: LiteGraph.EVENT, tooltip: "Fires on every event." },
+            { name: "last_event", type: "", tooltip: "The latest event." },
+            { name: "current_event", type: "", tooltip: "The event while on_event fires." },
+            { name: "all_listeners", type: "[htmlelement_listener]", tooltip: "All handles made by this node." },
+        ],
+        examples: ["Find a button on the page, choose click and trigger add_listener: on_event fires on each click."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -368,58 +384,53 @@ export class HtmlEventListener {
         this.addOutput("all_listeners", "[htmlelement_listener]");
         this.addProperty("eventType", "");
         this.addWidget("combo","eventType",this.properties["eventType"],"eventType",{values: ["click","dblclick", "mouseover","mousedown","mouseup","mousemove","mouseout","keydown","keyup","keypress","load","unload","mousewheel","contextmenu", "focus","change","blur","pointerdown","pointerup","pointermove","pointerover","pointerout","pointerenter","pointerleave","pointercancel","gotpointercapture","lostpointercapture", "touchstart","touchmove","touchend","touchcancel","submit","scroll","resize","hashchange"]});
-        // this.properties = {eventType: "" };
+        this._subscriptions = new Set();
         this.mode = LiteGraph.ON_EVENT; // was the undefined ON_ACTION, which left the node ALWAYS (B11)
     }
 
     onExecute(param, options) {
-        // no code?
-        if (this.mode == LiteGraph.ON_TRIGGER) {
-            var action = this.id+"_action_exectoact_"+LiteGraph.uuidv4();
+        if (this.mode === LiteGraph.ON_TRIGGER) {
+            const action = this.id + "_action_exectoact_" + LiteGraph.uuidv4();
             this.onAction(action, param, options);
-        } else this.setOutputData(3,null);
-        var sSel = this.getInputData(0);
-        if (sSel && sSel.attributes){
-            this.setOutputData(4,sSel.attributes["data-listeners"]);
+        } else {
+            this.setOutputData(3, null);
         }
+        const element = this.getInputData(0);
+        this.setOutputData(4, typeof element?.addEventListener === "function" ? htmlListenerNames(element) : undefined);
     }
 
-    onAction(action) {
-        var sSel = this.getInputData(0);
-        var eventType = this.getInputOrProperty("eventType");
-        var res = null;
-        if (sSel && eventType && sSel.addEventListener) {
-            switch(action) {
-                case "add_listener":
-                default:
-                    var fEv;
-                    if ( ! sSel.attributes["data-listener-"+eventType] ) {
-                        var that = this;
-                        fEv = function(e) {
-                            that.setOutputData(2,e);
-                            that.setOutputData(3,e);
-                            that.triggerSlot(1);
-                        }
-                        sSel.addEventListener(eventType, fEv);
-                        sSel.attributes["data-listener-"+eventType] = fEv;
-                        if(!sSel.attributes["data-listeners"]){
-                            sSel.attributes["data-listeners"] = [];
-                        }
-                        sSel.attributes["data-listeners"].push(eventType);
-                        that.setOutputData(4,sSel.attributes["data-listeners"]);
-                    }else{
-                        fEv = sSel.attributes["data-listener-"+eventType];
-                    }
-                    res = {element: sSel, function: fEv, event: eventType};
-                    LiteGraph.logDiagnostic("trace", "html/event_listener", "event listener added", res);
-                    this.setOutputData(0,res);
-                    break;
-            }
-        }else{
-            LiteGraph.logDiagnostic("trace", "html/event_listener", "no el to add event");
-            // this.setOutputData(2,null); // clean ?
+    onAction() {
+        const element = this.getInputData(0);
+        const event = this.getInputOrProperty("eventType");
+        if (typeof element?.addEventListener !== "function" || typeof element.removeEventListener !== "function" ||
+            typeof event !== "string" || !event) {
+            this.setOutputData(0, null);
+            return;
         }
+        let records = htmlElementListeners.get(element);
+        let subscription = records && Array.from(records).find(record => record.owner === this && record.handle.event === event);
+        if (!subscription) {
+            const listener = value => {
+                if (!this._subscriptions.has(subscription)) return;
+                this.setOutputData(2, value);
+                this.setOutputData(3, value);
+                this.triggerSlot(1);
+            };
+            element.addEventListener(event, listener);
+            const handle = { element, function: listener, event };
+            subscription = { handle, owner: this };
+            if (!records) htmlElementListeners.set(element, records = new Set());
+            records.add(subscription);
+            this._subscriptions.add(subscription);
+        }
+        this.setOutputData(0, subscription.handle);
+        updateHtmlListenerNames(element);
     }
+
+    onRemoved() {
+        for (const subscription of this._subscriptions) releaseHtmlListener(subscription);
+    }
+
 }
 LiteGraph.registerNodeType("html/event_listener", HtmlEventListener);
 
@@ -427,7 +438,18 @@ LiteGraph.registerNodeType("html/event_listener", HtmlEventListener);
 export class HtmlEventListenerRemove {
 
     static title = "HTML Remove Listener";
-    static desc = "Remove an event listener by passing his reference";
+    static def = {
+        display_name: "Stop Listening",
+        description: "Remove a DOM event listener by its handle.",
+        usage: "Connect a listener handle and trigger remove_listener. Other registrations on the element stay in place.",
+        search_aliases: ["remove event listener"],
+        inputs: [
+            { name: "listener", type: "htmlelement_listener", tooltip: "The handle from Listen to Element." },
+            { name: "remove_listener", type: LiteGraph.ACTION, tooltip: "Stops listening." },
+        ],
+        outputs: [{ name: "result", type: "boolean", tooltip: "True when it worked." }],
+        examples: ["Connect listener and trigger remove_listener when the element is no longer needed."],
+    };
 
     constructor() {
         this.addInput("listener", "htmlelement_listener");
@@ -445,27 +467,41 @@ export class HtmlEventListenerRemove {
     }
 
     onAction() {
-        var oLis = this.getInputData(0);
-        var res = false;
-        if (oLis && oLis.element && oLis.function && oLis.event && oLis.element.removeEventListener) {
-            oLis.element.attributes["data-listener-"+oLis.event] = false;
-            delete(oLis.element.attributes["data-listeners"][oLis.event]);
-            oLis.element.removeEventListener(oLis.event, oLis.function);
-            res = true;
-        }else{
-            LiteGraph.logDiagnostic("trace", "html/event_listener_remove", "bad element to remove listener");
+        const handle = this.getInputData(0);
+        const { element, function: listener, event } = handle ?? {};
+        if (typeof element?.removeEventListener !== "function" || typeof listener !== "function" || !event) {
+            this.setOutputData(0, false);
+            return;
         }
-        this.setOutputData(0,res);
+        const records = htmlElementListeners.get(element);
+        const subscription = records && Array.from(records).find(record =>
+            record.handle.event === event && record.handle.function === listener);
+        if (subscription) releaseHtmlListener(subscription);
+        else element.removeEventListener(event, listener);
+        this.setOutputData(0, true);
     }
-    // HtmlEventListenerRemove.prototype.onAction = function(action, param, options){}
+
 }
 LiteGraph.registerNodeType("html/event_listener_remove", HtmlEventListenerRemove);
 
 
+function htmlUsesChecked(element) {
+    return typeof element.checked === "boolean" &&
+        (element.type === "checkbox" || element.type === "radio" || element.value === undefined);
+}
+
 export class HtmlValue {
 
     static title = "HTML GET Value";
-    static desc = "Get the value (or the text content) of an HTML element";
+    static def = {
+        display_name: "Get Element Value",
+        description: "Read a control value or an element’s text.",
+        usage: "Connect an element. Checkboxes and radio buttons report their checked state.",
+        search_aliases: ["read input", "form value", "text content"],
+        inputs: [{ name: "element", type: "htmlelement", tooltip: "The element." }],
+        outputs: [{ name: "result", type: "string", tooltip: "The value of a field, the state of a checkbox or the text of the element." }],
+        examples: ["Find an input field and connect it to read what was typed."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -475,27 +511,17 @@ export class HtmlValue {
     }
 
     onExecute() {
-        var el = this.getInputData(0);
-        var res = false;
-        if (el) {
-            if(typeof el == "object") {
-                if (typeof el.value != "undefined") {
-                    res = el.value;
-                }else if(typeof el.checked != "undefined") { // el.constructor.name == "HTMLInputElement" && ..
-                    res = el.checked?true:false;
-                }else if(typeof el.textContent != "undefined") {
-                    res = el.textContent;
-                }else{
-                    res = "";
-                }
-                /* switch(el.constructor.name){
-                }*/
-            }
-        }else{
-            // console.log?.("no element to get value");
+        const element = this.getInputData(0);
+        let value = false;
+        if (element && typeof element === "object") {
+            if (htmlUsesChecked(element)) value = element.checked;
+            else if (element.value !== undefined) value = element.value;
+            else if (element.textContent !== undefined) value = element.textContent;
+            else value = "";
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, value);
     }
+
 }
 LiteGraph.registerNodeType("html/element_value", HtmlValue);
 
@@ -504,7 +530,21 @@ export class HtmlValueSet {
     static inputProperties = { value: "value" };
 
     static title = "HTML SET Value";
-    static desc = "Set the value (or the text content) of an HTML element";
+    static def = {
+        display_name: "Set Element Value",
+        description: "Set a control value or an element’s text.",
+        usage: "Connect an element and set or wire value. Checkboxes and radio buttons use its boolean value.",
+        search_aliases: ["write input", "change text"],
+        properties: {
+            value: { default: "", description: "The value while its input is not connected." },
+        },
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "value", type: "string", property: "value", widget: false, tooltip: "The new value." },
+        ],
+        outputs: [{ name: "result", type: "boolean", tooltip: "True when it worked." }],
+        examples: ["Connect a heading and set value to Hello to change its text."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -516,34 +556,29 @@ export class HtmlValueSet {
     }
 
     onExecute() {
-        // if (this.mode == LiteGraph.ON_TRIGGER) this.onAction(action, param, options);
-        var el = this.getInputData(0);
-        var sVal = this.getInputOrProperty("value"); // getInputData(1);
-        var res = false;
-        if (el) {
-            if(typeof el == "object") {
-                if (typeof el.value != "undefined") {
-                    el.value = sVal+"";
-                    res = true;
-                }else if(typeof el.checked != "undefined") {
-                    el.checked = sVal?true:false;
-                    res = true;
-                }else if(typeof el.textContent != "undefined") {
-                    el.textContent = sVal+"";
-                    res = true;
-                }else{
-                    LiteGraph.logDiagnostic("trace", "html/element_value_set", "unkonwn element to set value");
+        const element = this.getInputData(0);
+        const value = this.getInputOrProperty("value");
+        let applied = false;
+        if (element && typeof element === "object" && value != null) {
+            try {
+                if (htmlUsesChecked(element)) {
+                    element.checked = Boolean(value);
+                    applied = true;
+                } else if (element.value !== undefined) {
+                    element.value = String(value);
+                    applied = true;
+                } else if (element.textContent !== undefined) {
+                    element.textContent = String(value);
+                    applied = true;
                 }
-                /* switch(el.constructor.name){
-                }*/
+            } catch {
+                // Some controls, such as file inputs, reject programmatic values.
             }
-        }else{
-            // console.log?.("no element to set value");
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, applied);
     }
+
 }
-// HtmlValueSet.prototype.onAction = function(action, param, options){
 LiteGraph.registerNodeType("html/element_value_set", HtmlValueSet);
 
 
@@ -551,7 +586,27 @@ export class HtmlCreateElement {
     static inputProperties = { type: "type", content: "content", id: "id", class: "class" };
 
     static title = "HTML Create El";
-    static desc = "Create an HTML element";
+    static def = {
+        display_name: "Create Element",
+        description: "Create a detached HTML element.",
+        usage: "Set or wire type, content, id and class, then trigger create. Content is trusted HTML.",
+        search_aliases: ["new element", "add div"],
+        properties: {
+            type: { default: "", description: "The tag while its input is not connected." },
+            content: { default: "", description: "The HTML while its input is not connected." },
+            id: { default: "", description: "The id while its input is not connected." },
+            class: { default: "", description: "The CSS classes while their input is not connected." },
+        },
+        inputs: [
+            { name: "create", type: LiteGraph.ACTION, tooltip: "Creates the element." },
+            { name: "type", type: "string", property: "type", widget: false, tooltip: "The tag, such as div." },
+            { name: "content", type: "html", property: "content", widget: false, tooltip: "The HTML inside it. Use only HTML you trust." },
+            { name: "id", type: "string", property: "id", widget: false, tooltip: "Its id." },
+            { name: "class", type: "string", property: "class", widget: false, tooltip: "Its CSS classes." },
+        ],
+        outputs: [{ name: "element", type: "htmlelement", tooltip: "The new element. It is not on the page yet." }],
+        examples: ["Create a p with the content Hello, then place it with Append Element."],
+    };
 
     constructor() {
         this.addInput("create", LiteGraph.ACTION);
@@ -577,24 +632,25 @@ export class HtmlCreateElement {
     }
 
     onAction() {
-        var sType = this.getInputOrProperty("type"); // this.getInputData(1);
-        var sId = this.getInputOrProperty("id");
-        var sClass = this.getInputOrProperty("class");
-        var sContent = this.getInputOrProperty("content");
-        var res = null;
-        if (sType) {
-            var el = document.createElement(sType);
-            if (el) {
-                if (sId) el.id = sId+"";
-                if (sClass) el.className = sClass+"";
-                if (sContent) el.innerHTML = sContent+"";
-                res = el;
+        const type = this.getInputOrProperty("type");
+        let element = null;
+        if (typeof type === "string" && type && globalThis.document) {
+            try {
+                const created = document.createElement(type);
+                const id = this.getInputOrProperty("id");
+                const className = this.getInputOrProperty("class");
+                const content = this.getInputOrProperty("content");
+                if (id) created.id = String(id);
+                if (className) created.className = String(className);
+                if (content != null) created.innerHTML = String(content);
+                element = created;
+            } catch {
+                // An invalid tag name cannot create an element.
             }
-        }else{
-            // console.log?.("no type to create");
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, element);
     }
+
 }
 LiteGraph.registerNodeType("html/create_element", HtmlCreateElement);
 
@@ -602,7 +658,19 @@ LiteGraph.registerNodeType("html/create_element", HtmlCreateElement);
 export class HtmlAppendChild {
 
     static title = "HTML Append Child";
-    static desc = "Append an HTML element to another";
+    static def = {
+        display_name: "Append Element",
+        description: "Append an element to a DOM parent.",
+        usage: "Connect parent and child, then trigger add. An invalid hierarchy returns false.",
+        search_aliases: ["add to page", "insert element"],
+        inputs: [
+            { name: "parent", type: "htmlelement", tooltip: "The element to add to." },
+            { name: "child", type: "htmlelement", tooltip: "The element to add." },
+            { name: "add", type: LiteGraph.ACTION, tooltip: "Adds the element." },
+        ],
+        outputs: [{ name: "result", type: "", tooltip: "True when it worked." }],
+        examples: ["Append a new paragraph to the body of the page to make it visible."],
+    };
 
     constructor() {
         this.addInput("parent", "htmlelement");
@@ -621,16 +689,19 @@ export class HtmlAppendChild {
     }
 
     onAction() {
-        var parent = this.getInputData(0);
-        var child = this.getInputData(1);
-        var res = null;
-        if (parent && child && parent.appendChild) {
-            res = parent.appendChild(child)?true:false;
-        }else{
-            // console.log?.("no type to create");
+        const parent = this.getInputData(0);
+        const child = this.getInputData(1);
+        let result = null;
+        if (child && typeof parent?.appendChild === "function") {
+            try {
+                result = Boolean(parent.appendChild(child));
+            } catch {
+                result = false;
+            }
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, result);
     }
+
 }
 LiteGraph.registerNodeType("html/append_child", HtmlAppendChild);
 
@@ -638,7 +709,18 @@ LiteGraph.registerNodeType("html/append_child", HtmlAppendChild);
 export class HtmlRemoveElement {
 
     static title = "HTML Remove element";
-    static desc = "Remove an HTML element";
+    static def = {
+        display_name: "Remove Element",
+        description: "Detach an element from its DOM parent.",
+        usage: "Connect element and trigger remove. The result is true when the element is detached from its parent.",
+        search_aliases: ["delete element"],
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "remove", type: LiteGraph.ACTION, tooltip: "Removes the element from the page." },
+        ],
+        outputs: [{ name: "result", type: "", tooltip: "True when it worked." }],
+        examples: ["Remove a message after the user has read it."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -656,15 +738,16 @@ export class HtmlRemoveElement {
     }
 
     onAction() {
-        var element = this.getInputData(0);
-        var res = null;
-        if (element && element.remove) {
-            res = element.remove()?true:false;
-        }else{
-            // console.log?.("no type to create");
+        const element = this.getInputData(0);
+        let result = null;
+        if (typeof element?.remove === "function") {
+            const parent = element.parentNode;
+            element.remove();
+            result = !!parent && element.parentNode !== parent;
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, result);
     }
+
 }
 LiteGraph.registerNodeType("html/remove_element", HtmlRemoveElement);
 
@@ -673,7 +756,27 @@ export class HtmlElementStyle {
     static inputProperties = { cssProperty: "cssProperty", cssValue: "cssValue" };
 
     static title = "HTML Css";
-    static desc = "HTML Element apply Css Style";
+    static def = {
+        display_name: "Set Element Style",
+        description: "Apply an inline CSS property to an element.",
+        usage: "Set or wire cssProperty and cssValue, then trigger apply. CSS names and custom properties use the native style API.",
+        search_aliases: ["css", "style", "color element"],
+        properties: {
+            cssProperty: { default: "", description: "The name while its input is not connected." },
+            cssValue: { default: "", description: "The value while its input is not connected." },
+        },
+        inputs: [
+            { name: "element", type: "htmlelement", tooltip: "The element." },
+            { name: "apply", type: LiteGraph.ACTION, tooltip: "Applies the style." },
+            { name: "cssProperty", type: "string", property: "cssProperty", widget: false, optional: true, tooltip: "The name of the CSS property." },
+            { name: "cssValue", type: "", property: "cssValue", widget: false, optional: true, tooltip: "Its value." },
+        ],
+        outputs: [
+            { name: "result", type: "", tooltip: "True when it worked." },
+            { name: "some output", type: 0, optional: true, tooltip: "Not used. Kept for old graphs." },
+        ],
+        examples: ["Set cssProperty to color and cssValue to red, then trigger apply."],
+    };
 
     constructor() {
         this.addInput("element", "htmlelement");
@@ -708,18 +811,23 @@ export class HtmlElementStyle {
     }
 
     onAction() {
-        var element = this.getInputData(0);
-        var res = null;
-        var cssProperty = this.getInputOrProperty("cssProperty");
-        var cssValue = this.getInputOrProperty("cssValue");
-        if (element && element.style) {
-            res = element.style[cssProperty] = cssValue;
-            LiteGraph.logDiagnostic("trace", "html/apply_element_css", "applied",cssProperty,cssValue,"to",element);
-        }else{
-            LiteGraph.logDiagnostic("trace", "html/apply_element_css", "no el to apply css");
+        const style = this.getInputData(0)?.style;
+        const property = this.getInputOrProperty("cssProperty");
+        const value = this.getInputOrProperty("cssValue");
+        let result = null;
+        if (style && typeof property === "string" && property && value !== undefined) {
+            const text = value == null ? "" : String(value);
+            if (property.includes("-") && typeof style.setProperty === "function") {
+                style.setProperty(property, text);
+                result = value;
+            } else if (typeof style[property] === "string") {
+                style[property] = text;
+                result = value;
+            }
         }
-        this.setOutputData(0,res);
+        this.setOutputData(0, result);
     }
+
 }
 LiteGraph.registerNodeType("html/apply_element_css", HtmlElementStyle);
 

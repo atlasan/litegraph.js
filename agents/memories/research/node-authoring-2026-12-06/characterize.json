@@ -1,0 +1,57 @@
+{
+  "setter": {
+    "observations": [
+      {
+        "value": 2,
+        "widget": 1
+      }
+    ],
+    "value": 2,
+    "widget": 2
+  },
+  "hydrationVeto": {
+    "value": -1,
+    "widget": -1
+  },
+  "widgetVeto": {
+    "events": [
+      {
+        "value": -1,
+        "widget": 2,
+        "property": 2
+      }
+    ],
+    "value": 2,
+    "widget": 2
+  },
+  "fileReverse": {
+    "selected": "new",
+    "data": "old data"
+  },
+  "scriptDisabled": {
+    "compiledStillPresent": true,
+    "output": 7,
+    "savedSource": "return 8;"
+  },
+  "directCompileDisabled": {
+    "output": 99
+  },
+  "consoleAction": [
+    [
+      "hello",
+      "log"
+    ]
+  ],
+  "watchCycle": "RangeError",
+  "watchAuto": "[[Circular]]",
+  "watchAutoGetterReads": 0,
+  "stoppedRemoval": {
+    "stops": 0,
+    "removes": 1,
+    "detached": true
+  },
+  "asyncStatus": {
+    "pending": true,
+    "status": "done"
+  }
+}

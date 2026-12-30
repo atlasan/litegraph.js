@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Example node pack</title>
+    <link rel="stylesheet" href="/css/litegraph.css">
+    <style>
+        body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #242424; color: #eee; font: 1rem system-ui, sans-serif; }
+        header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .75rem 1rem; }
+        h1 { font-size: 1.1rem; margin: 0; }
+        p { margin: 0; color: #bbb; }
+        label { display: flex; align-items: center; gap: .5rem; }
+        #graph-frame { flex: 1; min-height: 0; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Example node pack</h1>
+        <label>Style <select id="style"><option value="declarative">Declarative</option><option value="manual">Manual</option></select></label>
+        <p>Double-click the background and search for "acme". Both styles open the same graph.</p>
+    </header>
+    <div id="graph-frame"><canvas id="graph" tabindex="0" aria-label="Graph with the example pack"></canvas></div>
+    <script type="module">
+        import { LiteGraph, LGraph, LGraphCanvas } from "/build/litegraph.js";
+
+        const select = document.querySelector("#style");
+        const asked = new URLSearchParams(location.search).get("style");
+        select.value = asked === "manual" ? "manual" : "declarative";
+        select.addEventListener("change", () => { location.search = `?style=${select.value}`; });
+
+        // one style per page, so search shows one Multiply of this pack
+        const { register } = await import(`./${select.value}.js`);
+        register(LiteGraph);
+
+        const graph = new LGraph();
+        const view = new LGraphCanvas(document.querySelector("#graph"), graph);
+        graph.configure(await (await fetch("./graph.json")).json());
+        const frame = document.querySelector("#graph-frame");
+        const resize = () => view.resize(frame.clientWidth, frame.clientHeight);
+        new ResizeObserver(resize).observe(frame);
+        resize();
+        graph.start();
+        document.body.dataset.ready = select.value;
+    </script>
+</body>
+</html>

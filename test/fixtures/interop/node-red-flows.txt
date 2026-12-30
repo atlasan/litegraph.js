@@ -1,0 +1,15 @@
+[
+    { "id": "tab1", "type": "tab", "label": "Main flow", "disabled": false, "info": "", "env": [] },
+    { "id": "sub1", "type": "subflow", "name": "Double", "info": "", "category": "", "in": [{ "x": 40, "y": 40, "wires": [{ "id": "sfn" }] }], "out": [{ "x": 360, "y": 40, "wires": [{ "id": "sfn", "port": 0 }] }], "env": [{ "name": "KEY", "type": "cred", "value": "env-secret" }], "color": "#DDAA99" },
+    { "id": "sfn", "type": "function", "z": "sub1", "name": "x2", "func": "msg.payload *= 2;\nreturn msg;", "outputs": 1, "x": 200, "y": 40, "wires": [[]] },
+    { "id": "grp1", "type": "group", "z": "tab1", "name": "Triggers", "style": { "label": true }, "nodes": ["in1", "in2"], "x": 14, "y": 19, "w": 192, "h": 142 },
+    { "id": "in1", "type": "inject", "z": "tab1", "g": "grp1", "name": "", "props": [{ "p": "payload" }], "repeat": "", "x": 110, "y": 60, "wires": [["sw1"]] },
+    { "id": "in2", "type": "inject", "z": "tab1", "g": "grp1", "name": "Every minute", "repeat": "60", "x": 110, "y": 120, "wires": [["sw1", "dbg"]] },
+    { "id": "sw1", "type": "switch", "z": "tab1", "name": "Even?", "property": "payload", "rules": [{ "t": "eq" }, { "t": "else" }], "outputs": 2, "x": 330, "y": 80, "wires": [["inst"], ["dbg", "elsewhere"]], "outputLabels": ["yes", "no"] },
+    { "id": "inst", "type": "subflow:sub1", "z": "tab1", "name": "", "x": 510, "y": 60, "wires": [["out1"]] },
+    { "id": "out1", "type": "mqtt out", "z": "tab1", "name": "", "topic": "a/b", "broker": "brk", "x": 690, "y": 60, "wires": [] },
+    { "id": "loop", "type": "delay", "z": "tab1", "name": "", "x": 330, "y": 200, "wires": [["loop", "dbg"]] },
+    { "id": "dbg", "type": "debug", "z": "tab1", "d": true, "name": "", "x": 510, "y": 140, "wires": [] },
+    { "id": "odd", "type": "my-own-node", "z": "tab1", "name": "", "x": 690, "y": 200, "wires": [[]] },
+    { "id": "brk", "type": "mqtt-broker", "name": "Local", "broker": "localhost", "port": "1883", "credentials": { "user": "me", "password": "hunter2" } }
+]

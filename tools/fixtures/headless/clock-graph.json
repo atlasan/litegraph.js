@@ -1,0 +1,398 @@
+{
+  "id": "ad5a5bdf-bf77-44a4-8ba9-1def8b8c6703",
+  "revision": 8,
+  "last_node_id": 5,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "basic/time",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        85.53199768066406,
+        50
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 5,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "in ms",
+          "type": "number",
+          "links": null
+        },
+        {
+          "name": "in sec",
+          "type": "number",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {}
+    },
+    {
+      "id": 2,
+      "type": "math/operation",
+      "pos": [
+        260,
+        40
+      ],
+      "size": [
+        87.3759994506836,
+        50
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 5,
+      "inputs": [
+        {
+          "name": "A",
+          "type": "number,array,object",
+          "link": 1
+        },
+        {
+          "name": "B",
+          "type": "number",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "=",
+          "type": "number,array,object",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "Time x 2",
+      "properties": {
+        "A": 1,
+        "B": 2,
+        "OP": "*"
+      }
+    },
+    {
+      "id": 3,
+      "type": "math/accumulate",
+      "pos": [
+        480,
+        40
+      ],
+      "size": [
+        116.98600006103516,
+        30
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "inc",
+          "type": "number",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "total",
+          "type": "number",
+          "links": null
+        }
+      ],
+      "title": "Running total",
+      "properties": {
+        "increment": 1,
+        "value": 0
+      }
+    },
+    {
+      "id": 4,
+      "type": "f342d7c1-cc44-49ef-bbd2-9c163d087878",
+      "pos": [
+        40,
+        220
+      ],
+      "size": [
+        200,
+        120
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "phase",
+          "type": "number",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "Wave",
+      "properties": {
+        "enabled": true,
+        "subgraph_id": "f342d7c1-cc44-49ef-bbd2-9c163d087878"
+      }
+    },
+    {
+      "id": 5,
+      "type": "string/toFixed",
+      "pos": [
+        260,
+        220
+      ],
+      "size": [
+        99.22000122070312,
+        30
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "a",
+          "type": "number",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out",
+          "type": "string",
+          "links": null
+        }
+      ],
+      "title": "Phase text",
+      "properties": {
+        "precision": 0
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      1,
+      2,
+      0,
+      "number,array,object"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "number"
+    ],
+    [
+      3,
+      4,
+      0,
+      5,
+      0,
+      "number"
+    ]
+  ],
+  "groups": [],
+  "config": {
+    "align_to_grid": true,
+    "links_ontop": false,
+    "litegraph_compatibility": {
+      "version": 1,
+      "profile": "current"
+    },
+    "execution": "ancestors"
+  },
+  "extra": {},
+  "version": 0.4,
+  "litegraph_version": "0.18.3-rc.4",
+  "litegraph_modes": 2,
+  "state": {
+    "lastNodeId": 5,
+    "lastLinkId": 3,
+    "lastGroupId": 0,
+    "lastRerouteId": 0
+  },
+  "definitions": {
+    "subgraphs": [
+      {
+        "id": "f342d7c1-cc44-49ef-bbd2-9c163d087878",
+        "revision": 6,
+        "groups": [],
+        "config": {
+          "align_to_grid": true,
+          "links_ontop": false,
+          "litegraph_compatibility": {
+            "version": 1,
+            "profile": "current"
+          }
+        },
+        "extra": {
+          "litegraph": {
+            "io": {
+              "d17188d5-398a-4b5e-ac99-864b2ca1344f": {
+                "pos": [
+                  460,
+                  40
+                ],
+                "size": [
+                  180,
+                  60
+                ],
+                "flags": {},
+                "mode": 0,
+                "title": "Out",
+                "properties": {
+                  "name": "phase",
+                  "type": "number",
+                  "slot_id": "d17188d5-398a-4b5e-ac99-864b2ca1344f"
+                }
+              }
+            }
+          }
+        },
+        "version": 1,
+        "litegraph_modes": 2,
+        "state": {
+          "lastNodeId": 3,
+          "lastLinkId": 2,
+          "lastGroupId": 0,
+          "lastRerouteId": 0
+        },
+        "name": "Wave",
+        "inputNode": {
+          "id": -10,
+          "bounding": [
+            -200,
+            0,
+            120,
+            60
+          ]
+        },
+        "outputNode": {
+          "id": -20,
+          "bounding": [
+            460,
+            40,
+            180,
+            60
+          ]
+        },
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "d17188d5-398a-4b5e-ac99-864b2ca1344f",
+            "name": "phase",
+            "type": "number",
+            "linkIds": [
+              2
+            ]
+          }
+        ],
+        "widgets": [],
+        "nodes": [
+          {
+            "id": 1,
+            "type": "basic/time",
+            "pos": [
+              40,
+              40
+            ],
+            "size": [
+              99.22000122070312,
+              50
+            ],
+            "flags": {},
+            "order": 0,
+            "mode": 5,
+            "inputs": [],
+            "outputs": [
+              {
+                "name": "in ms",
+                "type": "number",
+                "links": null
+              },
+              {
+                "name": "in sec",
+                "type": "number",
+                "links": [
+                  1
+                ]
+              }
+            ],
+            "title": "Inner time",
+            "properties": {}
+          },
+          {
+            "id": 2,
+            "type": "math/operation",
+            "pos": [
+              240,
+              40
+            ],
+            "size": [
+              69.61000061035156,
+              50
+            ],
+            "flags": {},
+            "order": 1,
+            "mode": 5,
+            "inputs": [
+              {
+                "name": "A",
+                "type": "number,array,object",
+                "link": 1
+              },
+              {
+                "name": "B",
+                "type": "number",
+                "link": null
+              }
+            ],
+            "outputs": [
+              {
+                "name": "=",
+                "type": "number,array,object",
+                "links": [
+                  2
+                ]
+              }
+            ],
+            "title": "Phase",
+            "properties": {
+              "A": 1,
+              "B": 4,
+              "OP": "*"
+            }
+          }
+        ],
+        "links": [
+          {
+            "id": 1,
+            "origin_id": 1,
+            "origin_slot": 1,
+            "target_id": 2,
+            "target_slot": 0,
+            "type": "number,array,object"
+          },
+          {
+            "id": 2,
+            "origin_id": 2,
+            "origin_slot": 0,
+            "target_id": -20,
+            "target_slot": 0,
+            "type": "number"
+          }
+        ]
+      }
+    ]
+  }
+}

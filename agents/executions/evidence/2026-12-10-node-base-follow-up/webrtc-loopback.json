@@ -1,0 +1,31 @@
+{
+  "nativeLoopback": true,
+  "messages": [
+    [
+      false,
+      false
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      null,
+      null
+    ],
+    [
+      {
+        "value": "native"
+      },
+      {
+        "value": "native"
+      }
+    ],
+    [
+      "restarted",
+      "restarted"
+    ]
+  ],
+  "stopClosed": true,
+  "restartReacquired": true
+}

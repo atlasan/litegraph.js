@@ -1,18 +1,18 @@
 {
- "id": "860d3a7b-8ea2-4bfb-8900-e709dc5c9461",
- "revision": 20,
- "last_node_id": 9,
- "last_link_id": 10,
+ "id": "cd254d3c-3f80-5a6d-a11e-e5b0e20cf227",
+ "revision": 0,
+ "last_node_id": 18,
+ "last_link_id": 21,
  "nodes": [
   {
    "id": 1,
    "type": "events/timer",
    "pos": [
-    40,
-    170
+    54,
+    340
    ],
    "size": [
-    139,
+    145,
     30
    ],
    "flags": {},
@@ -24,25 +24,28 @@
      "name": "on_tick",
      "type": -1,
      "links": [
-      1
+      3
      ]
     }
    ],
+   "title": "Every 0.5 s",
    "properties": {
-    "interval": 1000,
+    "interval": 500,
     "event": "tick"
-   }
+   },
+   "color": "#233",
+   "bgcolor": "#355"
   },
   {
    "id": 2,
-   "type": "math/rand",
+   "type": "widget/knob",
    "pos": [
-    40,
-    270
+    54,
+    500
    ],
    "size": [
-    85,
-    30
+    115,
+    110
    ],
    "flags": {},
    "order": 1,
@@ -50,41 +53,11 @@
    "inputs": [],
    "outputs": [
     {
-     "name": "value",
-     "type": "number",
-     "links": [
-      2,
-      7,
-      9
-     ]
-    }
-   ],
-   "properties": {
-    "min": 0,
-    "max": 1
-   }
-  },
-  {
-   "id": 3,
-   "type": "widget/number",
-   "pos": [
-    40,
-    360
-   ],
-   "size": [
-    109,
-    60
-   ],
-   "flags": {},
-   "order": 2,
-   "mode": 0,
-   "inputs": [],
-   "outputs": [
-    {
      "name": "",
      "type": "number",
      "links": [
-      3
+      2,
+      21
      ]
     }
    ],
@@ -93,140 +66,131 @@
     "min": 0,
     "max": 1,
     "value": 0.7,
-    "step": 0.1
-   }
+    "color": "#7AF",
+    "precision": 2
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 3,
+   "type": "math/rand",
+   "pos": [
+    269,
+    700
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      1,
+      10,
+      12,
+      20
+     ]
+    }
+   ],
+   "title": "Draw 0…1",
+   "properties": {
+    "min": 0,
+    "max": 1
+   },
+   "color": "#233",
+   "bgcolor": "#355"
   },
   {
    "id": 4,
-   "type": "math/compare",
+   "type": "math/condition",
    "pos": [
-    240,
-    300
+    447,
+    700
    ],
    "size": [
-    158,
-    70
+    174,
+    82
    ],
    "flags": {},
-   "order": 3,
+   "order": 4,
    "mode": 5,
    "inputs": [
     {
      "name": "A",
      "type": "number",
-     "link": 2
+     "link": 1
     },
     {
      "name": "B",
      "type": "number",
-     "link": 3
-    }
-   ],
-   "outputs": [
-    {
-     "name": "A==B",
-     "type": "boolean",
-     "links": null
-    },
-    {
-     "name": "A!=B",
-     "type": "boolean",
-     "links": null
-    },
-    {
-     "name": "A>B",
-     "type": "boolean",
-     "links": [
-      4
-     ]
-    }
-   ],
-   "title": "Rand > Threshold",
-   "properties": {
-    "A": 0,
-    "B": 0
-   }
-  },
-  {
-   "id": 5,
-   "type": "logic/IF",
-   "pos": [
-    440,
-    170
-   ],
-   "size": [
-    133,
-    50
-   ],
-   "flags": {},
-   "order": 4,
-   "mode": 3,
-   "inputs": [
-    {
-     "name": "onTrigger",
-     "type": -1,
-     "link": 1
-    },
-    {
-     "name": "condition",
-     "type": "boolean",
-     "link": 4
+     "link": 2
     }
    ],
    "outputs": [
     {
      "name": "true",
-     "type": -1,
+     "type": "boolean",
      "links": [
-      5
+      6
      ]
     },
     {
      "name": "false",
-     "type": -1,
+     "type": "boolean",
      "links": null
     }
    ],
-   "properties": {}
+   "title": "Draw > threshold?",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": ">"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
   },
   {
-   "id": 6,
+   "id": 5,
    "type": "events/sequence",
    "pos": [
-    620,
-    170
+    269,
+    340
    ],
    "size": [
-    146,
-    102
+    48,
+    42
    ],
    "flags": {
-    "horizontal": true,
-    "render_box": false
+    "render_box": false,
+    "sequenceCompact": true
    },
-   "order": 5,
+   "order": 3,
    "mode": 0,
    "inputs": [
     {
      "name": "",
      "type": -1,
-     "link": 5,
-     "removable": true,
-     "nameLocked": false
+     "link": 3,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
      "name": "",
      "type": -1,
      "link": null,
-     "removable": true,
-     "nameLocked": false
-    },
-    {
-     "name": "",
-     "type": -1,
-     "link": null,
-     "removable": true,
-     "nameLocked": false
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     }
    ],
    "outputs": [
@@ -234,118 +198,60 @@
      "name": "",
      "type": -1,
      "links": [
-      6
+      4
      ],
-     "removable": true,
-     "nameLocked": false
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
      "name": "",
      "type": -1,
      "links": [
-      8
+      5
      ],
-     "removable": true,
-     "nameLocked": false
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     },
     {
      "name": "",
      "type": -1,
-     "links": [
-      10
-     ],
-     "removable": true,
-     "nameLocked": false
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
     }
    ],
-   "properties": {}
-  },
-  {
-   "id": 7,
-   "type": "basic/console",
-   "pos": [
-    820,
-    150
-   ],
-   "size": [
-    98,
-    50
-   ],
-   "flags": {},
-   "order": 6,
-   "mode": 1,
-   "inputs": [
-    {
-     "name": "log",
-     "type": -1,
-     "link": 6
-    },
-    {
-     "name": "msg",
-     "type": 0,
-     "link": 7
-    }
-   ],
-   "outputs": [],
    "properties": {
-    "msg": ""
-   }
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
   },
   {
-   "id": 8,
-   "type": "basic/watch",
-   "pos": [
-    820,
-    260
-   ],
-   "size": [
-    107,
-    50
-   ],
-   "flags": {},
-   "order": 7,
-   "mode": 3,
-   "inputs": [
-    {
-     "name": "value",
-     "type": 0,
-     "link": 9,
-     "label": ""
-    },
-    {
-     "name": "onTrigger",
-     "type": -1,
-     "link": 8,
-     "removable": true,
-     "nameLocked": true,
-     "exec": "trigger"
-    }
-   ],
-   "outputs": [],
-   "title": "Last hit",
-   "properties": {
-    "display": "value"
-   }
-  },
-  {
-   "id": 9,
+   "id": 6,
    "type": "events/counter",
    "pos": [
-    820,
-    360
+    447,
+    210
    ],
    "size": [
-    146,
+    140,
     102
    ],
    "flags": {},
-   "order": 8,
+   "order": 6,
    "mode": 0,
    "inputs": [
     {
      "name": "inc",
      "type": -1,
-     "link": 10
+     "link": 4
     },
     {
      "name": "dec",
@@ -367,18 +273,562 @@
     {
      "name": "num",
      "type": "number",
+     "links": [
+      15,
+      16
+     ]
+    }
+   ],
+   "title": "Draws",
+   "properties": {
+    "doCountExecution": false
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 7,
+   "type": "logic/IF",
+   "pos": [
+    447,
+    380
+   ],
+   "size": [
+    133,
+    50
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 3,
+   "inputs": [
+    {
+     "name": "onTrigger",
+     "type": -1,
+     "link": 5
+    },
+    {
+     "name": "condition",
+     "type": "boolean",
+     "link": 6
+    }
+   ],
+   "outputs": [
+    {
+     "name": "true",
+     "type": -1,
+     "links": [
+      7
+     ]
+    },
+    {
+     "name": "false",
+     "type": -1,
+     "links": [
+      8
+     ]
+    }
+   ],
+   "title": "Hit?",
+   "properties": {},
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 8,
+   "type": "events/sequence",
+   "pos": [
+    691,
+    340
+   ],
+   "size": [
+    48,
+    56
+   ],
+   "flags": {
+    "render_box": false,
+    "sequenceCompact": true
+   },
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": -1,
+     "link": 7,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "link": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      9
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      11
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      13
+     ],
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    },
+    {
+     "name": "",
+     "type": -1,
+     "links": null,
+     "sequenceAuto": true,
+     "locked": true,
+     "removable": false,
+     "nameLocked": true
+    }
+   ],
+   "properties": {
+    "layout": "left-right",
+    "auto_slots": true
+   },
+   "color": "#323",
+   "bgcolor": "#535"
+  },
+  {
+   "id": 9,
+   "type": "events/counter",
+   "pos": [
+    691,
+    460
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 8
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
      "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": [
+      18
+     ]
+    }
+   ],
+   "title": "Misses",
+   "properties": {
+    "doCountExecution": false
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 10,
+   "type": "basic/console",
+   "pos": [
+    1061,
+    210
+   ],
+   "size": [
+    130,
+    50
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 1,
+   "inputs": [
+    {
+     "name": "log",
+     "type": -1,
+     "link": 9
+    },
+    {
+     "name": "msg",
+     "type": 0,
+     "link": 10
+    }
+   ],
+   "outputs": [],
+   "title": "Log the hit",
+   "properties": {
+    "msg": "",
+    "include_payload": false
+   },
+   "color": "#322",
+   "bgcolor": "#533"
+  },
+  {
+   "id": 11,
+   "type": "basic/watch",
+   "pos": [
+    1061,
+    320
+   ],
+   "size": [
+    108,
+    30
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 3,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 12,
+     "label": ""
+    },
+    {
+     "name": "onTrigger",
+     "type": -1,
+     "link": 11,
+     "removable": true,
+     "nameLocked": true,
+     "exec": "trigger"
+    }
+   ],
+   "outputs": [],
+   "title": "Last hit",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 12,
+   "type": "events/counter",
+   "pos": [
+    1061,
+    420
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 13
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": [
+      14,
+      17
+     ]
     }
    ],
    "title": "Hits",
    "properties": {
     "doCountExecution": false
-   }
+   },
+   "color": "#332922",
+   "bgcolor": "#593930"
+  },
+  {
+   "id": 13,
+   "type": "math/operation",
+   "pos": [
+    1271,
+    560
+   ],
+   "size": [
+    137,
+    50
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number,array,object",
+     "link": 14
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 15
+    }
+   ],
+   "outputs": [
+    {
+     "name": "=",
+     "type": "number,array,object",
+     "links": [
+      19
+     ]
+    }
+   ],
+   "title": "Hits ÷ draws",
+   "properties": {
+    "A": 1,
+    "B": 1,
+    "OP": "/"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 14,
+   "type": "basic/watch",
+   "pos": [
+    1271,
+    210
+   ],
+   "size": [
+    85,
+    30
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 16,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Draws",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 15,
+   "type": "basic/watch",
+   "pos": [
+    1271,
+    300
+   ],
+   "size": [
+    78,
+    30
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 17,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Hits",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 16,
+   "type": "basic/watch",
+   "pos": [
+    1271,
+    390
+   ],
+   "size": [
+    93,
+    30
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 18,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Misses",
+   "properties": {
+    "display": "value"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 17,
+   "type": "widget/progress",
+   "pos": [
+    1478,
+    560
+   ],
+   "size": [
+    200,
+    40
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "",
+     "type": "number",
+     "link": 19
+    }
+   ],
+   "outputs": [],
+   "title": "Hit rate",
+   "properties": {
+    "min": 0,
+    "max": 1,
+    "value": 0,
+    "color": "#AAF"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  },
+  {
+   "id": 18,
+   "type": "graphics/plot",
+   "pos": [
+    691,
+    720
+   ],
+   "size": [
+    300,
+    120
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "Number",
+     "link": 20
+    },
+    {
+     "name": "B",
+     "type": "Number",
+     "link": 21
+    },
+    {
+     "name": "C",
+     "type": "Number",
+     "link": null
+    },
+    {
+     "name": "D",
+     "type": "Number",
+     "link": null
+    }
+   ],
+   "outputs": [],
+   "title": "Draws (A) and threshold (B)",
+   "properties": {
+    "scale": 2
+   },
+   "color": "#432",
+   "bgcolor": "#653"
   }
  ],
  "links": [
   [
    1,
+   3,
+   0,
+   4,
+   0,
+   "number"
+  ],
+  [
+   2,
+   2,
+   0,
+   4,
+   1,
+   "number"
+  ],
+  [
+   3,
    1,
    0,
    5,
@@ -386,105 +836,231 @@
    -1
   ],
   [
-   2,
-   2,
-   0,
    4,
-   0,
-   "number"
-  ],
-  [
-   3,
-   3,
-   0,
-   4,
-   1,
-   "number"
-  ],
-  [
-   4,
-   4,
-   2,
    5,
+   0,
+   6,
+   0,
+   -1
+  ],
+  [
+   5,
+   5,
+   1,
+   7,
+   0,
+   -1
+  ],
+  [
+   6,
+   4,
+   0,
+   7,
    1,
    "boolean"
   ],
   [
-   5,
-   5,
+   7,
+   7,
    0,
-   6,
+   8,
    0,
    -1
   ],
   [
-   6,
-   6,
-   0,
-   7,
-   0,
-   -1
-  ],
-  [
-   7,
-   2,
-   0,
-   7,
-   1,
-   "number"
-  ],
-  [
    8,
-   6,
+   7,
    1,
-   8,
-   1,
+   9,
+   0,
    -1
   ],
   [
    9,
-   2,
-   0,
    8,
    0,
-   "number"
+   10,
+   0,
+   -1
   ],
   [
    10,
-   6,
+   3,
+   0,
+   10,
+   1,
+   "number"
+  ],
+  [
+   11,
+   8,
+   1,
+   11,
+   1,
+   -1
+  ],
+  [
+   12,
+   3,
+   0,
+   11,
+   0,
+   "number"
+  ],
+  [
+   13,
+   8,
    2,
-   9,
+   12,
    0,
    -1
+  ],
+  [
+   14,
+   12,
+   1,
+   13,
+   0,
+   "number,array,object"
+  ],
+  [
+   15,
+   6,
+   1,
+   13,
+   1,
+   "number"
+  ],
+  [
+   16,
+   6,
+   1,
+   14,
+   0,
+   "number"
+  ],
+  [
+   17,
+   12,
+   1,
+   15,
+   0,
+   "number"
+  ],
+  [
+   18,
+   9,
+   1,
+   16,
+   0,
+   "number"
+  ],
+  [
+   19,
+   13,
+   0,
+   17,
+   0,
+   "number"
+  ],
+  [
+   20,
+   3,
+   0,
+   18,
+   0,
+   "Number"
+  ],
+  [
+   21,
+   2,
+   0,
+   18,
+   1,
+   "Number"
   ]
  ],
  "groups": [
   {
    "id": 1,
-   "title": "Every second the Timer asks the Branch: is Rand above the threshold? On true, a Sequence logs the value to the browser console, shows it in the Watch and counts the hit. Watch and Console get the same number the comparison used: Rand is Always, so it has one value per frame (an On Request Rand would give each Sequence output a new value). Press Play.",
+   "title": "Lucky draw. The Timer fires every half second; the Sequence counts the draw, then asks the Branch. On a hit a second Sequence logs, shows and counts it. Draw is ALWAYS, so it has one value per frame: the log, the Watch and the comparison all see the same number. Press Play.",
    "bounding": [
     40,
-    20,
-    720,
-    80
+    40,
+    1652,
+    66
    ],
    "color": "#3f789e",
    "font_size": 16
+  },
+  {
+   "id": 2,
+   "title": "Clock and setting",
+   "bounding": [
+    40,
+    266,
+    178,
+    358
+   ],
+   "color": "#8AA",
+   "font_size": 18
+  },
+  {
+   "id": 3,
+   "title": "Events",
+   "bounding": [
+    255,
+    136,
+    960,
+    440
+   ],
+   "color": "#a1309b",
+   "font_size": 18
+  },
+  {
+   "id": 4,
+   "title": "The draw",
+   "bounding": [
+    255,
+    626,
+    750,
+    228
+   ],
+   "color": "#3f789e",
+   "font_size": 18
+  },
+  {
+   "id": 5,
+   "title": "Score",
+   "bounding": [
+    1257,
+    136,
+    435,
+    488
+   ],
+   "color": "#b58b2a",
+   "font_size": 18
   }
  ],
  "config": {
   "align_to_grid": true,
   "links_ontop": false,
-  "execution": "ancestors"
+  "execution": "ancestors",
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  }
  },
- "extra": {},
+ "extra": {
+  "workflowName": "Lucky draw: timer, random and branch"
+ },
  "version": 0.4,
- "litegraph_version": "0.18.0-dev.2",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
-  "lastNodeId": 9,
-  "lastLinkId": 10,
-  "lastGroupId": 1,
+  "lastNodeId": 18,
+  "lastLinkId": 21,
+  "lastGroupId": 5,
   "lastRerouteId": 0
  }
 }

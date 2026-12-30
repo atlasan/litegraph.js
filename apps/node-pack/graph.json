@@ -1,0 +1,533 @@
+{
+ "id": "b01229fe-ab98-4fb3-a808-84c41116d7bc",
+ "revision": 20,
+ "last_node_id": 11,
+ "last_link_id": 9,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "basic/const",
+   "pos": [
+    60,
+    120
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "title": "Seven",
+   "properties": {
+    "value": 7,
+    "precision": 12,
+    "step": 1,
+    "min": -9007199254740991,
+    "max": 9007199254740991,
+    "unsigned": false
+   }
+  },
+  {
+   "id": 2,
+   "type": "basic/const",
+   "pos": [
+    60,
+    300
+   ],
+   "size": [
+    180,
+    32
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 5,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "value",
+     "type": "number",
+     "links": [
+      4
+     ]
+    }
+   ],
+   "title": "Two",
+   "properties": {
+    "value": 2,
+    "precision": 12,
+    "step": 1,
+    "min": -9007199254740991,
+    "max": 9007199254740991,
+    "unsigned": false
+   }
+  },
+  {
+   "id": 3,
+   "type": "acme/multiply",
+   "pos": [
+    320,
+    120
+   ],
+   "size": [
+    200,
+    86
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number",
+     "link": null,
+     "property": "A",
+     "widget": {
+      "name": "A",
+      "fallback": true,
+      "value": 6
+     }
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 1,
+     "property": "B",
+     "widget": {
+      "name": "B",
+      "fallback": true,
+      "value": 1
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Product",
+     "type": "number",
+     "links": [
+      2,
+      3
+     ]
+    }
+   ],
+   "properties": {
+    "A": 6,
+    "B": 1,
+    "pack": "acme-nodes",
+    "pack_ver": "1.0.0"
+   }
+  },
+  {
+   "id": 4,
+   "type": "acme/calculate",
+   "pos": [
+    600,
+    240
+   ],
+   "size": [
+    200,
+    102
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 5,
+   "inputs": [
+    {
+     "name": "A",
+     "type": "number",
+     "link": 3
+    },
+    {
+     "name": "B",
+     "type": "number",
+     "link": 4
+    },
+    {
+     "name": "operation",
+     "type": "string",
+     "link": null,
+     "property": "operation",
+     "widget": {
+      "name": "operation",
+      "fallback": true,
+      "value": "divide"
+     }
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Result",
+     "type": "number",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "properties": {
+    "operation": "divide",
+    "pack": "acme-nodes",
+    "pack_ver": "1.0.0"
+   }
+  },
+  {
+   "id": 5,
+   "type": "basic/watch",
+   "pos": [
+    880,
+    90
+   ],
+   "size": [
+    180,
+    40
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 2,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Product",
+   "properties": {
+    "display": "value"
+   }
+  },
+  {
+   "id": 6,
+   "type": "basic/watch",
+   "pos": [
+    880,
+    260
+   ],
+   "size": [
+    180,
+    40
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 5,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Half",
+   "properties": {
+    "display": "value"
+   }
+  },
+  {
+   "id": 7,
+   "type": "widget/button",
+   "pos": [
+    60,
+    440
+   ],
+   "size": [
+    84,
+    84
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      6
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "First",
+   "properties": {
+    "text": "1st",
+    "font_size": 30,
+    "message": ""
+   }
+  },
+  {
+   "id": 8,
+   "type": "widget/button",
+   "pos": [
+    60,
+    600
+   ],
+   "size": [
+    84,
+    84
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "",
+     "type": -1,
+     "links": [
+      7
+     ]
+    },
+    {
+     "name": "",
+     "type": "boolean",
+     "links": null
+    }
+   ],
+   "title": "Second",
+   "properties": {
+    "text": "2nd",
+    "font_size": 30,
+    "message": ""
+   }
+  },
+  {
+   "id": 9,
+   "type": "acme/any_event",
+   "pos": [
+    320,
+    460
+   ],
+   "size": [
+    200,
+    80
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "in_1",
+     "type": -1,
+     "link": 6
+    },
+    {
+     "name": "in_2",
+     "type": -1,
+     "link": 7
+    },
+    {
+     "name": "in_3",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "event",
+     "type": -1,
+     "links": [
+      8
+     ]
+    },
+    {
+     "name": "source",
+     "type": "string",
+     "links": [
+      9
+     ]
+    }
+   ],
+   "properties": {
+    "quiet_ms": 0,
+    "pack": "acme-nodes",
+    "pack_ver": "1.0.0"
+   }
+  },
+  {
+   "id": 10,
+   "type": "events/counter",
+   "pos": [
+    600,
+    440
+   ],
+   "size": [
+    140,
+    102
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "inc",
+     "type": -1,
+     "link": 8
+    },
+    {
+     "name": "dec",
+     "type": -1,
+     "link": null
+    },
+    {
+     "name": "reset",
+     "type": -1,
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "change",
+     "type": -1,
+     "links": null
+    },
+    {
+     "name": "num",
+     "type": "number",
+     "links": null
+    }
+   ],
+   "properties": {
+    "doCountExecution": false
+   }
+  },
+  {
+   "id": 11,
+   "type": "basic/watch",
+   "pos": [
+    880,
+    440
+   ],
+   "size": [
+    180,
+    40
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "value",
+     "type": 0,
+     "link": 9,
+     "label": ""
+    }
+   ],
+   "outputs": [],
+   "title": "Last source",
+   "properties": {
+    "display": "value"
+   }
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   3,
+   1,
+   "number"
+  ],
+  [
+   2,
+   3,
+   0,
+   5,
+   0,
+   "number"
+  ],
+  [
+   3,
+   3,
+   0,
+   4,
+   0,
+   "number"
+  ],
+  [
+   4,
+   2,
+   0,
+   4,
+   1,
+   "number"
+  ],
+  [
+   5,
+   4,
+   0,
+   6,
+   0,
+   "number"
+  ],
+  [
+   6,
+   7,
+   0,
+   9,
+   0,
+   -1
+  ],
+  [
+   7,
+   8,
+   0,
+   9,
+   1,
+   -1
+  ],
+  [
+   8,
+   9,
+   0,
+   10,
+   0,
+   -1
+  ],
+  [
+   9,
+   9,
+   1,
+   11,
+   0,
+   "string"
+  ]
+ ],
+ "groups": [],
+ "config": {
+  "align_to_grid": true,
+  "links_ontop": false,
+  "litegraph_compatibility": {
+   "version": 1,
+   "profile": "current"
+  },
+  "execution": "ancestors"
+ },
+ "extra": {},
+ "version": 0.4,
+ "litegraph_version": "0.18.3-rc.4",
+ "litegraph_modes": 2,
+ "state": {
+  "lastNodeId": 11,
+  "lastLinkId": 9,
+  "lastGroupId": 0,
+  "lastRerouteId": 0
+ }
+}
