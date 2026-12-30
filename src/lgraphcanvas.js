@@ -1316,53 +1316,66 @@ export class LGraphCanvas {
                     cloned.pos[0] += 5;
                     cloned.pos[1] += 5;
                 }
-                if (cloned && this.graph.add(cloned,false,{doCalcSize: false})) {
-                    node = cloned;
+                // the copy, its links and the drag are one undo step: the transaction ends with the gesture
+                const cloneGraph = this.graph;
+                let endsWithGesture = false;
+                if (cloned) cloneGraph.beginTransaction("nodeClone");
+                try {
+                    if (cloned && this.graph.add(cloned,false,{doCalcSize: false})) {
+                        node = cloned;
 
-                    if (e.shiftKey && (LiteGraph.alt_shift_drag_connect_clone_with_input ?? LiteGraph.settings?.get("LiteGraph.Canvas.AltDragCloneKeepInputs") ?? true)) {
-                        // process links
-                        LiteGraph.log_verbose("lgraphcanvas", "processMouseDown", "altCloned",original_node,node);
-                        if (original_node.inputs && original_node.inputs.length) {
-                            // DBG("cycle original inputs",original_node.inputs);
-                            for (var j = 0; j < original_node.inputs.length; ++j) {
-                                var input = original_node.inputs[j];
-                                if (!input || input.link == null) {
-                                    // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "processMouseDown", "alt drag cloning", "not input link",input);
-                                    continue;
-                                }
-                                var ob_link = this.graph.links[input.link];
-                                if (!ob_link) {
-                                    LiteGraph.log_warn("lgraphcanvas", "processMouseDown", "not graph link info for input",input,original_node);
-                                    continue;
-                                }
-                                if (ob_link.type === LiteGraph.EVENT) {
-                                    // TODO put a sequencer in the middle or implement multi input
-                                    LiteGraph.log_info("lgraphcanvas", "processMouseDown", "alt drag cloning", "skip moving events",input);
-                                    continue;
-                                }
-                                var source_node;
-                                if (ob_link.origin_id) {
-                                    source_node = this.graph.getNodeById(ob_link.origin_id);
-                                }
-                                var target_node = node;
-                                if( source_node && target_node ) {
-                                    LiteGraph.log_verbose("lgraphcanvas", "processMouseDown", "alt drag cloning", "connect newly created",source_node,target_node,ob_link);
-                                    // DBG LiteGraph.log_info("connect cloned node",ob_link.origin_slot, target_node, ob_link.target_slot);
-                                    source_node.connect(ob_link.origin_slot, target_node, ob_link.target_slot);
+                        if (e.shiftKey && (LiteGraph.alt_shift_drag_connect_clone_with_input ?? LiteGraph.settings?.get("LiteGraph.Canvas.AltDragCloneKeepInputs") ?? true)) {
+                            // process links
+                            LiteGraph.log_verbose("lgraphcanvas", "processMouseDown", "altCloned",original_node,node);
+                            if (original_node.inputs && original_node.inputs.length) {
+                                // DBG("cycle original inputs",original_node.inputs);
+                                for (var j = 0; j < original_node.inputs.length; ++j) {
+                                    var input = original_node.inputs[j];
+                                    if (!input || input.link == null) {
+                                        // DBG EXCESS LiteGraph.log_verbose("lgraphcanvas", "processMouseDown", "alt drag cloning", "not input link",input);
+                                        continue;
+                                    }
+                                    var ob_link = this.graph.links[input.link];
+                                    if (!ob_link) {
+                                        LiteGraph.log_warn("lgraphcanvas", "processMouseDown", "not graph link info for input",input,original_node);
+                                        continue;
+                                    }
+                                    if (ob_link.type === LiteGraph.EVENT) {
+                                        // TODO put a sequencer in the middle or implement multi input
+                                        LiteGraph.log_info("lgraphcanvas", "processMouseDown", "alt drag cloning", "skip moving events",input);
+                                        continue;
+                                    }
+                                    var source_node;
+                                    if (ob_link.origin_id) {
+                                        source_node = this.graph.getNodeById(ob_link.origin_id);
+                                    }
+                                    var target_node = node;
+                                    if( source_node && target_node ) {
+                                        LiteGraph.log_verbose("lgraphcanvas", "processMouseDown", "alt drag cloning", "connect newly created",source_node,target_node,ob_link);
+                                        // DBG LiteGraph.log_info("connect cloned node",ob_link.origin_slot, target_node, ob_link.target_slot);
+                                        source_node.connect(ob_link.origin_slot, target_node, ob_link.target_slot);
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    skip_action = true;
-                    if (!block_drag_node) {
-                        if (this.allow_dragnodes) {
-                            this._dragNodesGesture(node);
-                        }
-                        if (!this.selected_nodes[node.id]) {
-                            this.processNodeSelected(node, e);
+                        skip_action = true;
+                        if (!block_drag_node) {
+                            if (this.allow_dragnodes) {
+                                this._dragNodesGesture(node);
+                                const endDrag = this.pointer.finally;
+                                this.pointer.finally = (...args) => {
+                                    try { endDrag?.(...args); } finally { if (cloneGraph.isInTransaction) cloneGraph.commitTransaction(); }
+                                };
+                                endsWithGesture = true;
+                            }
+                            if (!this.selected_nodes[node.id]) {
+                                this.processNodeSelected(node, e);
+                            }
                         }
                     }
+                } finally {
+                    if (cloned && !endsWithGesture) cloneGraph.commitTransaction();
                 }
             }
 
