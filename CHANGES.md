@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **FBP graphs (NoFlo) among the other editors.** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-fbp-format.md)
+  * New format `fbp` in the optional interop module: paste, open, edit, copy and save graph JSON. An unchanged file is written back equal.
+  * Initial packets are properties. Renaming or copying a process updates the wires, groups and exported ports that name it.
+
 * **Events by name, lifecycle events and pause.** [Guide](docs/guide.md#events-by-name) · [Record](agents/executions/2026-12-30-lifecycle-and-named-events.md)
   * New nodes: Custom Event, Call Event, Event Dispatcher and Bind Event call and bind events by name, also from inside a subgraph. On Tick, On Stop, On Pause and On Resume join On Start.
   * New: `graph.callEvent(name, values)`, `graph.pause()`, `graph.resume()`, `graph.paused`, the events `graph-paused` and `graph-resumed`, and the node hook `onBeforeStop`. The status chip in the editor has Pause and Resume.
