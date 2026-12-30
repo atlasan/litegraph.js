@@ -106,6 +106,8 @@ LiteGraph.defineNodeType("acme/multiply", {
 
 **Manual.** Write a class, build everything in its constructor and describe it in `static def`. Use this for custom construction, drawing or slots that change. `family` names the configurable type a fixed variant comes from, and `dynamic: {inputs: {type, pattern, min}}` says how a slot list grows.
 
+**One node, many operators.** `class extends LiteGraph.OperatorNode` with an `OperatorFamily` table gives the `OP` property, its list, the title and search words. Operation, Condition, Compare * and Vector Operation are built this way, and a pack can extend them under its own type. [How to](node-packs.md#one-node-many-operators)
+
 **Check either one in your tests.** `LiteGraph.checkNodeDefinition(type)` creates one node and lists where it differs from its definition: slot names, order and types, property defaults and bound controls. An empty list means they match. [`test/define-node-type.test.js`](../test/define-node-type.test.js) builds Multiply both ways and compares them.
 
 **Changing a node that saved graphs use.** Keep the slot order and names, and add new inputs at the end. If a class builds bound inputs that older graphs do not have, call `NodeDefinitions.dropLooseControls(this)` in `onConfigure`: the old node keeps its layout and the setting stays in Details, where it can be exposed. If the behavior changes, let old nodes keep theirs and offer the change:

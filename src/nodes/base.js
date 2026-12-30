@@ -2,6 +2,7 @@ import { LiteGraph } from "../litegraph.js";
 import { InvalidData } from "../invaliddata.js";
 import { NodeDefinitions } from "../nodedefs.js";
 import { DataProblem, addBoundInput, dataInput, defineDataNode, growingInputs } from "./datanodes.js";
+import { OperatorFamily, OperatorNode } from "../operators.js";
 
 // built-in pack: node types registered below belong to "litegraph/basic" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -1927,9 +1928,23 @@ class NodeScript {
 }
 
 
-class GenericCompare {
-    static inputProperties = { A: "A", B: "B" };
+/** same type and value; objects and lists by their own fields, one level deep */
+function sameValue(A, B) {
+    if (typeof A !== typeof B) return false;
+    if (A === null || B === null || typeof A !== "object") return A === B;
+    const keys = Object.getOwnPropertyNames(A);
+    return keys.length === Object.getOwnPropertyNames(B).length &&
+        keys.every((key) => Object.hasOwn(B, key) && A[key] === B[key]);
+}
+const EQUALITY = new OperatorFamily({
+    "==": sameValue,
+    "!=": (A, B) => !sameValue(A, B),
+}, { unknown: sameValue });
 
+class GenericCompare extends OperatorNode {
+    static operators = EQUALITY;
+    static operatorLabel = "Op.";
+    static values = EQUALITY.values;
     static title = "Compare *";
     static def = {
         display_name: "Compare *",
@@ -1937,9 +1952,9 @@ class GenericCompare {
         usage: "Texts and numbers are equal when they are the same and have the same type. Objects and lists are equal when their own fields are; nested objects must be the same object. Use Equal for numbers.",
         search_aliases: ["equal any", "same value", "deep equal"],
         properties: {
-            A: { default: 1, type: "number", description: "The first value while A is not wired." },
-            B: { default: 1, type: "number", description: "The second value while B is not wired." },
-            OP: { default: "==", type: "enum", values: ["==", "!="], description: "Test for equal (==) or different (!=)." },
+            A: { default: 1, description: "The first value while A is not wired." },
+            B: { default: 1, description: "The second value while B is not wired." },
+            OP: EQUALITY.property("==", "Test for equal (==) or different (!=)."),
         },
         inputs: [
             { name: "A", type: 0, property: "A", widget: false, tooltip: "The first value." },
@@ -1953,18 +1968,7 @@ class GenericCompare {
     };
 
     constructor() {
-        this.addInput("A", 0);
-        this.addInput("B", 0);
-        this.addOutput("true", "boolean");
-        this.addOutput("false", "boolean");
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", "==", "enum", { values: GenericCompare.values });
-        this.addWidget("combo", "Op.", this.properties?.OP, {
-            property: "OP",
-            values: GenericCompare.values,
-        });
-
+        super();
         this.size = [80, 60];
     }
 
@@ -1973,30 +1977,11 @@ class GenericCompare {
     }
 
     onExecute() {
-        const A = this.getInputOrProperty("A");
-        const B = this.getInputOrProperty("B");
-        let equal = false;
-        if (typeof A === typeof B) {
-            if (A !== null && B !== null && typeof A === "object") {
-                const keys = Object.getOwnPropertyNames(A);
-                equal = keys.length === Object.getOwnPropertyNames(B).length &&
-                    keys.every((key) => Object.hasOwn(B, key) && A[key] === B[key]);
-            } else {
-                equal = A === B;
-            }
-        }
-        const result = this.properties.OP === "!=" ? !equal : equal;
+        const run = this.constructor.operators.find(this.properties.OP);
+        const result = run(this.getInputOrProperty("A"), this.getInputOrProperty("B"));
         this.setOutputData(0, result);
         this.setOutputData(1, !result);
     }
-
-    static values = ["==", "!="];
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: GenericCompare.values,
-    };
 }
 LiteGraph.registerNodeType("basic/CompareValues", GenericCompare);
 

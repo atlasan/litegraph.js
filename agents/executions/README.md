@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-30 | [Operator nodes from one table](2026-12-30-operator-nodes.md) | `OperatorFamily` and `OperatorNode` behind the four operator nodes and public for packs; behaviour compared before and after |
 | 2026-12-30 | [Decisions recorded, foreign nodes refused by the runner](2026-12-30-decisions-and-foreign-node-refusal.md) | Eight decisions answered; the example runner refuses nodes of other editors by name; rc.5 in `master`; C# port in `apps/csharp/` |
 | 2026-12-30 | [Open work closed](2026-12-30-open-work-closure.md) | Roadmap matched to git, install tag fixed, Alt + drag clone as one undo step, basic nodes first in search; every blocker in one table |
 | 2026-12-28 | [ComfyUI as an interop format](2026-12-28-comfyui-format.md) | Workflows read, edited and written equal; new ones built from the user's own `/object_info`; 165 of 165 checks with ComfyUI's schema on 41 real workflows |

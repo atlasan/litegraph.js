@@ -8,7 +8,7 @@
 | Inspiration | Direct human feedback, 2026-12-18 |
 | License of the inspiration | — (own concept) |
 | Effort | L |
-| Maturity | sketched |
+| Maturity | done 2026-12-30 ([record](../../executions/2026-12-30-operator-nodes.md)) |
 | Depends on | HMD-13 (symbol search), [node base unification](../../plans/2026-12-06-node-base.md), decision 0006 |
 | Last reviewed | 2026-12-18 |
 

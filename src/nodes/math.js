@@ -1,6 +1,7 @@
 import { LiteGraph } from "../litegraph.js";
 import { InvalidData } from "../invaliddata.js";
 import { NodeDefinitions } from "../nodedefs.js";
+import { OperatorFamily, OperatorNode } from "../operators.js";
 import { DataProblem, addBoundInput, dataInput, defineDataNode, missingInputs } from "./datanodes.js";
 
 // built-in pack: node types registered below belong to "litegraph/math" (see LiteGraph.packs)
@@ -886,9 +887,25 @@ class MathTendTo {
 }
 
 
-class MathOperation {
-    static inputProperties = { A: "A", B: "B" };
+const multiply = (A, B) => A * B;
+const ARITHMETIC = new OperatorFamily({
+    "+": (A, B) => A + B,
+    "-": (A, B) => A - B,
+    "*": multiply,
+    "/": (A, B) => A / B,
+    "%": (A, B) => A % B,
+    "^": (A, B) => Math.pow(A, B),
+    max: { run: (A, B) => Math.max(A, B), call: true },
+    min: { run: (A, B) => Math.min(A, B), call: true },
+    // how old graphs write *
+    x: { run: multiply, hidden: true },
+    X: { run: multiply, hidden: true },
+}, { unknown: (A) => A });
 
+class MathOperation extends OperatorNode {
+    static operators = ARITHMETIC;
+    static values = ARITHMETIC.values;
+    static funcs = ARITHMETIC.funcs;
     static resultType = "number,array,object";
     static title = "Operation";
     static def = {
@@ -899,7 +916,7 @@ class MathOperation {
         properties: {
             A: { default: 1, description: "The first operand while A is not wired." },
             B: { default: 1, description: "The second operand while B is not wired." },
-            OP: { default: "+", type: "enum", values: ["+", "-", "*", "/", "%", "^", "max", "min"], description: "The operator." },
+            OP: ARITHMETIC.property("+", "The operator."),
         },
         // widget: false: the node draws its operator, so the operands stay in Details
         inputs: [
@@ -911,13 +928,7 @@ class MathOperation {
     };
 
     constructor() {
-        this.addInput("A", "number,array,object");
-        this.addInput("B", "number");
-        this.addOutput("=", MathOperation.resultType);
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", "+", "enum", { values: MathOperation.values });
-        this._func = MathOperation.funcs[this.properties.OP];
+        super();
         this._result = []; // only used for arrays
     }
 
@@ -926,30 +937,11 @@ class MathOperation {
         if (output?.name === "=" && output.type === "number") output.type = MathOperation.resultType;
     }
 
-    getTitle() {
-        // a renamed node keeps its own title; the default title shows the operator
-        if (this.title && this.title !== this.constructor.title) return this.title;
-        if (this.properties.OP == "max" || this.properties.OP == "min")
-            return this.properties.OP + "(A,B)";
-        return "A " + this.properties.OP + " B";
-    }
-
     setValue(v) {
         if (typeof v == "string") {
             v = parseFloat(v);
         }
         this.properties["value"] = v;
-    }
-
-    onPropertyChanged(name, _value) {
-        if (name != "OP") return;
-        this._func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : null;
-        if (!this._func) {
-            LiteGraph.logDiagnostic("warn", "math/operation", "Unknown operator", { operator: this.properties.OP, nodeId: this.id });
-            this._func = function (A) {
-                return A;
-            };
-        }
     }
 
     onExecute() {
@@ -960,7 +952,7 @@ class MathOperation {
             return;
         }
 
-        const func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : this._func;
+        const func = this.constructor.operators.find(this.properties.OP);
         let result;
         if (typeof A === "number") {
             result = func(A, B);
@@ -975,63 +967,8 @@ class MathOperation {
     }
 
     onDrawBackground(ctx) {
-        if (this.flags?.collapsed) {
-            return;
-        }
-
-        ctx.font = "36px Arial";
-        ctx.fillStyle = "#666";
-        ctx.textAlign = "center";
-        ctx.fillText(
-            this.properties.OP,
-            this.size[0] * 0.5,
-            (this.size[1] + LiteGraph.NODE_TITLE_HEIGHT) * 0.5,
-        );
-        ctx.textAlign = "left";
+        this.drawOperator(ctx);
     }
-
-    static values = ["+", "-", "*", "/", "%", "^", "max", "min"];
-
-    static funcs = {
-        "+": function (A, B) {
-            return A + B;
-        },
-        "-": function (A, B) {
-            return A - B;
-        },
-        x: function (A, B) {
-            return A * B;
-        },
-        X: function (A, B) {
-            return A * B;
-        },
-        "*": function (A, B) {
-            return A * B;
-        },
-        "/": function (A, B) {
-            return A / B;
-        },
-        "%": function (A, B) {
-            return A % B;
-        },
-        "^": function (A, B) {
-            return Math.pow(A, B);
-        },
-        max: function (A, B) {
-            return Math.max(A, B);
-        },
-        min: function (A, B) {
-            return Math.min(A, B);
-        },
-    };
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: MathOperation.values,
-    };
-
-    // static size = [100, 60];
 }
 LiteGraph.registerNodeType("math/operation", MathOperation);
 
@@ -1287,9 +1224,22 @@ class MathCompare {
 LiteGraph.registerNodeType("math/compare", MathCompare);
 
 
-class MathCondition {
-    static inputProperties = { A: "A", B: "B" };
+const CONDITIONS = new OperatorFamily({
+    ">": (A, B) => A > B,
+    "<": (A, B) => A < B,
+    "==": (A, B) => A == B,
+    "!=": (A, B) => A != B,
+    "<=": (A, B) => A <= B,
+    ">=": (A, B) => A >= B,
+    "||": (A, B) => Boolean(A || B),
+    "&&": (A, B) => Boolean(A && B),
+}, { unknown: () => true });
 
+class MathCondition extends OperatorNode {
+    static operators = CONDITIONS;
+    static operatorLabel = "Cond.";
+    static values = CONDITIONS.values;
+    static funcs = CONDITIONS.funcs;
     static title = "Condition";
     static def = {
         display_name: "Condition",
@@ -1297,9 +1247,9 @@ class MathCondition {
         usage: "Choose the test in Cond. and set A and B in Details or wire them. true has the result and false the opposite. For a fixed test, a node such as Greater Than is simpler.",
         search_aliases: ["test numbers"],
         properties: {
-            A: { default: 1, type: "number", description: "The first number while A is not wired." },
-            B: { default: 1, type: "number", description: "The second number while B is not wired." },
-            OP: { default: ">", type: "enum", values: [">", "<", "==", "!=", "<=", ">=", "||", "&&"], description: "The test." },
+            A: { default: 1, description: "The first number while A is not wired." },
+            B: { default: 1, description: "The second number while B is not wired." },
+            OP: CONDITIONS.property(">", "The test."),
         },
         inputs: [
             { name: "A", type: "number", property: "A", widget: false, tooltip: "The first number." },
@@ -1313,54 +1263,16 @@ class MathCondition {
     };
 
     constructor() {
-        this.addInput("A", "number");
-        this.addInput("B", "number");
-        this.addOutput("true", "boolean");
-        this.addOutput("false", "boolean");
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", ">", "enum", { values: MathCondition.values });
-        this.addWidget("combo", "Cond.", this.properties.OP, {
-            property: "OP",
-            values: MathCondition.values,
-        });
-
+        super();
         this.size = [80, 60];
     }
 
-    getTitle() {
-        if (this.title && this.title !== this.constructor.title) return this.title;
-        return "A " + this.properties.OP + " B";
-    }
-
     onExecute() {
-        const A = this.getInputOrProperty("A");
-        const B = this.getInputOrProperty("B");
-
-        const { OP } = this.properties;
-        const result = Object.hasOwn(MathCondition.funcs, OP) ? MathCondition.funcs[OP](A, B) : true;
+        const run = this.constructor.operators.find(this.properties.OP);
+        const result = run(this.getInputOrProperty("A"), this.getInputOrProperty("B"));
         this.setOutputData(0, result);
         this.setOutputData(1, !result);
     }
-
-    static values = [">", "<", "==", "!=", "<=", ">=", "||", "&&"];
-
-    static funcs = {
-        ">": (A, B) => A > B,
-        "<": (A, B) => A < B,
-        "==": (A, B) => A == B,
-        "!=": (A, B) => A != B,
-        "<=": (A, B) => A <= B,
-        ">=": (A, B) => A >= B,
-        "||": (A, B) => Boolean(A || B),
-        "&&": (A, B) => Boolean(A && B),
-    };
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: MathCondition.values,
-    };
 }
 LiteGraph.registerNodeType("math/condition", MathCondition);
 

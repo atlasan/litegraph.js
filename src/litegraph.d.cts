@@ -505,6 +505,8 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     isNodeTypeSupported(type: string, runtime?: Set<string>): boolean;
     getNodeSearchText(type: string): string;
     LGraphNode: typeof LGraphNode;
+    OperatorFamily: typeof OperatorFamily;
+    OperatorNode: typeof OperatorNode;
     LGraphCanvas: typeof LGraphCanvas;
     LGraphGroup: typeof LGraphGroup;
     Subgraph: typeof Subgraph;
@@ -3833,6 +3835,49 @@ export declare class NodeDefinitions {
     static createClass(LiteGraph: object, type: string, def: NodeTypeDefinition, methods?: NodeTypeMethods): new (title?: string) => LGraphNode;
     static freeze<T>(value: T): Readonly<T>;
     static compare(LiteGraph: object, type: string): string[];
+}
+export type OperatorFunction = (a: any, b: any, ...rest: any[]) => any;
+export interface Operator {
+    run: OperatorFunction;
+    /** a searchable name, e.g. "Greater than" */
+    label?: string;
+    /** other searchable words */
+    aliases?: readonly string[];
+    /** write the title as `max(A,B)` instead of `A max B` */
+    call?: boolean;
+    /** runs in saved graphs, and is not offered */
+    hidden?: boolean;
+}
+/** The operators of a node, by the id a graph saves (see OperatorNode). */
+export declare class OperatorFamily {
+    constructor(operators: Record<string, OperatorFunction | Operator>, options?: { unknown?: OperatorFunction });
+    readonly operators: Record<string, Readonly<Operator>>;
+    /** the ids on offer, in order */
+    readonly values: string[];
+    /** the function of every id, hidden ones too */
+    readonly funcs: Record<string, OperatorFunction>;
+    readonly unknown: OperatorFunction;
+    has(id: string): boolean;
+    /** the function of an id, or `unknown` */
+    find(id: string): OperatorFunction;
+    title(id: string): string;
+    /** the definition of the `OP` property; throws when the default is not on offer */
+    property(value: string, description?: string): NodePropertyDefinition;
+    /** labels and aliases, for the `keywords` of a definition */
+    words(): string[];
+    /** a new family with these operators added or replaced */
+    extend(operators: Record<string, OperatorFunction | Operator>, options?: { unknown?: OperatorFunction }): OperatorFamily;
+}
+/** Base class of nodes whose `OP` property picks what they do to A and B. Set `static operators` and `static def`. */
+export declare class OperatorNode extends LGraphNode {
+    static operators: OperatorFamily;
+    /** the label of the operator list on the node; null keeps OP in Details only */
+    static operatorLabel: string | null;
+    static inputProperties: Record<string, string> | undefined;
+    static def: NodeTypeDefinition;
+    constructor(title?: string);
+    /** draws the operator in the middle of the node, for onDrawBackground */
+    drawOperator(ctx: CanvasRenderingContext2D, font?: string): void;
 }
 export type NodeProfileAction = 'setup' | 'profile' | 'create' | 'delete' | 'clone' | 'connect' | 'edit' | 'expose'
     | 'paste' | 'drop' | 'import' | 'export' | 'template' | 'run' | 'trigger';

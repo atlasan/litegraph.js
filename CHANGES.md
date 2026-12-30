@@ -3,6 +3,13 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Operator nodes from one table, open to packs.** [Guide](docs/node-packs.md#one-node-many-operators) · [Record](agents/executions/2026-12-30-operator-nodes.md)
+  * New `LiteGraph.OperatorFamily` and `LiteGraph.OperatorNode`: a pack lists its operators once and gets the property, its list on the node, the title and search words. `family.extend(...)` builds on a built-in node under a type of your own.
+  * Operation, Condition, Compare * and Vector Operation use them. Saved graphs, operators and results are unchanged. Their settings now have tooltips, and a new Operation node is wide enough for its title.
+  * Fixed: Condition and Compare * described A and B as numbers only; they take any value.
+  * Condition, Compare * and Vector Operation report an unknown operator once, when it is set or loaded.
+  * Search reads the operators of a node class from its base class too.
+
 * **The example runner refuses nodes of other editors by name.** [Decision](agents/memories/decisions/0017-library-and-separate-implementations.md)
   * A workflow with Node-RED, ComfyUI or other foreign nodes, also inside a subgraph, is refused with a list such as *node-red: function (node 2)*. Before, the message was only "Unknown node type". No setting allows them: each foreign system gets a runner of its own.
   * The C# port moved from `csharp/` to `apps/csharp/`. It is unmaintained and not part of the package.
