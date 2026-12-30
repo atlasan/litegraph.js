@@ -37,6 +37,8 @@
         "check": "node tools/run-scripts.mjs \"lint --quiet\" build check:types \"test --runInBand\" test:integration check:build check:classic check:browser \"check:execution-parity --if-browser\"",
         "check:types": "node tools/check-types.mjs",
         "check:browser": "node tools/browser/smoke.mjs",
+        "bench": "node tools/bench/run.mjs",
+        "bench:bytes": "node tools/bench/run.mjs --bytes --check",
         "check:native": "node tools/native/audit.mjs",
         "plan:native": "node tools/native/audit.mjs status",
         "check:shaders": "node tools/browser/shader-authoring-probe.mjs && node tools/browser/texture-nodes-probe.mjs",

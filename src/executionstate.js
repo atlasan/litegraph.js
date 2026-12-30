@@ -76,7 +76,7 @@ export class ExecutionState {
     /** Applies a message to a known node (its path is not resolved). */
     static applyToNode(node, message) {
         if (message.kind === "reset") {
-            delete node.execution_state;
+            if (node.execution_state !== undefined) node.execution_state = undefined; // `delete` would make the node slow to read
         } else {
             const previous = node.execution_state ?? {};
             const state = { status: message.status ?? previous.status ?? "running", time: message.time };
@@ -98,7 +98,7 @@ export class ExecutionState {
     static clear(graph, depth = 0) {
         if (!graph || depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
         for (const node of graph._nodes ?? []) {
-            delete node.execution_state;
+            if (node.execution_state !== undefined) node.execution_state = undefined; // `delete` would make the node slow to read
             if (node.subgraph) ExecutionState.clear(node.subgraph, depth + 1);
         }
     }

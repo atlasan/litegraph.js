@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-23 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds everything up to 0.18.3-rc.5; the last release in `master` predates 0.18.3 ([current priorities](#current-priorities))
+> **Updated** 2026-12-30 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds everything up to 0.18.3-rc.5; the last release in `master` predates 0.18.3 ([current priorities](#current-priorities))
 
 This is the single place for the current status of planned work.
 
@@ -46,6 +46,8 @@ Quality of life, next: mixed-selection inspector (Q5, X-14); property presets an
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
+
+**Performance** (2026-12-30, on `wt/litegraph-performance-ad122c`, not merged): a [suite](../../tools/bench/README.md) for the engine, canvas and runner on every runtime (DEV-02, M2), and faster steps, edits, loading, undo and drawing without a change in behaviour ([record](../executions/2026-12-30-performance.md), [audit](../audits/2026-12-30-performance.md)). **Decision needed:** saved graphs of more than 1000 nodes lose the rest when loaded (P0 of the [proposals](2026-12-30-performance-next.md)); then the runner's default step rate (P1) and spare worker (P2).
 
 **Node baseline and pack authoring** (`LG/dev_node_baseline`, plan accepted 2026-12-22; phases 1 and 2 implemented, [record](../executions/2026-12-22-node-baseline-authoring.md); phase 3, node profiles and host policy, implemented, [record](../executions/2026-12-23-node-profiles.md); phase 4, the pilot on Multiply, Operation, Clamp, Number, Sequence and JSON Parse with the invalid-data policy, implemented, [record](../executions/2026-12-23-node-baseline-pilot.md); phase 5, the Essential families, implemented, [record](../executions/2026-12-23-node-baseline-essential.md); phase 6, the remaining registrations, implemented, [record](../executions/2026-12-23-node-baseline-remaining.md); phase 7, discovery and teaching, implemented, [record](../executions/2026-12-23-node-baseline-discovery.md); phase 8, compatibility and release readiness, implemented, [record](../executions/2026-12-23-node-baseline-compatibility.md); merged into `LG/dev` on 2026-12-23). The [eight-phase plan](2026-12-22-node-baseline.md) expands Q4 and Q8 across all first-party packs. Start with the [inventory](2026-12-22-node-baseline-inventory.md) and verify the [authoring, host and migration contracts](2026-12-22-node-baseline-contracts.md) on a small pilot before converting whole families.
 

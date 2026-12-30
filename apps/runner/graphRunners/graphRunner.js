@@ -12,6 +12,10 @@ LiteGraph.logging_set_level(process.env.LOG_LEVEL === 'debug' ? 4 : 2);
 // not run arbitrary code unless the operator opts in (RUNNER_ALLOW_SCRIPTS=1 or RUNNER_ALLOW_SYS=1)
 LiteGraph.allow_scripts = scriptsAllowed();
 
+// milliseconds between two steps of a running graph; 0 steps as often as the timer allows (about 1 ms),
+// which keeps a core busy even for a graph that has nothing to do
+const stepInterval = Math.max(0, Number(process.env.RUNNER_STEP_INTERVAL) || 0);
+
 for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
   console[level] = (...args) => parentPort.postMessage({
     event: 'console', level: level === 'log' ? 'info' : level, message: format(...args),
@@ -88,7 +92,7 @@ async function handleCommand({ requestId, action, serializedGraph, dropQueued })
       case 'start': {
         const reason = graph.getExecutionBlockReason();
         if (reason) throw new Error(reason);
-        await graph.startAsync();
+        await graph.startAsync(stepInterval);
         break;
       }
       case 'stop': await graph.stopAsync({ dropQueued: dropQueued === true }); break;
@@ -104,7 +108,7 @@ async function handleCommand({ requestId, action, serializedGraph, dropQueued })
           throw error;
         }
         graph = replacement;
-        if (wasRunning && !graph.getExecutionBlockReason()) await graph.startAsync();
+        if (wasRunning && !graph.getExecutionBlockReason()) await graph.startAsync(stepInterval);
         data.serializedGraph = graph.serialize();
         break;
       }

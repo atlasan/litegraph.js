@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>LiteGraph benchmark</title><style>body{margin:0}canvas{display:block}</style></head>
+<body><main></main><pre id="out"></pre>
+<script type="module">
+// ?base=<url prefix>&build=src&options=<json>. The result lands in window.benchResult and #out.
+// &profile=1 adds the functions with the most self time, in browsers with the JS Self-Profiling API (Chromium).
+import { loadLibrary } from '/bench/core/library.mjs';
+import { runSuite } from '/bench/core/suite.mjs';
+const query = new URLSearchParams(location.search);
+/** self and inclusive time per function, as percentages */
+function summarize({ frames, stacks, samples, resources }) {
+    const name = (id) => { const frame = frames[id]; return `${frame.name || '(anonymous)'} ${resources[frame.resourceId]?.split('/').at(-1) ?? 'browser'}:${frame.line ?? ''}`; };
+    const self = {}, all = {};
+    let total = 0;
+    for (const { stackId } of samples) {
+        if (stackId === undefined) continue;
+        total++;
+        const seen = new Set();
+        for (let id = stackId, top = true; id !== undefined; id = stacks[id].parentId, top = false) {
+            const label = name(stacks[id].frameId);
+            if (top) self[label] = (self[label] ?? 0) + 1;
+            if (!seen.has(label)) { seen.add(label); all[label] = (all[label] ?? 0) + 1; }
+        }
+    }
+    const top = (table) => Object.entries(table).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([label, count]) => `${((count / total) * 100).toFixed(1)}% ${label}`);
+    return { samples: total, self: top(self), inclusive: top(all) };
+}
+for (const level of ['log', 'info', 'debug', 'warn']) console[level] = () => {};
+try {
+    const lib = await loadLibrary(new URL(query.get('base') ?? '/lib/', location.href).href, query.get('build') ?? 'src');
+    const profiler = query.has('profile') && globalThis.Profiler ? new Profiler({ sampleInterval: 1, maxBufferSize: 200000 }) : null;
+    const results = await runSuite(lib, { ...JSON.parse(query.get('options') ?? '{}'), mount: document.querySelector('main') });
+    window.benchResult = JSON.stringify({ loadMs: lib.loadMs, isolated: crossOriginIsolated, agent: navigator.userAgent, profile: profiler ? summarize(await profiler.stop()) : undefined, results });
+} catch (error) {
+    window.benchResult = JSON.stringify({ error: `${error?.stack ?? error}`, results: [] });
+}
+document.querySelector('#out').textContent = window.benchResult;
+</script></body></html>

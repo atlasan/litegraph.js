@@ -570,13 +570,20 @@ describe('host policy', () => {
 });
 
 describe('dropped files', () => {
-    beforeEach(() => { globalThis.FileReader = dom.window.FileReader; });
+    let reads;
+    beforeEach(() => {
+        reads = [];
+        globalThis.FileReader = class extends dom.window.FileReader {
+            constructor() { super(); reads.push(new Promise((done) => this.addEventListener('loadend', () => setTimeout(done)))); }
+        };
+    });
     afterEach(() => { delete globalThis.FileReader; });
     const drop = async (name, text, onDropItem = null) => {
         canvas.onDropItem = onDropItem;
         const file = new dom.window.File([text], name);
         canvas.processDrop({ preventDefault() {}, clientX: 50, clientY: 60, dataTransfer: { types: ['Files'], files: [file] } });
         await new Promise((done) => setTimeout(done, 30));
+        for (let seen = 0; seen < reads.length;) { seen = reads.length; await Promise.all(reads); } // on a busy machine a read takes longer
         return document.getElementById('interop-import-panel');
     };
     const button = (panel, label) => [...panel.querySelectorAll('button')].find((entry) => entry.textContent === label);

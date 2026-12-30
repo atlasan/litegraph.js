@@ -1,0 +1,82 @@
+// Merging rounds, tables, and the checks that decide the exit code. Pure: no I/O.
+
+/** the rounds of one column as one: the fastest time, and the check values seen */
+export function merge({ label, variant, base, runs }) {
+    const cases = {};
+    for (const { results } of runs) for (const entry of results) {
+        const kept = cases[entry.key];
+        if (!kept || kept.error) { cases[entry.key] = { ...entry, times: entry.ns === undefined ? [] : [entry.ns] }; continue; }
+        if (entry.ns === undefined) continue;
+        kept.times.push(entry.ns);
+        if (entry.ns < kept.ns) Object.assign(kept, { ns: entry.ns, medianNs: entry.medianNs, spread: entry.spread });
+        if (entry.check !== kept.check) kept.check = `${kept.check} | ${entry.check}`;
+    }
+    const loads = runs.map((run) => run.loadMs).filter(Number.isFinite);
+    return { label, variant, base, failed: runs.some((run) => run.error), loadMs: loads.length ? Math.min(...loads) : null, cases };
+}
+
+export function duration(ns) {
+    if (ns === undefined) return '-';
+    const [value, unit] = ns < 1e3 ? [ns, 'ns'] : ns < 1e6 ? [ns / 1e3, 'µs'] : ns < 1e9 ? [ns / 1e6, 'ms'] : [ns / 1e9, 's'];
+    return `${value.toPrecision(3)} ${unit}`;
+}
+const value = (entry) => (!entry ? '-' : entry.error ? 'ERROR' : entry.skipped ? '-' : entry.bytes !== undefined ? `${entry.bytes} B` : duration(entry.ns));
+const number = (entry) => entry?.bytes ?? entry?.ns;
+
+/** the base column a column is compared with */
+const baseOf = (report, column) => (column.base ? null : report.columns.find((other) => other.base && other.label === column.label));
+
+export function formatReport(report, cases) {
+    const head = ['case', 'per'], rows = [];
+    for (const column of report.columns) {
+        head.push(report.ref ? `${column.label} ${column.variant}` : column.label);
+        if (baseOf(report, column)) head.push('change');
+    }
+    for (const { key, scenario } of cases) {
+        const row = [key, scenario.unit];
+        for (const column of report.columns) {
+            const entry = column.cases[key], base = baseOf(report, column);
+            row.push(value(entry));
+            if (base) { const before = number(base.cases[key]), after = number(entry); row.push(before && after !== undefined ? `${(before / Math.max(after, 1e-9)).toFixed(2)}x` : '-'); }
+        }
+        if (row.slice(2).some((cell) => cell !== '-')) rows.push(row);
+    }
+    const loads = ['load library', 'process'];
+    for (const column of report.columns) { loads.push(column.loadMs == null ? '-' : `${column.loadMs.toFixed(0)} ms`); if (baseOf(report, column)) loads.push(''); }
+    rows.push(loads);
+    const widths = head.map((title, index) => Math.max(title.length, ...rows.map((row) => row[index].length)));
+    const line = (row) => `| ${row.map((cell, index) => (index < 2 ? cell.padEnd(widths[index]) : cell.padStart(widths[index]))).join(' | ')} |`;
+    const calls = report.columns.flatMap((column) => Object.values(column.cases).filter((entry) => entry.counters).map((entry) => `${entry.key} ${column.variant}: ${Object.entries(entry.counters).map(([name, count]) => `${count} ${name}`).join(', ')}`));
+    return [
+        `${report.commit}${report.dirty ? ' + changes' : ''} · Node ${report.node} · ${report.cpu} · load ${report.load.toFixed(1)} of ${report.cpus} · best of ${report.rounds} rounds${report.ref ? ' · change: above 1x is better' : ''}`, '',
+        line(head), `|${widths.map((width, index) => (index < 2 ? '-'.repeat(width + 2) : `${'-'.repeat(width + 1)}:`)).join('|')}|`, ...rows.map(line),
+        ...(calls.length ? ['', ...calls] : []), '',
+    ].join('\n');
+}
+
+/** cases whose check value differs between columns: some target computed something else */
+export function mismatches(report) {
+    const seen = {};
+    for (const column of report.columns) for (const entry of Object.values(column.cases)) if (entry.check !== undefined) (seen[entry.key] ??= new Set()).add(entry.check);
+    return Object.entries(seen).filter(([, values]) => values.size > 1).map(([key, values]) => `${key}: results differ (${[...values].join(' / ')})`);
+}
+
+/** cases slower than their base column by more than `limit` in every round pairing (best against best) */
+export function slower(report, limit) {
+    return report.columns.flatMap((column) => {
+        const base = baseOf(report, column);
+        return base ? Object.values(column.cases).filter((entry) => number(entry) > number(base.cases[entry.key]) * limit)
+            .map((entry) => `${column.label} ${entry.key}: ${(number(entry) / number(base.cases[entry.key])).toFixed(2)} times the time of ${base.variant}`) : [];
+    });
+}
+
+/** allocation over budget: 1.5 times the stored value and 128 bytes, since V8 optimizes a little differently each run */
+export function budgetVerdicts(report, budgets) {
+    const problems = [];
+    for (const entry of Object.values(report.columns[0].cases)) {
+        const budget = budgets.bytes?.[entry.key];
+        if (entry.bytes === undefined || budget === undefined) continue;
+        if (entry.bytes > budget * 1.5 + 128) problems.push(`${entry.key}: ${entry.bytes} bytes per op, the budget is ${budget} (--update-budgets accepts the new value)`);
+    }
+    return problems;
+}

@@ -31,6 +31,9 @@ import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.
 import { LayoutRegistry } from "./layout.js";
 import { NodePalette } from "./palette.js";
 
+/** read once: in Node the global is a getter, and every node turn asks for the time */
+const monotonicClock = typeof performance !== "undefined" && typeof performance.now === "function" ? performance : null;
+
 /**
  * @class LiteGraph
  *
@@ -1445,9 +1448,11 @@ export class LiteGraphClass {
         this.logging(3,...arguments);
     }
     log_debug() {
+        if (!this.debug || this.debug_level < 4) return; // called on every slot write: no argument copy when off
         this.logging(4,...arguments);
     }
     log_verbose() {
+        if (!this.debug || this.debug_level < 5) return; // called on every slot write: no argument copy when off
         this.logging(5,...arguments);
     }
 
@@ -2434,17 +2439,9 @@ export class LiteGraphClass {
         if (typeof ContextMenu !== "undefined") ContextMenu.closeAll();
     };
 
+    /** @returns {number} milliseconds, from the monotonic clock where there is one */
     getTime(){
-        if (typeof performance != "undefined") {
-            return performance.now(); //.bind(performance);
-        } else if (typeof Date != "undefined" && Date.now) {
-            Date.now();
-        } else if (typeof process != "undefined") {
-            const t = process.hrtime();
-            return t[0] * 0.001 + t[1] * 1e-6;
-        } else {
-            return new Date().getTime();
-        }
+        return monotonicClock ? monotonicClock.now() : Date.now();
     }
 
     /**

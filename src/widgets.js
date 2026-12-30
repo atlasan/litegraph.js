@@ -74,13 +74,13 @@ function drawWidgetText(widget, ctx, env, left, right, baseline, value, color = 
     if (room <= 0) return;
     const raw = String(value ?? "");
     const name = env.show_label ? String(widget.label || widget.name || "") : "";
-    const label = name && name !== raw ? LGraphCanvas.fitText(ctx, name, room - Math.min(ctx.measureText(raw).width, room * 0.5) - 4) : "";
+    const label = name && name !== raw ? LGraphCanvas.fitText(ctx, name, room - Math.min(LGraphCanvas.textWidth(ctx, raw), room * 0.5) - 4) : "";
     if (label) {
         ctx.fillStyle = env.colors.secondary;
         ctx.textAlign = "left";
         ctx.fillText(label, left, baseline);
     }
-    const text = LGraphCanvas.fitText(ctx, raw, room - (label ? ctx.measureText(label).width + 4 : 0));
+    const text = LGraphCanvas.fitText(ctx, raw, room - (label ? LGraphCanvas.textWidth(ctx, label) + 4 : 0));
     if (text) {
         ctx.fillStyle = color;
         ctx.textAlign = "right";

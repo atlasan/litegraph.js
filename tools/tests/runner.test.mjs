@@ -61,6 +61,20 @@ test('worker lifecycle, execution updates, validation, and unload', async () => 
   } finally { await manager.unloadAllGraphs(logger); }
 });
 
+test('RUNNER_STEP_INTERVAL sets the time between steps', async () => {
+  process.env.RUNNER_STEP_INTERVAL = '100';
+  try {
+    assert.equal((await manager.openGraph('empty.json', logger)).status, 'stopped');
+    await manager.controlGraph('empty.json', 'start', logger);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const { iteration } = await manager.controlGraph('empty.json', 'status', logger);
+    assert.ok(iteration >= 1 && iteration <= 6, `${iteration} steps in 350 ms`); // about 300 without it
+  } finally {
+    delete process.env.RUNNER_STEP_INTERVAL;
+    await manager.unloadAllGraphs(logger);
+  }
+});
+
 test('oversized and malformed workflows are refused with a structured report (validated loader)', async () => {
   const many = Array.from({ length: 10001 }, (_, i) => ({ id: i + 1, type: 'basic/const' }));
   fs.writeFileSync(path.join(process.env.WORKFLOWS_DIR, 'oversized.json'), JSON.stringify({ ...workflow, nodes: many }));

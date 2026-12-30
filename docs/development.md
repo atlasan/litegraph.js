@@ -133,6 +133,22 @@ A snap Firefox (Ubuntu) gets its throwaway profile under `~/snap/firefox/common/
 - Reports go to `.lg/native/` (`report.md`, `history.jsonl`).
 - `bun run plan:native` prints the progress of the [native compilation plan](../agents/plans/2026-12-23-native-compilation.md).
 
+## Performance suite
+
+`bun run bench` (or `npm run bench`) times the engine, events, subgraphs, graph edits, undo, compiled graphs, the canvas and the runner, in Node.js, Bun, a compiled Bun binary and Firefox. `--ref <commit>` compares with another commit, and `--profile <case>` shows where the time goes. The [suite's README](../tools/bench/README.md) has every option, how to read the numbers and how to add a case.
+
+```bash
+bun run bench -- --targets node:src,firefox:src --filter engine,canvas --ref HEAD
+```
+
+`bun run bench:bytes` (or `npm run bench:bytes`) checks what each operation allocates against `tools/bench/budgets.json`, in about 30 s. Neither is part of the gate. Run them after changes to execution, graph edits or drawing.
+
+**Fast paths to keep:**
+- Do not `delete` a property of a node, link or graph. Assign `undefined`: a deleted property makes the object slow for the rest of its life.
+- Do not compute the execution order after an edit. Read `graph._nodes_in_order`, which computes it once.
+- Measure text with `LGraphCanvas.textWidth(ctx, text)` when drawing, not with `ctx.measureText`.
+- Do not read `ctx.fillStyle` or `ctx.font` back while drawing. Keep the value in a variable.
+
 ## Draw benchmark
 
 `bun run bench:draw` (or `npm run bench:draw`) measures redraw, pan and pointer-move cost in a real Firefox on a 900-node, 1,189-link graph: the core alone, with all bundled extensions, and with 119 reroutes, at zoom 0.35 and 1. It uses the local build, so run `bun run build` first. `--base <ref>` adds the milestone bundle committed at that ref (for example `--base v0.18.3-rc.3`); `--runs <n>` repeats each page load (default 3); each value is the fastest of eight batches. Times depend on the machine, so the budget is a ratio: no case may cost more than `--budget` (default `1.25`) times the core redraw at the same zoom, and the exit code is 1 when one does. It is not part of the gate, because timings are noisy; run it before a release and after changes to drawing or pointer paths.
@@ -298,7 +314,7 @@ Introduced in Wave 1:
 
 ## Graph runner
 
-`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`.
+`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`, `RUNNER_STEP_INTERVAL` (milliseconds between two steps of a running graph; 0, the default, is about 900 steps a second).
 
 **Security:**
 - **Connections:** the WebSocket accepts only same-origin pages and the runner's own host names.

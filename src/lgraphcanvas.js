@@ -27,6 +27,48 @@ function selectionChanged(canvas) {
         () => ({ nodes: Object.values(canvas.selected_nodes), items: canvas.selectedItems, reason }));
 }
 
+// Widths of drawn text, per 2D context and font: the labels of a graph are the same on every frame,
+// and measuring them again was the largest single cost of drawing nodes.
+const TEXT_WIDTHS_MAX = 5000; // per font; streaming values make new strings for ever
+const textWidthsOf = new WeakMap();
+const watchedFonts = new WeakSet();
+let fontGeneration = 0;
+
+/** the widths known for the context's current font */
+function textWidths(ctx) {
+    let known = textWidthsOf.get(ctx);
+    if (!known) {
+        textWidthsOf.set(ctx, known = { generation: fontGeneration, fonts: new Map() });
+        // a web font that finishes loading changes the width of text already measured with its fallback
+        const fonts = ctx.canvas?.ownerDocument?.fonts;
+        if (fonts?.addEventListener && !watchedFonts.has(fonts)) {
+            watchedFonts.add(fonts);
+            fonts.addEventListener("loadingdone", () => { fontGeneration++; });
+        }
+    }
+    if (known.generation !== fontGeneration) {
+        known.generation = fontGeneration;
+        known.fonts.clear();
+    }
+    const font = ctx.font;
+    let widths = known.fonts.get(font);
+    if (!widths) {
+        if (known.fonts.size >= 50) known.fonts.clear(); // a font size computed from the zoom
+        known.fonts.set(font, widths = new Map());
+    }
+    return widths;
+}
+
+function textWidth(ctx, widths, text) {
+    let width = widths.get(text);
+    if (width === undefined) {
+        width = ctx.measureText(text).width;
+        if (widths.size >= TEXT_WIDTHS_MAX) widths.clear();
+        widths.set(text, width);
+    }
+    return width;
+}
+
 // Clip the segment parameter to both axes. Bounding boxes alone overselect diagonal wires.
 function wireSegmentInBox(a, b, rect) {
     let lo = 0, hi = 1;
@@ -6205,7 +6247,8 @@ export class LGraphCanvas {
                         ctx.globalAlpha = 0.4 * editor_alpha;
                     }
 
-                    ctx.fillStyle =
+                    // kept in a variable: reading ctx.fillStyle back makes the browser serialize the colour
+                    const slot_color =
                         slot.link != null
                             ? slot.color_on ||
                                 this.default_connection_color_byType[slot_type] ||
@@ -6215,7 +6258,11 @@ export class LGraphCanvas {
                                 this.default_connection_color_byType[slot_type] ||
                                 this.default_connection_color.input_off;
 
-                    if (slot.link != null) ctx.fillStyle = this.valueTextColor(slot, slot_type, node.graph?.links[slot.link]?.data, ctx.fillStyle, false);
+                    ctx.fillStyle = slot_color;
+                    if (slot.link != null) {
+                        const value_color = this.valueTextColor(slot, slot_type, node.graph?.links[slot.link]?.data, slot_color, false);
+                        if (value_color !== slot_color) ctx.fillStyle = value_color;
+                    }
                     let pos = node.getConnectionPos(true, i, slot_pos);
                     pos[0] -= node.pos[0];
                     pos[1] -= node.pos[1];
@@ -6332,7 +6379,7 @@ export class LGraphCanvas {
                         max_y = pos[1] + LiteGraph.NODE_SLOT_HEIGHT * 0.5;
                     }
 
-                    ctx.fillStyle =
+                    const slot_color =
                         slot.links && slot.links.length
                             ? slot.color_on ||
                                 this.default_connection_color_byType[slot_type] ||
@@ -6341,7 +6388,11 @@ export class LGraphCanvas {
                                 this.default_connection_color_byTypeOff[slot_type] ||
                                 this.default_connection_color_byType[slot_type] ||
                                 this.default_connection_color.output_off;
-                    if (slot.links?.length) ctx.fillStyle = this.valueTextColor(slot, slot_type, slot._data, ctx.fillStyle, false);
+                    ctx.fillStyle = slot_color;
+                    if (slot.links?.length) {
+                        const value_color = this.valueTextColor(slot, slot_type, slot._data, slot_color, false);
+                        if (value_color !== slot_color) ctx.fillStyle = value_color;
+                    }
                     ctx.beginPath();
                     // ctx.rect( node.size[0] - 14,i*14,10,10);
 
@@ -7921,15 +7972,21 @@ export class LGraphCanvas {
         return [x, y];
     }
 
+    /** The drawn width of a text in the context's current font, measured once per font. */
+    static textWidth(ctx, text) {
+        return textWidth(ctx, textWidths(ctx), text);
+    }
+
     // text cut with an ellipsis to fit max_width as measured by ctx
     static fitText(ctx, text, max_width) {
         if (max_width <= 0) return "";
-        if (ctx.measureText(text).width <= max_width) return text;
+        const widths = textWidths(ctx);
+        if (textWidth(ctx, widths, text) <= max_width) return text;
         var lo = 0;
         var hi = text.length;
         while (lo < hi) { // longest prefix that fits with the ellipsis
             var mid = (lo + hi + 1) >> 1;
-            if (ctx.measureText(text.slice(0, mid) + "…").width <= max_width) lo = mid;
+            if (textWidth(ctx, widths, text.slice(0, mid) + "…") <= max_width) lo = mid;
             else hi = mid - 1;
         }
         return lo ? text.slice(0, lo) + "…" : "";
@@ -8004,9 +8061,10 @@ export class LGraphCanvas {
         // the "?" (LiteGraph.Node.TooltipHelpButton) sits rightmost, before the title buttons
         const help = this.nodeHelpButtonShown(node) ? place("?") : null;
         const buttons = (node.title_buttons ?? []).map((button) => ({ button, rect: place(button.text ?? button.name) }));
-        // badges only where they do not cover the title text
+        // badges only where they do not cover the title text (measured only when there is a badge)
+        const collected = LiteGraph.nodeBadges?.collect(node) ?? [];
         let titleEnd = title_height;
-        const title = String(node.getTitle?.() ?? node.title ?? "");
+        const title = collected.length ? String(node.getTitle?.() ?? node.title ?? "") : "";
         if (title) {
             let width = 0;
             if (ctx?.measureText) {
@@ -8018,7 +8076,7 @@ export class LGraphCanvas {
             titleEnd += (typeof width === "number" && width > 0 ? width : title.length * LiteGraph.NODE_TEXT_SIZE * 0.6) + 6;
         }
         const badges = [];
-        for (const badge of LiteGraph.nodeBadges?.collect(node) ?? []) {
+        for (const badge of collected) {
             const rect = place(badge.text);
             if (rect[0] < titleEnd) break;
             badges.push({ badge, rect });
@@ -8488,8 +8546,8 @@ export class LGraphCanvas {
         const preview = this.valuePreview(value);
         const width = slotTextWidth(node, input, index, pos);
         if (width < 24) return false;
-        const text = label && label !== preview && ctx.measureText(label).width + ctx.measureText(preview).width + 4 <= width ? label : "";
-        const labelWidth = text ? ctx.measureText(text).width + 4 : 0;
+        const text = label && label !== preview && LGraphCanvas.textWidth(ctx, label) + LGraphCanvas.textWidth(ctx, preview) + 4 <= width ? label : "";
+        const labelWidth = text ? LGraphCanvas.textWidth(ctx, text) + 4 : 0;
         const shown = LGraphCanvas.fitText(ctx, preview, width - labelWidth);
         if (!shown) return false;
         const anchor = pos[0] + (input ? 10 : -10);
@@ -8507,9 +8565,9 @@ export class LGraphCanvas {
             ctx.fillRect(left, top, width, height);
         }
         const text = LGraphCanvas.fitText(ctx, String(value).replace(/\s+/g, " "), width - 8);
-        const remaining = width - 14 - ctx.measureText(text).width;
+        const remaining = width - 14 - LGraphCanvas.textWidth(ctx, text);
         const baseline = top + height * 0.72;
-        if (label && label !== text && ctx.measureText(label).width <= remaining) {
+        if (label && label !== text && LGraphCanvas.textWidth(ctx, label) <= remaining) {
             ctx.textAlign = "left";
             ctx.fillStyle = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
             ctx.fillText(label, left + 4, baseline);
@@ -8534,7 +8592,7 @@ export class LGraphCanvas {
         }
         const linked = slot.link != null;
         const label = this.nodeLabelsVisible(node) ? LiteGraph.getSlotLabel(node, slot, this.slot_label_mode) : "";
-        const labelWidth = ctx.measureText(label).width;
+        const labelWidth = LGraphCanvas.textWidth(ctx, label);
         const value = linked ? node.getInputData(index) : widget.value;
         const editing = !linked && (this.over_widget === widget || this.node_widget?.[1] === widget);
         // A type default is only the starting point for an edit. Leave the node's drawing
@@ -8558,7 +8616,7 @@ export class LGraphCanvas {
         }
         const valueType = linked && typeof value === "object" && /[,|]/.test(slot.type) ? null : widget._valueType;
         const shown = LiteGraph.valueTypes.format(valueType, value, widget.options);
-        const contentWidth = Math.ceil(labelWidth + ctx.measureText(shown).width);
+        const contentWidth = Math.ceil(labelWidth + LGraphCanvas.textWidth(ctx, shown));
         // Keep standalone input values over a plot or preview readable without painting over it.
         const overlay = !widget.options.property && (node.onDrawBackground || node.onDrawForeground);
         const full = !linked && !overlay && available >= 80 && this.widgetDetail() === "controls" && widgetImplementation(widget);
