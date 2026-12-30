@@ -610,3 +610,6 @@ LiteGraph.registerNodeType("logic/CycleWHILE", logicWhile);
 LiteGraph.declareNodeExecution(["logic/selector", "logic/AND", "logic/OR", "logic/NOT", "logic/CompareBool", "logic/sequence"], { pure: true });
 
 LiteGraph.packs.close("litegraph/logic");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["logic/IF", "logic/AND", "logic/OR", "logic/NOT"], { common: 0.25 });

@@ -558,3 +558,6 @@ LiteGraph.declareNodeSearch("string/contains", { keywords: ["includes", "find"] 
 LiteGraph.declareNodeSearch("string/toString", { keywords: ["text", "stringify"] });
 
 LiteGraph.packs.close("litegraph/strings");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["string/concatenate", "string/toString", "string/format"], { common: 0.25 });
