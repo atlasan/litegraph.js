@@ -12,6 +12,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * Every operation of the specification can be created in `apps/compat/`, or in code with `khrInteractivityPalette()`.
   * Writing keeps the rules of the format: it sorts the nodes, gives every input a value or a type, makes new variables and events, and reports wires that glTF does not allow.
 
+* **Node-RED flows without positions keep their wires.** Nodes that a script wrote without `x` and `y` were read as configuration nodes, and saving the flow lost their wires. They are arranged in columns now.
+
 * **Large graphs paste fast.** Inserting nodes computes the execution order once instead of after every wire: 2,134 nodes with 2,740 wires took 21 s and now take 0.4 s. `graph.updateExecutionOrder()` inside a callback of an insert waits until its end.
   * Fixed: nodes pasted without wires into a graph that already had nodes did not run until its next change.
   * Fixed: a graph of another editor with more nodes than `LiteGraph.MAX_NUMBER_OF_NODES` was pasted in part. It is now refused, and the message names the setting.

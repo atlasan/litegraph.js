@@ -229,6 +229,25 @@ describe('Node-RED', () => {
         expect(write().items).toEqual(JSON.parse(redText));
     });
 
+    test('nodes without a position keep their wires, and get a place in the text once moved', () => {
+        const flow = [{ id: 't', type: 'tab', label: 'T' }, { id: 'a', type: 'inject', z: 't', wires: [['b']] }, { id: 'b', type: 'function', z: 't', func: 'return msg;', wires: [['c', 'd']] },
+            { id: 'c', type: 'debug', z: 't', wires: [] }, { id: 'd', type: 'mqtt out', z: 't', broker: 'k', x: 300, y: 80, wires: [] }, { id: 'k', type: 'mqtt-broker', broker: 'localhost' }];
+        const graph = new LGraph();
+        const result = Interop.load(graph, JSON.stringify(flow));
+        expect(result.counts.wires).toBe(3);
+        expect(result.issues.map((issue) => issue.code)).toEqual(expect.arrayContaining(['no-position', 'config-nodes']));
+        const node = (key) => graph._nodes.find((other) => other.interop.key === key);
+        expect(node('a').pos[0]).toBeLessThan(node('b').pos[0]);
+        expect(node('k').outputs ?? []).toHaveLength(0);
+        const reopened = new LGraph();
+        reopened.configure(JSON.parse(JSON.stringify(graph.serialize())));
+        expect(JSON.parse(Interop.write(reopened, { format: 'node-red' }).text)).toEqual(flow);
+        node('a').pos = [40, 60];
+        const written = JSON.parse(Interop.write(graph, { format: 'node-red' }).text);
+        expect(written[1]).toEqual({ ...flow[1], x: expect.any(Number), y: expect.any(Number) });
+        expect(written.slice(2)).toEqual(flow.slice(2));
+    });
+
     test('credentials are removed on reading unless asked for', () => {
         const result = Interop.insert(canvas, redText);
         expect(result.issues.find((issue) => issue.code === 'secrets-removed').message).toMatch(/Local.*KeepSecrets|KeepSecrets/);

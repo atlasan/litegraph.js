@@ -25,6 +25,13 @@ export function findNodeRed(folder) {
   throw new Error(`Node-RED was not found in ${tried.join(' or ')}. Install it (npm install node-red) and name its folder: --node-red <folder> or ${INSTALLATION_SETTING}.`);
 }
 
+/** plain credentials as Node-RED stores them; without this it warns about them, and about having none */
+function seal(credentials, secret) {
+  const iv = crypto.randomBytes(16);
+  const cipher = crypto.createCipheriv('aes-256-ctr', crypto.createHash('sha256').update(secret).digest(), iv);
+  return { $: iv.toString('hex') + cipher.update(JSON.stringify(credentials), 'utf8', 'base64') + cipher.final('base64') };
+}
+
 /** Node-RED's storage, in memory: no flow of a user folder is started, and nothing is written there */
 function storage(flows, credentials) {
   let settings = {};
@@ -64,6 +71,8 @@ export async function runFlows(flows, options = {}) {
   used = true;
 
   const { onEvent = () => {} } = options;
+  const secret = options.credentialSecret || crypto.randomBytes(16).toString('hex'); // nothing is saved, so a key of the moment will do
+  const credentials = options.credentials?.$ ? options.credentials : seal(options.credentials ?? {}, secret);
   const names = new Map(flows.map((item) => [item.id, item.name || item.label || item.type]));
   const describe = (id, name) => (id ? { node: id, name: names.get(id) ?? (name || id) } : {}); // a node inside a subflow has an id of its own
   const temporary = options.userDir ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'litegraph-node-red-'));
@@ -75,8 +84,8 @@ export async function runFlows(flows, options = {}) {
 
   RED.init(server, {
     userDir: temporary ?? path.resolve(options.userDir),
-    storageModule: storage(flows, options.credentials ?? {}),
-    credentialSecret: options.credentialSecret || crypto.randomBytes(16).toString('hex'), // nothing is saved, so a key of the moment will do
+    storageModule: storage(flows, credentials),
+    credentialSecret: secret,
     httpAdminRoot: false, httpNodeRoot: '/', disableEditor: true,
     telemetry: { enabled: false, locked: true, updateNotification: false },
     // nothing is downloaded: a missing pack or module is reported

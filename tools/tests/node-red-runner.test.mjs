@@ -108,6 +108,9 @@ live('subflows with their environment, encrypted credentials, and context kept i
   const env = { NODE_RED_CREDENTIAL_SECRET: 'pass' };
   assert.deepEqual(values(await start('sub.json', flow, args, env), 'out'), ['[13,"abc",1]']);
   assert.deepEqual(values(await start('sub.json', flow, args, env), 'out'), ['[13,"abc",2]']);
+  const plain = await start('sub.json', flow, ['--credentials', file('plain.json', { i: { TOKEN: 'xyz' } }), '--send', 'i={"payload":1}', '--for', '0.3']);
+  assert.deepEqual(values(plain, 'out'), ['[13,"xyz",1]']);
+  assert.deepEqual(plain.events.filter((event) => event.kind === 'log' && event.level !== 'info'), []);
   assert.match((await start('sub.json', flow, args)).err, /encrypted: give their key in NODE_RED_CREDENTIAL_SECRET/);
 });
 

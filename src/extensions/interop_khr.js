@@ -204,8 +204,9 @@ function khrEntry(graph, file, kind, at, handle) {
     const entry = khrList(graph[kind])[at];
     if (!khrObject(entry)) return null;
     const types = {};
-    const take = (value) => { if (khrObject(khrList(graph.types)[value?.type])) types[value.type] = graph.types[value.type]; };
-    for (const value of [entry, ...["values", "inputValueSockets", "outputValueSockets"].flatMap((key) => Object.values(entry[key] ?? {}))]) take(value);
+    for (const value of [entry, ...["values", "inputValueSockets", "outputValueSockets"].flatMap((key) => Object.values(entry[key] ?? {}))]) {
+        if (khrObject(khrList(graph.types)[value?.type])) types[value.type] = graph.types[value.type];
+    }
     return khrCopy({ file, at, ...(handle === undefined ? {} : { handle }), entry, types });
 }
 const khrSignature = (held, type) => held.types[type]?.signature ?? "";
@@ -357,8 +358,9 @@ class KhrTables {
     /** an entry with its types renumbered for this file */
     _moved(held) {
         const entry = khrCopy(held.entry);
-        const fix = (value) => { if (held.types[value?.type]) value.type = this.type(held.types[value.type]); };
-        for (const value of [entry, ...["values", "inputValueSockets", "outputValueSockets"].flatMap((key) => Object.values(entry[key] ?? {}))]) fix(value);
+        for (const value of [entry, ...["values", "inputValueSockets", "outputValueSockets"].flatMap((key) => Object.values(entry[key] ?? {}))]) {
+            if (held.types[value?.type]) value.type = this.type(held.types[value.type]);
+        }
         return entry;
     }
 

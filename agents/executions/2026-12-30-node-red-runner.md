@@ -14,6 +14,10 @@ The plan was the probe's adapter (`experiments/foreign-packs/run-litegraph.mjs`)
 | Needs an installed Node-RED | Yes, for the nodes and `@node-red/util` | Yes |
 | LiteGraph nodes in the same flow | Possible with more work | No |
 
+## Fixed on the way
+
+The Node-RED format read nodes without `x` and `y` as configuration nodes and lost their wires when writing. They keep them now and are arranged in columns. Found by running a LiteGraph file end to end.
+
 ## Settled while building
 
 | Question | Choice | Why |
