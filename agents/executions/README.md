@@ -6,6 +6,8 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-30 | [Node-RED runner](2026-12-30-node-red-runner.md) | Flows run with the installed Node-RED, types allowed by name; 22 of 22 comparable flows equal plain Node-RED 5.0.12 (C6) |
+| 2026-12-30 | [glTF behaviour graphs as an interop format](2026-12-30-khr-interactivity-format.md) | KHR_interactivity read, edited and written; published files come back equal; large pastes 50 times faster |
 | 2026-12-30 | [Host contract stage 2: references and packs](2026-12-30-host-stage2.md) | Properties declare what they point at in the host; packs take away all they registered (C1, B3) |
 | 2026-12-30 | [FBP graphs as an interop format](2026-12-30-fbp-format.md) | NoFlo's JSON graphs read, edited and written equal; 15 of 15 published graphs come back the same |
 | 2026-12-30 | [Lifecycle and named events, pause](2026-12-30-lifecycle-and-named-events.md) | Eight event nodes, `graph.callEvent`, `pause` and `resume` (FLW-05/06) |

@@ -18,7 +18,7 @@ platform     commands · key bindings · settings · menus · extensions · pack
 graph        LGraph · LGraphNode · LLink · groups · reroutes · subgraphs and definitions · transactions
 execution    runStep · modes (ALWAYS, ON_EVENT, NEVER, ON_TRIGGER, BYPASS, ON_REQUEST) · events · deferred actions
 canvas       LGraphCanvas · DragAndScale · CanvasPointer gestures · LinkConnector · widgets · panels
-apps         editor (Editor shell) · tester · runner (one worker per graph)
+apps         editor (Editor shell) · tester · runner (one worker per graph) · compat · node-red-runner
 ```
 
 The canvas uses the graph; the graph never needs a canvas, which is how the runner and Node scripts work.

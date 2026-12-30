@@ -36,7 +36,7 @@ export class LGraph {
     /** runtime fields a host sets (host context, clock, faults): never read from a document */
     static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_paused", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
         // state that says who is acting on the graph: a document cannot claim it (node profiles)
-        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction"]);
+        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction", "_order_held", "_order_stale"]);
 
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
 
@@ -1085,6 +1085,7 @@ export class LGraph {
      */
     runStep(num = 1, do_not_catch_errors, limit) {
         if (this.getExecutionBlockReason()) return;
+        if (this._order_stale) this.updateExecutionOrder(true); // a callback steps the graph during an insert
         // an inner graph keeps its parent's clock origin (B13)
         const parent = this._subgraph_node?.graph;
         // a host step (graph.step) gives the timing; an inner graph takes its parent's (A1)
@@ -1176,13 +1177,30 @@ export class LGraph {
      * nodes with only inputs.
      * @method updateExecutionOrder
      */
-    updateExecutionOrder() {
+    updateExecutionOrder(now = false) {
+        if (this._order_held && !now) {
+            this._order_stale = true;
+            return;
+        }
+        this._order_stale = false;
         this._nodes_in_order = this.computeExecutionOrder(false);
         this._nodes_executable = [];
         for (var i = 0; i < this._nodes_in_order.length; ++i) {
             if (this._nodes_in_order[i].onExecute) {
                 this._nodes_executable.push(this._nodes_in_order[i]);
             }
+        }
+    }
+
+    /** Runs `fn`, which adds or connects many nodes, and updates the execution order once after it. */
+    _holdExecutionOrder(fn) {
+        if (this._order_held) return fn();
+        this._order_held = true;
+        try {
+            return fn();
+        } finally {
+            this._order_held = false;
+            if (this._order_stale) this.updateExecutionOrder();
         }
     }
 
@@ -4029,7 +4047,7 @@ export class LGraph {
                 node.id = -1; // a fresh id
                 node.pos[0] += dx;
                 node.pos[1] += dy;
-                if (!this.add(node, { doProcessChange: false })) return null; // refused: the type is off here
+                if (!this.add(node)) return null; // refused: the type is off here
                 result.nodes.push(node);
                 return node;
             });
@@ -4066,7 +4084,7 @@ export class LGraph {
             }
             this.onGraphChanged({ action: "paste", doSave: true });
         };
-        this.transact("insertFragment", insert);
+        this.transact("insertFragment", () => this._holdExecutionOrder(insert));
         root._emit("fragment-inserted", { graph: this, ...result });
         if (result.skipped.length) {
             LiteGraph.logDiagnostic("warn", "graph/paste", `Left out ${result.skipped.length} node(s) of unregistered types: ${[...new Set(result.skipped)].join(", ")}`);

@@ -26,7 +26,7 @@ Nodes of every format here can be kept from a pasted graph and placed again sinc
 
 | Host | Form | Why | Size | Licence | Open point |
 |---|---|---|---|---|---|
-| **glTF KHR_interactivity** | JSON in glTF | Ratified standard; closest to our event and value wires. Babylon.js plays it, Unity exports it | L | open standard | Cards [3D-01](../cards/3D-01-gltf-khr-interactivity.md), 3D-02 |
+| **glTF KHR_interactivity** | JSON in glTF | Ratified standard; closest to our event and value wires. Babylon.js plays it, Unity exports it | L | open standard | Read and written ([record](../../executions/2026-12-30-khr-interactivity-format.md)); running it: cards [3D-01](../cards/3D-01-gltf-khr-interactivity.md), 3D-02 |
 | **Agent Spec** | JSON, separate control and data edges | Neutral format for AI flows; its two edge kinds match ours | M | Apache-2.0 | Early; few tools found |
 | **Dify** | YAML around a React Flow graph | Very widely used | M | modified Apache-2.0: ref | Needs a YAML reader outside the core |
 | **InvokeAI** | JSON workflows on React Flow (K) | A second image host after ComfyUI | S | Apache-2.0 | No sample checked |

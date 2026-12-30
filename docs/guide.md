@@ -1457,6 +1457,7 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 | JSON Canvas (`json-canvas`): Obsidian's `.canvas` files | yes; cards keep size, colour and text, groups are groups | yes, as BaklavaJS, with text, size, colour and groups |
 | n8n (`n8n`): exported or copied workflows | yes; sticky notes around nodes are groups, others show their text | yes, as BaklavaJS, with notes and on/off; a new title also changes the wires and expressions that name the node |
 | FBP (`fbp`): graph JSON of NoFlo and other flow-based tools | yes; initial packets are properties, groups are drawn around their members | yes, as BaklavaJS, with packets and group members; a new title also changes the wires, groups and exported ports that name the process |
+| glTF Interactivity (`khr-interactivity`): the behaviour graph in a `.gltf` file (KHR_interactivity), or the graph alone | yes; sockets have the types of the specification, variables and events go by name | yes, equal when unchanged; settings, values, wires, new variables and events are included, places and titles in `extras.litegraph` |
 | ComfyUI (`comfyui`): saved workflows, versions 0.4 and 1 | yes; muted and bypassed nodes look so; reroutes and the insides of subgraphs are kept but not shown | yes, equal when unchanged; titles, values, places, sizes, wires, groups, mute and bypass are included |
 | Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
 
@@ -1466,7 +1467,7 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 - **Copy for the other editor:** with `LiteGraph.Interop.CopyAsHost` on, Ctrl+C on nodes that all belong to one editor puts that editor's own text on the system clipboard, ready to paste there. LiteGraph reads the same text back. A mixed selection is copied as LiteGraph nodes. It is off by default and on in the [compatibility editor](#create-nodes-of-another-editor).
 - **Look:** a strip on the left has the colour the other editor gives the node, and a small triangle marks one that lacks a setting it needs, as far as a loaded node list knows. `LiteGraph.Interop.HostLook` (on) turns both off.
 - **Defaults:** paste detection and the clipboard copy are off for library users and on in `editor_build.html`. A host turns them on for its users with `LiteGraph.settings.load({litegraph_settings: 1, values: {"LiteGraph.Interop.PasteDetection": true, "LiteGraph.Interop.CopyToSystemClipboard": true}}, {asDefaults: true})`.
-- **Dropped files:** a `.json`, `.txt` or `.canvas` file with a recognised graph, dropped on empty canvas, opens the dialog with **Add to graph** and **Replace graph** (each one undo step). Other files open as before. `LiteGraph.Interop.FileDrop` (on) turns this off.
+- **Dropped files:** a `.json`, `.txt`, `.canvas` or `.gltf` file with a recognised graph, dropped on empty canvas, opens the dialog with **Add to graph** and **Replace graph** (each one undo step). Other files open as before. `LiteGraph.Interop.FileDrop` (on) turns this off.
 - **These nodes do not run.** Every node of a format has the type `interop/<format>`. What the other editor called it and its original data are in `node.interop`, saved with the graph; its own settings are in `node.properties`. A graph opened without the module keeps them as missing nodes.
 - **Several wires into one input:** a LiteGraph input holds one link, so such an input gets one slot per wire, and writing joins them again.
 - **Reports:** what cannot be shown as it was is listed in `issues` (`{level, code, message, node?}`): wires to nodes that were not copied, wires from a node to itself, guessed inputs.
@@ -1474,7 +1475,7 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 - **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them. A credential typed in here later is written with the graph, and the report says so (`secrets-included`).
 - **Checked output:** `Interop.write(graph, {format, verify: true})` reads its own text again and reports nodes or wires that did not come back (`not-verified`). The dialogs and the compatibility editor always do this. It cannot tell whether the other editor accepts the text.
 - **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
-- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n`, `fbp` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n`, `fbp`, `khr-interactivity` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
 - **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
 - **An app built on React Flow** needs only a profile that says where its titles, ports and settings are. Everything left out works as in React Flow:
 
@@ -1505,9 +1506,13 @@ FBP: an initial packet is a property named after its port, such as `encoding`. A
 
 Limits of FBP: no on/off state. A file does not list ports: they come from wires, packets and exported ports, and a process without any shows `in` or `out`. Exported ports, and connections from a process to itself, are kept but not shown. Credentials are found by port and field name and by the connection's `secure` mark. The text form (`.fbp`) is not read.
 
+glTF Interactivity: a value or setting is a property; `null` is the default of its type (for a number NaN, so give inputs a value). In **variable/get** and **variable/set** write the name of a variable; one nobody has yet is made when the graph is written, and the report says so. The same goes for events. `cases`, `pointer`, `message`, `variables` and `inputFlows` change the sockets; for **flow/sequence** and **flow/multiGate** list the outputs in `outputs`. A single number for a vector input is written for each of its parts. Writing sorts the nodes, because glTF wants every wire to lead forward.
+
+Limits of glTF Interactivity: the nodes do not run here. Binary `.glb` files are not read: save the model as `.gltf`. glTF allows no loops and one wire per flow output: a wire that breaks this is left out and reported. It has no on/off state. A new event has no values yet; events of the file keep theirs. Of a file with several graphs, the chosen one is shown and the others are kept. A pointer such as `/nodes/3` is text here: nothing checks that the model has that node. Large models: LiteGraph refuses more than `LiteGraph.MAX_NUMBER_OF_NODES` (1000) nodes, and a glTF file with embedded data stays in the graph whole.
+
 ### Create nodes of another editor
 
-`apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node lists of Node-RED 4.1 and seven of its packs, and nodes you keep, for every format.
+`apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node lists of Node-RED 4.1 and seven of its packs, the operations of glTF Interactivity, and nodes you keep, for every format.
 
 - **Left:** the node list. Click an entry to add it in the middle of the view, or drag it onto the canvas. Configuration nodes, such as an MQTT broker, are ordinary boxes without wires.
 - **Node lists**, under it: turn on the lists you need (Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random), or load your own (**Load a list…**). Loaded lists are kept in this browser until you remove them. When a graph has nodes of a list that is off, the report offers to turn it on.
@@ -1516,7 +1521,7 @@ Limits of FBP: no on/off state. A file does not list ports: they come from wires
 - **Top:** **Copy** gives the selected nodes, or all, to paste into the other editor. **Save file** writes a complete file: nodes without a tab join the tab of the nodes they are wired to, or get a new one, because Node-RED runs only what is on a tab. **Paste…** and **Open…** work for every format above. **New** empties the canvas, and Ctrl+Z brings it back.
 - **After a reload** the graph, the kept nodes and the chosen lists come back. They are stored in this browser and sent nowhere. That includes a password typed into a setting, so enter those in the other editor.
 
-The nodes do not run here. The marks and the report follow the rules Node-RED uses for its own red triangles: required settings that are empty, and missing configuration nodes. A pack's own checks in code are not known here.
+The nodes do not run here; [`apps/node-red-runner`](../apps/node-red-runner/README.md) runs Node-RED ones. The marks and the report follow the rules Node-RED uses for its own red triangles: required settings that are empty, and missing configuration nodes. A pack's own checks in code are not known here.
 
 **Your own packs:** make a node list and choose **Load a list…**. The first command reads an installed package, the second asks a running Node-RED without a login:
 

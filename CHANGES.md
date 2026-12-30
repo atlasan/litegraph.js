@@ -3,6 +3,21 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Run Node-RED flows.** [README](apps/node-red-runner/README.md) · [Record](agents/executions/2026-12-30-node-red-runner.md)
+  * New app `apps/node-red-runner/`: a command that runs a Node-RED flow, or the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed.
+  * Node types run only when `--allow` names them.
+
+* **glTF behaviour graphs (KHR_interactivity).** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-khr-interactivity-format.md)
+  * New format `khr-interactivity` in the optional interop module: open, edit and save the behaviour graph of a `.gltf` file. An unchanged file is written back equal. The nodes do not run.
+  * Every operation of the specification can be created in `apps/compat/`, or in code with `khrInteractivityPalette()`.
+  * Writing keeps the rules of the format: it sorts the nodes, gives every input a value or a type, makes new variables and events, and reports wires that glTF does not allow.
+
+* **Node-RED flows without positions keep their wires.** Nodes that a script wrote without `x` and `y` were read as configuration nodes, and saving the flow lost their wires. They are arranged in columns now.
+
+* **Large graphs paste fast.** Inserting nodes computes the execution order once instead of after every wire: 2,134 nodes with 2,740 wires took 21 s and now take 0.4 s. `graph.updateExecutionOrder()` inside a callback of an insert waits until its end.
+  * Fixed: nodes pasted without wires into a graph that already had nodes did not run until its next change.
+  * Fixed: a graph of another editor with more nodes than `LiteGraph.MAX_NUMBER_OF_NODES` was pasted in part. It is now refused, and the message names the setting.
+
 * **For hosts: references to scene objects, and packs that leave nothing behind.** [Guide](docs/guide.md#hosting-a-graph-in-an-engine) · [Record](agents/executions/2026-12-30-host-stage2.md)
   * A property can declare what it points at in the host (`reference: "<kind>"`, `LiteGraph.registerReferenceKind`). `graph.checkReferences()` and `graph.diagnostics` report the broken ones, `node.getReference(name)` looks one up, and `graph.remapReferences(kind, map)` renames them in one undo step.
   * `insertFragment` and `insertDefinition` take `references` to rename while inserting. New events `fragment-inserting` (can change or cancel a paste) and `fragment-inserted`.

@@ -172,6 +172,7 @@ lib_interop_files = [
     "./src/extensions/interop_wirelist.js",
     "./src/extensions/interop_n8n.js",
     "./src/extensions/interop_fbp.js",
+    "./src/extensions/interop_khr.js",
     "./src/extensions/interop_comfyui.js",
     "./src/extensions/interop.js",
 ]
