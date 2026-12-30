@@ -41,12 +41,11 @@ Essentials, in order:
 
 | # | Work | Size | Why here |
 |---|---|---|---|
-| 1 | [Node families](2026-12-18-node-class-hierarchy.md), all six steps (HMD-15) | L | Needs nothing else |
-| 2 | [Lifecycle and custom events](../ideas/cards/FLW-05-lifecycle-and-custom-events.md) (FLW-05/06) | M | Unblocks 4 and 5 |
-| 3 | FBP JSON format (C9) | S | Needs nothing else |
-| 4 | [Host contract stage 2](2026-12-07-host-runtime-contract.md) | L | After 2 |
-| 5 | KHR_interactivity format (C9) | L | After 2 |
-| 6 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
+| 1 | [Lifecycle and custom events](../ideas/cards/FLW-05-lifecycle-and-custom-events.md) (FLW-05/06) | M | Unblocks 3 and 4 |
+| 2 | FBP JSON format (C9) | S | Needs nothing else |
+| 3 | [Host contract stage 2](2026-12-07-host-runtime-contract.md) | L | After 1 |
+| 4 | KHR_interactivity format (C9) | L | After 1 |
+| 5 | Node-RED runner as its own app (C6, [decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)) | L | Its safety step, C5, is done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)) |
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
@@ -457,7 +456,7 @@ Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priori
 
 **Drag panning (2026-12-20), done on `LG/dev`:** dragging nodes, reroutes or a group pans the view at the canvas edge and with Space held, with the items kept under the pointer (`LiteGraph.Canvas.DragPan.*`, on). `LGraphCanvas._edgePan` is now shared with link-drag edge panning. Covered by [test/drag-pan.test.js](../../test/drag-pan.test.js).
 
-**Next feedback (2026-12-18):** [editor feedback plan](2026-12-18-editor-feedback-tooltips-links-search.md) (HMD-09 to HMD-14) and [node families plan](2026-12-18-node-class-hierarchy.md) (HMD-15). Item 1 (the two bugs, HMD-14) done 2026-12-18 on `LG/dev`: sockets without a value keep their name, socket cards sit beside the socket, cards hide while a context menu is open; Jest covers it, no dedicated smoke step yet. Items 2–7 done 2026-12-19 ([record](../executions/2026-12-19-editor-feedback-items-2-7.md)), with nearby-only snapping and a setting for each behaviour; open: a link-centre drag into empty space deletes the link even if the menu is dismissed. HMD-15 (node families) is accepted, all six steps (2026-12-30). **2026-12-19 feedback (HMD-16), done:** menus fit and wheel-scroll, custom outputs and output widgets behind `LiteGraph.Node.CustomOutputs` (off), event-output buttons fire, `widget/color`, the link menu on right click, Jump ranking ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)).
+**Next feedback (2026-12-18):** [editor feedback plan](2026-12-18-editor-feedback-tooltips-links-search.md) (HMD-09 to HMD-14) and [node families plan](2026-12-18-node-class-hierarchy.md) (HMD-15). Item 1 (the two bugs, HMD-14) done 2026-12-18 on `LG/dev`: sockets without a value keep their name, socket cards sit beside the socket, cards hide while a context menu is open; Jest covers it, no dedicated smoke step yet. Items 2–7 done 2026-12-19 ([record](../executions/2026-12-19-editor-feedback-items-2-7.md)), with nearby-only snapping and a setting for each behaviour; open: a link-centre drag into empty space deletes the link even if the menu is dismissed. HMD-15 (node families) done 2026-12-30 ([record](../executions/2026-12-30-operator-nodes.md)). **2026-12-19 feedback (HMD-16), done:** menus fit and wheel-scroll, custom outputs and output widgets behind `LiteGraph.Node.CustomOutputs` (off), event-output buttons fire, `widget/color`, the link menu on right click, Jump ranking ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)).
 
 **Feedback of 2026-12-24 (HMD-17 and HMD-18 done):** slot click areas, search order, menu keys, removing exposed inputs and widgets, a smallest node size, Details and tooltips after a removal, and the draft bar are fixed ([record](../executions/2026-12-24-editor-feedback.md)). Variables that are easy to switch and rename, 29 everyday nodes, a choice of what collapsed nodes show and controls in Live mode followed ([plan](2026-12-24-everyday-nodes-and-live-mode.md), [record](../executions/2026-12-24-everyday-nodes-and-live-mode.md)).
 

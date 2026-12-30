@@ -248,3 +248,24 @@ void [interopKept, workbench.setPack('mine', true), workbench.activePacks, workb
 workbench.setFormat('node-red');
 workbench.dispose();
 void [removePalette, interopTypes, Interop.write(new LGraph(), { format: 'node-red', complete: true, verify: true }).text];
+
+// a pack's own operator node, and one that builds on a built-in family
+const distances = new LiteGraph.OperatorFamily({
+    straight: { run: Math.hypot, label: "Straight line", aliases: ["euclidean"], call: true },
+    blocks: (a: number, b: number) => Math.abs(a) + Math.abs(b),
+}, { unknown: (a: number) => a });
+class Distance extends LiteGraph.OperatorNode {
+    static operators = distances.extend({ widest: Math.max });
+    static operatorLabel = "how";
+    static def = {
+        display_name: "Distance",
+        keywords: distances.words(),
+        properties: { A: 3, B: 4, OP: distances.property("straight") },
+        inputs: [{ name: "A", type: "number", property: "A" }, { name: "B", type: "number", property: "B" }],
+        outputs: [{ name: "distance", type: "number" }],
+    };
+    onDrawBackground(ctx: CanvasRenderingContext2D): void { this.drawOperator(ctx); }
+}
+LiteGraph.registerNodeType("acme/distance", Distance);
+// @ts-expect-error an operator needs a run function
+new LiteGraph.OperatorFamily({ blocks: { label: "City blocks" } });

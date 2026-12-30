@@ -33,10 +33,6 @@ const COMPILED_COMPARE = {
     "A==B": (a, b) => a == b, "A!=B": (a, b) => a != b, "A>B": (a, b) => a > b,
     "A<B": (a, b) => a < b, "A<=B": (a, b) => a <= b, "A>=B": (a, b) => a >= b,
 };
-const COMPILED_CONDITION = {
-    ">": (a, b) => a > b, "<": (a, b) => a < b, "==": (a, b) => a == b, "!=": (a, b) => a != b, "<=": (a, b) => a <= b,
-    ">=": (a, b) => a >= b, "||": (a, b) => Boolean(a || b), "&&": (a, b) => Boolean(a && b),
-};
 const COMPILED_TRIGONOMETRY = ["sin", "cos", "tan", "asin", "acos", "atan"];
 
 function compiledSameValue(a, b) {
@@ -154,8 +150,7 @@ export const BUILTIN_COMPILED_FORMS = Object.freeze({
         return (v) => { const x = v[a] ?? 0; v[out] = node._value = node._value == null ? x : node._value * (1 - f) + x * f; };
     } },
     "math/operation": { closure: (node, io) => {
-        const { funcs } = node.constructor, { OP } = node.properties;
-        const run = Object.hasOwn(funcs, OP) ? funcs[OP] : node._func, a = io.inOr("A"), b = io.inOr("B"), out = io.out(0);
+        const run = node.constructor.operators.find(node.properties.OP), a = io.inOr("A"), b = io.inOr("B"), out = io.out(0);
         return (v) => {
             const A = v[a], B = v[b];
             if (typeof A === "number" && B != null) v[out] = run(A, B);
@@ -178,7 +173,7 @@ export const BUILTIN_COMPILED_FORMS = Object.freeze({
         return (v) => { const A = Number(v[a]), B = Number(v[b]); for (const [run, out] of parts) v[out] = run(A, B); };
     } },
     "math/condition": { closure: (node, io) => {
-        const run = Object.hasOwn(COMPILED_CONDITION, node.properties.OP) ? COMPILED_CONDITION[node.properties.OP] : () => true;
+        const run = node.constructor.operators.find(node.properties.OP);
         const a = io.inOr("A"), b = io.inOr("B"), yes = io.out(0), no = io.out(1);
         return (v) => { const result = run(v[a], v[b]); v[yes] = result; v[no] = !result; };
     } },

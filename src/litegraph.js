@@ -24,6 +24,7 @@ import { PanelBuilder, defaultPanelEditors } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
 import { PackRegistry } from "./packs.js";
 import { NodeDefinitions } from "./nodedefs.js";
+import { OperatorFamily, OperatorNode } from "./operators.js";
 import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
@@ -107,6 +108,8 @@ export class LiteGraphClass {
     ContextMenu = null;
     // ContextMenu = function(){ return new ContextMenuClass(...arguments); };
     CallbackHandler = null; //CallbackHandler;
+    OperatorFamily = null; //OperatorFamily;
+    OperatorNode = null; //OperatorNode;
 
     CANVAS_GRID_SIZE = 10;
     NODE_TITLE_HEIGHT = 30;
@@ -360,6 +363,10 @@ export class LiteGraphClass {
             this.ContextMenu = function(){ return new ContextMenu(...arguments); };
         }
         this.CallbackHandler = CallbackHandler;
+        this.OperatorFamily = OperatorFamily;
+        this.OperatorNode = OperatorNode;
+        // here, because the modules import each other: LGraphNode may not exist yet when OperatorNode does
+        Object.setPrototypeOf(OperatorNode.prototype, LGraphNode.prototype);
         this.ExecutionState = ExecutionState;
         this.ExecutionEngine = ExecutionEngine;
         this.FixedStepper = FixedStepper;
