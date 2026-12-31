@@ -28,7 +28,7 @@ Five bundled extensions and one core class close the quality-of-life line of the
 
 ## Fixed on the way
 
-An editor page loads the core twice, as a bundle and from `src/`, around one `LiteGraph` object. `InvalidData` and `NamedEvents` kept their records per copy. In the editor, a data problem reported before the diagnostics store was first read stayed out of it, and `graph.triggerNamedEvent` could miss receivers of the other copy. Both records now live on `LiteGraph`. The browser step for the Problems panel found it; `test/two-core-copies.test.js` covers both.
+An editor page loads the core twice, as a bundle and from `src/`, around one `LiteGraph` object. `InvalidData` and `NamedEvents` kept their records per copy. In the editor, a data problem reported before the diagnostics store was first read stayed out of it, and `graph.callEvent` could miss receivers of the other copy. Both records now live on `LiteGraph`. The browser step for the Problems panel found it; `test/two-core-copies.test.js` covers both.
 
 ## Not done
 
