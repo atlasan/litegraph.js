@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2026-12-31 | [0.18.3-rc.6 release candidate](2026-12-31-release-rc6.md) | `9558cf83`: version, 20-file milestone, full local CI pass; merge to `master` and tag wait for approval |
 | 2026-12-31 | [Step rates, compile scope and runner executables](2026-12-31-step-rates-and-compile-scope.md) | Spare worker on by default, optional step rates with presets, compiling by type or pack, the runner as a Bun executable of three kinds |
 | 2026-12-31 | [WebSocket security update](2026-12-31-ws-security-update.md) | `ws` 8.23.4 throughout the tree; four advisories fixed, clean audit |
 | 2026-12-31 | [Open checks of the glTF format and the Node-RED runner](2026-12-31-interop-open-checks.md) | Repairs of invalid glTF graphs are reported; the runner refuses Bun, where Node-RED fails silently |
