@@ -60,7 +60,7 @@ An idle graph went from 22% to 9% at 60 in the same run. The time per step rises
 
 ## Verification
 
-The local CI line is added with the run below.
+`Local-CI: pass 2cb8d16 node22.23.4 jest 2596/2598 int 348/353 browser 55/55 execution parity 5/5 snapshot ok pack bun 11/11, node 11/11 bun 348/353 perf 38/38`
 
 - New tests: `test/step-pacer.test.js`; chosen nodes against the engine on random graphs (`tools/tests/compile-mixed.test.mjs`); rates, scopes and the default spare worker (`runner.test.mjs`); paths inside executables (`app-root.test.mjs`).
 - `check:native --quick`: every kind of executable runs a compiled graph at 60 steps a second, serves its page and nothing outside it, and refuses a foreign Host, a foreign Origin and a denied node. It ends red for the two counts of compiler findings that were over budget before (P8), now 4591 and 1180.
