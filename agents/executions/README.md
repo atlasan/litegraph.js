@@ -7,6 +7,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | Date | Record | Status |
 |---|---|---|
 | 2026-12-31 | [Step rates, compile scope and runner executables](2026-12-31-step-rates-and-compile-scope.md) | Spare worker on by default, optional step rates with presets, compiling by type or pack, the runner as a Bun executable of three kinds |
+| 2026-12-31 | [WebSocket security update](2026-12-31-ws-security-update.md) | `ws` 8.23.4 throughout the tree; four advisories fixed, clean audit |
 | 2026-12-31 | [Open checks of the glTF format and the Node-RED runner](2026-12-31-interop-open-checks.md) | Repairs of invalid glTF graphs are reported; the runner refuses Bun, where Node-RED fails silently |
 | 2026-12-30 | [Performance follow-up](2026-12-30-performance-follow-up.md) | Lost nodes and deep pulls fixed, small undo entries, spare and compiled runner workers, performance in the local CI |
 | 2026-12-30 | [Performance suite and faster paths](2026-12-30-performance.md) | Suite for Node.js, Bun, compiled, Firefox and the runner; faster steps, edits, loading, undo and drawing; same results |
