@@ -1,0 +1,82 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "node-red-contrib-moment",
+   "version": "5.0.0",
+   "license": "Apache-2.0"
+  }
+ ],
+ "types": [
+  {
+   "type": "moment",
+   "title": "Date/Time Formatter",
+   "category": "formats",
+   "module": "node-red-contrib-moment",
+   "color": "#E6E0F8",
+   "description": "Convert date/time object or string to nicely formatted text or date/time object.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "topic": {
+     "value": ""
+    },
+    "input": {
+     "value": ""
+    },
+    "inputType": {
+     "value": "msg"
+    },
+    "inTz": {
+     "value": ""
+    },
+    "adjAmount": {
+     "value": 0
+    },
+    "adjType": {
+     "value": "days"
+    },
+    "adjDir": {
+     "value": "add"
+    },
+    "format": {
+     "value": ""
+    },
+    "locale": {
+     "value": ""
+    },
+    "output": {
+     "value": ""
+    },
+    "outputType": {
+     "value": "msg"
+    },
+    "outTz": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "humanizer",
+   "title": "humanizer",
+   "category": "formats",
+   "module": "node-red-contrib-moment",
+   "color": "#E6E0F8",
+   "description": "Humanize timespans in seconds.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "input": {
+     "value": ""
+    }
+   }
+  }
+ ]
+}

@@ -69,6 +69,17 @@
         { "id": "ctx-boolean-not", "query": "not", "context": { "from": "output", "type": "boolean" }, "first": "logic/NOT", "status": "pass" },
         { "id": "ctx-string-upper", "query": "upper", "context": { "from": "output", "type": "string" }, "first": "string/toUpperCase", "status": "pass" },
         { "id": "ctx-wants-boolean-and", "query": "and", "context": { "from": "input", "type": "boolean" }, "first": "logic/AND", "status": "pass" },
-        { "id": "ctx-event-delay", "query": "delay", "context": { "from": "output", "type": "event" }, "first": "events/delay", "status": "pass" }
+        { "id": "ctx-event-delay", "query": "delay", "context": { "from": "output", "type": "event" }, "first": "events/delay", "status": "pass" },
+        { "id": "common-num", "query": "num", "top": ["widget/number", "basic/const"], "status": "pass" },
+        { "id": "common-number", "query": "number", "top": ["widget/number", "basic/const"], "status": "pass" },
+        { "id": "common-int", "query": "int", "first": "basic/const", "status": "pass" },
+        { "id": "common-float", "query": "float", "first": "basic/const", "status": "pass" },
+        { "id": "common-str", "query": "str", "first": "basic/string", "status": "pass" },
+        { "id": "common-text", "query": "text", "first": "basic/string", "status": "pass" },
+        { "id": "common-obj", "query": "obj", "first": "basic/object", "status": "pass" },
+        { "id": "common-list", "query": "list", "first": "basic/array", "status": "pass" },
+        { "id": "common-set", "query": "set", "first": "basic/variable", "status": "pass" },
+        { "id": "common-get", "query": "get", "first": "basic/variable", "status": "pass" },
+        { "id": "common-switch", "query": "switch", "first": "events/switch", "status": "pass" }
     ]
 }

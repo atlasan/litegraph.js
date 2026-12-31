@@ -592,8 +592,10 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     execSlotLayoutName(): string | ExecSlotLayout;
     /** declares the execution needs of registered types (in-class form: static def.execution) */
     declareNodeExecution(types: string | string[], execution: NodeExecutionDeclaration): void;
-    /** appends search tags and keywords to registered types (the in-class form is `static tags` / `static keywords`) */
-    declareNodeSearch(types: string | string[], search?: { tags?: string[]; keywords?: string[] }): void;
+    /** appends search tags and keywords to registered types (the in-class form is `static tags` / `static keywords`); `common` sets how basic they are */
+    declareNodeSearch(types: string | string[], search?: { tags?: string[]; keywords?: string[]; common?: number | boolean }): void;
+    /** a definition's `common` as a number from 0 to 1 */
+    normalizeCommon(value: unknown): number;
     /** tags a definition earns from its declarations: pure, volatile, ticks, loop, branches, event */
     deriveNodeTags(def: object, execution: Readonly<NodeExecutionDeclaration> | null): string[];
     /** the modes a node may use under its graph's model */
@@ -1208,6 +1210,10 @@ export declare class LGraphNode {
     /** sets the execution status; null clears it */
     setExecutionStatus(status: ExecutionStatus | null, message?: string): ExecutionStateMessage | null;
     getTitle(): string;
+    /** the title a rename starts from: the title, or the property a type names in `static titleProperty` */
+    getEditableTitle(): string;
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title: string): void;
     /** Optional custom summary in place of a collapsed control. */
     getCollapsedText?(): string;
     /** sets the value of a property */
@@ -1425,6 +1431,18 @@ export declare class LGraphNode {
     attachSlotWidget(input: boolean, index: number, options?: { widget?: IWidget; type?: string; value?: unknown }): IWidget | null;
     exposeSlotValue(input: boolean, name: string, widget?: IWidget, slotType?: string): INodeInputSlot | INodeOutputSlot | null;
     bindPropertyWidget(property: string, widget?: IWidget): IWidget | null;
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input: boolean, name: string, widget?: IWidget): INodeInputSlot | INodeOutputSlot | null;
+    /** removes the slot exposeSlotValue added, with its links; false for a slot of the node type */
+    unexposeSlotValue(input: boolean, name: string, widget?: IWidget): boolean;
+    /** true when a property's widget was added in the editor */
+    isPropertyWidgetRemovable(property: string): boolean;
+    /** removes the widget bindPropertyWidget added; the property keeps its value */
+    removePropertyWidget(property: string): boolean;
+    /** how far the node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit(): "free" | "slots" | "content";
+    /** the smallest size a resize by hand may give, or null for no limit */
+    getMinResize(limit?: "free" | "slots" | "content"): number[] | null;
     /** adds an input on the widget's row; while linked the widget is disabled and the link drives it */
     addWidgetInput(widgetOrName: IWidget | string, type?: string): INodeInputSlot | null;
     /** the linked input's data when connected, else the widget value */
@@ -1445,10 +1463,15 @@ export declare class LGraphNode {
         margin?: number,
         skipTitle?: boolean
     ): boolean;
-    /** checks if a point is inside a node slot, and returns info about which slot */
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin(): number;
+    /** the box a slot is drawn in, relative to its connection point: [left, top, right, bottom] */
+    getSlotDrawBounds(isInput: boolean, slot: INodeSlot, out?: number[]): number[];
+    /** the nearest slot whose drawing, grown by `margin` graph units (default: the setting `LiteGraph.Canvas.SlotHitMargin`), holds the point */
     getSlotInPosition(
         x: number,
-        y: number
+        y: number,
+        margin?: number
     ): {
         input?: INodeInputSlot;
         output?: INodeOutputSlot;
@@ -2023,6 +2046,14 @@ export declare class LGraphCanvas {
         }
     >;
     static link_type_colors: Record<string, string>;
+    /** a darker shade of a hex colour, as unconnected slots use it */
+    static dimColor(color: string): string;
+    /** whether slots are coloured by type (setting LiteGraph.Canvas.SlotTypeColors) */
+    slotTypeColors(): boolean;
+    /** the fill colour of a slot: its own colours, the palettes by type, then its declared or resolved type's colour */
+    slotFillColor(node: LGraphNode, slot: INodeSlot, isInput: boolean, typeColors?: boolean): string;
+    /** the link colour of a slot's declared or resolved type, or null */
+    slotTypeColor(node: LGraphNode, slot: INodeSlot, isInput: boolean): string | null;
     static gradients: object;
     /** -1 (default): the setting LiteGraph.Search.Limit decides */
     static search_limit: number;
@@ -3296,6 +3327,8 @@ export interface NodeTypeDefinition {
     search_aliases?: string[];
     tags?: string[];
     keywords?: string[];
+    /** how basic the node is for search: 1 (or true) a primitive, 0.25 an everyday node, 0 (default) the rest */
+    common?: number | boolean;
     capabilities?: string[];
     deprecated?: boolean;
     experimental?: boolean;
@@ -3326,6 +3359,8 @@ export interface NodeDefinition {
     tags: readonly string[];
     /** lower-case searchable synonyms, not shown */
     keywords: readonly string[];
+    /** how basic the node is for search, 0 to 1 (1: a primitive, 0.25: an everyday node) */
+    common: number;
     /** what the type needs from its runtime: "browser", "node", "webgl", "audio", "midi", "dom", "network", "sys", or custom */
     capabilities: readonly string[];
     deprecated: boolean;
@@ -4135,6 +4170,10 @@ export declare class PanelBuilder {
     /** builds the node details panel */
     static showNode(canvas: LGraphCanvas, node: LGraphNode): PanelElement;
     static extraEditors(): Record<string, PanelEditor>;
+    /** choices of any shape LiteGraph allows (array, enum object, function, built-in source name) as `{value, label}`; never throws */
+    static normalizeChoices(source: unknown, ctx?: { target?: LGraphNode; name?: string; options?: object }): { value: string; label: string }[];
+    /** offers `choices` (any shape `normalizeChoices` takes) while typing in `input` */
+    static suggest(input: HTMLInputElement, choices: unknown, ctx?: { target?: LGraphNode; name?: string; options?: object }): void;
 }
 /** Places panels: docking side and width (settings LiteGraph.Panel.Side / Width), resize handle. */
 export declare class PanelHost {
@@ -4408,6 +4447,8 @@ export interface NodeSearchRankState {
     /** the definition of the node a link comes from */
     source: NodeDefinition | null;
     usage: NodeSearchUsageSnapshot;
+    /** points of a primitive; 0 when LiteGraph.Search.CommonFirst is off */
+    common: number;
     rankers: Array<{ id: string; rank(def: NodeDefinition, state: NodeSearchRankState): number; weight: number }>;
 }
 /** Favourites, recents (the palette's settings) and frecency counts (LiteGraph.Search.Usage); LiteGraph.nodeSearch.usage. */
@@ -4479,6 +4520,8 @@ export interface NodeSearchResult {
     provider?: string; item?: NodeSearchItem;
     /** matched character ranges of the title */
     ranges: Array<[number, number]>;
+    /** the definition's `common`, and the share of the words that match the node's own name (set while common nodes rank) */
+    common?: number; named?: number;
     /** with a context: the slot to connect (index -1 when only its type is known), null in the "other" group */
     slot?: Readonly<NodeSearchSlot> | null;
     /** with several contexts: the slot for each (null where it does not connect) */
@@ -4524,7 +4567,7 @@ export declare class NodeSearch {
     /** adds a `prefix:value` filter; built-ins cannot be replaced */
     registerQueryPrefix(prefix: string, spec: { describe?: string; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean; values?(): string[] }): () => void;
     listQueryPrefixes(): Array<{ prefix: string; describe: string; builtin: boolean; values: string[] | null }>;
-    /** default weights: per field (title, type, aliases, tags, keywords, category, pack, description); points for `context` (per slot grade), `sameCategory`, `samePack`, `favorite`, `recent`, `frequent`; penalties `deprecated`, `experimental` */
+    /** default weights: per field (title, type, aliases, tags, keywords, category, pack, description); points for `context` (per slot grade), `sameCategory`, `samePack`, `favorite`, `recent`, `frequent`, `common`; penalties `deprecated`, `experimental` */
     static readonly WEIGHTS: Readonly<Record<string, number>>;
     /** named weight sets: balanced, strict (no fuzzy, no habits), habit */
     static readonly PRESETS: Readonly<Record<string, Readonly<{ fuzzy?: NodeSearchFuzzy; weights: Readonly<Record<string, number>> }>>>;

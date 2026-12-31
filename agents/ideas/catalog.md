@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-12-23 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-25 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -41,6 +41,10 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-23 | Multi-format interop: paste, open, round-trip and convert graphs of Unreal, Node-RED, React Flow, Rete and others through one optional format registry ([plan](../plans/2026-12-23-multi-format-interop.md)) | P10 P3 P5 P8 | ext | L | adapt | promoted | X-05, X-06, CFY-35, 3D-01, 3D-08, USE-11; [research](../memories/research/2026-12-23-node-editor-formats.md) |
 | X-25 | Compiled execution plan: an eligible graph becomes pre-resolved closures, opt-in, falling back to the engine ([plan](../plans/2026-12-23-native-compilation.md) A3 to A6) | P8 P10 | core | L | — | promoted | X-06, FLW models |
 | X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-25 |
+| X-26 | Compatibility editor: one page and an embeddable extension for working with another host's graphs ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C2) | P10 P8 P3 | ext | M | — | promoted | X-23; [area](landscape/node-editor-ecosystems.md) |
+| X-27 | Palette files: one data format for the node lists of Node-RED, ComfyUI, FBP runtimes and learned Unreal nodes ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C1) | P10 P1 P8 | io | M | adapt | promoted | X-05, CFY-33 |
+| X-28 | Pack hosts: run unmodified nodes of a JavaScript host in the runner, Node-RED first ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C5, C6; [probe](../../experiments/foreign-packs/README.md)) | P8 P5 | runtime | L | adapt | investigated | X-23, BUN-01 |
+| X-29 | Live connection to a running host: load, deploy and follow (Node-RED, ComfyUI) | P8 P1 | proto | L | ref | seed | X-01, X-28; needs a security proposal |
 
 ## Census of litegraph users (`USE`)
 
@@ -397,3 +401,7 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | HMD-14 | Socket values that were never computed keep the socket label; hover cards avoid the hovered element and open menus ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | S | — | promoted |
 | HMD-15 | Node families and class hierarchy: operator tables, search variants, documented base classes; greater/less discoverable ([card](cards/HMD-15-node-class-hierarchy.md), [plan](../plans/2026-12-18-node-class-hierarchy.md)) | P9 P10 | core | L | — | sketched |
 | HMD-16 | Editor feedback 2026-12-19: wheel-scrolled menus that fit small screens, custom outputs and output widgets off by default (event outputs fire from a button), a Color widget node, the current link menu on right click, Jump ranking for large graphs ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)) | P9 P10 | core | M | — | done |
+| HMD-17 | Editor feedback 2026-12-24: closer slot click areas, exact names first in search, menu keys skip separators, removing exposed inputs and widgets, a smallest node size, Details and tooltips after a removal, a draft bar that leaves ([record](../executions/2026-12-24-editor-feedback.md)) | P9 P10 | core | M | — | done |
+| HMD-18 | Variables that are easy to switch, rename and find, the missing everyday nodes, better collapsed nodes, controls in Live mode ([plan](../plans/2026-12-24-everyday-nodes-and-live-mode.md), [record](../executions/2026-12-24-everyday-nodes-and-live-mode.md)) | P9 P10 | core | L | — | done |
+| HMD-19 | Editor feedback 2026-12-24 (second batch): property choices of every shape (the Properties menu crashed on functions), Alt + drag clone as a setting, slot colours by declared or resolved type, a larger slot name in hover cards without a placeholder ([record](../executions/2026-12-24-editor-feedback-2.md)) | P9 P10 | core | S | — | done |
+| HMD-20 | Copy values and data out of a graph in view-only and Live mode: text, numbers, paths, images, file contents and whole data packs, to the clipboard or a file ([card](cards/HMD-20-copy-values-out.md)) | P9 P10 | core | M | — | seed |

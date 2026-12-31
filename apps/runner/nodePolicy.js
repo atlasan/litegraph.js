@@ -42,6 +42,9 @@ export const DENIED_FAMILIES = Object.freeze({
   'databases': { description: 'connect to databases with credentials from the workflow', types: [
     'mysql/connection', 'mysql/query', 'mysql/insert', 'mysql/update', 'mysql/delete', 'mysql/transaction',
   ] },
+  'patterns': { description: 'run regular expressions from the workflow, which can block the runner for a long time', types: [
+    'string/match_pattern', 'string/replace_pattern',
+  ] },
   'remote-code': { description: 'load or register remote code, or compile code without allow_scripts', types: [
     'libraries/load', 'libraries/register', 'libraries/search_CDN_lib', 'geometry/eval',
   ] },

@@ -24,6 +24,7 @@ The full analysis is in [ComfyUI LiteGraph relationship study](../../agents/memo
 | `probe_subgraphs.mjs` | Subgraph definitions (Wave 3a): our exports and the ComfyUI subgraph workflows in `fixtures/subgraphs/`, validated as given, after import → export, and after an edit |
 | `probe_subgraph_content.mjs` | What a subgraph round trip keeps: definitions, node data, instance fields |
 | `probe_feature_fidelity.mjs` | `node probe_feature_fidelity.mjs <ComfyUI_frontend checkout> [--documents]`: reads the checkout's litegraph and browser-test fixtures as JSON only, round-trips each through `ComfyInterop` in its own and the other format version, and prints one JSON line per file with the field groups that changed (groups, nodes, wires, slots, widgets, reroutes, link presentation, subgraph ports). Differences are observations; it exits 1 only when an import fails unexpectedly. Two synthetic cases cover both link-presentation encodings |
+| `probe_interop_format.mjs` | The format `comfyui` of the interop module on every workflow in `fixtures/`: unchanged, edited, twice in one graph and kept; and a workflow built from `test/fixtures/interop/comfyui-object-info.json`. Checked with the schema, and that slots and links agree. Needs a build |
 
 ## Not included, on purpose
 

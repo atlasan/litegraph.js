@@ -355,7 +355,7 @@ describe('hover cards and socket labels before a run', () => {
         return { ...ctx, target };
     }
 
-    test('a link with no value yet keeps the socket name and the card says "no value yet"', () => {
+    test('a link with no value yet keeps the socket name and the card shows only the name', () => {
         const { graph, canvas, node, target } = linked();
         LiteGraph.settings.set('LiteGraph.Canvas.SocketValueDisplay', 'always');
         try {
@@ -370,7 +370,7 @@ describe('hover cards and socket labels before a run', () => {
         } finally {
             LiteGraph.settings.reset?.('LiteGraph.Canvas.SocketValueDisplay');
         }
-        expect(canvas.getSlotTooltipText({ node, output: node.outputs[0], slot: 0 })).toBe('out · number\nno value yet');
+        expect(canvas.getSlotTooltipText({ node, output: node.outputs[0], slot: 0 })).toBe('out · number');
         node.setOutputData(0, null);
         expect(canvas.getSlotTooltipText({ node, output: node.outputs[0], slot: 0 })).toBe('out · number\nnull');
     });
@@ -418,7 +418,8 @@ describe('hover cards and socket labels before a run', () => {
             return { rect: calls.find(([name]) => name === 'roundRect'), text: calls.filter(([op]) => op === 'fillText').map(([, t]) => t) };
         };
         const before = card(node, { node, output: node.outputs[0], slot: 0 });
-        expect(before.text).toEqual(expect.arrayContaining(['out', 'number', 'no value yet']));
+        expect(before.text).toEqual(expect.arrayContaining(['out', 'number']));
+        expect(before.text.join(' ')).not.toMatch(/no value/); // no value yet: the name only
         const [sx] = node.getConnectionPos(false, 0);
         expect(before.rect[1]).toBeGreaterThan(sx); // beside the output, outside the node
         node.setOutputData(0, 4);

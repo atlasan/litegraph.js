@@ -8,7 +8,7 @@ A pure validation pass, `LiteGraph.validateGraphData(data, options)` (module `sr
 
 - **Runner:** `apps/runner` executes pushed graphs. It has Origin/Host checks (`server/security.js`), a recursive node-type denylist with `@family` opt-ins (`nodePolicy.js`, `assertAllowedGraph`, roadmap D1) and a script lockdown. It does not check structure or size: the WebSocket has a 4 MiB `maxPayload`, a workflow file has no limit, and `LGraph.configure` copies every key it finds.
 - **Why fields matter:** `LGraph._configure` assigns every top-level key (`this[i] = data[i]`), and `LGraphNode.configure` assigns every node key, calling `configure()` on an existing object (a node key `graph` reconfigures the parent graph). A document can therefore overwrite methods (`runStep`, `onExecute`), runtime state (`_nodes`, `status`, `libraries`) or the prototype (`__proto__`). A pushed graph must not.
-- **Existing pieces:** `graph.validateLinks({repair})` checks a *configured* graph; `LGraph.migrateModes` renumbers modes in place; `SubgraphDefs.toInline` materialises `definitions.subgraphs` ([decision 0001](../memories/decisions/0001-subgraph-definitions.md)), whose links use the virtual nodes -10 and -20.
+- **Existing pieces:** `graph.validateLinks({repair})` checks a *configured* graph; `LGraph.migrateModes` renumbers modes in place; `SubgraphDefs.toInline` materialises `definitions.subgraphs` ([decision 0001](../memories/decisions/0001-subgraph-document-format.md)), whose links use the virtual nodes -10 and -20.
 - Codebase map: [codebase](../memories/codebase/README.md).
 
 ## Design choices (recommendation taken)

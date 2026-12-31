@@ -1,0 +1,30 @@
+{
+ "litegraph_palette": 1,
+ "format": "json-canvas",
+ "types": [
+  {
+   "id": "new:text",
+   "type": "text",
+   "title": "Text card",
+   "category": "cards",
+   "description": "Text, written in Markdown",
+   "sample": "{\"nodes\": [{\"id\": \"text\", \"type\": \"text\", \"text\": \"New card\", \"x\": 0, \"y\": 0, \"width\": 250, \"height\": 120}], \"edges\": []}"
+  },
+  {
+   "id": "new:link",
+   "type": "link",
+   "title": "Web page",
+   "category": "cards",
+   "description": "A page by its address",
+   "sample": "{\"nodes\": [{\"id\": \"link\", \"type\": \"link\", \"url\": \"https://example.com\", \"width\": 400, \"height\": 300, \"x\": 0, \"y\": 0}], \"edges\": []}"
+  },
+  {
+   "id": "new:file",
+   "type": "file",
+   "title": "File",
+   "category": "cards",
+   "description": "A file of the vault by its path",
+   "sample": "{\"nodes\": [{\"id\": \"file\", \"type\": \"file\", \"file\": \"Note.md\", \"width\": 400, \"height\": 300, \"x\": 0, \"y\": 0}], \"edges\": []}"
+  }
+ ]
+}

@@ -48,7 +48,11 @@ export declare class DraftAutosave {
     start(): this;
     schedule(): void;
     save(force?: boolean): boolean;
-    load(): Draft | null;
+    load(key?: string): Draft | null;
+    /** keeps a copy of an earlier session's draft, out of reach of save() */
+    keep(draft: Draft): void;
+    loadKept(): Draft | null;
+    clearKept(): void;
     clear(): void;
     dispose(): void;
 }

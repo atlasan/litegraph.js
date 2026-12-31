@@ -13,6 +13,7 @@ export const EXTRA_STEPS = {
   audit: { title: 'npm audit --omit=dev', advisory: false },
   pack: { title: 'npm pack, installed with --omit=optional, entries checked', advisory: false },
   comfy: { title: 'ComfyUI probes (experiments/comfy-interop, when present)', advisory: false },
+  nodered: { title: 'Flows built here in a real Node-RED (experiments/foreign-packs, when its packages are present)', advisory: false },
   bun: { title: 'Bun: bun test --isolate tools/tests and the launcher', advisory: false },
   perf: { title: 'Performance: allocations within tools/bench/budgets.json', advisory: false },
   bench: { title: 'Performance: times against the last release tag', advisory: true },
@@ -62,7 +63,7 @@ Commands:
 
 Run options:
   --jobs N, -j N         refs run at the same time (default 2)
-  --audit --pack --comfy --bun --perf --bench, or --with audit,pack,...   optional steps; --full for all of them
+  --audit --pack --comfy --nodered --bun --perf --bench, or --with audit,pack,...   optional steps; --full for all of them
   --keep                 keep the work clone (default: removed when the run passes, kept when it fails)
   --note                 also add the git note; --pr N / --issue N print the comment command
   --post                 with --pr / --issue: post the comment with gh
@@ -101,7 +102,7 @@ export function parseArgs(argv, env = {}) {
     };
     switch (flag) {
       case '--jobs': case '-j': options.jobs = whole(flag, value()); break;
-      case '--audit': case '--pack': case '--comfy': case '--bun': case '--perf': case '--bench': options.extras.push(flag.slice(2)); break;
+      case '--audit': case '--pack': case '--comfy': case '--nodered': case '--bun': case '--perf': case '--bench': options.extras.push(flag.slice(2)); break;
       case '--with': options.extras.push(...value().split(',').map((s) => s.trim()).filter(Boolean)); break;
       case '--full': options.extras.push(...Object.keys(EXTRA_STEPS)); break;
       case '--keep': {
@@ -237,6 +238,12 @@ export function parseBench(log, ref = null) {
   return { cases, problems: [...text.matchAll(/^PROBLEM (.*)$/gm)].map((match) => match[1]), ref };
 }
 
+/** The last line of experiments/foreign-packs/check-authored.cjs. */
+export function parseNodeRed(log) {
+  const line = strip(log).match(/^authored flows in Node-RED (\S+): (\d+)\/(\d+) nodes made, (\d+\/\d+) answers/m);
+  return line ? { version: line[1], passed: Number(line[2]), total: Number(line[3]), answers: line[4] } : null;
+}
+
 /** The `fresh` step's `--stat` output: files that differ from the committed build. */
 export function parseFresh(log) {
   const files = strip(log).split('\n').map((line) => line.match(/^\s*(\S+)\s+\|/)).filter(Boolean).map((match) => match[1]);
@@ -279,6 +286,7 @@ export function summaryLine(report) {
     if (name === 'audit' && s.counts) detail = `${s.counts.vulnerabilities}`;
     if (name === 'pack' && s.counts) detail = packedCounts(s.counts);
     if (name === 'comfy' && s.counts?.schema) detail = `${s.counts.schema.passed}/${s.counts.schema.total}`;
+    if (name === 'nodered' && s.counts) detail = pair(s.counts);
     if (name === 'bun' && s.counts) detail = `${s.counts.passed}/${s.counts.total}${s.status !== 'pass' && s.advisory ? ' (advisory)' : ''}`;
     if ((name === 'perf' || name === 'bench') && s.counts) detail = `${s.counts.cases - s.counts.problems.length}/${s.counts.cases}${s.status !== 'pass' && s.advisory ? ' (advisory)' : ''}`;
     parts.push(`${name} ${detail}`);
@@ -314,6 +322,7 @@ function stepDetail(step) {
     case 'audit': return `${c.vulnerabilities} vulnerabilities`;
     case 'pack': return `${packedCounts(c)} checks; ${c.files ?? '?'} files, ${c.size ?? '?'}`;
     case 'comfy': return [c.schema && `schema ${pair(c.schema)}`, c.content && `${c.content.differing} of ${c.content.total} fixtures with a content difference`].filter(Boolean).join('; ');
+    case 'nodered': return `Node-RED ${c.version}: ${pair(c)} node types made, ${c.answers} answers of the wired flow`;
     case 'bun': return `bun test ${pair(c)}${c.failed ? ` (${c.failed} failing${step.advisory ? '; advisory' : ''})` : ''}${c.launcher ? `, launcher ${c.launcher}` : ''}`;
     case 'perf': case 'bench': return `${c.cases} cases${c.ref ? ` against ${c.ref}` : ''}${c.problems.length ? `: ${c.problems.join('; ')}` : ''}`;
     default: return '';

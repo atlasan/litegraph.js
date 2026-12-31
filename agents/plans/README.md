@@ -5,16 +5,16 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 **Start here:** the [roadmap](roadmap.md) has the current waves, the branch model and the open decisions.
 
 - 2026-12-30: [Performance: what to do next](2026-12-30-performance-next.md) — in progress; the first fixes are done, the runner's defaults need a decision, cached node pictures a prototype.
-
+- 2026-12-25: [Compatibility editor and foreign node packs](2026-12-25-compatibility-editor-and-packs.md) — C1 to C3, C8 and part of C4 done, the rest proposed; palettes made from a host's own node list, an editor page for other hosts' graphs, Unreal write-back, and Node-RED packs running in the runner.
 - 2026-12-23: [Read and write other node editors' graphs](2026-12-23-multi-format-interop.md) — accepted, I1, I2 and I3 except Unreal write-back done; paste, round trip, host nodes and conversion for Unreal, Node-RED, React Flow, Rete and others, in independent steps.
 
 - 2026-12-06: [Node base unification](2026-12-06-node-base.md) — accepted; shared API and Basics first, then remaining built-in categories.
 
 - 2026-12-06: [Shared node edits and Basics lifecycle proposal](2026-12-06-node-base-lifecycle.md) — proposed; coherent property commits, hydration, file/Watch/console/script lifecycle and compatibility choices.
 
-- 2026-12-11: [RC0 review closure](2026-12-11-rc0-review-closure.md) — proposed; canonical behavior adoption, host artifact publication, kept-owner cleanup and evidence precision.
+- 2026-12-11: [RC0 review closure](2026-12-11-rc0-review-closure.md) — done (R1 to R4, closed with RC1); canonical behavior adoption, host artifact publication, kept-owner cleanup and evidence precision.
 
-- 2026-12-18: [Editor feedback: tooltips, link drops, search symbols, group titles and Live mode](2026-12-18-editor-feedback-tooltips-links-search.md) — proposed; two socket-label and tooltip bugs first, then symbol search, tooltip profiles, link drop choices, group title overlay and Live mode visibility.
+- 2026-12-18: [Editor feedback: tooltips, link drops, search symbols, group titles and Live mode](2026-12-18-editor-feedback-tooltips-links-search.md) — done (items 1 to 7); two socket-label and tooltip bugs first, then symbol search, tooltip profiles, link drop choices, group title overlay and Live mode visibility.
 
 - 2026-12-18: [Node families and class hierarchy](2026-12-18-node-class-hierarchy.md) — proposed, to work on later; operator tables, search variants and documented base classes, without changing saved types.
 
@@ -32,6 +32,7 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 | Stage | Where | Content |
 |---|---|---|
+| 2026-12-24 | [Everyday nodes, variables, collapsed and Live mode](2026-12-24-everyday-nodes-and-live-mode.md): what the editor feedback asks for beyond fixes, with decisions to make | Implemented |
 | 2026-12-23 | [Native compilation](2026-12-23-native-compilation.md): engine hot-path fixes, an opt-in compiled execution plan, a JavaScript exporter, compiled runner and graph executables | in progress |
 | 2026-11-23 | [Human feedback usability first pass](2026-11-23-hmd-usability-first-pass.md): pack/section starter generator, six explained examples, boolean/auto-watch improvements and glyph slot labels; future contracts deferred | done ([execution](../executions/2026-11-24-hmd-usability-first-pass.md)) |
 | Idea | [ideas/](../ideas/README.md) | Problem or opportunity, purpose, source |

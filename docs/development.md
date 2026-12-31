@@ -204,7 +204,8 @@ npm run ci:local -- --full              # the same with npm: arguments after --
 | `snapshot` | Verifies that validation left the tracked bundle directories untouched. Older refs keep their original `fresh` check. | always |
 | `audit` | `npm audit --omit=dev` (needs the network) | `--audit` |
 | `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
-| `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
+| `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema, content, and the `comfyui` format of the interop module), copied into the clone; skipped when absent | `--comfy` |
+| `nodered` | Builds flows from the Node-RED node list and has a real Node-RED load and run them. Uses the packages in the git-ignored `experiments/foreign-packs/work/` ([how to install them](../experiments/foreign-packs/README.md)); skipped when absent | `--nodered` |
 | `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
 | `perf` | The performance suite's allocations against `tools/bench/budgets.json`. Over budget fails the run | `--perf` |
 | `bench` | The suite's times on Node.js against the last release tag, 3 rounds. A case is reported when its best and its middle round are over 1.3 times slower. Informs only, since times depend on what else the machine does. Leaves `bench.json` and `bench.html` in the run's folder | `--bench` |
@@ -366,6 +367,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | `apps/editor/editor_legacy_minimal.html` | Small upstream editor with Play, Step and workflow file controls |
 | `apps/editor/editor_embed.html` | Example host page with an editable LiteGraph canvas and manual execution |
 | `apps/node-pack/` | Example node pack in both authoring styles, on one graph ([tutorial](node-packs.md)) |
+| `apps/compat/` | Editor for graphs of other hosts, with the Node-RED node list ([guide](guide.md#create-nodes-of-another-editor)) |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |
 
 ### Shader acceptance

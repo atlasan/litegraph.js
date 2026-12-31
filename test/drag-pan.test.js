@@ -13,7 +13,8 @@ import { LGraphGroup } from '../src/lgraphgroup.js';
  */
 const SETTINGS = ['LiteGraph.Canvas.SnapToItems', 'LiteGraph.Canvas.DragPan.Enabled', 'LiteGraph.Canvas.DragPan.Distance',
     'LiteGraph.Canvas.DragPan.Acceleration', 'LiteGraph.Canvas.DragPan.Speed', 'LiteGraph.Canvas.DragPan.SpacePan',
-    'LiteGraph.Canvas.LinkPan.Acceleration', 'LiteGraph.Canvas.PanKey'];
+    'LiteGraph.Canvas.LinkPan.Acceleration', 'LiteGraph.Canvas.PanKey', 'LiteGraph.Canvas.AltDragClone',
+    'LiteGraph.Canvas.AltDragCloneKeepInputs'];
 
 let dom;
 let frames;
@@ -387,5 +388,99 @@ describe('a modifier as the pan key (LiteGraph.Canvas.PanKey)', () => {
         expect(ok.refused).toEqual([]);
         expect(LiteGraph.settings.get('LiteGraph.Canvas.PanKey')).toBe('space,shift');
         expect(LiteGraph.settings.load(JSON.stringify({ litegraph_settings: 1, values: { 'LiteGraph.Canvas.PanKey': 'f' } })).refused).toHaveLength(1);
+    });
+});
+
+describe('Alt + drag clones a node (LiteGraph.Canvas.AltDragClone)', () => {
+    const altDrag = (canvas, extra = {}) => {
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(450, 110, { altKey: true, ...extra }));
+        canvas.processMouseMove(ev(470, 130, { altKey: true, ...extra }));
+        canvas.processMouseMove(ev(500, 300, { altKey: true, ...extra }));
+        canvas.processMouseUp(ev(500, 300, { altKey: true, ...extra }));
+    };
+
+    test('on by default: the copy is added and dragged, the original stays', () => {
+        const { canvas, graph, dst } = setup();
+        const was = [...dst.pos];
+        altDrag(canvas);
+        expect(graph._nodes.length).toBe(3);
+        const copy = graph._nodes[2];
+        expect(copy.type).toBe('dp/dst');
+        expect([...dst.pos]).toEqual(was);
+        expect(copy.pos[1]).toBeGreaterThan(was[1] + 100);
+    });
+
+    test('with Shift the copy keeps the input links; KeepInputs off leaves it unconnected', () => {
+        const { canvas, graph, src, dst } = setup();
+        src.connect(0, dst, 1);
+        altDrag(canvas, { shiftKey: true });
+        expect(graph._nodes[2].inputs[1].link).not.toBeNull();
+        LiteGraph.settings.set('LiteGraph.Canvas.AltDragCloneKeepInputs', false);
+        altDrag(canvas, { shiftKey: true });
+        expect(graph._nodes[3].inputs[1].link).toBeNull();
+    });
+
+    test('off: Alt + drag moves the node itself; the legacy flag overrides the setting', () => {
+        const { canvas, graph, dst } = setup();
+        LiteGraph.settings.set('LiteGraph.Canvas.AltDragClone', false);
+        altDrag(canvas);
+        expect(graph._nodes.length).toBe(2);
+        expect(dst.pos[1]).toBeGreaterThan(200);
+        const legacy = LiteGraph.alt_drag_do_clone_nodes;
+        LiteGraph.alt_drag_do_clone_nodes = true;
+        dst.pos = [400, 100];
+        try {
+            altDrag(canvas);
+            expect(graph._nodes.length).toBe(3);
+        } finally {
+            LiteGraph.alt_drag_do_clone_nodes = legacy;
+        }
+    });
+
+    test('is one undo step, with or without the input links, and closes its transaction', () => {
+        for (const shiftKey of [false, true]) {
+            const { canvas, graph, src, dst } = setup();
+            src.connect(0, dst, 1);
+            const before = history(graph);
+            canvas.pointer.lastClick = null;
+            canvas.processMouseDown(ev(450, 110, { altKey: true, shiftKey }));
+            canvas.processMouseMove(ev(470, 130, { altKey: true, shiftKey }));
+            canvas.processMouseMove(ev(500, 300, { altKey: true, shiftKey }));
+            canvas.processMouseUp(ev(500, 300, { altKey: true, shiftKey }));
+            expect(graph._nodes).toHaveLength(3);
+            expect(graph.isInTransaction).toBe(false);
+            expect(history(graph) - before).toBe(1);
+            graph.actionHistoryBack();
+            expect(graph._nodes).toHaveLength(2);
+        }
+    });
+
+    test('a press without a drag and a cancelled drag are one undo step too', () => {
+        for (const end of ['click', 'cancel']) {
+            const { canvas, graph } = setup();
+            const before = history(graph);
+            canvas.pointer.lastClick = null;
+            canvas.processMouseDown(ev(450, 110, { altKey: true }));
+            if (end === 'cancel') {
+                canvas.processMouseMove(ev(500, 300, { altKey: true }));
+                canvas.pointer.cancel();
+            } else canvas.processMouseUp(ev(450, 110, { altKey: true }));
+            expect(graph.isInTransaction).toBe(false);
+            expect(graph._nodes).toHaveLength(3);
+            expect(history(graph) - before).toBe(1);
+        }
+    });
+
+    test('with node dragging off, the copy is still one undo step', () => {
+        const { canvas, graph } = setup();
+        canvas.allow_dragnodes = false;
+        const before = history(graph);
+        canvas.pointer.lastClick = null;
+        canvas.processMouseDown(ev(450, 110, { altKey: true }));
+        expect(graph.isInTransaction).toBe(false);
+        canvas.processMouseUp(ev(450, 110, { altKey: true }));
+        expect(graph._nodes).toHaveLength(3);
+        expect(history(graph) - before).toBe(1);
     });
 });

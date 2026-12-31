@@ -7,15 +7,15 @@ This page takes you from install to a running graph, in the browser and in Node.
 Install from this fork's Git tag. The installed package name remains `@litegraph/litegraph` for imports.
 
 ```sh
-npm install --ignore-scripts 'git+https://github.com/atlasan/litegraph.js.git#v0.18.1'
+npm install --ignore-scripts 'git+https://github.com/atlasan/litegraph.js.git#v0.18.3-rc.5'
 ```
 
-For a local release tarball, use `npm install --ignore-scripts ./litegraph-litegraph-0.18.1.tgz`.
+For a local release tarball, use `npm install --ignore-scripts ./litegraph-litegraph-0.18.3-rc.5.tgz`.
 
 For a minimal installation from that tarball:
 
 ```sh
-npm install --ignore-scripts --omit=optional ./litegraph-litegraph-0.18.1.tgz
+npm install --ignore-scripts --omit=optional ./litegraph-litegraph-0.18.3-rc.5.tgz
 ```
 
 Import `@litegraph/litegraph/core` to register, execute, save and reopen graphs using only LiteGraph and host APIs. The same install flag works with the Git URL above.
@@ -150,6 +150,7 @@ On Windows use `lg` (or `.\lg.bat` in PowerShell) with the same commands; `bun r
 | `open <editor\|tester\|runner\|docs>` | Opens the page; `tester` and `docs` are served by the editor server (`/apps/tester/`, `/docs/`) |
 | `logs <app> [-n N]` | The last lines of a server's log |
 | `convert <file> [options]` | Graph files of [other node editors](guide.md#convert-files-on-the-command-line) to LiteGraph files and back |
+| `palette node-red <folder or address>` | The [node list](guide.md#create-nodes-of-another-editor) of Node-RED packs, for the compatibility editor |
 | `info [--json]` | Versions, runtimes found, the runtime the apps use, ports, URLs, runner opt-ins |
 
 - **Runtime of the apps:** the launcher's own (Bun under `lg.sh` when Bun is installed); `--runtime node|bun` or `LG_RUNTIME` overrides it. `bun run editor:bun` and `bun run graphrunner:bun` run the servers on Bun in the foreground. `editor`, `graphrunner` and `start` run them on Node under nodemon, with either `bun run` or `npm run`.

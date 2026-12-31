@@ -33,6 +33,7 @@ const nmId = (key, like) => (typeof like === "number" && nmNumeric(key) ? Number
 const reteDialect = {
     id: "rete",
     title: "Rete v1",
+    color: "#cc4b4c",
     far: { out: "input", in: "output" }, // an entry at an output names the input at the other end
     manyIn: false,
     bends: false,
@@ -63,6 +64,7 @@ const reteDialect = {
 const drawflowDialect = {
     id: "drawflow",
     title: "Drawflow",
+    color: "#4ea9ff",
     far: { out: "output", in: "input" }, // Drawflow names the far port by the end it is listed at
     manyIn: true,
     bends: true,
@@ -105,6 +107,7 @@ function nodeMapFormat(dialect) {
     return {
         id: dialect.id,
         title: dialect.title,
+        color: dialect.color,
         support: { import: 2, export: 2 },
         /** both editors count up from 1; Drawflow can also use UUIDs */
         newKey(key, taken) {
