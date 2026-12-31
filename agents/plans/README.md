@@ -4,7 +4,7 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 **Start here:** the [roadmap](roadmap.md) has the current waves, the branch model and the open decisions.
 
-- 2026-12-31: [Performance suite: the same jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) — in progress; five of eleven jobs and compiled Math nodes done; more jobs, a cost curve, a warning for loops and a cheaper check for edits proposed.
+- 2026-12-31: [Performance suite: the same jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) — in progress; five of eleven jobs and compiled Math nodes done; a warning for loops done; more jobs, a cost curve, a cheaper check for edits and cheaper loop rounds proposed.
 - 2026-12-30: [Performance: what to do next](2026-12-30-performance-next.md) — in progress; the first fixes are done, step rates, a spare worker and compile scopes too; cached node pictures a prototype.
 - 2026-12-25: [Compatibility editor and foreign node packs](2026-12-25-compatibility-editor-and-packs.md) — C1 to C3, C8 and part of C4 done, the rest proposed; palettes made from a host's own node list, an editor page for other hosts' graphs, Unreal write-back, and Node-RED packs running in the runner.
 - 2026-12-23: [Read and write other node editors' graphs](2026-12-23-multi-format-interop.md) — accepted, I1, I2 and I3 except Unreal write-back done; paste, round trip, host nodes and conversion for Unreal, Node-RED, React Flow, Rete and others, in independent steps.

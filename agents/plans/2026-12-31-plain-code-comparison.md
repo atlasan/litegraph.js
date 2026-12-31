@@ -2,7 +2,7 @@
 
 > **Date** 2026-12-31 · **Kind** plan · **Status** in progress · **Base** `wt/litegraph-performance-ad122c` @ `4ddbf496`, the same content as `LG/dev` @ `464fd198`
 
-> S1, S2 and G1 are done: [record](../executions/2026-12-31-plain-code-comparison.md).
+> S1, S2 and G1 are done: [record](../executions/2026-12-31-plain-code-comparison.md). G3 is done: [record](../executions/2026-12-31-loop-held-values.md).
 
 Add a `jobs` area to the [performance suite](../../tools/bench/README.md): real jobs, each written as plain JavaScript and as a graph, checked for the same result and reported as "times plain code". Today the suite compares LiteGraph only with itself, so it can say a step got faster and not whether it is fast.
 
@@ -40,7 +40,7 @@ A throwaway script, two runs in each runtime, every version checked for the same
 - **Compiled graphs still have room**: with every node compiled they take about 14 times as long as the minimal interpreter in Node.js, and 20 in Bun.
 - **The compiler misses the newer nodes (G1).** 30 pure `math/*` types have no compiled form, among them Multiply, Add, Sine and Equal; so do 18 `string/*` and 13 `basic/*` types. With few of them compiled, the compiled stepper was slower than the engine.
 - **Loops are the most expensive way to work (G2)**: 9 to 24 µs a round for three nodes. A node that takes the whole list costs next to nothing extra.
-- **A loop can give a wrong total without a word (G3).** A Data Store in its default mode, Always, is not run again inside a loop, so a running sum keeps only its last round: 9801 instead of 328350. On Request gives the right sum. This is the [documented rule](../../docs/guide.md), but `graph.checkExecution()` reports nothing.
+- **A loop can give a wrong total without a word (G3).** A Data Store in its default mode, Always, is not run again inside a loop, so a running sum keeps only its last round: 9801 instead of 328350. On Request gives the right sum. This was the documented rule, but `graph.checkExecution()` reported nothing. It does [now](../../docs/guide.md#a-value-kept-from-round-to-round).
 
 ## Scope
 
@@ -93,11 +93,22 @@ Fair play, checked in S1: inputs change every run, results are used so nothing i
 | # | Fix | What it touches | Expected |
 |---|---|---|---|
 | G1, done for `math/*` | Compiled forms for the one-operation nodes | `src/compile/forms.js`: the 30 `math/*` types first, then `basic/*`, `logic/*` and `string/*` | J1 compiled goes from no gain to about 5 times faster, as with Operation nodes |
-| G2 | Find what a loop round costs | `bun run bench -- --profile` on J4, then `src/execution.js` | Not known before the profile |
-| G3 | Report a stored value that a loop cannot refresh | `graph.checkExecution()`, with a fix that sets the node to On Request | A note instead of a wrong total. The default mode stays |
+| G2, profiled | Make a loop round cheaper | `src/execution.js`; see [Investigations](#investigations) | No single slow spot, so several small gains or a compiled loop body |
+| G3, done | Report a stored value that a loop cannot refresh | `graph.checkExecution()`, with a fix that sets the node to On Request | A note instead of a wrong total. The default mode stays |
 | G4 | Check for edits without visiting every node in every step | `CompileGuard.current` in `src/compile/plan.js`: it compares each node's mode, hooks and properties, because `node.properties.x = 1` is not announced | The check takes over 40% of a compiled step; without it a node takes 0.03 µs instead of 0.18 |
 
-**Recommended order:** G3, a wrong total without a word; then G4 and G2, measured by J1 and J4; then S3 and the rest.
+**Recommended order:** G4 and G2, measured by J1 and J4; then S3 and the rest. When a held value should show at all is the user's [decision 0018](../memories/decisions/0018-when-held-values-show.md).
+
+## Investigations
+
+Questions to answer before building; none is approved work.
+
+| # | Question | How | Decides |
+|---|---|---|---|
+| I1 | How much of a loop round is needed? Its cost is spread: `doExecute` 14%, `runStale` 11%, `ensureFresh` 7%, the rest under 5% each | Leave out one part at a time in J4 (clock, bound properties, origins, status) and measure | Whether small gains add up to 1.5 times or more |
+| I2 | Can the pure nodes in a loop's body run compiled between rounds? | A trial on J4 with the forms of G1, by hand | Whether G2 is worth more than I1 gives |
+| I3 | What changes if held values show at once? | Option C of 0018 on the examples, the tests, the compiled stepper and the user's own graphs | Decision 0018 |
+| I4 | Can the loop check follow subgraphs, functions and named events without a false alarm? | Only if 0018 stays with A or B: collect real graphs first | Option D of 0018 |
 
 ## Risks and open questions
 
@@ -109,3 +120,4 @@ Fair play, checked in S1: inputs change every run, results are used so nothing i
 
 - 2026-12-31: proposed, with the trial above.
 - 2026-12-31: S1, S2 and G1 (Math) done; G4's cause found.
+- 2026-12-31: G3 done; G2 profiled; investigations I1 to I4 added.

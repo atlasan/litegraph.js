@@ -565,6 +565,139 @@ describe('checkExecution and the badge (step 14)', () => {
         expect(codes(f)).toEqual(['loop-without-body']);
     });
 
+    describe('a value that a loop changes and reads (stale-in-loop)', () => {
+        const issuesOf = (g) => g.checkExecution().issues.filter((issue) => issue.code === 'stale-in-loop');
+        const LOOP = { do: 0, index: 1, completed: 2 };
+        /** a For of four rounds and a store; each shape wires them and gives [what it reads, what it should read] */
+        const shapes = {
+            'a running sum': ({ loop, store, add }) => { const sum = add('math/add'); loop.connect(LOOP.index, sum, 1); store.connect(0, sum, 0); sum.connect(0, store, 0); loop.connect(LOOP.do, store, 1); return [() => store.properties.data, 6]; },
+            'kept, then read by the same event': ({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, store, 1); loop.connect(LOOP.do, rec, 0); store.connect(0, rec, 1); return [() => rec.seen, [0, 1, 2, 3]]; },
+            'read, then kept': ({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, rec, 0); loop.connect(LOOP.do, store, 1); store.connect(0, rec, 1); return [() => rec.seen, [0, 0, 1, 2]]; },
+            'a sum and its reader in a Sequence': ({ loop, store, add }) => { const steps = add('events/sequence'), rec = add('exm/sees'), sum = add('math/add'); loop.connect(LOOP.index, sum, 1); store.connect(0, sum, 0); sum.connect(0, store, 0); loop.connect(LOOP.do, steps, 0); steps.connect(0, store, 1); steps.connect(1, rec, 0); store.connect(0, rec, 1); return [() => rec.seen, [0, 1, 3, 6]]; },
+            'read when the loop is completed': ({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, store, 1); loop.connect(LOOP.completed, rec, 0); store.connect(0, rec, 1); return [() => rec.seen, [3]]; },
+        };
+        const build = (wire, model = 'ancestors', type = 'basic/data_store') => {
+            const g = graph(model);
+            g.catch_errors = false;
+            const add = (name, props) => make(g, name, props);
+            const start = add('basic/const', { value: 0 }), count = add('basic/const', { value: 4 }), loop = add('logic/CycleFOR'), store = add(type);
+            if (type === 'basic/data_store') store.properties.data = 0;
+            start.connect(0, loop, 0);
+            count.connect(0, loop, 1);
+            const [read, expected] = wire({ g, add, loop, store });
+            const drops = [];
+            g.events.on('event-dropped', (event) => drops.push(event.detail));
+            step(g);
+            return { g, loop, store, drops, expected, run: () => { loop.actionDo('do'); return read(); } };
+        };
+        beforeAll(() => {
+            class Sees { constructor() { this.addInput('go', LiteGraph.ACTION); this.addInput('value', 0); this.seen = []; } onAction() { this.seen.push(this.getInputData(1)); } }
+            Sees.title = 'Sees';
+            LiteGraph.registerNodeType('exm/sees', Sees);
+        });
+
+        test.each(Object.keys(shapes))('%s: reported where the values are wrong, and right after the fix', (name) => {
+            const wrong = build(shapes[name]);
+            const [issue, ...more] = issuesOf(wrong.g);
+            expect(more).toEqual([]);
+            expect(issue.node).toBe(wrong.store);
+            expect(issue.message).toMatch(new RegExp(`logic/CycleFOR ${wrong.loop.id} .*Always mode.*On Request mode`));
+            expect(wrong.run()).not.toEqual(wrong.expected);
+
+            const fixed = build(shapes[name]);
+            expect(issuesOf(fixed.g)[0].fix.run()).toBe(true);
+            expect(fixed.store.mode).toBe(LiteGraph.ON_REQUEST);
+            expect(issuesOf(fixed.g)).toEqual([]);
+            expect(fixed.run()).toEqual(fixed.expected);
+            expect(fixed.drops).toEqual([]);
+            // "Apply the model's node modes" does not take the fix back
+            expect(fixed.g.applyExecutionModelModes()).toBe(0);
+        });
+
+        test('On Event is reported too, and so is a stale condition of While', () => {
+            const event = build(shapes['a running sum']);
+            event.store.mode = LiteGraph.ON_EVENT;
+            expect(issuesOf(event.g)[0].message).toContain('On Event mode');
+
+            const g = graph('ancestors');
+            const loop = make(g, 'logic/CycleWHILE'), store = make(g, 'basic/data_store'), more = make(g, 'math/increment'), below = make(g, 'math/less_than');
+            below.setProperty('B', 3);
+            store.properties.data = 0;
+            store.connect(0, more, 0); more.connect(0, store, 0); loop.connect(0, store, 1);
+            store.connect(0, below, 0); below.connect(0, loop, 1);
+            expect(issuesOf(g).map((issue) => issue.node)).toEqual([store]);
+            // the condition alone is enough
+            store.disconnectOutput(0, more);
+            expect(issuesOf(g).map((issue) => issue.node)).toEqual([store]);
+            issuesOf(g)[0].fix.run();
+            store.connect(0, more, 0);
+            step(g);
+            loop.actionDo('do');
+            expect(store.properties.data).toBe(3);
+        });
+
+        test('nothing is reported where the value is read later, or not changed by the loop', () => {
+            const quiet = (wire, model, type) => expect(issuesOf(build((parts) => { wire(parts); return [() => null, null]; }, model, type).g)).toEqual([]);
+            // the last value of the loop, for the next frame (the guide's example)
+            quiet(({ loop, store }) => { loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, store, 1); });
+            quiet(({ loop, store, add }) => { const watch = add('basic/watch'); loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, store, 1); store.connect(0, watch, 0); });
+            // read in the loop, changed by something else
+            quiet(({ loop, store, add }) => { const rec = add('exm/sees'), src = add('exm/src'); loop.connect(LOOP.do, rec, 0); store.connect(0, rec, 1); src.connect(0, store, 1); });
+            // changed once, after the last round
+            quiet(({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.completed, store, 1); loop.connect(LOOP.do, rec, 0); store.connect(0, rec, 1); });
+            // the loop's own range is read once
+            quiet(({ loop, store }) => { loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, store, 1); store.connect(0, loop, 1); });
+            // these two set their output with the action
+            quiet(({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.do, store, 0); loop.connect(LOOP.do, rec, 0); store.connect(store.findOutputSlot('num'), rec, 1); }, 'ancestors', 'events/counter');
+            quiet(({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, store, 1); loop.connect(LOOP.do, rec, 0); store.connect(0, rec, 1); }, 'ancestors', 'events/sample_and_hold');
+            // an action that changes nothing
+            quiet(({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.do, store, 0); loop.connect(LOOP.do, rec, 0); store.connect(2, rec, 1); }, 'ancestors', 'events/semaphore');
+            // other models run nothing again in a loop, so another mode would not help
+            for (const model of ['step', 'event', 'legacy']) quiet((parts) => shapes['a running sum'](parts), model);
+            // a node that is off
+            const off = build(shapes['a running sum']);
+            off.store.mode = LiteGraph.NEVER;
+            expect(issuesOf(off.g)).toEqual([]);
+        });
+
+        test('a node that sends events gets advice, not a fix; a type of your own can declare `holds`', () => {
+            const g = graph('ancestors');
+            const loop = make(g, 'logic/CycleFOR'), gate = make(g, 'events/semaphore'), rec = make(g, 'exm/sees');
+            loop.connect(0, gate, 1); loop.connect(0, rec, 0); gate.connect(2, rec, 1);
+            expect(issuesOf(g)[0].fix).toBeDefined(); // no event output is connected
+            gate.connect(0, make(g, 'exm/rec'), 0);
+            expect(issuesOf(g)[0].fix).toBeUndefined();
+            expect(issuesOf(g)[0].message).toMatch(/keep the value in a Data Store in On Request mode/);
+
+            class Keeps { static def = { execution: { holds: ['set'] } }; constructor() { this.addInput('set', LiteGraph.ACTION); this.addInput('look', LiteGraph.ACTION); this.addOutput('value', 0); } onAction() {} onExecute() {} }
+            Keeps.title = 'Keeps';
+            LiteGraph.registerNodeType('exm/keeps', Keeps);
+            const keeps = make(g, 'exm/keeps');
+            keeps.connect(0, rec, 1);
+            loop.connect(0, keeps, 1);
+            expect(issuesOf(g)).toEqual([]);
+            loop.connect(0, keeps, 0);
+            expect(issuesOf(g).map((issue) => issue.node)).toEqual([keeps]);
+        });
+
+        test('the document\'s problems offer the fix, one undo step, also inside a subgraph', () => {
+            const g = graph('ancestors');
+            make(g, 'basic/const'); // the first change is the first history entry
+            const inner = make(g, 'graph/subgraph').subgraph;
+            const parts = { g: inner, add: (name) => make(inner, name), loop: make(inner, 'logic/CycleFOR'), store: make(inner, 'basic/data_store') };
+            shapes['a running sum'](parts);
+            const problems = () => g.diagnostics.list().filter(({ code }) => code === 'stale-in-loop');
+            expect(problems()).toHaveLength(1);
+            expect(problems()[0]).toMatchObject({ severity: 'warning', path: parts.store.getPath(), fix: { label: 'Set to On Request' } });
+            const revision = inner.revision;
+            problems()[0].fix.run();
+            expect(parts.store.mode).toBe(LiteGraph.ON_REQUEST);
+            expect(inner.revision).toBeGreaterThan(revision);
+            g.diagnostics.refresh?.('execution');
+            expect(problems()).toEqual([]);
+        });
+    });
+
     test('execution-check on root configure, and the badge behind LiteGraph.Node.ExecutionBadge', () => {
         const source = graph('ancestors');
         make(source, 'events/delay', {}, LiteGraph.ON_EVENT);

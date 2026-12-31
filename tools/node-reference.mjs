@@ -181,6 +181,7 @@ function executionSummary(LiteGraph, type, decl) {
         default_mode: decl.default_mode != null ? name(decl.default_mode) : null,
         defaults, invalid_in: invalid,
         immediate_inputs: [...decl.immediate_inputs],
+        ...(decl.holds ? { holds: decl.holds === true ? true : [...decl.holds] } : {}),
     };
 }
 
@@ -246,6 +247,7 @@ function executionText(exec) {
     if (!exec) return '—';
     const parts = [];
     for (const flag of ['pure', 'volatile', 'ticks', 'loop', 'branches']) if (exec[flag]) parts.push(flag);
+    if (exec.holds) parts.push(`holds${exec.holds === true ? '' : ` (${exec.holds.join(', ')})`}`);
     if (exec.emit) parts.push(`emit ${exec.emit}`);
     const defaults = Object.entries(exec.defaults).map(([model, mode]) => `${model}: ${mode}`);
     if (defaults.length) parts.push(`default ${defaults.join(', ')}`);
@@ -264,7 +266,7 @@ function readmePage(json) {
         `LiteGraph ${json.litegraph}: ${total} node types in ${json.packs.length} packs, ${declared} with execution declarations.`, '',
         'Each pack page has one table per category, then how to use each node: its inputs, outputs, settings and examples. Table columns:',
         '- **Inputs / outputs:** `name:type`. `action` and `event` are execution slots; `any` accepts every type; `?` means the slots are only known in a browser.',
-        '- **Execution:** the declared needs (`pure`, `volatile`, `ticks`, `loop`, `branches`, the default mode per execution model). `—` means undeclared: the node starts ALWAYS. See the [guide](../guide.md#execution-models).',
+        '- **Execution:** the declared needs (`pure`, `volatile`, `ticks`, `loop`, `branches`, `holds`, the default mode per execution model). `—` means undeclared: the node starts ALWAYS. See the [guide](../guide.md#execution-models).',
         '', 'The same data is in [nodes.json](nodes.json), for search and tools.', '',
         '| Pack | Tier | Description | Nodes | Declared | Categories |', '|---|---|---|---|---|---|'];
     for (const pack of json.packs) {
