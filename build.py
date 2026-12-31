@@ -56,6 +56,7 @@ lib_js_files = [
     "./src/callbackhandler.js",
     "./src/litegraph.js",
     "./src/historyshare.js",
+    "./src/steppacer.js",
     "./src/execution.js",
     "./src/diagnostics.js",
     "./src/invaliddata.js",

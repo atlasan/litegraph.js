@@ -502,6 +502,8 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     listPhases(): Readonly<PhaseEntry>[];
     /** fixed-step accumulator for hosts (A2) */
     FixedStepper: typeof FixedStepper;
+    /** a steady timer for graph steps, its presets and the "auto" rate */
+    StepPacer: typeof StepPacer;
     isNodeTypeSupported(type: string, runtime?: Set<string>): boolean;
     getNodeSearchText(type: string): string;
     LGraphNode: typeof LGraphNode;
@@ -765,8 +767,13 @@ export declare class LGraph {
      */
     /** Basic graphs start immediately; graphs with dependencies return a readiness promise. */
     /** With manual scheduling the host calls runStep() for each frame. */
-    start(interval?: number, options?: { manual?: boolean }): void | Promise<boolean>;
-    startAsync(interval?: number, options?: { manual?: boolean }): Promise<boolean>;
+    /** interval: milliseconds between two steps (0: every animation frame, or as often as timers fire); rate: steps per second instead */
+    start(interval?: number, options?: GraphStartOptions): void | Promise<boolean>;
+    startAsync(interval?: number, options?: GraphStartOptions): Promise<boolean>;
+    /** the steps per second of a graph started with a `rate`; null otherwise */
+    readonly step_rate: number | 'max' | null;
+    /** changes the rate of a running graph started with one ("auto" looks at the nodes again); returns the rate it runs at, or null */
+    setStepRate(rate: StepRate): number | 'max' | null;
     whenReady(): Promise<this>;
     hasPendingInitialization(): boolean;
     /** Stops the execution loop of the graph */
@@ -3460,6 +3467,32 @@ export declare class FixedStepper {
     readonly alpha: number;
     reset(): void;
 }
+/** steps per second, "max" (as often as timers fire) or "auto" (what the graph's nodes need) */
+export type StepRate = number | 'max' | 'auto';
+export interface GraphStartOptions {
+    /** the host drives the steps (runStep, step) */
+    manual?: boolean;
+    /** steps per second; takes the place of `interval` */
+    rate?: StepRate;
+}
+/** Calls a function at a steady rate, without drift; late steps are dropped, not made up for. */
+export declare class StepPacer {
+    constructor(onStep: () => void, rate?: number | 'max');
+    /** the presets: 240, 180, 120, 90, 72, 60, 30 */
+    static readonly RATES: readonly number[];
+    /** the rate a setting means (strings too); throws a TypeError for anything else */
+    static normalize(value: unknown): StepRate;
+    /** what "auto" gives: the lowest preset at which no node loses work, or "max" */
+    static rateFor(graph: LGraph): number | 'max';
+    /** the steps per second the graph's nodes need; Infinity when one cannot tell */
+    static needOf(graph: LGraph): number;
+    onStep: () => void;
+    readonly running: boolean;
+    /** can be set while running */
+    rate: number | 'max';
+    start(): void;
+    stop(): void;
+}
 /** What a node type needs from the execution model (Wave 6). Undeclared types are valid everywhere and start ALWAYS. */
 export interface NodeExecutionDeclaration {
     /** per model: false = not valid there; or its default mode and valid modes */
@@ -3472,6 +3505,8 @@ export interface NodeExecutionDeclaration {
     emit?: 'immediate';
     /** needs the step loop (Timer, Delay): never re-run by a pull */
     ticks?: boolean;
+    /** steps per second it needs, or a function of the node: an "auto" step rate is at least this (default 60) */
+    rate?: number | ((node: any) => number);
     /** safe to re-run: ON_REQUEST by default under "ancestors". `true`: deterministic, run again only when its
      * inputs, properties or graph changed; `"volatile"`: reads time, randomness or outside state, run once per call scope */
     pure?: boolean | 'volatile';

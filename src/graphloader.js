@@ -59,7 +59,7 @@ const DEFINITION_KEYS = new Set(["name", "description", "category", "inputs", "o
 const GRAPH_RUNTIME = new Set(["list_of_graphcanvas", "status", "subgraphs", "rootGraph", "floating_links", "iteration", "vars",
     "globaltime", "runningtime", "fixedtime", "fixedtime_lapse", "elapsed_time", "last_update_time", "starttime", "catch_errors",
     "history", "nodes_executing", "nodes_actioning", "node_ancestorsCalculated", "nodes_executedAction", "inputs", "outputs",
-    "ancestorsCall", "initialization_error", "events", "savedVersion", "execution_timer_id", "errors_in_execution",
+    "ancestorsCall", "initialization_error", "events", "savedVersion", "execution_timer_id", "step_rate", "errors_in_execution",
     "execution_time", "supported_types", "filter", "config_defaults", "unmarkedCompatibilityProfile", "compatibilityResolver", "host"]);
 /** node keys the loader reads as document structure (never dropped) */
 const NODE_KEYS = new Set(["id", "type", "pos", "size", "flags", "order", "mode", "inputs", "outputs", "title", "properties",

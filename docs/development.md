@@ -328,7 +328,14 @@ Introduced in Wave 1:
 
 ## Graph runner
 
-`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`, `RUNNER_STEP_INTERVAL` (milliseconds between two steps of a running graph; 0, the default, is about 900 steps a second), `RUNNER_SPARE_WORKERS` (workers that wait with the library loaded, so a workflow opens in about 40 ms instead of 350; default 0, each keeps a loaded library in memory), `RUNNER_COMPILED` (1 runs what only computes as [compiled code](guide.md#compiled-graphs); compiled nodes do not report their status; default 0).
+`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`, and for speed:
+
+| Setting | Default | Values |
+|---|---|---|
+| `RUNNER_STEP_RATE` | `max` | [Steps per second](guide.md#step-rate) of a running graph: `max` (about 1000), `auto`, or a number; the page offers 240, 180, 120, 90, 72, 60 and 30. A client can set another rate for one graph |
+| `RUNNER_STEP_INTERVAL` | 0 | The same as milliseconds between two steps, when no rate is set |
+| `RUNNER_SPARE_WORKERS` | 1 | Workers that wait with the library loaded: a workflow opens in about 40 ms instead of 300. Each takes about 57 MB on Node.js, 34 MB on Bun; 0 turns them off |
+| `RUNNER_COMPILED` | 0 | Runs what only computes as [compiled code](guide.md#compiled-graphs): `1` (all that can be), `graph` (a whole graph or nothing), or a list of types, prefixes and packs, with `-` to leave one out: `math/,pack:my-pack,-math/noise`. Compiled nodes do not report their status |
 
 **Security:**
 - **Connections:** the WebSocket accepts only same-origin pages and the runner's own host names.
@@ -343,7 +350,7 @@ Requests have the form `{type, data, requestId?}`. Replies echo `requestId`.
 | Request | Payload | Response |
 |---|---|---|
 | `open_graph` | `file` | `graph_opened` |
-| `control_graph` | `graphId`, `action`: start / stop / status / clear. A stop may include `dropQueued: true`. | `graph_status` |
+| `control_graph` | `graphId`, `action`: start / stop / status / clear / rate. A stop may include `dropQueued: true`; `rate` needs a `rate` and a start may have one. | `graph_status`, with `stepRate` as set and `stepsPerSecond` |
 | `update_graph` | `graphId`, `serializedGraph` | `graph_updated` |
 | `request_sync` | `graphId` | `graph_sync` |
 | `unload_graph` | `graphId` | `graph_status: unloaded` |
@@ -356,6 +363,18 @@ An ordinary stop retains deferred actions. A stop with `dropQueued: true` remove
 A failed request answers `{type: "error", data: {message, report?}, requestId}`. `report` is present when the validated loader refused the workflow (`open_graph`, `update_graph`): every workflow is checked by `LiteGraph.validateGraphData` in strict mode, with the node-type policy as its type hook, before it is built. The report lists each issue with its `code`, JSON `path` and `message`; the limits are the `LiteGraph.Loader.*` settings ([guide](guide.md#untrusted-documents)).
 
 Edits are applied in memory only; nothing is written back to the workflow file.
+
+### Runner executable
+
+`bun run build:runner` (or `npm run build:runner`) puts the runner, its page and the library into one file, `.lg/bin/graph-runner`. It needs a local build and Bun 1.5 or newer, and is experimental. Workflows are read from `workflows/` beside it, or `WORKFLOWS_DIR`; it reads no `.env`.
+
+| `bun run build:runner --` | For | Size |
+|---|---|---:|
+| `packed` (default) | The engine at Bun's full speed | 166 MB |
+| `bytecode` | The same, starting in less than half the time | 174 MB |
+| `aot` | The fastest start and the least CPU when idle. The engine runs about 1.5 times slower; use it with `RUNNER_COMPILED=1` | 102 MB |
+
+Bun gives modules, bundles and files inside an executable different paths in each kind. Take them from `tools/app-root.mjs` (`repositoryUrl`, `requireBundle`), never from `import.meta.url` directly. `check:native` starts all three. [Measurements and differences](../agents/executions/2026-12-31-step-rates-and-compile-scope.md)
 
 ## Editor and tester
 

@@ -22,6 +22,7 @@ import { summarizeProfile } from './core/profile.mjs';
 import { openFirefox, pageUrl, serve } from './hosts/browser.mjs';
 import { buildCompiled } from './hosts/compiled.mjs';
 import { runRunner } from './hosts/runner.mjs';
+import { buildRunner, RUNNER_MODES } from '../native/runner-build.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const out = path.join(root, '.lg/bench');
@@ -82,16 +83,21 @@ if (has('--profile')) {
 }
 
 // ---- targets: <runtime>:<build> ------------------------------------------------------------------
-// runner:node+compiled measures the runner with a setting switched on
-const RUNNER_FLAGS = { compiled: { RUNNER_COMPILED: '1' }, spare: { RUNNER_SPARE_WORKERS: '1' }, paced: { RUNNER_STEP_INTERVAL: '16' } };
+// runner:node+compiled measures the runner with a setting switched on; `+rate60` is a step rate, and any
+// other setting is written out: runner:node+RUNNER_COMPILED=math/
+const RUNNER_FLAGS = { compiled: { RUNNER_COMPILED: '1' }, graph: { RUNNER_COMPILED: 'graph' }, cold: { RUNNER_SPARE_WORKERS: '0' }, spare: { RUNNER_SPARE_WORKERS: '1' }, auto: { RUNNER_STEP_RATE: 'auto' } };
+function runnerFlag(flag) {
+    const rate = /^rate([\d.]+)$/.exec(flag), setting = /^(RUNNER_\w+)=(.*)$/.exec(flag);
+    if (rate) return { RUNNER_STEP_RATE: rate[1] };
+    if (setting) return { [setting[1]]: setting[2] };
+    return RUNNER_FLAGS[flag] ?? stop(`unknown runner option "${flag}" (${Object.keys(RUNNER_FLAGS).join(', ')}, rate<number>, RUNNER_NAME=value)`);
+}
 const targets = option('--targets', suite.bytes ? 'node:src' : 'node:src,bun:src,firefox:src').split(',').map((text) => {
     const [runtime, build = runtime === 'bun-compiled' ? 'headless' : runtime === 'runner' ? 'node' : 'src'] = text.split(':');
     if (runtime === 'runner') { // the build here is the runtime of the server
         const [host, ...flags] = build.split('+');
-        if (!['node', 'bun'].includes(host)) stop(`unknown runner runtime "${host}" (node, bun)`);
-        const unknown = flags.find((flag) => !(flag in RUNNER_FLAGS));
-        if (unknown) stop(`unknown runner option "${unknown}" (${Object.keys(RUNNER_FLAGS).join(', ')})`);
-        return { runtime, build, host, env: Object.assign({}, ...flags.map((flag) => RUNNER_FLAGS[flag])) };
+        if (!['node', 'bun', ...Object.keys(RUNNER_MODES)].includes(host)) stop(`unknown runner runtime "${host}" (node, bun, ${Object.keys(RUNNER_MODES).join(', ')})`);
+        return { runtime, build, host, env: Object.assign({}, ...flags.map(runnerFlag)) };
     }
     if (!['node', 'bun', 'bun-compiled', 'firefox'].includes(runtime)) stop(`unknown runtime "${runtime}" (node, bun, bun-compiled, firefox, runner)`);
     if (!BUILDS.includes(build)) stop(`unknown build "${build}" (${BUILDS.join(', ')})`);
@@ -115,7 +121,7 @@ if (targets.some(({ runtime }) => runtime === 'runner')) {
     const lib = await loadLibrary(pathToFileURL(path.join(root, '/')).href, 'src');
     model = { lib, graphs: makeGraphs(lib) };
 }
-const columns = [];
+const columns = [], binaries = {};
 const started = performance.now();
 try {
     for (const { runtime, build, host, env } of targets) for (const [index, variant] of variants.entries()) {
@@ -125,7 +131,15 @@ try {
             const binary = buildCompiled(baseOf(variant.dir, build), path.join(out, `compiled-${index}`));
             if (binary.error) { console.error(`${column.label} skipped: ${binary.error}`); continue; }
             column.start = () => run(binary.file, [], { LG_BENCH_OPTIONS: JSON.stringify(suite) }); // its library is inside
-        } else if (runtime === 'runner') column.start = () => runRunner(variant.dir, host, runnerCases, model, env);
+        } else if (runtime === 'runner') {
+            let server = host;
+            if (host in RUNNER_MODES) {
+                const file = path.join(out, `runner-${host}-${index}`);
+                server = binaries[file] ??= await buildRunner(host, { outfile: file, dir: variant.dir });
+                if (server.error) { console.error(`${column.label} skipped: ${server.error}`); continue; }
+            }
+            column.start = () => runRunner(variant.dir, server, runnerCases, model, env);
+        }
         else if (runtime === 'firefox') column.start = () => firefox.run(`${build === 'src' ? 'v' : 'b'}${index}`, build, suite);
         else column.start = () => run(runtime, [...(suite.bytes ? ['--expose-gc', '--min-semi-space-size=128', '--max-semi-space-size=128'] : []), worker], environment(variant.dir, build));
         columns.push(column);

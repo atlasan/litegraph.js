@@ -56,6 +56,7 @@ Listed in build order (`build.py` `lib_js_files`):
 | `graphloader.js` | `GraphLoader` (`LiteGraph.validateGraphData`): the validated loader for untrusted documents (pure JSON): count, nesting, size and coordinate bounds (`LiteGraph.Loader.*` settings), runtime-only fields dropped, link checks, `allowType` hook, `{ok, data, report}`; `graph.configureValidated` and `graph.load()` use it |
 | `lgraphcanvas.js` | Rendering and interaction, about 10k lines. Hover cards (`tooltipWanted`, `getNodeCardText`, interactive card `showInteractiveTooltip`), link drop and reconnect menus (`_showLinkDropChoices`, `_askReconnect`), group title overlay, Live mode visibility (`isNodeShownLive`, `setNodesShownLive`), nearby-only snapping (`_alignmentTargets`, `_nearbyTargets`) |
 | `librarymanager.js` | Optional library loading and manifest |
+| `steppacer.js` | `StepPacer`: a steady timer for steps, the preset rates and the `auto` rate (`def.execution.rate`); used by `graph.start(0, {rate})` and the runner |
 | `historyshare.js` | `storeDocument` (internal): an undo entry as JSON data that reuses the unchanged nodes, links and groups of the entry before it |
 | `diagnostics.js` | `GraphDiagnostics` (`graph.diagnostics`, contract C4; after `execution.js` in the build): one store per root graph, made by the `LGraph` getter on first read (`root._diagnostics`, in `HOST_RUNTIME_FIELDS`). Entries in a Map keyed by source, code, path and `key`; repeats raise `count` without an event. Event feeds (`_listen`): `node-error`, `event-dropped` (not reason `mode`), `load-report` and `configured` dropped links (`load`, kept across undo and redo via `_configureReason`), `configuring` clears runtime sources. Providers (`setProvider`; built in `missingNodes`, `execution`, `capabilities`) rerun on `refresh` and, marked dirty by `graph-changed` and `execution-model-changed`, once per microtask (or on the next read); `_pruneDetached` drops event entries of removed nodes. Hooks: `LGraph.start` → `_started`, `LGraphNode.clearFault` → `_faultCleared`. `diagnostics-changed` is coalesced per microtask. `test/diagnostics.test.js` |
 | `executionstate.js` | `ExecutionState` (`LiteGraph.ExecutionState`): the v1 execution-state messages (`create`, `isMessage`, `apply` by path, `applyToNode`, `clear`) (Wave 4b) |
@@ -198,6 +199,8 @@ Listed in build order (`build.py` `lib_js_files`):
 
 ## Runner
 
+- **Speed:** `graphRunners/settings.js` reads the step rate and the compile scope. `graphManager.js` keeps spare workers (`prepareWorkers`). `graphRunner.js` steps a graph with `StepPacer`, on the engine or through `createCompiledStepper`.
+- **Executables:** `tools/native/runner-build.mjs`; paths and bundles inside one go through `tools/app-root.mjs`.
 - **Workers:** each graph runs in a `worker_threads` worker (`graphManager.js`), which prefers the local `build_node/litegraph_nodejs.full.cjs` and falls back to the milestone snapshot.
 - **Security:**
   - `security.js` checks Origin and Host.

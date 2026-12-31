@@ -277,8 +277,9 @@ function notice(message) {
 function refreshControls() {
   const ready = connected && !commandPending;
   const loaded = ['running', 'stopped'].includes(graphsStore[currentGraphId]?.status);
-  for (const id of ['runBtn', 'pauseBtn', 'applyBtn', 'syncBtn']) document.getElementById(id).disabled = !ready || !loaded;
+  for (const id of ['runBtn', 'pauseBtn', 'applyBtn', 'syncBtn', 'stepRate']) document.getElementById(id).disabled = !ready || !loaded;
   if (graphsStore[currentGraphId]?.executionBlocked) document.getElementById('runBtn').disabled = true;
+  if (document.activeElement !== rateSelect || ready) showStepRate(graphsStore[currentGraphId]);
   document.getElementById('toggleBtn').disabled = !graphViewer.editor;
   document.getElementById('editMode').textContent = graphViewer.editor ? (graphViewer.editor.read_only ? 'Read-only view' : 'Editing local graph') : '';
   document.getElementById('stopAllBtn').disabled = !ready;
@@ -312,6 +313,26 @@ const graphControls = new GraphControls("runBtn", "pauseBtn", "toggleBtn");
 const consoleLogger = new ConsoleLogger("consoleOutput");
 const activeGraphsList = new ActiveGraphsList("graphsList", wsClient);
 
+/* Step rate of the open workflow: "max", "auto", a preset, or the number the runner was set to */
+const rateSelect = document.getElementById('stepRate');
+const RATE_CHOICES = ['max', 'auto', ...LiteGraph.StepPacer.RATES];
+function showStepRate(stored) {
+  const rate = stored?.stepRate ?? 'max';
+  const choices = RATE_CHOICES.includes(rate) ? RATE_CHOICES : [...RATE_CHOICES, rate];
+  rateSelect.replaceChildren(...choices.map(value => {
+    const label = value === 'auto' && rate === 'auto' ? `auto (${stored.stepsPerSecond})` : typeof value === 'number' ? String(Math.round(value * 100) / 100) : value;
+    return new Option(label, String(value), false, value === rate);
+  }));
+}
+function rememberRate({ graphId, stepRate, stepsPerSecond }) {
+  if (stepRate !== undefined && graphsStore[graphId]) Object.assign(graphsStore[graphId], { stepRate, stepsPerSecond });
+}
+rateSelect.onchange = () => {
+  if (!currentGraphId) return;
+  const rate = rateSelect.value;
+  if (!wsClient.send('control_graph', { graphId: currentGraphId, action: 'rate', rate })) showStepRate(graphsStore[currentGraphId]);
+};
+
 /* Global function to clear the canvas when no tabs are open */
 function clearCanvas() {
   currentGraphId = null;
@@ -335,6 +356,7 @@ function handleWebSocketMessage(message) {
       const { graphId, serializedGraph, status, executionBlocked } = message.data;
       // Normalize graphId across visualization and execution.
       graphsStore[graphId] = { serializedGraph, status, executionBlocked };
+      rememberRate(message.data);
       tabManager.addTab(graphId, graphId, status, () => {
         currentGraphId = selectGraphView(graphViewer, graphsStore, currentGraphId, graphId);
         applyExecutionStates(graphViewer.graph, graphsStore[currentGraphId]);
@@ -353,6 +375,7 @@ function handleWebSocketMessage(message) {
       // Update Active Graphs list with execution state.
       if (graphsStore[graphId]) {
         graphsStore[graphId].status = status;
+        rememberRate(message.data);
         tabManager.updateTabState(graphId, status);
         consoleLogger.log(`Graph ${graphId} execution status: ${status}`);
       }
@@ -371,6 +394,7 @@ function handleWebSocketMessage(message) {
         break;
       }
       if (graphsStore[graphId]) Object.assign(graphsStore[graphId], { serializedGraph, executionBlocked });
+      rememberRate(message.data);
       if (currentGraphId === graphId) {
         graphViewer.updateGraph(serializedGraph);
         applyExecutionStates(graphViewer.graph, graphsStore[graphId]);

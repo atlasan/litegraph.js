@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { repositoryUrl } from '../../../tools/app-root.mjs';
 import { resolveWorkflow } from './config.js';
 
 const runners = new Map();
@@ -8,16 +9,19 @@ let executionStateCallback = null;
 let statusCallback = null;
 const timeoutMs = 10000;
 
-// workers that have loaded the library and wait for a workflow (RUNNER_SPARE_WORKERS, default none)
+// workers that have loaded the library and wait for a workflow (RUNNER_SPARE_WORKERS, default 1)
 const spares = [];
 
+const workerUrl = new URL('apps/runner/graphRunners/graphRunner.js', repositoryUrl(import.meta.url, '../../../'));
 function startWorker(filePath) {
-  return new Worker(new URL('../graphRunners/graphRunner.js', import.meta.url), { workerData: filePath });
+  return new Worker(workerUrl, { workerData: filePath });
 }
 
 /** Starts the missing spare workers. Each keeps the memory of one loaded library. */
 export function prepareWorkers() {
-  const wanted = Math.max(0, Math.floor(Number(process.env.RUNNER_SPARE_WORKERS) || 0));
+  const setting = process.env.RUNNER_SPARE_WORKERS?.trim();
+  const count = setting ? Number(setting) : 1;
+  const wanted = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 1;
   while (spares.length < wanted) {
     const worker = startWorker(null);
     const drop = () => { const at = spares.indexOf(worker); if (at >= 0) spares.splice(at, 1); };
@@ -138,10 +142,14 @@ export async function openGraph(file, logger) {
 
 export const loadGraph = openGraph;
 
-export async function controlGraph(graphId, action, logger, { dropQueued } = {}) {
+export async function controlGraph(graphId, action, logger, { dropQueued, rate } = {}) {
   return attempt(async () => {
-    if (!['start', 'stop', 'status', 'clear'].includes(action)) throw new Error('Unsupported graph action');
-    return request(await getEntry(graphId), action, action === 'stop' && dropQueued === true ? { dropQueued } : {});
+    if (!['start', 'stop', 'status', 'clear', 'rate'].includes(action)) throw new Error('Unsupported graph action');
+    if (action === 'rate' && rate === undefined) throw new Error('The rate action needs a rate');
+    const options = {};
+    if (action === 'stop' && dropQueued === true) options.dropQueued = true;
+    if ((action === 'start' || action === 'rate') && rate !== undefined) options.rate = rate;
+    return request(await getEntry(graphId), action, options);
   }, logger);
 }
 

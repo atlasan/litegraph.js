@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,16 +11,36 @@ import { logger } from '../logger.js';
 import { hostGuard } from './security.js';
 import { describePolicy } from '../nodePolicy.js';
 import { localBuildRoot } from '../../../tools/local-build.mjs';
+import { isCompiled } from '../../../tools/app-root.mjs';
+
+/**
+ * The page inside an executable: one folder with its library (tools/native/runner-build.mjs). `bun compile`
+ * keeps the folder's path and `bun build --compile` only its name; the second cannot stream files, so
+ * they are read whole.
+ */
+function embeddedPage() {
+  const folder = ['.lg/runner-page', 'runner-page'].map((name) => path.join(repositoryRoot, name)).find((name) => fs.existsSync(path.join(name, 'index.html')));
+  return (req, res, next) => {
+    let file;
+    try { file = path.join(folder ?? '', path.posix.normalize(`/${decodeURIComponent(req.path)}`)); } catch { return next(); }
+    if (req.path.endsWith('/')) file = path.join(file, 'index.html');
+    if (!folder || !['GET', 'HEAD'].includes(req.method) || file.includes('\0') || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return next();
+    res.type(path.extname(file)).send(fs.readFileSync(file));
+  };
+}
 
 export function createRunnerServer() {
   const app = express();
   app.use(hostGuard);
-  app.use(express.static(path.join(runnerRoot, 'public')));
-  app.use('/build', express.static(path.join(localBuildRoot, 'build')));
-  for (const directory of ['css', 'src', 'build', 'external', 'vendor']) {
-    app.use('/' + directory, express.static(path.join(repositoryRoot, directory)));
+  if (isCompiled(import.meta.url)) app.use(embeddedPage());
+  else {
+    app.use(express.static(path.join(runnerRoot, 'public')));
+    app.use('/build', express.static(path.join(localBuildRoot, 'build')));
+    for (const directory of ['css', 'src', 'build', 'external', 'vendor']) {
+      app.use('/' + directory, express.static(path.join(repositoryRoot, directory)));
+    }
+    app.use('/editor', express.static(path.join(repositoryRoot, 'apps', 'editor'))); // the editor app (old URL)
   }
-  app.use('/editor', express.static(path.join(repositoryRoot, 'apps', 'editor'))); // the editor app (old URL)
   app.use('/api', router);
   const server = http.createServer(app);
   const wss = setupWebSocket(server);

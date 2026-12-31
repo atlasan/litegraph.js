@@ -27,6 +27,7 @@ import { NodeDefinitions } from "./nodedefs.js";
 import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
+import { StepPacer } from "./steppacer.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
 import { LayoutRegistry } from "./layout.js";
 import { NodePalette } from "./palette.js";
@@ -366,6 +367,7 @@ export class LiteGraphClass {
         this.ExecutionState = ExecutionState;
         this.ExecutionEngine = ExecutionEngine;
         this.FixedStepper = FixedStepper;
+        this.StepPacer = StepPacer;
         this.LibraryManager ??= new LibraryManager();
 
         this.setupPlatform();
@@ -488,7 +490,7 @@ export class LiteGraphClass {
             examples: NodeDefinitions.freeze(NodeDefinitions.copyValue(list(own.examples))),
             // how the slot list grows, e.g. {inputs: {type: "number", pattern: "In #", min: 2}}; null when fixed
             dynamic: isObject(own.dynamic) ? NodeDefinitions.freeze(NodeDefinitions.copyValue(own.dynamic)) : null,
-            // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
+            // execution needs (Wave 6): models, modes, emit, ticks, rate, pure (see ExecutionEngine.normalizeDeclaration)
             execution,
             // open host metadata by namespace (B1): plain JSON, frozen
             meta: LiteGraphClass.freezeMeta(type, own.meta, base_class.meta),

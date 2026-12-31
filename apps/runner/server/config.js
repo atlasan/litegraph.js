@@ -2,10 +2,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { dataRoot, isCompiled } from '../../../tools/app-root.mjs';
+import { dataRoot, isCompiled, repositoryUrl } from '../../../tools/app-root.mjs';
 
-export const runnerRoot = fileURLToPath(new URL('../', import.meta.url));
-export const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
+export const repositoryRoot = fileURLToPath(repositoryUrl(import.meta.url, '../../../'));
+export const runnerRoot = path.join(repositoryRoot, 'apps/runner/');
 // an executable reads no .env: a file beside it must not change the runner's policy
 if (!isCompiled(import.meta.url)) dotenv.config({ path: path.join(runnerRoot, '.env') });
 export const workflowsDir = path.resolve(dataRoot(import.meta.url, runnerRoot), process.env.WORKFLOWS_DIR || 'workflows');

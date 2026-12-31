@@ -12,10 +12,14 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * Fixed: reading data through paths that split and rejoin took twice as long with every layer.
   * Fixed: `LiteGraph.getTime()` returned nothing where there is no `performance`.
   * `graph._nodes_in_order` and `node.order` are computed when they are read. Code that replaces `updateExecutionOrder` or `computeExecutionOrder` is still called on every change.
-* **Runner:** `RUNNER_STEP_INTERVAL` sets the milliseconds between two steps of a running graph. The default, 0, is as before; 16 takes an idle graph from about 14% of a core to 3%.
-  * `RUNNER_SPARE_WORKERS=1` keeps a worker ready: a workflow opens in about 40 ms instead of 350, for the memory of one more loaded library. Default 0.
-  * `RUNNER_COMPILED=1` runs what only computes as compiled code: about 4 times less CPU per step for 1000 numeric nodes on Node.js and 1.5 times on Bun, with the same values. Compiled nodes do not report their status. Default off.
-* **Performance suite.** `bun run bench` measures the engine, model, canvas and runner in Node.js, Bun, a compiled binary and Firefox, and compares with any commit. `bun run bench:report` writes the last result and the trend as a page. The local CI has `--perf`, which checks allocations, and `--bench`, which times against the last release. [Guide](tools/bench/README.md)
+* **Step rates.** `graph.start(0, { rate: 60 })` steps a graph at a steady rate, and `graph.setStepRate()` changes it. Presets 240, 180, 120, 90, 72, 60 and 30, `"max"`, or `"auto"`, which takes the lowest preset at which no Timer or Delay loses a tick. Without a rate nothing changes. [Guide](docs/guide.md#step-rate) · [Record](agents/executions/2026-12-31-step-rates-and-compile-scope.md)
+* **Compile a pack, a type or a whole graph:** `createCompiledStepper(graph, { include, exclude })`. [Guide](docs/guide.md#compiled-graphs)
+* **Runner:**
+  * **A spare worker is ready by default:** a workflow opens in about 40 ms instead of 300, for about 57 MB more memory on Node.js. `RUNNER_SPARE_WORKERS=0` turns it off.
+  * `RUNNER_STEP_RATE` sets the steps per second, and the page has a selector for the open graph. The default, `max`, is as before; 60 more than halves the CPU of a busy or idle graph.
+  * `RUNNER_COMPILED=1` runs what only computes as compiled code, with the same values: about half the CPU per step for 1000 numeric nodes on Node.js and a quarter on Bun. It also takes `graph` or a list of types and packs. Compiled nodes do not report their status. Default off.
+  * `bun run build:runner` makes one executable of the runner with Bun (experimental). [Kinds](docs/development.md#runner-executable)
+* **Performance suite.** `bun run bench` measures the engine, model, canvas and runner in Node.js, Bun, compiled binaries and Firefox, and compares with any commit. `bun run bench:report` writes the last result and the trend as a page. The local CI has `--perf`, which checks allocations, and `--bench`, which times against the last release. [Guide](tools/bench/README.md)
 
 * **ComfyUI workflows beside the other editors.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-comfyui-format.md)
   * New format `comfyui` in the optional interop module: paste, open, edit, copy and save workflows of versions 0.4 and 1. An unchanged workflow is written back equal.

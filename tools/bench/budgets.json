@@ -28,13 +28,16 @@
         "history/edit@100": 423714,
         "history/edit@1000": 4198156,
         "history/undo@100": 3152198,
-        "compiled/plan@100": 13,
-        "compiled/stepper@100": 57,
+        "compiled/plan@100": 16,
+        "compiled/stepper@100": 21,
         "families/math@20": 898,
         "families/strings@20": 959,
         "families/logic@20": 901,
         "families/objects@20": 1090,
         "editor/search@1": 890370,
-        "editor/undo-long@1000": 32049644
+        "editor/undo-long@1000": 32049644,
+        "compiled/mixed-pack@100": 54,
+        "compiled/mixed-half@100": 350,
+        "compiled/mixed-one@100": 384
     }
 }

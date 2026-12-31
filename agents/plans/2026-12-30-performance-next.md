@@ -12,9 +12,8 @@ The [performance suite](../../tools/bench/README.md) measures every proposal bef
 
 | # | Proposal | What it touches | Why | Recommended |
 |---|---|---|---|---|
-| P1 | Step the runner 60 times a second by default | `RUNNER_STEP_INTERVAL` default 0 → 16 in `graphRunner.js` | Idle CPU 14% → 3%, measured. A graph that counts steps or polls every step runs about 15 times slower | Yes, in a release that says so |
-| P2 | Keep a spare worker by default | `RUNNER_SPARE_WORKERS` default 0 → 1 in `graphManager.js` | Opening a workflow takes 37 ms instead of about 310. One more loaded library stays in memory | Yes |
-| P6 | Run compiled by default | `RUNNER_COMPILED` default 0 → 1 in `graphRunner.js` | About 4 times less CPU per step for 1000 numeric nodes on Node.js, 1.5 times on Bun. Compiled nodes do not report their status to the runner page | Not yet: leave it an option until it has been used for a while |
+| P1b | A lower step rate by default | `RUNNER_STEP_RATE` default `max` → `auto` in `settings.js` | Less than half the CPU. Graphs that count steps run slower, though timers keep their time | Not yet: `auto` first needs use on real workflows |
+| P6b | Run compiled by default | `RUNNER_COMPILED` default 0 → 1 in `settings.js` | Two to four times less CPU per step for 1000 numeric nodes. Compiled nodes do not report their status to the runner page | Not yet: leave it an option until it has been used for a while |
 
 ## Improve
 
@@ -31,6 +30,7 @@ The [performance suite](../../tools/bench/README.md) measures every proposal bef
 | # | Proposal | What it touches |
 |---|---|---|
 | P8 | Accept or reduce the compiler findings that keep `check:native` red | `tools/native/baseline.json`, or `copyMissingProperties` in `src/litegraph.js`, which is at the top of the list |
+| P18 | A step rate saved with a workflow | `graph.config`, `graphRunner.js`: today a rate comes from the runner's setting or a client |
 | P9 | Compiled Bun binaries run the engine about 2 times slower than Bun itself, though they start 3 times faster. Report it upstream with the suite's case | [Track B](2026-12-23-native-compilation.md) |
 
 ## Expand the suite
@@ -46,8 +46,9 @@ The [performance suite](../../tools/bench/README.md) measures every proposal bef
 |---|---|---|
 | P0 | Nodes past 1000 were lost when loading | Loading ignores `MAX_NUMBER_OF_NODES`; the limit still guards nodes added by code |
 | P3 | Undo entries share what did not change | 901 kB → 10 kB an entry at 1000 nodes. `actionHistory` and `graphSave` read as before |
-| P6 | Compiled stepper in the runner | `RUNNER_COMPILED=1` |
-| P2 | Spare workers | `RUNNER_SPARE_WORKERS=<n>` |
+| P1 | Step rates | `RUNNER_STEP_RATE`, `graph.start(0, {rate})`, presets and `auto`; the default stays `max` ([record](../executions/2026-12-31-step-rates-and-compile-scope.md)) |
+| P2 | A spare worker by default | `RUNNER_SPARE_WORKERS=1`; 0 turns it off |
+| P6 | Compiled stepper in the runner | `RUNNER_COMPILED`: all, whole graphs only, or chosen types and packs |
 | P7 | A long row of pure nodes overflowed the stack | Tested with 20000 |
 | P10, P11 | Performance in the local CI | `--perf` (allocations, can fail a run) and `--bench` (times against the last release tag, informs) |
 | P13 | More cases | Node families, search, minimap, long undo. Extensions stay in `bench:draw` |
@@ -61,3 +62,4 @@ The [performance suite](../../tools/bench/README.md) measures every proposal bef
 
 - 2026-12-30: proposed (P0 to P14).
 - 2026-12-30: P0, P3, P7, P10, P11 and P13 done; P2 and P6 available as settings; part of P5 and P14 done; P15 to P17 added.
+- 2026-12-31: P1, P2 and P6 decided and done as settings; the defaults left to decide are P1b and P6b; P18 added.

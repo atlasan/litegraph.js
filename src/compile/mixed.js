@@ -8,6 +8,50 @@ import { CompileGuard, GraphCompiler, compiledGraphHooked, compiledHost, compile
 
 const DATA_ORIGIN_MODES = (LiteGraph) => [LiteGraph.ON_REQUEST, LiteGraph.BYPASS];
 
+const LEFT_OUT = "left out by include or exclude";
+const RULE_KEYS = ["types", "packs", "nodes"];
+
+/** what an `include` or `exclude` option matches, as a function of a node; null without one */
+function nodeRule(LiteGraph, name, rule) {
+    if (rule == null) return null;
+    if (typeof rule === "function") return rule;
+    if (typeof rule === "string" || Array.isArray(rule)) rule = { types: rule };
+    const unknown = typeof rule === "object" ? Object.keys(rule).find((key) => !RULE_KEYS.includes(key)) : typeof rule;
+    if (unknown) throw new TypeError(`createCompiledStepper: ${name} takes a function, node types or {${RULE_KEYS.join(", ")}}, not ${unknown}`);
+    const [types, packs, nodes] = RULE_KEYS.map((key) => (rule[key] == null ? [] : Array.isArray(rule[key]) ? rule[key] : [rule[key]]));
+    const paths = nodes.map((entry) => (typeof entry === "object" ? null : String(entry)));
+    return (node) => types.some((type) => (type.endsWith("/") ? node.type?.startsWith(type) : node.type === type))
+        || (packs.length > 0 && packs.includes(LiteGraph.packs?.packOf(node.type)?.id))
+        || (nodes.length > 0 && (nodes.includes(node) || paths.includes(String(node.getPath?.() ?? node.id))));
+}
+
+/**
+ * Which nodes may compile. A subgraph node stands for its contents: matched itself it takes them
+ * along, otherwise it compiles as one when everything in it may. `within` is what the graph around
+ * decided for all of its contents: true (included), false (excluded) or undefined (each on its own).
+ */
+class CompileScope {
+    constructor(LiteGraph, { include, exclude }) {
+        this.LiteGraph = LiteGraph;
+        this.include = nodeRule(LiteGraph, "include", include);
+        this.exclude = nodeRule(LiteGraph, "exclude", exclude);
+    }
+
+    inside(node, within) {
+        if (within === false || this.exclude?.(node)) return false;
+        return within === true || this.include?.(node) ? true : undefined;
+    }
+
+    allows(node, within) {
+        const inside = this.inside(node, within);
+        if (inside === false) return false;
+        if (isSubgraphNode(node, this.LiteGraph)) return node.subgraph._nodes.every((inner) => this.allows(inner, inside));
+        return inside === true || !this.include || node.type === "graph/input" || node.type === "graph/output" || !node.onExecute;
+    }
+
+    leftOut(graph, within) { return graph._nodes.filter((node) => !this.allows(node, within)); }
+}
+
 /** consecutive compiled nodes of one graph; stands in the engine's step list as if it were a node */
 class CompiledRegion {
     /** the engine reports no execution state for it */
@@ -321,9 +365,10 @@ class MixedPart {
 
 /** a mixed plan of a graph the whole of which cannot be compiled: one part per graph the engine steps */
 class MixedPlan {
-    constructor(graph) {
+    constructor(graph, scope = null) {
         const LiteGraph = this.LiteGraph = compiledHost(), { ExecutionEngine } = LiteGraph;
         this.graph = graph;
+        this.scope = scope;
         this.model = ExecutionEngine.modelNameFor(graph);
         this.parts = [];
         this.issues = [];
@@ -338,12 +383,14 @@ class MixedPlan {
         return !graph._subgraph_node && !graph.getExecutionBlockReason() && !rules.legacy && rules.frame_pull && rules.refresh === "ancestors" && !rules.once_per_frame;
     }
 
-    add(graph, rules, keep) {
-        const { LiteGraph } = this, part = new MixedPart(graph, rules, LiteGraph, keep);
+    add(graph, rules, keep, within) {
+        const { LiteGraph, scope } = this;
+        for (const node of scope?.leftOut(graph, within) ?? []) if (node.mode !== LiteGraph.NEVER && !keep.has(node)) keep.set(node, LEFT_OUT);
+        const part = new MixedPart(graph, rules, LiteGraph, keep);
         this.parts.push(part);
         for (const [node, reason] of part.reasons) {
             const before = this.issues.length;
-            if (this.steps(node)) this.add(node.subgraph, rules, this.keptInside(node));
+            if (this.steps(node)) this.add(node.subgraph, rules, this.keptInside(node), scope?.inside(node, within));
             if (this.issues.length === before) this.issues.push({ node: node.id, type: node.type, path: node.getPath?.() ?? null, reason });
         }
     }
@@ -392,6 +439,13 @@ class MixedPlan {
     flush() { for (const part of this.parts) part.flush(); }
 }
 
+/** the state of a graph that is not to be compiled in parts, while some of its nodes are left out */
+function leftToEngine(graph, nodes) {
+    const guard = new CompileGuard(compiledHost());
+    guard.addTree(graph);
+    return { ok: false, issues: nodes.map((node) => ({ node: node.id, type: node.type, path: node.getPath?.() ?? null, reason: LEFT_OUT })), isCurrent: () => guard.current() };
+}
+
 /** steps on the engine before trying again, when a graph changes in every step: doubled each time */
 const SETTLE_STEPS = 16, SETTLE_STEPS_MAX = 1024;
 
@@ -401,11 +455,15 @@ const SETTLE_STEPS = 16, SETTLE_STEPS_MAX = 1024;
  * `step(timing)` takes and does what `graph.step(timing)` does; `flush()` before reading links or
  * outputs. In a compiled graph an error a node throws reaches the caller with `error.node`; in the
  * other modes the graph's error policy applies.
+ * `include` and `exclude` choose the nodes to compile: node types ("math/operation", or "math/" for all
+ * that begin so), `{types, packs, nodes}` (nodes by id, path or object) or a function of the node.
+ * The rest runs on the engine. They are asked when the graph is compiled, not in every step.
  * @param {LGraph} graph
- * @param {{mixed?: boolean, onChange?: (state: {mode: string, compiled: boolean, issues: object[], compiledNodes: number}) => void}} [options]
+ * @param {{mixed?: boolean, include?: *, exclude?: *, onChange?: (state: {mode: string, compiled: boolean, issues: object[], compiledNodes: number}) => void}} [options]
  *   mixed false: compile the whole graph or nothing
  */
-export function createCompiledStepper(graph, { mixed = true, onChange } = {}) {
+export function createCompiledStepper(graph, { mixed = true, include, exclude, onChange } = {}) {
+    const scope = include == null && exclude == null ? null : new CompileScope(compiledHost(), { include, exclude });
     let plan = null, mode = "engine", steps = 0, quick = 0, rest = 0;
     const state = () => ({ mode, compiled: mode === "compiled", issues: plan?.issues ?? [], compiledNodes: mode === "engine" ? 0 : plan.nodes });
     const refresh = () => {
@@ -424,10 +482,11 @@ export function createCompiledStepper(graph, { mixed = true, onChange } = {}) {
             plan = { resting: true, issues: [{ node: null, type: null, path: null, reason: "the graph changes in every step" }], isCurrent: () => false };
             mode = "engine";
         } else {
-            plan = compileGraph(graph);
+            const leftOut = scope?.leftOut(graph) ?? [];
+            plan = leftOut.length ? leftToEngine(graph, leftOut) : compileGraph(graph);
             mode = plan.ok ? "compiled" : "engine";
             if (!plan.ok && mixed && MixedPlan.supports(graph)) {
-                plan = new MixedPlan(graph);
+                plan = new MixedPlan(graph, scope);
                 if (plan.nodes) mode = "mixed";
                 else plan.release();
             }

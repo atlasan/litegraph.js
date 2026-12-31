@@ -2406,7 +2406,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const decl = def?.execution;
         if (decl) {
             for (const [key, value] of Object.entries(decl)) {
-                if (value === undefined || value === null || (Array.isArray(value) && !value.length)) continue;
+                if (value === undefined || value === null || typeof value === "function" || (Array.isArray(value) && !value.length)) continue;
                 const shown = Array.isArray(value) ? value.map((v) => (typeof v === "number" ? LiteGraph.NODE_MODES[v] ?? v : v)).join(", ") : typeof value === "number" && key.includes("mode") ? LiteGraph.NODE_MODES[value] ?? value : value;
                 panel.addRow({ name: "decl." + key, label: panelHumanize(key), value: shown, info: { type: typeof shown === "boolean" ? "boolean" : "string", readonly: true, tooltip: "Declared by the node type (static def.execution)" } });
             }

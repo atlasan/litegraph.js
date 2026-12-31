@@ -10,6 +10,7 @@ import { PackRegistry } from "./packs.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine } from "./execution.js";
 import { storeDocument } from "./historyshare.js";
+import { StepPacer } from "./steppacer.js";
 import { GraphLoader } from "./graphloader.js";
 import { GraphDiagnostics } from "./diagnostics.js";
 import { InvalidData } from "./invaliddata.js";
@@ -606,11 +607,15 @@ export class LGraph {
         return request.promise;
     }
 
-    /** Start when ready. With manual scheduling the host drives frames with runStep(). */
-    start(interval = 0, { manual = false } = {}) {
+    /**
+     * Start when ready. With manual scheduling the host drives frames with runStep().
+     * @param {number} [interval] milliseconds between two steps; 0 steps on every animation frame, or as often as timers fire
+     * @param {{manual?: boolean, rate?: number|"max"|"auto"}} [options] rate: steps per second instead of an interval (see StepPacer)
+     */
+    start(interval = 0, { manual = false, rate } = {}) {
         if (this.getExecutionBlockReason()) return;
         if (this.status === LGraph.STATUS_RUNNING) return;
-        if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval, { manual });
+        if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval, { manual, rate });
         this.initialization_error = null;
         // a restart clears the faults the isolate policy set (A4)
         if (this._faults?.size) this.clearFaults();
@@ -636,6 +641,16 @@ export class LGraph {
         this._shareTiming();
         if (!this._subgraph_node) this.reportExecutionState(null, "reset");
         if (manual) return;
+
+        if (rate != null) {
+            this._pacer = new StepPacer(() => {
+                this.processCallbackHandlers("onBeforeStep", { def_cb: this.onBeforeStep });
+                this.runStep(1, !this.catch_errors);
+                this.processCallbackHandlers("onAfterStep", { def_cb: this.onAfterStep });
+            }, this._resolveRate(rate));
+            this._pacer.start();
+            return;
+        }
 
         const onAnimationFrame = () => {
             if (this.execution_timer_id !== -1) {
@@ -665,6 +680,25 @@ export class LGraph {
                 });
             }, interval);
         }
+    }
+
+    _resolveRate(rate) {
+        const wanted = StepPacer.normalize(rate);
+        return wanted === "auto" ? StepPacer.rateFor(this) : wanted;
+    }
+
+    /** the steps per second of a graph started with a `rate` ("max": as often as timers fire); null otherwise */
+    get step_rate() { return this._pacer?.rate ?? null; }
+
+    /**
+     * Changes the rate of a running graph that was started with one; "auto" looks at the nodes again.
+     * @param {number|"max"|"auto"} rate
+     * @returns {number|"max"|null} the rate it runs at; null, and nothing changes, when it was started without one
+     */
+    setStepRate(rate) {
+        const resolved = this._resolveRate(rate);
+        if (this._pacer) this._pacer.rate = resolved;
+        return this.step_rate;
     }
 
     /**
@@ -954,6 +988,8 @@ export class LGraph {
             return;
         }
         this.status = LGraph.STATUS_STOPPED;
+        this._pacer?.stop();
+        this._pacer = null;
         this._stop_reason = { reason: options?.reason ?? "stop", error: options?.error, node: options?.node ?? null };
         if (this.execution_timer_id != null) {
             if (this.execution_timer_id != -1) {

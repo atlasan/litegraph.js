@@ -13,6 +13,7 @@ import { localBuildRoot } from '../local-build.mjs';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'litegraph-runner-'));
 process.env.WORKFLOWS_DIR = path.join(temp, 'workflows');
 // fixtures below use default-denied types: the dependent node and the port-binding server
+process.env.RUNNER_SPARE_WORKERS = '0'; // the tests set what a worker starts with
 process.env.RUNNER_ALLOW_TYPES = 'sys/fileRead,server/network/websocketserver';
 fs.mkdirSync(process.env.WORKFLOWS_DIR);
 const workflow = { nodes: [], links: [], groups: [], config: {}, extra: {}, version: 0.4 };
@@ -75,8 +76,62 @@ test('RUNNER_STEP_INTERVAL sets the time between steps', async () => {
   }
 });
 
+test('a step rate comes from RUNNER_STEP_RATE or a client, and "auto" looks at the graph', async () => {
+  const file = 'timers.json';
+  const timer = (interval) => ({ ...workflow, nodes: [{ id: 1, type: 'events/timer', pos: [0, 0], size: [140, 40], flags: {}, order: 0, mode: 0, properties: { interval, event: 'tick' }, outputs: [{ name: 'on_tick', type: -1, links: null }] }] });
+  fs.writeFileSync(path.join(process.env.WORKFLOWS_DIR, file), JSON.stringify(timer(1000)));
+  const stepsIn = async (ms) => {
+    const before = await manager.controlGraph(file, 'status', logger), at = performance.now();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return ((await manager.controlGraph(file, 'status', logger)).iteration - before.iteration) / ((performance.now() - at) / 1000);
+  };
+  const warnings = [];
+  manager.setConsolePipeCallback((id, level, message) => { if (level === 'warn') warnings.push(message); });
+  try {
+    for (const compiled of ['0', '1']) {
+      process.env.RUNNER_COMPILED = compiled;
+      process.env.RUNNER_STEP_RATE = 'auto';
+      process.env.RUNNER_STEP_INTERVAL = '500'; // the rate wins
+      assert.equal((await manager.openGraph(file, logger)).stepRate, 'auto');
+      assert.equal((await manager.controlGraph(file, 'start', logger)).stepsPerSecond, 30);
+      const slow = await stepsIn(500);
+      assert.ok(slow > 15 && slow < 40, `${slow} steps per second at 30`);
+      const faster = await manager.controlGraph(file, 'rate', logger, { rate: 120 }); // while it runs
+      assert.deepEqual([faster.stepRate, faster.stepsPerSecond, faster.status], [120, 120, 'running']);
+      const fast = await stepsIn(500);
+      assert.ok(fast > 60 && fast < 140, `${fast} steps per second at 120`);
+      // an update keeps the rate, and "auto" follows what the graph needs
+      assert.equal((await manager.updateGraph(file, timer(10), logger)).stepsPerSecond, 120);
+      assert.equal((await manager.controlGraph(file, 'rate', logger, { rate: 'auto' })).stepsPerSecond, 120);
+      assert.equal((await manager.updateGraph(file, timer(1), logger)).stepsPerSecond, 'max');
+      for (const rate of ['fast', 0, -5, null, {}]) assert.match((await manager.controlGraph(file, 'rate', logger, { rate })).error, /step rate/, String(rate));
+      assert.match((await manager.controlGraph(file, 'rate', logger)).error, /needs a rate/);
+      assert.equal((await manager.controlGraph(file, 'status', logger)).stepRate, 'auto'); // as before the refusals
+      await manager.unloadGraph(file, logger);
+    }
+    process.env.RUNNER_STEP_RATE = 'often';
+    delete process.env.RUNNER_STEP_INTERVAL;
+    assert.equal((await manager.openGraph(file, logger)).stepRate, 'max');
+    assert.match(warnings.join(), /RUNNER_STEP_RATE is ignored/);
+  } finally {
+    manager.setConsolePipeCallback(null);
+    for (const name of ['RUNNER_STEP_RATE', 'RUNNER_STEP_INTERVAL', 'RUNNER_COMPILED']) delete process.env[name];
+    await manager.unloadAllGraphs(logger);
+  }
+});
+
+test('RUNNER_COMPILED takes all, a whole graph, or chosen types and packs', async () => {
+  const { compiledScope } = await import('../../apps/runner/graphRunners/settings.js');
+  const scope = (RUNNER_COMPILED) => compiledScope({ RUNNER_COMPILED });
+  for (const off of [undefined, '', '0', 'off']) assert.equal(scope(off), null);
+  assert.deepEqual(scope('1'), {});
+  assert.deepEqual(scope('graph'), { mixed: false });
+  assert.deepEqual(scope('math/, pack:mine,-math/noise'), { include: { types: ['math/'], packs: ['mine'] }, exclude: { types: ['math/noise'], packs: [] } });
+  assert.deepEqual(scope('-basic/time'), { exclude: { types: ['basic/time'], packs: [] } });
+});
+
 test('RUNNER_SPARE_WORKERS keeps workers ready, uses one per workflow and replaces it', async () => {
-  process.env.RUNNER_SPARE_WORKERS = '1';
+  delete process.env.RUNNER_SPARE_WORKERS; // the default is one
   const started = [];
   const onWorker = (worker) => started.push(worker.threadId);
   process.on('worker', onWorker);
@@ -91,12 +146,16 @@ test('RUNNER_SPARE_WORKERS keeps workers ready, uses one per workflow and replac
     assert.equal(started.length, 2); // the spare took the workflow, and only its replacement started
     assert.equal((await manager.controlGraph('empty.json', 'start', logger)).status, 'running');
     await manager.unloadGraph('empty.json', logger);
+    process.env.RUNNER_SPARE_WORKERS = '0'; // none more
+    manager.prepareWorkers();
+    await loaded();
+    assert.equal(started.length, 2);
     // a workflow a spare refuses is reported as always
     const refused = await manager.openGraph('invalid.json', logger);
     assert.match(refused.error, /nodes and links/);
   } finally {
     process.off('worker', onWorker);
-    delete process.env.RUNNER_SPARE_WORKERS;
+    process.env.RUNNER_SPARE_WORKERS = '0';
     await manager.unloadAllGraphs(logger);
     await manager.closeSpareWorkers();
   }
@@ -117,7 +176,7 @@ test('RUNNER_COMPILED runs the same graph to the same values, and follows stop, 
   const results = {};
   manager.setConsolePipeCallback((id, level, message) => { if (level !== 'info') errors.push(message); });
   try {
-    for (const compiled of ['0', '1']) {
+    for (const compiled of ['0', '1', 'math/', 'graph']) {
       process.env.RUNNER_COMPILED = compiled;
       const wait = () => new Promise((resolve) => setTimeout(resolve, 60));
       const opened = await manager.openGraph(file, logger);
@@ -140,7 +199,7 @@ test('RUNNER_COMPILED runs the same graph to the same values, and follows stop, 
       results[compiled] = synced.nodes.map(({ id, properties, outputs }) => ({ id, properties, outputs }));
       await manager.unloadGraph(file, logger);
     }
-    assert.deepEqual(results['1'], results['0']);
+    for (const compiled of ['1', 'math/', 'graph']) assert.deepEqual(results[compiled], results['0'], compiled);
     assert.deepEqual(errors, []);
   } finally {
     manager.setConsolePipeCallback(null);

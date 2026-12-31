@@ -627,6 +627,16 @@ class EventCounter {
 LiteGraph.registerNodeType("events/counter", EventCounter);
 
 
+/**
+ * The steps per second a node that waits needs, so that no two waits end in one step. A wait that comes
+ * from a wire can be anything: only the highest rate is sure to do.
+ */
+function stepsForWait(node, name) {
+    if (node.inputs?.some((slot) => slot.name === name && slot.link != null)) return Infinity;
+    const wait = Number(node.properties[name]);
+    return wait > 0 ? 1000 / wait : 0;
+}
+
 // Show value inside the debug console
 class DelayEvent {
     static inputProperties = { time_in_ms: "time_in_ms" };
@@ -648,7 +658,7 @@ class DelayEvent {
         ],
         outputs: [{ name: "on_time", type: LiteGraph.EVENT, tooltip: "Fires after the wait, with the payload of the event." }],
         examples: ["With 1000, an event comes out one second after it went in."],
-        execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
+        execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER], rate: (node) => stepsForWait(node, "time_in_ms") },
     };
 
     constructor() {
@@ -724,7 +734,7 @@ class TimerEvent {
             { name: "tick", type: "boolean", optional: true, tooltip: "True in the steps with a tick." },
         ],
         examples: ["With 1000, it fires once per second."],
-        execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
+        execution: { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER], rate: (node) => stepsForWait(node, "interval") },
     };
 
     constructor() {
@@ -1146,7 +1156,7 @@ LiteGraph.defineNodeType("events/sample_and_hold", {
     onStart() { this._taken = false; this._held = undefined; },
 });
 
-const PACED = { ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] };
+const PACED = (name) => ({ ticks: true, modes: [LiteGraph.ALWAYS, LiteGraph.NEVER], rate: (node) => stepsForWait(node, name) });
 /** a time in milliseconds from an input or its property; 0 when it is not usable */
 const milliseconds = (node, name) => Math.max(0, Number(node.getInputOrProperty(name)) || 0);
 
@@ -1163,7 +1173,7 @@ LiteGraph.defineNodeType("events/debounce", {
     ],
     outputs: [{ name: "settled", type: LiteGraph.EVENT, tooltip: "Fires once after the last event, with its payload." }],
     examples: ["With a delay of 300, five quick events give one, 300 ms after the fifth."],
-    execution: PACED,
+    execution: PACED("delay_ms"),
 }, {
     onAction(action, param) {
         this._waiting = action === "event" ? { left: milliseconds(this, "delay_ms"), param } : null;
@@ -1195,7 +1205,7 @@ LiteGraph.defineNodeType("events/throttle", {
     ],
     outputs: [{ name: "event", type: LiteGraph.EVENT, tooltip: "At most one event per interval, with its payload." }],
     examples: ["With an interval of 1000, a Timer of 100 ms gives about one event per second."],
-    execution: PACED,
+    execution: PACED("interval_ms"),
 }, {
     onAction(action, param, options) {
         if (action === "reset") this.release();

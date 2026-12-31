@@ -25,7 +25,7 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 
 `--rounds 5` gives steadier times, `--fail-over 1.3` exits with 1 when a case is 1.3 times slower than `--ref` in its best and in its middle round, `--all` adds the large sizes.
 
-**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`; `+compiled`, `+spare` and `+paced` switch on `RUNNER_COMPILED=1`, `RUNNER_SPARE_WORKERS=1` and `RUNNER_STEP_INTERVAL=16`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
+**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`, and `runner:packed`, `runner:bytecode` and `runner:aot` the [executables](../../docs/development.md#runner-executable) Bun makes of it (their CPU time is read on Linux only). A `+` adds a setting: `+compiled`, `+graph` (whole graphs only), `+rate60`, `+auto`, `+cold` (no spare worker), or any one as `+RUNNER_COMPILED=math/`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
 
 ## Reading the results
 

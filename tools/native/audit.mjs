@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { RUNNER_ENTRIES, RUNNER_MODES, stagePage } from './runner-build.mjs';
 import { isTiming, parseExplain, planProgress, verdict } from './core.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -96,14 +97,16 @@ measure((time) => { plan.step(time); return plan.value(last, 0); }, ${NODES}, Nu
 writeFileSync(file('emitted.mjs'), `import { graphStep } from "./step.mjs";\nimport { measure } from ${source('measure.mjs')};\nmeasure(graphStep, ${NODES}, Number(process.argv[2]));\n`);
 
 // ---- builds, a few at a time ---------------------------------------------------------------------
-const runnerEntries = ['apps/runner/server/index.js', 'apps/runner/graphRunners/graphRunner.js', '.lg/local-build/build_node/litegraph_nodejs.full.cjs', '--asset', 'apps/runner/public'];
+stagePage();
 const builds = {
     'load-aot': ['compile', '--explain=json', file('load.mjs')],
     'load-trim': ['compile', '--trim', file('load.mjs')],
     'load-packed': ['build', '--compile', file('load.mjs')],
     'load-locked': ['compile', '--disallow-code-generation-from-strings', file('load.mjs')],
-    runner: ['compile', ...runnerEntries],
-    'runner-locked': ['compile', '--disallow-code-generation-from-strings', ...runnerEntries],
+    runner: [...RUNNER_MODES.aot, ...RUNNER_ENTRIES],
+    'runner-packed': [...RUNNER_MODES.packed, ...RUNNER_ENTRIES],
+    'runner-bytecode': [...RUNNER_MODES.bytecode, ...RUNNER_ENTRIES],
+    'runner-locked': [...RUNNER_MODES.aot, '--disallow-code-generation-from-strings', ...RUNNER_ENTRIES],
     ...(has('--quick') ? {} : { 'engine-aot': ['compile', file('engine.mjs')], 'plan-aot': ['compile', file('plan.mjs')], 'emitted-aot': ['compile', file('emitted.mjs')] }),
 };
 const built = {};
@@ -126,7 +129,7 @@ const wrong = outputs.filter(([, result]) => result.code !== 0 || result.stdout 
 record('behaviour.golden', 'The saved graph gives the golden lines in every build', wrong.length ? { status: 'fail', detail: `differs: ${wrong.join(', ')}` } : { status: 'pass', detail: `${outputs.length} builds` });
 
 /** starts a runner binary and drives it over HTTP and WebSocket; returns what went wrong */
-async function driveRunner(binary, port, env) {
+async function driveRunner(binary, port, env, steady = false) {
     const { WebSocket } = createRequire(path.join(root, 'package.json'))('ws');
     const workflows = file('workflows');
     mkdirSync(workflows, { recursive: true });
@@ -145,6 +148,8 @@ async function driveRunner(binary, port, env) {
         for (let turn = 0; turn < 60 && !exited && await get('/api/list_files') !== 200; turn++) await new Promise((resolve) => setTimeout(resolve, 100));
         if (exited || await get('/api/list_files') !== 200) return [`does not start: ${log.split('\n').find((line) => /error|EROFS/i.test(line)) ?? 'no answer'}`];
         if (await get('/') !== 200) problems.push('the page is not served');
+        if (await get('/app.js') !== 200 || await get('/build/litegraph.full.js') !== 200) problems.push('a script of the page is not served');
+        if (await get('/%2e%2e/server/index.js') === 200 || await get('/..%2f..%2f..%2fetc/passwd') === 200) problems.push('a file outside the page is served');
         if (await get('/api/list_files', { host: 'evil.example' }) !== 403) problems.push('a foreign Host is accepted');
         const foreign = await new Promise((resolve) => { const socket = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'http://evil.example' }); socket.on('open', () => { socket.terminate(); resolve(true); }); socket.on('error', () => resolve(false)); });
         if (foreign) problems.push('a foreign Origin is accepted');
@@ -163,6 +168,13 @@ async function driveRunner(binary, port, env) {
         for (const [action, expected] of [['start', 'running'], ['stop', 'stopped']]) {
             const answer = await ask('control_graph', { graphId: 'clock.json', action });
             if (answer.data?.status !== expected) problems.push(`${action}: ${answer.data?.message ?? answer.data?.status ?? answer.type}`);
+            if (action !== 'start' || !steady) continue;
+            const from = performance.now();
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            const { data } = await ask('control_graph', { graphId: 'clock.json', action: 'status' });
+            const rate = data.iteration / ((performance.now() - from) / 1000);
+            if (data.stepsPerSecond !== 60 || !(rate > 45 && rate < 75)) problems.push(`${rate.toFixed(1)} steps a second at a rate of 60 (${data.stepsPerSecond})`);
+            if (/ignored|stopped at|Cannot find/.test(log)) problems.push(log.trim().split('\n').at(-1));
         }
         const denied = await ask('open_graph', { file: 'denied.json' });
         if (denied.type !== 'error' || !/not allowed/.test(denied.data?.message)) problems.push('sys/runCommand is not refused');
@@ -175,7 +187,12 @@ async function driveRunner(binary, port, env) {
 }
 const withFolder = (workflows) => ({ WORKFLOWS_DIR: workflows });
 const { freePort } = await import('../browser/firefox-bidi.mjs');
-const [compiled, plain, locked] = await Promise.all([[file('runner'), withFolder], [file('runner'), () => ({})], [file('runner-locked'), withFolder]].map(async ([binary, env]) => driveRunner(binary, await freePort(), env)));
+// compiled graphs (another embedded bundle), a step rate and the spare worker, in each kind of executable
+const withSettings = (workflows) => ({ WORKFLOWS_DIR: workflows, RUNNER_COMPILED: '1', RUNNER_STEP_RATE: '60' });
+const [compiled, plain, locked, ...settings] = await Promise.all([[file('runner'), withFolder], [file('runner'), () => ({})], [file('runner-locked'), withFolder],
+    ...['runner', 'runner-packed', 'runner-bytecode'].map((name) => [file(name), withSettings, true])].map(async ([binary, env, steady]) => driveRunner(binary, await freePort(), env, steady)));
+const unsettled = settings.flatMap((problems, index) => problems.map((problem) => `${['aot', 'packed', 'bytecode'][index]}: ${problem}`));
+record('runner.settings', 'Runner executables of all three kinds run compiled graphs at a step rate', unsettled.length ? { status: 'fail', detail: unsettled.join('; ') } : { status: 'pass', detail: 'aot, packed, bytecode' });
 record('runner.compiled', 'The compiled runner runs a graph and refuses a foreign Host, a foreign Origin and a denied node', compiled.length ? { status: 'fail', detail: compiled.join('; ') } : { status: 'pass' });
 const gap = (id, step, title, problems) => record(id, title, problems.length ? { status: 'gap', step, detail: `${step}: ${problems.join('; ').slice(0, 160)}` } : { status: 'pass', closed: step, detail: `closes plan step ${step}` });
 record('runner.defaults', 'The compiled runner starts without WORKFLOWS_DIR, with its workflows beside it', plain.length ? { status: 'fail', detail: plain.join('; ') } : { status: 'pass' });

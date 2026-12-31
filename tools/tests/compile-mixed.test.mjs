@@ -71,13 +71,13 @@ function sameLive(reference, actual, compiled, label) {
 }
 
 const seen = { mixed: 0, compiled: 0, engine: 0, compiledNodes: 0, nodes: 0 };
-function compare(seed, types, policy) {
+function compare(seed, types, policy, scope) {
     const copies = [randomGraph(seed, { types, wire }), randomGraph(seed, { types, wire })];
     const [reference, actual] = copies;
     for (const graph of copies) { graph.config.execution = 'ancestors'; graph.config.on_error = policy; }
     let now = 0;
     for (const graph of copies) graph.setClock({ now: () => now });
-    const stepper = createCompiledStepper(actual);
+    const stepper = createCompiledStepper(actual, scope);
     for (let step = 1; step <= 10; step++) {
         const time = now = step * 0.125, label = `seed ${seed} step ${step}`;
         if (step === 5 || step === 8) for (const graph of copies) { // the host acts between steps
@@ -95,9 +95,12 @@ function compare(seed, types, policy) {
         // a graph compiled as a whole hands the error to its caller
         if (stepper.mode === 'compiled' && results[1].error) return;
         assert.deepEqual(results[1], results[0], label);
-        seen[stepper.mode]++;
-        seen.nodes += allNodes(actual).length;
-        seen.compiledNodes += stepper.compiledNodes;
+        if (scope) for (const node of allNodes(actual)) if (scope.left(node)) assert.ok(!stepper.runs(node), `${label}: ${node.type} is compiled`);
+        if (!scope) {
+            seen[stepper.mode]++;
+            seen.nodes += allNodes(actual).length;
+            seen.compiledNodes += stepper.compiledNodes;
+        }
         sameLive(reference, actual, (node) => stepper.runs(node), label);
         for (const node of allNodes(actual)) node.outputs?.forEach((_, slot) => { if (node.graph === actual) stepper.value(node, slot); });
         if (step % 3 === 1 && results[0].status !== LGraph.STATUS_STOPPED) continue;
@@ -124,6 +127,21 @@ for (const [name, extra, policy] of [
             }
         } finally { Math.random = original; }
         if (failures.length) throw new Error(`${failures.length} of ${GRAPHS} graphs differ; first: ${failures[0].stack}\n${failures.slice(1, 8).map((error) => error.message.split('\n')[0]).join('\n')}`);
+    });
+}
+
+// the same graphs with only some nodes compiled; `left` says which must stay on the engine
+const everyThird = (node) => node.id % 3 === 0;
+for (const [name, scope] of [
+    ['a family of types', { include: 'math/', left: (node) => !/^math\/|^graph\//.test(node.type) }],
+    ['all but some types', { exclude: ['math/operation', 'basic/'], left: (node) => /^math\/operation$|^basic\//.test(node.type) }],
+    ['a pack without some nodes', { include: { packs: 'litegraph/math' }, exclude: everyThird, left: everyThird }],
+    ['nodes picked by a function', { include: everyThird, left: () => false }],
+]) {
+    test(`random graphs give the engine's values with chosen nodes compiled: ${name}`, () => {
+        const original = Math.random;
+        try { for (let seed = 1; seed <= GRAPHS; seed++) compare(seed, [...TYPES, ...ENGINE_TYPES].filter((type) => type in LiteGraph.registered_node_types), 'stop', scope); }
+        finally { Math.random = original; }
     });
 }
 
@@ -163,6 +181,49 @@ test('the stepper compiles what it can around events, and says what stays on the
     const whole = createCompiledStepper(mixedGraph().graph, { mixed: false });
     whole.step({ dt: 0.05 });
     assert.equal(whole.mode, 'engine');
+});
+
+test('include and exclude choose single nodes, types, packs or whole subgraphs', () => {
+    const names = ['time', 'scale', 'smooth', 'sum'];
+    const run = (options) => {
+        const { graph, nodes } = mixedGraph(), reference = mixedGraph();
+        for (const copy of [nodes, reference.nodes]) copy.scale.mode = LiteGraph.ALWAYS;
+        const stepper = createCompiledStepper(graph, typeof options === 'function' ? options(nodes) : options);
+        for (let step = 0; step < 4; step++) { stepper.step({ dt: 0.05 }); reference.graph.step({ dt: 0.05 }); }
+        assert.equal(stepper.value(nodes.sum), reference.nodes.sum.getOutputValue(0));
+        return { stepper, nodes, ran: names.filter((name) => stepper.runs(nodes[name])) };
+    };
+    assert.deepEqual(run((nodes) => ({ include: { nodes: nodes.scale.id } })).ran, ['scale']);
+    assert.deepEqual(run((nodes) => ({ include: { nodes: [nodes.scale, String(nodes.sum.id)] } })).ran, ['scale', 'sum']);
+    assert.deepEqual(run({ include: ['math/'], exclude: 'math/tendTo' }).ran, ['scale', 'sum']);
+    assert.deepEqual(run({ include: { packs: ['litegraph/math', 'litegraph/math-tools'] } }).ran, ['scale', 'smooth', 'sum']);
+    assert.deepEqual(run({ include: [] }).ran, []);
+    // a node on request belongs to the node that reads it: alone it stays with an engine reader
+    const { graph, nodes } = mixedGraph(), alone = createCompiledStepper(graph, { include: { nodes: nodes.scale } });
+    alone.step({ dt: 0.05 });
+    assert.equal(alone.runs(nodes.scale), false);
+    assert.match(alone.issues.find(({ type }) => type === 'math/scale').reason, /reads it on request/);
+    assert.equal(run({ include: 'math/', mixed: false }).stepper.mode, 'engine');
+    const { stepper } = run({ exclude: 'math/scale' });
+    assert.deepEqual(stepper.issues.find(({ type }) => type === 'math/scale').reason, 'left out by include or exclude');
+    assert.throws(() => run({ include: { type: 'math/' } }), /not type/);
+    assert.throws(() => run({ include: 5 }), /not number/);
+
+    // a subgraph: taken along when it is chosen, compiled as one when all in it may, in parts otherwise
+    const nested = (options) => {
+        const graph = new LGraph(), sub = LiteGraph.createNode('graph/subgraph'), time = LiteGraph.createNode('basic/time'), scale = LiteGraph.createNode('math/scale'), out = LiteGraph.createNode('graph/output');
+        graph.add(sub); for (const node of [time, scale, out]) sub.subgraph.add(node);
+        out.setProperty('name', 'out'); time.connect(1, scale, 0); scale.connect(0, out, 0); scale.mode = out.mode = LiteGraph.ALWAYS;
+        const stepper = createCompiledStepper(graph, options(sub, scale));
+        stepper.step({ dt: 0.05 }); stepper.step({ dt: 0.05 });
+        assert.equal(stepper.value(sub, 0), 0.1);
+        return [stepper.mode, stepper.runs(sub), stepper.runs(time), stepper.runs(scale)];
+    };
+    assert.deepEqual(nested((sub) => ({ include: { nodes: sub } })), ['compiled', true, true, true]);
+    assert.deepEqual(nested(() => ({ include: ['math/', 'basic/'] })), ['compiled', true, true, true]);
+    assert.deepEqual(nested((sub, scale) => ({ include: { nodes: scale.getPath() } })), ['mixed', false, false, true]);
+    assert.deepEqual(nested((sub) => ({ include: { nodes: sub }, exclude: 'math/' })), ['mixed', false, false, false]); // only the output node: scale reads time on request
+    assert.deepEqual(nested(() => ({ exclude: 'graph/subgraph' })), ['engine', false, false, false]);
 });
 
 test('a model that does not pull, and a graph with step hooks, stay on the engine', () => {

@@ -613,6 +613,8 @@ export class ExecutionEngine {
             default_mode: Number.isInteger(raw.default_mode) ? raw.default_mode : undefined,
             emit: raw.emit === "immediate" ? "immediate" : undefined,
             ticks: !!raw.ticks,
+            // steps per second it needs, or a function of the node: what an "auto" step rate looks at (StepPacer)
+            rate: raw.rate > 0 || typeof raw.rate === "function" ? raw.rate : undefined,
             // pure: "volatile" (or volatile: true) reads time, randomness or outside state: memoized per call scope
             pure: !!raw.pure || !!raw.volatile,
             volatile: raw.pure === "volatile" || !!raw.volatile,
