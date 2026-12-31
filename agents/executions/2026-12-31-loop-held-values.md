@@ -35,7 +35,7 @@ The last two rows are the basis of [decision 0018](../memories/decisions/0018-wh
 | New tests | Wrong before and right after the fix in five loop shapes; quiet cases that must not be reported; the fix inside a subgraph |
 | The guide's example, run as printed | 3 without the fix, 6 with it |
 
-The local CI on a clean clone has not run; it belongs to the merge into `LG/dev`.
+`Local-CI: pass 5c4ed92 node22.23.4 jest 2606/2608 int 350/355 browser 55/55 execution parity 5/5 snapshot ok pack bun 11/11, node 11/11 bun 350/355 perf 38/38`
 
 ## Left open
 
