@@ -1,6 +1,6 @@
 # WebSocket security update
 
-> **Date** 2026-12-31 · **Kind** execution · **Status** final · **Base** `wt/roadmaps-state-review-53bd75` @ `ded7219e` · **Decision** [0010](../memories/decisions/0010-dependency-free-core.md)
+> **Date** 2026-12-31 · **Kind** execution · **Status** final · **Base** `wt/roadmaps-state-review-53bd75` @ `ded7219d` · **Decision** [0010](../memories/decisions/0010-dependency-free-core.md)
 
 `ws` goes from 8.23.0 to 8.23.4, for the direct pin and every nested copy. The core does not use it; the example runner and the optional network nodes do.
 
