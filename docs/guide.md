@@ -546,6 +546,7 @@ trace.entries(); // the last 500 calls: { seq, kind, path, scope, depth, start, 
 - `ms` includes the nodes a node called, `selfMs` does not. Entries are in the order the calls ended; `depth` and `start` give the nesting.
 - `kind` is `execute`, `action`, or `dropped` for a run the execution rules refused, with the `reason`. `dropped: false` leaves those out.
 - It costs nothing until `start()`. While it records, every hook in the process is timed, so read the times as a comparison between nodes.
+- **A host that runs a copy** of the document, as an engine's Play does, sets `graph.isRunningCopy = (other) => boolean` on the edited root graph. The trace then records the copy too, under the same paths. It asks once per graph and recording. Refused calls of a copy count from its first run or event on. `copies: false`, or the setting `LiteGraph.Trace.RunningCopies` for the panel, leaves copies out.
 - It uses the dispatch tap (`LiteGraph.setDispatchTap`) and passes on to a tap that was set before. Values are not recorded.
 
 ### Essential nodes at a glance
@@ -945,7 +946,7 @@ Each edit is one undo step, and a drag (scrub, slider, colour picker) is one ste
 
 **Problems panel** (Alt+P): the errors, warnings and notes of the document, live. The → button shows the node, also inside a subgraph; some problems offer a fix. It lists `graph.diagnostics`, so what a host or pack reports there appears too. `LiteGraph.Problems.Show` sets the level, `LiteGraph.Problems.Highlight` the outlines on the canvas.
 
-**Trace panel** (Alt+T): press **Record** and run the graph to see which nodes ran, how often and how long, and the last calls in order. It stops when it closes. See [Tracing a run](#tracing-a-run) for the same in code, and `LiteGraph.Trace.*` for its limits.
+**Trace panel** (Alt+T): press **Record** and run the graph to see which nodes ran, how often and how long, and the last calls in order. It stops when it closes. In an engine that runs a copy, it shows the copy if the host [says so](#tracing-a-run). See [Tracing a run](#tracing-a-run) for the same in code, and `LiteGraph.Trace.*` for its limits.
 
 **Options panel:** opened with "Options" in the canvas menu (`LiteGraph.showCanvasOptions`). It has three tabs:
 - **Graph:** the execution model, with help and document facts.

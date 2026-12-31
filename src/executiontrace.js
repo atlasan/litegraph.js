@@ -44,6 +44,9 @@ function removeTraceTap() {
  * `start` give the nesting. `ms` includes the nodes it called, `selfMs` does not. Only the last
  * `limit` entries are kept; the summary counts all of them.
  *
+ * A host that runs a copy of the document sets `graph.isRunningCopy = (other) => boolean` on it: the
+ * copy's nodes are then recorded too, under the same paths.
+ *
  * Nothing is recorded or measured until start(). While a trace records, every hook in the process is
  * timed (LiteGraph.setDispatchTap; a tap that was set before keeps working). Values are not recorded.
  */
@@ -53,13 +56,15 @@ export class ExecutionTrace {
 
     /**
      * @param {object} graph any graph of the document; the whole document is traced
-     * @param {{limit?: number, dropped?: boolean}} [options] `dropped` (default true) also records the
-     *   events and runs that were refused, with the reason
+     * @param {{limit?: number, dropped?: boolean, copies?: boolean}} [options] `dropped` (default true)
+     *   also records the events and runs that were refused, with the reason; `copies` (default true) also
+     *   records the graphs the document's `isRunningCopy` accepts
      */
-    constructor(graph, { limit = ExecutionTrace.DEFAULT_LIMIT, dropped = true } = {}) {
+    constructor(graph, { limit = ExecutionTrace.DEFAULT_LIMIT, dropped = true, copies = true } = {}) {
         if (!graph?.rootGraph) throw new TypeError("ExecutionTrace: needs a graph");
         this.graph = graph.rootGraph;
         this.dropped = dropped;
+        this.copies = copies;
         /** grows with every entry and every clear(): compare it to know whether to redraw */
         this.version = 0;
         this.limit = limit;
@@ -84,11 +89,10 @@ export class ExecutionTrace {
         if (this.recording) return this;
         ACTIVE_TRACES.add(this);
         if (ACTIVE_TRACES.size === 1) installTraceTap();
-        if (this.dropped) {
-            this._offDropped = this.graph.events.on("event-dropped", ({ detail }) => {
-                if (detail?.node) this._push("dropped", detail.node, { ms: 0, reason: detail.reason, message: detail.message });
-            });
-        }
+        /** root graph -> whether it is recorded; asked once per graph and recording */
+        this._roots = new WeakMap();
+        this._offDropped = [];
+        this._follow(this.graph);
         this.version++;
         return this;
     }
@@ -96,8 +100,8 @@ export class ExecutionTrace {
     /** Stops recording; what was recorded stays. @returns {ExecutionTrace} this */
     stop() {
         if (!ACTIVE_TRACES.delete(this)) return this;
-        this._offDropped?.();
-        this._offDropped = null;
+        for (const off of this._offDropped) off();
+        this._offDropped = this._roots = null;
         this._open.length = 0;
         if (!ACTIVE_TRACES.size) removeTraceTap();
         this.version++;
@@ -136,8 +140,29 @@ export class ExecutionTrace {
         };
     }
 
+    /** Records a graph from now on, its refused calls too. */
+    _follow(root) {
+        this._roots.set(root, true);
+        if (!this.dropped) return;
+        this._offDropped.push(root.events.on("event-dropped", ({ detail }) => {
+            if (detail?.node) this._push("dropped", detail.node, { ms: 0, reason: detail.reason, message: detail.message });
+        }));
+    }
+
+    _covers(root) {
+        if (root === this.graph) return true;
+        if (!root || !this.copies || typeof this.graph.isRunningCopy !== "function") return false;
+        let covered = this._roots.get(root);
+        if (covered === undefined) {
+            covered = !!this.graph.isRunningCopy(root);
+            if (covered) this._follow(root);
+            else this._roots.set(root, false);
+        }
+        return covered;
+    }
+
     _record(kind, { owner, ms, error }) {
-        if (owner?.graph?.rootGraph === this.graph && typeof owner.getPath === "function") this._push(kind, owner, { ms, error });
+        if (this._covers(owner?.graph?.rootGraph) && typeof owner.getPath === "function") this._push(kind, owner, { ms, error });
     }
 
     _push(kind, node, { ms, error = null, reason, message }) {
