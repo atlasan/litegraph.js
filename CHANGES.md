@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Trace a graph that the host runs as a copy.** [Guide](docs/guide.md#tracing-a-run) · [Record](agents/executions/2026-12-31-trace-running-copy.md)
+  * In an engine such as nunuStudio, Play runs a copy of the document, so the Trace panel stayed empty. The host sets `graph.isRunningCopy = (other) => boolean`, and `ExecutionTrace` records the copy too, under the same paths.
+  * Setting `LiteGraph.Trace.RunningCopies` (on), in code the option `copies`. Without the hook nothing changes.
+
 # 0.18.3-rc.6
 
 RC6 is everything on `LG/dev` since rc.5: a faster engine, editor and runner; panels to edit many nodes, find problems and trace runs; events by name and pause; 29 everyday nodes; ComfyUI, FBP and glTF graphs beside the other editors; and a separate runner for Node-RED flows.
