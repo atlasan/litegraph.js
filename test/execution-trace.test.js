@@ -104,3 +104,24 @@ test('taps chain in any order of start, stop and setDispatchTap', () => {
     one.stop();
     expect(LiteGraph.setDispatchTap(null)).toBe(above);
 });
+
+test('records the copy a host runs, under the paths of the edited document', () => {
+    const edited = new LGraph(), copy = new LGraph(), other = new LGraph();
+    const outer = LiteGraph.createNode('graph/subgraph'); edited.add(outer); work(outer.subgraph);
+    copy.configure(edited.serialize()); work(other);
+    edited.isRunningCopy = jest.fn((graph) => graph === copy);
+    const trace = new ExecutionTrace(edited).start();
+    copy.runStep(); copy.runStep(); other.runStep();
+    const node = copy._nodes[0].subgraph._nodes[0];
+    LiteGraph.ExecutionEngine.drop(node, 'mode');
+    trace.stop();
+    expect(edited.isRunningCopy.mock.calls.map(([graph]) => graph)).toEqual([copy, other]);
+    const row = trace.summary().find(({ path }) => path === outer.subgraph._nodes[0].getPath());
+    expect(row).toMatchObject({ executions: 2, dropped: 1 });
+    expect([edited, copy].map((graph) => graph._events.has('event-dropped'))).toEqual([false, false]);
+    copy.runStep();
+    expect(trace.summary().find(({ path }) => path === row.path).executions).toBe(2);
+    const without = new ExecutionTrace(edited, { copies: false }).start();
+    copy.runStep(); without.stop();
+    expect(without.total).toBe(0);
+});

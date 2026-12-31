@@ -1015,6 +1015,8 @@ export declare class LGraph {
     subgraphs: Map<string, SubgraphDefinition>;
     /** the outermost graph */
     readonly rootGraph: LGraph;
+    /** set by a host that runs a copy of this document: says whether another root graph is such a copy. Execution traces then record it too. */
+    isRunningCopy?: (other: LGraph) => boolean;
     /** adds the definitions of instances the root registry does not know yet; sync: also take instances edited since their last sync */
     registerSubgraphDefinitions(options?: { sync?: boolean }): void;
     /** inserts a subgraph node for a definition (or a registry id): a copy with a new id, or linked; one undo step */
@@ -4919,9 +4921,11 @@ export interface ExecutionTraceRow {
 /** Records which nodes of a document run, in what order, for how long and with what error. Costs nothing until start(). */
 export declare class ExecutionTrace {
     static DEFAULT_LIMIT: number;
-    constructor(graph: LGraph, options?: { limit?: number; dropped?: boolean });
+    constructor(graph: LGraph, options?: { limit?: number; dropped?: boolean; copies?: boolean });
     readonly graph: LGraph;
     dropped: boolean;
+    /** also record the graphs `graph.isRunningCopy` accepts */
+    copies: boolean;
     /** the most entries kept; the summary counts all */
     limit: number;
     readonly recording: boolean;
