@@ -100,6 +100,7 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
 | REL-1 | Merge the rc.6 pull request into `master` and tag `v0.18.3-rc.6`? | Yes, after a look at the changed defaults in [CHANGES](../../CHANGES.md) | Finishing 0.18.3 |
+| EXE-1 | Should Data Store, Stepper and Semaphore show a new value at once, instead of when they run next? May graphs saved before change too? | Yes for new graphs, with a setting; saved graphs keep their timing ([0018](../memories/decisions/0018-when-held-values-show.md)) | Right running values without a mode to know; until then `checkExecution` reports them |
 | FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
 
 **Allow a removal**

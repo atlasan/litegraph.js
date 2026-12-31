@@ -3,6 +3,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **A loop that reads an old value is reported.** A running sum kept in a Data Store gave a wrong total without a word: in Always mode the store shows its new value only in the next step. [Guide](docs/guide.md#a-value-kept-from-round-to-round) · [Record](agents/executions/2026-12-31-loop-held-values.md)
+  * `graph.checkExecution()` and the Problems panel report it (`stale-in-loop`) for Data Store, Stepper and Semaphore, with a fix that sets the node to On Request in one undo step. Results of existing graphs do not change.
+  * Your own node types can declare it: `execution: { holds: true }`.
+  * Fixed: a running sum through an On Request node gave the right total but was reported as a cycle in every round.
 * **More Math nodes compile:** Add, Multiply, Sine, Round, Equal and the other nodes with one operation (30 types). A step of a graph made of them takes about a quarter of the time in the compiled stepper, which left them to the engine before. [Record](agents/executions/2026-12-31-plain-code-comparison.md)
 * **Performance suite:** `bun run bench -- --filter jobs` runs five jobs as plain code and as graphs, and shows how many times the plain code's time a graph takes. [Guide](tools/bench/README.md#jobs-against-plain-code)
 * **Trace a graph that the host runs as a copy.** [Guide](docs/guide.md#tracing-a-run) · [Record](agents/executions/2026-12-31-trace-running-copy.md)

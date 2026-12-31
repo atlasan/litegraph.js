@@ -368,6 +368,7 @@ class Stepper {
         ],
         dynamic: { outputs: { type: LiteGraph.EVENT, pattern: "", min: 2 } },
         examples: ["Connect a button to step: three presses fire the three outputs in order."],
+        execution: { holds: true },
     };
 
     constructor() {
@@ -812,6 +813,7 @@ class SemaphoreEvent {
             { name: "is_green", type: "boolean", tooltip: "True while it is open." },
         ],
         examples: ["Connect a Start button to green and a Stop button to red to turn a flow on and off."],
+        execution: { holds: ["green", "red"] },
     };
 
     constructor() {
@@ -887,7 +889,7 @@ class DataStore {
     static def = {
         display_name: "Data Store",
         description: "Keep a value until an event replaces it.",
-        usage: "Connect data and send assign to keep its current value. The store button does the same. The value is saved with the graph; turn serialize off to leave it out.",
+        usage: "Connect data and send assign to keep its current value. The store button does the same. The value is saved with the graph; turn serialize off to leave it out. When a loop changes the value and reads it again, set the mode to On Request; in Always mode the output follows once per frame.",
         search_aliases: ["memory", "capture", "hold", "latch value"],
         properties: {
             data: { default: null, type: "object", description: "The kept value." },
@@ -899,6 +901,7 @@ class DataStore {
         ],
         outputs: [{ name: "data", type: 0, tooltip: "The kept value." }],
         examples: ["Connect a changing number to data and a button to assign: the output stays at the number of the last press."],
+        execution: { holds: true },
     };
 
     constructor() {

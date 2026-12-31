@@ -3426,8 +3426,9 @@ export class LGraph {
 
     /**
      * Checks the document against its execution model and the node declarations: invalid model or
-     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body.
-     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string}>}}
+     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body, a held
+     * value that a loop changes and reads too early. Some issues have a `fix`, one undo step.
+     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string, fix?: {label: string, run: Function}}>}}
      */
     checkExecution() {
         const report = ExecutionEngine.check(this);

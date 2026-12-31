@@ -416,8 +416,21 @@ export class ExecutionEngine {
     /** false for a node this pull settled already, and for one on the current path (a cycle, reported) */
     static _entersPull(node, walk) {
         const state = walk.stateOf(node, this._edits);
-        if (state) this.drop(node, "cycle", { message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run` });
+        if (state && !this._heldCycle(node, walk)) this.drop(node, "cycle", { message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run` });
         return state === undefined;
+    }
+
+    /**
+     * True when the cycle a pull met passes through a node that holds its value, such as a running
+     * sum: Add reads the Data Store that keeps its result. The value held from before ends it.
+     */
+    static _heldCycle(node, walk) {
+        let inside = false; // the map keeps the order of the path; the cycle begins where the node is on it
+        for (const [entry, onPath] of walk.nodes) {
+            inside ||= entry === node;
+            if (inside && onPath && this.declarationOf(entry)?.holds) return true;
+        }
+        return false;
     }
 
     /** the inputs of a node are current: runs it if it is not, and remembers that for the pull */
@@ -598,7 +611,7 @@ export class ExecutionEngine {
 
     /**
      * Normalizes a node type's execution declaration:
-     * `{models: {<model>: false | {default_mode, modes}}, modes, default_mode, emit: "immediate", ticks, pure (true | "volatile"), volatile, branches, loop, immediate_inputs}`.
+     * `{models: {<model>: false | {default_mode, modes}}, modes, default_mode, emit: "immediate", ticks, pure (true | "volatile"), volatile, branches, loop, holds, immediate_inputs}`.
      * @returns {Readonly<object>|null}
      */
     static normalizeDeclaration(raw) {
@@ -621,6 +634,8 @@ export class ExecutionEngine {
             volatile: raw.pure === "volatile" || !!raw.volatile,
             branches: !!raw.branches,
             loop: !!raw.loop,
+            // its actions (all, or the named ones) change what it holds, and its outputs follow when it runs next
+            holds: Array.isArray(raw.holds) ? Object.freeze(raw.holds.filter((name) => typeof name === "string")) : raw.holds === true || undefined,
             immediate_inputs: Object.freeze(Array.isArray(raw.immediate_inputs) ? [...raw.immediate_inputs] : []),
             // the host phases the node runs in (A2, LiteGraph.registerPhase): onPhase(name, context)
             phases: Object.freeze(Array.isArray(raw.phases) ? [...new Set(raw.phases.filter((p) => typeof p === "string" && p))] : []),
@@ -715,16 +730,101 @@ export class ExecutionEngine {
     }
 
     /**
+     * Nodes that a loop changes and reads while their outputs keep the old value (`holds` in the
+     * declaration): the loop's body sends them an action, and something the loop reaches, or its
+     * own condition, reads them. Only On Request nodes are run again between two rounds.
+     * Follows the events and data links of one graph; what happens inside subgraphs is not seen.
+     * @returns {Map<object, object>} the node -> the loop
+     */
+    static staleInLoops(graph) {
+        const stale = new Map();
+        const active = (node) => !!node && !this.isInactiveMode(node.mode);
+        /** adds the nodes the event outputs lead to, and what their events lead to */
+        const follow = (node, outputs, reached, visit) => {
+            for (const output of outputs ?? []) {
+                if (!this.isEventType(output.type)) continue;
+                for (const id of output.links ?? []) {
+                    const link = graph.links[id], target = link && graph.getNodeById(link.target_id);
+                    if (!active(target)) continue;
+                    visit?.(target, target.inputs?.[link.target_slot]);
+                    if (reached.has(target)) continue;
+                    reached.add(target);
+                    follow(target, target.outputs, reached, visit);
+                }
+            }
+        };
+        for (const loop of graph._nodes) {
+            if (!active(loop) || !this.declarationOf(loop)?.loop) continue;
+            const reached = new Set([loop]), changed = new Set(), run = new Set();
+            follow(loop, loop.outputs?.filter((output) => output.name === "do"), reached, (target, slot) => {
+                const holds = this.declarationOf(target)?.holds;
+                // an exec slot runs the node, which sets its outputs
+                if (LiteGraph.LGraphNode.isExecSlot(slot)) run.add(target);
+                else if (holds && target.mode !== LiteGraph.ON_REQUEST && (holds === true || holds.includes(slot.name))) changed.add(target);
+            });
+            for (const node of run) changed.delete(node);
+            if (!changed.size) continue;
+            follow(loop, loop.outputs, reached); // also what follows the last round
+            const seen = new Set();
+            const read = (first) => {
+                const inputs = [...first ?? []]; // a list, not calls: rows of On Request nodes can be long
+                while (inputs.length) {
+                    const input = inputs.pop();
+                    if (input.link == null || this.isEventType(input.type)) continue;
+                    const origin = graph.getNodeById(graph.links[input.link]?.origin_id);
+                    if (!origin || seen.has(origin)) continue;
+                    seen.add(origin);
+                    if (changed.has(origin)) { if (!stale.has(origin)) stale.set(origin, loop); }
+                    else if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS) inputs.push(...origin.inputs ?? []);
+                }
+            };
+            // a loop reads its inputs once, before the first round; only a condition is read in every round
+            for (const node of reached) read(node === loop ? loop.inputs?.filter((input) => input.name === "condition") : node.inputs);
+        }
+        return stale;
+    }
+
+    /** the issue of a node of staleInLoops, with a fix where the node can be On Request */
+    static staleInLoopIssue(node, loop) {
+        const modes = LiteGraph.NODE_MODES, request = modes[LiteGraph.ON_REQUEST];
+        const what = `${node.type}: the loop ${loop.type} ${loop.id} changes it and reads it again, but in ${modes[node.mode]} mode its output keeps the old value meanwhile`;
+        if (this.emitsEvents(node) || !this.isModeValid(node, LiteGraph.ON_REQUEST)) return { message: `${what}; keep the value in a Data Store in ${request} mode instead` };
+        return {
+            message: `${what}; ${request} mode gives the new value in every round`,
+            fix: { label: `Set to ${request}`, run: () => this.changeModeInOneStep(node, LiteGraph.ON_REQUEST) },
+        };
+    }
+
+    /** changes a node's mode as one undo step; false when the type or the host refuses it */
+    static changeModeInOneStep(node, mode) {
+        const root = node.graph?.rootGraph;
+        if (!root) return false;
+        let changed = false;
+        root.transact("changeMode", () => {
+            changed = node.changeMode(mode);
+            if (!changed) return;
+            if (node.graph !== root) node.graph.revision++; // the instance's definition follows when saved
+            root.onGraphChanged({ action: "changeMode" });
+        });
+        return changed;
+    }
+
+    /**
      * Checks a graph (and its subgraphs) against the model and the node declarations.
-     * @returns {{model: string, issues: Array<{node, path, code, message}>}}
+     * @returns {{model: string, issues: Array<{node, path, code, message, fix?}>}}
      */
     static check(graph) {
         const root = graph.rootGraph ?? graph;
         const model = this.modelNameFor(root);
         const issues = [];
-        const add = (node, code, message) => issues.push({ node, path: node.getPath?.() ?? null, code, message });
+        const add = (node, code, message, fix) => issues.push({ node, path: node.getPath?.() ?? null, code, message, ...(fix ? { fix } : {}) });
+        const pulls = this.rulesFor(root).refresh === "ancestors"; // the other models run nothing again within a loop
         const hasEventOutput = (node) => (node.outputs ?? []).some((o) => o.type === LiteGraph.EVENT || o.type === LiteGraph.ACTION);
         const visit = (g, parentMode) => {
+            if (pulls) for (const [node, loop] of this.staleInLoops(g)) {
+                const { message, fix } = this.staleInLoopIssue(node, loop);
+                add(node, "stale-in-loop", message, fix);
+            }
             for (const node of g._nodes) {
                 const decl = this.declarationOf(node);
                 if (!this.isInactiveMode(node.mode)) {
