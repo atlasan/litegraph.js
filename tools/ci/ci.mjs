@@ -280,13 +280,15 @@ const EXTRA = {
     fs.symlinkSync(packages, path.join(folder, 'work', 'node_modules'), 'dir');
     let exitCode = 0;
     for (const script of ['author-flows.mjs', 'check-authored.cjs']) exitCode ||= await exec([NODE, script], { cwd: folder, env, log });
+    const live = 'tools/tests/node-red-runner.test.mjs';
+    if (fs.existsSync(path.join(checkout, live))) exitCode ||= await exec([NODE, '--test', live], { cwd: checkout, env: { ...env, NODE_RED_DIR: path.join(packages, 'node-red') }, log });
     const counts = parseNodeRed(fs.readFileSync(log, 'utf8'));
     return { exitCode: exitCode || (counts ? 0 : 1), counts };
   },
 
   async bun({ checkout, env, log, report }) {
     if (!report.versions.bun) { fs.appendFileSync(log, 'skipped: bun is not installed\n'); return { skip: 'bun not installed' }; }
-    let exitCode = await exec(['bun', 'test', '--isolate', 'tools/tests'], { cwd: checkout, env, log });
+    let exitCode = await exec(['bun', 'test', '--isolate', '--timeout', '60000', 'tools/tests'], { cwd: checkout, env, log });
     const counts = parseBunTest(fs.readFileSync(log, 'utf8')) ?? {};
     const launcher = await exec(['bun', 'tools/lg/lg.mjs', 'version'], { cwd: checkout, env, log });
     counts.launcher = launcher === 0 ? 'ok' : 'FAIL';

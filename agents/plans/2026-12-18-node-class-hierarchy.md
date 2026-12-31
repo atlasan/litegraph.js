@@ -1,8 +1,23 @@
 # Node families and class hierarchy
 
-> **Date** 2026-12-18 · **Kind** plan · **Status** proposed (to work on later) · **Base** `LG/dev` @ `823b5208`
+> **Date** 2026-12-18 · **Kind** plan · **Status** done 2026-12-30 ([record](../executions/2026-12-30-operator-nodes.md)) · **Base** `LG/dev` @ `823b5208`
 
 Human feedback of 2026-12-18: the node base refactoring left no obvious greater, greater-or-equal or less node. Consider nodes derived from more general nodes (math operation and math compare, and more), and the general concept of inheritance and a node class hierarchy. Idea [HMD-15](../ideas/cards/HMD-15-node-class-hierarchy.md). Related: [node base unification](2026-12-06-node-base.md), decisions [0005 porting style](../memories/decisions/0005-porting-style.md), [0006 node metadata](../memories/decisions/0006-node-metadata.md), [0008 legacy compatibility scope](../memories/decisions/0008-legacy-compatibility-scope.md).
+
+## Scope and design of 2026-12-30
+
+The [node baseline](2026-12-22-node-baseline.md) delivered goal 1 on 23 December, with dedicated nodes (option D) and not with variants (B). What was left is goals 2 to 4. The user chose: tidy the four operator nodes and open the pattern to packs, "very well planned and implemented, elegant concise dynamic".
+
+| Question | Choice | Why |
+|---|---|---|
+| Where the table lives | `OperatorFamily`, on the class as `static operators` | Definitions are plain data; functions stay out of them |
+| Base classes | One, `OperatorNode` | Comparison and arithmetic differ only in their table and outputs |
+| `static def` through `extends` | Not merged: a class spreads its parent's definition when it wants to | A merge hides which slots a node has |
+| Adding operators | `extend()` returns a new family for a new type | A shared, growing table would give one graph two meanings on two hosts |
+| Dedicated nodes | Stay data nodes that take their function from the table | They have controls, and follow the invalid-data policy |
+| Step 1, other nodes with the pattern | None. `logic/CompareBool` and `string/compare` have one fixed test, Compare offers outputs and no choice | Nothing to share |
+
+The rest of this document is the plan as written on 18 December.
 
 ## Current state at `823b5208`
 

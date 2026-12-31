@@ -439,12 +439,13 @@ export function defaultPanelEditors() {
                 const element = panelEl(ctx.doc, "span", "lg-resource");
                 const inner = defaultPanelEditors().string.create(ctx);
                 element.append(inner.element);
-                if (typeof ctx.options.pick === "function" && !ctx.readonly) {
+                const pick = ctx.options.pick ?? LiteGraph.referenceKinds.get(ctx.info?.reference)?.pick;
+                if (typeof pick === "function" && !ctx.readonly) {
                     const button = panelEl(ctx.doc, "button", "lg-icon-btn", "…");
                     button.type = "button";
                     button.title = "Choose";
                     button.addEventListener("click", async () => {
-                        const picked = await ctx.options.pick(ctx);
+                        const picked = await pick(ctx);
                         if (picked !== undefined && picked !== null) ctx.commit(picked);
                     });
                     element.append(button);
@@ -1705,16 +1706,20 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
  */
 PanelBuilder.exportSettings = function({ changed = true, filename = "litegraph.lgsettings.json" } = {}) {
     const data = LiteGraph.settings.toJSON({ changed, about: `LiteGraph settings, ${changed ? "changed values" : "all values"}, ${new Date().toISOString().slice(0, 10)}` });
-    const doc = globalThis.document;
-    if (doc && globalThis.URL?.createObjectURL) {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-        const link = doc.createElement("a");
-        link.href = url;
-        link.download = filename;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
+    PanelBuilder.downloadSettings(data, filename);
     return data;
+};
+
+/** Downloads a settings file; without a page it does nothing. */
+PanelBuilder.downloadSettings = function(data, filename) {
+    const doc = globalThis.document;
+    if (!doc || !globalThis.URL?.createObjectURL) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const link = doc.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
 };
 
 /**
@@ -2017,49 +2022,8 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         return !Object.is(previous, node.properties[name]);
     };
 
-    // one undo step per edit; beforeChange/afterChange still fire for hosts that listen to them
-    const edit = (label, fn) => {
-        const g = node.graph;
-        if (!g) { fn(); return; }
-        const run = () => {
-            g.beforeChange(node);
-            let changed;
-            try { changed = fn(); } finally {
-                if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
-                g.afterChange();
-            }
-        };
-        if (g.transact) g.transact(label, run); else run();
-        graphcanvas.dirty_canvas = true;
-        graphcanvas.setDirty?.(true, true);
-    };
-    // a drag (scrub, slider, colour picker) is one undo step: the first preview opens it, the commit closes it
-    let session = null;
-    const previewEdit = (label, fn) => {
-        const g = node.graph;
-        if (!g?.beginTransaction) { fn(); return; }
-        if (!session && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", g, { canvas: graphcanvas })) return;
-        if (!session) {
-            g.beginTransaction(label);
-            g.beforeChange(node);
-            session = { graph: g };
-        }
-        if (fn() !== false) g.onGraphChanged({ action: label, doSave: true });
-        graphcanvas.setDirty?.(true, true);
-    };
-    const commitEdit = (label, fn) => {
-        if (!session) { edit(label, fn); return; }
-        const g = session.graph;
-        session = null;
-        let changed;
-        try { changed = fn(); } finally {
-            if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
-            g.afterChange();
-            g.commitTransaction();
-        }
-        graphcanvas.setDirty?.(true, true);
-    };
-    panel.addDisposer(() => { if (session) { session.graph.afterChange(); session.graph.commitTransaction(); session = null; } });
+    const { edit, preview: previewEdit, commit: commitEdit, dispose: endEdit } = PanelBuilder.editSession(graphcanvas, () => node.graph, node);
+    panel.addDisposer(endEdit);
 
     // the former update function, still passed to onAddPropertyToPanel(name, panel, value, info, fUpdate)
     const fUpdate = (name, value) => {
@@ -2124,10 +2088,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const rowFor = (name) => panel._rows.find((row) => row.dataset.property === name && row.closest(".lg-section")?.dataset.section === "properties")
         ?? panel._rows.find((row) => row.dataset.property === name);
 
-    const linkedPropertyInput = (name) => node.inputs?.find((input) => input.link != null &&
-        (input.property === name || node.constructor.inputProperties?.[name] === input.name ||
-            node.getWidgetFromSlot(input)?.options?.property === name ||
-            (LiteGraph.properties_allow_input_binding && input.param_bind && input.name === name)));
+    const linkedPropertyInput = (name) => PanelBuilder.linkedPropertyInput(node, name);
     const propertyValue = (name) => {
         const input = linkedPropertyInput(name);
         return input ? node.getInputData(node.inputs.indexOf(input)) : node.properties[name];
@@ -2730,6 +2691,73 @@ function panelNodeColorEditor() {
     };
 }
 
+/** The connected input that drives a property of a node, if any: its field is read-only then. */
+PanelBuilder.linkedPropertyInput = function(node, name) {
+    return node.inputs?.find((input) => input.link != null &&
+        (input.property === name || node.constructor.inputProperties?.[name] === input.name ||
+            node.getWidgetFromSlot(input)?.options?.property === name ||
+            (LiteGraph.properties_allow_input_binding && input.param_bind && input.name === name)));
+};
+
+/**
+ * How a panel changes a graph: one undo step per edit, and one for a whole drag (scrub, slider,
+ * colour picker), which its first preview opens and its commit closes. beforeChange and afterChange
+ * still fire for hosts that listen to them. An edit that returns false changed nothing.
+ * @param {LGraphCanvas} graphcanvas
+ * @param {() => LGraph|null} getGraph the graph edited now
+ * @param {object} [subject] what beforeChange is told
+ * @returns {{edit: Function, preview: Function, commit: Function, dispose: Function}} each of the
+ *   first three takes (label, fn); dispose ends a drag that was left open
+ */
+PanelBuilder.editSession = function(graphcanvas, getGraph, subject) {
+    let open = null;
+    const redraw = () => graphcanvas.setDirty?.(true, true);
+    const change = (graph, label, fn) => {
+        let changed;
+        try { changed = fn(); } finally {
+            if (changed !== false) graph.onGraphChanged({ action: label, doSave: true });
+        }
+    };
+    const edit = (label, fn) => {
+        const graph = getGraph();
+        if (!graph) { fn(); return; }
+        const run = () => {
+            graph.beforeChange(subject);
+            try { change(graph, label, fn); } finally { graph.afterChange(); }
+        };
+        if (graph.transact) graph.transact(label, run); else run();
+        graphcanvas.dirty_canvas = true;
+        redraw();
+    };
+    const end = () => {
+        const graph = open;
+        open = null;
+        graph?.afterChange();
+        graph?.commitTransaction();
+    };
+    return {
+        edit,
+        preview(label, fn) {
+            const graph = getGraph();
+            if (!graph?.beginTransaction) { fn(); return; }
+            if (!open) {
+                if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", graph, { canvas: graphcanvas })) return;
+                graph.beginTransaction(label);
+                graph.beforeChange(subject);
+                open = graph;
+            }
+            if (fn() !== false) graph.onGraphChanged({ action: label, doSave: true });
+            redraw();
+        },
+        commit(label, fn) {
+            if (!open) { edit(label, fn); return; }
+            try { change(open, label, fn); } finally { end(); }
+            redraw();
+        },
+        dispose: end,
+    };
+};
+
 // ---- contributions ----
 
 function panelContributedTabs(panelName) {
@@ -2743,8 +2771,8 @@ function panelContributedTabs(panelName) {
 }
 
 /**
- * Renders the sections registered with LiteGraph.registerPanelSection for a panel ("node" or
- * "options"; options sections go to their tab, "settings" by default).
+ * Renders the sections registered with LiteGraph.registerPanelSection for a panel ("node",
+ * "selection" or "options"; options sections go to their tab, "settings" by default).
  */
 function panelRenderContributions(panel, panelName, context) {
     const sections = [...(LiteGraph.panel_sections?.values() ?? [])]
@@ -2762,6 +2790,12 @@ function panelRenderContributions(panel, panelName, context) {
     }
     panel.endSection();
 }
+
+/** A node's outline by name, as the Shape field shows it. */
+PanelBuilder.shapeName = panelShapeName;
+
+/** Renders the sections registered for a panel (LiteGraph.registerPanelSection), for panels an extension draws. */
+PanelBuilder.renderSections = panelRenderContributions;
 
 /** The editors defaultPanelEditors() does not include because they belong to the node panel. */
 PanelBuilder.extraEditors = function() {

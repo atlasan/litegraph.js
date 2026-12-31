@@ -1,6 +1,6 @@
 # Compatibility editor and foreign node packs
 
-> **Date** 2026-12-25 · **Kind** plan · **Status** in progress: C1 to C3, C8 and the reuse half of C4 done, the rest proposed · **Base** `LG/dev` @ `864f7f50`
+> **Date** 2026-12-25 · **Kind** plan · **Status** in progress: C1 to C3, C8 and the reuse half of C4 done, decisions CE-1 to CE-5 made, C5, C6 and C9 done, C7 to do · **Base** `LG/dev` @ `864f7f50`
 
 An editor page for working with other hosts' graphs, and packs that go further step by step: show a host's nodes, create them here, run them, convert them. It continues milestones I4 and I5 of the [interop plan](2026-12-23-multi-format-interop.md) and adds one level that plan left out: running foreign nodes.
 
@@ -80,7 +80,7 @@ Each step is useful alone. Sizes are relative.
 | **C6** | Node-RED pack host in the runner: the probe's adapter plus status, close, subflows, credentials and context | L | The 24 flows, then a wider set, equal the real runtime on 4.1 and 5.0; stopping leaves no timer or listener behind |
 | **C7** | Convert to native nodes (step 8 of the interop plan) | L | As stated there |
 | **C8** | ComfyUI palette from `/object_info` | M | Both forms of choice lists are read; the exported workflow passes the existing schema check |
-| **C9** | One new format: FBP JSON, or KHR_interactivity with 3D-01 | S / L | Round trip on real samples |
+| **C9** | New formats: FBP JSON ([done](../executions/2026-12-30-fbp-format.md)) and KHR_interactivity ([done](../executions/2026-12-30-khr-interactivity-format.md), without running it) | S / L | Round trip on real samples |
 
 ```text
 C1 ─► C2 ─► C3        first slice: build a Node-RED flow here
@@ -119,3 +119,6 @@ C1 ─► C8        C7, C9 any time
 - 2026-12-25: CE-1 decided: Node-RED flows first. C1, C2 and C3 done ([record](../executions/2026-12-25-compatibility-editor.md)), as an extension plus a page (CE-3, as recommended). CE-2, CE-4 and CE-5 are open; no foreign node runs.
 - 2026-12-28: "Keep as reusable node" (C4) done for every format, not only Unreal; seven more Node-RED lists, the host look and checked copies ([record](../executions/2026-12-28-compatibility-editor-reuse.md)). Unreal write-back still needs a person with UE5.
 - 2026-12-28: C8 done, with more than planned: ComfyUI is a format of the interop module, and its nodes are created from `/object_info` ([record](../executions/2026-12-28-comfyui-format.md)).
+- 2026-12-30: decided by the user. **CE-2:** every foreign system gets its own runner or compatibility layer ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)). This replaces option A of section 3: C5 makes `apps/runner` refuse foreign types by name, without an allow setting, and C6 becomes a separate Node-RED app. **CE-4:** Flowise is kept and not extended. **CE-5:** both formats, FBP JSON first, then KHR_interactivity after FLW-05/06.
+- 2026-12-30: C6 done as `apps/node-red-runner` ([record](../executions/2026-12-30-node-red-runner.md)). It starts the installed Node-RED runtime instead of the probe's adapter: exact behaviour, nothing to keep in step. Checked on 5.0 only.
+- 2026-12-30: C5 done ([record](../executions/2026-12-30-decisions-and-foreign-node-refusal.md)).

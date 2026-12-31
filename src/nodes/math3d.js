@@ -1,4 +1,5 @@
 import { LiteGraph } from "../litegraph.js";
+import { OperatorFamily, OperatorNode } from "../operators.js";
 
 // built-in pack: node types registered below belong to "litegraph/math3d" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -354,8 +355,32 @@ LiteGraph.registerNodeType("math3d/mat4", Math3DMat4);
 
 
 // Math 3D operation
-class Math3DOperation {
+/** runs a scalar function on each component; `out` is the vector the node reuses */
+const perComponent = (run) => (A, B, out) => {
+    for (let i = 0; i < 3; i++) out[i] = run(A[i], B[i]);
+    return out;
+};
+const multiplyVectors = (A, B, out) => vec3.mul(out, A, B);
+const VECTOR_ARITHMETIC = new OperatorFamily({
+    "+": (A, B, out) => vec3.add(out, A, B),
+    "-": (A, B, out) => vec3.sub(out, A, B),
+    "*": multiplyVectors,
+    "/": (A, B, out) => vec3.div(out, A, B),
+    "%": perComponent((a, b) => a % b),
+    "^": perComponent(Math.pow),
+    max: { run: perComponent(Math.max), call: true },
+    min: { run: perComponent(Math.min), call: true },
+    dot: (A, B) => vec3.dot(A, B),
+    cross: (A, B, out) => vec3.cross(out, A, B),
+    // how old graphs write *
+    x: { run: multiplyVectors, hidden: true },
+    X: { run: multiplyVectors, hidden: true },
+}, { unknown: (A, B, out) => out });
 
+class Math3DOperation extends OperatorNode {
+    static operators = VECTOR_ARITHMETIC;
+    static values = VECTOR_ARITHMETIC.values;
+    static inputProperties = undefined; // A and B come from wires only
     static title = "Operation";
     static def = {
         display_name: "Vector Operation",
@@ -363,7 +388,7 @@ class Math3DOperation {
         usage: "Choose OP. Scalars are repeated across all three components. Dot returns a number and other operators return a vector. Requires gl-matrix.",
         search_aliases: ["add vectors", "subtract vectors", "cross product", "vector math"],
         properties: {
-            OP: { default: "+", type: "enum", values: ["+", "-", "*", "/", "%", "^", "max", "min", "dot", "cross"], description: "The operation: +, -, *, /, %, ^, max, min, dot or cross." },
+            OP: VECTOR_ARITHMETIC.property("+", "The operation: +, -, *, /, %, ^, max, min, dot or cross."),
         },
         inputs: [
             { name: "A", type: "number,vec3", tooltip: "A vector, or a number for all three components." },
@@ -374,17 +399,12 @@ class Math3DOperation {
     };
 
     constructor() {
-        this.addInput("A", "number,vec3");
-        this.addInput("B", "number,vec3");
-        this.addOutput("=", "number,vec3");
-        this.addProperty("OP", "+", "enum", { values: Math3DOperation.values });
+        super();
         this._result = vec3.create();
     }
 
     getTitle() {
-        if (this.properties.OP == "max" || this.properties.OP == "min")
-            return this.properties.OP + "(A,B)";
-        return "A " + this.properties.OP + " B";
+        return this.constructor.operators.title(this.properties.OP);
     }
 
     onExecute() {
@@ -394,88 +414,12 @@ class Math3DOperation {
         if (A.constructor === Number) A = [A, A, A];
         if (B.constructor === Number) B = [B, B, B];
 
-        var result = this._result;
-        switch (this.properties.OP) {
-            case "+":
-                result = vec3.add(result, A, B);
-                break;
-            case "-":
-                result = vec3.sub(result, A, B);
-                break;
-            case "x":
-            case "X":
-            case "*":
-                result = vec3.mul(result, A, B);
-                break;
-            case "/":
-                result = vec3.div(result, A, B);
-                break;
-            case "%":
-                result[0] = A[0] % B[0];
-                result[1] = A[1] % B[1];
-                result[2] = A[2] % B[2];
-                break;
-            case "^":
-                result[0] = Math.pow(A[0], B[0]);
-                result[1] = Math.pow(A[1], B[1]);
-                result[2] = Math.pow(A[2], B[2]);
-                break;
-            case "max":
-                result[0] = Math.max(A[0], B[0]);
-                result[1] = Math.max(A[1], B[1]);
-                result[2] = Math.max(A[2], B[2]);
-                break;
-            case "min":
-                result[0] = Math.min(A[0], B[0]);
-                result[1] = Math.min(A[1], B[1]);
-                result[2] = Math.min(A[2], B[2]);
-                break;
-            case "dot":
-                result = vec3.dot(A, B);
-                break;
-            case "cross":
-                vec3.cross(result, A, B);
-                break;
-            default:
-                LiteGraph.logDiagnostic("warn", "math3d/operation", "Unknown operation: " + this.properties.OP);
-        }
-        this.setOutputData(0, result);
+        this.setOutputData(0, this.constructor.operators.find(this.properties.OP)(A, B, this._result));
     }
 
     onDrawBackground(ctx) {
-        if (this.flags.collapsed) {
-            return;
-        }
-
-        ctx.font = "40px Arial";
-        ctx.fillStyle = "#666";
-        ctx.textAlign = "center";
-        ctx.fillText(
-            this.properties.OP,
-            this.size[0] * 0.5,
-            (this.size[1] + LiteGraph.NODE_TITLE_HEIGHT) * 0.5,
-        );
-        ctx.textAlign = "left";
+        this.drawOperator(ctx, "40px Arial");
     }
-
-    static values = [
-        "+",
-        "-",
-        "*",
-        "/",
-        "%",
-        "^",
-        "max",
-        "min",
-        "dot",
-        "cross",
-    ];
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: Math3DOperation.values,
-    };
 
     static size = [100, 60];
 }

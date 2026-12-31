@@ -348,8 +348,12 @@ export class NodeSearch {
         for (const pair of [...(def.data?.inputs ?? []), ...(def.data?.outputs ?? [])]) for (const op of NodeSearch.operatorTokens(pair?.[0])) ops.add(op);
         const ctor = LiteGraph.registered_node_types?.[def.type];
         if (ctor && !def._searchKey) {
-            for (const key of Object.getOwnPropertyNames(ctor)) {
-                if (key[0] !== "@") continue;
+            // inherited descriptors count: a class may take its operators from a base class
+            const keys = new Set();
+            for (let owner = ctor; owner && owner !== Function.prototype; owner = Object.getPrototypeOf(owner)) {
+                for (const key of Object.getOwnPropertyNames(owner)) if (key[0] === "@") keys.add(key);
+            }
+            for (const key of keys) {
                 const values = ctor[key]?.values;
                 const list = Array.isArray(values) ? values : (values && typeof values === "object" ? Object.keys(values) : []);
                 for (const value of list) if (typeof value === "string" && OPERATOR_ONLY.test(value.trim())) ops.add(value.trim());

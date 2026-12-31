@@ -70,6 +70,11 @@ describe("step rates", () => {
         expect(Math.abs(graph.iteration - 60)).toBeLessThanOrEqual(1);
         expect(hooks.slice(0, 2)).toEqual(["before", "after"]);
         expect(() => graph.setStepRate("quick")).toThrow(TypeError);
+        graph.pause();
+        const held = graph.iteration;
+        jest.advanceTimersByTime(500);
+        expect(graph.iteration).toBe(held);
+        graph.resume();
         const before = graph.iteration;
         expect(graph.setStepRate("120")).toBe(120);
         jest.advanceTimersByTime(1000);

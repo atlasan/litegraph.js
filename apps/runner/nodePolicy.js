@@ -9,6 +9,10 @@
 // from their properties when `LiteGraph.allow_scripts` is true, which the Node.js build turns on by
 // default. That code runs with full process rights, so the runner turns it off (see scriptsAllowed).
 //
+// Nodes of other editors (`interop/<format>`, src/extensions/interop_core.js) are always refused, by
+// their own name: this runner runs LiteGraph nodes only, and no setting changes that. Each foreign
+// system gets a runner of its own (agents/memories/decisions/0017).
+//
 // Configuration (environment):
 // - RUNNER_ALLOW_SYS=1: allow every registered type and script evaluation (trusted, local-only use).
 // - RUNNER_ALLOW_SCRIPTS=1: let script nodes evaluate their code, without allowing the other types.
@@ -49,6 +53,18 @@ export const DENIED_FAMILIES = Object.freeze({
     'libraries/load', 'libraries/register', 'libraries/search_CDN_lib', 'geometry/eval',
   ] },
 });
+
+/** Types of nodes that belong to another editor: one registered type per format. */
+export const FOREIGN_PREFIX = 'interop/';
+
+const isForeign = (type) => typeof type === 'string' && type.startsWith(FOREIGN_PREFIX);
+
+/** How a foreign node is named in a refusal: its format and, when the document has it, its own type. */
+function foreignName(node) {
+  const own = node.interop?.type;
+  const name = typeof own === 'string' && own ? own.replace(/[^\x20-\x7e]/g, '?').slice(0, 80) : null;
+  return `${node.type.slice(FOREIGN_PREFIX.length).slice(0, 40)}${name ? `: ${name}` : ''}`;
+}
 
 /** Old type names → current ones (catalog cleanup, Wave 4e); old prefixes map as prefixes. */
 export const RENAMED_TYPES = Object.freeze({
@@ -142,21 +158,33 @@ function eachNode(data, visitNode, maxDepth = 64) {
  * @param {{env?: object, maxDepth?: number, replacedType?: (type: string) => string|null}} [options]
  *   replacedType: the type a node of `type` becomes while loading (an automatic replacement
  *   mapping), or null. The resulting type must be registered and allowed as well.
- * @throws {Error} on an unknown node type, or listing every denied type
+ * @throws {Error} on an unknown node type, or listing every denied type; first of all, listing every
+ *   node of another editor
  */
 export function assertAllowedGraph(data, isRegistered, { env = process.env, maxDepth = 64, replacedType = renamedType } = {}) {
   const denied = deniedTypes(env);
   const extraDenied = listOf(env.RUNNER_DENY_TYPES).flatMap(withRenames);
   const refused = new Map(); // type -> node paths
+  const foreign = new Map(); // "format: type" -> node paths
   eachNode(data, (node, where, definitionIds) => {
     const type = node?.type;
     if (typeof type === 'string' && definitionIds.has(type)) return; // an instance of a checked definition
+    if (isForeign(type)) {
+      const name = foreignName(node);
+      foreign.set(name, [...(foreign.get(name) ?? []), where]);
+      return;
+    }
     const loadsAs = typeof type === 'string' ? replacedType(type) : null;
+    if (isForeign(loadsAs)) throw new Error(`Node type not allowed in the runner: ${type} loads as ${loadsAs}, a node of another editor (node ${where})`);
     if (typeof type !== 'string' || !(isRegistered(type) || (loadsAs && isRegistered(loadsAs)))) throw new Error(`Unknown node type: ${type} (node ${where})`);
     for (const checked of loadsAs ? [type, loadsAs] : [type]) {
       if (isDenied(checked, denied)) refused.set(checked, [...(refused.get(checked) ?? []), where]);
     }
   }, maxDepth);
+  if (foreign.size) {
+    const names = [...foreign].map(([name, nodes]) => `${name} (node ${nodes.join(', ')})`).join('; ');
+    throw new Error(`Nodes of another editor cannot run in this runner: ${names}. It runs LiteGraph nodes only, and no setting changes that; run the graph in its own editor.`);
+  }
   if (!refused.size) return;
   const list = [...refused].map(([type, nodes]) => `${type} (node ${nodes.join(', ')})`).join('; ');
   const byDenyList = [...refused.keys()].filter((type) => isDenied(type, extraDenied));
@@ -183,6 +211,7 @@ export function typePolicy(isRegistered, { env = process.env, replacedType = ren
   const denied = deniedTypes(env);
   return (type) => {
     const loadsAs = replacedType(type);
+    if (isForeign(type) || isForeign(loadsAs)) return 'a node of another editor cannot run in this runner';
     if (!(isRegistered(type) || (loadsAs && isRegistered(loadsAs)))) return 'unknown node type';
     const refused = (loadsAs ? [type, loadsAs] : [type]).find((checked) => isDenied(checked, denied));
     if (!refused) return true;
@@ -211,7 +240,7 @@ export function graphPolicyNotes(data, env = process.env) {
 
 /** Summary of the active policy, logged when the runner starts: one line per family. */
 export function describePolicy(env = process.env) {
-  if (env.RUNNER_ALLOW_SYS === '1') return 'Runner policy: RUNNER_ALLOW_SYS=1, every node type and script evaluation is allowed.';
+  if (env.RUNNER_ALLOW_SYS === '1') return 'Runner policy: RUNNER_ALLOW_SYS=1, every LiteGraph node type and script evaluation is allowed. Nodes of other editors (interop/*) are always refused.';
   const denied = deniedTypes(env);
   const lines = ['Runner policy (allow with RUNNER_ALLOW_TYPES=<type>,<prefix/>,@<family>, or everything with RUNNER_ALLOW_SYS=1):'];
   for (const [name, family] of Object.entries(DENIED_FAMILIES)) {
@@ -222,6 +251,7 @@ export function describePolicy(env = process.env) {
   }
   const extra = listOf(env.RUNNER_DENY_TYPES);
   if (extra.length) lines.push(`  RUNNER_DENY_TYPES: ${extra.join(', ')}`);
+  lines.push('  nodes of other editors (interop/*): always refused; this runner runs LiteGraph nodes only');
   lines.push(scriptsAllowed(env)
     ? '  scripts: allowed (RUNNER_ALLOW_SCRIPTS=1)'
     : '  scripts: off; math/formula, basic/script, objects/evaluate output nothing (enable with RUNNER_ALLOW_SCRIPTS=1)');

@@ -1,5 +1,7 @@
 import { LiteGraph } from "../litegraph.js";
 import { LGraphNode } from "../lgraphnode.js";
+import { ExecutionEngine } from "../execution.js";
+import { NamedEvents } from "../namedevents.js";
 
 // built-in pack: node types registered below belong to "litegraph/events" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -1129,6 +1131,285 @@ LiteGraph.defineNodeType("events/on_start", {
     onStart() { this._started = false; },
 });
 
+// ---- lifecycle ---------------------------------------------------------------------------------
+
+LiteGraph.defineNodeType("events/on_tick", {
+    display_name: "On Tick",
+    description: "Fire an event in every step.",
+    usage: "tick fires once per step, after dt, time and frame are up to date. It fires under every execution model. Multiply a speed by dt to move at the same pace on every computer. Most nodes run in every step by themselves: use this to start a chain of events.",
+    search_aliases: ["every frame", "update", "loop", "each step"],
+    inputs: [],
+    outputs: [
+        { name: "tick", type: LiteGraph.EVENT, tooltip: "Fires in every step. It carries dt." },
+        { name: "dt", type: "number", tooltip: "The time since the last step, in seconds." },
+        { name: "time", type: "number", tooltip: "The time since the start, in seconds." },
+        { name: "frame", type: "number", tooltip: "The number of this step, from 1." },
+    ],
+    examples: ["Connect tick to a Counter: it counts the steps since the start."],
+    execution: { ticks: true, emit: "immediate", modes: [LiteGraph.ALWAYS, LiteGraph.NEVER] },
+}, {
+    onExecute(_param, options) {
+        const { elapsed_time, globaltime } = this.graph;
+        this._frame = (this._frame ?? 0) + 1;
+        this.setOutputData(1, elapsed_time);
+        this.setOutputData(2, globaltime);
+        this.setOutputData(3, this._frame);
+        this.triggerSlot(0, elapsed_time, null, options);
+    },
+    onStart() { this._frame = 0; },
+});
+
+for (const [type, title, event, method, description, usage, aliases] of [
+    ["on_stop", "On Stop", "stopped", "onBeforeStop", "Fire an event when the graph stops.",
+        "stopped fires before the nodes let go of what they hold, so the nodes that follow it still work. What waits for a later step, such as a Delay, does not run any more. It carries the reason: stop, or error after a failure.", ["end", "on exit", "cleanup", "on end"]],
+    ["on_pause", "On Pause", "paused", "onPause", "Fire an event when the graph is paused.",
+        "Pausing holds the steps and the clock. Events still pass, so the nodes that follow it run at once.", ["hold", "on suspend"]],
+    ["on_resume", "On Resume", "resumed", "onUnpause", "Fire an event when a paused graph goes on.",
+        "resumed fires before the next step. The clock goes on from where it stood.", ["continue", "unpause"]],
+]) {
+    LiteGraph.defineNodeType(`events/${type}`, {
+        display_name: title, description, usage, search_aliases: aliases,
+        inputs: [],
+        outputs: [{ name: event, type: LiteGraph.EVENT, tooltip: description }],
+        examples: [`Connect ${event} to Log Event to see when it happens.`],
+        execution: { emit: "immediate", modes: EMITTER_MODES },
+    }, {
+        [method](reason) { this.triggerSlot(0, reason ?? null); },
+    });
+}
+
+// ---- events called by name -----------------------------------------------------------------------
+
+const PARAMETERS = { default: "", type: "string", description: "The values the event brings, as name:type with commas between them. Example: amount:number, target:string" };
+
+/** "amount:number, target" as [{name: "amount", type: "number"}, {name: "target", type: 0}] */
+function eventParameters(text) {
+    const parameters = new Map();
+    for (const part of String(text ?? "").split(",")) {
+        const [name, type = ""] = part.split(":").map((word) => word.trim());
+        if (name && !parameters.has(name)) parameters.set(name, { name, type: type || 0 });
+    }
+    return [...parameters.values()];
+}
+
+/** Matches the slots after the first `fixed` ones to the parameters; a slot that stays keeps its wires. */
+function syncParameterSlots(node, side, fixed) {
+    const wanted = eventParameters(node.properties.parameters).filter(({ name }) => !node[side].slice(0, fixed).some((slot) => slot.name === name));
+    const input = side === "inputs";
+    for (let index = node[side].length - 1; index >= fixed; index--) {
+        if (wanted.some(({ name }) => name === node[side][index].name)) continue;
+        if (!node.graph) node[side].splice(index, 1); // no graph, no wires
+        else if (input) node.removeInput(index);
+        else node.removeOutput(index);
+    }
+    for (const { name, type } of wanted) {
+        const slot = node[side].slice(fixed).find((entry) => entry.name === name);
+        if (slot) slot.type = type;
+        else if (input) node.addInput(name, type);
+        else node.addOutput(name, type);
+    }
+}
+
+/** the values on the parameter inputs, by name */
+function parameterValues(node, fixed) {
+    const values = {};
+    for (let index = fixed; index < node.inputs.length; index++) values[node.inputs[index].name] = node.getInputData(index);
+    return values;
+}
+
+/** a restored document has its slots already */
+const isRestoring = (node) => !!node.graph?.isConfiguring;
+
+/** gives the Call Event nodes that reach a receiver its parameters */
+function updateCallers(receiver) {
+    const visit = (graph) => {
+        for (const node of [...graph._nodes]) {
+            if (node.type === "events/call_event" && NamedEvents.find(graph, node.properties.name).includes(receiver)) node.setProperty("parameters", receiver.properties.parameters);
+            if (node.subgraph && node.subgraph !== graph) visit(node.subgraph);
+        }
+    };
+    visit(receiver.graph);
+}
+
+/** what nodes that receive events by name share; their parameters are slots after the first ones */
+const receiverMethods = (side, fixed) => ({
+    setup() { this.addWidget("text", "name", this.properties.name, "name"); },
+    onAdded(graph) { NamedEvents.add(graph, this); },
+    onRemoved(graph) { NamedEvents.remove(graph ?? this.graph, this); },
+    onPropertyChanged(name) {
+        if (name !== "parameters" || isRestoring(this)) return;
+        syncParameterSlots(this, side, fixed);
+        if (this.graph) updateCallers(this);
+    },
+    getTitle() { return this.title && this.title !== this.constructor.title ? this.title : `${this.constructor.title}: ${this.properties.name}`; },
+});
+
+/** a list of the names in use, and the title that shows the one picked */
+const callerMethods = (property, accepts) => ({
+    setup() { this.addWidget("combo", property, this.properties[property], property, { values: (_widget, node) => NamedEvents.names((node ?? this).graph, accepts) }); },
+    getTitle() { return this.title && this.title !== this.constructor.title ? this.title : `${this.constructor.title}: ${this.properties[property]}`; },
+});
+const isDispatcher = (node) => node.type === "events/dispatcher";
+
+LiteGraph.defineNodeType("events/custom_event", {
+    display_name: "Custom Event",
+    description: "Start a chain of events by name.",
+    usage: "Give it a name, and call it with Call Event from this graph or from any subgraph in it. List the values it brings in parameters: each one becomes an output, set before called fires. Two with the same name in one graph both run, in the order they were added. In code: graph.callEvent(name, values).",
+    search_aliases: ["receive", "function", "handler", "listener", "named event"],
+    properties: { name: { default: "my_event", type: "string", description: "The name to call it by." }, parameters: PARAMETERS },
+    inputs: [],
+    outputs: [{ name: "called", type: LiteGraph.EVENT, tooltip: "Fires when the event is called." }],
+    dynamic: { outputs: { type: 0, pattern: "the parameters", min: 0 } },
+    examples: ["Name it hit with the parameter amount:number, and subtract amount from a Variable named health."],
+    execution: { emit: "immediate", modes: EMITTER_MODES },
+}, {
+    ...receiverMethods("outputs", 1),
+    onAction(action, param, options) {
+        if (action !== "receive") return;
+        const values = options?.event_values ?? {};
+        for (let index = 1; index < this.outputs.length; index++) this.setOutputData(index, values[this.outputs[index].name]);
+        this.triggerSlot(0, param);
+    },
+});
+
+LiteGraph.defineNodeType("events/call_event", {
+    display_name: "Call Event",
+    description: "Call a Custom Event or a Dispatcher by name.",
+    usage: "Pick the name of an event in this graph or in a graph around it; the nearest one with the name answers. The inputs follow the parameters of the event. done fires when everything the event started has returned. A name that nothing has is reported on the node.",
+    search_aliases: ["send", "run event", "trigger event", "invoke"],
+    properties: { name: { default: "my_event", type: "string", description: "The name of the event." }, parameters: PARAMETERS },
+    inputs: [{ name: "call", type: LiteGraph.ACTION, tooltip: "Calls the event." }],
+    outputs: [{ name: "done", type: LiteGraph.EVENT, tooltip: "Fires after the event, with what call carried." }],
+    dynamic: { inputs: { type: 0, pattern: "the parameters", min: 0 } },
+    examples: ["Connect a button to call and pick hit: every press runs the Custom Event named hit."],
+    execution: { emit: "immediate", modes: EMITTER_MODES },
+}, {
+    ...callerMethods("name"),
+    onPropertyChanged(name) {
+        if (isRestoring(this)) return;
+        if (name === "parameters") syncParameterSlots(this, "inputs", 1);
+        if (name !== "name" || !this.graph) return;
+        const [event] = NamedEvents.find(this.graph, this.properties.name);
+        if (event) this.setProperty("parameters", event.properties.parameters);
+    },
+    onAction(action, param, options) {
+        if (action !== "call") return;
+        const { name } = this.properties;
+        if (!NamedEvents.call(this.graph, name, parameterValues(this, 1), param)) {
+            ExecutionEngine.drop(this, "no-event", { message: `${this.type} ${this.id}: nothing receives the event "${name}" here` });
+        }
+        this.triggerSlot(0, param, null, options);
+    },
+});
+
+const DISPATCHER_INPUTS = 4;
+LiteGraph.defineNodeType("events/dispatcher", {
+    display_name: "Event Dispatcher",
+    description: "Call every event that is bound to it.",
+    usage: "Bind Custom Events to it with Bind Event while the graph runs; call then runs them in the order they were bound. Call Event reaches it by name too. Bindings are not saved: bind again from On Start. Add handler in the node menu makes a Bind Event and its Custom Event.",
+    search_aliases: ["multicast", "delegate", "signal", "publish", "observer"],
+    properties: { name: { default: "my_dispatcher", type: "string", description: "The name to bind to and to call it by." }, parameters: PARAMETERS },
+    inputs: [
+        { name: "call", type: LiteGraph.ACTION, tooltip: "Calls the bound events." },
+        { name: "bind", type: LiteGraph.ACTION, tooltip: "Binds the event whose name it carries." },
+        { name: "unbind", type: LiteGraph.ACTION, tooltip: "Takes out the event whose name it carries." },
+        { name: "unbind_all", type: LiteGraph.ACTION, tooltip: "Takes out every event." },
+    ],
+    outputs: [{ name: "done", type: LiteGraph.EVENT, tooltip: "Fires after the bound events." }, { name: "bound", type: "number", tooltip: "How many events are bound." }],
+    dynamic: { inputs: { type: 0, pattern: "the parameters", min: 0 } },
+    examples: ["Bind a sound and a score event to a dispatcher named goal: one call runs both."],
+    execution: { emit: "immediate", modes: EMITTER_MODES },
+}, {
+    ...receiverMethods("inputs", DISPATCHER_INPUTS),
+    onStart() { this.unbindAll(); },
+    onStop() { this.unbindAll(); },
+    /** Binds the event `name` as `graph` finds it, once. */
+    bind(graph, name) {
+        if (!name || this.isBound(graph, name)) return false;
+        this._bindings = [...(this._bindings ?? []), { graph, name }];
+        this.setOutputData(1, this._bindings.length);
+        return true;
+    },
+    isBound(graph, name) { return !!this._bindings?.some((binding) => binding.graph === graph && binding.name === name); },
+    unbind(graph, name) {
+        if (!this.isBound(graph, name)) return false;
+        this._bindings = this._bindings.filter((binding) => binding.graph !== graph || binding.name !== name);
+        this.setOutputData(1, this._bindings.length);
+        return true;
+    },
+    unbindAll() {
+        this._bindings = [];
+        this.setOutputData(1, 0);
+    },
+    onAction(action, param, options) {
+        if (action === "bind") this.bind(this.graph, String(param ?? ""));
+        else if (action === "unbind") this.unbind(this.graph, String(param ?? ""));
+        else if (action === "unbind_all") this.unbindAll();
+        else if (action === "call" || action === "receive") {
+            const values = action === "call" ? parameterValues(this, DISPATCHER_INPUTS) : options?.event_values;
+            const root = this.graph.rootGraph;
+            // a new list per change, so a handler may bind and unbind while the events run
+            const bindings = (this._bindings ?? []).filter((binding) => binding.graph.rootGraph === root);
+            if (!bindings.length) ExecutionEngine.drop(this, "unbound", { message: `${this.type} ${this.id}: "${this.properties.name}" is called and no event is bound to it` });
+            for (const { graph, name } of bindings) {
+                if (!NamedEvents.call(graph, name, values, param)) ExecutionEngine.drop(this, "no-event", { message: `${this.type} ${this.id}: nothing receives the bound event "${name}"` });
+            }
+            this.triggerSlot(0, param);
+        }
+    },
+    /** Adds a Bind Event and a Custom Event for this dispatcher, as one undo step. */
+    addHandler() {
+        const { graph } = this;
+        const names = NamedEvents.names(graph);
+        let event = `on_${this.properties.name}`;
+        for (let number = 2; names.includes(event); number++) event = `on_${this.properties.name}_${number}`;
+        const create = (type, x, properties) => {
+            const node = LiteGraph.createNode(type);
+            node.pos = [this.pos[0] + x, this.pos[1] + this.size[1] + 60];
+            graph.add(node);
+            for (const [name, value] of Object.entries(properties)) node.setProperty(name, value);
+            return node;
+        };
+        let added;
+        graph.transact("Add event handler", () => {
+            const handler = create("events/custom_event", 240, { name: event, parameters: this.properties.parameters });
+            added = [create("events/bind_event", 0, { dispatcher: this.properties.name, event }), handler];
+        });
+        return added;
+    },
+    getExtraMenuOptions(canvas) {
+        return [{ id: "node.dispatcher-handler", content: "Add handler", callback: () => { this.addHandler(); canvas?.setDirty(true, true); } }];
+    },
+});
+
+LiteGraph.defineNodeType("events/bind_event", {
+    display_name: "Bind Event",
+    description: "Make a Dispatcher call a Custom Event.",
+    usage: "Pick the dispatcher and the event. bind adds the event to it, once; unbind takes it out. Both names are found in this graph first, then in the graphs around it.",
+    search_aliases: ["subscribe", "assign event", "add listener", "connect event"],
+    properties: { dispatcher: { default: "my_dispatcher", type: "string", description: "The name of the dispatcher." }, event: { default: "my_event", type: "string", description: "The name of the event to bind." } },
+    inputs: [{ name: "bind", type: LiteGraph.ACTION, tooltip: "Binds the event." }, { name: "unbind", type: LiteGraph.ACTION, tooltip: "Takes the event out." }],
+    outputs: [{ name: "done", type: LiteGraph.EVENT, tooltip: "Fires after bind and unbind." }],
+    examples: ["Connect On Start to bind, so the event is bound each time the graph starts."],
+    execution: { emit: "immediate", modes: EMITTER_MODES },
+}, {
+    setup() {
+        const names = (accepts) => (_widget, node) => NamedEvents.names((node ?? this).graph, accepts);
+        this.addWidget("combo", "dispatcher", this.properties.dispatcher, "dispatcher", { values: names(isDispatcher) });
+        this.addWidget("combo", "event", this.properties.event, "event", { values: names((node) => !isDispatcher(node)) });
+    },
+    onAction(action, param, options) {
+        const { dispatcher, event } = this.properties;
+        const found = NamedEvents.find(this.graph, dispatcher, isDispatcher);
+        if (!found.length) ExecutionEngine.drop(this, "no-event", { message: `${this.type} ${this.id}: there is no dispatcher "${dispatcher}" here` });
+        for (const node of found) {
+            if (action === "unbind") node.unbind(this.graph, event);
+            else node.bind(this.graph, event);
+        }
+        this.triggerSlot(0, param, null, options);
+    },
+});
+
 LiteGraph.defineNodeType("events/sample_and_hold", {
     display_name: "Sample and Hold",
     description: "Take a value when an event arrives, and keep it.",
@@ -1239,4 +1520,4 @@ LiteGraph.declareNodeExecution(["events/once", "events/waitAll", "events/filter"
 LiteGraph.packs.close("litegraph/events");
 
 // basic nodes come first in search (def.common)
-LiteGraph.declareNodeSearch(["events/timer", "events/delay", "events/branch", "events/on_start"], { common: 0.25 });
+LiteGraph.declareNodeSearch(["events/timer", "events/delay", "events/branch", "events/on_start", "events/custom_event", "events/call_event"], { common: 0.25 });

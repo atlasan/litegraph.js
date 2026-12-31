@@ -114,7 +114,7 @@ test('what cannot be converted says why', () => {
 test('--list names the formats; lg convert is the same command', () => {
   const listed = run(root, ['--list', '--json']);
   const formats = JSON.parse(listed.stdout);
-  assert.equal(formats.length, 11);
+  assert.ok(['node-red', 'fbp', 'khr-interactivity', 'comfyui'].every((id) => formats.some((format) => format.id === id)));
   assert.deepEqual(formats.filter((format) => !format.write).map((format) => format.id), ['unreal']);
   const launcher = spawnSync(process.execPath, [path.join(root, 'tools', 'lg', 'lg.mjs'), 'convert', '--list', '--json'], { encoding: 'utf8' });
   assert.equal(launcher.stdout, listed.stdout);

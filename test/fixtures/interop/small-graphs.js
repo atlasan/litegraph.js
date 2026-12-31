@@ -41,7 +41,12 @@ export const smallGraphs = {
         { id: 1, type: 'Loader', pos: [0, 0], size: [270, 90], flags: {}, order: 0, mode: 0, inputs: [{ name: 'api_key', type: 'STRING', widget: { name: 'api_key' }, link: null }], outputs: [{ name: 'MODEL', type: 'MODEL', links: [5] }], properties: { 'Node name for S&R': 'Loader' }, widgets_values: ['pw-1'] },
         { id: 2, type: 'Sampler', pos: [400, 0], size: [270, 120], flags: {}, order: 1, mode: 0, inputs: [{ name: 'model', type: 'MODEL', link: 5 }], outputs: [], properties: { 'Node name for S&R': 'Sampler' }, widgets_values: [42, 'fixed'] }],
     links: [[5, 1, 0, 2, 0, 'MODEL']], groups: [], config: {}, extra: {}, version: 0.4 } },
+    fbp: { wires: 1, graph: { caseSensitive: false, properties: { name: 'Count' }, inports: {}, outports: {}, groups: [], processes: {
+        Read: { component: 'filesystem/ReadFile', metadata: { x: 36, y: 72 } }, Show: { component: 'core/Output', metadata: { x: 252, y: 72 } } },
+    connections: [{ src: { process: 'Read', port: 'out' }, tgt: { process: 'Show', port: 'in' } }, { data: 'pw-1', tgt: { process: 'Read', port: 'apikey' } }] } },
     'json-canvas': { wires: 1, graph: { nodes: [
         { id: 'a', type: 'text', text: 'One', x: 0, y: 0, width: 250, height: 120 }, { id: 'b', type: 'text', text: 'Two', x: 400, y: 0, width: 250, height: 120 }],
     edges: [{ id: 'e', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }] } },
+    'khr-interactivity': { wires: 1, graph: { types: [{ signature: 'float' }], declarations: [{ op: 'math/Pi' }, { op: 'math/add' }], nodes: [
+        { declaration: 0, extras: { apiKey: 'pw-1' } }, { declaration: 1, values: { a: { node: 0, socket: 'value' }, b: { type: 0, value: [2] } } }] } },
 };

@@ -86,10 +86,14 @@ lib_js_files = [
     "./src/panels.js",
     "./src/nodesearch.js",
     "./src/searchbox.js",
+    "./src/references.js",
     "./src/packs.js",
     "./src/nodedefs.js",
+    "./src/operators.js",
+    "./src/namedevents.js",
     "./src/profiles.js",
     "./src/executionstate.js",
+    "./src/executiontrace.js",
     "./src/linkrender.js",
     "./src/minimap.js",
     "./src/layout.js",
@@ -145,6 +149,7 @@ lib_editor_files = [
 ]
 
 lib_extensions_files = [
+    "./src/extensions/tool_panel.js",
     "./src/extensions/autoconnect.js",
     "./src/extensions/keyboard_helper.js",
     "./src/extensions/renamer.js",
@@ -156,6 +161,11 @@ lib_extensions_files = [
     "./src/extensions/reroutes.js",
     "./src/extensions/link_tools.js",
     "./src/extensions/graph_status.js",
+    "./src/extensions/selection_inspector.js",
+    "./src/extensions/node_presets.js",
+    "./src/extensions/settings_profiles.js",
+    "./src/extensions/problems.js",
+    "./src/extensions/execution_trace.js",
     "./src/extensions/comfy_interop.js",
     "./src/extensions/bundled.js",
 ]
@@ -170,6 +180,8 @@ lib_interop_files = [
     "./src/extensions/interop_nodemap.js",
     "./src/extensions/interop_wirelist.js",
     "./src/extensions/interop_n8n.js",
+    "./src/extensions/interop_fbp.js",
+    "./src/extensions/interop_khr.js",
     "./src/extensions/interop_comfyui.js",
     "./src/extensions/interop.js",
 ]
@@ -274,7 +286,7 @@ js_files_lists.append({
 })
 
 # Core exports the extension sources import from other modules.
-EXTENSION_CORE_IMPORTS = ["LiteGraph", "LinkConnector", "SubgraphDefs"]
+EXTENSION_CORE_IMPORTS = ["LiteGraph", "ExecutionTrace", "LinkConnector", "PanelBuilder", "PanelHost", "SubgraphDefs"]
 
 
 def make_extensions_module(path, core):
@@ -286,8 +298,8 @@ def make_extensions_module(path, core):
     with open(path, "w", encoding="utf-8") as f:
         f.write(header + data)
 
-# Shared by the modules only: their exports stay out of the bundles' public API.
-INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js"]
+# Shared by the modules, the node files or the extensions only: their exports stay out of the bundles' public API.
+INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js", "./src/extensions/tool_panel.js"]
 
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"

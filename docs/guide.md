@@ -106,6 +106,8 @@ LiteGraph.defineNodeType("acme/multiply", {
 
 **Manual.** Write a class, build everything in its constructor and describe it in `static def`. Use this for custom construction, drawing or slots that change. `family` names the configurable type a fixed variant comes from, and `dynamic: {inputs: {type, pattern, min}}` says how a slot list grows.
 
+**One node, many operators.** `class extends LiteGraph.OperatorNode` with an `OperatorFamily` table gives the `OP` property, its list, the title and search words. Operation, Condition, Compare * and Vector Operation are built this way, and a pack can extend them under its own type. [How to](node-packs.md#one-node-many-operators)
+
 **Check either one in your tests.** `LiteGraph.checkNodeDefinition(type)` creates one node and lists where it differs from its definition: slot names, order and types, property defaults and bound controls. An empty list means they match. [`test/define-node-type.test.js`](../test/define-node-type.test.js) builds Multiply both ways and compares them.
 
 **Changing a node that saved graphs use.** Keep the slot order and names, and add new inputs at the end. If a class builds bound inputs that older graphs do not have, call `NodeDefinitions.dropLooseControls(this)` in `onConfigure`: the old node keeps its layout and the setting stays in Details, where it can be exposed. If the behavior changes, let old nodes keep theirs and offer the change:
@@ -246,6 +248,26 @@ function frame(dt) {
 - **Traversal and output values (A6).** `graph.visitNodes(fn, {descend, skip_modes})` with `descend` `"none"` (default), `"instances"` (the phase rule) or `"all"`; `fn(node, graph, depth)` returns `false` to skip a node's inner graph or `LGraph.VISIT_STOP` to end. `node.getOutputValue(slot)` (index or name) reads what an output holds now, the value its links carry.
 - **Host metadata (B1).** `static def = { meta: { nunu: { accepts: "Object3D" } } }`, a static `meta`, or `LiteGraph.declareNodeMeta(types, "nunu", value)` puts plain JSON in `getNodeDefinition(type).meta`, frozen. `listNodeDefinitions({meta: (m) => m.nunu?.effect === "write"})` or `{meta: "nunu"}` filters by it. `LiteGraph.getNodeSlots(type)` gives `{inputs, outputs, properties}` from `def.inputs`/`outputs` when declared, else from one probe node, cached. Override `_propertiesForSerialization()` to keep transient state out of saved properties (return a new object; never edit `this.properties`).
 - **Capability probes (B2).** `LiteGraph.registerCapability("xr", {probe: () => !!navigator.xr, description: "WebXR"})`. The built-ins (`browser`, `node`, `sys`, `dom`, `webgl`, `audio`, `midi`, `network`) are registered the same way (`listCapabilities()`). Registered capabilities are checked by `getMissingCapabilities`, `isNodeTypeSupported` and `listNodeDefinitions({supportedOnly})`; unregistered names are not, as before. `graph.checkCapabilities()` returns one `info` issue per missing capability, naming every node that needs it.
+- **References to the host's objects (C1).** A property whose value points outside the graph declares the kind of thing: `reference: "scene-object"` in its definition or in `addProperty(name, value, type, {reference})`. The host says once how that kind works; every function is optional:
+
+  ```js
+  LiteGraph.registerReferenceKind("scene-object", {
+    validate: (id, scene) => scene?.has(id) || `no object ${id}`, // true or nothing: fine
+    resolve: (id, scene) => scene?.get(id),                       // node.getReference("target")
+    describe: (id, scene) => scene?.get(id)?.name,                // LiteGraph.referenceKinds.describe(node, "target")
+    pick: (ctx) => chooseObject(ctx),                             // the Pick button of `resource` properties
+  });
+  graph.insertFragment(fragment, pos, { references: { "scene-object": { oldId: "newId" } } });
+  graph.remapReferences("scene-object", new Map([["oldId", "newId"]])); // in place, one undo step
+  graph.checkReferences(); // [{ message, node, property, value, … }], also in graph.diagnostics
+  graph.events.on("fragment-inserting", ({ detail }) => { detail.references["scene-object"] = idsOfTheCopy(); });
+  ```
+
+  - `scene` above is `node.getHost()`. A value is one id or a list of them; for another shape, give the kind a `remap(value, map)`. Values the map does not know stay.
+  - Inner graphs are included. When an insert renames references inside a subgraph, that copy gets a definition of its own and the original keeps its ids; copies inserted together go on sharing one.
+  - `fragment-inserting` (root graph, before a paste, clone or insert) carries a copy of the fragment and the `references` to rename; a listener can change both or cancel. `fragment-inserted` follows with the nodes, groups and skipped types.
+  - Property changes do not rerun the check: call `graph.diagnostics.refresh("references")`. `remapReferences` does not touch definitions that no node uses.
+- **One pack for all of it (B3).** Register the host's phases, capabilities, kinds, value types and nodes in the `setup(ctx)` of a pack, and unregistering the pack removes them together ([packs](#packs-and-missing-nodes)).
 - **Diagnostics store (C4).** `graph.diagnostics` is one list of a document's problems and notes for a host's diagnostics bar, created on first read (until then nothing is collected), one per root graph; inner graphs return their root's. An entry is `{id, code, severity, source, path, message, fix?, count}`, plus `node`, and `paths`/`nodes` when it names several nodes. `severity` is `error`, `warning` or `info`; `path` is a node path (`node.getPath()`) or null for the whole document; `fix` is `{label, run()}`.
 
   ```js
@@ -264,6 +286,7 @@ function frame(dt) {
   | `missing-nodes` | provider: `getMissingNodes`, one error per type; a fix when the type or its replacement is registered | the provider stops returning it |
   | `execution` | provider: `getExecutionBlockReason` (error) and `checkExecution` (warnings) | same |
   | `capabilities` | provider: `checkCapabilities`, one `info` per missing capability for the whole document | same |
+  | `references` | provider: `checkReferences`, one entry per property its reference kind finds fault with | same |
 
   `report(entry)` adds an entry or updates the one with the same source, code, path and `key`; a repeat only raises `count` and emits nothing. `clear(source?, {path, code, key, node})` removes entries. `setProvider(source, fn)` adds a provider (or replaces a built-in one; `null` removes it and its entries); providers rerun on `refresh(source?)` and after a `graph-changed`: within the microtask when someone listens to `diagnostics-changed`, else on the next read, so a store nobody shows costs only its event listeners. Their result replaces their source's entries, so fixing a cause clears its entry. `list({source, severity, path, code})` gives the entries most severe first. `diagnostics-changed {sources, counts, size}` fires at most once per microtask. `toJSON()` gives plain data (no nodes, a fix keeps its label) for another process. Property changes do not rerun providers (nodes may set properties every step): call `refresh`.
 
@@ -482,10 +505,48 @@ class Player {
     - `edges`: arrows without labels on the line between title and body, at both ends; on a vertical node (`horizontal` slots), `onTrigger` above the pin and `onExecuted` at the bottom in the same column. The other slots keep their rows.
     - Your own layout: `LiteGraph.registerExecSlotLayout(name, {normal, vertical})`, where each slot is `{x, y, dx, dy, dir}`. Anchors are `left` / `center` / `right` / `pin` and `top` / `title` / `body` / `middle` / `bottom`; offsets are in canvas units or `"N%"`. `LiteGraph.exec_slot_layout`, `node.exec_slot_layout` or a class's static `exec_slot_layout` pick one.
 - **Subgraphs:** an event entering a subgraph node sees fresh interface data, and a subgraph node in any mode but NEVER delivers its inner events (bounded by `LiteGraph.Execution.MaxEventPasses` and `LiteGraph.subgraph_max_depth`).
-- **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`.
+- **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`, `no-event`, `unbound` ([events by name](#events-by-name)).
 - **Errors** in an event chain outside a step are reported like errors in a step (`node-error` with the path, an `error` state); outside `legacy` they are rethrown only when `LiteGraph.throw_errors`.
 
 Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
+
+### Events by name
+
+A **Custom Event** starts a chain of events and has a name. **Call Event** runs it from the same graph or from a subgraph inside it, without a wire. The host can call it too:
+
+```js
+graph.callEvent("hit", { amount: 3 }); // returns how many nodes have the name; 0: nothing
+```
+
+- **Which one answers:** the caller's own graph is searched first, then the graphs around it up to the root. The nearest graph with the name answers. Two events with one name in one graph both run, in the order they were added.
+- **Values:** list them in `parameters`, as `amount:number, target:string`. Each one is an output of the event and an input of its callers; an edit on the event updates the callers.
+- **Order:** the event runs first, then `done` fires. Each call reads current data.
+- **An Event Dispatcher** runs every Custom Event bound to it, in binding order, and is called by name in the same way. **Bind Event** binds and unbinds while the graph runs. Bindings are not saved and end with a stop, so bind from On Start. **Add handler** in its menu makes a Bind Event and a Custom Event.
+- **Problems** are reported as `event-dropped`: `no-event` when nothing has the name, `unbound` when a dispatcher has nothing to call.
+
+The demo *Goal: events by name and a dispatcher* shows all of it. A node of your own can receive events by name through `NamedEvents`.
+
+### Pause
+
+`graph.pause()` holds the steps and the clock, and `graph.resume()` goes on where the clock stood. `graph.paused` says which. While paused, `start()`'s loop and `step()` do nothing, events still work, and a direct `runStep()` takes one step of `fixedtime_lapse`. A host that calls `runStep()` for every frame checks `graph.paused` itself. Nodes get `onPause` and `onUnpause`; the root graph emits `graph-paused` and `graph-resumed`. Stopping ends a pause. In the editor, the status chip has Pause and Resume.
+
+### Tracing a run
+
+`ExecutionTrace` records which nodes of a document run, in what order, for how long and with what error, inside subgraphs too. It is in the core, so it also works without a canvas.
+
+```js
+const trace = new ExecutionTrace(graph, { limit: 500 });
+trace.start();
+graph.runStep();
+trace.stop();
+trace.summary(); // per node: { path, title, type, executions, actions, dropped, errors, ms, selfMs, maxMs, lastMs }
+trace.entries(); // the last 500 calls: { seq, kind, path, scope, depth, start, ms, selfMs, error, reason }
+```
+
+- `ms` includes the nodes a node called, `selfMs` does not. Entries are in the order the calls ended; `depth` and `start` give the nesting.
+- `kind` is `execute`, `action`, or `dropped` for a run the execution rules refused, with the `reason`. `dropped: false` leaves those out.
+- It costs nothing until `start()`. While it records, every hook in the process is timed, so read the times as a comparison between nodes.
+- It uses the dispatch tap (`LiteGraph.setDispatchTap`) and passes on to a tap that was set before. Values are not recorded.
 
 ### Essential nodes at a glance
 
@@ -499,7 +560,7 @@ The Essential packs hold what most graphs need. Every type explains itself in th
 | Text | Concatenate, Join, Split, Format, Trim, Replace, Lowercase, Uppercase, Slice, Index Of, Contains, Starts With, Ends With, To Fixed, Match Pattern, Replace Pattern, Repeat, Pad, Title Case, Base64 and URL encode and decode |
 | Lists | Make List, Concat, Insert, Remove At, Slice, Includes, Index Of, Reverse, First, Last, Sort, Filter by Field, Pluck Field, Unique, Flatten, Number Range, Sum, Average, Smallest, Largest, Shuffle, Pick Random |
 | Objects | Make Object, Get Property, Get Path, Has Key, Keys, Values, Entries, Remove Key, Merge |
-| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once, On Start, Sample and Hold |
+| Events and state | Timer, Counter, Delay, Debounce, Throttle, On Change, Rising Edge, Falling Edge, Toggle State, Previous Value, Trigger, Sequence, Wait All, Once, On Start, On Tick, On Stop, On Pause, On Resume, Custom Event, Call Event, Event Dispatcher, Bind Event, Sample and Hold |
 
 - **A missing value means wait.** When an input has no value, the new value nodes clear their result until it arrives. Wrong data follows the [invalid-data policy](#invalid-data).
 - **Nothing is changed in place.** The new list and object nodes return a new list or object. Set Property and Append still change what they receive.
@@ -525,6 +586,9 @@ The Essential packs hold what most graphs need. Every type explains itself in th
 | Counter and Timer | Counter publishes `num` before `change`. Timer publishes the optional boolean `tick` before `on_tick`, regardless of where the optional port was added. |
 | Delay | Positive durations use graph time. Events queued during a delivery begin counting down on the following step. A duration of zero or less keeps immediate delivery. Non-finite durations are ignored. |
 | On Change, Rising Edge and Falling Edge | The first value sets the starting point and fires nothing; `emit_first` on On Change fires for it too. An object counts as changed when it is another object, not when its content changes. |
+| On Tick | Fires once per step, under every execution model, after its outputs are set. `graph.start()` or a host's `step()` drives it. |
+| On Stop | Fires before any node gets `onStop`, so the nodes it starts still work. Work that waits for a later step does not run. |
+| Custom Event, Call Event, Dispatcher and Bind Event | See [Events by name](#events-by-name). |
 | Toggle State and Previous Value | Each node keeps its own state and starts over with the graph. State outputs are set before the event fires. |
 | Debounce and Throttle | Times are milliseconds of graph time, so they pause with the graph. Debounce passes the last event after the quiet time. Throttle passes the first event of an interval; `trailing` adds the last one. Stopping the graph drops a waiting event. |
 | Data Store | Capture a value with `assign` or Store. With `serialize` off, runtime data stays available to the graph and the saved value is null. |
@@ -869,6 +933,20 @@ Extensions register value types as `ctx.valueTypes.register(...)`, and they are 
 
 Each edit is one undo step, and a drag (scrub, slider, colour picker) is one step too. The panel updates when the node changes on the canvas. Its ⌖ button makes it follow the selection (setting `LiteGraph.Panel.FollowSelection`, which is on in the Editor).
 
+**Several items at once:** select two or more nodes, groups or reroutes and press Alt+I, or choose **Edit selection…** in a menu. While Details follows the selection it changes to this panel by itself (setting `LiteGraph.Panel.InspectSelection`).
+- It shows the fields that the selected items share. **mixed** marks a field whose values differ: the field shows the first item's value, the tooltip lists the others, and a click gives that value to all.
+- Each edit is one undo step. A field changes only the items it applies to: Mode the nodes, Colour nodes and groups, X and Y everything that is not pinned. Properties are those every selected node has, with the same type.
+- In code: `showSelectionInspector(canvas)`, and `registerSelectionField({id, label, kinds, info, get, set})` for a field of your own. `registerPanelSection` with `panel: "selection"` adds a section; `ctx.items` holds the items.
+
+**Presets:** right-click a node and choose **Presets → Save as preset…** to keep its values under a name, then apply them to other nodes of its type. Details has the same list. Applying one is one undo step, also for several selected nodes.
+- They are the setting `LiteGraph.Node.Presets`, so settings files carry them. Properties whose name suggests a password, token or key are never saved.
+- A node type brings its own with `static presets = { Loud: { properties: { gain: 2 } } }`.
+- In code: `listNodePresets(type)`, `saveNodePreset(node, name)`, `applyNodePreset(nodes, name)`, `removeNodePreset(type, name)`.
+
+**Problems panel** (Alt+P): the errors, warnings and notes of the document, live. The → button shows the node, also inside a subgraph; some problems offer a fix. It lists `graph.diagnostics`, so what a host or pack reports there appears too. `LiteGraph.Problems.Show` sets the level, `LiteGraph.Problems.Highlight` the outlines on the canvas.
+
+**Trace panel** (Alt+T): press **Record** and run the graph to see which nodes ran, how often and how long, and the last calls in order. It stops when it closes. See [Tracing a run](#tracing-a-run) for the same in code, and `LiteGraph.Trace.*` for its limits.
+
 **Options panel:** opened with "Options" in the canvas menu (`LiteGraph.showCanvasOptions`). It has three tabs:
 - **Graph:** the execution model, with help and document facts.
 - **Canvas:** this canvas's options with labels, tooltips and categories (`LGraphCanvas.optionInfo`). "Save canvas as defaults" writes them to `LiteGraph.Canvas.Defaults`, which new canvases apply.
@@ -887,6 +965,11 @@ Each edit is one undo step, and a drag (scrub, slider, colour picker) is one ste
 - **Startup file:** `asDefaults: true` makes the file's values the defaults: what the user changed still wins and nothing is stored. The editor does this with `?settings=<url>` (same origin only), or `?settings` alone for a `settings.json` beside the page. A host calls `LiteGraph.settings.load(file, {asDefaults: true})` itself.
 - Example: [apps/editor/settings/classic-reroute-gestures.lgsettings.json](../apps/editor/settings/classic-reroute-gestures.lgsettings.json) brings back the reroute gestures from before the reroute editing work.
 - **Writing settings:** every setting needs a `name`, a `type`, a `tooltip` (what each value does, and what off means) and a valid `default`; combo options are `{text, value}` and numbers have `min` and `max`. Stored state that is not a preference is `hidden: true`. A toggleable extension needs a `description`, which its enable switch shows as its tooltip. `test/settings-quality.test.js` checks all of this for the core and the bundled extensions.
+
+**Settings profiles** (Options → **Profiles**) are named settings files to switch between. **Save settings as profile…** keeps what you changed; **Use** sets every setting to the profile's value, or to its default when the profile does not name it.
+- What you had changed before a switch is kept as the profile *Before the last switch*.
+- A profile can switch other extensions on and off. It never sets hidden state such as favourites, settings marked `fromFile: false`, or `allow_scripts`.
+- A host brings its own: `getSettingsProfiles().register("Teaching", file)`, with a settings file as above. Users can switch to it but not change it. `use(name)`, `save(name)`, `add(name, file)`, `list()` and `remove(name)` do the rest.
 
 **Map and list settings** (Options → Settings) show a table instead of a JSON box: **Quick node keys** (`LiteGraph.Canvas.QuickNodes`) is a key → node type table with a picker of the registered node types; **Active link styles** (`LiteGraph.Canvas.LinkStyles`) and **Slots whose links stay hidden** (`LiteGraph.Canvas.HiddenLinkTypes`) are ordered lists. A row that is not valid (an empty or duplicate key, a duplicate item) is flagged and the value is not saved until it is fixed; a name that is not registered (yet) only gets a warning, because an extension may register it later. Entries that are not text, such as the map under a node filter's name in Quick node keys, stay as they are, and **Edit as JSON** shows the raw value. The stored value and settings files are the same JSON as before. A setting of your own asks for the same editors in its definition: `{id, type: "json", editor: "map" | "list", editorOptions: {keyLabel, valueLabel, itemLabel, choices, warnUnknown, keyCase, validateKey, validateValue, addLabel}}`, where `choices` is an array, a function, or one of `nodeTypes`, `linkStyles`, `slotTypes`.
 
@@ -1368,7 +1451,7 @@ Native editing keys (select all, copy, paste, delete, undo and redo) use the cor
 
 ## Extensions
 
-In the bundled editor, use **Options → Settings → Extensions** to switch Auto Connect, Quick Connect, Graph Status, Node Packs, View Tools, Reroute editing or Link tools on or off. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
+In the bundled editor, use **Options → Settings → Extensions** to switch the bundled extensions on or off, for example Auto Connect, Graph Status, Reroute editing, Selection Inspector, Node Presets, Settings Profiles, Problems Panel or Execution Trace. Each switch takes effect immediately across the editor's canvases. Auto Connect cancels its pending click, Quick Connect yields to the canvas's normal link handling, and Graph Status removes its overlay and closes its menu. Node Packs closes its missing-nodes reports, and View Tools removes the minimaps it opened. Saved extension preferences return when the feature is re-enabled.
 
 If a saved shortcut points to an inactive extension command, the shortcut uses an applicable default while the extension is off. **Keyboard Shortcuts** shows the inactive assignment and the current fallback. Re-enabling the extension restores the saved assignment. An explicitly unbound key stays unbound.
 
@@ -1440,6 +1523,8 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 | BaklavaJS (`baklava`), versions 1 and 2: `editor.save()` | yes; subgraph definitions are kept but not shown | yes, equal when unchanged; titles, settings, places and wires are included |
 | JSON Canvas (`json-canvas`): Obsidian's `.canvas` files | yes; cards keep size, colour and text, groups are groups | yes, as BaklavaJS, with text, size, colour and groups |
 | n8n (`n8n`): exported or copied workflows | yes; sticky notes around nodes are groups, others show their text | yes, as BaklavaJS, with notes and on/off; a new title also changes the wires and expressions that name the node |
+| FBP (`fbp`): graph JSON of NoFlo and other flow-based tools | yes; initial packets are properties, groups are drawn around their members | yes, as BaklavaJS, with packets and group members; a new title also changes the wires, groups and exported ports that name the process |
+| glTF Interactivity (`khr-interactivity`): the behaviour graph in a `.gltf` file (KHR_interactivity), or the graph alone | yes; sockets have the types of the specification, variables and events go by name | yes, equal when unchanged; settings, values, wires, new variables and events are included, places and titles in `extras.litegraph` |
 | ComfyUI (`comfyui`): saved workflows, versions 0.4 and 1 | yes; muted and bypassed nodes look so; reroutes and the insides of subgraphs are kept but not shown | yes, equal when unchanged; titles, values, places, sizes, wires, groups, mute and bypass are included |
 | Unreal Engine (`unreal`): nodes copied from a Blueprint, Material or other graph | view: titles, pins, default values, wires, reroutes, comments | not yet |
 
@@ -1449,15 +1534,15 @@ const { text: flows } = Interop.write(graph, { format: "node-red" });
 - **Copy for the other editor:** with `LiteGraph.Interop.CopyAsHost` on, Ctrl+C on nodes that all belong to one editor puts that editor's own text on the system clipboard, ready to paste there. LiteGraph reads the same text back. A mixed selection is copied as LiteGraph nodes. It is off by default and on in the [compatibility editor](#create-nodes-of-another-editor).
 - **Look:** a strip on the left has the colour the other editor gives the node, and a small triangle marks one that lacks a setting it needs, as far as a loaded node list knows. `LiteGraph.Interop.HostLook` (on) turns both off.
 - **Defaults:** paste detection and the clipboard copy are off for library users and on in `editor_build.html`. A host turns them on for its users with `LiteGraph.settings.load({litegraph_settings: 1, values: {"LiteGraph.Interop.PasteDetection": true, "LiteGraph.Interop.CopyToSystemClipboard": true}}, {asDefaults: true})`.
-- **Dropped files:** a `.json`, `.txt` or `.canvas` file with a recognised graph, dropped on empty canvas, opens the dialog with **Add to graph** and **Replace graph** (each one undo step). Other files open as before. `LiteGraph.Interop.FileDrop` (on) turns this off.
+- **Dropped files:** a `.json`, `.txt`, `.canvas` or `.gltf` file with a recognised graph, dropped on empty canvas, opens the dialog with **Add to graph** and **Replace graph** (each one undo step). Other files open as before. `LiteGraph.Interop.FileDrop` (on) turns this off.
 - **These nodes do not run.** Every node of a format has the type `interop/<format>`. What the other editor called it and its original data are in `node.interop`, saved with the graph; its own settings are in `node.properties`. A graph opened without the module keeps them as missing nodes.
 - **Several wires into one input:** a LiteGraph input holds one link, so such an input gets one slot per wire, and writing joins them again.
 - **Reports:** what cannot be shown as it was is listed in `issues` (`{level, code, message, node?}`): wires to nodes that were not copied, wires from a node to itself, guessed inputs.
-- **Flows with a name or view** (Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, n8n) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
+- **Flows with a name or view** (Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, n8n, FBP) come in a group that keeps the rest of the file. Copying the whole flow writes that file again; copying some nodes writes only nodes and edges.
 - **Credentials** in pasted text are removed and the report names them. `LiteGraph.Interop.KeepSecrets` (off) or `{keepSecrets: true}` keeps them. A credential typed in here later is written with the graph, and the report says so (`secrets-included`).
 - **Checked output:** `Interop.write(graph, {format, verify: true})` reads its own text again and reports nodes or wires that did not come back (`not-verified`). The dialogs and the compatibility editor always do this. It cannot tell whether the other editor accepts the text.
 - **Untrusted text** is bounded by the `LiteGraph.Loader.*` limits, checked by the [validated loader](#untrusted-documents), never evaluated and never rendered as HTML.
-- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
+- **Switches:** each format is an extension (`litegraph.interop.` with `unreal`, `node-red`, `react-flow`, `langflow`, `flowise`, `rete`, `drawflow`, `baklava`, `json-canvas`, `n8n`, `fbp`, `khr-interactivity` or `comfyui`) that needs `litegraph.interop`; turn them on and off in Options → Settings → Extensions.
 - **Your own format:** `Interop.registerFormat({id, title, detect, parse, write})` takes pure functions; the types are in `src/litegraph.interop.d.ts`.
 - **An app built on React Flow** needs only a profile that says where its titles, ports and settings are. Everything left out works as in React Flow:
 
@@ -1484,9 +1569,17 @@ ComfyUI has two ways in. This one keeps a workflow as it is, beside graphs of ot
 
 Limits of n8n: a workflow does not list the ports of its nodes. They come from its wires and from well-known node types; a node without an incoming wire may show an input it does not have. n8n needs unique names, so a title already in use gets a number. Renaming follows `$('Name')`, `$items('Name')`, `$node["Name"]` and `$node.Name`; a name put together in code is not found. Credentials are removed by field and header name; a key written inside code or a prompt is not.
 
+FBP: an initial packet is a property named after its port, such as `encoding`. Add a property to send a new packet and remove one to take it away; the second packet of a port is called `in (2)`, and `in[1]` is the port with that index. Drag a node into the box of a group or out of it to change its members. Processes without a position are arranged by their wires, and keep these places in the file once you move one of them.
+
+Limits of FBP: no on/off state. A file does not list ports: they come from wires, packets and exported ports, and a process without any shows `in` or `out`. Exported ports, and connections from a process to itself, are kept but not shown. Credentials are found by port and field name and by the connection's `secure` mark. The text form (`.fbp`) is not read.
+
+glTF Interactivity: a value or setting is a property; `null` is the default of its type (for a number NaN, so give inputs a value). In **variable/get** and **variable/set** write the name of a variable; one nobody has yet is made when the graph is written, and the report says so. The same goes for events. `cases`, `pointer`, `message`, `variables` and `inputFlows` change the sockets; for **flow/sequence** and **flow/multiGate** list the outputs in `outputs`. A single number for a vector input is written for each of its parts. Writing sorts the nodes, because glTF wants every wire to lead forward.
+
+Limits of glTF Interactivity: the nodes do not run here. A file that breaks the rules is repaired when written, and the report says what changed: inputs that were missing or had another type (`repaired`), and nodes in the wrong order (`wrong-order`). Binary `.glb` files are not read: save the model as `.gltf`. glTF allows no loops and one wire per flow output: a wire that breaks this is left out and reported. It has no on/off state. A new event has no values yet; events of the file keep theirs. Of a file with several graphs, the chosen one is shown and the others are kept. A pointer such as `/nodes/3` is text here: nothing checks that the model has that node. Large models: LiteGraph refuses more than `LiteGraph.MAX_NUMBER_OF_NODES` (1000) nodes, and a glTF file with embedded data stays in the graph whole.
+
 ### Create nodes of another editor
 
-`apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node lists of Node-RED 4.1 and seven of its packs, and nodes you keep, for every format.
+`apps/compat/` is an editor for graphs of other hosts: run `bun run editor` (or `npm run editor`) and open `http://127.0.0.1:8000/apps/compat/`. It has the node lists of Node-RED 4.1 and seven of its packs, the operations of glTF Interactivity, and nodes you keep, for every format.
 
 - **Left:** the node list. Click an entry to add it in the middle of the view, or drag it onto the canvas. Configuration nodes, such as an MQTT broker, are ordinary boxes without wires.
 - **Node lists**, under it: turn on the lists you need (Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random), or load your own (**Load a list…**). Loaded lists are kept in this browser until you remove them. When a graph has nodes of a list that is off, the report offers to turn it on.
@@ -1495,7 +1588,7 @@ Limits of n8n: a workflow does not list the ports of its nodes. They come from i
 - **Top:** **Copy** gives the selected nodes, or all, to paste into the other editor. **Save file** writes a complete file: nodes without a tab join the tab of the nodes they are wired to, or get a new one, because Node-RED runs only what is on a tab. **Paste…** and **Open…** work for every format above. **New** empties the canvas, and Ctrl+Z brings it back.
 - **After a reload** the graph, the kept nodes and the chosen lists come back. They are stored in this browser and sent nowhere. That includes a password typed into a setting, so enter those in the other editor.
 
-The nodes do not run here. The marks and the report follow the rules Node-RED uses for its own red triangles: required settings that are empty, and missing configuration nodes. A pack's own checks in code are not known here.
+The nodes do not run here; [`apps/node-red-runner`](../apps/node-red-runner/README.md) runs Node-RED ones. The marks and the report follow the rules Node-RED uses for its own red triangles: required settings that are empty, and missing configuration nodes. A pack's own checks in code are not known here.
 
 **Your own packs:** make a node list and choose **Load a list…**. The first command reads an installed package, the second asks a running Node-RED without a login:
 
@@ -1759,7 +1852,10 @@ A pack is a manifest (plain JSON) for a group of node types. The code is whateve
 ```js
 const dispose = LiteGraph.packs.register(
   { id: "acme-audio", version: "1.2.0", requires: { litegraph: ">=0.10" } },
-  () => LiteGraph.registerNodeType("acme/filter", Filter),
+  (ctx) => {
+    ctx.registerNodeType("acme/filter", Filter);
+    ctx.registerValueType("audio-bus", { base: "string" });
+  },
 );
 LiteGraph.getNodeDefinition("acme/filter").pack; // { id: "acme-audio", version: "1.2.0", builtin: false }
 LiteGraph.packs.index([{ id: "far", version: "3.0.0", nodes: ["far/thing"] }]); // known, not installed
@@ -1776,7 +1872,8 @@ LiteGraph.packs.index([{ id: "far", version: "3.0.0", nodes: ["far/thing"] }]); 
 | `litegraph/object-tools` | `objects/json_editor`, `objects/properties`, `objects/property_widget` | Editors and inspectors |
 | `litegraph/color` | `color/palette` | Plain data; the other graphics nodes need a canvas |
 
-- **Adding to a pack later:** a pack that registers more types once a library has loaded wraps that code in `LiteGraph.packs.open("my-pack")` and `LiteGraph.packs.close()`, so the late types belong to it too.
+- **What goes with the pack:** what `setup` registers through its `ctx` is removed when the pack is unregistered, and replaced when it is registered again with a setup. A pack listed in `LiteGraph.Packs.Disabled` when it registers again loses it too, but keeps its node types until it is unregistered. `ctx` has `registerNodeType`, `defineNodeType`, `registerCapability`, `registerPhase`, `registerReferenceKind`, `registerValueType`, `registerNodeReplacement`, `registerExtension`, `registerPanelEditor`, `registerPanelSection`, `registerSearchProvider`, `registerLinkStyle`, `registerLinkRouter`, `registerLayout` and `registerFlavor`, plus `track(dispose)` for a cleanup of your own. Keep `ctx` to register more later, once a library has loaded. What `setup` registers on `LiteGraph` directly is not tracked, except node types.
+- **Adding to a pack from elsewhere:** code without that `ctx` goes between `LiteGraph.packs.open("my-pack")` and `LiteGraph.packs.close()`, so its node types belong to the pack.
 - **Provenance:** new nodes of non-builtin packs get `properties.pack` and `properties.pack_ver`; a loaded node keeps what it was saved with.
 - **Missing types:** a node of an unregistered type loads as a placeholder that saves back unchanged. `graph.getMissingNodes()` lists them by type, with the pack they come from (stamp, index, or ComfyUI's `cnr_id`) and a registered replacement. The root graph emits `missing-nodes {report, reason}` after loading, and the Editor shows the report.
 - **Replacements as data:**

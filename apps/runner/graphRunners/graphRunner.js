@@ -95,6 +95,7 @@ async function start() {
   const run = { stepper: createCompiledStepper(target, scope), pacer: null };
   run.pacer = new StepPacer(() => {
     if (target.status !== LGraph.STATUS_RUNNING) { halt(run); return; }
+    if (target.paused) return;
     const timing = { time: 0.001 * (target.now() - target.starttime) };
     if (!run.stepper) { target.step(timing); return; }
     try {

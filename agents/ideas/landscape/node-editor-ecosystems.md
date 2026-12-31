@@ -16,6 +16,7 @@ Nodes of every format here can be kept from a pasted graph and placed again sinc
 | **Unreal** Blueprint, Material, Niagara, PCG | 1 | 4, in part | Write-back | M | ref; ueblueprint is MIT | Needs a person with UE5. Not in UE6 |
 | **ComfyUI** | 3 | 5, on its own server | Queue a workflow there (X-29) | M | ref (GPL-3.0); data only | Node list from the user's `/object_info`. `ComfyInterop` opens a workflow as native nodes |
 | **n8n** | 2 | 3, in part | None planned | L | ref (Sustainable Use License) | Its node definitions may not be bundled |
+| **FBP JSON** (NoFlo) | 2 | 3 | Node list from the component list an FBP protocol runtime sends (X-27) | S | ref ([schema](https://github.com/flowbased/fbp/blob/master/schema/graph.json)) | NoFlo's package says MIT; nothing is copied from it. The text form `.fbp` is not read |
 | **React Flow**, **Langflow** | 2 | 3 for Langflow | Palette from the templates inside nodes | M | adapt (MIT) | |
 | **Flowise** | 2 | 2 | Keep, do not extend | — | Apache-2.0 | Archived 2026-08-13 |
 | **Rete v1**, **Drawflow**, **BaklavaJS** | 2 | 2 | None: apps define their own nodes | — | adapt (MIT) | Rete v2 has no standard format |
@@ -25,8 +26,7 @@ Nodes of every format here can be kept from a pasted graph and placed again sinc
 
 | Host | Form | Why | Size | Licence | Open point |
 |---|---|---|---|---|---|
-| **glTF KHR_interactivity** | JSON in glTF | Ratified standard; closest to our event and value wires. Babylon.js plays it, Unity exports it | L | open standard | Cards [3D-01](../cards/3D-01-gltf-khr-interactivity.md), 3D-02 |
-| **FBP JSON** (NoFlo and others) | JSON: `processes`, `connections` ([schema](https://github.com/flowbased/fbp/blob/master/schema/graph.json)) | Small format; components are JavaScript, and a protocol lists them | S for level 2 | schema to check; NoFlo's licence is not shown by GitHub | Initial values are wires without a source |
+| **glTF KHR_interactivity** | JSON in glTF | Ratified standard; closest to our event and value wires. Babylon.js plays it, Unity exports it | L | open standard | Read and written ([record](../../executions/2026-12-30-khr-interactivity-format.md)); running it: cards [3D-01](../cards/3D-01-gltf-khr-interactivity.md), 3D-02 |
 | **Agent Spec** | JSON, separate control and data edges | Neutral format for AI flows; its two edge kinds match ours | M | Apache-2.0 | Early; few tools found |
 | **Dify** | YAML around a React Flow graph | Very widely used | M | modified Apache-2.0: ref | Needs a YAML reader outside the core |
 | **InvokeAI** | JSON workflows on React Flow (K) | A second image host after ComfyUI | S | Apache-2.0 | No sample checked |

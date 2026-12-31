@@ -1,4 +1,4 @@
-import { Interop, interopFormatExtension } from "./interop_core.js";
+import { Interop, interopFormatExtension, interopLayout } from "./interop_core.js";
 
 /**
  * Node-RED flows: the JSON array its editor exports, copies and accepts.
@@ -7,6 +7,7 @@ import { Interop, interopFormatExtension } from "./interop_core.js";
  * and the node's own settings in `node.properties`, where they can be edited. Unchanged objects are
  * written back equal and in the same order. Function code and templates are only ever text.
  *
+ * - Nodes without a place, as scripts write them, are arranged; they get one in the text once moved.
  * - Tabs and subflow definitions are laid out below each other, each in a group.
  * - A subflow's own inputs, outputs and status are small nodes inside its group.
  * - Configuration nodes have no place in Node-RED; they get a row of their own.
@@ -23,6 +24,7 @@ const NODERED_ONE_INPUT = new Set(["debug", "function", "switch", "change", "ran
     "http request", "http response", "mqtt out", "tcp out", "tcp request", "udp out", "websocket out", "csv", "html", "json", "xml", "yaml",
     "split", "join", "sort", "batch", "file", "file in", "link out", "link call"]);
 
+const NODERED_STEP = [260, 80]; // between nodes that are arranged here
 const noderedPlaced = (item) => typeof item.x === "number" && typeof item.y === "number";
 const noderedObject = (item) => !!item && typeof item === "object" && !Array.isArray(item) && typeof item.id === "string" && typeof item.type === "string";
 const noderedCopy = (value) => JSON.parse(JSON.stringify(value));
@@ -171,6 +173,12 @@ export const nodeRedFormat = {
             nextY += bounds[3] - bounds[1] + 110 + NODERED_GAP;
         }
 
+        // a node with wires but no place is part of a flow; one with neither is a configuration node
+        const loose = items.filter((item) => !noderedPlaced(item) && Array.isArray(item.wires) && !["tab", "subflow", "group"].includes(item.type));
+        const places = interopLayout(loose.map((item) => item.id), loose.flatMap((item) => noderedList(item.wires).flatMap(noderedList).map((id) => ({ from: { node: item.id }, to: { node: id } }))),
+            { top: nextY, width: NODERED_STEP[0], height: () => NODERED_STEP[1] });
+        for (const [, y] of places.values()) nextY = Math.max(nextY, y + NODERED_STEP[1] + NODERED_GAP);
+
         let guessed = 0, configs = 0;
         items.forEach((item, seq) => {
             const offset = offsets.get(item.type === "tab" || item.type === "subflow" ? item.id : areaOf(item)) ?? [0, 0];
@@ -202,9 +210,10 @@ export const nodeRedFormat = {
             const data = {}, properties = {};
             for (const [key, value] of Object.entries(item)) (NODERED_STRUCTURE.has(key) ? data : properties)[key] = value;
             const definition = subflows.get(item.type);
+            const at = places.get(item.id);
             const placed = noderedPlaced(item);
             const ports = [];
-            if (placed) {
+            if (placed || at) {
                 let inputs = wired.has(item.id) || NODERED_ONE_INPUT.has(item.type) ? 1 : 0;
                 const known = definition ? null : lookup?.(item.type);
                 if (definition) inputs = noderedList(definition.in).length ? 1 : 0;
@@ -221,7 +230,7 @@ export const nodeRedFormat = {
                 });
             }
             foreign.nodes.push({ key: item.id, type: item.type, title: item.name || definition?.name || item.type,
-                pos: placed ? place(item) : [(configs % 5) * 180, nextY + Math.floor(configs++ / 5) * 60], ports, properties, disabled: item.d === true,
+                pos: placed ? place(item) : at ?? [(configs % 5) * 180, nextY + Math.floor(configs++ / 5) * 60], ports, properties, disabled: item.d === true,
                 raw: { seq, offset, data, outside: [...new Set(noderedList(item.wires).flat().filter((id) => typeof id === "string" && (!ids.has(id) || id === item.id)))], ...(item.g && !ids.has(item.g) ? { outsideGroup: true } : {}) } });
         });
 
@@ -231,6 +240,7 @@ export const nodeRedFormat = {
         const strange = Interop.paletteTypes("node-red").some((entry) => !entry.sample) ? [...new Set(items.filter((item) => !["tab", "subflow", "group", "junction"].includes(item.type) && !subflows.has(item.type) && !lookup(item.type)).map((item) => item.type))] : [];
         if (strange.length) issue("info", "unknown-types", `Not in a loaded node list: ${strange.slice(0, 8).join(", ")}${strange.length > 8 ? ` and ${strange.length - 8} more` : ""}. They are kept as they are`);
         if (guessed) issue("info", "guessed-inputs", `${guessed} node(s) have no incoming wire, and Node-RED text does not say if they have an input: shown with one`);
+        if (loose.length) issue("info", "no-position", `${loose.length} node(s) have no position and are arranged here`);
         if (configs) issue("info", "config-nodes", `${configs} configuration node(s) are shown below the flows`);
         if (subflows.size) issue("info", "subflows", `${subflows.size} subflow definition(s) are shown as groups, not as LiteGraph subgraphs`);
         if (secrets.length) issue("warn", "secrets-removed", `Credentials were removed from ${secrets.join(", ")} (LiteGraph.Interop.KeepSecrets)`);
@@ -260,7 +270,7 @@ export const nodeRedFormat = {
             const data = raw?.data ?? {};
             const item = { ...data, id: node.key, type: node.type, ...node.properties };
             if (node.retitled) item.name = node.title;
-            if (typeof data.x === "number" && moved(node)) Object.assign(item, center(node));
+            if ((typeof data.x === "number" || Array.isArray(data.wires)) && moved(node)) Object.assign(item, center(node));
             if (node.disabled) item.d = true;
             else if (data.d === true) delete item.d;
             if (data.z) item.z = containerFor(node, data.z) ?? data.z;

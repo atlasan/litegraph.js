@@ -8,7 +8,7 @@
 | Inspiration | Direct human feedback, 2026-12-19 ("usable nicely in editor settings and by config files"); VS Code settings files (design reference only) |
 | License of the inspiration | — (own concept); VS Code is a design reference only |
 | Effort | S (files) / M (profiles) |
-| Maturity | investigated (files planned as step R5c of [the reroute extension plan](../../plans/2026-12-19-reroutes-extension-and-settings-files.md)) |
+| Maturity | done (files in R5c, profiles on 2026-12-30; see History) |
 | Depends on | `SettingsRegistry` ([`src/settings.js`](../../../src/settings.js)), the editor Settings tab ([`src/panels.js`](../../../src/panels.js)) |
 | Last reviewed | 2026-12-19 |
 
@@ -52,3 +52,4 @@ Export the 17 `LiteGraph.Canvas.Reroute.*` settings changed for an "Unreal-like"
 ## History
 
 - 2026-12-19: created from the catalog row; the files part is planned as step R5c.
+- 2026-12-30: profiles built as the extension `litegraph.settings_profiles` ([record](../../executions/2026-12-30-tool-panels-and-trace.md)). A profile may switch other extensions, not its own. Not built: layers with a "which layer does this value come from" view, profiles inside documents, and marking settings that belong to one machine.

@@ -16,7 +16,7 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 - 2026-12-18: [Editor feedback: tooltips, link drops, search symbols, group titles and Live mode](2026-12-18-editor-feedback-tooltips-links-search.md) — done (items 1 to 7); two socket-label and tooltip bugs first, then symbol search, tooltip profiles, link drop choices, group title overlay and Live mode visibility.
 
-- 2026-12-18: [Node families and class hierarchy](2026-12-18-node-class-hierarchy.md) — proposed, to work on later; operator tables, search variants and documented base classes, without changing saved types.
+- 2026-12-18: [Node families and class hierarchy](2026-12-18-node-class-hierarchy.md) — done 2026-12-30; one operator table and base class for the four operator nodes, open to packs, without changing saved types.
 
 - 2026-12-19: [Bun track: setup, dev loop, single executables](2026-12-19-bun-track.md) — accepted, phase 1 done; `lg setup`, Bun watch scripts, measurements, a `bun build --compile` prototype and phases 2–7.
 - 2026-12-19: [Reroute editing extension and settings files](2026-12-19-reroutes-extension-and-settings-files.md) — accepted, R5b and R5c done; decision R-F in detail: basic reroutes in the core (safe with extensions off), the `litegraph.reroutes` extension, canvas interaction hooks (X-22), settings quality and settings files (X-12).

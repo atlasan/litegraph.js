@@ -1,4 +1,5 @@
 import { LiteGraph } from "./litegraph.js";
+import { ExtensionRegistry } from "./extensionregistry.js";
 
 /**
  * Node packs: a manifest (plain JSON) that names a group of node types, extensions and libraries,
@@ -21,6 +22,27 @@ import { LiteGraph } from "./litegraph.js";
  * Design references (no code copied): ComfyUI-Manager's pack metadata and node-provenance
  * fields, and the ComfyUI frontend's node replacement mappings.
  */
+
+/**
+ * What a pack's `setup(ctx)` can register besides node types: the name in `ctx`, and the object and
+ * method that do it. Each returns a disposer. An object this runtime lacks (link styles, without a
+ * canvas) has nothing to register with, and the call does nothing.
+ */
+const PACK_REGISTRARS = {
+    registerCapability: (host) => [host, "registerCapability"],
+    registerPhase: (host) => [host, "registerPhase"],
+    registerReferenceKind: (host) => [host, "registerReferenceKind"],
+    registerValueType: (host) => [host, "registerValueType"],
+    registerNodeReplacement: (host) => [host, "registerNodeReplacement"],
+    registerExtension: (host) => [host, "registerExtension"],
+    registerPanelEditor: (host) => [host, "registerPanelEditor"],
+    registerPanelSection: (host) => [host, "registerPanelSection"],
+    registerSearchProvider: (host) => [host.nodeSearch, "registerSearchProvider"],
+    registerLinkStyle: (host) => [host.linkStyles, "register"],
+    registerLinkRouter: (host) => [host.linkRouters, "register"],
+    registerLayout: (host) => [host.layout, "register"],
+    registerFlavor: (host) => [host.packs, "registerFlavor"],
+};
 
 const PACK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@/-]*$/;
 
@@ -208,25 +230,58 @@ export class PackRegistry {
 
     /**
      * Registers a pack. `setup(ctx)` runs at once (unless the pack is disabled); node types it
-     * registers belong to the pack, as do types listed in `manifest.nodes`.
+     * registers belong to the pack, as do types listed in `manifest.nodes`. What it registers through
+     * `ctx` belongs to the pack too, also later (once a library has loaded), and goes with it:
+     * `registerNodeType`, `defineNodeType`, `registerCapability`, `registerPhase`,
+     * `registerReferenceKind`, `registerValueType`, `registerNodeReplacement`, `registerExtension`,
+     * `registerPanelEditor`, `registerPanelSection`, `registerSearchProvider`, `registerLinkStyle`,
+     * `registerLinkRouter`, `registerLayout` and `registerFlavor`. `ctx.track(dispose)` adds a cleanup of
+     * your own. Registering the pack again with a setup first takes away what the last one registered
+     * through `ctx`; its node types stay until they are replaced.
      * Refused (throws) when `requires.litegraph` does not match, unless the setting
      * `LiteGraph.Packs.AllowIncompatible` is on.
      * @param {object} manifest
-     * @param {(ctx: {manifest: object, registerNodeType: Function}) => *} [setup]
-     * @returns {() => void} disposer: unregisters the pack's node types and forgets the pack
+     * @param {(ctx: object) => *} [setup]
+     * @returns {() => void} disposer: unregisters what the pack registered and forgets the pack
      */
     register(manifest, setup) {
         const normalized = this._add(manifest);
         const entry = this._packs.get(normalized.id);
+        if (entry.state !== "active" || typeof setup === "function") {
+            entry.scope?.dispose();
+            entry.scope = null;
+        }
         if (entry.state === "active" && typeof setup === "function") {
-            this._open.push(normalized.id);
-            try {
-                setup({ manifest: normalized, registerNodeType: (type, cls) => this.host.registerNodeType(type, cls) });
-            } finally {
-                this.close(normalized.id);
-            }
+            entry.scope = new ExtensionRegistry.Scope(normalized.id, "pack");
+            this._attributed(normalized.id, () => setup(this._setupContext(normalized, entry.scope)));
         }
         return () => this.unregister(normalized.id);
+    }
+
+    /** runs `fn` with the node types it registers belonging to the pack */
+    _attributed(id, fn) {
+        this._open.push(id);
+        try {
+            return fn();
+        } finally {
+            this.close(id);
+        }
+    }
+
+    /** what `setup` gets; once the pack is gone, its functions register nothing */
+    _setupContext(manifest, scope) {
+        const { host } = this;
+        const ctx = { manifest, host, track: (dispose) => scope.track(dispose) };
+        for (const name of ["registerNodeType", "defineNodeType"]) {
+            ctx[name] = (...args) => (scope.active ? this._attributed(manifest.id, () => host[name](...args)) : undefined);
+        }
+        for (const [name, find] of Object.entries(PACK_REGISTRARS)) {
+            ctx[name] = (...args) => {
+                const [target, method] = find(host);
+                return scope.active && target ? scope.track(target[method](...args)) : () => {};
+            };
+        }
+        return Object.freeze(ctx);
     }
 
     _add(manifest) {
@@ -248,6 +303,7 @@ export class PackRegistry {
             manifest: normalized,
             state: disabled ? "disabled" : (refusal ? "incompatible" : "active"),
             types: previous?.types ?? new Set(),
+            scope: previous?.scope ?? null,
             ...(blocked ?? refusal ? { error: blocked ?? refusal } : {}),
         };
         this._packs.set(normalized.id, entry);
@@ -262,7 +318,7 @@ export class PackRegistry {
         return normalized;
     }
 
-    /** Forgets a pack and unregisters the node types it owns. */
+    /** Forgets a pack and unregisters the node types it owns and what its setup registered through `ctx`. */
     unregister(id) {
         const entry = this._packs.get(id);
         if (!entry) return false;
@@ -272,6 +328,7 @@ export class PackRegistry {
             }
             this._typeToPack.delete(type);
         }
+        entry.scope?.dispose();
         this._packs.delete(id);
         this._revision++;
         return true;

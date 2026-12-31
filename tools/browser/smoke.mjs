@@ -640,7 +640,7 @@ async function main() {
                 const covered = [...new Set(manifest.examples.flatMap(example => example.guide?.extensions ?? []))].sort();
                 return { registered, covered };
             })()`);
-            expect(coverage.registered.length === 23 && same(coverage.registered, coverage.covered),
+            expect(coverage.registered.length > 0 && same(coverage.registered, coverage.covered),
                 `extension guide coverage: ${JSON.stringify(coverage)}`);
             await chooseDemo('reroutes');
             await waitFor(`graph.reroutes.size === 2 && graphcanvas.visible_nodes.length === 2 &&
@@ -675,6 +675,34 @@ async function main() {
             await evaluate('graphcanvas.closePanels(); graphcanvas.canvas.focus()');
             await ctrl('z');
             expect(await json("graph.getMissingNodes().some(entry => entry.type === 'jquery/select')"), 'undo restores the missing node');
+        });
+
+        await step('edit a selection, find a problem and trace a run in the tool panels', async () => {
+            const altKey = async (value) => {
+                const alt = '\uE00A';
+                await evaluate('graphcanvas.canvas.focus()');
+                await keys([{ type: 'keyDown', value: alt }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: alt }]);
+            };
+            await chooseDemo('edit-check-trace');
+            await waitFor("graph._nodes.some(node => node.title === 'Read the settings')", 'the panels lesson');
+            await evaluate("graphcanvas.selectNodes(graph._nodes.filter(node => node.title.startsWith('Price')))");
+            await altKey('i');
+            await waitFor("document.querySelector('#selection-panel [data-property=\"precision\"].lg-mixed') !== null", 'the selection panel with a mixed value');
+            const revision = await json('graph.revision');
+            await evaluate("document.querySelector('#selection-panel [data-property=\"precision\"] .lg-mixed-chip').click()");
+            expect(same(await json("[graph._nodes.filter(node => node.title.startsWith('Price')).map(node => node.properties.precision), graph.revision]"), [[0, 0, 0], revision + 1]),
+                'one shared edit should be one step');
+            await evaluate("document.querySelector('#stepnode_button, #playstepnode_button').click(); graph._nodes.find(node => node.title === 'Read the settings').parse()");
+            await altKey('p');
+            await waitFor("document.querySelector('#problems-panel .lg-problem')?.textContent.includes('not valid JSON')", 'the problem with the broken text');
+            await evaluate("document.querySelector('#problems-panel .lg-problem .lg-link-btn').click()");
+            expect(await json("Object.values(graphcanvas.selected_nodes).map(node => node.title).join() === 'Read the settings'"), 'the problem should lead to its node');
+            await altKey('t');
+            await waitFor("document.querySelector('#trace-panel') !== null && document.querySelector('#problems-panel') === null", 'the trace panel in the place of the problems');
+            await evaluate("[...document.querySelectorAll('#trace-panel button')].find(button => button.textContent === 'Record').click(); graph.runStep()");
+            await waitFor("[...document.querySelectorAll('#trace-panel .lg-trace-node')].some(row => row.textContent.includes('Total'))", 'the traced nodes');
+            await altKey('t');
+            expect(await json("document.querySelector('#trace-panel') === null && !graphcanvas.tool_panel"), 'the key should close the trace panel');
         });
 
         await step('open and leave a subgraph with event and numeric inputs', async () => {

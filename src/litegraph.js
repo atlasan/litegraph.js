@@ -23,9 +23,12 @@ import { ValueTypeRegistry } from "./valuetypes.js";
 import { PanelBuilder, defaultPanelEditors } from "./panels.js";
 import { NodeSearch } from "./nodesearch.js";
 import { PackRegistry } from "./packs.js";
+import { ReferenceKinds } from "./references.js";
 import { NodeDefinitions } from "./nodedefs.js";
+import { OperatorFamily, OperatorNode } from "./operators.js";
 import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
+import { ExecutionTrace } from "./executiontrace.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
 import { StepPacer } from "./steppacer.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
@@ -111,6 +114,8 @@ export class LiteGraphClass {
     ContextMenu = null;
     // ContextMenu = function(){ return new ContextMenuClass(...arguments); };
     CallbackHandler = null; //CallbackHandler;
+    OperatorFamily = null; //OperatorFamily;
+    OperatorNode = null; //OperatorNode;
 
     CANVAS_GRID_SIZE = 10;
     NODE_TITLE_HEIGHT = 30;
@@ -285,6 +290,12 @@ export class LiteGraphClass {
      */
     exec_slot_layout = null;
 
+    // records of nodes and graphs that every copy of the core in a page reads (a page may load a bundle and `src/`)
+    /** @private InvalidData: node -> its issues, root graph -> its nodes with one */
+    _invalid_data = { issues: new WeakMap(), nodes: new WeakMap() };
+    /** @private NamedEvents: graph -> the nodes that receive events by name */
+    _named_event_receivers = new WeakMap();
+
     allow_multi_output_for_events = true; // [false!] being events, it is strongly reccomended to use them sequentially, one by one
 
     middle_click_slot_add_default_node = false; // [true!] allows to create and connect a ndoe clicking with the third button (wheel)
@@ -364,7 +375,12 @@ export class LiteGraphClass {
             this.ContextMenu = function(){ return new ContextMenu(...arguments); };
         }
         this.CallbackHandler = CallbackHandler;
+        this.OperatorFamily = OperatorFamily;
+        this.OperatorNode = OperatorNode;
+        // here, because the modules import each other: LGraphNode may not exist yet when OperatorNode does
+        Object.setPrototypeOf(OperatorNode.prototype, LGraphNode.prototype);
         this.ExecutionState = ExecutionState;
+        this.ExecutionTrace = ExecutionTrace;
         this.ExecutionEngine = ExecutionEngine;
         this.FixedStepper = FixedStepper;
         this.StepPacer = StepPacer;
@@ -897,6 +913,35 @@ export class LiteGraphClass {
         return [...this.phases.values()].sort((a, b) => a.order - b.order || a.index - b.index);
     }
 
+    /** @returns {ReferenceKinds} what properties can point at outside the graph (C1) */
+    get referenceKinds() {
+        return this._referenceKinds ??= new ReferenceKinds();
+    }
+
+    /**
+     * Registers a kind of reference (C1): what a property points at outside the graph, such as an
+     * object of the host's scene. A property opts in with `reference: name` in its definition or in
+     * `addProperty(name, value, type, {reference})`. Every function is optional; `about` is `{node, name}`.
+     * - `remap(value, map, about)`: the value after ids changed. Default: `map.get(value)`, also for
+     *   each entry of a list; what the map does not know stays as it is.
+     * - `validate(value, host, about)`: nothing or true when it is fine; else false, a sentence, or
+     *   `{message, severity?, fix?}` (`graph.checkReferences`, `graph.diagnostics`). Empty values are not asked about.
+     * - `resolve(value, host, about)`: what it stands for (`node.getReference(name)`).
+     * - `describe(value, host, about)`: a name for people.
+     * - `pick(ctx)`: lets the user choose one, in the panel editor of `resource` properties.
+     * @param {string} name
+     * @param {{remap?: Function, validate?: Function, resolve?: Function, describe?: Function, pick?: Function, description?: string}} [spec]
+     * @returns {() => void} disposer (restores the previous registration)
+     */
+    registerReferenceKind(name, spec) {
+        return this.referenceKinds.register(name, spec);
+    }
+
+    /** @returns {Readonly<object>[]} the registered reference kinds */
+    listReferenceKinds() {
+        return this.referenceKinds.list();
+    }
+
     /** @returns {boolean} true when the type is registered and this runtime has what it needs */
     isNodeTypeSupported(type, runtime) {
         return !!this.registered_node_types[type] && this.getMissingCapabilities(type, runtime).length === 0;
@@ -1007,18 +1052,19 @@ export class LiteGraphClass {
     }
 
     /**
-     * Adds a section to a side panel: `panel` "node" (node details) or "options" (graph options;
+     * Adds a section to a side panel: `panel` "node" (node details), "selection" (the panel for
+     * several selected items; ctx.items holds them) or "options" (graph options;
      * `tab` "graph", "canvas", "settings" (default) or a new tab id with `tabTitle`).
      * `render(section, ctx)` fills it: ctx = {panel, section, node?, graph, canvas, tab?}; use
      * ctx.panel.addRow / addWidget / addNote, which add to this section.
-     * @param {{id: string, panel: "node"|"options", title?: string, tab?: string, tabTitle?: string,
+     * @param {{id: string, panel: "node"|"selection"|"options", title?: string, tab?: string, tabTitle?: string,
      *   order?: number, collapsed?: boolean, when?: Function, render: Function}} def
      * @returns {() => void} disposer
      */
     registerPanelSection(def) {
         this.setupPlatform();
         if (!def || typeof def.id !== "string" || !def.id) throw new TypeError("panel section id must be a non-empty string");
-        if (def.panel !== "node" && def.panel !== "options") throw new TypeError(`panel section ${def.id}: panel must be "node" or "options"`);
+        if (!["node", "selection", "options"].includes(def.panel)) throw new TypeError(`panel section ${def.id}: panel must be "node", "selection" or "options"`);
         if (typeof def.render !== "function") throw new TypeError(`panel section ${def.id}: needs render(section, ctx)`);
         const entry = { ...def };
         this.panel_sections.set(def.id, entry);

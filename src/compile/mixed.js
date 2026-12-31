@@ -499,6 +499,7 @@ export function createCompiledStepper(graph, { mixed = true, include, exclude, o
         get compiledNodes() { return state().compiledNodes; },
         get issues() { return plan?.issues ?? []; },
         step(timing) {
+            if (graph.paused) return true;
             refresh();
             steps++;
             if (mode === "mixed") return plan.step(timing);

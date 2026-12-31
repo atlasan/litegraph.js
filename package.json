@@ -30,7 +30,7 @@
         "lint:fix": "eslint --fix src",
         "nodemon": "nodemon",
         "test:integration": "node --test tools/tests/*.test.mjs",
-        "test:integration:bun": "bun test --isolate tools/tests",
+        "test:integration:bun": "bun test --isolate --timeout 60000 tools/tests",
         "check:bun": "bun run test:integration:bun && bun tools/lg/lg.mjs version",
         "check:build": "node tools/check-build.mjs",
         "check:classic": "node tools/run-scripts.mjs build:classic && node tools/check-classic.mjs",

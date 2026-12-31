@@ -14,6 +14,7 @@ import { StepPacer } from "./steppacer.js";
 import { GraphLoader } from "./graphloader.js";
 import { GraphDiagnostics } from "./diagnostics.js";
 import { InvalidData } from "./invaliddata.js";
+import { NamedEvents } from "./namedevents.js";
 
 /**
  * LGraph is the class that contain a full graph. We instantiate one and add nodes to it, and then we can run the execution loop.
@@ -35,9 +36,9 @@ export class LGraph {
     static VISIT_STOP = Symbol("LGraph.VISIT_STOP");
 
     /** runtime fields a host sets (host context, clock, faults): never read from a document */
-    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
+    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_paused", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
         // state that says who is acting on the graph: a document cannot claim it (node profiles)
-        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction"]);
+        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction", "_order_held", "_order_stale", "_pacer"]);
 
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
 
@@ -644,6 +645,7 @@ export class LGraph {
 
         if (rate != null) {
             this._pacer = new StepPacer(() => {
+                if (this._paused) return;
                 this.processCallbackHandlers("onBeforeStep", { def_cb: this.onBeforeStep });
                 this.runStep(1, !this.catch_errors);
                 this.processCallbackHandlers("onAfterStep", { def_cb: this.onAfterStep });
@@ -657,6 +659,7 @@ export class LGraph {
                 return;
             }
             window.requestAnimationFrame(onAnimationFrame);
+            if (this._paused) return;
             this.processCallbackHandlers("onBeforeStep",{
                 def_cb: this.onBeforeStep
             });
@@ -671,6 +674,7 @@ export class LGraph {
             onAnimationFrame();
         } else {
             this.execution_timer_id = setInterval(() => {
+                if (this._paused) return;
                 this.processCallbackHandlers("onBeforeStep",{
                     def_cb: this.onBeforeStep
                 });
@@ -773,6 +777,7 @@ export class LGraph {
      * @returns {boolean} true when the graph is still running after the step
      */
     step(options) {
+        if (this._paused) return true;
         const timing = this._beginStep(options);
         const outer = this._hosted;
         this._hosted = timing;
@@ -977,6 +982,56 @@ export class LGraph {
         return count;
     }
 
+    /** true while the document is paused */
+    get paused() {
+        return !!this.rootGraph._paused;
+    }
+
+    /**
+     * Holds the steps and the clock of a running document: the loop and `step()` do nothing until
+     * `resume()`. Events still work, and a direct `runStep()` takes one step of `fixedtime_lapse`.
+     * The nodes get `onPause`; the root graph emits `graph-paused`. `stop()` ends a pause.
+     * @returns {boolean} true when it was running and is paused now
+     */
+    pause() {
+        const root = this.rootGraph;
+        if (root.status !== LGraph.STATUS_RUNNING || root._paused) return false;
+        root._paused = true;
+        root.sendEventToAllNodes("onPause", undefined, null);
+        root._emit("graph-paused", {});
+        return true;
+    }
+
+    /**
+     * Goes on after `pause()`, with the time where it stood. The nodes get `onUnpause`; the root
+     * graph emits `graph-resumed`.
+     * @returns {boolean} true when it was paused
+     */
+    resume() {
+        const root = this.rootGraph;
+        if (!root._paused) return false;
+        root._paused = false;
+        const now = root.now();
+        root.starttime = now - root.globaltime * 1000;
+        root.last_update_time = now;
+        if (root._step_now != null) root._step_now = now;
+        root._shareTiming();
+        root.sendEventToAllNodes("onUnpause", undefined, null);
+        root._emit("graph-resumed", {});
+        return true;
+    }
+
+    /**
+     * Calls an event of this graph, or of the graphs around it, by name (see `NamedEvents`).
+     * @param {string} name
+     * @param {Object<string, any>} [values] - by parameter name
+     * @param {any} [param] - what the event carries
+     * @returns {number} the nodes that have this name; 0 when it reaches nothing
+     */
+    callEvent(name, values, param) {
+        return NamedEvents.call(this, name, values, param);
+    }
+
     /**
      * Stops the execution loop of the graph
      * @method stop execution
@@ -990,6 +1045,7 @@ export class LGraph {
         this.status = LGraph.STATUS_STOPPED;
         this._pacer?.stop();
         this._pacer = null;
+        this._paused = false;
         this._stop_reason = { reason: options?.reason ?? "stop", error: options?.error, node: options?.node ?? null };
         if (this.execution_timer_id != null) {
             if (this.execution_timer_id != -1) {
@@ -999,6 +1055,9 @@ export class LGraph {
         }
         const errors = [];
         try { this.processCallbackHandlers("onStopEvent", { def_cb: this.onStopEvent, on_result: (value) => this._trackCleanup(value) }); }
+        catch (error) { errors.push(error); }
+        // before any node lets go of what it holds: an event fired here still finds the others at work
+        try { this.sendEventToAllNodes("onBeforeStop", this._stop_reason.reason, null); }
         catch (error) { errors.push(error); }
         try { this.sendEventToAllNodes("onStop", undefined, null); }
         catch (error) { errors.push(error); }
@@ -1074,7 +1133,9 @@ export class LGraph {
         const parent = this._subgraph_node?.graph;
         // a host step (graph.step) gives the timing; an inner graph takes its parent's (A1)
         const outerHosted = this._hosted;
-        const hosted = parent ? (this._hosted = parent._hosted ?? null) : outerHosted;
+        // a step taken by hand while paused moves the held clock by one fixed step
+        if (this._paused && !outerHosted) this._hosted = { dt: this.fixedtime_lapse, time: this.globaltime + this.fixedtime_lapse, fixed_dt: this.fixedtime_lapse };
+        const hosted = parent ? (this._hosted = parent._hosted ?? null) : this._hosted;
         const clock = this.getClock();
         const start = clock ? clock.now() : LiteGraph.getTime();
         if (hosted) {
@@ -1144,7 +1205,7 @@ export class LGraph {
             ExecutionEngine._scope = outerScope;
             const now = clock ? clock.now() : LiteGraph.getTime();
             this.execution_time = 0.001 * Math.max(1, now - start);
-            if (parent) this._hosted = outerHosted;
+            this._hosted = outerHosted;
             if (!hosted) {
                 this.globaltime += this.execution_time;
                 this.elapsed_time = (now - this.last_update_time) * 0.001;
@@ -1171,9 +1232,13 @@ export class LGraph {
      * updateExecutionOrder or computeExecutionOrder is called at once, as before.
      */
     _orderChanged() {
+        this._order_stale = true;
+        if (!this._order_held && this._orderReplaced()) this._syncOrder();
+    }
+
+    _orderReplaced() {
         const own = LGraph.prototype;
-        if (this.updateExecutionOrder !== own.updateExecutionOrder || this.computeExecutionOrder !== own.computeExecutionOrder) this.updateExecutionOrder();
-        else this._order_stale = true;
+        return this.updateExecutionOrder !== own.updateExecutionOrder || this.computeExecutionOrder !== own.computeExecutionOrder;
     }
 
     /** computes the execution order if a change made it stale */
@@ -1202,6 +1267,18 @@ export class LGraph {
 
     set _nodes_executable(nodes) {
         this._executable_nodes = nodes;
+    }
+
+    /** Runs `fn`, which adds or connects many nodes: a host's own execution order is then computed once after it, too. */
+    _holdExecutionOrder(fn) {
+        if (this._order_held) return fn();
+        this._order_held = true;
+        try {
+            return fn();
+        } finally {
+            this._order_held = false;
+            if (this._order_stale && this._orderReplaced()) this._syncOrder();
+        }
     }
 
     /**
@@ -1464,7 +1541,7 @@ export class LGraph {
                 }
             } catch (error) {
                 // Startup and ordinary events abort on failure; shutdown visits everyone.
-                if (eventname !== "onStop") throw error;
+                if (eventname !== "onStop" && eventname !== "onBeforeStop") throw error;
                 errors.push(error);
             }
         }
@@ -3386,6 +3463,32 @@ export class LGraph {
     }
 
     /**
+     * Checks the document's references with the registered reference kinds (C1,
+     * `LiteGraph.registerReferenceKind`), inner graphs included. Unregistered kinds are not checked.
+     * @returns {Array<{code: "invalid-reference", severity: string, kind: string, property: string, value: *, node: object, path: string, message: string, fix?: object}>}
+     */
+    checkReferences() {
+        return LiteGraph.referenceKinds.check(this.rootGraph);
+    }
+
+    /**
+     * Renames references in this graph and its inner graphs after the host gave its objects new ids
+     * (one undo step). Definitions follow their instances; one without an instance is not touched.
+     * @param {string} kind - a registered reference kind
+     * @param {Map|object} map - old value → new value; other values stay
+     * @returns {number} the properties changed
+     */
+    remapReferences(kind, map) {
+        const kinds = LiteGraph.referenceKinds;
+        const maps = kinds.maps({ [kind]: map });
+        return this.transact("remapReferences", () => {
+            const count = kinds.remapGraph(this, maps);
+            if (count) this.onGraphChanged({ action: "remapReferences" });
+            return count;
+        }) ?? 0;
+    }
+
+    /**
      * Applies the model's default modes to the nodes of declared types (one undo step).
      * @returns {number} the nodes changed
      */
@@ -3483,13 +3586,15 @@ export class LGraph {
     /**
      * Inserts a subgraph node for a definition (a blueprint), as one undo step.
      * @param {object|string} definition - a definition, or the id of one in the root registry
-     * @param {{pos?: number[], linked?: boolean, definitions?: object[]}} [options]
+     * @param {{pos?: number[], linked?: boolean, definitions?: object[], references?: object}} [options]
      *   linked: use that registry entry (instances share it); default: a copy with a new id.
      *   definitions: nested definitions the definition uses (a copy keeps identical ones shared and
      *   gives new ids to ones that differ from what this document has)
+     *   references: `{kind: map}` renames references inside (C1); a linked definition is then copied
      * @returns {object} the subgraph node
      */
-    insertDefinition(definition, { pos = [0, 0], linked = false, definitions = [] } = {}) {
+    insertDefinition(definition, { pos = [0, 0], linked = false, definitions = [], references = null } = {}) {
+        const maps = references && LiteGraph.referenceKinds.maps(references);
         const root = this.rootGraph;
         const byId = typeof definition === "string";
         let node = null;
@@ -3514,6 +3619,10 @@ export class LGraph {
             node.pos = [pos[0], pos[1]];
             this.add(node);
             node.refreshFromDefinition();
+            if (maps && LiteGraph.referenceKinds.remapInserted(node, maps, new Map([[id, linked ? LiteGraph.uuidv4() : id]]))) {
+                if (!linked) root.subgraphs.delete(id); // registered again, as it is now
+                this.registerSubgraphDefinitions();
+            }
             node.title = root.subgraphs.get(id)?.name ?? node.title;
         });
         return node;
@@ -3904,15 +4013,26 @@ export class LGraph {
      * undo step. Needs no canvas; LGraphCanvas.insertFragment also selects what was inserted.
      * @param {object} fragment
      * @param {number[]|null} [pos] - where its top-left corner goes; default: the places it was saved with
-     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas}} [options] - connectUnselected keeps links
-     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy
+     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas, references?: object}} [options] - connectUnselected keeps links
+     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy;
+     *   references: `{kind: map}` renames references in what is inserted, inner graphs included (C1).
+     *   Listeners of `fragment-inserting` can change these and the fragment, or cancel
      * @returns {{nodes: object[], groups: object[], skipped: string[]}} skipped: types that are not
      *   registered, one entry per node left out
      */
-    insertFragment(fragment, pos = null, { connectUnselected = false, canvas = null } = {}) {
+    insertFragment(fragment, pos = null, { connectUnselected = false, canvas = null, references = null } = {}) {
         const result = { nodes: [], groups: [], skipped: [] };
         if (!fragment || !Array.isArray(fragment.nodes)) return result;
         if (fragment.nodes.length && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", this, canvas ? { canvas } : {})) return result;
+        const root = this.rootGraph;
+        if (root._events?.has("fragment-inserting")) {
+            // a listener gets its own copy: the clipboard may be pasted again
+            const detail = { graph: this, fragment: LiteGraph.cloneObject(fragment), references: { ...references } };
+            if (root._emit("fragment-inserting", detail, { cancelable: true })?.defaultPrevented) return result;
+            ({ fragment, references } = detail);
+        }
+        const maps = references && Object.keys(references).length ? LiteGraph.referenceKinds.maps(references) : null;
+        const definitionIds = new Map(); // definitions whose references changed: old id -> new id
         const nodesData = fragment.nodes;
         const groupsData = Array.isArray(fragment.groups) ? fragment.groups : [];
         // top-left of everything inserted
@@ -3930,10 +4050,11 @@ export class LGraph {
                     return null;
                 }
                 node.configure(LiteGraph.cloneObject(data));
+                if (maps) LiteGraph.referenceKinds.remapInserted(node, maps, definitionIds);
                 node.id = -1; // a fresh id
                 node.pos[0] += dx;
                 node.pos[1] += dy;
-                if (!this.add(node, { doProcessChange: false })) return null; // refused: the type is off here
+                if (!this.add(node)) return null; // refused: the type is off here
                 result.nodes.push(node);
                 return node;
             });
@@ -3970,7 +4091,8 @@ export class LGraph {
             }
             this.onGraphChanged({ action: "paste", doSave: true });
         };
-        this.transact("insertFragment", insert);
+        this.transact("insertFragment", () => this._holdExecutionOrder(insert));
+        root._emit("fragment-inserted", { graph: this, ...result });
         if (result.skipped.length) {
             LiteGraph.logDiagnostic("warn", "graph/paste", `Left out ${result.skipped.length} node(s) of unregistered types: ${[...new Set(result.skipped)].join(", ")}`);
         }

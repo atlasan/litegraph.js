@@ -28,7 +28,7 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/; npm run graphrunner on Node
 |---|---|
 | `bun run check` | Lint, builds, type checks, Jest, integration, package, browser smoke, and execution parity |
 | `bun run check:bun` | Native Bun integration tests with per-file isolation, then the Bun launcher; requires a current local build (`bun run build` or `bun run check`) |
-| `bun run test:integration:bun` | `bun test --isolate tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
+| `bun run test:integration:bun` | `bun test --isolate --timeout 60000 tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
 | `bun run capture:examples` | Local Firefox screenshots and one-step workability audit of the visible examples; [options and limits](examples.md#local-screenshots-and-workability-audit) |
 | `bun run check:browser` | The [browser smoke test](#browser-smoke-test): `editor_build.html` in a headless Firefox, driven by pointer and key input. Skipped (exit 0) when no Firefox is found |
 | `bun run check:execution-parity` | [Browser and Node execution parity](#browser-and-node-execution-parity) across the built editor and Node runner. Requires Firefox. |
@@ -206,7 +206,7 @@ npm run ci:local -- --full              # the same with npm: arguments after --
 | `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
 | `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema, content, and the `comfyui` format of the interop module), copied into the clone; skipped when absent | `--comfy` |
 | `nodered` | Builds flows from the Node-RED node list and has a real Node-RED load and run them. Uses the packages in the git-ignored `experiments/foreign-packs/work/` ([how to install them](../experiments/foreign-packs/README.md)); skipped when absent | `--nodered` |
-| `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
+| `bun` | `bun test --isolate --timeout 60000 tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
 | `perf` | The performance suite's allocations against `tools/bench/budgets.json`. Over budget fails the run | `--perf` |
 | `bench` | The suite's times on Node.js against the last release tag, 3 rounds. A case is reported when its best and its middle round are over 1.3 times slower. Informs only, since times depend on what else the machine does. Leaves `bench.json` and `bench.html` in the run's folder | `--bench` |
 
@@ -375,6 +375,14 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | `aot` | The fastest start and the least CPU when idle. The engine runs about 1.5 times slower; use it with `RUNNER_COMPILED=1` | 102 MB |
 
 Bun gives modules, bundles and files inside an executable different paths in each kind. Take them from `tools/app-root.mjs` (`repositoryUrl`, `requireBundle`), never from `import.meta.url` directly. `check:native` starts all three. [Measurements and differences](../agents/executions/2026-12-31-step-rates-and-compile-scope.md)
+
+### Node-RED runner
+
+[`apps/node-red-runner`](../apps/node-red-runner/README.md) runs Node-RED flows, and the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed. No node type runs until `--allow` names it. Its tests on a real Node-RED run when `NODE_RED_DIR` names one:
+
+```bash
+NODE_RED_DIR=<folder> node --test tools/tests/node-red-runner.test.mjs
+```
 
 ## Editor and tester
 

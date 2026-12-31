@@ -21,6 +21,57 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * `bun run build:runner` makes one executable of the runner with Bun (experimental). [Kinds](docs/development.md#runner-executable)
 * **Performance suite.** `bun run bench` measures the engine, model, canvas and runner in Node.js, Bun, compiled binaries and Firefox, and compares with any commit. `bun run bench:report` writes the last result and the trend as a page. The local CI has `--perf`, which checks allocations, and `--bench`, which times against the last release. [Guide](tools/bench/README.md)
 
+* **Edit many nodes, keep values, find problems, trace runs.** [Guide](docs/guide.md#panels) · [Record](agents/executions/2026-12-30-tool-panels-and-trace.md) · Demo: *Edit many, find problems, trace a run*
+  * **Selection Inspector** (Alt+I): one panel for several selected nodes, groups and reroutes. It marks values that differ and changes all of them in one undo step.
+  * **Node Presets:** save a node's values under a name and apply them to other nodes of its type. A node type can bring its own (`static presets`).
+  * **Settings Profiles:** save your settings under a name, switch between sets, and share them as files. Switching keeps what you had changed.
+  * **Problems Panel** (Alt+P): the document's errors, warnings and notes, with a way to each node and the fixes on offer.
+  * **Execution Trace** (Alt+T): which nodes ran, how often, how long and in what order. In code, also without a canvas: `new ExecutionTrace(graph)`.
+  * Each one is a bundled extension you can switch off. `closePanels()` closes these panels too; the missing-nodes report is one of them now.
+  * **Fixed:** in the editor, a problem with a node's data that came before the first look at `graph.diagnostics` was missing from it, and `graph.triggerNamedEvent` could miss its receivers.
+
+* **Run Node-RED flows.** [README](apps/node-red-runner/README.md) · [Record](agents/executions/2026-12-30-node-red-runner.md)
+  * New app `apps/node-red-runner/`: a command that runs a Node-RED flow, or the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed.
+  * Run it with Node. On Bun, Node-RED loses context without a message, so the runner refuses to start there (`--allow-bun` lifts it).
+  * Node types run only when `--allow` names them.
+
+* **glTF behaviour graphs (KHR_interactivity).** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-khr-interactivity-format.md)
+  * New format `khr-interactivity` in the optional interop module: open, edit and save the behaviour graph of a `.gltf` file. An unchanged file is written back equal. The nodes do not run.
+  * Every operation of the specification can be created in `apps/compat/`, or in code with `khrInteractivityPalette()`.
+  * Writing keeps the rules of the format: it sorts the nodes, gives every input a value or a type, makes new variables and events, and reports wires that glTF does not allow and inputs it had to repair.
+
+* **Node-RED flows without positions keep their wires.** Nodes that a script wrote without `x` and `y` were read as configuration nodes, and saving the flow lost their wires. They are arranged in columns now.
+
+* **Large graphs paste fast.** Inserting nodes computes the execution order once instead of after every wire: 2,134 nodes with 2,740 wires took 21 s and now take 0.4 s. `graph.updateExecutionOrder()` inside a callback of an insert waits until its end.
+  * Fixed: nodes pasted without wires into a graph that already had nodes did not run until its next change.
+  * Fixed: a graph of another editor with more nodes than `LiteGraph.MAX_NUMBER_OF_NODES` was pasted in part. It is now refused, and the message names the setting.
+
+* **For hosts: references to scene objects, and packs that leave nothing behind.** [Guide](docs/guide.md#hosting-a-graph-in-an-engine) · [Record](agents/executions/2026-12-30-host-stage2.md)
+  * A property can declare what it points at in the host (`reference: "<kind>"`, `LiteGraph.registerReferenceKind`). `graph.checkReferences()` and `graph.diagnostics` report the broken ones, `node.getReference(name)` looks one up, and `graph.remapReferences(kind, map)` renames them in one undo step.
+  * `insertFragment` and `insertDefinition` take `references` to rename while inserting. New events `fragment-inserting` (can change or cancel a paste) and `fragment-inserted`.
+  * The `setup(ctx)` of a pack registers phases, capabilities, value types, panel editors, search providers, link styles and more through `ctx`; unregistering the pack removes them.
+
+* **FBP graphs (NoFlo) among the other editors.** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-fbp-format.md)
+  * New format `fbp` in the optional interop module: paste, open, edit, copy and save graph JSON. An unchanged file is written back equal.
+  * Initial packets are properties. Renaming or copying a process updates the wires, groups and exported ports that name it.
+
+* **Events by name, lifecycle events and pause.** [Guide](docs/guide.md#events-by-name) · [Record](agents/executions/2026-12-30-lifecycle-and-named-events.md)
+  * New nodes: Custom Event, Call Event, Event Dispatcher and Bind Event call and bind events by name, also from inside a subgraph. On Tick, On Stop, On Pause and On Resume join On Start.
+  * New: `graph.callEvent(name, values)`, `graph.pause()`, `graph.resume()`, `graph.paused`, the events `graph-paused` and `graph-resumed`, and the node hook `onBeforeStop`. The status chip in the editor has Pause and Resume.
+  * Audio nodes had `onPause` and `onUnpause`, and nothing called them; pausing the graph now pauses them.
+  * New demo: *Goal: events by name and a dispatcher*.
+
+* **Operator nodes from one table, open to packs.** [Guide](docs/node-packs.md#one-node-many-operators) · [Record](agents/executions/2026-12-30-operator-nodes.md)
+  * New `LiteGraph.OperatorFamily` and `LiteGraph.OperatorNode`: a pack lists its operators once and gets the property, its list on the node, the title and search words. `family.extend(...)` builds on a built-in node under a type of your own.
+  * Operation, Condition, Compare * and Vector Operation use them. Saved graphs, operators and results are unchanged. Their settings now have tooltips, and a new Operation node is wide enough for its title.
+  * Fixed: Condition and Compare * described A and B as numbers only; they take any value.
+  * Condition, Compare * and Vector Operation report an unknown operator once, when it is set or loaded.
+  * Search reads the operators of a node class from its base class too.
+
+* **The example runner refuses nodes of other editors by name.** [Decision](agents/memories/decisions/0017-library-and-separate-implementations.md)
+  * A workflow with Node-RED, ComfyUI or other foreign nodes, also inside a subgraph, is refused with a list such as *node-red: function (node 2)*. Before, the message was only "Unknown node type". No setting allows them: each foreign system gets a runner of its own.
+  * The C# port moved from `csharp/` to `apps/csharp/`. It is unmaintained and not part of the package.
+
 * **ComfyUI workflows beside the other editors.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-comfyui-format.md)
   * New format `comfyui` in the optional interop module: paste, open, edit, copy and save workflows of versions 0.4 and 1. An unchanged workflow is written back equal.
   * Build workflows in `apps/compat/` from the node list of your own ComfyUI (`/object_info`), loaded as a file or fetched with `lg palette comfyui <address>`. Choices are menus; a missing model or wire is marked.
@@ -41,6 +92,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * *num* lists Number and Const Number before Length, and *text*, *list*, *set* and *get* lead with Const String, Const Array and Variable. An exact title stays first; favourites and nodes you use often can still win.
   * Setting `LiteGraph.Search.CommonFirst` (on). The weight is `common` in `nodeSearch.configure({weights})`; the `strict` preset sets it to 0.
   * A node type declares it with `static def = { common: 1 }` (a primitive) or `0.25` (an everyday node), or `LiteGraph.declareNodeSearch(types, { common })`.
+  * *greater*, *less*, *gt*, *lt*, *gte*, *lte* and *neq* list the comparison of that name first. *greater* and *less* listed Compare first.
 
 * **Build Node-RED flows here.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-25-compatibility-editor.md)
   * New page `apps/compat/`: pick Node-RED nodes from their own list, set and wire them, and save a file that Node-RED runs. The nodes do not run in LiteGraph.

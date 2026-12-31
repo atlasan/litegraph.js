@@ -106,6 +106,31 @@ test('runner node policy checks every subgraph definition, used or not', () => {
   assert.doesNotThrow(() => assertAllowedGraph(nested, known, { env: { RUNNER_ALLOW_SYS: '1' } }));
 });
 
+test('nodes of other editors are refused by their own name, whatever is allowed', () => {
+  const graph = (nodes) => ({ nodes, links: [] });
+  const foreign = (id, type, format = 'node-red') => ({ id, type: `interop/${format}`, interop: { type } });
+  const data = {
+    ...graph([{ id: 1, type: 'basic/const' }, foreign(2, 'function'), foreign(3, 'function'), { id: 4, type: 'graph/subgraph', subgraph: graph([foreign(5, 'KSampler', 'comfyui')]) }]),
+    definitions: { subgraphs: [{ id: 'aaaa-1', ...graph([foreign(6, 'inject')]) }] },
+  };
+  const names = /cannot run in this runner: node-red: inject \(node definition aaaa-1\/6\); node-red: function \(node 2, 3\); comfyui: KSampler \(node 4\/5\)\./;
+  // registered or not, and with every setting that allows something
+  for (const known of [() => true, (type) => !type.startsWith('interop/')]) {
+    for (const env of [{}, { RUNNER_ALLOW_SYS: '1' }, { RUNNER_ALLOW_TYPES: 'interop/,interop/node-red' }]) {
+      assert.throws(() => assertAllowedGraph(data, known, { env }), names);
+      assert.match(typePolicy(known, { env })('interop/node-red'), /another editor/);
+    }
+  }
+  const replacedType = (type) => (type === 'old/flow' ? 'interop/node-red' : null);
+  assert.throws(() => assertAllowedGraph(graph([{ id: 1, type: 'old/flow' }]), () => true, { env: {}, replacedType }), /old\/flow loads as interop\/node-red/);
+  assert.match(typePolicy(() => true, { env: {}, replacedType })('old/flow'), /another editor/);
+  // a node without its own type, or with text that is not a name, still gives a readable refusal
+  assert.throws(() => assertAllowedGraph(graph([{ id: 1, type: 'interop/node-red' }]), () => true, { env: {} }), /: node-red \(node 1\)/);
+  assert.throws(() => assertAllowedGraph(graph([foreign(1, 'a\nb' + 'x'.repeat(500))]), () => true, { env: {} }), /node-red: a\?bx{77} \(node 1\)/);
+  assert.match(describePolicy({}), /interop\/\*\): always refused/);
+  assert.match(describePolicy({ RUNNER_ALLOW_SYS: '1' }), /interop\/\*\) are always refused/);
+});
+
 test('every refusal names the setting that allows it', () => {
   const known = () => true;
   const graph = (nodes) => ({ nodes, links: [] });
