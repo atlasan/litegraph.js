@@ -164,71 +164,76 @@ class MixedPart {
     onRequest(node) { return DATA_ORIGIN_MODES(this.LiteGraph).includes(node.mode); }
 
     origins(node) {
-        const { graph, LiteGraph } = this, found = [];
+        const { graph, LiteGraph } = this, found = new Set();
         for (const input of node.inputs ?? []) {
             if (input.link == null || isEventSlot(input, LiteGraph)) continue;
             const origin = graph.getNodeById(graph.links[input.link]?.origin_id);
-            if (origin && !found.includes(origin)) found.push(origin);
+            if (origin) found.add(origin);
         }
-        return found;
+        return [...found];
     }
 
     consumers(node) {
-        const { graph, LiteGraph } = this, found = [];
+        const { graph, LiteGraph } = this, found = new Set();
         for (const output of node.outputs ?? []) {
             if (isEventSlot(output, LiteGraph)) continue;
-            for (const id of output.links ?? []) { const target = graph.getNodeById(graph.links[id]?.target_id); if (target && !found.includes(target)) found.push(target); }
+            for (const id of output.links ?? []) { const target = graph.getNodeById(graph.links[id]?.target_id); if (target) found.add(target); }
         }
-        return found;
+        return [...found];
     }
 
-    /** nodes that neither a step, an event nor a pull can run */
+    /**
+     * Nodes that neither a step, an event nor a pull can run. Compiling does not change them: a node
+     * a step runs or pulls is never one.
+     */
     findIdle() {
         const { LiteGraph } = this, idle = new Set();
         const linked = (node) => [...node.inputs ?? [], ...node.outputs ?? []].some((slot) => isEventSlot(slot, LiteGraph) && (slot.link != null || slot.links?.length));
-        for (let grown = true; grown;) {
-            grown = false;
-            for (const node of this.graph._nodes) {
-                if (idle.has(node) || this.compiled.has(node)) continue;
-                if (node.mode !== LiteGraph.NEVER && (node.mode !== LiteGraph.ON_REQUEST || linked(node) || !this.consumers(node).every((target) => idle.has(target)))) continue;
-                idle.add(node);
-                grown = true;
-            }
+        const open = [...this.graph._nodes];
+        while (open.length) {
+            const node = open.pop();
+            if (idle.has(node) || this.compiled.has(node)) continue;
+            if (node.mode !== LiteGraph.NEVER && (node.mode !== LiteGraph.ON_REQUEST || linked(node) || !this.consumers(node).every((target) => idle.has(target)))) continue;
+            idle.add(node);
+            open.push(...this.origins(node)); // the last reader may have been this one
         }
         return idle;
     }
 
-    /** true when engine nodes can change what an on-request node reads within one step */
-    fedByEngine(node, seen = new Set()) {
-        if (seen.has(node)) return false;
-        seen.add(node);
-        return this.origins(node).some((origin) => !this.compiled.has(origin) || (!this.takesTurn(origin) && this.fedByEngine(origin, seen)));
+    /**
+     * The compiled nodes that read, directly or through on-request nodes, one whose turn comes later,
+     * or that a cycle of on-request nodes leads to.
+     */
+    findLateReaders() {
+        /** node -> the last turn among those it reads; Infinity: a cycle, or being looked at */
+        const last = new Map(), late = [];
+        const path = [];
+        const enter = (node) => { last.set(node, Infinity); path.push({ node, origins: this.origins(node), next: 0, turn: -1 }); };
+        for (const first of this.compiled) {
+            if (!last.has(first)) enter(first);
+            while (path.length) {
+                const frame = path[path.length - 1];
+                if (frame.next === frame.origins.length) {
+                    last.set(frame.node, frame.turn);
+                    path.pop();
+                    continue;
+                }
+                const origin = frame.origins[frame.next];
+                if (!this.takesTurn(origin) && this.onRequest(origin) && !last.has(origin)) { enter(origin); continue; } // and then again
+                frame.next++;
+                if (this.takesTurn(origin)) frame.turn = Math.max(frame.turn, this.position.get(origin));
+                else if (this.onRequest(origin)) frame.turn = Math.max(frame.turn, last.get(origin));
+            }
+            if (last.get(first) >= this.position.get(first)) late.push(first);
+        }
+        return late;
     }
 
-    /** true when a node reads, directly or through on-request nodes, one whose turn comes later */
-    readsLater(node, at, path = new Set(), done = new Set()) {
-        path.add(node);
-        for (const origin of this.origins(node)) {
-            if (path.has(origin)) return true;
-            if (done.has(origin)) continue;
-            if (this.takesTurn(origin) ? this.position.get(origin) >= at : this.onRequest(origin) && this.readsLater(origin, at, path, done)) return true;
-        }
-        path.delete(node);
-        done.add(node);
-        return false;
-    }
-
-    /** the reason a compiled node cannot stand between its neighbours, or null */
-    conflict(node) {
-        const { LiteGraph, position } = this, at = position.get(node);
-        if (this.readsLater(node, at)) return "an input is a feedback link";
-        for (const target of this.consumers(node)) {
-            if (this.compiled.has(target) || this.idle.has(target)) continue;
-            if (this.onRequest(node)) return "a node on the engine reads it on request";
-            if (position.get(target) <= at) return "an output is a feedback link";
-        }
-        if (node.mode === LiteGraph.ON_REQUEST && !LiteGraph.ExecutionEngine.isDeterministic(node) && this.fedByEngine(node)) return "runs on request, with state, on data from the engine";
-        return null;
+    /** the reason a compiled node cannot stay when one that reads it is on the engine, or null */
+    readerConflict(node, target) {
+        if (this.idle.has(target)) return null;
+        if (this.onRequest(node)) return "a node on the engine reads it on request";
+        return this.position.get(target) <= this.position.get(node) ? "an output is a feedback link" : null;
     }
 
     leave(node, reason) {
@@ -236,20 +241,47 @@ class MixedPart {
         this.reasons.set(node, reason);
     }
 
+    /**
+     * Takes along what cannot stay compiled next to nodes on the engine. Every node is passed on to
+     * its neighbours once, so a long row costs no more than its length.
+     * @param {object[]} open nodes on the engine whose neighbours were not looked at yet
+     */
+    spread(open) {
+        const { LiteGraph } = this, feeds = [];
+        while (open.length || feeds.length) {
+            if (open.length) {
+                const target = open.pop();
+                for (const node of this.origins(target)) {
+                    const reason = this.compiled.has(node) ? this.readerConflict(node, target) : null;
+                    if (reason) { this.leave(node, reason); open.push(node); }
+                }
+                feeds.push(target);
+                continue;
+            }
+            // what it gives reaches its readers, and through on-request nodes theirs
+            for (const node of this.consumers(feeds.pop())) {
+                if (this.fed.has(node)) continue;
+                this.fed.add(node);
+                if (this.compiled.has(node) && node.mode === LiteGraph.ON_REQUEST && !LiteGraph.ExecutionEngine.isDeterministic(node)) {
+                    this.leave(node, "runs on request, with state, on data from the engine");
+                    open.push(node);
+                } else if (!this.takesTurn(node)) feeds.push(node);
+            }
+        }
+    }
+
     /** compiles with every node that can be; a refused node goes to the engine and the rest is tried again */
     build() {
+        this.idle = this.findIdle();
+        /** nodes that engine nodes can give other data within one step, directly or through on-request nodes */
+        this.fed = new Set();
+        for (const node of this.findLateReaders()) this.leave(node, "an input is a feedback link");
+        this.spread(this.graph._nodes.filter((node) => !this.compiled.has(node)));
         for (;;) {
-            for (let moved = true; moved;) {
-                moved = false;
-                this.idle = this.findIdle();
-                for (const node of [...this.compiled]) {
-                    const reason = this.conflict(node);
-                    if (reason) { this.leave(node, reason); moved = true; }
-                }
-            }
             const refused = this.tryRegions();
             if (!refused.size) break;
             for (const [node, reason] of refused) { this.leave(node, reason); this.formSaid.add(node); }
+            this.spread([...refused.keys()]);
         }
     }
 
@@ -264,26 +296,42 @@ class MixedPart {
         this.nodes = []; // the step list
         let region = null;
         /** what an earlier region ran for this one must be unchanged too: the engine would pull it again */
-        const rely = (node) => {
-            for (const origin of this.origins(node)) {
+        const rely = (first) => {
+            const open = [first];
+            while (open.length) for (const origin of this.origins(open.pop())) {
                 const guard = this.guards.get(origin);
                 if (!guard || region.guards.has(guard)) continue;
                 region.guards.add(guard);
-                if (this.onRequest(origin)) rely(origin);
+                if (this.onRequest(origin)) open.push(origin);
             }
         };
-        const emit = (node) => {
-            region.has.add(node);
-            region.once ||= node.mode === LiteGraph.ON_REQUEST && !ExecutionEngine.isDeterministic(node);
-            for (const origin of this.origins(node)) {
+        /** adds a node, after the on-request nodes it reads; with a stack of its own, for long rows */
+        const emit = (first) => {
+            const path = [];
+            const enter = (node) => {
+                region.has.add(node);
+                region.once ||= node.mode === LiteGraph.ON_REQUEST && !ExecutionEngine.isDeterministic(node);
+                path.push({ node, origins: this.origins(node), next: 0 });
+            };
+            enter(first);
+            while (path.length) {
+                const frame = path[path.length - 1], { node, origins } = frame;
+                if (frame.next === origins.length) {
+                    path.pop();
+                    place(node);
+                    continue;
+                }
+                const origin = origins[frame.next++];
                 if (!this.onRequest(origin)) continue;
                 if (!this.compiled.has(origin)) { // the engine's own pull, at the place the engine makes it
                     const at = region.steps.length, here = region;
                     region.steps.push(() => here.pull(origin, at));
                     region.owners.push(node);
                     region.runs.push(null);
-                } else if (!region.has.has(origin) && (!steps.has(origin) || this.fedByEngine(origin))) emit(origin);
+                } else if (!region.has.has(origin) && (!steps.has(origin) || this.fed.has(origin))) enter(origin);
             }
+        };
+        const place = (node) => {
             rely(node);
             if (!steps.has(node)) {
                 const before = compiler.issues.length;

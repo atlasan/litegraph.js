@@ -253,3 +253,83 @@ test('a graph edited in every step rests on the engine for a while', () => {
     for (let step = 0; step < 20; step++) stepper.step({ dt: 0.05 });
     assert.equal(stepper.mode, 'mixed', 'and is compiled again when it settles');
 });
+
+/** a source without a compiled form, `length` nodes that add 1 on request, and what `finish` adds */
+function longRow(length, finish) {
+    class Source { constructor() { this.addOutput('out', 'number'); this.value = 0; } onExecute() { this.setOutputData(0, this.value); } }
+    class Reader { constructor() { this.addInput('in', 'number'); } onExecute() { this.read = this.getInputData(0); } }
+    LiteGraph.registerNodeType('test/row_source', Source);
+    LiteGraph.registerNodeType('test/row_reader', Reader);
+    const limit = LiteGraph.MAX_NUMBER_OF_NODES, graph = new LGraph();
+    LiteGraph.MAX_NUMBER_OF_NODES = length + 100;
+    const add = (type, mode, properties) => {
+        const node = LiteGraph.createNode(type);
+        Object.assign(node.properties, properties);
+        graph.add(node);
+        node.mode = mode;
+        return node;
+    };
+    try {
+        const source = add('test/row_source', LiteGraph.ALWAYS);
+        let last = source;
+        for (let index = 0; index < length; index++) {
+            const node = add('math/operation', LiteGraph.ON_REQUEST, { OP: '+', B: 1 });
+            last.connect(0, node, 0);
+            last = node;
+        }
+        return { graph, source, last, ...finish(add, last) };
+    } finally {
+        LiteGraph.MAX_NUMBER_OF_NODES = limit;
+        for (const type of ['test/row_source', 'test/row_reader']) LiteGraph.unregisterNodeType(type);
+    }
+}
+
+// the row used to be looked through again for every node that left it (34 s for 1000 nodes), and
+// 10000 nodes overflowed the call stack
+const ROW = 10000;
+for (const [name, finish, compiled] of [
+    ['a reader on the engine takes the whole row along', (add, last) => {
+        const reader = add('test/row_reader', LiteGraph.ALWAYS);
+        last.connect(0, reader, 0);
+        return { values: () => [reader.read], expected: (value) => [value + ROW] };
+    }, 0],
+    ['compiled readers with an engine node between them', (add, last) => {
+        const readers = [1, 2].map((B) => {
+            const node = add('math/operation', LiteGraph.ALWAYS, { OP: '*', B });
+            last.connect(0, node, 0);
+            const after = add('test/row_reader', LiteGraph.ALWAYS); // ends the region
+            node.connect(0, after, 0);
+            return after;
+        });
+        return { values: () => readers.map((node) => node.read), expected: (value) => [value + ROW, 2 * (value + ROW)] };
+    }, ROW + 2],
+    ['nobody reads the row', () => ({ values: () => [], expected: () => [] }), 0],
+]) {
+    test(`a row of ${ROW} on-request nodes compiles without looking through it again: ${name}`, () => {
+        const { graph, source, values, expected } = longRow(ROW, finish), stepper = createCompiledStepper(graph);
+        let lookups = 0;
+        const { getNodeById } = graph;
+        graph.getNodeById = function (...args) { lookups++; return getNodeById.apply(this, args); };
+        for (const value of [3, 4]) {
+            source.value = value;
+            stepper.step({ dt: 0.1 });
+            assert.deepEqual(values(), expected(value));
+        }
+        assert.equal(stepper.compiledNodes, compiled);
+        assert.ok(lookups < 50 * ROW, `${lookups / ROW} lookups per node`);
+    });
+}
+
+test(`a row of ${ROW} on-request nodes compiles as a whole`, () => {
+    const { graph, source, end } = longRow(ROW, (add, last) => {
+        const node = add('math/operation', LiteGraph.ALWAYS, { OP: '*', B: 2 });
+        last.connect(0, node, 0);
+        return { end: node };
+    });
+    graph.remove(source); // nothing is left for the engine
+    graph._nodes[0].setProperty('A', 5);
+    const stepper = createCompiledStepper(graph);
+    stepper.step({ dt: 0.1 });
+    assert.equal(stepper.mode, 'compiled');
+    assert.equal(stepper.value(end), 2 * (5 + ROW));
+});

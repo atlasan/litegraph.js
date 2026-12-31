@@ -40,7 +40,7 @@ Template: [research](../_templates/research.md). Research that yields *ideas* go
 
 | Date | Record |
 |---|---|
-| 2026-12-31 | [On Request everywhere, over growing graphs](research/2026-12-31-on-request-by-size.md): faster when part of a graph changes or is read; two defects in the compiled stepper; proposals R1 to R5 |
+| 2026-12-31 | [On Request everywhere, over growing graphs](research/2026-12-31-on-request-by-size.md): faster when part of a graph changes or is read; two defects in the compiled stepper, fixed since; proposals R1 to R6 |
 | 2026-12-23 | [Compiling node graphs: state of the art](research/2026-12-23-graph-compilation.md): Houdini, Unreal, RNBO; closures and generated code; Bun, Porffor and Static Hermes |
 | 2026-12-25 | [Running and editing other editors' nodes](research/2026-12-25-foreign-packs-and-more-formats.md): Node-RED packs run unchanged in a probe, Unreal text edits, blueprintue.com, and what changed since the survey |
 | 2026-12-23 | [Node editor formats](research/2026-12-23-node-editor-formats.md): Unreal, Node-RED, n8n, React Flow, Rete and others compared by ports, links, paste support and license, with parser probes on real samples |
