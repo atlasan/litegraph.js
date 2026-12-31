@@ -3,6 +3,22 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+# 0.18.3-rc.6
+
+RC6 is everything on `LG/dev` since rc.5: a faster engine, editor and runner; panels to edit many nodes, find problems and trace runs; events by name and pause; 29 everyday nodes; ComfyUI, FBP and glTF graphs beside the other editors; and a separate runner for Node-RED flows.
+
+**Upgrading.** Saved graphs keep their types, slots and results. These defaults changed, and each has a setting that brings the old one back:
+
+| Now | As before with |
+|---|---|
+| Alt + drag clones a node | `LiteGraph.Canvas.AltDragClone` off |
+| Sockets have the colour of their type | `LiteGraph.Canvas.SlotTypeColors` off |
+| Live mode shows nodes with controls | `LiteGraph.Canvas.LiveShow` = `displays` |
+| Search puts basic nodes first | `LiteGraph.Search.CommonFirst` off |
+| The example runner keeps a spare worker (about 57 MB) | `RUNNER_SPARE_WORKERS=0` |
+
+For code around the library: entries in `graph.history` share their parts, so copy one before changing it, and the example runner refuses nodes of other editors by name.
+
 * **Faster engine, editing and drawing.** Saved graphs, results and hooks are unchanged. In Node.js a step costs about 1.4 times less, an event delivery 1.9 times, loading a graph 1.9 times and undo 4.3 times; adding or removing a node no longer sorts the whole graph. In Firefox a redraw is 1.1 to 1.3 times faster and a pointer move 2.8 times. [Record](agents/executions/2026-12-30-performance-follow-up.md) · [What is next](agents/plans/2026-12-30-performance-next.md)
   * **Fixed: a saved graph of more than 1000 nodes lost the rest when it was loaded**, and saving it made that permanent. Loading now ignores `LiteGraph.MAX_NUMBER_OF_NODES`, which still limits nodes added by code.
   * **Undo** keeps one copy of what did not change: at 1000 nodes an entry takes 10 kB instead of 901, and an undo and redo with 40 entries behind them 49 ms instead of 642. Recording an edit takes about 15% longer. Entries in `graph.history` read as before, but they share their parts: copy one before changing it. Undo keeps the `graph.history` object; it used to replace it.
