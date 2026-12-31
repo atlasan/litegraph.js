@@ -30,9 +30,13 @@ import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionTrace } from "./executiontrace.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
+import { StepPacer } from "./steppacer.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
 import { LayoutRegistry } from "./layout.js";
 import { NodePalette } from "./palette.js";
+
+/** read once: in Node the global is a getter, and every node turn asks for the time */
+const monotonicClock = typeof performance !== "undefined" && typeof performance.now === "function" ? performance : null;
 
 /**
  * @class LiteGraph
@@ -379,6 +383,7 @@ export class LiteGraphClass {
         this.ExecutionTrace = ExecutionTrace;
         this.ExecutionEngine = ExecutionEngine;
         this.FixedStepper = FixedStepper;
+        this.StepPacer = StepPacer;
         this.LibraryManager ??= new LibraryManager();
 
         this.setupPlatform();
@@ -501,7 +506,7 @@ export class LiteGraphClass {
             examples: NodeDefinitions.freeze(NodeDefinitions.copyValue(list(own.examples))),
             // how the slot list grows, e.g. {inputs: {type: "number", pattern: "In #", min: 2}}; null when fixed
             dynamic: isObject(own.dynamic) ? NodeDefinitions.freeze(NodeDefinitions.copyValue(own.dynamic)) : null,
-            // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
+            // execution needs (Wave 6): models, modes, emit, ticks, rate, pure (see ExecutionEngine.normalizeDeclaration)
             execution,
             // open host metadata by namespace (B1): plain JSON, frozen
             meta: LiteGraphClass.freezeMeta(type, own.meta, base_class.meta),
@@ -1542,9 +1547,11 @@ export class LiteGraphClass {
         this.logging(3,...arguments);
     }
     log_debug() {
+        if (!this.debug || this.debug_level < 4) return; // called on every slot write: no argument copy when off
         this.logging(4,...arguments);
     }
     log_verbose() {
+        if (!this.debug || this.debug_level < 5) return; // called on every slot write: no argument copy when off
         this.logging(5,...arguments);
     }
 
@@ -2531,17 +2538,9 @@ export class LiteGraphClass {
         if (typeof ContextMenu !== "undefined") ContextMenu.closeAll();
     };
 
+    /** @returns {number} milliseconds, from the monotonic clock where there is one */
     getTime(){
-        if (typeof performance != "undefined") {
-            return performance.now(); //.bind(performance);
-        } else if (typeof Date != "undefined" && Date.now) {
-            Date.now();
-        } else if (typeof process != "undefined") {
-            const t = process.hrtime();
-            return t[0] * 0.001 + t[1] * 1e-6;
-        } else {
-            return new Date().getTime();
-        }
+        return monotonicClock ? monotonicClock.now() : Date.now();
     }
 
     /**

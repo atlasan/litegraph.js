@@ -47,6 +47,8 @@ Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestur
 
 ### Recent tracks
 
+**Performance** (2026-12-31, merged into `LG/dev`): a [suite](../../tools/bench/README.md) for the engine, canvas and runner on every runtime (DEV-02, M2), and faster steps, edits, loading, undo and drawing without a change in behaviour ([record](../executions/2026-12-30-performance.md), [follow-up](../executions/2026-12-30-performance-follow-up.md), [audit](../audits/2026-12-30-performance.md)). The follow-up fixed the loss of nodes past 1000 on load, shrank undo entries, and added a spare worker and compiled steps to the runner and performance steps to the local CI. A spare worker is now the default, and step rates, compile scopes and runner executables are options ([record](../executions/2026-12-31-step-rates-and-compile-scope.md)). Next: the [proposals](2026-12-30-performance-next.md).
+
 **Tool panels and execution trace (2026-12-30), done:** Selection Inspector, Node Presets, Settings Profiles, Problems Panel and Execution Trace, each a bundled extension with its own settings (X-11, X-12, X-14, USE-34). [Record](../executions/2026-12-30-tool-panels-and-trace.md)
 
 **Node-RED runner (2026-12-30), done:** `apps/node-red-runner` runs flows with the installed Node-RED (C6). It refuses Bun, where Node-RED fails silently ([checks](../executions/2026-12-31-interop-open-checks.md)). Not checked: Node-RED 4.1. LiteGraph nodes do not take part in a flow. [Record](../executions/2026-12-30-node-red-runner.md)

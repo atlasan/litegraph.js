@@ -19,7 +19,11 @@ export function setupWebSocket(server) {
   const send = (ws, message) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
   };
-  const broadcast = (message) => wss.clients.forEach((ws) => send(ws, message));
+  // one message for every client is serialized once, and not at all while nobody listens
+  const broadcast = (message) => {
+    let text;
+    for (const ws of wss.clients) if (ws.readyState === WebSocket.OPEN) ws.send(text ??= JSON.stringify(message));
+  };
   const activeGraphs = () => ({ type: 'active_graphs', data: {
     graphs: getCurrentProcesses().map((graphId) => ({ graphId, status: getGraphStatus(graphId) })),
   } });
@@ -44,7 +48,7 @@ export function setupWebSocket(server) {
         let type;
         switch (packet.type) {
           case 'open_graph': result = await openGraph(payload.file, logger); type = 'graph_opened'; break;
-          case 'control_graph': result = await controlGraph(payload.graphId, payload.action, logger, { dropQueued: payload.dropQueued }); type = 'graph_status'; break;
+          case 'control_graph': result = await controlGraph(payload.graphId, payload.action, logger, { dropQueued: payload.dropQueued, rate: payload.rate }); type = 'graph_status'; break;
           case 'update_graph': result = await updateGraph(payload.graphId, payload.serializedGraph, logger); type = 'graph_updated'; break;
           case 'request_sync': result = await requestSync(payload.graphId, logger); type = 'graph_sync'; break;
           case 'unload_graph': result = await unloadGraph(payload.graphId, logger); type = 'graph_status'; break;
@@ -66,6 +70,6 @@ export function setupWebSocket(server) {
       }).catch((error) => send(ws, { type: 'error', data: error.report ? { message: error.message, report: error.report } : { message: error.message }, requestId }));
     });
   });
-  wss.on('close', () => { setConsolePipeCallback(null); setStatusCallback(null); });
+  wss.on('close', () => { setConsolePipeCallback(null); setStatusCallback(null); setExecutionStateCallback(null); });
   return wss;
 }

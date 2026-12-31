@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { format } from 'node:util';
 import { assertAllowedGraph, graphPolicyNotes, scriptsAllowed, renamedType, typePolicy } from '../nodePolicy.js';
+import { requireBundle } from '../../../tools/app-root.mjs';
 import { bundlePath } from '../../../tools/local-build.mjs';
+import { compiledScope, stepRate } from './settings.js';
 
 const require = createRequire(import.meta.url);
-const { LiteGraph, LGraph, GraphLoader } = require(bundlePath('build_node/litegraph_nodejs.full.cjs'));
+const { LiteGraph, LGraph, GraphLoader, StepPacer } = requireBundle(require, bundlePath('build_node/litegraph_nodejs.full.cjs'));
 LiteGraph.logging_set_level(process.env.LOG_LEVEL === 'debug' ? 4 : 2);
 // the Node.js build enables script nodes (math/formula, basic/script, ...); a pushed workflow must
 // not run arbitrary code unless the operator opts in (RUNNER_ALLOW_SCRIPTS=1 or RUNNER_ALLOW_SYS=1)
@@ -65,19 +67,74 @@ async function configure(data) {
   }
 }
 
-// a workflow that fails to load is reported to the first command (with its report), not thrown
 let graph = null;
 let loadError = null;
-try { graph = await configure(JSON.parse(fs.readFileSync(workerData, 'utf8'))); }
-catch (error) { loadError = error; }
-const status = () => !graph ? 'error' : graph.status === LGraph.STATUS_RUNNING ? 'running' : 'stopped';
+/** a workflow that fails to load is reported to the first command (with its report), not thrown */
+async function load(file) {
+  try { graph = await configure(JSON.parse(fs.readFileSync(file, 'utf8'))); }
+  catch (error) { loadError = error; }
+}
+const running = () => graph.status === LGraph.STATUS_RUNNING;
+const status = () => !graph ? 'error' : running() ? 'running' : 'stopped';
 
-let commands = Promise.resolve();
+// how often a running graph steps; "auto" is worked out for each graph when it starts
+let rate = stepRate(process.env, StepPacer, console.warn);
+const stepsPerSecond = () => (rate === 'auto' ? StepPacer.rateFor(graph) : rate);
+// runs the parts of a graph that only compute as compiled code (docs/guide.md, "Compiled graphs")
+const scope = compiledScope(process.env);
+const createCompiledStepper = scope && requireBundle(require, bundlePath('build_node/litegraph.compile.cjs')).createCompiledStepper;
+
+// the compiled steps of the graph while it runs (RUNNER_COMPILED)
+let compiled = null;
+
+async function start() {
+  if (!createCompiledStepper) return graph.startAsync(0, { rate });
+  await graph.startAsync(0, { manual: true });
+  if (compiled || !running()) return;
+  const target = graph;
+  const run = { stepper: createCompiledStepper(target, scope), pacer: null };
+  run.pacer = new StepPacer(() => {
+    if (target.status !== LGraph.STATUS_RUNNING) { halt(run); return; }
+    if (target.paused) return;
+    const timing = { time: 0.001 * (target.now() - target.starttime) };
+    if (!run.stepper) { target.step(timing); return; }
+    try {
+      run.stepper.step(timing);
+      if (run.stepper.compiled) target.iteration++; // the engine counts its own steps
+    }
+    catch (error) {
+      // the engine runs this graph from here on: it applies the graph's error policy
+      console.warn(`Compiled execution stopped${error.node ? ` at ${error.node.getPath?.()} (${error.node.type})` : ''}: ${error.message}`);
+      run.stepper.flush();
+      run.stepper = null;
+    }
+  }, stepsPerSecond());
+  compiled = run;
+  run.pacer.start();
+}
+
+function halt(run = compiled) {
+  if (!run) return;
+  run.pacer.stop();
+  run.stepper?.flush();
+  if (compiled === run) compiled = null;
+}
+
+/** a new rate for this graph, also while it runs; throws for one that is not a rate */
+function setRate(value) {
+  if (value === undefined) return;
+  rate = StepPacer.normalize(value);
+  if (compiled) compiled.pacer.rate = stepsPerSecond();
+  else graph.setStepRate(rate);
+}
+
+// started with a workflow, or without one as a spare that gets it in its first message
+let commands = workerData ? load(workerData) : Promise.resolve();
 parentPort.on('message', (message) => {
-  commands = commands.then(() => handleCommand(message));
+  commands = commands.then(() => message.open ? load(message.open) : handleCommand(message));
 });
 
-async function handleCommand({ requestId, action, serializedGraph, dropQueued }) {
+async function handleCommand({ requestId, action, serializedGraph, dropQueued, rate: newRate }) {
   if (loadError) {
     parentPort.postMessage({ requestId, error: loadError.message, ...(loadError.report ? { report: loadError.report } : {}), status: 'error' });
     return;
@@ -88,23 +145,26 @@ async function handleCommand({ requestId, action, serializedGraph, dropQueued })
       case 'start': {
         const reason = graph.getExecutionBlockReason();
         if (reason) throw new Error(reason);
-        await graph.startAsync();
+        setRate(newRate);
+        await start();
         break;
       }
-      case 'stop': await graph.stopAsync({ dropQueued: dropQueued === true }); break;
-      case 'clear': await graph.clearAsync(); break;
+      case 'rate': setRate(newRate); break;
+      case 'stop': await graph.stopAsync({ dropQueued: dropQueued === true }); halt(); break;
+      case 'clear': halt(); await graph.clearAsync(); break;
       case 'status': break;
-      case 'sync': data.serializedGraph = graph.serialize(); break;
+      case 'sync': compiled?.stepper?.flush(); data.serializedGraph = graph.serialize(); break;
       case 'update': {
         const replacement = await configure(serializedGraph);
         const wasRunning = status() === 'running';
+        halt();
         try { await graph.clearAsync(); }
         catch (error) {
           await replacement.clearAsync();
           throw error;
         }
         graph = replacement;
-        if (wasRunning && !graph.getExecutionBlockReason()) await graph.startAsync();
+        if (wasRunning && !graph.getExecutionBlockReason()) await start();
         data.serializedGraph = graph.serialize();
         break;
       }
@@ -112,7 +172,7 @@ async function handleCommand({ requestId, action, serializedGraph, dropQueued })
     }
     const executionBlocked = graph.getExecutionBlockReason();
     if (executionBlocked) data.executionBlocked = executionBlocked;
-    parentPort.postMessage({ requestId, status: status(), iteration: graph.iteration, ...data });
+    parentPort.postMessage({ requestId, status: status(), iteration: graph.iteration, stepRate: rate, stepsPerSecond: stepsPerSecond(), ...data });
   } catch (error) {
     parentPort.postMessage({ requestId, error: error.message, ...(error.report ? { report: error.report } : {}), status: status() });
   }

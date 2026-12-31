@@ -16,6 +16,16 @@ function hookRegistryOf(host) {
     return (host._cb_handler ||= new CallbackHandler(host));
 }
 
+/** The dispatch every hook host gets (installHooks). */
+function dispatchHook(name, opts, ...args) {
+    const handler = this._cb_handler;
+    // an overridden processCallbackHandlers on the handler (e.g. a tracing wrapper) still runs
+    if (handler && handler.processCallbackHandlers !== CallbackHandler.prototype.processCallbackHandlers) {
+        return handler.processCallbackHandlers(name, opts, ...args);
+    }
+    return CallbackHandler.run(handler ? handler.ob_ref : this, handler, name, opts, args);
+}
+
 /** A result as a warning shows it. */
 function describeHookResult(result) {
     try {
@@ -222,6 +232,14 @@ export class CallbackHandler {
         return result;
     }
 
+    /**
+     * True when a hook dispatch on `host` would only call its default callback: nothing registered,
+     * no dispatch tap, and processCallbackHandlers not replaced. The step then calls `onX` directly.
+     */
+    static runsOnlyDefault(host) {
+        return !host._cb_handler && ListenerList.tap === null && host.processCallbackHandlers === dispatchHook;
+    }
+
     /** The value a hook settled on: `return_value` of an object result, otherwise the result itself. */
     static valueOf(result) {
         return result !== null && typeof result === "object" ? result.return_value : result;
@@ -323,14 +341,7 @@ export function installHooks(Class) {
         unregisterCallbackHandler(name, h_id) {
             return this._cb_handler ? this._cb_handler.unregisterCallbackHandler(name, h_id) : false;
         },
-        processCallbackHandlers(name, opts, ...args) {
-            const handler = this._cb_handler;
-            // an overridden processCallbackHandlers on the handler (e.g. a tracing wrapper) still runs
-            if (handler && handler.processCallbackHandlers !== CallbackHandler.prototype.processCallbackHandlers) {
-                return handler.processCallbackHandlers(name, opts, ...args);
-            }
-            return CallbackHandler.run(handler ? handler.ob_ref : this, handler, name, opts, args);
-        },
+        processCallbackHandlers: dispatchHook,
         hasCallbackHandlers(name) {
             return !!this._cb_handler?.hasCallbackHandlers(name);
         },

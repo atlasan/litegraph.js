@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { listCases, RUNNER_SCENARIOS, runSuite, SCENARIOS } from '../bench/core/suite.mjs';
+import { loadLibrary } from '../bench/core/library.mjs';
+import { renderHtml } from '../bench/core/html.mjs';
+import { budgetVerdicts, merge, mismatches, slower } from '../bench/core/report.mjs';
+
+const root = pathToFileURL(path.join(import.meta.dirname, '../../')).href;
+
+test('every benchmark scenario is declared completely and once', () => {
+    const all = [...SCENARIOS, ...RUNNER_SCENARIOS];
+    assert.equal(new Set(all.map(({ id }) => id)).size, all.length);
+    for (const { id, title, unit, sizes } of all) assert.ok(/^[a-z]+\/[\w-]+$/.test(id) && title && unit && sizes.length, id);
+    assert.deepEqual(listCases({ filter: 'engine/turn@1000' }).map(({ key }) => key), ['engine/turn@1000']);
+});
+
+test('the scenarios that need no page run, and every case gives a time', async () => {
+    for (const level of ['log', 'info', 'debug', 'warn']) console[level] = () => {};
+    const lib = await loadLibrary(root, 'src');
+    const results = await runSuite(lib, { filter: 'engine/turn@100,engine/pull-lattice@4,events,subgraphs,families,editor/search,model/create,model/set,compiled', samples: 3, maxMs: 5 });
+    assert.ok(results.length > 8);
+    for (const { key, error, ns } of results) assert.ok(!error && ns > 0, `${key}: ${error}`);
+    const [skipped] = await runSuite(lib, { filter: 'canvas/pan' });
+    assert.match(skipped.skipped, /canvas/);
+});
+
+test('the report finds different results, slower cases and allocation over budget', () => {
+    const column = (base, ns, check) => merge({ label: 'node:src', variant: base ? 'ref' : 'now', base, runs: [{ results: [{ key: 'a@1', ns: ns * 2, check }] }, { results: [{ key: 'a@1', ns, check }] }] });
+    const report = { columns: [column(true, 100, '1'), column(false, 200, '2')] };
+    assert.equal(report.columns[0].cases['a@1'].ns, 100);
+    assert.equal(mismatches(report).length, 1);
+    assert.equal(slower(report, 1.3).length, 1);
+    assert.equal(slower(report, 2.5).length, 0);
+    // one slow round is not a slow case: the middle round must be slower too
+    const rounds = (base, list) => merge({ label: 'node:src', variant: base ? 'ref' : 'now', base, runs: list.map((ns) => ({ results: [{ key: 'a@1', ns }] })) });
+    assert.equal(slower({ columns: [rounds(true, [100, 210, 220]), rounds(false, [150, 200, 230])] }, 1.3).length, 0);
+    assert.equal(slower({ columns: [rounds(true, [100, 110, 120]), rounds(false, [150, 160, 230])] }, 1.3).length, 1);
+    const bytes = (value) => ({ columns: [{ cases: { 'a@1': { key: 'a@1', bytes: value } } }] });
+    assert.equal(budgetVerdicts(bytes(1500), { bytes: { 'a@1': 1000 } }).length, 0);
+    assert.equal(budgetVerdicts(bytes(1700), { bytes: { 'a@1': 1000 } }).length, 1);
+});
+
+test('the HTML report shows the change and the trend, and escapes what it prints', () => {
+    const run = (date, ns, extra = {}) => ({ date, commit: 'abc1234', ref: 'v1', node: 'v22', cpu: 'cpu', cpus: 8, load: 1, rounds: 2, columns: [
+        merge({ label: 'node:src', variant: 'v1', base: true, runs: [{ results: [{ key: 'a/b@1', unit: 'node', ns: 400 }] }] }),
+        merge({ label: 'node:src', variant: 'now', base: false, runs: [{ results: [{ key: 'a/b@1', unit: 'node', ns }, { key: 'a/c@1', error: '<script>' }] }] }),
+    ], ...extra });
+    const past = [run('2026-01-01T00:00', 300), run('2026-01-02T00:00', 250), run('2026-01-03T00:00', 200), run('2026-01-03T00:00', 9, { cpu: 'another' })];
+    const page = renderHtml(past[2], past);
+    assert.match(page, /2\.00×/);
+    assert.match(page, /3 runs, from 300 ns to 200 ns/);
+    assert.ok(!page.includes('<script>'));
+});

@@ -198,6 +198,23 @@ The property dialog and bound widgets both call `setProperty`. A widget change e
 
 A host that already has a frame loop can call `graph.start(0, { manual: true })` instead. This runs the normal start lifecycle and waits for pending initialization when necessary. Once the graph is running, call `graph.runStep()` from the host’s frame loop and `graph.stop()` on shutdown. `startAsync(0, { manual: true })` is available when the caller needs a promise.
 
+### Step rate
+
+`graph.start()` steps on every animation frame, or about 1000 times a second where there are none. A rate makes it steady and leaves the processor free:
+
+```js
+graph.start(0, { rate: 60 });       // steps per second
+graph.setStepRate("auto");          // change it while the graph runs
+graph.step_rate;                    // what it runs at now
+LiteGraph.StepPacer.RATES;          // the presets: 240, 180, 120, 90, 72, 60, 30
+```
+
+- **A number** is steps per second. The average is exact; a step that comes too late is dropped, not made up for.
+- **`"max"`** is as often as timers fire: about 1000 in Node.js and Bun, 250 in a browser.
+- **`"auto"`** looks at the nodes and takes the lowest preset at which none loses work: 30 when the graph only waits for events, 60 when something computes in the steps, more for a Timer, Delay, Debounce or Throttle shorter than that, and `"max"` when the time comes from a wire. It looks when the graph starts and when you set it again.
+- **A slower rate changes graphs that count steps,** such as Average, Tend To or Previous Value. Timers keep their time, to within one step.
+- A node type that needs more says so: `static def = { execution: { rate: 120 } }`, or `rate: (node) => 1000 / node.properties.every_ms`.
+
 ### Hosting a graph in an engine
 
 An engine that embeds LiteGraph (nunuStudio first) drives graphs through these additive APIs. Without them, everything behaves as before ([host runtime contract](../agents/plans/2026-12-07-host-runtime-contract.md), stage 1).
@@ -364,6 +381,7 @@ LiteGraph.getNodeDefinition("events/timer").execution;  // { ticks: true, modes:
 - `pure: true`: safe to re-run; new nodes are ON_REQUEST under `ancestors`. Declared by the math, math3d, logic and string packs, and the basic constants and conversions (`basic/const`, `boolean`, `string`, `data`, `array`, `length`, `not`).
 - `pure: "volatile"`: reads the time, randomness or outside state; new nodes are ON_REQUEST under `ancestors` and give a new value per call scope (frame, event, loop iteration, Sequence output). Declared by `math/rand`, `math/formula` (its `TIME`) and `basic/time`. A volatile node saved in ALWAYS mode keeps it: one value per frame, shared by every reader (no `pure-always` warning, and "Apply the model's node modes" leaves it).
 - `branches: true`: each event output opens a child call scope (Sequence).
+- `rate`: the steps per second the type needs, or a function of the node, for the `"auto"` [step rate](#step-rate).
 - `ticks: true`: needs the step loop; a pull never re-runs it. Declared by Timer, Delay, `math/average`, `tendTo`, `spikes`, `accumulate`, `audio/adsr` and the two texture smoothers.
 - Nodes that only react to events default to ON_EVENT outside `legacy`: `events/once`, `waitAll`, `filter`, `log`, `basic/alert`.
 - **Other volatile nodes stay undeclared, so ALWAYS,** until they are checked in a browser: outside state or widgets (`basic/object`, `objects/evaluate`, `widget/*`, `input/gamepad`, …). An undeclared node set ON_REQUEST by hand runs once per call scope. `basic/variable` is not pure: with its input connected it writes. The node reference (`npm run docs:nodes`) shows every type's declaration.
@@ -393,6 +411,18 @@ The stepper compiles as much as it can and follows edits by itself. `stepper.mod
 - **`compiled`:** all of it, without the engine.
 - **`mixed`:** the engine runs the step, and runs of nodes that only compute take their turn as one compiled region. Events, async nodes, hooks on a node and the graph's error policy work as always. `stepper.runs(node)` tells whether a node is compiled, `compiledNodes` counts them and `issues` lists the others with the reason. Pass `{mixed: false}` to turn it off.
 - **`engine`:** nothing compiles, the execution model is not `ancestors` (the default), the graph has step hooks or listeners, or something edits it in every step.
+
+**Choose what compiles** with `include` and `exclude`; the rest runs on the engine, and `exclude` wins:
+
+```js
+createCompiledStepper(graph, { include: ["math/", "basic/const"] });       // types; "math/" takes all that begin so
+createCompiledStepper(graph, { include: { packs: ["litegraph/math"] } });  // the types of a pack
+createCompiledStepper(graph, { exclude: { nodes: [12, "3:7"] } });         // nodes by id, path or object
+createCompiledStepper(graph, { exclude: (node) => node.flags.debug });
+createCompiledStepper(graph, { mixed: false });                            // the whole graph or nothing
+```
+
+A subgraph node stands for its contents. Compile whole graphs or packs: a single node between engine nodes gains nothing, because each compiled region checks for edits. A pure On Request node that an engine node reads stays with its reader.
 
 A mixed graph gains less than a compiled one: the engine's own nodes cost what they did, and every region checks for edits.
 
@@ -1230,7 +1260,7 @@ Every behaviour below is a setting in `LiteGraph.settings` and appears in the ed
 
 ## Editing, undo and selection
 
-**Undo:** wrap programmatic edits in a transaction so they undo as one step. Undo history is recorded when `LiteGraph.actionHistory_enabled` is set (the editor defaults set it).
+**Undo:** wrap programmatic edits in a transaction so they undo as one step. Undo history is recorded when `LiteGraph.actionHistory_enabled` is set (the editor defaults set it). Entries in `graph.history` share the parts that did not change between them: read them, and copy one before you change it.
 
 ```js
 graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0); });

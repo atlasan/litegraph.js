@@ -7,6 +7,8 @@ import { ExecutionEngine } from "./execution.js";
 import { PackRegistry } from "./packs.js";
 import { getRuntime, isBrowser, isNode } from "./global.js";
 
+/** node classes whose getTitle() throws before the node has properties (computeSize) */
+const titleNeedsProperties = new WeakSet();
 const localInputProperties = new WeakMap();
 const automaticInputEditors = new WeakMap();
 
@@ -191,6 +193,16 @@ export class LGraphNode {
 
     loadRequiredLibraries() {
         return this.loadLibraries(this.requiredLibraries || []);
+    }
+
+    /** the node's place in the execution order; the graph computes it when it is read after a change */
+    get order() {
+        this.graph?._syncOrder?.();
+        return this._order;
+    }
+
+    set order(value) {
+        this._order = value;
     }
 
     set pos(v) {
@@ -420,7 +432,7 @@ export class LGraphNode {
         const index = typeof slot === "string" ? this.findOutputSlot(slot) : slot;
         const output = Number.isInteger(index) ? this.outputs?.[index] : null;
         if (!output) return undefined;
-        if ("_data" in output) return output._data;
+        if (output._data !== undefined) return output._data;
         for (const id of output.links ?? []) {
             const link = this.graph?.links?.[id];
             if (link && "data" in link) return link.data;
@@ -453,7 +465,7 @@ export class LGraphNode {
      */
     clearFault() {
         if (!this._fault) return false;
-        delete this._fault;
+        this._fault = undefined; // not deleted: that makes every later read of the node slower
         this.graph?.rootGraph._faults?.delete(this);
         this.graph?.rootGraph._diagnostics?._faultCleared(this);
         if (this.execution_state?.status === "error") this.graph?.reportExecutionState(this, "reset");
@@ -501,7 +513,7 @@ export class LGraphNode {
         if (this.outputs) {
             // clear outputs last data (because data in connections is never serialized but stored inside the outputs info)
             this.outputs.forEach((output) => {
-                delete output._data;
+                output._data = undefined; // undefined fields are not saved; deleting makes the slot slow to read
             });
             o.outputs = LiteGraph.cloneObject(this.outputs);
         }
@@ -742,7 +754,7 @@ export class LGraphNode {
         if (slot == -1 || slot >= this.outputs.length) {
             return;
         }
-        slot = this.getOutputSlot(slot);
+        if (typeof slot !== "number") slot = this.getOutputSlot(slot);
 
         var output_info = this.outputs[slot];
         if (!output_info) {
@@ -755,12 +767,15 @@ export class LGraphNode {
         // if there are connections, pass the data to the connections
         const links = output_info.links;
         if (!links?.length) return;
-        for (let index = 0; index < links.length; index++) {
-            const link = this.graph.links[links[index]];
-            if (link) link.data = data;
-        }
         // a new data version on the links: the ancestors model re-runs pure consumers only on newer data
-        ExecutionEngine.stamp(links, this.graph);
+        const version = ++ExecutionEngine._version;
+        const graphLinks = this.graph.links;
+        for (let index = 0; index < links.length; index++) {
+            const link = graphLinks[links[index]];
+            if (!link) continue;
+            link.data = data;
+            link._data_version = version;
+        }
     }
 
     /**
@@ -1307,7 +1322,8 @@ export class LGraphNode {
             if (bypassed) ExecutionEngine.passThrough(this); // a wire: data only, its own code does not run
             else {
                 this.doUpdateBindedInputProperties();
-                this.processCallbackHandlers("onExecute", { def_cb: this.onExecute }, param, options);
+                if (!CallbackHandler.runsOnlyDefault(this)) this.processCallbackHandlers("onExecute", { def_cb: this.onExecute }, param, options);
+                else if (typeof this.onExecute === "function") this.onExecute(param, options);
             }
             if (!rules.legacy) ExecutionEngine.remember(this);
             this.exec_version = graph.iteration;
@@ -1315,7 +1331,10 @@ export class LGraphNode {
             graph.nodes_executedAction[this.id] = options.action_call;
             if (!bypassed) this.doUpdateBindedOutputProperties();
             this.execute_triggered = 2;
-            if (!bypassed) this.processCallbackHandlers("onAfterExecuteNode", { def_cb: this.onAfterExecuteNode }, param, options);
+            if (!bypassed) {
+                if (!CallbackHandler.runsOnlyDefault(this)) this.processCallbackHandlers("onAfterExecuteNode", { def_cb: this.onAfterExecuteNode }, param, options);
+                else if (typeof this.onAfterExecuteNode === "function") this.onAfterExecuteNode(param, options);
+            }
             if (reportRun) this._reportRunDone();
         } catch (error) {
             this.exec_version = previousExecution;
@@ -1959,10 +1978,15 @@ export class LGraphNode {
             return font_size * text.length * 0.423; // TODO this is not precise
         };
         var node_title = node.title;
-        try{
-            node_title = this.getTitle();
-        }catch(e){
-            // skip :: being in construction properties could not be set yet
+        // a class whose title reads properties throws while its constructor has not set them: once, not
+        // for every slot of every node (creating the error costs more than the rest of the node)
+        const early = this.properties === undefined;
+        if (!early || !titleNeedsProperties.has(this.constructor)) {
+            try{
+                node_title = this.getTitle();
+            }catch(e){
+                if (early) titleNeedsProperties.add(this.constructor);
+            }
         }
         var title_width = 40 + get_text_width(node_title, true); // this.title
         var input_width = 0;
@@ -2039,12 +2063,12 @@ export class LGraphNode {
 
     getSlotsHeight(){
         // minimum height calculated by slots or 1
-        const rowHeight = Math.max(
-            // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
-            this.inputs ? this.inputs.filter((input) => this._takesSlotRow(true, input)).length : 1,
-            this.outputs ? this.outputs.filter((output) => this._takesSlotRow(false, output)).length : 1,
-            1,
-        ) * LiteGraph.NODE_SLOT_HEIGHT + 10;
+        // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
+        let inputRows = 0;
+        let outputRows = 0;
+        if (this.inputs) for (const input of this.inputs) if (this._takesSlotRow(true, input)) inputRows++;
+        if (this.outputs) for (const output of this.outputs) if (this._takesSlotRow(false, output)) outputRows++;
+        const rowHeight = Math.max(inputRows, outputRows, 1) * LiteGraph.NODE_SLOT_HEIGHT + 10;
         // add margin (should this be always?)
         return rowHeight + (this.constructor.slot_start_y || 0);
     }
@@ -4099,3 +4123,7 @@ export class LGraphNode {
 
 // the hook API (registerCallbackHandler, processCallbackHandlers, onHook, ...)
 installHooks(LGraphNode);
+
+// the canvas may skip a link from the boxes of its nodes; a node class with a getConnectionPos of its
+// own, or a patched one, does not have this mark and is asked every time
+LGraphNode.prototype.getConnectionPos.staysInside = true;

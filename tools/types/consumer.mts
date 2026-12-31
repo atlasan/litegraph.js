@@ -205,6 +205,15 @@ void extensionNames; void firstExtension; void quickKeys;
     if (plan.ok) { plan.step(0.5); const value: unknown = plan.value(1, 0); plan.flush(); void value; }
     // @ts-expect-error a refused graph has no step
     else plan.step(0.5);
+    void graph.start(0, { rate: 'auto' });
+    const stepRate: number | 'max' | null = graph.setStepRate(60) ?? graph.step_rate;
+    void [stepRate, LiteGraph.StepPacer.RATES.length, LiteGraph.StepPacer.rateFor(graph)];
+    // @ts-expect-error not a rate
+    void graph.start(0, { rate: 'fast' });
+    createCompiledStepper(graph, { include: ['math/'], exclude: { packs: 'mine', nodes: [3, '3:7'] } });
+    createCompiledStepper(graph, { include: (node) => node.id === 1 });
+    // @ts-expect-error unknown key
+    createCompiledStepper(graph, { include: { type: 'math/' } });
     const stepper = createCompiledStepper(graph, { mixed: true, onChange: ({ mode, compiled, compiledNodes, issues }) => void [mode === 'mixed', compiled, compiledNodes, issues.length] });
     const mode: 'compiled' | 'mixed' | 'engine' = stepper.mode;
     void [mode, stepper.runs(1)];

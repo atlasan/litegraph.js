@@ -34,6 +34,8 @@
         <div id="controls" class="mt-3">
           <button id="runBtn" class="btn btn-success">Start Execution</button>
           <button id="pauseBtn" class="btn btn-warning">Stop Execution</button>
+          <label for="stepRate" class="ms-2">Steps per second</label>
+          <select id="stepRate" class="form-select d-inline-block w-auto" title="How often the graph runs its nodes. Fewer steps leave more of the processor free; auto picks the lowest rate at which no Timer or Delay loses a tick."></select>
           <button id="toggleBtn" class="btn btn-info ms-2">Toggle Edit Mode</button>
           <button id="applyBtn" class="btn btn-primary ms-2">Apply Edits</button>
           <button id="syncBtn" class="btn btn-secondary ms-2">Sync from Runner</button>

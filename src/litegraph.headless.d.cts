@@ -10,7 +10,7 @@ export {
     ExtensionRegistry, FixedStepper, GESTURE_GROUPS, GestureTable, GraphDiagnostics, GraphInput, GraphLoader, GraphOutput, InvalidData, InvalidDataError,
     KeybindingRegistry, LEGACY_EXECUTION_FLAGS, LGraph, LGraphEvent, LGraphEventTarget, LGraphGroup, LGraphNode,
     LLink, LayoutRegistry, LibraryManager, ListenerList, LiteGraphClass, MenuRegistry, NamedEvents, NodeDefinitions, NodeFunction, NodePalette, NodeProfiles,
-    NodeSearch, NodeSearchUsage, OperatorFamily, OperatorNode, PackRegistry, ReferenceKinds, Reroute, RerouteNode, SettingsRegistry, Subgraph, SubgraphDefs,
+    NodeSearch, NodeSearchUsage, OperatorFamily, OperatorNode, PackRegistry, ReferenceKinds, Reroute, RerouteNode, SettingsRegistry, StepPacer, Subgraph, SubgraphDefs,
     ValueTypeRegistry, evaluateMathExpression, getGlobalObject, getGlobalVariable, getRuntime, installHooks,
     isBrowser, isBun, isNode, isRerouteNode, renderGestureTable, setGlobalVariable,
 } from './litegraph.cjs';

@@ -337,7 +337,7 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | ID | Idea | Purpose | Kind | Effort | Reuse | Maturity |
 |---|---|---|---|---|---|---|
 | DEV-01 | Coverage report in the gate, with a floor threshold | P10 | runtime | S | — | seed |
-| DEV-02 | Large-graph benchmarks (`runStep` and draw at 1k and 10k nodes) with a regression budget, plus a performance guide | P10 | runtime | M | — | seed |
+| DEV-02 | Large-graph benchmarks (`runStep` and draw at 1k and 10k nodes) with a regression budget, plus a performance guide: [suite](../../tools/bench/README.md), [proposals](../plans/2026-12-30-performance-next.md) | P10 | runtime | M | — | promoted |
 | DEV-03 | Canvas visual-regression snapshots of `editor_build.html` fixtures | P10 | runtime | M | — | seed |
 | DEV-04 | Source maps for `build/` bundles | P10 | runtime | S | — | seed |
 | DEV-05 | Release workflow: version alignment checklist, tag-triggered publish after `npm run check` | P10 | app | S | — | seed |

@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { repositoryUrl } from '../../../tools/app-root.mjs';
 import { resolveWorkflow } from './config.js';
 
 const runners = new Map();
@@ -7,6 +8,41 @@ let consolePipeCallback = null;
 let executionStateCallback = null;
 let statusCallback = null;
 const timeoutMs = 10000;
+
+// workers that have loaded the library and wait for a workflow (RUNNER_SPARE_WORKERS, default 1)
+const spares = [];
+
+const workerUrl = new URL('apps/runner/graphRunners/graphRunner.js', repositoryUrl(import.meta.url, '../../../'));
+function startWorker(filePath) {
+  return new Worker(workerUrl, { workerData: filePath });
+}
+
+/** Starts the missing spare workers. Each keeps the memory of one loaded library. */
+export function prepareWorkers() {
+  const setting = process.env.RUNNER_SPARE_WORKERS?.trim();
+  const count = setting ? Number(setting) : 1;
+  const wanted = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 1;
+  while (spares.length < wanted) {
+    const worker = startWorker(null);
+    const drop = () => { const at = spares.indexOf(worker); if (at >= 0) spares.splice(at, 1); };
+    worker.on('error', drop);
+    worker.on('exit', drop);
+    worker.unref(); // a waiting worker does not keep the process alive
+    spares.push(worker);
+  }
+}
+
+export async function closeSpareWorkers() {
+  await Promise.all(spares.splice(0).map((worker) => worker.terminate()));
+}
+
+function takeWorker(filePath) {
+  const spare = spares.shift();
+  if (!spare) return startWorker(filePath);
+  spare.ref();
+  spare.postMessage({ open: filePath });
+  return spare;
+}
 
 function publish(entry, status) {
   entry.status = status;
@@ -61,7 +97,7 @@ export async function openGraph(file, logger) {
     let entry = runners.get(graphId);
     if (entry?.unloading) throw new Error('Graph is unloading');
     if (!entry) {
-      const worker = new Worker(new URL('../graphRunners/graphRunner.js', import.meta.url), { workerData: filePath });
+      const worker = takeWorker(filePath);
       entry = { graphId, worker, status: 'loading', pending: new Map() };
       runners.set(graphId, entry);
       worker.on('message', (message) => {
@@ -93,7 +129,9 @@ export async function openGraph(file, logger) {
     }
     try {
       await entry.ready;
-      return await request(entry, 'sync');
+      const opened = await request(entry, 'sync');
+      prepareWorkers(); // after this one is ready, so the two do not share a core
+      return opened;
     } catch (error) {
       await entry.worker.terminate();
       if (runners.get(graphId) === entry) runners.delete(graphId);
@@ -104,10 +142,14 @@ export async function openGraph(file, logger) {
 
 export const loadGraph = openGraph;
 
-export async function controlGraph(graphId, action, logger, { dropQueued } = {}) {
+export async function controlGraph(graphId, action, logger, { dropQueued, rate } = {}) {
   return attempt(async () => {
-    if (!['start', 'stop', 'status', 'clear'].includes(action)) throw new Error('Unsupported graph action');
-    return request(await getEntry(graphId), action, action === 'stop' && dropQueued === true ? { dropQueued } : {});
+    if (!['start', 'stop', 'status', 'clear', 'rate'].includes(action)) throw new Error('Unsupported graph action');
+    if (action === 'rate' && rate === undefined) throw new Error('The rate action needs a rate');
+    const options = {};
+    if (action === 'stop' && dropQueued === true) options.dropQueued = true;
+    if ((action === 'start' || action === 'rate') && rate !== undefined) options.rate = rate;
+    return request(await getEntry(graphId), action, options);
   }, logger);
 }
 

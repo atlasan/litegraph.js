@@ -55,6 +55,8 @@ lib_js_files = [
     "./src/eventtarget.js",
     "./src/callbackhandler.js",
     "./src/litegraph.js",
+    "./src/historyshare.js",
+    "./src/steppacer.js",
     "./src/execution.js",
     "./src/diagnostics.js",
     "./src/invaliddata.js",
@@ -296,8 +298,8 @@ def make_extensions_module(path, core):
     with open(path, "w", encoding="utf-8") as f:
         f.write(header + data)
 
-# Shared by the node files or the extensions only: their exports stay out of the bundles' public API.
-INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/extensions/tool_panel.js"]
+# Shared by the modules, the node files or the extensions only: their exports stay out of the bundles' public API.
+INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js", "./src/extensions/tool_panel.js"]
 
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"

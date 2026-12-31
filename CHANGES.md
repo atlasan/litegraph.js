@@ -3,6 +3,23 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Faster engine, editing and drawing.** Saved graphs, results and hooks are unchanged. In Node.js a step costs about 1.4 times less, an event delivery 1.9 times, loading a graph 1.9 times and undo 4.3 times; adding or removing a node no longer sorts the whole graph. In Firefox a redraw is 1.1 to 1.3 times faster and a pointer move 2.8 times. [Record](agents/executions/2026-12-30-performance-follow-up.md) · [What is next](agents/plans/2026-12-30-performance-next.md)
+  * **Fixed: a saved graph of more than 1000 nodes lost the rest when it was loaded**, and saving it made that permanent. Loading now ignores `LiteGraph.MAX_NUMBER_OF_NODES`, which still limits nodes added by code.
+  * **Undo** keeps one copy of what did not change: at 1000 nodes an entry takes 10 kB instead of 901, and an undo and redo with 40 entries behind them 49 ms instead of 642. Recording an edit takes about 15% longer. Entries in `graph.history` read as before, but they share their parts: copy one before changing it. Undo keeps the `graph.history` object; it used to replace it.
+  * Fixed: a value a node changed in place could change the undo entries before it too.
+  * Fixed: reading data through thousands of nodes in a row overflowed the call stack.
+  * Links that are off screen cost less to skip: with 5000 nodes the library's share of a frame goes from 3.1 to 1.8 ms.
+  * Fixed: reading data through paths that split and rejoin took twice as long with every layer.
+  * Fixed: `LiteGraph.getTime()` returned nothing where there is no `performance`.
+  * `graph._nodes_in_order` and `node.order` are computed when they are read. Code that replaces `updateExecutionOrder` or `computeExecutionOrder` is still called on every change.
+* **Step rates.** `graph.start(0, { rate: 60 })` steps a graph at a steady rate, and `graph.setStepRate()` changes it. Presets 240, 180, 120, 90, 72, 60 and 30, `"max"`, or `"auto"`, which takes the lowest preset at which no Timer or Delay loses a tick. Without a rate nothing changes. [Guide](docs/guide.md#step-rate) · [Record](agents/executions/2026-12-31-step-rates-and-compile-scope.md)
+* **Compile a pack, a type or a whole graph:** `createCompiledStepper(graph, { include, exclude })`. [Guide](docs/guide.md#compiled-graphs)
+* **Runner:**
+  * **A spare worker is ready by default:** a workflow opens in about 40 ms instead of 300, for about 57 MB more memory on Node.js. `RUNNER_SPARE_WORKERS=0` turns it off.
+  * `RUNNER_STEP_RATE` sets the steps per second, and the page has a selector for the open graph. The default, `max`, is as before; 60 more than halves the CPU of a busy or idle graph.
+  * `RUNNER_COMPILED=1` runs what only computes as compiled code, with the same values: about half the CPU per step for 1000 numeric nodes on Node.js and a quarter on Bun. It also takes `graph` or a list of types and packs. Compiled nodes do not report their status. Default off.
+  * `bun run build:runner` makes one executable of the runner with Bun (experimental). [Kinds](docs/development.md#runner-executable)
+* **Performance suite.** `bun run bench` measures the engine, model, canvas and runner in Node.js, Bun, compiled binaries and Firefox, and compares with any commit. `bun run bench:report` writes the last result and the trend as a page. The local CI has `--perf`, which checks allocations, and `--bench`, which times against the last release. [Guide](tools/bench/README.md)
 * **Security:** `ws` 8.23.4 for the example runner and the optional network nodes. It fixes four ways a remote peer could exhaust or crash the process. The core has no dependencies. [Record](agents/executions/2026-12-31-ws-security-update.md)
 
 * **Edit many nodes, keep values, find problems, trace runs.** [Guide](docs/guide.md#panels) · [Record](agents/executions/2026-12-30-tool-panels-and-trace.md) · Demo: *Edit many, find problems, trace a run*

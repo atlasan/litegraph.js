@@ -41,6 +41,37 @@ const RULE_DEFAULTS = Object.freeze({
     exec_slots: false, // create onTrigger / onExecuted when an event link is dropped on a node
 });
 
+/** one pull through the ON_REQUEST ancestors of a node */
+class PullWalk {
+    /** node -> true on the current path (meeting it again is a cycle), false once it is known to be current */
+    nodes = new Map();
+    /** how many are known to be current, and the edits and graph version that holds for */
+    settled = 0;
+    edits = 0;
+    version = 0;
+
+    /** @returns {boolean|undefined} true: on the path; false: current; undefined: not visited, or changed since */
+    stateOf(node, edits) {
+        if (this.settled && (this.edits !== edits || this.version !== node.graph?._version)) this.forget();
+        return this.nodes.get(node);
+    }
+
+    forget() {
+        for (const [node, active] of this.nodes) if (!active) this.nodes.delete(node);
+        this.settled = 0;
+    }
+
+    /** the node is current as of now */
+    settle(node, edits) {
+        const version = node.graph?._version;
+        if (this.settled && (this.edits !== edits || this.version !== version)) this.forget();
+        this.edits = edits;
+        this.version = version;
+        this.settled++;
+        this.nodes.set(node, false);
+    }
+}
+
 export class ExecutionEngine {
     static models = new Map();
     static LEGACY = Object.freeze({ name: "legacy", legacy: true, title: "Legacy (global flags)", description: "Documents saved without a model: the global flags (use_deferred_actions, refreshAncestorsOn*, ...) decide, as before Wave 6." });
@@ -54,6 +85,8 @@ export class ExecutionEngine {
     static _callIds = 0;
     /** nesting of actions and executions in non-legacy models (MaxEventDepth) */
     static _depth = 0;
+    /** counts property edits: a pull looks again at the nodes it settled before one */
+    static _edits = 0;
     /** nesting of pulls (triggers fired while pulling are dropped as "refreshing") */
     static _pulling = 0;
 
@@ -101,7 +134,9 @@ export class ExecutionEngine {
 
     /** the rules a graph runs under */
     static rulesFor(graph) {
-        return this.getModel(this.modelNameFor(graph)) ?? this.LEGACY;
+        // asked for on every node turn: a document that names a registered model needs one lookup
+        const named = this.models.get((graph?.rootGraph ?? graph)?.config?.execution);
+        return named ?? this.getModel(this.modelNameFor(graph)) ?? this.LEGACY;
     }
 
     // ---- settings ------------------------------------------------------------------------------
@@ -268,6 +303,7 @@ export class ExecutionEngine {
     /** a property edit: the node's memo is no longer valid (setProperty calls it) */
     static touch(node) {
         node._props_version = (node._props_version ?? 0) + 1;
+        this._edits++;
     }
 
     // ---- refresh input (FLW-03) --------------------------------------------------------------------
@@ -335,21 +371,65 @@ export class ExecutionEngine {
      * Pulls the ON_REQUEST data ancestors of a node: each runs at most once per frame or call,
      * unless one of its inputs has a newer data version. ALWAYS ancestors are never re-run.
      */
-    static pull(node, visiting) {
+    static pull(node, walk) {
         if (!node?.graph || !node.inputs) return;
-        for (const origin of this.requestOrigins(node)) this.ensureFresh(origin, visiting);
+        const origins = this.requestOrigins(node);
+        if (origins === NO_ORIGINS) return;
+        walk ??= new PullWalk();
+        for (const origin of origins) this.ensureFresh(origin, walk);
     }
 
-    /** runs an ON_REQUEST node if it is not fresh (its own ON_REQUEST inputs first) */
-    static ensureFresh(node, visiting = new Set()) {
-        if (visiting.has(node)) return this.drop(node, "cycle", { message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run` });
-        visiting.add(node);
+    /**
+     * Runs an ON_REQUEST node if it is not fresh (its own ON_REQUEST inputs first). `walk` is the
+     * pull this belongs to: a node several paths lead to is settled once, not once per path.
+     */
+    static ensureFresh(node, walk = new PullWalk()) {
+        if (!this._entersPull(node, walk)) return;
+        let origins = node.graph && node.inputs ? this.requestOrigins(node) : NO_ORIGINS;
+        if (origins === NO_ORIGINS) return this._settle(node, walk);
+        // a loop with its own stack: a row of thousands of nodes would overflow the call stack
+        walk.nodes.set(node, true);
+        let frame = { node, origins, next: 0, outer: null };
         try {
-            this.pull(node, visiting);
+            while (frame) {
+                if (frame.next === frame.origins.length) {
+                    const done = frame.node;
+                    frame = frame.outer;
+                    walk.nodes.delete(done); // off the path before it runs
+                    this._settle(done, walk);
+                    continue;
+                }
+                const origin = frame.origins[frame.next++];
+                if (!this._entersPull(origin, walk)) continue;
+                origins = origin.graph && origin.inputs ? this.requestOrigins(origin) : NO_ORIGINS;
+                if (origins === NO_ORIGINS) this._settle(origin, walk);
+                else {
+                    walk.nodes.set(origin, true);
+                    frame = { node: origin, origins, next: 0, outer: frame };
+                }
+            }
         } finally {
-            visiting.delete(node);
+            for (; frame; frame = frame.outer) walk.nodes.delete(frame.node);
         }
-        node.graph._compiled?.handOver(node); // src/compile/mixed.js
+    }
+
+    /** false for a node this pull settled already, and for one on the current path (a cycle, reported) */
+    static _entersPull(node, walk) {
+        const state = walk.stateOf(node, this._edits);
+        if (state) this.drop(node, "cycle", { message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run` });
+        return state === undefined;
+    }
+
+    /** the inputs of a node are current: runs it if it is not, and remembers that for the pull */
+    static _settle(node, walk) {
+        node.graph?._compiled?.handOver(node); // src/compile/mixed.js
+        this.runStale(node);
+        // outside a call scope a node that is not deterministic runs again on every read, as before
+        if (this._scope) walk.settle(node, this._edits);
+    }
+
+    /** runs a node whose inputs are current, unless it is fresh */
+    static runStale(node) {
         if (this.isFresh(node)) return;
         const before = node._exec_memo;
         this._pulling++;
@@ -534,6 +614,8 @@ export class ExecutionEngine {
             default_mode: Number.isInteger(raw.default_mode) ? raw.default_mode : undefined,
             emit: raw.emit === "immediate" ? "immediate" : undefined,
             ticks: !!raw.ticks,
+            // steps per second it needs, or a function of the node: what an "auto" step rate looks at (StepPacer)
+            rate: raw.rate > 0 || typeof raw.rate === "function" ? raw.rate : undefined,
             // pure: "volatile" (or volatile: true) reads time, randomness or outside state: memoized per call scope
             pure: !!raw.pure || !!raw.volatile,
             volatile: raw.pure === "volatile" || !!raw.volatile,
