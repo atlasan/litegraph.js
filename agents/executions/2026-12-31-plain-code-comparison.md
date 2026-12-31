@@ -49,6 +49,7 @@ Node.js 22 and Bun 1.5, the machine busy (load 9 on 8 threads). Differences unde
 - Compiled against engine on random graphs, 400 for each of the 3 execution models, now with words, missing values, `on_invalid` policies and `valid`/`error` outputs on number nodes; mixed graphs with their usual count.
 - New test: six number nodes under every policy, fed numbers, words, `true`, `null`, `undefined` and `NaN`; same values, reports, errors and events as on the engine, and links left alone until `flush()`.
 - The jobs give the plain code's result in Node.js, Bun, a compiled Bun binary and Firefox.
+- `Local-CI: pass aefa32a node22.23.4 jest 2597/2599 int 350/355 browser 55/55 execution parity 5/5 snapshot ok pack bun 11/11, node 11/11 bun 350/355 perf 38/38` (with `LG/dev` at `251c9b20` merged)
 - `bun run check`: passed (Jest 2596 of 2598, 2 to do; integration 350 of 355, the others skipped; execution parity 5 of 5). `bun run bench:bytes`: within budget, none raised.
 
 ## Left open
