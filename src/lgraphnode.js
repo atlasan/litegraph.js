@@ -2063,12 +2063,12 @@ export class LGraphNode {
 
     getSlotsHeight(){
         // minimum height calculated by slots or 1
-        const rowHeight = Math.max(
-            // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
-            this.inputs ? this.inputs.filter((input) => this._takesSlotRow(true, input)).length : 1,
-            this.outputs ? this.outputs.filter((output) => this._takesSlotRow(false, output)).length : 1,
-            1,
-        ) * LiteGraph.NODE_SLOT_HEIGHT + 10;
+        // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
+        let inputRows = 0;
+        let outputRows = 0;
+        if (this.inputs) for (const input of this.inputs) if (this._takesSlotRow(true, input)) inputRows++;
+        if (this.outputs) for (const output of this.outputs) if (this._takesSlotRow(false, output)) outputRows++;
+        const rowHeight = Math.max(inputRows, outputRows, 1) * LiteGraph.NODE_SLOT_HEIGHT + 10;
         // add margin (should this be always?)
         return rowHeight + (this.constructor.slot_start_y || 0);
     }

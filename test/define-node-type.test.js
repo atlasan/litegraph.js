@@ -162,3 +162,20 @@ test('odd values in the new fields of an existing class do not break its registr
         expect(LiteGraph.getNodeDefinition(`define/odd${index}`)).toMatchObject({ properties: null, dynamic: null, family: null });
     }
 });
+
+test('nodes of one definition share nothing that an edit of one could change in another', () => {
+    LiteGraph.defineNodeType('define/shared', {
+        display_name: 'Shared',
+        properties: { list: { default: [1, { deep: 2 }] }, mode: { default: 'a', type: 'enum', values: ['a', 'b'] }, size: { default: 1, type: 'number', step: 2 } },
+        inputs: [{ name: 'mode', type: 'string', property: 'mode' }, { name: 'size', type: 'number', property: 'size', label: 'Size' }],
+        outputs: [{ name: 'out', type: 'number' }],
+    });
+    const parts = (node) => json([node.properties, node.properties_info, node.inputs, node.outputs, node.widgets.map((widget) => widget.options)]);
+    const first = LiteGraph.createNode('define/shared');
+    const before = parts(first);
+    first.properties.list[1].deep = 9;
+    for (const info of first.properties_info) { info.step = 7; info.values?.push('c'); }
+    for (const slot of [...first.inputs, ...first.outputs]) slot.label = 'renamed';
+    for (const widget of first.widgets) { widget.options.step = 7; widget.options.values?.push('c'); }
+    expect(parts(LiteGraph.createNode('define/shared'))).toEqual(before);
+});

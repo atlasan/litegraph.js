@@ -1,6 +1,6 @@
 # Step rates, compile scope and runner executables
 
-> **Date** 2026-12-31 · **Kind** execution · **Status** final · **Base** `dd7a7280` (the performance work merged with `LG/dev` at `f79407d8`) · **Plan** [Performance: what to do next](../plans/2026-12-30-performance-next.md)
+> **Date** 2026-12-31 · **Kind** execution · **Status** final · **Base** `dd7a7280` (the performance work merged with `LG/dev` at `f79407d8`; later merged with `707589a5`) · **Plan** [Performance: what to do next](../plans/2026-12-30-performance-next.md)
 
 Decided and done: a spare runner worker by default (P2), optional step rates with presets (P1), and the choice of what runs compiled (P6). The runner now also works in all three kinds of executable Bun makes.
 
@@ -65,6 +65,10 @@ The local CI line is added with the run below.
 - New tests: `test/step-pacer.test.js`; chosen nodes against the engine on random graphs (`tools/tests/compile-mixed.test.mjs`); rates, scopes and the default spare worker (`runner.test.mjs`); paths inside executables (`app-root.test.mjs`).
 - `check:native --quick`: every kind of executable runs a compiled graph at 60 steps a second, serves its page and nothing outside it, and refuses a foreign Host, a foreign Origin and a denied node. It ends red for the two counts of compiler findings that were over budget before (P8), now 4591 and 1180.
 - The page's rate selector was used in a browser, served by the `packed` executable.
+
+## Found while merging
+
+`LG/dev` had moved `math/operation` to the new operator base class, which builds a node from its definition. The allocation check of the local CI caught that creating such a node took 16.1 kB instead of 7.8: the definition was read again for every node. `NodeDefinitions.plan` now reads it once, for every type made with `defineNodeType` too, and a node takes 8.1 kB. No budget was raised.
 
 ## Left open
 
