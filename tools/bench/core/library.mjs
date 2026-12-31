@@ -15,6 +15,7 @@ export async function loadLibrary(base, build = 'src') {
         const { LiteGraph } = await import(at('src/litegraph.js'));
         LiteGraph.debug_level = 0;
         for (const family of FAMILIES) await import(at(`src/nodes/${family}.js`));
+        await import(at('src/nodes/lists.js')).catch(() => {}); // older commits have no list nodes
         await import(at('src/init_litegraph.js'));
         compile = await Promise.all(['plan', 'mixed'].map((file) => import(at(`src/compile/${file}.js`)))).then((parts) => Object.assign({}, ...parts), () => null);
     } else {

@@ -135,7 +135,7 @@ A snap Firefox (Ubuntu) gets its throwaway profile under `~/snap/firefox/common/
 
 ## Performance suite
 
-`bun run bench` (or `npm run bench`) times the engine, events, subgraphs, graph edits, undo, compiled graphs, the canvas and the runner, in Node.js, Bun, a compiled Bun binary and Firefox. `--ref <commit>` compares with another commit, and `--profile <case>` shows where the time goes. The [suite's README](../tools/bench/README.md) has every option, how to read the numbers and how to add a case.
+`bun run bench` (or `npm run bench`) times the engine, events, subgraphs, graph edits, undo, compiled graphs, whole jobs against plain code, the canvas and the runner, in Node.js, Bun, a compiled Bun binary and Firefox. `--ref <commit>` compares with another commit, and `--profile <case>` shows where the time goes. The [suite's README](../tools/bench/README.md) has every option, how to read the numbers and how to add a case.
 
 ```bash
 bun run bench -- --targets node:src,firefox:src --filter engine,canvas --ref HEAD

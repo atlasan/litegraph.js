@@ -23,26 +23,37 @@ export function duration(ns) {
 const value = (entry) => (!entry ? '-' : entry.error ? 'ERROR' : entry.skipped ? '-' : entry.bytes !== undefined ? `${entry.bytes} B` : duration(entry.ns));
 export const number = (entry) => entry?.bytes ?? entry?.ns;
 
+/** how many times the time of the plain code a case takes, or null */
+export function timesPlain(column, entry) {
+    const plain = entry?.plain ? column.cases[entry.plain]?.ns : undefined;
+    return plain && entry.ns ? entry.ns / plain : null;
+}
+/** three digits are more than a time is good for */
+export const ratio = (times) => `${times < 10 ? times.toFixed(1) : times < 100 ? times.toFixed(0) : Number(times.toPrecision(2))}x`;
+
 /** the base column a column is compared with */
 export const baseOf = (report, column) => (column.base ? null : report.columns.find((other) => other.base && other.label === column.label));
 
 export function formatReport(report, cases) {
     const head = ['case', 'per'], rows = [];
-    for (const column of report.columns) {
+    const jobs = report.columns.map((column) => !column.base && Object.values(column.cases).some((entry) => timesPlain(column, entry)));
+    for (const [index, column] of report.columns.entries()) {
         head.push(report.ref ? `${column.label} ${column.variant}` : column.label);
+        if (jobs[index]) head.push('times plain');
         if (baseOf(report, column)) head.push('change');
     }
     for (const { key, scenario } of cases) {
         const row = [key, scenario.unit];
-        for (const column of report.columns) {
+        for (const [index, column] of report.columns.entries()) {
             const entry = column.cases[key], base = baseOf(report, column);
             row.push(value(entry));
+            if (jobs[index]) { const times = timesPlain(column, entry); row.push(times ? ratio(times) : '-'); }
             if (base) { const before = number(base.cases[key]), after = number(entry); row.push(before && after !== undefined ? `${(before / Math.max(after, 1e-9)).toFixed(2)}x` : '-'); }
         }
         if (row.slice(2).some((cell) => cell !== '-')) rows.push(row);
     }
     const loads = ['load library', 'process'];
-    for (const column of report.columns) { loads.push(column.loadMs == null ? '-' : `${column.loadMs.toFixed(0)} ms`); if (baseOf(report, column)) loads.push(''); }
+    for (const [index, column] of report.columns.entries()) { loads.push(column.loadMs == null ? '-' : `${column.loadMs.toFixed(0)} ms`); if (jobs[index]) loads.push(''); if (baseOf(report, column)) loads.push(''); }
     rows.push(loads);
     const widths = head.map((title, index) => Math.max(title.length, ...rows.map((row) => row[index].length)));
     const line = (row) => `| ${row.map((cell, index) => (index < 2 ? cell.padEnd(widths[index]) : cell.padStart(widths[index]))).join(' | ')} |`;
@@ -54,11 +65,15 @@ export function formatReport(report, cases) {
     ].join('\n');
 }
 
-/** cases whose check value differs between columns: some target computed something else */
+/** cases whose check value differs between columns, or from the plain code's: something else was computed */
 export function mismatches(report) {
     const seen = {};
     for (const column of report.columns) for (const entry of Object.values(column.cases)) if (entry.check !== undefined) (seen[entry.key] ??= new Set()).add(entry.check);
-    return Object.entries(seen).filter(([, values]) => values.size > 1).map(([key, values]) => `${key}: results differ (${[...values].join(' / ')})`);
+    const unlike = report.columns.flatMap((column) => Object.values(column.cases).filter(({ check, plain }) => {
+        const expected = column.cases[plain]?.check;
+        return check !== undefined && expected !== undefined && check !== expected;
+    }).map(({ key, check, plain }) => `${column.label} ${key}: another result than ${plain} (${check} / ${column.cases[plain].check})`));
+    return [...Object.entries(seen).filter(([, values]) => values.size > 1).map(([key, values]) => `${key}: results differ (${[...values].join(' / ')})`), ...unlike];
 }
 
 /** the middle time of the rounds, or the only one */

@@ -14,6 +14,7 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 |---|---|
 | See everything there is | `bun run bench -- --list` |
 | Check a change against the last commit | `bun run bench -- --ref HEAD --filter engine,model` |
+| See what a graph costs against plain code | `bun run bench -- --targets node:src,bun:src --filter jobs` |
 | Compare runtimes and builds | `bun run bench -- --targets node:src,bun:src,bun-compiled:headless,node:mini` |
 | Measure drawing | `bun run bench -- --targets firefox:src --filter canvas --ref HEAD` |
 | Measure the runner | `bun run bench -- --targets runner:node,runner:bun --filter runner` |
@@ -37,6 +38,22 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 - **A base too slow to finish** a canvas case is reported as an error: before the lazy execution order, building the 5000-node page took over a minute.
 - **`check` values**: every target must compute the same result. A difference is a `PROBLEM` and exit code 1.
 
+## Jobs against plain code
+
+A job is written in up to five versions, all given the same inputs:
+
+| Version | What it is |
+|---|---|
+| `plain` | One function, as a programmer would write it |
+| `steps` | A list of functions and an array for their values: the least any graph interpreter does |
+| `one-node` | The plain function in one node: the fixed cost of a graph |
+| `graph` | Base nodes, wired as a user would |
+| `compiled` | The same graph through the compiled stepper |
+
+"Times plain" divides a version's time by the plain code's. Read it beside the time: 400 times almost nothing is still very little. The cost is per node, so it shows in jobs of many tiny nodes and disappears in nodes with real work. The plain code depends on what the JavaScript engine makes of it, so the ratios inform and never fail a run.
+
+To add a job, copy a file of `jobs/` and list it in `scenarios/jobs.mjs`. A result that is not the plain code's is a `PROBLEM`.
+
 ## Structure
 
 | Path | Holds |
@@ -46,6 +63,7 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 | `packs/graphs.mjs` | Graph shapes: control graph, chain, lattice, document |
 | `packs/probe.mjs` | The `bench/*` nodes, for paths no base node isolates |
 | `scenarios/` | The cases, one file per area |
+| `jobs/` | Jobs written as plain code and as graphs, one file each |
 | `hosts/` | How a case is run: process, compiled binary, browser page, runner |
 
 Scenarios use the base nodes where they can. `bench/*` nodes exist only where a base node's own work would hide the engine's. The suite raises `LiteGraph.MAX_NUMBER_OF_NODES`, whose default of 1000 would cut the large cases short.

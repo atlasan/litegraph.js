@@ -37,7 +37,7 @@ The [performance suite](../../tools/bench/README.md) measures every proposal bef
 
 | # | Proposal | Why |
 |---|---|---|
-| P19 | [The same jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) | The suite compares LiteGraph only with itself. A trial found that newer math nodes do not compile |
+| P19 | [The same jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) | In progress: five jobs, the "times plain" column and compiled Math nodes are done ([record](../executions/2026-12-31-plain-code-comparison.md)). Next there: a check for edits that costs less |
 | P12 | A real Chromium run beside Firefox | The app's browser pane limits frames, so only the library's share could be read there. The machine used so far has no Chromium |
 | P17 | One run on a quiet machine, and on Windows and macOS | Frame times here vary by up to 2 times between rounds |
 
@@ -64,4 +64,4 @@ The [performance suite](../../tools/bench/README.md) measures every proposal bef
 - 2026-12-30: proposed (P0 to P14).
 - 2026-12-30: P0, P3, P7, P10, P11 and P13 done; P2 and P6 available as settings; part of P5 and P14 done; P15 to P17 added.
 - 2026-12-31: P1, P2 and P6 decided and done as settings; the defaults left to decide are P1b and P6b; P18 added.
-- 2026-12-31: P19 proposed.
+- 2026-12-31: P19 proposed and begun.

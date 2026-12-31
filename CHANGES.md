@@ -3,6 +3,9 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **More Math nodes compile:** Add, Multiply, Sine, Round, Equal and the other nodes with one operation (30 types). A step of a graph made of them takes about a quarter of the time in the compiled stepper, which left them to the engine before. [Record](agents/executions/2026-12-31-plain-code-comparison.md)
+* **Performance suite:** `bun run bench -- --filter jobs` runs five jobs as plain code and as graphs, and shows how many times the plain code's time a graph takes. [Guide](tools/bench/README.md#jobs-against-plain-code)
+
 # 0.18.3-rc.6
 
 RC6 is everything on `LG/dev` since rc.5: a faster engine, editor and runner; panels to edit many nodes, find problems and trace runs; events by name and pause; 29 everyday nodes; ComfyUI, FBP and glTF graphs beside the other editors; and a separate runner for Node-RED flows.
