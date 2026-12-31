@@ -20,6 +20,16 @@ export function registerProbePack(LiteGraph) {
         constructor() { this.addOutput('out', 'number'); }
         onExecute() { if (!this.done) { this.done = true; this.setOutputData(0, 1); } }
     });
+    /** whatever the host puts in `value` */
+    define('value', class {
+        constructor() { this.addOutput('out', 0); this.value = null; }
+        onExecute() { this.setOutputData(0, this.value); }
+    }, { compile: { closure: (node, io) => { const out = io.out(0); return (values) => { values[out] = node.value; }; } } });
+    /** one function as a node */
+    define('apply', class {
+        constructor() { this.addInput('in', 0); this.addOutput('out', 0); }
+        onExecute() { this.setOutputData(0, this.compute(this.getInputData(0))); }
+    });
     const add = () => class {
         constructor() { this.addInput('a', 'number'); this.addInput('b', 'number'); this.addOutput('out', 'number'); }
         onExecute() { this.setOutputData(0, ((this.getInputData(0) ?? 0) + (this.getInputData(1) ?? 0)) % 1048573); }

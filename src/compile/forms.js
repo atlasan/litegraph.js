@@ -52,6 +52,75 @@ function compiledConvert(name, value) {
     return result;
 }
 
+/**
+ * Nodes of numbers made with defineDataNode (src/nodes/datanodes.js): their `compute` runs directly
+ * while every value is a number. Missing values, values of another type and problems `compute` throws
+ * are rare, so the node's own onExecute handles them, with its policies and reports.
+ */
+const compiledNumbers = (compute) => (node, io) => {
+    const { LiteGraph } = io, { links } = node.graph, run = compute ?? node.constructor.compute;
+    if (typeof run !== "function") throw new Error("no compiled form"); // a core from before `compute`
+    const names = node.constructor.def.inputs.map((slot) => slot.name), from = names.map((name) => io.inOr(name));
+    const wires = [], out = io.out(0), results = [[0, out]], validity = [];
+    names.forEach((name, index) => {
+        const slot = node.inputs.find((entry) => entry.name === name && links[entry.link]);
+        if (slot) wires.push([links[slot.link], from[index]]);
+    });
+    node.outputs.forEach((slot, index) => {
+        if (!index || !((slot.name === "valid" && slot.type === "boolean") || (slot.name === "error" && slot.type === "string"))) return;
+        const at = io.out(index);
+        results.push([index, at]);
+        validity.push([at, slot.name === "valid" ? true : ""]);
+    });
+    const hasIssues = () => !!LiteGraph._invalid_data.issues.get(node)?.size;
+    let reported = hasIssues(); // onExecute has to take a report back
+
+    const ownCode = (v) => {
+        const written = node.outputs.flatMap((slot) => (slot.links ?? []).map((id) => links[id]).filter(Boolean));
+        const inputs = wires.map(([link]) => link.data), passed = written.map((link) => link.data), outputs = node.outputs.map((slot) => slot._data);
+        for (const [link, at] of wires) link.data = v[at];
+        LiteGraph._dispatch_depth++; // under the policy "stop" the error has to reach the caller
+        try {
+            node.onExecute();
+        } finally {
+            LiteGraph._dispatch_depth--;
+            for (const [index, at] of results) v[at] = node.outputs[index]._data;
+            // links and outputs are left alone until flush
+            wires.forEach(([link], index) => { link.data = inputs[index]; });
+            written.forEach((link, index) => { link.data = passed[index]; });
+            node.outputs.forEach((slot, index) => { slot._data = outputs[index]; });
+            reported = hasIssues();
+        }
+    };
+    const [a, b, c] = from;
+    const direct = [
+        () => run.call(node),
+        (v) => run.call(node, v[a]),
+        (v) => run.call(node, v[a], v[b]),
+        (v) => run.call(node, v[a], v[b], v[c]),
+    ][from.length];
+    const numbers = [
+        () => true,
+        (v) => typeof v[a] === "number",
+        (v) => typeof v[a] === "number" && typeof v[b] === "number",
+        (v) => typeof v[a] === "number" && typeof v[b] === "number" && typeof v[c] === "number",
+    ][from.length];
+    return (v) => {
+        if (reported || !numbers(v)) { ownCode(v); return; }
+        let result;
+        try { result = direct(v); } catch { ownCode(v); return; }
+        v[out] = result;
+        for (let i = 0; i < validity.length; i++) v[validity[i][0]] = validity[i][1];
+    };
+};
+/** the math types that are nodes of numbers; Multiply has an onExecute of its own */
+const COMPILED_NUMBER_TYPES = [
+    "add", "subtract", "divide", "modulo", "power", "minimum", "maximum",
+    "increment", "decrement", "negate", "sign", "ceiling", "square_root", "sine", "cosine", "tangent",
+    "round", "normalize", "in_range", "logarithm", "exponential", "arctangent", "constant",
+    "equal", "not_equal", "less_than", "less_than_or_equal", "greater_than", "greater_than_or_equal",
+];
+
 /** node type -> `{closure(node, io), state?}`; see CompiledForm in litegraph.compile.d.cts */
 export const BUILTIN_COMPILED_FORMS = Object.freeze({
     // --- basic ---
@@ -163,6 +232,8 @@ export const BUILTIN_COMPILED_FORMS = Object.freeze({
             } else v[out] = Object.fromEntries(Object.entries(A).map(([key, value]) => [key, run(value, B)]));
         };
     } },
+    "math/multiply": { closure: compiledNumbers((a, b) => a * b) },
+    ...Object.fromEntries(COMPILED_NUMBER_TYPES.map((type) => [`math/${type}`, { closure: compiledNumbers() }])),
     "math/compare": { closure: (node, io) => {
         const a = io.inOr("A"), b = io.inOr("B"), parts = [];
         node.outputs.forEach((output, index) => {

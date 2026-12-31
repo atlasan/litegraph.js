@@ -3,6 +3,8 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **More Math nodes compile:** Add, Multiply, Sine, Round, Equal and the other nodes with one operation (30 types). A step of a graph made of them takes about a quarter of the time in the compiled stepper, which left them to the engine before. [Record](agents/executions/2026-12-31-plain-code-comparison.md)
+* **Performance suite:** `bun run bench -- --filter jobs` runs five jobs as plain code and as graphs, and shows how many times the plain code's time a graph takes. [Guide](tools/bench/README.md#jobs-against-plain-code)
 * **Trace a graph that the host runs as a copy.** [Guide](docs/guide.md#tracing-a-run) · [Record](agents/executions/2026-12-31-trace-running-copy.md)
   * In an engine such as nunuStudio, Play runs a copy of the document, so the Trace panel stayed empty. The host sets `graph.isRunningCopy = (other) => boolean`, and `ExecutionTrace` records the copy too, under the same paths.
   * Setting `LiteGraph.Trace.RunningCopies` (on), in code the option `copies`. Without the hook nothing changes.

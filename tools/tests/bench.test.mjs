@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { listCases, RUNNER_SCENARIOS, runSuite, SCENARIOS } from '../bench/core/suite.mjs';
 import { loadLibrary } from '../bench/core/library.mjs';
 import { renderHtml } from '../bench/core/html.mjs';
-import { budgetVerdicts, merge, mismatches, slower } from '../bench/core/report.mjs';
+import { budgetVerdicts, formatReport, merge, mismatches, ratio, slower } from '../bench/core/report.mjs';
 
 const root = pathToFileURL(path.join(import.meta.dirname, '../../')).href;
 
@@ -19,9 +19,12 @@ test('every benchmark scenario is declared completely and once', () => {
 test('the scenarios that need no page run, and every case gives a time', async () => {
     for (const level of ['log', 'info', 'debug', 'warn']) console[level] = () => {};
     const lib = await loadLibrary(root, 'src');
-    const results = await runSuite(lib, { filter: 'engine/turn@100,engine/pull-lattice@4,events,subgraphs,families,editor/search,model/create,model/set,compiled', samples: 3, maxMs: 5 });
+    const results = await runSuite(lib, { filter: 'engine/turn@100,engine/pull-lattice@4,events,subgraphs,families,editor/search,model/create,model/set,compiled,jobs', samples: 3, maxMs: 5 });
     assert.ok(results.length > 8);
     for (const { key, error, ns } of results) assert.ok(!error && ns > 0, `${key}: ${error}`);
+    // every version of a job computes what its plain code computes
+    assert.deepEqual(mismatches({ columns: [merge({ label: 'node:src', variant: 'now', runs: [{ results }] })] }), []);
+    assert.equal(results.find(({ key }) => key === 'jobs/sensor-compiled@8').counters.compiled, 41);
     const [skipped] = await runSuite(lib, { filter: 'canvas/pan' });
     assert.match(skipped.skipped, /canvas/);
 });
@@ -40,6 +43,18 @@ test('the report finds different results, slower cases and allocation over budge
     const bytes = (value) => ({ columns: [{ cases: { 'a@1': { key: 'a@1', bytes: value } } }] });
     assert.equal(budgetVerdicts(bytes(1500), { bytes: { 'a@1': 1000 } }).length, 0);
     assert.equal(budgetVerdicts(bytes(1700), { bytes: { 'a@1': 1000 } }).length, 1);
+});
+
+test('a job is reported as times its plain code, and another result than the plain code is a problem', () => {
+    const results = [{ key: 'jobs/a-plain@1', unit: 'job', ns: 200, check: '1' }, { key: 'jobs/a-graph@1', unit: 'job', ns: 9000, check: '1', plain: 'jobs/a-plain@1' }];
+    const report = (list) => ({ date: '2026-01-01T00:00', commit: 'abc1234', node: 'v22', cpu: 'cpu', cpus: 8, load: 1, rounds: 1, columns: [merge({ label: 'node:src', variant: 'now', runs: [{ results: list }] })] });
+    const cases = results.map(({ key }) => ({ key, scenario: { unit: 'job' } }));
+    assert.match(formatReport(report(results), cases), /times plain[^]*jobs\/a-graph@1[^\n]*9\.00 µs[^\n]*45x/);
+    assert.match(renderHtml(report(results)), /Times plain[^]*45×/);
+    assert.ok(!formatReport(report(results.slice(0, 1)), cases).includes('times plain'));
+    assert.deepEqual(mismatches(report(results)), []);
+    assert.match(mismatches(report([results[0], { ...results[1], check: '2' }])).join(), /jobs\/a-graph@1: another result than jobs\/a-plain@1/);
+    assert.deepEqual([1.04, 64.6, 1234].map(ratio), ['1.0x', '65x', '1200x']);
 });
 
 test('the HTML report shows the change and the trend, and escapes what it prints', () => {

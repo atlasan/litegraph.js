@@ -8,6 +8,7 @@ import subgraphs from '../scenarios/subgraphs.mjs';
 import model from '../scenarios/model.mjs';
 import history from '../scenarios/history.mjs';
 import compiled from '../scenarios/compiled.mjs';
+import jobs from '../scenarios/jobs.mjs';
 import families from '../scenarios/families.mjs';
 import editor from '../scenarios/editor.mjs';
 import canvas from '../scenarios/canvas.mjs';
@@ -16,7 +17,7 @@ import { registerProbePack } from '../packs/probe.mjs';
 import { makeGraphs } from '../packs/graphs.mjs';
 import { measure, measureBytes, measureFrames } from './measure.mjs';
 
-export const SCENARIOS = [...engine, ...events, ...subgraphs, ...model, ...history, ...compiled, ...families, ...editor, ...canvas];
+export const SCENARIOS = [...engine, ...events, ...subgraphs, ...model, ...history, ...compiled, ...jobs, ...families, ...editor, ...canvas];
 /** driven from outside the library (hosts/runner.mjs), only by the runner targets */
 export const RUNNER_SCENARIOS = runner;
 
@@ -32,8 +33,8 @@ export function selects(filter, key) {
 }
 
 /** the cases of a run: one per scenario and size */
-export function listCases({ filter, all = false } = {}, scenarios = SCENARIOS) {
-    return scenarios.flatMap((scenario) => scenario.sizes
+export function listCases({ filter, all = false, bytes = false } = {}, scenarios = SCENARIOS) {
+    return scenarios.filter((scenario) => !(bytes && scenario.timeOnly)).flatMap((scenario) => scenario.sizes
         .filter((size, index) => all || filter?.includes('@') || index < (scenario.quick ?? scenario.sizes.length))
         .map((size) => ({ key: `${scenario.id}@${size}`, scenario, size })))
         .filter(({ key }) => selects(filter, key));
@@ -57,7 +58,7 @@ export async function runSuite(lib, options = {}) {
         try {
             prepared = await scenario.setup(ctx, size);
             const { run, before, ops = 1 } = prepared;
-            const result = { key, unit: scenario.unit };
+            const result = { key, unit: scenario.unit, ...(scenario.base ? { plain: `${scenario.base}@${size}` } : {}) };
             // the first run gives the value every target must agree on
             before?.();
             const first = run();

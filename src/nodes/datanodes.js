@@ -56,7 +56,7 @@ export function defineDataNode(type, { validates = false, ...def }, compute, met
     const count = def.outputs.length;
     const cleared = (node) => { for (let i = 0; i < count; i++) node.setOutputData(i, undefined); };
 
-    return LiteGraph.defineNodeType(type, {
+    const Defined = LiteGraph.defineNodeType(type, {
         execution: { pure: true },
         ...def,
         inputs,
@@ -95,6 +95,9 @@ export function defineDataNode(type, { validates = false, ...def }, compute, met
         },
         ...methods,
     });
+    // for the compiled forms (src/compile/forms.js)
+    Object.defineProperty(Defined, "compute", { value: compute });
+    return Defined;
 }
 
 /**

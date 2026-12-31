@@ -1,5 +1,5 @@
 // The result of a run as one HTML file: no scripts, nothing loaded, both colour themes.
-import { baseOf, duration, number } from './report.mjs';
+import { baseOf, duration, number, ratio, timesPlain } from './report.mjs';
 
 const escape = (text) => String(text).replace(/[&<>"]/g, (letter) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[letter]);
 
@@ -44,15 +44,17 @@ export function renderHtml(report, past = []) {
     const sections = report.columns.filter((column) => !column.base).map((column) => {
         const base = baseOf(report, column), history = trends(report, past, column.label);
         const shown = Object.values(column.cases).filter((entry) => entry.error || number(entry) !== undefined);
+        const jobs = shown.some((entry) => timesPlain(column, entry));
         const trending = shown.some(({ key }) => history[key]?.length > 2);
         const text = (entry) => (!entry ? '–' : entry.error ? `error: ${escape(entry.error.slice(0, 80))}` : entry.bytes !== undefined ? `${entry.bytes} B` : duration(entry.ns));
         const rows = shown.map((entry) => {
             const before = base?.cases[entry.key], times = number(before) / number(entry), values = history[entry.key]?.slice(-20) ?? [];
+            const slower = timesPlain(column, entry), plain = jobs ? `<td>${slower ? ratio(slower).replace('x', '×') : ''}</td>` : '';
             const compared = base ? `<td>${text(before)}</td>` : '';
             const change = !base ? '' : Number.isFinite(times) ? `<td>${times.toFixed(2)}×</td><td class="bar">${changeBar(times)}</td>` : '<td>–</td><td></td>';
-            return `<tr><td>${escape(entry.key)} <small>per ${escape(entry.unit ?? '')}</small></td>${compared}<td>${text(entry)}</td>${change}${trending ? `<td>${values.length > 2 ? sparkline(values) : ''}</td>` : ''}</tr>`;
+            return `<tr><td>${escape(entry.key)} <small>per ${escape(entry.unit ?? '')}</small></td>${compared}<td>${text(entry)}</td>${plain}${change}${trending ? `<td>${values.length > 2 ? sparkline(values) : ''}</td>` : ''}</tr>`;
         });
-        return `<h2>${escape(column.label)}</h2><div class="scroll"><table><thead><tr><th>Case</th>${base ? `<th>${escape(base.variant)}</th>` : ''}<th>Now</th>${base ? '<th>Speed</th><th class="bar">Slower | faster</th>' : ''}${trending ? '<th>Last runs</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+        return `<h2>${escape(column.label)}</h2><div class="scroll"><table><thead><tr><th>Case</th>${base ? `<th>${escape(base.variant)}</th>` : ''}<th>Now</th>${jobs ? '<th>Times plain</th>' : ''}${base ? '<th>Speed</th><th class="bar">Slower | faster</th>' : ''}${trending ? '<th>Last runs</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
     });
     const facts = [`commit ${report.commit}${report.dirty ? ' with changes' : ''}`, report.ref ? `compared with ${report.ref}` : '', `Node ${report.node}`, report.cpu, `load ${report.load.toFixed(1)} of ${report.cpus}`, `best of ${report.rounds} rounds`].filter(Boolean);
     return `<!DOCTYPE html>
