@@ -65,7 +65,7 @@ To add a job, copy a file of `jobs/` and list it in `scenarios/jobs.mjs`. A resu
 | `growth/*-request-reader` | The compiled stepper when a node without a compiled form reads each row |
 | `growth/work-*` | Load, save, compute the order, compile a long row, and step a row of bypassed nodes |
 
-The result is a table for each situation, with a chart in `bun run bench:report`. **Time is per node, so a flat line is good:** twice the nodes take twice the time. "Twice the size" says how many times longer the whole work takes on a graph twice as large, from the three largest sizes: 2 follows the size, 4 its square. From 3 it is marked `steep`. Large graphs no longer fit the processor's caches, so up to about 2.5 is normal. The mark informs and never fails a run.
+The result is a table for each situation, with a chart in `bun run bench:report`. **Time is per node, so a flat line is good:** twice the nodes take twice the time. "Twice the size" says how many times longer the whole work takes on a graph twice as large, from the three largest sizes: 2 follows the size, 4 its square. From 3 it is marked `steep`. Large graphs no longer fit the processor's caches, so up to about 2.5 is normal, and in Bun up to 3 at 10,000 nodes. The mark informs and never fails a run.
 
 With `--ref`, every case is also listed with its change. An older commit can be too slow for the large sizes: before `7a9b69ab`, compiling a row of 1000 took half a minute. Then name the sizes: `--filter "/^growth.*@(100|300)$/"`.
 

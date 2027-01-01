@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { listCases, RUNNER_SCENARIOS, runSuite, SCENARIOS } from '../bench/core/suite.mjs';
 import { loadLibrary } from '../bench/core/library.mjs';
 import { renderHtml } from '../bench/core/html.mjs';
-import { budgetVerdicts, curves, formatReport, merge, mismatches, ratio, slower } from '../bench/core/report.mjs';
+import { budgetVerdicts, curves, duration, formatReport, merge, mismatches, ratio, slower } from '../bench/core/report.mjs';
 
 const root = pathToFileURL(path.join(import.meta.dirname, '../../')).href;
 
@@ -69,6 +69,7 @@ test('sizes of one scenario become a curve, which says how the time grows', asyn
     assert.deepEqual([group, ...lines.map(({ line, doubling }) => `${line} ${doubling.toFixed(2)}`)], ['Rows', 'flat 2.00', 'square 4.00']);
     assert.match(formatReport(report, []), /square \|.*4\.0x, steep/);
     assert.match(renderHtml(report), /square, 1000 nodes: 1\.00 µs per node/);
+    assert.deepEqual([999.4, 999.7, 999800].map(duration), ['999 ns', '1.00 µs', '1.00 ms']);
     assert.deepEqual(mismatches(report), []);
     results.at(-1).check = 'other';
     assert.match(mismatches({ columns: [merge({ label: 'node:src', runs: [{ results }] })] })[0], /square@10000: another result than growth\/flat@10000/);

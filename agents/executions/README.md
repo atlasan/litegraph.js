@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2027-01-01 | [Growing graphs in the performance suite](2027-01-01-growth-curves.md) | 35 curves from 100 to 10,000 nodes with a table and a chart; only a row of bypassed nodes grows with its square |
 | 2026-12-31 | [Compiling long rows](2026-12-31-compile-long-rows.md) | A row of 1000 On Request nodes froze the compiled stepper for 34 s, one of 10,000 overflowed the stack; both fixed, same nodes compiled |
 | 2026-12-31 | [Values that a loop changes and reads](2026-12-31-loop-held-values.md) | `checkExecution` reports a running value that a loop cannot refresh, with a fix; when held values should show is decision 0018 |
 | 2026-12-31 | [Jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) | Five jobs with a "times plain" column; the one-operation Math nodes compile, about 4 times faster than the engine |
