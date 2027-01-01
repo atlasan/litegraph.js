@@ -55,6 +55,10 @@ With the settings off, `engine/*` against `LG/dev` was 0.96 to 1.17 times as fas
 
 The random graphs leave out nodes that count their runs, such as Average. Such a node ran a second time in a step when the same value was sent twice; with skipping it does not. That is in the guide and has a test.
 
+The local CI on a clean clone, before the merge into `LG/dev`:
+
+`Local-CI: pass a14b41f node22.23.4 jest 2621/2623 int 376/381 browser 55/55 execution parity 5/5 snapshot ok pack bun 11/11, node 11/11 bun 376/381 perf 38/38`
+
 ## Left open
 
 - Whether the runner should turn these on by default. The numbers say it depends on the workflow.
