@@ -175,6 +175,7 @@ class MixedPart {
         for (const node of graph._nodes) if (node.mode === LiteGraph.ON_EVENT || node.mode === LiteGraph.ON_TRIGGER) this.reasons.set(node, `mode ${LiteGraph.NODE_MODES[node.mode] ?? node.mode}`);
         this.build();
         graph._compiled = this;
+        LiteGraph.ExecutionEngine._unsettle(); // the engine no longer sees every change
     }
 
     takesTurn(node) { return !!node.onExecute && (node.mode === this.LiteGraph.ALWAYS || node.mode === this.LiteGraph.BYPASS); }
@@ -552,7 +553,10 @@ class MixedPlan {
         }
     }
 
-    release() { for (const { graph } of this.parts) graph._compiled = null; }
+    release() {
+        for (const { graph } of this.parts) graph._compiled = null;
+        this.LiteGraph.ExecutionEngine._unsettle();
+    }
 
     runs(node) { return this.parts.some((part) => !part.stale && part.compiler.outputs.has(node)); }
 

@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2027-01-01 | [Skipping what did not change, and pure nodes on request](2027-01-01-skip-unchanged-and-pure-on-request.md) | Two settings, off: a step passes by On Request nodes that nothing changed, and pure nodes run only when read while the document keeps its modes; both in the runner |
 | 2027-01-01 | [Bypassed rows, readers on the engine and steady budgets](2027-01-01-bypassed-rows-and-engine-readers.md) | Rows of bypassed nodes grow with their length; On Request nodes compile for a reader on the engine; each allocation case has its own process |
 | 2027-01-01 | [Editing around widget inputs](2027-01-01-widget-input-editing.md) | Links dropped on widgets, new nodes that take the input's value and are selected, one value editor |
 | 2027-01-01 | [Growing graphs in the performance suite](2027-01-01-growth-curves.md) | 35 curves from 100 to 10,000 nodes with a table and a chart; only a row of bypassed nodes grows with its square |

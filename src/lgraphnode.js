@@ -769,10 +769,11 @@ export class LGraphNode {
         if (!links?.length) return;
         // a new data version on the links: the ancestors model re-runs pure consumers only on newer data
         const version = ++ExecutionEngine._version;
-        const graphLinks = this.graph.links;
+        const graphLinks = this.graph.links, skips = ExecutionEngine._regime > 0;
         for (let index = 0; index < links.length; index++) {
             const link = graphLinks[links[index]];
             if (!link) continue;
+            if (skips && ExecutionEngine.isNewValue(link.data, data)) ExecutionEngine._newValue(link, this.graph, version);
             link.data = data;
             link._data_version = version;
         }
@@ -1267,6 +1268,7 @@ export class LGraphNode {
         }
         this.mode = modeTo;
         ExecutionEngine._wiring++;
+        ExecutionEngine._unsettle();
         return true;
     }
 
