@@ -842,18 +842,17 @@ defineDataNode("objects/get_path", {
     return [value, value !== undefined];
 });
 
-// Volatile (FLW-02): they read time, randomness, outside state or the UI; kept undeclared and ALWAYS until
-// checked in a browser (declare them with { pure: "volatile" }, flows step 4):
-// objects/evaluate, objects/event_function, objects/method_widget, objects/property_widget, objects/json_editor.
-// Pure-ish, left undeclared: objects/get_property, objects/object_keys, objects/properties read an object
-// that another node may mutate in place without a new data stamp (audit §2).
-// Side effects, kept ALWAYS: objects/set_property, objects/merge_objects.
+// Volatile: they only read, but another node may change the object in place without a new data stamp.
+LiteGraph.declareNodeExecution(["objects/get_property", "objects/object_keys"], { pure: "volatile" });
+// Kept ALWAYS: objects/set_property and objects/merge_objects write; objects/evaluate, event_function and
+// method_widget run code; property_widget and json_editor show a value on the node.
 
 LiteGraph.packs.close("litegraph/objects");
 
 // editors and inspectors with their own controls
 LiteGraph.packs.open({ id: "litegraph/object-tools", version: LiteGraph.VERSION, title: "Object tools", description: "Pick a property from a list, list the keys of an object and edit JSON on the node.", tags: ["object", "json", "editor"], tier: "extended", builtin: true });
 LiteGraph.registerNodeType("objects/properties", objProperties);
+LiteGraph.declareNodeExecution(["objects/properties"], { pure: "volatile" });
 LiteGraph.registerNodeType("objects/property_widget", objPropertyWidget);
 LiteGraph.registerNodeType("objects/json_editor", ObjectEditorNode);
 LiteGraph.packs.close("litegraph/object-tools");

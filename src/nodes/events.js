@@ -437,6 +437,10 @@ class Stepper {
         if (wired) this._wiredIndex = index;
         else this.properties.index = index;
     }
+
+    publishHeld() {
+        this.setOutputData(0, this.isInputConnected(0) ? this._wiredIndex : this.properties.index);
+    }
 }
 LiteGraph.registerNodeType("events/stepper", Stepper);
 
@@ -832,6 +836,10 @@ class SemaphoreEvent {
     }
 
     onExecute() {
+        this.publishHeld();
+    }
+
+    publishHeld() {
         this.setOutputData(2, this._ready);
         this.boxcolor = this._ready ? "#9F9" : "#FA5";
     }
@@ -889,7 +897,7 @@ class DataStore {
     static def = {
         display_name: "Data Store",
         description: "Keep a value until an event replaces it.",
-        usage: "Connect data and send assign to keep its current value. The store button does the same. The value is saved with the graph; turn serialize off to leave it out. When a loop changes the value and reads it again, set the mode to On Request; in Always mode the output follows once per frame.",
+        usage: "Connect data and send assign to keep its current value. The store button does the same. The output has the new value at once, also within a loop. The value is saved with the graph; turn serialize off to leave it out.",
         search_aliases: ["memory", "capture", "hold", "latch value"],
         properties: {
             data: { default: null, type: "object", description: "The kept value." },
@@ -918,6 +926,10 @@ class DataStore {
 
     onExecute() {
         this._last_value = this.getInputData(0);
+        this.publishHeld();
+    }
+
+    publishHeld() {
         this.setOutputData(0, this.properties.data);
     }
 
@@ -1515,10 +1527,14 @@ LiteGraph.defineNodeType("events/throttle", {
     onStop() { this.release(); },
 });
 
-// declaration pass (flows track): nodes that only react to events (no onExecute)
-LiteGraph.declareNodeExecution(["events/once", "events/waitAll", "events/filter", "events/log"], { default_mode: LiteGraph.ON_EVENT });
-// Kept ALWAYS: counter, semaphore, stepper, switch and branch read data or count steps in onExecute,
-// and basic/data_store mirrors its value there; ON_EVENT would stop that.
+// nodes that only react to events (no onExecute): nothing to do in a step
+LiteGraph.declareNodeExecution([
+    "events/once", "events/waitAll", "events/filter", "events/log", "events/sequence", "events/dispatcher",
+    "events/custom_event", "events/call_event", "events/bind_event", "events/on_stop", "events/on_pause", "events/on_resume",
+], { default_mode: LiteGraph.ON_EVENT });
+// Kept ALWAYS: nodes that follow a value or the clock in each step (switch, branch, change, the edges, timer,
+// delay, ...), and nodes that keep one (counter, semaphore, stepper, data_store, ...): their outputs are also
+// there for a host and for the next step.
 
 LiteGraph.packs.close("litegraph/events");
 

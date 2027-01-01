@@ -1718,6 +1718,9 @@ class LGMIDIKeys {
 }
 LiteGraph.registerNodeType("midi/keys", LGMIDIKeys);
 
+// nodes that only react to events (no onExecute)
+LiteGraph.declareNodeExecution(["midi/filter", "midi/keys", "midi/output", "midi/show"], { default_mode: LiteGraph.ON_EVENT });
+
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("midi/", ["browser", "midi"]);
 

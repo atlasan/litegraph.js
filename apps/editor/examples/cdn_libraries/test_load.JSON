@@ -55,7 +55,7 @@
    ],
    "flags": {},
    "order": 2,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "search",

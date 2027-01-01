@@ -866,9 +866,10 @@ export class LGraphNode {
         const rules = ExecutionEngine.rulesFor(this.graph);
         if (!rules.legacy) {
             // a forced pull runs the origin once per frame or call (or again on newer input data); under
-            // the ancestors model only ON_REQUEST origins: ALWAYS nodes give this frame's value
-            // a node that ticks (Timer, Delay) is never re-run by a pull
-            if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || (rules.refresh !== "ancestors" && !ExecutionEngine.declarationOf(node)?.ticks)) ExecutionEngine.ensureFresh(node);
+            // the ancestors model only ON_REQUEST origins and the ALWAYS ones an event refreshes: the
+            // others give this frame's value; a node that ticks (Timer, Delay) is never re-run by a pull
+            if (rules.refresh === "ancestors") ExecutionEngine.refreshOrigin(node);
+            else if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || !ExecutionEngine.declarationOf(node)?.ticks) ExecutionEngine.ensureFresh(node);
             return link.data;
         }
 
@@ -1421,7 +1422,7 @@ export class LGraphNode {
         if (!(LiteGraph._dispatch_depth > 0) && this.graph) {
             // a host call is an event entry: under refresh "ancestors" its data is pulled first, as for a delivered event
             return this._dispatchEvent(() => {
-                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pull(this);
+                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pullForEvent(this);
                 return this.actionDo(action, param, options, action_slot);
             });
         }
@@ -1454,6 +1455,7 @@ export class LGraphNode {
             } else {
                 this.doUpdateBindedInputProperties();
                 this.processCallbackHandlers("onAction", { def_cb: this.onAction }, action, param, options, action_slot);
+                if (!rules.legacy) ExecutionEngine.publishHeld(this, action);
                 this.doUpdateBindedOutputProperties();
             }
             this.action_call = options.action_call;

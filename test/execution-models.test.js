@@ -576,8 +576,9 @@ describe('checkExecution and the badge (step 14)', () => {
             'a sum and its reader in a Sequence': ({ loop, store, add }) => { const steps = add('events/sequence'), rec = add('exm/sees'), sum = add('math/add'); loop.connect(LOOP.index, sum, 1); store.connect(0, sum, 0); sum.connect(0, store, 0); loop.connect(LOOP.do, steps, 0); steps.connect(0, store, 1); steps.connect(1, rec, 0); store.connect(0, rec, 1); return [() => rec.seen, [0, 1, 3, 6]]; },
             'read when the loop is completed': ({ loop, store, add }) => { const rec = add('exm/sees'); loop.connect(LOOP.index, store, 0); loop.connect(LOOP.do, store, 1); loop.connect(LOOP.completed, rec, 0); store.connect(0, rec, 1); return [() => rec.seen, [3]]; },
         };
-        const build = (wire, model = 'ancestors', type = 'basic/data_store') => {
+        const build = (wire, model = 'ancestors', type = 'basic/data_store', values = 'next-step') => {
             const g = graph(model);
+            g.config.always_values = values; // reported only for graphs with the timing from before
             g.catch_errors = false;
             const add = (name, props) => make(g, name, props);
             const start = add('basic/const', { value: 0 }), count = add('basic/const', { value: 4 }), loop = add('logic/CycleFOR'), store = add(type);
@@ -614,12 +615,23 @@ describe('checkExecution and the badge (step 14)', () => {
             expect(fixed.g.applyExecutionModelModes()).toBe(0);
         });
 
+        test.each(Object.keys(shapes))('%s: right in every mode with values at once, and nothing to report', (name) => {
+            for (const mode of [LiteGraph.ALWAYS, LiteGraph.ON_REQUEST, LiteGraph.ON_EVENT]) {
+                const now = build(shapes[name], 'ancestors', 'basic/data_store', 'at-once');
+                now.store.mode = mode;
+                expect([mode, issuesOf(now.g)]).toEqual([mode, []]);
+                expect([mode, now.run()]).toEqual([mode, now.expected]);
+                expect(now.drops).toEqual([]);
+            }
+        });
+
         test('On Event is reported too, and so is a stale condition of While', () => {
             const event = build(shapes['a running sum']);
             event.store.mode = LiteGraph.ON_EVENT;
             expect(issuesOf(event.g)[0].message).toContain('On Event mode');
 
             const g = graph('ancestors');
+            g.config.always_values = 'next-step';
             const loop = make(g, 'logic/CycleWHILE'), store = make(g, 'basic/data_store'), more = make(g, 'math/increment'), below = make(g, 'math/less_than');
             below.setProperty('B', 3);
             store.properties.data = 0;
@@ -662,6 +674,7 @@ describe('checkExecution and the badge (step 14)', () => {
 
         test('a node that sends events gets advice, not a fix; a type of your own can declare `holds`', () => {
             const g = graph('ancestors');
+            g.config.always_values = 'next-step';
             const loop = make(g, 'logic/CycleFOR'), gate = make(g, 'events/semaphore'), rec = make(g, 'exm/sees');
             loop.connect(0, gate, 1); loop.connect(0, rec, 0); gate.connect(2, rec, 1);
             expect(issuesOf(g)[0].fix).toBeDefined(); // no event output is connected
@@ -678,10 +691,16 @@ describe('checkExecution and the badge (step 14)', () => {
             expect(issuesOf(g)).toEqual([]);
             loop.connect(0, keeps, 0);
             expect(issuesOf(g).map((issue) => issue.node)).toEqual([keeps]);
+            // with values at once a type that has no publishHeld() is still reported
+            g.config.always_values = 'at-once';
+            expect(issuesOf(g).map((issue) => issue.node)).toEqual([keeps]);
+            keeps.publishHeld = () => {};
+            expect(issuesOf(g)).toEqual([]);
         });
 
         test('the document\'s problems offer the fix, one undo step, also inside a subgraph', () => {
             const g = graph('ancestors');
+            g.config.always_values = 'next-step';
             make(g, 'basic/const'); // the first change is the first history entry
             const inner = make(g, 'graph/subgraph').subgraph;
             const parts = { g: inner, add: (name) => make(inner, name), loop: make(inner, 'logic/CycleFOR'), store: make(inner, 'basic/data_store') };

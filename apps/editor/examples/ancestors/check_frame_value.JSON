@@ -106,7 +106,7 @@
     "sequenceCompact": true
    },
    "order": 5,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",
