@@ -26,7 +26,9 @@ Node.js 22, single runs on a machine in use.
 | Old against new code on 2799 random graphs with mixed modes, events and feedback | The same nodes compiled and the same steps in every region |
 | Four new tests on rows of 10,000 nodes | Pass; they count lookups per node instead of time. Three ran on the old code too and failed there |
 
-The local CI on a clean clone has not run; it belongs to the merge into `LG/dev`.
+The local CI on a clean clone, before the merge into `LG/dev` (2027-01-01):
+
+`Local-CI: pass 6a0ee18 node22.23.4 jest 2606/2608 int 354/359 browser 55/55 execution parity 5/5 snapshot ok pack bun 11/11, node 11/11 bun 354/359 perf 38/38`
 
 The reason shown for a node on the engine can differ where two are true: in 9 of the 2799 graphs one node now says "a node on the engine reads it on request" instead of "runs on request, with state, on data from the engine".
 
