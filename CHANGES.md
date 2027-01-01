@@ -3,6 +3,9 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **[Layout](docs/guide.md#layout-and-the-node-palette)** arranges a selection or the contents of a frame, aligns centers, distributes gaps and previews suggested groups. A new node finds free space on overlap by default. Switch this off in Options or use Find space on demand.
+* **Fixed nodes stay put.** Pinned and locked nodes no longer initiate alignment, attract guides or create changes and undo steps when a move is blocked.
+
 * **Widget inputs are quicker to wire.** [Guide](docs/guide.md#automatic-input-widgets) · [Record](agents/executions/2027-01-01-widget-input-editing.md)
   * Drop a link on a widget without a socket: it gets an input and is connected. Setting `LiteGraph.Canvas.LinkDropOnWidget` (off; on in the example editor).
   * A constant or control added from an input starts with the value the input had. Setting `LiteGraph.Canvas.NewNodeTakesValue` (on). Node types declare it with `static outputProperties`.

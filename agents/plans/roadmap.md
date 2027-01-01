@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2026-12-31 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds 0.18.3-rc.6; `master` is at 0.18.3-rc.5 ([current priorities](#current-priorities))
+> **Updated** 2027-01-01 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds 0.18.3-rc.6; `master` is at 0.18.3-rc.5 ([current priorities](#current-priorities))
 
 This is the single place for the current status of planned work.
 
@@ -46,6 +46,8 @@ Quality of life: the mixed-selection inspector (Q5), presets and settings profil
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
+
+**Layout and organization** (2027-01-01, `LG/dev_layout_organization`) implements the first [cards](2027-01-01-layout-organization.md) for scoped arrangement, alignment, automatic placement and previews of new spatial groups. Fixed nodes stay out of snapping, movement and history. Later cards cover per-group persistent membership, recursive layout, configurable restructuring and Jump paths. [Audit](../audits/2027-01-01-layout-organization.md) · [Guide](../../docs/guide.md#layout-and-the-node-palette)
 
 **Performance** (2026-12-31, merged into `LG/dev`): a [suite](../../tools/bench/README.md) for the engine, canvas and runner on every runtime (DEV-02, M2), and faster steps, edits, loading, undo and drawing without a change in behaviour ([record](../executions/2026-12-30-performance.md), [follow-up](../executions/2026-12-30-performance-follow-up.md), [audit](../audits/2026-12-30-performance.md)). The follow-up fixed the loss of nodes past 1000 on load, shrank undo entries, and added a spare worker and compiled steps to the runner and performance steps to the local CI. A spare worker is now the default, and step rates, compile scopes and runner executables are options ([record](../executions/2026-12-31-step-rates-and-compile-scope.md)). The suite now also compares graphs with plain code, and the one-operation Math nodes compile ([record](../executions/2026-12-31-plain-code-comparison.md)). It also shows how time grows with the graph ([record](../executions/2027-01-01-growth-curves.md)). Next: the [proposals](2026-12-30-performance-next.md).
 

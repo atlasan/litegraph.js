@@ -72,13 +72,12 @@ export function quickNodeKeys(canvas = null) {
 function placeQuickNode(canvas, key, pos) {
     const type = quickNodeKeys(canvas)[String(key).toLowerCase()];
     if (typeof type !== "string" || !canvas.graph) return null;
-    let node = null;
-    canvas.graph.transact("quickNode", () => {
-        node = LiteGraph.createNode(type);
-        if (!node) return;
-        node.pos = [pos[0], pos[1] + LiteGraph.NODE_TITLE_HEIGHT]; // the title bar starts at the click
-        if (canvas.graph.config?.align_to_grid || canvas.align_to_grid) node.alignToGrid?.();
-        if (!canvas.graph.add(node)) node = null;
+    const node = LiteGraph.LGraphCanvas._insertNode(canvas, "quickNode", () => {
+        const added = LiteGraph.createNode(type);
+        if (!added) return null;
+        added.pos = [pos[0], pos[1] + LiteGraph.NODE_TITLE_HEIGHT]; // the title bar starts at the click
+        if (canvas.graph.config?.align_to_grid || canvas.align_to_grid) added.alignToGrid?.();
+        return canvas.graph.add(added);
     });
     if (node) canvas.selectNodes([node]);
     canvas.setDirty(true, true);
@@ -104,12 +103,14 @@ const first = (ctx) => ctx.selectedNodes[0];
 /** moves the whole selection (nodes, groups, reroutes) one grid step; nodes snap to the grid first */
 function moveSelection(ctx, dx, dy) {
     const grid = LiteGraph.CANVAS_GRID_SIZE;
-    for (const node of ctx.selectedNodes) node.alignToGrid();
+    const nodes = ctx.selectedNodes.filter(node => !LiteGraph.isPositionLocked(node));
+    for (const node of nodes) node.alignToGrid();
     if (typeof ctx.canvas.moveSelected === "function") {
         ctx.canvas.moveSelected(dx * grid, dy * grid);
         return;
     }
-    for (const node of ctx.selectedNodes) {
+    if (!nodes.length) return;
+    for (const node of nodes) {
         node.pos[0] += dx * grid;
         node.pos[1] += dy * grid;
         node.processCallbackHandlers("onMoved", { def_cb: node.onMoved });
@@ -150,7 +151,8 @@ function selectSibling(ctx, step) {
 }
 
 const move = (id, label, dx, dy, combo) => ({
-    command: { id, label, category: "selection", when: (ctx) => hasAnySelection(ctx) && !ctx.canvas.read_only, mutatesGraph: true, run: (ctx) => moveSelection(ctx, dx, dy) },
+    command: { id, label, category: "selection", when: (ctx) => hasAnySelection(ctx) && !ctx.canvas.read_only &&
+        (ctx.selectedItems ?? ctx.selectedNodes).some(item => !LiteGraph.isPositionLocked(item)), mutatesGraph: true, run: (ctx) => moveSelection(ctx, dx, dy) },
     binding: { combo, commandId: id, allowRepeat: true },
 });
 

@@ -2428,6 +2428,19 @@ export class LiteGraphClass {
         return p[0] >= bb[0][0] && p[1] >= bb[0][1] && p[0] <= bb[1][0] && p[1] <= bb[1][1];
     }
 
+    /** A position lock also applies to the spatial contents of a locked frame. */
+    isPositionLocked(item, includeGroups = true) {
+        const fixed = (entry) => entry?.flags?.pinned || entry?.flags?.locked || entry?.locked === true ||
+            entry?.extra_fields?.locked || entry?.extra_fields?.flags?.locked || entry?.extra_fields?.flags?.pinned;
+        if (fixed(item)) return true;
+        return includeGroups && !!item?.graph?._groups?.some(group => {
+            if (group === item || !fixed(group)) return false;
+            if (item instanceof this.LGraphGroup) return this.isBoundingInsideRectangle(item._bounding, ...group._bounding);
+            if (!item.getBounding) return !!item.pos && this.isInsideRectangle(...item.pos, ...group._bounding);
+            return this.overlapBounding(group._bounding, item.getBounding(), -this.LGraphGroup.opts.inclusion_distance);
+        });
+    }
+
     // bounding overlap, format: [ startx, starty, width, height ]
     overlapBounding(a, b, add) {
         add = add || 0;

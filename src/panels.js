@@ -2392,13 +2392,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         if (node.graph?._subgraph_node) panel.addRow({ name: "path", label: "Path", value: String(node.getPath?.() ?? ""), info: { type: "string", readonly: true } });
         panel.addRow({
             name: "pos", label: "Position", value: [...node.pos], info: { type: "vec2", precision: 0 },
-            commit: (v) => commitEdit("Move node", () => { node.pos[0] = v[0]; node.pos[1] = v[1]; }),
-            preview: (v) => previewEdit("Move node", () => { node.pos[0] = v[0]; node.pos[1] = v[1]; }),
+            commit: (v) => !LiteGraph.isPositionLocked(node) && commitEdit("Move node", () => { node.pos[0] = v[0]; node.pos[1] = v[1]; }),
+            preview: (v) => !LiteGraph.isPositionLocked(node) && previewEdit("Move node", () => { node.pos[0] = v[0]; node.pos[1] = v[1]; }),
         });
         panel.addRow({
             name: "size", label: "Size", value: [...node.size], info: { type: "vec2", precision: 0, min: 0 },
-            commit: (v) => commitEdit("Resize node", () => node.setSize(v)),
-            preview: (v) => previewEdit("Resize node", () => node.setSize(v)),
+            commit: (v) => !LiteGraph.isPositionLocked(node) && commitEdit("Resize node", () => node.setSize(v)),
+            preview: (v) => !LiteGraph.isPositionLocked(node) && previewEdit("Resize node", () => node.setSize(v)),
         });
         const swatches = Object.values(LGraphCanvas.node_colors).map((c) => c.bgcolor);
         panel.addRow({ name: "bgcolor", label: "Body colour", value: node.bgcolor ?? "", info: { type: "color", presets: swatches, clearable: true }, commit: (v) => edit("Edit colour", () => { if (v) node.bgcolor = v; else delete node.bgcolor; }) });

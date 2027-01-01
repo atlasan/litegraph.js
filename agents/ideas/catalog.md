@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-12-25 · **Kind** idea catalog · **Status** living
+> **Updated** 2027-01-01 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -378,6 +378,9 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | GRP-06 | Better drag and resize: handles on every edge and corner, snapping, fit to nodes, locked groups | P10 | core | M | ref | seed |
 | GRP-07 | Reroute audit: ComfyUI 0.4 and 1.0 round trips, legacy `Reroute` nodes, reroutes in subgraphs, tests | P10 | core | S | adapt | promoted: [plan](../plans/2026-12-19-reroutes-and-wire-editing.md), R0–R9 done; [extension split](../plans/2026-12-19-reroutes-extension-and-settings-files.md) |
 | GRP-08 | Group actions: collapse, select contents, convert to subgraph, align contents | P10 | ext | M | ref | seed |
+| GRP-09 | Arrange, align and find space while preserving groups and locks | P10 | ext | M | ref | promoted · [A1–A3, B1–B3](../plans/2027-01-01-layout-organization.md) |
+| GRP-10 | Spatial or persistent membership per group, conversion previews and recursive layout | P10 | core | L | ref | investigated · [A4 and B1](../plans/2027-01-01-layout-organization.md#later-cards-and-dependencies) |
+| GRP-11 | Suggest branch frames, then review optional restructuring and navigate the hierarchy | P10 | ext | L | ref | promoted · [C1, later C2–C3](../plans/2027-01-01-layout-organization.md) |
 
 ## Human feedback: examples, nodes and authoring (`HMD`)
 

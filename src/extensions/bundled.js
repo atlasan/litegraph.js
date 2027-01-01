@@ -6,6 +6,7 @@ import { quickConnectExtension } from "./quick_connect.js";
 import { subgraphToolsExtension } from "./subgraph_tools.js";
 import { nodePacksExtension } from "./node_packs.js";
 import { viewToolsExtension } from "./view_tools.js";
+import { layoutExtension } from "./layout_organization.js";
 import { nodePinExtension } from "./node_pin.js";
 import { reroutesExtension } from "./reroutes.js";
 import { linkToolsExtension } from "./link_tools.js";
@@ -29,6 +30,7 @@ export const BUNDLED_EXTENSIONS = [
     subgraphToolsExtension,
     nodePacksExtension,
     viewToolsExtension,
+    layoutExtension,
     nodePinExtension,
     reroutesExtension,
     linkToolsExtension,
