@@ -236,6 +236,23 @@ class MixedPart {
         return this.position.get(target) <= this.position.get(node) ? "an output is a feedback link" : null;
     }
 
+    /** the compiled ALWAYS nodes that an event refreshes before it reads them, directly or through others */
+    findEventData() {
+        const { ExecutionEngine } = this.LiteGraph, found = new Set();
+        if (!ExecutionEngine.valuesAtOnce(this.graph)) return found;
+        const open = this.graph._nodes.filter((node) => (node.inputs ?? []).some((input) => input.link != null && isEventSlot(input, this.LiteGraph)));
+        const seen = new Set(open);
+        while (open.length) for (const node of this.origins(open.pop())) {
+            if (seen.has(node)) continue;
+            const refreshed = ExecutionEngine.refreshedByEvents(node);
+            if (!refreshed && !this.onRequest(node)) continue;
+            seen.add(node);
+            open.push(node);
+            if (refreshed && this.compiled.has(node)) found.add(node);
+        }
+        return found;
+    }
+
     leave(node, reason) {
         this.compiled.delete(node);
         this.reasons.set(node, reason);
@@ -276,6 +293,10 @@ class MixedPart {
         /** nodes that engine nodes can give other data within one step, directly or through on-request nodes */
         this.fed = new Set();
         for (const node of this.findLateReaders()) this.leave(node, "an input is a feedback link");
+        for (const node of this.findEventData()) this.leave(node, "an event reads its current value");
+        // the engine asks an On Event node that holds a value for its first one (ExecutionEngine.requestOrigins)
+        const { ExecutionEngine, ON_EVENT } = this.LiteGraph;
+        for (const node of [...this.compiled]) if (this.origins(node).some((origin) => origin.mode === ON_EVENT && ExecutionEngine.showsHeld(origin))) this.leave(node, "reads a value kept On Event");
         this.spread(this.graph._nodes.filter((node) => !this.compiled.has(node)));
         for (;;) {
             const refused = this.tryRegions();
@@ -381,6 +402,14 @@ class MixedPart {
     /** the regions look after their own nodes: one that is edited gives the step back to the engine */
     current() { return !this.stale && this.rest.current(); }
 
+    /** true for a compiled node that ran: the engine has no memo of that until handOver() */
+    hasRun(node) {
+        return !this.stale && this.compiled.has(node) && this.regions.some((region) => {
+            const at = region.ran ? region.runs.indexOf(node) : -1;
+            return at >= 0 && at < region.done;
+        });
+    }
+
     /**
      * Gives the graph back to the engine, which then knows what ran in this step already. The engine
      * calls it with a node it is about to run: one that is compiled, or that nothing could run, was changed.
@@ -418,6 +447,7 @@ class MixedPlan {
         this.graph = graph;
         this.scope = scope;
         this.model = ExecutionEngine.modelNameFor(graph);
+        this.atOnce = ExecutionEngine.valuesAtOnce(graph);
         this.parts = [];
         this.issues = [];
         this.add(graph, ExecutionEngine.rulesFor(graph), new Map());
@@ -460,7 +490,7 @@ class MixedPlan {
         return keep;
     }
 
-    isCurrent() { return this.LiteGraph.ExecutionEngine.modelNameFor(this.graph) === this.model && this.parts.every((part) => part.current()); }
+    isCurrent() { const { ExecutionEngine } = this.LiteGraph; return ExecutionEngine.modelNameFor(this.graph) === this.model && ExecutionEngine.valuesAtOnce(this.graph) === this.atOnce && this.parts.every((part) => part.current()); }
 
     step(timing) {
         for (const { graph, nodes } of this.parts) graph._step_nodes = nodes;

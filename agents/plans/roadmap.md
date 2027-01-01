@@ -47,6 +47,8 @@ Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestur
 
 ### Recent tracks
 
+**Always mode and default modes (2027-01-01), done:** values that an event changes show at once in new graphs, and every built-in node starts in the mode that suits it ([decision 0018](../memories/decisions/0018-when-held-values-show.md), [record](../executions/2027-01-01-always-mode-and-default-modes.md)).
+
 **Performance** (2026-12-31, merged into `LG/dev`): a [suite](../../tools/bench/README.md) for the engine, canvas and runner on every runtime (DEV-02, M2), and faster steps, edits, loading, undo and drawing without a change in behaviour ([record](../executions/2026-12-30-performance.md), [follow-up](../executions/2026-12-30-performance-follow-up.md), [audit](../audits/2026-12-30-performance.md)). The follow-up fixed the loss of nodes past 1000 on load, shrank undo entries, and added a spare worker and compiled steps to the runner and performance steps to the local CI. A spare worker is now the default, and step rates, compile scopes and runner executables are options ([record](../executions/2026-12-31-step-rates-and-compile-scope.md)). The suite now also compares graphs with plain code, and the one-operation Math nodes compile ([record](../executions/2026-12-31-plain-code-comparison.md)). It also shows how time grows with the graph ([record](../executions/2027-01-01-growth-curves.md)). Next: the [proposals](2026-12-30-performance-next.md).
 
 **Tool panels and execution trace (2026-12-30), done:** Selection Inspector, Node Presets, Settings Profiles, Problems Panel and Execution Trace, each a bundled extension with its own settings (X-11, X-12, X-14, USE-34). [Record](../executions/2026-12-30-tool-panels-and-trace.md)
@@ -100,7 +102,6 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
 | REL-1 | Merge the rc.6 pull request into `master` and tag `v0.18.3-rc.6`? | Yes, after a look at the changed defaults in [CHANGES](../../CHANGES.md) | Finishing 0.18.3 |
-| EXE-1 | Should Data Store, Stepper and Semaphore show a new value at once, instead of when they run next? May graphs saved before change too? | Yes for new graphs, with a setting; saved graphs keep their timing ([0018](../memories/decisions/0018-when-held-values-show.md)) | Right running values without a mode to know; until then `checkExecution` reports them |
 | FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
 
 **Allow a removal**

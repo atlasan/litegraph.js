@@ -400,6 +400,8 @@ class CDNLibrarySelector {
 // Register the node
 LiteGraph.registerNodeType("libraries/selector", CDNLibrarySelector);
 
+LiteGraph.declareNodeExecution(["libraries/search_CDN_lib"], { default_mode: LiteGraph.ON_EVENT }); // only reacts to events
+
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("libraries/", ["network"]);
 

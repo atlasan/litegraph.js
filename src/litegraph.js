@@ -474,7 +474,7 @@ export class LiteGraphClass {
         }
         const slots = (value) => Array.isArray(value) ? value.map((slot) => Object.freeze({ ...slot })) : null;
         const words = (value) => [...new Set(list(value).filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase()).filter(Boolean))];
-        const execution = ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution);
+        const execution = ExecutionEngine.normalizeDeclaration(own.execution ? { ...own.execution, ...(Object.hasOwn(base_class, "execution") ? base_class.execution : null) } : base_class.execution);
         const packOf = this.packs?.packOf(type) ?? null;
         const packTags = packOf ? (this.packs.get(packOf.id)?.tags ?? []) : [];
         return Object.freeze({
@@ -613,7 +613,8 @@ export class LiteGraphClass {
 
     /**
      * Declares the execution needs of registered node types without editing their classes
-     * (`static def.execution` is the in-class form). Recomputes their definitions.
+     * (`static def.execution` is the in-class form; what is declared here is added to it, and wins).
+     * Recomputes their definitions.
      * @param {string|string[]} types
      * @param {object} execution - {models, modes, default_mode, emit, ticks, pure, loop, immediate_inputs}
      */
@@ -1240,6 +1241,7 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Execution.InvalidData", name: "When a node gets data it cannot use", type: "combo", options: [{ text: "Clear its result and go on", value: "recover" }, { text: "Use its fallback value", value: "fallback" }, { text: "Stop the graph", value: "stop" }], default: "recover", tooltip: "recover: the node publishes nothing until it gets a usable value; fallback: it goes on with its documented replacement; stop: the graph stops. A graph (config.on_invalid_data) or a node (on_invalid) can choose for itself, within what the host allows." });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventDepth", name: "Deepest nesting of actions and executions in one event chain", default: 256, type: "number", min: 1, max: 100000, step: 1, tooltip: "An event chain (actions that trigger actions) nested deeper than this is stopped and reported, so a loop cannot freeze the page." });
             this.settings.define({ id: "LiteGraph.Execution.MaxEventPasses", name: "Passes that deliver queued inner events at a subgraph or function boundary", default: 64, type: "number", min: 1, max: 100000, step: 1, tooltip: "Events sent inside a subgraph or function are delivered in passes; after this many passes with events still queued, the rest are dropped and reported." });
+            this.settings.define({ id: "LiteGraph.Execution.AlwaysValues", name: "When Always nodes show a changed value", type: "combo", options: [{ text: "As the graph says (new graphs: at once)", value: "document" }, { text: "At once, in all graphs", value: "at-once" }, { text: "In the next step, in all graphs", value: "next-step" }], default: "document", tooltip: "An event can change a value in the middle of a step: a Data Store in a loop, for example. At once: what reads it after that gets the new value. In the next step: it gets the old one until the node has its next turn. Each graph keeps its own choice (Options, Graph tab); graphs saved before this choice existed show values in the next step." });
             this.settings.define({ id: "LiteGraph.Execution.AllowAnyMode", name: "Allow node modes their type declares invalid", default: false, tooltip: "Each node type declares the modes it supports under each execution model; others are refused with the reason. On: any mode is accepted, for experiments." });
             this.settings.define({ id: "LiteGraph.Node.PinStyle", name: "Node pin (title box) style", type: "combo", options: [{ text: "Classic", value: "classic" }, { text: "By mode and run state", value: "modes" }], default: "classic", tooltip: "classic: as before. modes: shape and colour by node mode, with run state rings (needs the node_pin extension; otherwise classic)." });
             this.settings.define({ id: "LiteGraph.Node.TitleQuickMenu", name: "Right-click on a node title opens the pin quick menu", default: false, tooltip: "The pin (title box) always opens it when an extension contributes items; \"More…\" opens the full node menu." });

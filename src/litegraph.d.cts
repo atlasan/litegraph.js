@@ -843,6 +843,8 @@ export declare class LGraph {
     getExecutionRules(): ExecutionModel;
     /** sets the root's config.execution in one undo step; throws for an unknown model */
     setExecutionModel(name: string): boolean;
+    /** sets the root's config.always_values in one undo step: when ALWAYS nodes show a value that changes within a step ("at-once" in new graphs); the setting LiteGraph.Execution.AlwaysValues can overrule it */
+    setAlwaysValues(choice: 'at-once' | 'next-step'): boolean;
     /** Await asynchronous cleanup returned by stop/removal callbacks. */
     whenIdle(): Promise<this>;
     stopAsync(options?: { dropQueued?: boolean }): Promise<this>;
@@ -3616,9 +3618,10 @@ export interface NodeExecutionDeclaration {
     branches?: boolean;
     /** a loop: checkExecution reports it without a body */
     loop?: boolean;
-    /** its actions (all, or those of the named inputs) change a value it holds, and its outputs follow only
-     * when it runs next: checkExecution reports it when a loop changes and reads it. A data cycle through
-     * such a node is a running value, not an error */
+    /** its actions (all, or those of the named inputs) change a value it holds. Give the node a `publishHeld()`
+     * that sets its outputs, and they follow at once; without it they follow when the node runs next, and
+     * checkExecution reports it when a loop changes and reads it. A data cycle through such a node is a
+     * running value, not an error */
     holds?: boolean | readonly string[];
     /** action inputs delivered immediately even under deferred models ("break") */
     immediate_inputs?: readonly string[];
@@ -3849,6 +3852,12 @@ export declare class ExecutionEngine {
     static rulesFor(graph: LGraph): ExecutionModel | { name: 'legacy'; legacy: true; title: string };
     /** pulls a node's ON_REQUEST data ancestors (memo per call scope or, for deterministic pure nodes, per data and property version) */
     static pull(node: LGraphNode): void;
+    /** the same for an event that reaches the node: with values at once, its deterministic ALWAYS ancestors are refreshed too */
+    static pullForEvent(node: LGraphNode): void;
+    /** whether ALWAYS nodes show a value in the step that changes it: the setting LiteGraph.Execution.AlwaysValues, else the document's config.always_values */
+    static valuesAtOnce(graph: LGraph): boolean;
+    /** true for an ALWAYS node that an event refreshes before it reads it */
+    static refreshedByEvents(node: LGraphNode): boolean;
     static ensureFresh(node: LGraphNode): void;
     /** the current call scope id (`call_3/7.s1/5.i2`), or null outside any run; outside legacy it is the `action_call` */
     static readonly scopeId: string | null;

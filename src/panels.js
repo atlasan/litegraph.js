@@ -1483,6 +1483,26 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                 },
             });
             panel.addNote(model?.description ?? model?.title ?? "", "execution-model-info");
+            if (root.executionModel !== "legacy") {
+                const engine = LiteGraph.ExecutionEngine, labels = { "at-once": "At once", "next-step": "In the next step" };
+                panel.addRow({
+                    name: "Values in Always mode",
+                    value: labels[engine.valuesAtOnce(root) ? "at-once" : "next-step"],
+                    info: {
+                        type: "enum",
+                        values: Object.values(labels),
+                        tooltip: "When an event changes a value in the middle of a step, such as a Data Store in a loop: show it at once, or from the next step on. Stored in the document (config.always_values).",
+                        description: "At once: a loop can keep a running total in any mode.\nIn the next step: the timing of graphs saved before this choice existed.",
+                    },
+                    keywords: ["always", "timing", "loop", "data store", "stale"],
+                    commit: (label) => {
+                        root.setAlwaysValues(label === labels["at-once"] ? "at-once" : "next-step");
+                        const setting = LiteGraph.settings?.get("LiteGraph.Execution.AlwaysValues");
+                        if (setting && setting !== "document") graphcanvas.showExecutionNotice("The setting LiteGraph.Execution.AlwaysValues overrules the graph's choice.");
+                        setTimeout(refresh, 0);
+                    },
+                });
+            }
             pendingModes = LiteGraph.ExecutionEngine?.modelModes?.(root)?.length ?? 0;
             if (pendingModes) panel.addNote(`${pendingModes} node(s) use a mode other than the one this model declares for their type. "Apply the model's node modes" below changes them (one undo step).`, "lg-note lg-warn");
         }

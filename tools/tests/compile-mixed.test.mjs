@@ -33,7 +33,13 @@ class Thrower {
     constructor() { this.addInput('in', 'number'); this.addOutput('out', 'number'); }
     onExecute() { this.setOutputData(0, Thrower.check(this.getInputData(0))); }
 }
-const EXTRA = { 'test/meddler': Meddler, 'test/thrower': Thrower };
+/** counts its runs, compiled or not */
+class Counts {
+    static def = { compile: { closure: (node, io) => { const out = io.out(0); return (v) => { v[out] = ++node.runs; }; } } };
+    constructor() { this.addOutput('runs', 'number'); this.runs = 0; }
+    onExecute() { this.setOutputData(0, ++this.runs); }
+}
+const EXTRA = { 'test/meddler': Meddler, 'test/thrower': Thrower, 'test/counts': Counts };
 test.before(() => { LiteGraph.createNode('math/noise').onExecute(); for (const [name, type] of Object.entries(EXTRA)) LiteGraph.registerNodeType(name, type); }); // noise fills its shared random table once
 test.after(() => { for (const name of Object.keys(EXTRA)) LiteGraph.unregisterNodeType(name); });
 
@@ -46,6 +52,8 @@ function wire(graph, random, pick) {
         if (node.type === 'events/timer') node.setProperty('interval', pick([100, 125, 300]));
         if (node.type === 'graph/subgraph' && random() < 0.3) node.addInput('run', LiteGraph.ACTION);
         if (events.length && random() < 0.06) { node.mode = pick([LiteGraph.ON_TRIGGER, LiteGraph.ON_EVENT]); node.addOnTriggerInput?.(); }
+        // calculations in Always mode, which an event refreshes before it reads them
+        else if (LiteGraph.ExecutionEngine.isDeterministic(node) && random() < 0.25) node.mode = LiteGraph.ALWAYS;
         (node.inputs ?? []).forEach((slot, index) => {
             // events go forward only: a loop of them grows without bound, on the engine too
             const earlier = isEvent(slot) ? events.filter(([origin]) => origin.id < node.id) : data;
@@ -74,7 +82,7 @@ const seen = { mixed: 0, compiled: 0, engine: 0, compiledNodes: 0, nodes: 0 };
 function compare(seed, types, policy, scope) {
     const copies = [randomGraph(seed, { types, wire }), randomGraph(seed, { types, wire })];
     const [reference, actual] = copies;
-    for (const graph of copies) { graph.config.execution = 'ancestors'; graph.config.on_error = policy; }
+    for (const graph of copies) { graph.config.execution = 'ancestors'; graph.config.on_error = policy; graph.config.always_values = seed % 4 ? 'at-once' : 'next-step'; }
     let now = 0;
     for (const graph of copies) graph.setClock({ now: () => now });
     const stepper = createCompiledStepper(actual, scope);
@@ -144,6 +152,26 @@ for (const [name, scope] of [
         finally { Math.random = original; }
     });
 }
+
+test('an event after a compiled step does not run an ALWAYS node again as if it never ran', () => {
+    const build = () => {
+        const graph = new LGraph(), add = (type, mode) => { const node = LiteGraph.createNode(type); graph.add(node); if (mode != null) node.mode = mode; return node; };
+        const total = add('test/counts'), reader = add('math/condition', LiteGraph.ALWAYS);
+        add('basic/variable'); // stays on the engine: a mixed graph
+        total.connect(0, reader, 0);
+        return { graph, total, reader };
+    };
+    const reference = build(), actual = build(), stepper = createCompiledStepper(actual.graph);
+    for (let step = 1; step <= 4; step++) {
+        reference.graph.step({ dt: 0.1 });
+        stepper.step({ dt: 0.1 });
+        assert.equal(stepper.mode, 'mixed');
+        if (step === 2) for (const { reader } of [reference, actual]) reader.actionDo('host');
+    }
+    stepper.flush();
+    assert.deepEqual([actual.total.runs, actual.total.getOutputValue(0)], [4, 4]);
+    assert.equal(reference.total.runs, 4);
+});
 
 test('the random graphs do run mixed', () => {
     assert.ok(seen.mixed > seen.engine * 2, JSON.stringify(seen));

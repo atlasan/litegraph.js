@@ -2196,6 +2196,12 @@ function defineWebGLGeometryNodes() {
 registerWebGLGeometryNodes();
 globalThis.addEventListener?.("litegl:ready", registerWebGLGeometryNodes, { once: true });
 
+// they make a mesh for the node that reads it; volatile, because a mesh can change in place
+// (geometry/eval runs code: kept ALWAYS)
+LiteGraph.declareNodeExecution([
+    "geometry/points3D", "geometry/points_to_instances", "geometry/transform", "geometry/polygon", "geometry/extrude", "geometry/connectPoints",
+], { pure: "volatile" });
+
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("geometry/", ["browser", "webgl"]);
 
