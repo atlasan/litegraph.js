@@ -1033,6 +1033,7 @@ export class NodeSearchBox {
                 }
                 this.search?.usage?.record(usageKey);
                 this.close();
+                canvas.selectAddedNode?.(node);
                 return node;
             }
             this._connect(node, result);
@@ -1044,6 +1045,7 @@ export class NodeSearchBox {
                 graph.afterChange();
             }
         }
+        canvas.selectAddedNode?.(node, this.inserted.length > 0);
         if (keepOpen) {
             this.inserted.push(node);
             canvas.setDirty?.(true, true);
@@ -1095,6 +1097,7 @@ export class NodeSearchBox {
                 const linked = offered && node.outputs?.[offered.index] && LiteGraph.isValidConnection(node.outputs[offered.index].type, input.type)
                     ? node.connect(offered.index, nodeTo, index) : null;
                 if (!linked) nodeTo.connectByTypeOutput(index, node, input.type);
+                this.canvas.passInputValue?.(node, nodeTo, index, result?.data?.properties);
             } else {
                 LiteGraph.log_warn("searchbox", "connect", "no slot on node_to", this.options.slot_from);
             }

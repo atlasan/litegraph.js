@@ -1285,9 +1285,9 @@
 .litegraph.dialog.lg-panel .lg-combo { display: flex; flex-direction: column; gap: 4px; }
 /* position: relative keeps the hidden input inside the scrolling content; positioned against the panel,
    focusing it scrolled the whole panel and hid its header, toolbar and tabs */
-.litegraph.dialog.lg-panel .lg-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.litegraph.dialog.lg-panel .lg-switch input { position: absolute; left: 0; top: 50%; margin: 0; opacity: 0; width: 1px; height: 1px; }
-.litegraph.dialog.lg-panel .lg-switch-track {
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch input { position: absolute; left: 0; top: 50%; margin: 0; opacity: 0; width: 1px; height: 1px; }
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch-track {
     position: relative;
     width: 30px;
     height: 16px;
@@ -1296,7 +1296,7 @@
     transition: background 0.12s;
     flex: none;
 }
-.litegraph.dialog.lg-panel .lg-switch-track::after {
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch-track::after {
     content: "";
     position: absolute;
     top: 2px;
@@ -1307,11 +1307,14 @@
     background: #ddd;
     transition: transform 0.12s;
 }
-.litegraph.dialog.lg-panel .lg-switch input:checked + .lg-switch-track { background: var(--lg-panel-accent); }
-.litegraph.dialog.lg-panel .lg-switch input:checked + .lg-switch-track::after { transform: translateX(14px); }
-.litegraph.dialog.lg-panel .lg-switch input:focus-visible + .lg-switch-track { outline: 2px solid var(--lg-panel-accent); outline-offset: 2px; }
-.litegraph.dialog.lg-panel .lg-switch input:disabled + .lg-switch-track { opacity: 0.5; }
-.litegraph.dialog.lg-panel .lg-switch-text { color: var(--lg-panel-muted); font-size: 12px; }
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch input:checked + .lg-switch-track { background: var(--lg-panel-accent); }
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch input:checked + .lg-switch-track::after { transform: translateX(14px); }
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch input:focus-visible + .lg-switch-track { outline: 2px solid var(--lg-panel-accent); outline-offset: 2px; }
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch input:disabled + .lg-switch-track { opacity: 0.5; }
+:is(.graphdialog.value-editor, .litegraph.dialog.lg-panel) .lg-switch-text { color: var(--lg-panel-muted); font-size: 12px; }
+.graphdialog.value-editor .lg-switch.value { width: auto; justify-self: start; padding: 4px 0; background: none; border: 0; }
+.graphdialog.value-editor.switch { width: auto; max-width: 320px; gap: 14px; padding: 8px 10px 8px 12px; grid-template-columns: minmax(0, auto) auto auto; grid-template-areas: "label field close"; }
+.graphdialog.value-editor.switch .lg-switch-text { min-width: 1.6em; }
 .litegraph.dialog.lg-panel .lg-color { flex-wrap: wrap; }
 .litegraph.dialog.lg-panel .lg-color > .lg-input { flex: 1 1 80px; font: var(--lg-panel-mono); }
 .litegraph.dialog.lg-panel .lg-color-picker {

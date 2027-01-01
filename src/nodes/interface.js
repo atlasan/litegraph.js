@@ -200,6 +200,7 @@ LiteGraph.registerNodeType("widget/button", WidgetButton);
 
 
 class WidgetToggle {
+    static outputProperties = { value: "v" };
     static inputProperties = { value: "" };
 
     static title = "Toggle";
@@ -243,6 +244,26 @@ class WidgetToggle {
         ctx.font = this.properties.font || (size * 0.8).toFixed(0) + "px Arial";
         var w = ctx.measureText(this.title).width;
         var x = (width - (w + size)) * 0.5;
+
+        const Toggle = LiteGraph.widget_types?.toggle;
+        if (Toggle?.asSwitch) {
+            const on = !!this.getInputOrProperty("", "value");
+            const side = 26; // the sockets and their names
+            const space = width - side * 2;
+            const track = Math.max(6, Math.min(size, 20, space / 1.875));
+            const gap = track * 0.5;
+            const room = space - track * 1.875 - gap;
+            if (!this.properties.font) ctx.font = (track * 0.8).toFixed(0) + "px Arial";
+            const text = Math.max(0, Math.min(ctx.measureText(this.title).width, room));
+            const left = (width - (track * 1.875 + (text > 8 ? gap + text : 0))) * 0.5;
+            Toggle.drawSwitch(ctx, left, (height - track) * 0.5, track, on);
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = on ? "#EEE" : "#AAA";
+            if (text > 8) ctx.fillText(LiteGraph.LGraphCanvas?.fitText ? LiteGraph.LGraphCanvas.fitText(ctx, this.title, room) : this.title, left + track * 1.875 + gap, height * 0.5);
+            ctx.textBaseline = "alphabetic";
+            return;
+        }
 
         ctx.fillStyle = "#AAA";
         ctx.fillRect(x, h - size, size, size);
@@ -299,6 +320,7 @@ LiteGraph.registerNodeType("widget/toggle", WidgetToggle);
 
 
 class WidgetNumber {
+    static outputProperties = { value: "" };
 
     static title = "Number";
     static def = {
@@ -445,6 +467,7 @@ LiteGraph.registerNodeType("widget/number", WidgetNumber);
 /* Combo ****************/
 
 class WidgetCombo {
+    static outputProperties = { value: "" };
 
     static title = "Combo";
     static live = true; // a control: its widget is all it shows
@@ -502,6 +525,7 @@ LiteGraph.registerNodeType("widget/combo", WidgetCombo);
 /* Color ****************/
 
 class WidgetColor {
+    static outputProperties = { value: "" };
 
     static title = "Color";
     static live = true; // a control: its widget is all it shows
@@ -543,6 +567,7 @@ LiteGraph.registerNodeType("widget/color", WidgetColor);
 
 
 class WidgetKnob {
+    static outputProperties = { value: "" };
 
     static title = "Knob";
     static def = {
@@ -684,6 +709,7 @@ LiteGraph.registerNodeType("widget/knob", WidgetKnob);
 
 
 class WidgetSliderGUI {
+    static outputProperties = { value: "" };
 
     static title = "Inner Slider";
     static live = true; // a control: its widget is all it shows

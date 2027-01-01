@@ -135,6 +135,7 @@ test('Shift+Enter adds and keeps the box open; the next node goes below', () => 
     const [first, second] = graph._nodes;
     expect(second.pos[1]).toBeGreaterThan(first.pos[1] + first.size[1]);
     expect(box(canvas).inserted).toHaveLength(2);
+    expect(Object.values(canvas.selected_nodes)).toEqual([first, second]); // added in a row: all selected
     canvas.search_box.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(canvas.search_box).toBeNull();
 });
