@@ -7,6 +7,8 @@ import { ExecutionEngine } from "./execution.js";
 import { PackRegistry } from "./packs.js";
 import { getRuntime, isBrowser, isNode } from "./global.js";
 
+/** node classes whose getTitle() throws before the node has properties (computeSize) */
+const titleNeedsProperties = new WeakSet();
 const localInputProperties = new WeakMap();
 const automaticInputEditors = new WeakMap();
 
@@ -191,6 +193,16 @@ export class LGraphNode {
 
     loadRequiredLibraries() {
         return this.loadLibraries(this.requiredLibraries || []);
+    }
+
+    /** the node's place in the execution order; the graph computes it when it is read after a change */
+    get order() {
+        this.graph?._syncOrder?.();
+        return this._order;
+    }
+
+    set order(value) {
+        this._order = value;
     }
 
     set pos(v) {
@@ -401,6 +413,15 @@ export class LGraphNode {
     }
 
     /**
+     * What a property points at (C1): its value, resolved by the reference kind the property
+     * declares (`LiteGraph.registerReferenceKind`). Without a kind that resolves, the value itself.
+     * @param {string} name - the property
+     */
+    getReference(name) {
+        return LiteGraph.referenceKinds.resolve(this, name);
+    }
+
+    /**
      * The value an output holds now (A6): what the node last set with `setOutputData`, the value
      * its links carry. `serialize` clears the output's own copy; the links keep it, so it is read
      * from them then.
@@ -411,7 +432,7 @@ export class LGraphNode {
         const index = typeof slot === "string" ? this.findOutputSlot(slot) : slot;
         const output = Number.isInteger(index) ? this.outputs?.[index] : null;
         if (!output) return undefined;
-        if ("_data" in output) return output._data;
+        if (output._data !== undefined) return output._data;
         for (const id of output.links ?? []) {
             const link = this.graph?.links?.[id];
             if (link && "data" in link) return link.data;
@@ -444,7 +465,7 @@ export class LGraphNode {
      */
     clearFault() {
         if (!this._fault) return false;
-        delete this._fault;
+        this._fault = undefined; // not deleted: that makes every later read of the node slower
         this.graph?.rootGraph._faults?.delete(this);
         this.graph?.rootGraph._diagnostics?._faultCleared(this);
         if (this.execution_state?.status === "error") this.graph?.reportExecutionState(this, "reset");
@@ -492,7 +513,7 @@ export class LGraphNode {
         if (this.outputs) {
             // clear outputs last data (because data in connections is never serialized but stored inside the outputs info)
             this.outputs.forEach((output) => {
-                delete output._data;
+                output._data = undefined; // undefined fields are not saved; deleting makes the slot slow to read
             });
             o.outputs = LiteGraph.cloneObject(this.outputs);
         }
@@ -622,6 +643,23 @@ export class LGraphNode {
      */
 
     /**
+     * The title a rename starts from. A type with `static titleProperty` shows a property as its
+     * title (the name of a Variable), and renaming edits that property.
+     */
+    getEditableTitle() {
+        const property = this.constructor.titleProperty;
+        return String((property ? this.properties?.[property] : this.title) ?? "");
+    }
+
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title) {
+        const property = this.constructor.titleProperty;
+        if (!property) this.title = title;
+        else if (typeof this.switchTo === "function") this.switchTo(title);
+        else this.setProperty(property, title);
+    }
+
+    /**
      * The node's address from the root graph: node ids joined by ":", outermost first
      * (e.g. "3:7:2" is node 2 inside subgraph node 7 inside subgraph node 3).
      * @returns {string}
@@ -716,7 +754,7 @@ export class LGraphNode {
         if (slot == -1 || slot >= this.outputs.length) {
             return;
         }
-        slot = this.getOutputSlot(slot);
+        if (typeof slot !== "number") slot = this.getOutputSlot(slot);
 
         var output_info = this.outputs[slot];
         if (!output_info) {
@@ -729,12 +767,16 @@ export class LGraphNode {
         // if there are connections, pass the data to the connections
         const links = output_info.links;
         if (!links?.length) return;
-        for (let index = 0; index < links.length; index++) {
-            const link = this.graph.links[links[index]];
-            if (link) link.data = data;
-        }
         // a new data version on the links: the ancestors model re-runs pure consumers only on newer data
-        ExecutionEngine.stamp(links, this.graph);
+        const version = ++ExecutionEngine._version;
+        const graphLinks = this.graph.links, skips = ExecutionEngine._regime > 0;
+        for (let index = 0; index < links.length; index++) {
+            const link = graphLinks[links[index]];
+            if (!link) continue;
+            if (skips && ExecutionEngine.isNewValue(link.data, data)) ExecutionEngine._newValue(link, this.graph, version);
+            link.data = data;
+            link._data_version = version;
+        }
     }
 
     /**
@@ -824,9 +866,10 @@ export class LGraphNode {
         const rules = ExecutionEngine.rulesFor(this.graph);
         if (!rules.legacy) {
             // a forced pull runs the origin once per frame or call (or again on newer input data); under
-            // the ancestors model only ON_REQUEST origins: ALWAYS nodes give this frame's value
-            // a node that ticks (Timer, Delay) is never re-run by a pull
-            if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || (rules.refresh !== "ancestors" && !ExecutionEngine.declarationOf(node)?.ticks)) ExecutionEngine.ensureFresh(node);
+            // the ancestors model only ON_REQUEST origins and the ALWAYS ones an event refreshes: the
+            // others give this frame's value; a node that ticks (Timer, Delay) is never re-run by a pull
+            if (rules.refresh === "ancestors") ExecutionEngine.refreshOrigin(node);
+            else if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || !ExecutionEngine.declarationOf(node)?.ticks) ExecutionEngine.ensureFresh(node);
             return link.data;
         }
 
@@ -1225,6 +1268,8 @@ export class LGraphNode {
                 return false;
         }
         this.mode = modeTo;
+        ExecutionEngine._wiring++;
+        ExecutionEngine._unsettle();
         return true;
     }
 
@@ -1281,7 +1326,8 @@ export class LGraphNode {
             if (bypassed) ExecutionEngine.passThrough(this); // a wire: data only, its own code does not run
             else {
                 this.doUpdateBindedInputProperties();
-                this.processCallbackHandlers("onExecute", { def_cb: this.onExecute }, param, options);
+                if (!CallbackHandler.runsOnlyDefault(this)) this.processCallbackHandlers("onExecute", { def_cb: this.onExecute }, param, options);
+                else if (typeof this.onExecute === "function") this.onExecute(param, options);
             }
             if (!rules.legacy) ExecutionEngine.remember(this);
             this.exec_version = graph.iteration;
@@ -1289,7 +1335,10 @@ export class LGraphNode {
             graph.nodes_executedAction[this.id] = options.action_call;
             if (!bypassed) this.doUpdateBindedOutputProperties();
             this.execute_triggered = 2;
-            if (!bypassed) this.processCallbackHandlers("onAfterExecuteNode", { def_cb: this.onAfterExecuteNode }, param, options);
+            if (!bypassed) {
+                if (!CallbackHandler.runsOnlyDefault(this)) this.processCallbackHandlers("onAfterExecuteNode", { def_cb: this.onAfterExecuteNode }, param, options);
+                else if (typeof this.onAfterExecuteNode === "function") this.onAfterExecuteNode(param, options);
+            }
             if (reportRun) this._reportRunDone();
         } catch (error) {
             this.exec_version = previousExecution;
@@ -1373,7 +1422,7 @@ export class LGraphNode {
         if (!(LiteGraph._dispatch_depth > 0) && this.graph) {
             // a host call is an event entry: under refresh "ancestors" its data is pulled first, as for a delivered event
             return this._dispatchEvent(() => {
-                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pull(this);
+                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pullForEvent(this);
                 return this.actionDo(action, param, options, action_slot);
             });
         }
@@ -1406,6 +1455,7 @@ export class LGraphNode {
             } else {
                 this.doUpdateBindedInputProperties();
                 this.processCallbackHandlers("onAction", { def_cb: this.onAction }, action, param, options, action_slot);
+                if (!rules.legacy) ExecutionEngine.publishHeld(this, action);
                 this.doUpdateBindedOutputProperties();
             }
             this.action_call = options.action_call;
@@ -1933,10 +1983,15 @@ export class LGraphNode {
             return font_size * text.length * 0.423; // TODO this is not precise
         };
         var node_title = node.title;
-        try{
-            node_title = this.getTitle();
-        }catch(e){
-            // skip :: being in construction properties could not be set yet
+        // a class whose title reads properties throws while its constructor has not set them: once, not
+        // for every slot of every node (creating the error costs more than the rest of the node)
+        const early = this.properties === undefined;
+        if (!early || !titleNeedsProperties.has(this.constructor)) {
+            try{
+                node_title = this.getTitle();
+            }catch(e){
+                if (early) titleNeedsProperties.add(this.constructor);
+            }
         }
         var title_width = 40 + get_text_width(node_title, true); // this.title
         var input_width = 0;
@@ -2013,12 +2068,12 @@ export class LGraphNode {
 
     getSlotsHeight(){
         // minimum height calculated by slots or 1
-        const rowHeight = Math.max(
-            // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
-            this.inputs ? this.inputs.filter((input) => this._takesSlotRow(true, input)).length : 1,
-            this.outputs ? this.outputs.filter((output) => this._takesSlotRow(false, output)).length : 1,
-            1,
-        ) * LiteGraph.NODE_SLOT_HEIGHT + 10;
+        // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
+        let inputRows = 0;
+        let outputRows = 0;
+        if (this.inputs) for (const input of this.inputs) if (this._takesSlotRow(true, input)) inputRows++;
+        if (this.outputs) for (const output of this.outputs) if (this._takesSlotRow(false, output)) outputRows++;
+        const rowHeight = Math.max(inputRows, outputRows, 1) * LiteGraph.NODE_SLOT_HEIGHT + 10;
         // add margin (should this be always?)
         return rowHeight + (this.constructor.slot_start_y || 0);
     }
@@ -2259,6 +2314,49 @@ export class LGraphNode {
         return mapLocal ? mapLocal(local) : local;
     }
 
+    /**
+     * What an input holds without its link: the value of its control or bound property.
+     * @param {number|object} slot - an input or its index
+     * @returns {*} undefined when the input has no value of its own
+     */
+    getInputLocalValue(slot) {
+        const input = typeof slot === "number" ? this.inputs?.[slot] : slot;
+        if (!input) return undefined;
+        if (localInputProperties.has(input)) return localInputProperties.get(input);
+        const widget = this.getWidgetFromSlot(input);
+        const property = this._inputWidgetProperty(input) ?? widget?.options?.property;
+        if (property != null && Object.hasOwn(this.properties ?? {}, property)) return this.properties[property];
+        return Object.hasOwn(input, "localValue") ? input.localValue : widget?.value;
+    }
+
+    /**
+     * The property an output gives out unchanged: declared by the class
+     * (`static outputProperties = { property: "output name" }`) or bound to the output.
+     * @returns {string|null}
+     */
+    getOutputProperty(index) {
+        const output = this.outputs?.[index];
+        if (!output) return null;
+        const declared = this.constructor.outputProperties;
+        const property = output.property ?? (declared && Object.keys(declared).find((name) => declared[name] === output.name));
+        return property != null && Object.hasOwn(this.properties ?? {}, property) ? property : null;
+    }
+
+    /**
+     * What a connected input shows in the editor. A source that gives out a property shows its
+     * current value: an ON_REQUEST node puts it on the link only when something asks for it.
+     * Anything else shows what the link carries. Execution reads getInputData.
+     */
+    getConnectedValue(index) {
+        const link = this.graph?.links?.[this.inputs?.[index]?.link];
+        const source = link && this.graph.getNodeById(link.origin_id);
+        const property = source?.mode === LiteGraph.ON_REQUEST || link?.data === undefined ? source?.getOutputProperty?.(link.origin_slot) : null;
+        if (property == null) return this.getInputData(index);
+        const widget = source.widgets?.find((item) => item?.options?.property === property);
+        // driven by a link itself: what that link brings is known only when it runs
+        return widget && source.isWidgetLinked(widget) ? this.getInputData(index) : source.properties[property];
+    }
+
     isSlotWidgetVisible(widget) {
         const input = this.getSlotFromWidget(widget);
         const output = this.getOutputFromWidget(widget);
@@ -2419,6 +2517,30 @@ export class LGraphNode {
         }
     }
 
+    /** the slot type a property or widget is exposed with */
+    _exposedValueType(property, widget) {
+        const info = property ? this.getPropertyInfo(property) : null;
+        const value = property ? this.properties?.[property] : widget?.value;
+        const valueType = LiteGraph.valueTypes?.get(widget?.type ?? info?.widget ?? info?.type)?.name;
+        return valueType === "enum" || (valueType === "object" && Array.isArray(value))
+            ? (Array.isArray(value) ? "array" : typeof value)
+            : { text: "string", slider: "number", int: "number", code: "string" }[valueType] ?? info?.type ?? valueType ?? typeof value;
+    }
+
+    /**
+     * Whether addWidgetInput would give this widget an input that takes a link of `type`. False for
+     * a button, a disabled or read-only widget, and one that has its input already.
+     */
+    canAddWidgetInput(widget, type) {
+        if (!widget || widget.type === "button" || widget.disabled || widget.options?.read_only || widget.options?.socket === false) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const property = widget.options?.property;
+        const info = property ? this.getPropertyInfo(property) : null;
+        if (info?.readonly || info?.prevent_input_bind || this.isOutputWidgetReadOnly(widget) || this.getExposedSlot(true, widget.name, widget)) return false;
+        const native = property && this.inputs?.find((slot) => slot.name === this.constructor.inputProperties?.[property]);
+        return LiteGraph.isValidConnection(type, native?.type ?? this._exposedValueType(property, widget));
+    }
+
     /** Expose a property or widget through a typed input or output, reusing a matching port. */
     exposeSlotValue(input, name, widget, slotType) {
         if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return null;
@@ -2427,10 +2549,7 @@ export class LGraphNode {
         if (input ? info?.readonly || info?.prevent_input_bind : info?.prevent_output_bind) return null;
         const value = property ? this.properties?.[property] : widget?.value;
         const widgetType = widget?.type ?? info?.widget ?? info?.type;
-        const valueType = LiteGraph.valueTypes?.get(widgetType)?.name;
-        const type = valueType === "enum" || (valueType === "object" && Array.isArray(value))
-            ? (Array.isArray(value) ? "array" : typeof value)
-            : { text: "string", slider: "number", int: "number", code: "string" }[valueType] ?? info?.type ?? valueType ?? typeof value;
+        const type = this._exposedValueType(property, widget);
         const lookup = input ? this.findInputSlot.bind(this) : this.findOutputSlot.bind(this);
         const slots = input ? this.inputs : this.outputs;
         widget ??= property && this.widgets?.find((item) => item.options?.property === property);
@@ -2464,6 +2583,81 @@ export class LGraphNode {
         this.attachSlotWidget(input, index, { widget, type: editorType, value });
         if (!input) this.doUpdateBindedOutputProperties();
         return slot;
+    }
+
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input, name, widget) {
+        const property = widget?.options?.property ?? (!widget ? name : null);
+        widget ??= this.widgets?.find((item) => item?.options?.property === property);
+        const slots = input ? this.inputs : this.outputs;
+        return (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget)) ??
+            slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property))) ?? null;
+    }
+
+    /** true when a property's widget was added in the editor, so it can be removed; the node type's own cannot */
+    isPropertyWidgetRemovable(property) {
+        const widget = this.widgets?.find((item) => item?.options?.property === property);
+        if (!widget) return false;
+        return !!(this.property_widgets?.[property]?.type || this.getSlotFromWidget(widget)?.widget?.type || this.getOutputFromWidget(widget)?.widget?.type);
+    }
+
+    /**
+     * Undoes exposeSlotValue: removes the input or output added for a property or widget, with its
+     * links. The value stays in the property. A slot that belongs to the node type is kept.
+     * @returns {boolean} true when a slot was removed
+     */
+    unexposeSlotValue(input, name, widget) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const slot = this.getExposedSlot(input, name, widget);
+        if (!slot?.removable) return false;
+        if (input) this.removeInput(this.inputs.indexOf(slot));
+        else this.removeOutput(this.outputs.indexOf(slot));
+        return true;
+    }
+
+    /**
+     * Undoes bindPropertyWidget: removes the widget added for a property. The property keeps its
+     * value, and an input or output of the same property stays as a plain socket.
+     * @returns {boolean} true when a widget was removed
+     */
+    removePropertyWidget(property) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        if (!this.isPropertyWidgetRemovable(property)) return false;
+        const widget = this.widgets.find((item) => item?.options?.property === property);
+        for (const slot of [this.getSlotFromWidget(widget), this.getOutputFromWidget(widget)]) if (slot) delete slot.widget;
+        if (this.property_widgets) delete this.property_widgets[property];
+        this.widgets.splice(this.widgets.indexOf(widget), 1);
+        // give the row back, keep the rest of a size chosen by hand
+        if (this.size) this.setSize([this.size[0], Math.max(this.computeSize()[1], this.size[1] - LiteGraph.NODE_WIDGET_HEIGHT - 4)]);
+        this.setDirtyCanvas(true, true);
+        return true;
+    }
+
+    /** how far this node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit() {
+        const own = this.flags?.resize_limit;
+        if (own === "free" || own === "slots" || own === "content") return own;
+        return LiteGraph.settings?.get?.("LiteGraph.Node.ResizeLimit") ?? "free";
+    }
+
+    /**
+     * The smallest size a resize by hand may give, or null for no limit of its own. `slots`: every
+     * socket stays on the node; `content`: the computed size (sockets, labels and widgets).
+     * @returns {number[]|null}
+     */
+    getMinResize(limit = this.getResizeLimit()) {
+        if (limit !== "slots" && limit !== "content") return null;
+        const size = [...this.computeSize()];
+        if (limit === "content" || this.horizontal) return size;
+        let bottom = 0;
+        for (const input of [true, false]) {
+            const slots = (input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; i++) {
+                if (this.getExecSlotPlacement(input, slots[i])) continue; // sits on the edge, wherever that is
+                bottom = Math.max(bottom, this.getConnectionPos(input, i)[1] - this.pos[1]);
+            }
+        }
+        return [0, bottom ? bottom + LiteGraph.NODE_SLOT_HEIGHT * 0.5 : 0];
     }
 
     /**
@@ -2615,55 +2809,74 @@ export class LGraphNode {
         return false;
     }
 
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin() {
+        const margin = LiteGraph.settings?.get?.("LiteGraph.Canvas.SlotHitMargin");
+        return margin >= 0 ? margin : 2;
+    }
+
     /**
-     * checks if a point is inside a node slot, and returns info about which slot
+     * The box a slot is drawn in, relative to its connection point. Keep it in step with the slot
+     * shapes in LGraphCanvas.drawNode.
+     * @param {boolean} is_input
+     * @param {object} slot
+     * @param {number[]} [out] [left, top, right, bottom]
+     * @returns {number[]}
+     */
+    getSlotDrawBounds(is_input, slot, out = [0, 0, 0, 0]) {
+        const event = slot.type === LiteGraph.EVENT || slot.type === LiteGraph.ACTION;
+        const exec = LGraphNode.isExecSlot(slot) || slot.name == (is_input ? "onTrigger" : "onExecuted");
+        out[0] = out[1] = -4;
+        out[2] = out[3] = 4;
+        if (slot.type == "array") return out; // the grid
+        if (exec || (!event && slot.shape === LiteGraph.ARROW_SHAPE)) {
+            // the arrow: 8 ahead of the point, 4 behind it, 6 to each side
+            const dir = this.getExecSlotPlacement(is_input, slot)?.dir;
+            const vertical = dir === LiteGraph.UP || dir === LiteGraph.DOWN;
+            const back = dir === (is_input ? LiteGraph.RIGHT : LiteGraph.LEFT) || dir === (is_input ? LiteGraph.DOWN : LiteGraph.UP);
+            const along = vertical ? 1 : 0;
+            out[1 - along] = -6;
+            out[3 - along] = 6;
+            out[along] = back ? -8 : -4;
+            out[along + 2] = back ? 4 : 8;
+        } else if (!event && slot.shape === LiteGraph.BOX_SHAPE) {
+            out[0] = this.horizontal ? -4.5 : -5.5;
+            out[1] = this.horizontal ? -7.5 : -4.5;
+            out[2] = this.horizontal ? 5.5 : 8.5;
+            out[3] = this.horizontal ? 6.5 : 5.5;
+        }
+        return out;
+    }
+
+    /**
+     * checks if a point is on a node slot, and returns info about which slot: the nearest one whose
+     * drawing, grown by `margin`, holds the point
      * @method getSlotInPosition
      * @param {number} x
      * @param {number} y
+     * @param {number} [margin] graph units around the drawn slot; the setting LiteGraph.Canvas.SlotHitMargin by default
      * @return {Object} if found the object contains { input|output: slot object, slot: number, link_pos: [x,y] }
      */
-    getSlotInPosition(x, y) {
-        // search for inputs
-        var link_pos = new Float32Array(2);
-        if (this.inputs) {
-            for (let i = 0, l = this.inputs.length; i < l; ++i) {
-                let input = this.inputs[i];
-                this.getConnectionPos(true, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return { input: input, slot: i, link_pos: link_pos };
-                }
+    getSlotInPosition(x, y, margin = LGraphNode.slotHitMargin()) {
+        const pos = new Float32Array(2);
+        const box = [0, 0, 0, 0];
+        let found = null;
+        let best = Infinity;
+        for (const is_input of [true, false]) {
+            const slots = (is_input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; ++i) {
+                this.getConnectionPos(is_input, i, pos);
+                const dx = x - pos[0];
+                const dy = y - pos[1];
+                this.getSlotDrawBounds(is_input, slots[i], box);
+                if (dx < box[0] - margin || dx > box[2] + margin || dy < box[1] - margin || dy > box[3] + margin) continue;
+                const distance = dx * dx + dy * dy;
+                if (distance >= best) continue;
+                best = distance;
+                found = { [is_input ? "input" : "output"]: slots[i], slot: i, link_pos: new Float32Array(pos) };
             }
         }
-
-        if (this.outputs) {
-            for (let i = 0, l = this.outputs.length; i < l; ++i) {
-                let output = this.outputs[i];
-                this.getConnectionPos(false, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return { output: output, slot: i, link_pos: link_pos };
-                }
-            }
-        }
-
-        return null;
+        return found;
     }
 
     /**
@@ -3979,3 +4192,7 @@ export class LGraphNode {
 
 // the hook API (registerCallbackHandler, processCallbackHandlers, onHook, ...)
 installHooks(LGraphNode);
+
+// the canvas may skip a link from the boxes of its nodes; a node class with a getConnectionPos of its
+// own, or a patched one, does not have this mark and is asked every time
+LGraphNode.prototype.getConnectionPos.staysInside = true;

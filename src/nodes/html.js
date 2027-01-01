@@ -831,6 +831,9 @@ export class HtmlElementStyle {
 }
 LiteGraph.registerNodeType("html/apply_element_css", HtmlElementStyle);
 
+// they only read the page; nodes that change it are On Event, or Always when they write in each step
+LiteGraph.declareNodeExecution(["html/dom_selector", "html/dom_selector_all", "html/element_value"], { pure: "volatile" });
+
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("html/", ["browser", "dom"]);
 

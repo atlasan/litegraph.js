@@ -64,11 +64,26 @@ export interface RefusedPlan { ok: false; issues: CompileIssue[]; isCurrent(): b
 /** Compiles a main graph, or refuses it as a whole with every blocking node and reason. */
 export declare function compileGraph(graph: LGraph): CompiledPlan | RefusedPlan;
 
+/**
+ * Chooses nodes: node types ("math/operation", or "math/" for all that begin so), the types of a pack,
+ * nodes by id, path ("3:7" inside a subgraph) or object, or a function of the node. A subgraph node
+ * stands for its contents.
+ */
+export type CompileRule = string | readonly string[] | ((node: LGraphNode) => boolean) | {
+    types?: string | readonly string[];
+    packs?: string | readonly string[];
+    nodes?: LGraphNode | number | string | readonly (LGraphNode | number | string)[];
+};
+
 export type CompiledStepperMode = 'compiled' | 'mixed' | 'engine';
 export interface CompiledStepperState { mode: CompiledStepperMode; compiled: boolean; compiledNodes: number; issues: CompileIssue[] }
 export interface CompiledStepperOptions {
     /** false: the whole graph or nothing; default true */
     mixed?: boolean;
+    /** the nodes to compile; the rest runs on the engine. Default: every node that can be */
+    include?: CompileRule;
+    /** nodes to leave to the engine; wins over `include` */
+    exclude?: CompileRule;
     /** called after each compilation: at the first step and after an edit */
     onChange?(state: CompiledStepperState): void;
 }

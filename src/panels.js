@@ -132,13 +132,13 @@ function panelTextEditor(ctx) {
     input.readOnly = !!ctx.readonly;
     input.setAttribute("aria-label", ctx.options.label || ctx.name);
     PanelBuilder.setTextLimits(input, options);
+    if (!flexible && options.choices) input.addEventListener("focus", () => PanelBuilder.suggest(input, panelChoices(ctx)));
     const grow = () => {
         if (!flexible) return;
         const multiline = PanelBuilder.useMultiline(input.value, options);
         ctx.row?.classList.toggle("lg-multiline", multiline);
         input.classList.toggle("lg-textarea", multiline);
         input.rows = multiline ? 2 : 1;
-        input.title = multiline ? "Ctrl/⌘ + Enter to apply" : "Shift + Enter for a new line";
         input.style.height = "auto";
         if (multiline && input.scrollHeight) input.style.height = Math.min(input.scrollHeight + 2, 240) + "px";
     };
@@ -438,12 +438,13 @@ export function defaultPanelEditors() {
                 const element = panelEl(ctx.doc, "span", "lg-resource");
                 const inner = defaultPanelEditors().string.create(ctx);
                 element.append(inner.element);
-                if (typeof ctx.options.pick === "function" && !ctx.readonly) {
+                const pick = ctx.options.pick ?? LiteGraph.referenceKinds.get(ctx.info?.reference)?.pick;
+                if (typeof pick === "function" && !ctx.readonly) {
                     const button = panelEl(ctx.doc, "button", "lg-icon-btn", "…");
                     button.type = "button";
                     button.title = "Choose";
                     button.addEventListener("click", async () => {
-                        const picked = await ctx.options.pick(ctx);
+                        const picked = await pick(ctx);
                         if (picked !== undefined && picked !== null) ctx.commit(picked);
                     });
                     element.append(button);
@@ -474,10 +475,7 @@ const PANEL_CHOICE_SOURCES = {
 };
 
 function panelChoices(ctx) {
-    let source = ctx.options.choices;
-    if (typeof source === "string") source = PANEL_CHOICE_SOURCES[source];
-    if (typeof source === "function") source = source(ctx);
-    return (Array.isArray(source) ? source : []).map((c) => (c && typeof c === "object" ? { value: String(c.value), label: c.label ?? "" } : { value: String(c), label: "" }));
+    return PanelBuilder.normalizeChoices(ctx.options.choices, ctx);
 }
 
 /**
@@ -728,6 +726,52 @@ export class PanelBuilder {
 
     static appliesOnEnter(event, input, flexible, options) {
         return !flexible || event.ctrlKey || event.metaKey || (!event.shiftKey && !PanelBuilder.useMultiline(input.value, options));
+    }
+
+    /**
+     * The choices of a property or prompt as `[{ value, label }]`, from any shape LiteGraph allows:
+     * an array (of texts, or of `{ value, label }`), an object (an enum map: each key is offered, its
+     * value is the label), the name of a built-in source (`"nodeTypes"`, `"slotTypes"`, ...) or a
+     * function of `ctx` that returns one of those. Anything else gives no choices; it never throws.
+     */
+    static normalizeChoices(source, ctx = {}) {
+        if (typeof source === "string") source = PANEL_CHOICE_SOURCES[source];
+        if (typeof source === "function") {
+            try {
+                source = source(ctx);
+            } catch (error) {
+                LiteGraph.log_warn?.("panels", "normalizeChoices", "choices function failed", error);
+                source = null;
+            }
+        }
+        if (source instanceof Set || source instanceof Map) source = source instanceof Map ? Object.fromEntries(source) : [...source];
+        if (source && typeof source === "object" && !Array.isArray(source)) {
+            return Object.entries(source).map(([key, label]) => ({ value: key, label: label == null || typeof label === "object" ? "" : String(label) }));
+        }
+        if (!Array.isArray(source)) return [];
+        return source.filter((c) => c != null).map((c) => (typeof c === "object" ? { value: String(c.value ?? ""), label: c.label ?? "" } : { value: String(c), label: "" }));
+    }
+
+    /**
+     * offers `choices` while typing in `input`; other texts stay possible. `choices` takes every
+     * shape `normalizeChoices` does; `ctx` is passed to a function source.
+     */
+    static suggest(input, choices, ctx) {
+        choices = PanelBuilder.normalizeChoices(choices, ctx);
+        const doc = input.ownerDocument;
+        let list = input._suggestions;
+        if (!list) {
+            list = input._suggestions = panelEl(doc, "datalist");
+            list.id = "lg-suggest-" + Math.random().toString(36).slice(2, 9);
+            input.setAttribute("list", list.id);
+            input.after(list);
+        }
+        list.replaceChildren(...choices.map((choice) => {
+            const option = panelEl(doc, "option");
+            option.value = choice.value;
+            if (choice.label) option.label = choice.label;
+            return option;
+        }));
     }
 
     static setTextLimits(input, options) {
@@ -1439,6 +1483,26 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
                 },
             });
             panel.addNote(model?.description ?? model?.title ?? "", "execution-model-info");
+            if (root.executionModel !== "legacy") {
+                const engine = LiteGraph.ExecutionEngine, labels = { "at-once": "At once", "next-step": "In the next step" };
+                panel.addRow({
+                    name: "Values in Always mode",
+                    value: labels[engine.valuesAtOnce(root) ? "at-once" : "next-step"],
+                    info: {
+                        type: "enum",
+                        values: Object.values(labels),
+                        tooltip: "When an event changes a value in the middle of a step, such as a Data Store in a loop: show it at once, or from the next step on. Stored in the document (config.always_values).",
+                        description: "At once: a loop can keep a running total in any mode.\nIn the next step: the timing of graphs saved before this choice existed.",
+                    },
+                    keywords: ["always", "timing", "loop", "data store", "stale"],
+                    commit: (label) => {
+                        root.setAlwaysValues(label === labels["at-once"] ? "at-once" : "next-step");
+                        const setting = LiteGraph.settings?.get("LiteGraph.Execution.AlwaysValues");
+                        if (setting && setting !== "document") graphcanvas.showExecutionNotice("The setting LiteGraph.Execution.AlwaysValues overrules the graph's choice.");
+                        setTimeout(refresh, 0);
+                    },
+                });
+            }
             pendingModes = LiteGraph.ExecutionEngine?.modelModes?.(root)?.length ?? 0;
             if (pendingModes) panel.addNote(`${pendingModes} node(s) use a mode other than the one this model declares for their type. "Apply the model's node modes" below changes them (one undo step).`, "lg-note lg-warn");
         }
@@ -1661,16 +1725,20 @@ PanelBuilder.showGraphOptions = function(graphcanvas) {
  */
 PanelBuilder.exportSettings = function({ changed = true, filename = "litegraph.lgsettings.json" } = {}) {
     const data = LiteGraph.settings.toJSON({ changed, about: `LiteGraph settings, ${changed ? "changed values" : "all values"}, ${new Date().toISOString().slice(0, 10)}` });
-    const doc = globalThis.document;
-    if (doc && globalThis.URL?.createObjectURL) {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-        const link = doc.createElement("a");
-        link.href = url;
-        link.download = filename;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
+    PanelBuilder.downloadSettings(data, filename);
     return data;
+};
+
+/** Downloads a settings file; without a page it does nothing. */
+PanelBuilder.downloadSettings = function(data, filename) {
+    const doc = globalThis.document;
+    if (!doc || !globalThis.URL?.createObjectURL) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const link = doc.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
 };
 
 /**
@@ -1923,6 +1991,24 @@ function panelNodeSignature(node) {
     ]);
 }
 
+/** The details panel after its node was removed: open and empty until a node is selected. */
+PanelBuilder.showNoNode = function(graphcanvas) {
+    const panel = graphcanvas.createPanel("Details", {
+        closable: true,
+        window: graphcanvas.getCanvasWindow(),
+        id: "node",
+        onOpen() { graphcanvas.NODEPANEL_IS_OPEN = true; },
+        onClose() { graphcanvas.NODEPANEL_IS_OPEN = false; graphcanvas.node_panel = null; },
+    });
+    graphcanvas.node_panel = panel;
+    panel.id = "node-panel";
+    panel.node = null;
+    panel.classList.add("settings", "lg-node-panel");
+    panel.content.append(panelEl(panel._doc, "div", "lg-note", "The node was removed. Select a node to see its details."));
+    PanelHost.place(panel, graphcanvas.canvas.parentNode);
+    return panel;
+};
+
 /**
  * Builds the node details panel.
  * @param {LGraphCanvas} graphcanvas
@@ -1933,7 +2019,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     graphcanvas.SELECTED_NODE = node;
     graphcanvas.closePanels();
     const ref_window = graphcanvas.getCanvasWindow();
-    const panel = graphcanvas.createPanel(node.title || "", {
+    const panel = graphcanvas.createPanel(node.getEditableTitle(), {
         closable: true,
         window: ref_window,
         id: "node",
@@ -1955,56 +2041,15 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         return !Object.is(previous, node.properties[name]);
     };
 
-    // one undo step per edit; beforeChange/afterChange still fire for hosts that listen to them
-    const edit = (label, fn) => {
-        const g = node.graph;
-        if (!g) { fn(); return; }
-        const run = () => {
-            g.beforeChange(node);
-            let changed;
-            try { changed = fn(); } finally {
-                if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
-                g.afterChange();
-            }
-        };
-        if (g.transact) g.transact(label, run); else run();
-        graphcanvas.dirty_canvas = true;
-        graphcanvas.setDirty?.(true, true);
-    };
-    // a drag (scrub, slider, colour picker) is one undo step: the first preview opens it, the commit closes it
-    let session = null;
-    const previewEdit = (label, fn) => {
-        const g = node.graph;
-        if (!g?.beginTransaction) { fn(); return; }
-        if (!session && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", g, { canvas: graphcanvas })) return;
-        if (!session) {
-            g.beginTransaction(label);
-            g.beforeChange(node);
-            session = { graph: g };
-        }
-        if (fn() !== false) g.onGraphChanged({ action: label, doSave: true });
-        graphcanvas.setDirty?.(true, true);
-    };
-    const commitEdit = (label, fn) => {
-        if (!session) { edit(label, fn); return; }
-        const g = session.graph;
-        session = null;
-        let changed;
-        try { changed = fn(); } finally {
-            if (changed !== false) g.onGraphChanged({ action: label, doSave: true });
-            g.afterChange();
-            g.commitTransaction();
-        }
-        graphcanvas.setDirty?.(true, true);
-    };
-    panel.addDisposer(() => { if (session) { session.graph.afterChange(); session.graph.commitTransaction(); session = null; } });
+    const { edit, preview: previewEdit, commit: commitEdit, dispose: endEdit } = PanelBuilder.editSession(graphcanvas, () => node.graph, node);
+    panel.addDisposer(endEdit);
 
     // the former update function, still passed to onAddPropertyToPanel(name, panel, value, info, fUpdate)
     const fUpdate = (name, value) => {
         edit(`Edit ${name}`, () => {
             switch (name) {
                 case "Title":
-                    node.title = value;
+                    node.setEditableTitle(value);
                     break;
                 case "Mode": {
                     const kV = typeof value === "number" ? value : Object.values(LiteGraph.NODE_MODES).indexOf(value);
@@ -2062,10 +2107,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
     const rowFor = (name) => panel._rows.find((row) => row.dataset.property === name && row.closest(".lg-section")?.dataset.section === "properties")
         ?? panel._rows.find((row) => row.dataset.property === name);
 
-    const linkedPropertyInput = (name) => node.inputs?.find((input) => input.link != null &&
-        (input.property === name || node.constructor.inputProperties?.[name] === input.name ||
-            node.getWidgetFromSlot(input)?.options?.property === name ||
-            (LiteGraph.properties_allow_input_binding && input.param_bind && input.name === name)));
+    const linkedPropertyInput = (name) => PanelBuilder.linkedPropertyInput(node, name);
     const propertyValue = (name) => {
         const input = linkedPropertyInput(name);
         return input ? node.getInputData(node.inputs.indexOf(input)) : node.properties[name];
@@ -2076,13 +2118,13 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const query = panel.filter_state.query;
         const modified = panel.filter_state.modified;
         panel.clear();
-        panel.title_element.textContent = node.title || "";
+        panel.title_element.textContent = node.getEditableTitle();
         renderHeader();
         signature = panelNodeSignature(node);
 
         // General
         panel.addSection("General", { id: "general" });
-        panel.addRow({ name: "Title", value: node.title, info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = v; } });
+        panel.addRow({ name: "Title", value: node.getEditableTitle(), info: { type: "string", multiline: false, tooltip: "The title shown in the node's title bar" }, commit: (v) => { fUpdate("Title", v); panel.title_element.textContent = node.getEditableTitle(); } });
         panel.addRow({
             name: "node-tooltip", label: "Tooltip",
             value: node.tooltip ?? node.properties?.tooltip ?? "",
@@ -2118,6 +2160,24 @@ PanelBuilder.showNode = function(graphcanvas, node) {
             commit: (v) => edit("Edit shape", () => { node.shape = v; }),
         });
         panel.addRow({ name: "Collapsed", value: !!node.flags?.collapsed, info: { type: "boolean", tooltip: "Show only the title bar" }, commit: (v) => edit("Collapse", () => { if (!!node.flags.collapsed !== v) node.collapse(true); }) });
+        {
+            const choices = LGraphCanvas.COLLAPSED_CHOICES;
+            panel.addRow({
+                name: "Collapsed shows",
+                value: choices.find(([, value]) => value === node.flags?.collapsed_show)?.[0] ?? "Use default",
+                info: { type: "enum", values: choices.map(([label]) => label), tooltip: "What the node shows while collapsed. The default is the setting LiteGraph.Node.CollapsedShow" },
+                commit: (v) => graphcanvas.setNodesCollapsedShow([node], choices.find(([label]) => label === v)?.[1]),
+            });
+        }
+        if (node.resizable !== false) {
+            const limits = { "Use default": undefined, "Any size": "free", "Keep sockets visible": "slots", "Keep all content visible": "content" };
+            panel.addRow({
+                name: "Smallest size",
+                value: Object.keys(limits).find((label) => limits[label] === node.flags?.resize_limit) ?? "Use default",
+                info: { type: "enum", values: Object.keys(limits), tooltip: "How far the node can be shrunk by hand. The default is the setting LiteGraph.Node.ResizeLimit" },
+                commit: (v) => graphcanvas.setNodesResizeLimit([node], limits[v]),
+            });
+        }
         panel.addRow({ name: "Pinned", value: !!node.flags?.pinned, info: { type: "boolean", tooltip: "Pinned nodes cannot be moved or resized" }, commit: (v) => edit("Pin", () => node.pin(v)) });
         panel.addRow({ name: "Show in Live mode", value: graphcanvas.isNodeShownLive?.(node) ?? true, info: { type: "boolean", tooltip: "Draw this node in Live mode. Unset, nodes that draw content show." },
             commit: (v) => graphcanvas.setNodesShownLive?.([node], !!v) });
@@ -2326,7 +2386,7 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         const decl = def?.execution;
         if (decl) {
             for (const [key, value] of Object.entries(decl)) {
-                if (value === undefined || value === null || (Array.isArray(value) && !value.length)) continue;
+                if (value === undefined || value === null || typeof value === "function" || (Array.isArray(value) && !value.length)) continue;
                 const shown = Array.isArray(value) ? value.map((v) => (typeof v === "number" ? LiteGraph.NODE_MODES[v] ?? v : v)).join(", ") : typeof value === "number" && key.includes("mode") ? LiteGraph.NODE_MODES[value] ?? value : value;
                 panel.addRow({ name: "decl." + key, label: panelHumanize(key), value: shown, info: { type: typeof shown === "boolean" ? "boolean" : "string", readonly: true, tooltip: "Declared by the node type (static def.execution)" } });
             }
@@ -2465,9 +2525,9 @@ PanelBuilder.showNode = function(graphcanvas, node) {
                 timer = null;
                 if (!panel.parentNode && !panel.isConnected) return;
                 if (panelNodeSignature(node) !== signature) { if (!panelIsEditing(panel)) inner_refresh(); return; }
-                rowFor("Title")?.setValue(node.title);
+                rowFor("Title")?.setValue(node.getEditableTitle());
                 rowFor("node-tooltip")?.setValue(node.tooltip ?? node.properties?.tooltip ?? "");
-                panel.title_element.textContent = node.title || "";
+                panel.title_element.textContent = node.getEditableTitle();
                 rowFor("Mode")?.setValue(LiteGraph.NODE_MODES[node.mode]);
                 rowFor("Color")?.setValue(panelNodeColorName(node));
                 rowFor("Collapsed")?.setValue(!!node.flags?.collapsed);
@@ -2486,7 +2546,11 @@ PanelBuilder.showNode = function(graphcanvas, node) {
         };
         panel.addDisposer(events.on("node-property-changed", (e) => { if (e.detail?.node === node) rowFor(e.detail.name)?.setValue(e.detail.value); }));
         panel.addDisposer(events.on("widget-changed", (e) => { if (e.detail?.node === node) panel._rows.find((r) => r.dataset.widget && r.dataset.property === e.detail.widget?.name)?.setValue(e.detail.value); }));
-        panel.addDisposer(events.on("node-removed", (e) => { if (e.detail?.node === node) panel.close(); }));
+        panel.addDisposer(events.on("node-removed", (e) => {
+            if (e.detail?.node !== node) return;
+            panel.close();
+            if (panelSetting("LiteGraph.Panel.NodeRemoved", "keep") !== "close") PanelBuilder.showNoNode(graphcanvas);
+        }));
         panel.addDisposer(events.on("graph-changed", soon));
         panel.addDisposer(events.on("changed", soon));
         panel.addDisposer(events.on("execution-step", () => {
@@ -2646,6 +2710,73 @@ function panelNodeColorEditor() {
     };
 }
 
+/** The connected input that drives a property of a node, if any: its field is read-only then. */
+PanelBuilder.linkedPropertyInput = function(node, name) {
+    return node.inputs?.find((input) => input.link != null &&
+        (input.property === name || node.constructor.inputProperties?.[name] === input.name ||
+            node.getWidgetFromSlot(input)?.options?.property === name ||
+            (LiteGraph.properties_allow_input_binding && input.param_bind && input.name === name)));
+};
+
+/**
+ * How a panel changes a graph: one undo step per edit, and one for a whole drag (scrub, slider,
+ * colour picker), which its first preview opens and its commit closes. beforeChange and afterChange
+ * still fire for hosts that listen to them. An edit that returns false changed nothing.
+ * @param {LGraphCanvas} graphcanvas
+ * @param {() => LGraph|null} getGraph the graph edited now
+ * @param {object} [subject] what beforeChange is told
+ * @returns {{edit: Function, preview: Function, commit: Function, dispose: Function}} each of the
+ *   first three takes (label, fn); dispose ends a drag that was left open
+ */
+PanelBuilder.editSession = function(graphcanvas, getGraph, subject) {
+    let open = null;
+    const redraw = () => graphcanvas.setDirty?.(true, true);
+    const change = (graph, label, fn) => {
+        let changed;
+        try { changed = fn(); } finally {
+            if (changed !== false) graph.onGraphChanged({ action: label, doSave: true });
+        }
+    };
+    const edit = (label, fn) => {
+        const graph = getGraph();
+        if (!graph) { fn(); return; }
+        const run = () => {
+            graph.beforeChange(subject);
+            try { change(graph, label, fn); } finally { graph.afterChange(); }
+        };
+        if (graph.transact) graph.transact(label, run); else run();
+        graphcanvas.dirty_canvas = true;
+        redraw();
+    };
+    const end = () => {
+        const graph = open;
+        open = null;
+        graph?.afterChange();
+        graph?.commitTransaction();
+    };
+    return {
+        edit,
+        preview(label, fn) {
+            const graph = getGraph();
+            if (!graph?.beginTransaction) { fn(); return; }
+            if (!open) {
+                if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", graph, { canvas: graphcanvas })) return;
+                graph.beginTransaction(label);
+                graph.beforeChange(subject);
+                open = graph;
+            }
+            if (fn() !== false) graph.onGraphChanged({ action: label, doSave: true });
+            redraw();
+        },
+        commit(label, fn) {
+            if (!open) { edit(label, fn); return; }
+            try { change(open, label, fn); } finally { end(); }
+            redraw();
+        },
+        dispose: end,
+    };
+};
+
 // ---- contributions ----
 
 function panelContributedTabs(panelName) {
@@ -2659,8 +2790,8 @@ function panelContributedTabs(panelName) {
 }
 
 /**
- * Renders the sections registered with LiteGraph.registerPanelSection for a panel ("node" or
- * "options"; options sections go to their tab, "settings" by default).
+ * Renders the sections registered with LiteGraph.registerPanelSection for a panel ("node",
+ * "selection" or "options"; options sections go to their tab, "settings" by default).
  */
 function panelRenderContributions(panel, panelName, context) {
     const sections = [...(LiteGraph.panel_sections?.values() ?? [])]
@@ -2678,6 +2809,12 @@ function panelRenderContributions(panel, panelName, context) {
     }
     panel.endSection();
 }
+
+/** A node's outline by name, as the Shape field shows it. */
+PanelBuilder.shapeName = panelShapeName;
+
+/** Renders the sections registered for a panel (LiteGraph.registerPanelSection), for panels an extension draws. */
+PanelBuilder.renderSections = panelRenderContributions;
 
 /** The editors defaultPanelEditors() does not include because they belong to the node panel. */
 PanelBuilder.extraEditors = function() {

@@ -254,6 +254,16 @@ function hookRegistryOf(host) {
     return (host._cb_handler ||= new CallbackHandler(host));
 }
 
+/** The dispatch every hook host gets (installHooks). */
+function dispatchHook(name, opts, ...args) {
+    const handler = this._cb_handler;
+    // an overridden processCallbackHandlers on the handler (e.g. a tracing wrapper) still runs
+    if (handler && handler.processCallbackHandlers !== CallbackHandler.prototype.processCallbackHandlers) {
+        return handler.processCallbackHandlers(name, opts, ...args);
+    }
+    return CallbackHandler.run(handler ? handler.ob_ref : this, handler, name, opts, args);
+}
+
 /** A result as a warning shows it. */
 function describeHookResult(result) {
     try {
@@ -476,6 +486,14 @@ export class CallbackHandler {
         return result;
     }
 
+    /**
+     * True when a hook dispatch on `host` would only call its default callback: nothing registered,
+     * no dispatch tap, and processCallbackHandlers not replaced. The step then calls `onX` directly.
+     */
+    static runsOnlyDefault(host) {
+        return !host._cb_handler && ListenerList.tap === null && host.processCallbackHandlers === dispatchHook;
+    }
+
     /** The value a hook settled on: `return_value` of an object result, otherwise the result itself. */
     static valueOf(result) {
         return result !== null && typeof result === "object" ? result.return_value : result;
@@ -577,14 +595,7 @@ export function installHooks(Class) {
         unregisterCallbackHandler(name, h_id) {
             return this._cb_handler ? this._cb_handler.unregisterCallbackHandler(name, h_id) : false;
         },
-        processCallbackHandlers(name, opts, ...args) {
-            const handler = this._cb_handler;
-            // an overridden processCallbackHandlers on the handler (e.g. a tracing wrapper) still runs
-            if (handler && handler.processCallbackHandlers !== CallbackHandler.prototype.processCallbackHandlers) {
-                return handler.processCallbackHandlers(name, opts, ...args);
-            }
-            return CallbackHandler.run(handler ? handler.ob_ref : this, handler, name, opts, args);
-        },
+        processCallbackHandlers: dispatchHook,
         hasCallbackHandlers(name) {
             return !!this._cb_handler?.hasCallbackHandlers(name);
         },
@@ -605,6 +616,9 @@ export function installHooks(Class) {
     }
     return Class;
 }
+
+/** read once: in Node the global is a getter, and every node turn asks for the time */
+const monotonicClock = typeof performance !== "undefined" && typeof performance.now === "function" ? performance : null;
 
 /**
  * @class LiteGraph
@@ -702,7 +716,7 @@ const BUILTIN_CAPABILITIES = [{
 
 export class LiteGraphClass {
 
-    VERSION = "0.18.3-rc.5";
+    VERSION = "0.18.3-rc.7";
     /** numeric graph-document schema version written by LGraph.serialize (LiteGraph 0.4 layout, array links) */
     SERIALIZATION_VERSION = 0.4;
     /** size canvases for window.devicePixelRatio in LGraphCanvas.resize */
@@ -721,6 +735,8 @@ export class LiteGraphClass {
     ContextMenu = null;
     // ContextMenu = function(){ return new ContextMenuClass(...arguments); };
     CallbackHandler = null; //CallbackHandler;
+    OperatorFamily = null; //OperatorFamily;
+    OperatorNode = null; //OperatorNode;
 
     CANVAS_GRID_SIZE = 10;
     NODE_TITLE_HEIGHT = 30;
@@ -752,6 +768,8 @@ export class LiteGraphClass {
     WIDGET_OUTLINE_COLOR = "#666";
     WIDGET_TEXT_COLOR = "#DDD";
     WIDGET_SECONDARY_TEXT_COLOR = "#999";
+    WIDGET_SWITCH_ON_COLOR = "#6f9bd1"; // the accent of the panels
+    WIDGET_SWITCH_OFF_COLOR = "#4a4b4e";
 
     LINK_COLOR = "#9A9";
     EVENT_LINK_COLOR = "#A86";
@@ -880,8 +898,8 @@ export class LiteGraphClass {
         links_ontop: false,
     };
 
-    alt_drag_do_clone_nodes = false; // [true!] very handy, ALT click to clone and drag the new node
-    alt_shift_drag_connect_clone_with_input = true; // [true!] very handy, when cloning, keep input connections with SHIFT
+    alt_drag_do_clone_nodes = null; // ALT drag on a node clones it and drags the copy. null follows the setting LiteGraph.Canvas.AltDragClone (on); true or false overrides it
+    alt_shift_drag_connect_clone_with_input = null; // with SHIFT too, the copy keeps the original's input links. null follows LiteGraph.Canvas.AltDragCloneKeepInputs (on)
 
     /**
      * Create the exec slots (`onTrigger`, `onExecuted`) when an event link is dropped on a node, and
@@ -901,6 +919,15 @@ export class LiteGraphClass {
      * (the default) the setting LiteGraph.Node.ExecSlotLayout decides ("title" by default).
      */
     exec_slot_layout = null;
+
+    // records of nodes and graphs that every copy of the core in a page reads (a page may load a bundle and `src/`)
+    /** @private InvalidData: node -> its issues, root graph -> its nodes with one */
+    _invalid_data = {
+        issues: new WeakMap(),
+        nodes: new WeakMap()
+    };
+    /** @private NamedEvents: graph -> the nodes that receive events by name */
+    _named_event_receivers = new WeakMap();
 
     allow_multi_output_for_events = true; // [false!] being events, it is strongly reccomended to use them sequentially, one by one
 
@@ -983,9 +1010,15 @@ export class LiteGraphClass {
             };
         }
         this.CallbackHandler = CallbackHandler;
+        this.OperatorFamily = OperatorFamily;
+        this.OperatorNode = OperatorNode;
+        // here, because the modules import each other: LGraphNode may not exist yet when OperatorNode does
+        Object.setPrototypeOf(OperatorNode.prototype, LGraphNode.prototype);
         this.ExecutionState = ExecutionState;
+        this.ExecutionTrace = ExecutionTrace;
         this.ExecutionEngine = ExecutionEngine;
         this.FixedStepper = FixedStepper;
+        this.StepPacer = StepPacer;
         this.LibraryManager ??= new LibraryManager();
 
         this.setupPlatform();
@@ -1088,7 +1121,10 @@ export class LiteGraphClass {
             ...slot
         })) : null;
         const words = (value) => [...new Set(list(value).filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase()).filter(Boolean))];
-        const execution = ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution);
+        const execution = ExecutionEngine.normalizeDeclaration(own.execution ? {
+            ...own.execution,
+            ...(Object.hasOwn(base_class, "execution") ? base_class.execution : null)
+        } : base_class.execution);
         const packOf = this.packs?.packOf(type) ?? null;
         const packTags = packOf ? (this.packs.get(packOf.id)?.tags ?? []) : [];
         return Object.freeze({
@@ -1103,6 +1139,8 @@ export class LiteGraphClass {
             tags: Object.freeze(words([...list(own.tags), ...list(base_class.tags), ...packTags, ...this.deriveNodeTags(own, execution)])),
             // more searchable words (synonyms), never shown
             keywords: Object.freeze(words([...list(own.keywords), ...list(base_class.keywords)])),
+            // how basic the node is for search: 1 a primitive, 0.25 an everyday node, 0 the rest
+            common: this.normalizeCommon((Object.hasOwn(base_class, "common") ? base_class.common : null) ?? own.common),
             capabilities: Object.freeze([...capabilities]),
             deprecated: !!(own.deprecated ?? base_class.deprecated),
             experimental: !!(own.experimental ?? base_class.experimental),
@@ -1120,7 +1158,7 @@ export class LiteGraphClass {
             examples: NodeDefinitions.freeze(NodeDefinitions.copyValue(list(own.examples))),
             // how the slot list grows, e.g. {inputs: {type: "number", pattern: "In #", min: 2}}; null when fixed
             dynamic: isObject(own.dynamic) ? NodeDefinitions.freeze(NodeDefinitions.copyValue(own.dynamic)) : null,
-            // execution needs (Wave 6): models, modes, emit, ticks, pure (see ExecutionEngine.normalizeDeclaration)
+            // execution needs (Wave 6): models, modes, emit, ticks, rate, pure (see ExecutionEngine.normalizeDeclaration)
             execution,
             // open host metadata by namespace (B1): plain JSON, frozen
             meta: LiteGraphClass.freezeMeta(type, own.meta, base_class.meta),
@@ -1243,7 +1281,8 @@ export class LiteGraphClass {
 
     /**
      * Declares the execution needs of registered node types without editing their classes
-     * (`static def.execution` is the in-class form). Recomputes their definitions.
+     * (`static def.execution` is the in-class form; what is declared here is added to it, and wins).
+     * Recomputes their definitions.
      * @param {string|string[]} types
      * @param {object} execution - {models, modes, default_mode, emit, ticks, pure, loop, immediate_inputs}
      */
@@ -1259,22 +1298,31 @@ export class LiteGraphClass {
         }
     }
 
+    /** A definition's `common` as a number from 0 to 1 (`true` is 1; anything else is 0). */
+    normalizeCommon(value) {
+        const number = value === true ? 1 : typeof value === "number" ? value : 0;
+        return number > 0 ? Math.min(number, 1) : 0;
+    }
+
     /**
      * Adds search tags and keywords to registered node types without editing their classes
      * (`static tags` / `static keywords`, or the same fields of `static def`, are the in-class form).
-     * They are appended to what the class declares, then the definitions are recomputed.
+     * They are appended to what the class declares, then the definitions are recomputed. `common`
+     * replaces what it declares: 1 for a primitive, 0.25 for an everyday node, 0 for the rest.
      * @param {string|string[]} types
-     * @param {{tags?: string[], keywords?: string[]}} search
+     * @param {{tags?: string[], keywords?: string[], common?: number|boolean}} search
      */
     declareNodeSearch(types, {
         tags = [],
-        keywords = []
+        keywords = [],
+        common
     } = {}) {
         for (const type of Array.isArray(types) ? types : [types]) {
             const base_class = this.registered_node_types[type];
             if (!base_class) continue;
             base_class.tags = [...[].concat(base_class.tags ?? []), ...tags];
             base_class.keywords = [...[].concat(base_class.keywords ?? []), ...keywords];
+            if (common !== undefined) base_class.common = common;
             this.refreshNodeDefinition(type);
         }
     }
@@ -1628,6 +1676,35 @@ export class LiteGraphClass {
         return [...this.phases.values()].sort((a, b) => a.order - b.order || a.index - b.index);
     }
 
+    /** @returns {ReferenceKinds} what properties can point at outside the graph (C1) */
+    get referenceKinds() {
+        return this._referenceKinds ??= new ReferenceKinds();
+    }
+
+    /**
+     * Registers a kind of reference (C1): what a property points at outside the graph, such as an
+     * object of the host's scene. A property opts in with `reference: name` in its definition or in
+     * `addProperty(name, value, type, {reference})`. Every function is optional; `about` is `{node, name}`.
+     * - `remap(value, map, about)`: the value after ids changed. Default: `map.get(value)`, also for
+     *   each entry of a list; what the map does not know stays as it is.
+     * - `validate(value, host, about)`: nothing or true when it is fine; else false, a sentence, or
+     *   `{message, severity?, fix?}` (`graph.checkReferences`, `graph.diagnostics`). Empty values are not asked about.
+     * - `resolve(value, host, about)`: what it stands for (`node.getReference(name)`).
+     * - `describe(value, host, about)`: a name for people.
+     * - `pick(ctx)`: lets the user choose one, in the panel editor of `resource` properties.
+     * @param {string} name
+     * @param {{remap?: Function, validate?: Function, resolve?: Function, describe?: Function, pick?: Function, description?: string}} [spec]
+     * @returns {() => void} disposer (restores the previous registration)
+     */
+    registerReferenceKind(name, spec) {
+        return this.referenceKinds.register(name, spec);
+    }
+
+    /** @returns {Readonly<object>[]} the registered reference kinds */
+    listReferenceKinds() {
+        return this.referenceKinds.list();
+    }
+
     /** @returns {boolean} true when the type is registered and this runtime has what it needs */
     isNodeTypeSupported(type, runtime) {
         return !!this.registered_node_types[type] && this.getMissingCapabilities(type, runtime).length === 0;
@@ -1740,18 +1817,19 @@ export class LiteGraphClass {
     }
 
     /**
-     * Adds a section to a side panel: `panel` "node" (node details) or "options" (graph options;
+     * Adds a section to a side panel: `panel` "node" (node details), "selection" (the panel for
+     * several selected items; ctx.items holds them) or "options" (graph options;
      * `tab` "graph", "canvas", "settings" (default) or a new tab id with `tabTitle`).
      * `render(section, ctx)` fills it: ctx = {panel, section, node?, graph, canvas, tab?}; use
      * ctx.panel.addRow / addWidget / addNote, which add to this section.
-     * @param {{id: string, panel: "node"|"options", title?: string, tab?: string, tabTitle?: string,
+     * @param {{id: string, panel: "node"|"selection"|"options", title?: string, tab?: string, tabTitle?: string,
      *   order?: number, collapsed?: boolean, when?: Function, render: Function}} def
      * @returns {() => void} disposer
      */
     registerPanelSection(def) {
         this.setupPlatform();
         if (!def || typeof def.id !== "string" || !def.id) throw new TypeError("panel section id must be a non-empty string");
-        if (def.panel !== "node" && def.panel !== "options") throw new TypeError(`panel section ${def.id}: panel must be "node" or "options"`);
+        if (!["node", "selection", "options"].includes(def.panel)) throw new TypeError(`panel section ${def.id}: panel must be "node", "selection" or "options"`);
         if (typeof def.render !== "function") throw new TypeError(`panel section ${def.id}: needs render(section, ctx)`);
         const entry = {
             ...def
@@ -1887,6 +1965,20 @@ export class LiteGraphClass {
                 }],
                 default: "search",
                 tooltip: "Search and navigate menus, navigate without a filter, or use pointer controls only."
+            });
+            this.settings.define({
+                id: "LiteGraph.Panel.NodeRemoved",
+                name: "Node panel when its node is removed",
+                type: "combo",
+                default: "keep",
+                options: [{
+                    text: "Stay open for the next node",
+                    value: "keep"
+                }, {
+                    text: "Close",
+                    value: "close"
+                }, ],
+                tooltip: "Removing the node shown in the details panel leaves the panel open and empty until you select another node, or closes it."
             });
             this.settings.define({
                 id: "LiteGraph.Panel.FollowSelection",
@@ -2038,6 +2130,24 @@ export class LiteGraphClass {
                 })),
                 default: "relevance",
                 tooltip: "relevance: best match first; az: by title; category: by category, then relevance; recent: recently inserted first; frequent: most inserted first."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.StrongFirst",
+                name: "Matching names first in every search order",
+                default: true,
+                tooltip: "Whatever the order (A-Z, category, recent, most inserted), a node named what you typed comes first, then names that contain it, then matches in descriptions and the like. Off: the order alone decides."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.CommonFirst",
+                name: "Basic nodes first in search",
+                default: true,
+                tooltip: "Primitives such as Const Number, Const String and Variable, then everyday nodes such as Add and If, rank higher when what you type matches their name. A better match, or a node you use often, can still come first. Off: all nodes rank alike."
+            });
+            this.settings.define({
+                id: "LiteGraph.Search.Variables",
+                name: "Offer variables in search",
+                default: true,
+                tooltip: "Search lists Get and Set for each variable of the open document. Off: only the Variable node."
             });
             this.settings.define({
                 id: "LiteGraph.Search.RememberUsage",
@@ -2265,6 +2375,20 @@ export class LiteGraphClass {
                 tooltip: "On: the node title editor is a text box where Enter adds a line and Ctrl+Enter accepts. Off: a one-line field (legacy). Node titles are still drawn on one line."
             });
             this.settings.define({
+                id: "LiteGraph.Widget.ToggleStyle",
+                name: "On/off widgets look like",
+                type: "combo",
+                default: "switch",
+                options: [{
+                    text: "A switch",
+                    value: "switch"
+                }, {
+                    text: "A light and on/off (classic)",
+                    value: "classic"
+                }, ],
+                tooltip: "How a boolean is drawn on nodes: a switch, as in Details, or the classic light with its text. A click anywhere on the row changes it either way."
+            });
+            this.settings.define({
                 id: "LiteGraph.Widget.TextLines",
                 name: "Lines shown by multi-line text widgets",
                 type: "number",
@@ -2301,6 +2425,23 @@ export class LiteGraphClass {
                 step: 1,
                 unit: "px",
                 tooltip: "With readable group titles on: the largest a group title gets on screen when zoomed in."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.LiveShow",
+                name: "Live mode shows",
+                type: "combo",
+                default: "controls",
+                options: [{
+                    text: "Controls and displays",
+                    value: "controls"
+                }, {
+                    text: "Displays only",
+                    value: "displays"
+                }, {
+                    text: "Only nodes marked Show in Live mode",
+                    value: "marked"
+                }, ],
+                tooltip: "Controls are nodes with a widget to operate, such as Const Number or Counter; displays draw their own content. A node's own Show in Live mode choice always wins."
             });
             this.settings.define({
                 id: "LiteGraph.Canvas.LiveClassDefaults",
@@ -2401,10 +2542,37 @@ export class LiteGraphClass {
                 tooltip: "Events sent inside a subgraph or function are delivered in passes; after this many passes with events still queued, the rest are dropped and reported."
             });
             this.settings.define({
+                id: "LiteGraph.Execution.AlwaysValues",
+                name: "When Always nodes show a changed value",
+                type: "combo",
+                options: [{
+                    text: "As the graph says (new graphs: at once)",
+                    value: "document"
+                }, {
+                    text: "At once, in all graphs",
+                    value: "at-once"
+                }, {
+                    text: "In the next step, in all graphs",
+                    value: "next-step"
+                }],
+                default: "document",
+                onChange: () => ExecutionEngine._unsettle(),
+                tooltip: "An event can change a value in the middle of a step: a Data Store in a loop, for example. At once: what reads it after that gets the new value. In the next step: it gets the old one until the node has its next turn. Each graph keeps its own choice (Options, Graph tab); graphs saved before this choice existed show values in the next step."
+            });
+            this.settings.define({
                 id: "LiteGraph.Execution.AllowAnyMode",
                 name: "Allow node modes their type declares invalid",
                 default: false,
                 tooltip: "Each node type declares the modes it supports under each execution model; others are refused with the reason. On: any mode is accepted, for experiments."
+            });
+            this.settings.define({
+                id: "LiteGraph.Execution.SkipUnchanged",
+                name: "Skip On Request nodes that nothing before them changed",
+                default: false,
+                onChange: (on) => {
+                    ExecutionEngine.skipUnchanged = on;
+                },
+                tooltip: "On: a step does not look at such nodes at all, so large graphs in which little changes step faster. A number, text or boolean set again is no change. For code that changes nodes with setProperty and changeMode; after a direct write to node.properties or node.mode it has to call LiteGraph.ExecutionEngine.touch(node)."
             });
             this.settings.define({
                 id: "LiteGraph.Node.PinStyle",
@@ -2694,6 +2862,71 @@ export class LiteGraphClass {
                 tooltip: "Inputs of value types get an inline editor while they are not connected (a number field, a toggle…). Off: plain sockets."
             });
         }
+        if (!this.settings.has("LiteGraph.Node.ResizeLimit")) {
+            this.settings.define({
+                id: "LiteGraph.Node.ResizeLimit",
+                name: "Smallest node size when resizing",
+                type: "combo",
+                default: "free",
+                options: [{
+                    text: "Any size",
+                    value: "free"
+                }, {
+                    text: "Keep sockets visible",
+                    value: "slots"
+                }, {
+                    text: "Keep all content visible",
+                    value: "content"
+                }, ],
+                tooltip: "How far a node can be shrunk by dragging its corner. A node can have its own choice: Appearance, Smallest size in its menu."
+            });
+        }
+        if (!this.settings.has("LiteGraph.Node.VariableScope")) {
+            this.settings.define({
+                id: "LiteGraph.Node.VariableScope",
+                name: "Who shares a new variable",
+                type: "combo",
+                default: "litegraph",
+                options: [{
+                    text: "All graphs",
+                    value: "litegraph"
+                }, {
+                    text: "The graph and the graphs around it",
+                    value: "graph and its parents"
+                }, {
+                    text: "The graph only",
+                    value: "graph"
+                }, ],
+                tooltip: "The container a new Variable node starts with. All graphs also shares names between documents open in one page. Saved nodes keep their own."
+            });
+        }
+        if (!this.settings.has("LiteGraph.Node.CollapsedShow")) {
+            this.settings.define({
+                id: "LiteGraph.Node.CollapsedShow",
+                name: "Collapsed nodes show",
+                type: "combo",
+                default: "auto",
+                options: [{
+                        text: "Automatic: editor or value for basic nodes, title for the rest",
+                        value: "auto"
+                    }, {
+                        text: "Title",
+                        value: "title"
+                    }, {
+                        text: "Value",
+                        value: "value"
+                    },
+                    {
+                        text: "Title and value",
+                        value: "title-value"
+                    }, {
+                        text: "Editor",
+                        value: "editor"
+                    },
+                ],
+                tooltip: "What a collapsed node shows. A node without a value or an editor shows its title. A node can have its own choice: Appearance, When collapsed, show in its menu."
+            });
+        }
         if (!this.settings.has("LiteGraph.Node.CustomOutputs")) {
             this.settings.define({
                 id: "LiteGraph.Node.CustomOutputs",
@@ -2809,7 +3042,7 @@ export class LiteGraphClass {
                     text: "Plain tooltip",
                     value: "tooltip"
                 }, ],
-                tooltip: "The card shown on socket hover: name, type tag and the coloured value (\"no value yet\" before a run), or the plain text tooltip."
+                tooltip: "The card shown on socket hover: the name in a larger font, the type tag and the coloured value (only the name before a value exists), or the plain text tooltip."
             });
             this.settings.define({
                 id: "LiteGraph.Canvas.LinkTooltip",
@@ -2935,6 +3168,65 @@ export class LiteGraphClass {
                     value: "remove"
                 }, ],
                 tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it."
+            });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.LinkDropOnWidget")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.LinkDropOnWidget",
+                name: "Create an input when a link is dropped on a widget",
+                default: false,
+                tooltip: "A link dropped on a widget without a socket gives the widget an input and connects it, when the types match. Off: the drop connects to a matching socket of the node."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.NewNodeTakesValue",
+                name: "A node added for an input takes its value",
+                default: true,
+                tooltip: "A constant or control added from an input (middle click, a dropped link or the search) starts with the value the input had. Off: it starts with its own default."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.SelectAddedNode",
+                name: "Select a node when you add it",
+                default: true,
+                tooltip: "A node added from the menu, the search, a socket or a dropped file becomes the selection. Off: the selection stays as it was. Nodes added by code are never selected."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.ValueEditorClickOutside",
+                name: "Click outside an open value editor",
+                type: "combo",
+                default: "apply",
+                options: [{
+                    text: "Apply and close",
+                    value: "apply"
+                }, {
+                    text: "Close without applying",
+                    value: "discard"
+                }, {
+                    text: "Stay open",
+                    value: "stay"
+                }, ],
+                tooltip: "What a click outside the popup that edits a value does with what you typed. A value that is not valid is never applied. Escape always cancels."
+            });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.SlotHitMargin")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.SlotHitMargin",
+                name: "Socket click margin",
+                type: "number",
+                default: 2,
+                min: 0,
+                max: 12,
+                step: 1,
+                tooltip: "How far around a drawn socket a click, right click or hover still counts as on it, in graph units (it grows with the zoom). 0: exactly the drawing."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.SlotHitMarginTouch",
+                name: "Socket touch margin",
+                type: "number",
+                default: 6,
+                min: 0,
+                max: 20,
+                step: 1,
+                tooltip: "The same margin for a finger on a touch screen. The socket click margin is the minimum."
             });
         }
         // reroutes and wire editing (plan 2026-12-19-reroutes-and-wire-editing): one block, one category
@@ -3143,6 +3435,28 @@ export class LiteGraphClass {
                 },
             });
         }
+        if (!this.settings.has("LiteGraph.Canvas.SlotTypeColors")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.SlotTypeColors",
+                name: "Colour slots by their type",
+                default: true,
+                tooltip: "Slots are filled with the colour of their type, the same as its links (LGraphCanvas.link_type_colors): the declared type, or for a slot that takes any type (a Variable set to any, a Watch) the type of its link, else of the value it holds. Unconnected slots are a darker shade. A slot's own color_on / color_off and the canvas palettes by type still win. Off: the classic grey and green slots."
+            });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.AltDragClone")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.AltDragClone",
+                name: "Alt + drag a node to clone it",
+                default: true,
+                tooltip: "Holding Alt while pressing on a node adds a copy of it and drags the copy, as in classic LiteGraph and ComfyUI. Off: Alt + drag moves the node itself. The legacy flag LiteGraph.alt_drag_do_clone_nodes, when set to true or false, overrides this. Some desktops use Alt + drag to move windows; turn that off in the system to use this."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.AltDragCloneKeepInputs",
+                name: "Alt + Shift + drag keeps the clone's input links",
+                default: true,
+                tooltip: "With Shift held as well, the copy is connected to the same sources as the original's inputs (event links excepted). Off: the copy starts unconnected. The legacy flag LiteGraph.alt_shift_drag_connect_clone_with_input, when set to true or false, overrides this."
+            });
+        }
         if (!this.settings.has("LiteGraph.Canvas.PanKey")) {
             this.settings.define({
                 id: "LiteGraph.Canvas.PanKey",
@@ -3312,9 +3626,11 @@ export class LiteGraphClass {
         this.logging(3, ...arguments);
     }
     log_debug() {
+        if (!this.debug || this.debug_level < 4) return; // called on every slot write: no argument copy when off
         this.logging(4, ...arguments);
     }
     log_verbose() {
+        if (!this.debug || this.debug_level < 5) return; // called on every slot write: no argument copy when off
         this.logging(5, ...arguments);
     }
 
@@ -4323,17 +4639,9 @@ export class LiteGraphClass {
         if (typeof ContextMenu !== "undefined") ContextMenu.closeAll();
     };
 
+    /** @returns {number} milliseconds, from the monotonic clock where there is one */
     getTime() {
-        if (typeof performance != "undefined") {
-            return performance.now(); //.bind(performance);
-        } else if (typeof Date != "undefined" && Date.now) {
-            Date.now();
-        } else if (typeof process != "undefined") {
-            const t = process.hrtime();
-            return t[0] * 0.001 + t[1] * 1e-6;
-        } else {
-            return new Date().getTime();
-        }
+        return monotonicClock ? monotonicClock.now() : Date.now();
     }
 
     /**
@@ -4491,6 +4799,219 @@ if (typeof LiteGraph.defineNodeType !== "function") {
     throw new Error(`An older LiteGraph (${LiteGraph.VERSION ?? "unknown version"}) is already loaded here, and two versions cannot share a page or process. Load only one.`);
 }
 
+// Undo entries are whole documents. Two entries in a row are nearly the same document, so an entry
+// keeps the parts of the entry before it that did not change, and a copy of those that did.
+
+const copy = (value) => (typeof value === "object" && value !== null ? JSON.parse(JSON.stringify(value)) : value);
+
+/** whether `value` would be saved as `stored`, which is JSON data: key order counts, undefined fields do not */
+function sameSaved(stored, value) {
+    if (stored === value) return true;
+    if (typeof stored !== "object" || typeof value !== "object" || stored === null || value === null) return false;
+    if (Array.isArray(stored)) {
+        if (!Array.isArray(value) || stored.length !== value.length) return false;
+        for (let index = 0; index < stored.length; index++)
+            if (!sameSaved(stored[index], value[index])) return false;
+        return true;
+    }
+    // a class may save as something else than its fields (toJSON, typed arrays): it is copied instead
+    const proto = Object.getPrototypeOf(value);
+    if ((proto !== Object.prototype && proto !== null) || typeof value.toJSON === "function") return false;
+    const keys = Object.keys(stored),
+        others = Object.keys(value);
+    let at = 0;
+    for (let index = 0; index < others.length; index++) {
+        const key = others[index],
+            now = value[key];
+        if (now === undefined) continue;
+        if (key !== keys[at++]) return false;
+        const was = stored[key];
+        if (was !== now && (typeof now !== "object" || !sameSaved(was, now))) return false;
+    }
+    return at === keys.length;
+}
+
+/** the id of a saved node, group or link (a link may be saved as an array) */
+const idOf = (item) => (Array.isArray(item) ? item[0] : item?.id);
+
+function storeItem(item, stored) {
+    if (stored !== undefined && sameSaved(stored, item)) return stored;
+    if (!item?.subgraph || typeof item.subgraph !== "object") return copy(item);
+    const made = copy({
+        ...item,
+        subgraph: 0
+    }); // 0 keeps the place of the field
+    made.subgraph = storeDocument(item.subgraph, stored?.subgraph);
+    return made;
+}
+
+function storeList(list, stored) {
+    let byId = null,
+        same = list.length === stored.length;
+    const made = list.map((item, index) => {
+        const id = idOf(item);
+        let old = stored[index];
+        if (old === undefined || idOf(old) !== id) { // something was added or removed before it
+            byId ??= new Map(stored.map((entry) => [idOf(entry), entry]));
+            old = byId.get(id);
+        }
+        const entry = storeItem(item, old);
+        if (entry !== stored[index]) same = false;
+        return entry;
+    });
+    return same ? stored : made;
+}
+
+const LISTS = new Set(["nodes", "links", "groups"]);
+
+/**
+ * A document as an undo entry keeps it: JSON data of its own, except for what it shares with the
+ * entry before it (unchanged nodes, links and groups, also inside subgraphs, and unchanged fields).
+ * Entries are therefore read, never written; copy one before changing it.
+ * @param {object} data - the serialized graph; not changed, and not kept
+ * @param {object} [stored] - what this function returned for the entry before
+ */
+function storeDocument(data, stored) {
+    const made = {};
+    for (const key of Object.keys(data)) {
+        const value = data[key],
+            old = stored?.[key];
+        if (value === undefined || typeof value === "function") continue;
+        made[key] = LISTS.has(key) && Array.isArray(value) ?
+            storeList(value, Array.isArray(old) ? old : []) :
+            old !== undefined && sameSaved(old, value) ? old : copy(value);
+    }
+    return made;
+}
+
+/** steps per second people pick from: the usual screen rates and their parts */
+const STEP_RATES = Object.freeze([240, 180, 120, 90, 72, 60, 30]);
+/** timers do not fire more often: from here on a rate is the same as "max" */
+const STEP_RATE_LIMIT = 1000;
+/** what a graph that computes in its steps gets from "auto", and one that only waits for events */
+const STEP_RATE_USUAL = 60,
+    STEP_RATE_IDLE = 30;
+
+/**
+ * Calls `onStep` at a steady rate: `rate` times a second on average, without the drift of an interval
+ * of whole milliseconds. Steps that come too late are dropped, not made up for.
+ *
+ * A rate is a number of steps per second, "max" (as often as timers fire, about 1000 in Node.js and
+ * Bun and 250 in a browser) or, where there is a graph to look at, "auto" (`StepPacer.rateFor`).
+ */
+export class StepPacer {
+    static RATES = STEP_RATES;
+
+    /** the rate a setting or an option means: "auto", "max" or a number; throws a TypeError otherwise */
+    static normalize(value) {
+        const text = typeof value === "string" ? value.trim().toLowerCase() : value;
+        if (text === "auto" || text === "max") return text;
+        const rate = text === "" || (typeof text !== "string" && typeof text !== "number") ? NaN : Number(text);
+        if (!(rate >= 0.01)) throw new TypeError(`A step rate is "max", "auto" or a number of steps per second (${STEP_RATES.join(", ")}, ...), not ${JSON.stringify(value) ?? String(value)}`);
+        return rate >= STEP_RATE_LIMIT ? "max" : rate;
+    }
+
+    /**
+     * The rate "auto" gives a graph: the lowest of `StepPacer.RATES` that no node loses work at.
+     * A type says what it needs in `static def = { execution: { rate } }`: steps per second, or a
+     * function of the node (the Timer: one step per interval). 60 when something computes in the
+     * steps, 30 when the graph only waits for events, "max" when a node needs more than the presets.
+     */
+    static rateFor(graph) {
+        const need = StepPacer.needOf(graph);
+        return need > STEP_RATES[0] ? "max" : STEP_RATES.filter((rate) => rate >= need).pop();
+    }
+
+    /** the steps per second the nodes of a graph need, inner graphs included; Infinity when a node cannot tell */
+    static needOf(graph) {
+        let need = STEP_RATE_IDLE;
+        for (const node of graph._nodes) {
+            if (node.mode === LiteGraph.NEVER || node.mode === LiteGraph.BYPASS) continue;
+            if (node.subgraph) {
+                need = Math.max(need, StepPacer.needOf(node.subgraph));
+                continue;
+            }
+            if (node.mode !== LiteGraph.ALWAYS || !node.onExecute) continue;
+            const {
+                rate
+            } = LiteGraph.ExecutionEngine.declarationOf(node) ?? {};
+            let own = STEP_RATE_USUAL;
+            if (rate != null) {
+                try {
+                    own = Number(typeof rate === "function" ? rate(node) : rate);
+                } catch {
+                    own = Infinity;
+                }
+                if (Number.isNaN(own)) own = Infinity;
+            }
+            need = Math.max(need, own);
+        }
+        return need;
+    }
+
+    constructor(onStep, rate = "max") {
+        this.onStep = onStep;
+        this.running = false;
+        this._timer = null;
+        this._tick = () => this._due();
+        this.rate = rate;
+    }
+
+    get rate() {
+        return this._rate;
+    }
+
+    /** a new rate counts from now on, also while running */
+    set rate(value) {
+        const rate = StepPacer.normalize(value);
+        if (rate === "auto") throw new TypeError("StepPacer: \"auto\" needs a graph; pass StepPacer.rateFor(graph)");
+        if (rate === this._rate) return;
+        const {
+            running
+        } = this;
+        this.stop();
+        this._rate = rate;
+        if (running) this.start();
+    }
+
+    start() {
+        if (this.running) return;
+        this.running = true;
+        if (this._rate === "max") {
+            this._timer = setInterval(() => this.onStep(), 0);
+            return;
+        }
+        this._period = 1000 / this._rate;
+        this._next = LiteGraph.getTime() + this._period;
+        this._wait();
+    }
+
+    stop() {
+        this.running = false;
+        clearTimeout(this._timer); // clears an interval too
+        this._timer = null;
+    }
+
+    // a wait longer than a timer can hold is made in parts
+    _wait() {
+        this._timer = setTimeout(this._tick, Math.min(Math.max(0, this._next - LiteGraph.getTime()), 0x7fffffff));
+    }
+
+    _due() {
+        const now = LiteGraph.getTime(),
+            timer = this._timer;
+        if (now >= this._next - 1) { // timers fire up to 1 ms early; the deadlines keep the average right
+            this._next += this._period;
+            if (this._next <= now) this._next = now + this._period;
+            try {
+                this.onStep();
+            } finally {
+                if (this.running && this._timer === timer) this._wait();
+            } // unless the step stopped or restarted it
+        } else this._wait();
+    }
+}
+
 // the legacy flags (LEGACY_EXECUTION_FLAGS) are defined with their accessors in litegraph.js
 
 /**
@@ -4500,7 +5021,8 @@ if (typeof LiteGraph.defineNodeType !== "function") {
  * - `ancestors` (default for new graphs): events are delivered immediately; before an action, a
  *   trigger or an ALWAYS node's turn in the step, the target's ON_REQUEST data ancestors are pulled:
  *   a deterministic pure node again only when its inputs, its properties or the graph changed; any
- *   other ON_REQUEST node (declared `pure: "volatile"`, or undeclared) once per call scope;
+ *   other ON_REQUEST node (declared `pure: "volatile"`, or undeclared) once per call scope. With
+ *   values at once (`valuesAtOnce`), an event also refreshes the deterministic ALWAYS nodes it reads;
  * - `step`: deferred delivery (today's core default);
  * - `strict`: deferred delivery, each node executes at most once per frame;
  * - `event`: immediate delivery, no refresh;
@@ -4519,6 +5041,7 @@ if (typeof LiteGraph.defineNodeType !== "function") {
 /** reasons carried by `event-dropped {node, path, reason, setting?}` */
 export const EVENT_DROP_REASONS = Object.freeze([
     "reentry", "refreshing", "no-handler", "mode", "stopped-queue", "max-passes", "max-depth", "cycle", "once-per-frame",
+    "no-event", "unbound",
 ]);
 
 const NO_ORIGINS = Object.freeze([]);
@@ -4531,6 +5054,38 @@ const RULE_DEFAULTS = Object.freeze({
     default_mode: 0, // LiteGraph.ALWAYS
     exec_slots: false, // create onTrigger / onExecuted when an event link is dropped on a node
 });
+
+/** one pull through the ON_REQUEST ancestors of a node */
+class PullWalk {
+    /** node -> true on the current path (meeting it again is a cycle), false once it is known to be current */
+    nodes = new Map();
+    /** how many are known to be current, and the edits and graph version that holds for */
+    settled = 0;
+    edits = 0;
+    version = 0;
+
+    /** @returns {boolean|undefined} true: on the path; false: current; undefined: not visited, or changed since */
+    stateOf(node, edits) {
+        if (this.settled && (this.edits !== edits || this.version !== node.graph?._version)) this.forget();
+        return this.nodes.get(node);
+    }
+
+    forget() {
+        for (const [node, active] of this.nodes)
+            if (!active) this.nodes.delete(node);
+        this.settled = 0;
+    }
+
+    /** the node is current as of now */
+    settle(node, edits) {
+        const version = node.graph?._version;
+        if (this.settled && (this.edits !== edits || this.version !== version)) this.forget();
+        this.edits = edits;
+        this.version = version;
+        this.settled++;
+        this.nodes.set(node, false);
+    }
+}
 
 export class ExecutionEngine {
     static models = new Map();
@@ -4550,8 +5105,18 @@ export class ExecutionEngine {
     static _callIds = 0;
     /** nesting of actions and executions in non-legacy models (MaxEventDepth) */
     static _depth = 0;
+    /** counts property edits: a pull looks again at the nodes it settled before one */
+    static _edits = 0;
+    /** counts what can change the data of a row of bypassed nodes other than its sources: changes of their modes and properties, events passed on */
+    static _wiring = 0;
+    /** skipUnchanged: which time it was switched on (0: off), and what the marks of settled nodes are good for */
+    static _regime = 0;
+    static _epoch = 0;
+    static _epochs = 0;
     /** nesting of pulls (triggers fired while pulling are dropped as "refreshing") */
     static _pulling = 0;
+    /** true while an event's data is pulled: deterministic ALWAYS nodes are then refreshed too */
+    static _forEvent = false;
 
     /**
      * Registers an execution model.
@@ -4602,7 +5167,23 @@ export class ExecutionEngine {
 
     /** the rules a graph runs under */
     static rulesFor(graph) {
-        return this.getModel(this.modelNameFor(graph)) ?? this.LEGACY;
+        // asked for on every node turn: a document that names a registered model needs one lookup
+        const named = this.models.get((graph?.rootGraph ?? graph)?.config?.execution);
+        return named ?? this.getModel(this.modelNameFor(graph)) ?? this.LEGACY;
+    }
+
+    /**
+     * Whether ALWAYS nodes show a new value within the step that changes it (decision 0018), instead
+     * of from their next turn on. The setting LiteGraph.Execution.AlwaysValues decides when it is not
+     * "document"; else the root graph's `config.always_values`. A document saved without the field
+     * keeps the next step; a new one shows values at once. Never under `legacy`.
+     */
+    static valuesAtOnce(graph) {
+        const root = graph?.rootGraph ?? graph;
+        if (!root || this.rulesFor(root).legacy) return false;
+        const setting = this.setting("LiteGraph.Execution.AlwaysValues", "document");
+        if (setting !== "document") return setting === "at-once";
+        return root.config?.always_values ? root.config.always_values === "at-once" : !root._execution_from_document;
     }
 
     // ---- settings ------------------------------------------------------------------------------
@@ -4673,17 +5254,112 @@ export class ExecutionEngine {
         const version = ++this._version;
         for (const id of links) {
             const link = graph.links[id];
-            if (link) link._data_version = version;
+            if (!link) continue;
+            link._data_version = version;
+            if (this._regime) this._newValue(link, graph, version);
         }
     }
 
-    /** the newest data version on a node's data inputs */
-    static inputStamp(node) {
+    // ---- skipping what did not change --------------------------------------------------------------
+
+    /**
+     * On: a pull does not visit On Request nodes that nothing before them changed (setting
+     * LiteGraph.Execution.SkipUnchanged, off). An output that gets another value, setProperty and
+     * changeMode mark what depends on them; a number, text or boolean set again is no change for a
+     * deterministic node. Code that writes `node.properties` or `node.mode` directly calls `touch(node)`.
+     */
+    static get skipUnchanged() {
+        return this._regime > 0;
+    }
+    static set skipUnchanged(on) {
+        if (!!on === this.skipUnchanged) return;
+        this._epoch = this._regime = on ? ++this._epochs : 0;
+    }
+
+    /** forgets which nodes are settled: after changes of modes or of what runs the graph */
+    static _unsettle() {
+        if (this._regime) this._epoch = ++this._epochs;
+    }
+
+    /** whether setting `data` on a link that holds `held` is a change; an object may have changed inside */
+    static isNewValue(held, data) {
+        return !Object.is(held, data) || (data !== null && (typeof data === "object" || typeof data === "function"));
+    }
+
+    /** a link has another value: what depends on it has to be looked at again */
+    static _newValue(link, graph, version) {
+        link._value_version = version;
+        const target = graph.getNodeById(link.target_id);
+        if (target?._settled_in) this._spread(target);
+    }
+
+    /**
+     * Takes the mark from a node and from all that depends on it. A node without one has none
+     * behind it: a node is settled only when the On Request nodes it reads are.
+     */
+    static _spread(first) {
+        first._settled_in = 0;
+        const {
+            graph
+        } = first, open = [first];
+        if (!graph) return;
+        while (open.length) {
+            for (const output of open.pop().outputs ?? []) {
+                for (const id of output.links ?? []) {
+                    const link = graph.links[id],
+                        target = link && graph.getNodeById(link.target_id);
+                    if (!target?._settled_in) continue;
+                    target._settled_in = 0;
+                    open.push(target);
+                }
+            }
+        }
+    }
+
+    /** true while nothing before a node has changed since a pull settled it */
+    static _isSettled(node) {
+        return node._settled_in === this._epoch && node._settled_version === node.graph?._version && node.mode === LiteGraph.ON_REQUEST;
+    }
+
+    /**
+     * Marks a node whose value stands until something before it changes. An event also runs the
+     * calculations in ALWAYS mode before it (`refreshedByEvents`): they get the mark too, so that a
+     * change spreads through them. It does not skip their turns.
+     */
+    static _markSettled(node) {
+        const {
+            graph
+        } = node;
+        if (node.mode !== LiteGraph.ON_REQUEST || !graph || graph._compiled || node._exec_memo?.values === undefined) return;
+        const marked = new Set([node]);
+        for (const reader of marked) { // grows while it runs
+            for (const input of reader.inputs ?? []) {
+                const link = input.link == null || this.isEventType(input.type) ? null : graph.links[input.link];
+                if (!link) continue;
+                if (link._value_version > reader._exec_memo.stamp) return; // changed while or after the node ran
+                const origin = graph.getNodeById(link.origin_id);
+                if (!origin || this._isSettled(origin)) continue;
+                if (this.refreshedByEvents(origin)) {
+                    if (origin._settled_in === this._epoch && origin._settled_version === graph._version) continue;
+                    if (!this.isFresh(origin)) return;
+                    marked.add(origin);
+                } else if (this._runsInPull(origin)) return;
+            }
+        }
+        for (const one of marked) {
+            one._settled_in = this._epoch;
+            one._settled_version = graph._version;
+        }
+    }
+
+    /** the newest data version on a node's data inputs; `values`: of the last other value, not of the same one set again */
+    static inputStamp(node, values = false) {
         let stamp = 0;
         const graph = node.graph;
         for (const input of node.inputs ?? []) {
             if (input.link == null || input.type === LiteGraph.ACTION || input.type === LiteGraph.EVENT) continue;
-            const version = graph.links[input.link]?._data_version ?? 0;
+            const link = graph.links[input.link];
+            const version = (values ? link?._value_version : link?._data_version) ?? 0;
             if (version > stamp) stamp = version;
         }
         return stamp;
@@ -4758,28 +5434,83 @@ export class ExecutionEngine {
      */
     static isFresh(node) {
         const memo = node._exec_memo;
-        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version || memo.bypassed !== (node.mode === LiteGraph.BYPASS)) return false;
-        if (this.inputStamp(node) > memo.stamp) return false;
+        if (!memo || memo.regime !== this._regime || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version || memo.bypassed !== (node.mode === LiteGraph.BYPASS)) return false;
+        if (this.inputStamp(node, memo.byValue) > memo.stamp) return false;
         if (memo.scope !== null && memo.scope === this._scope) return true;
         return memo.values !== undefined && this.sameValues(memo.values, node.properties);
     }
 
     static remember(node) {
+        const byValue = this._regime > 0 && this.isDeterministic(node);
         const memo = {
             scope: this._scope,
-            stamp: this.inputStamp(node),
+            regime: this._regime,
+            byValue,
+            stamp: this.inputStamp(node, byValue),
             props: node._props_version ?? 0,
             graph: node.graph?._version,
             bypassed: node.mode === LiteGraph.BYPASS,
-            values: undefined
+            values: undefined,
+            wire: null
         };
+        if (memo.bypassed) memo.wire = this._wireOf(node);
         // a deterministic node stays valid across calls: keep its property values to compare
         // (the last run's list again when nothing changed: it is never written to)
-        if (this.isDeterministic(node)) {
+        if (byValue || this.isDeterministic(node)) {
             const last = node._exec_memo?.values;
             memo.values = last !== undefined && this.sameValues(last, node.properties) ? last : node.properties ? Object.values(node.properties) : null;
         }
         node._exec_memo = memo;
+    }
+
+    /**
+     * Where the data of a bypassed node comes from, through the bypassed nodes before it, as of its own
+     * turn in this step: `{sources: [{link, origin}], version, frame, wiring}`. With it a pull looks at
+     * the sources only, not at the whole row again at every node of the row. Null when that is not
+     * certain: before its turn, or behind a bypassed node that has none (a cycle); then a pull walks the row.
+     */
+    static _wireOf(node) {
+        const {
+            graph
+        } = node;
+        if (!this._scope || !graph || (graph._step_node !== node && !this._currentWire(node))) return null;
+        let sources = null,
+            merged = null;
+        for (const input of node.inputs ?? []) {
+            if (input.link == null || this.isEventType(input.type)) continue;
+            const link = graph.links[input.link],
+                origin = link && graph.getNodeById(link.origin_id);
+            if (!origin) continue;
+            let found;
+            if (origin.mode === LiteGraph.BYPASS) {
+                const wire = this._currentWire(origin);
+                // pulling another input may have changed a source after this one was settled
+                if (!wire || !this._sourcesCurrent(wire)) return null;
+                found = wire.sources;
+            } else found = [{
+                link,
+                origin
+            }];
+            if (!sources) {
+                sources = found;
+                continue;
+            } // a row shares one list
+            merged ??= new Set(sources);
+            for (const source of found) merged.add(source);
+        }
+        return {
+            sources: merged ? [...merged] : sources ?? NO_ORIGINS,
+            version: this._version,
+            frame: graph._frame,
+            wiring: this._wiring
+        };
+    }
+
+    /** the wire of a bypassed node, if it is from this step and nothing but its sources can have changed since */
+    static _currentWire(node) {
+        const memo = node._exec_memo,
+            wire = memo?.wire;
+        return wire && memo.scope === this._scope && memo.graph === node.graph._version && wire.frame === node.graph._frame && wire.wiring === this._wiring ? wire : null;
     }
 
     /** true when an object's own values are, in order, the remembered ones */
@@ -4793,9 +5524,12 @@ export class ExecutionEngine {
         return index === values.length;
     }
 
-    /** a property edit: the node's memo is no longer valid (setProperty calls it) */
+    /** an edit of a node: its memo is no longer valid (setProperty calls it; so does code that writes a property or the mode directly) */
     static touch(node) {
         node._props_version = (node._props_version ?? 0) + 1;
+        this._edits++;
+        if (node.mode === LiteGraph.BYPASS) this._wiring++; // an unwired input passes a property on
+        if (this._regime) this._spread(node);
     }
 
     // ---- refresh input (FLW-03) --------------------------------------------------------------------
@@ -4827,7 +5561,9 @@ export class ExecutionEngine {
     /** runs a node again now (its memo is dropped) and restamps its outputs; consumers follow on their next pull */
     static refresh(node) {
         if (!node?.graph || node.mode === LiteGraph.NEVER) return false;
+        node.graph._compiled?.handOver(node); // src/compile/mixed.js
         node._exec_memo = null;
+        if (this._regime) this._spread(node);
         this.ensureFresh(node);
         return true;
     }
@@ -4846,17 +5582,23 @@ export class ExecutionEngine {
             const link = graph.links[input.link];
             const origin = link && graph.getNodeById(link.origin_id);
             if (!origin || origins.includes(origin)) continue;
-            // not a ticking node, and not one with a connected event output: run in a pull, its events
-            // would be dropped as "refreshing" (audit finding 10); both give their value at their turn
-            const firstValue = origin.mode === LiteGraph.ALWAYS && !origin._exec_memo && origin.onExecute && !this.declarationOf(origin)?.ticks &&
-                !this.emitsEvents(origin);
-            // a bypassed node is a wire: pulling through it refreshes what it passes on
-            if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || firstValue) {
+            if (this._runsInPull(origin) && !(this._regime && this._isSettled(origin))) {
                 if (origins === NO_ORIGINS) origins = [];
                 origins.push(origin);
             }
         }
         return origins;
+    }
+
+    /** whether a pull runs this origin */
+    static _runsInPull(origin) {
+        // a bypassed node is a wire: pulling through it refreshes what it passes on
+        if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS) return true;
+        if (this._forEvent && this.refreshedByEvents(origin)) return true;
+        // a first value, but not of a ticking node, and not of one with a connected event output: run in a
+        // pull, its events would be dropped as "refreshing" (audit finding 10); both give their value at their turn
+        return !origin._exec_memo && !!origin.onExecute && (origin.mode === LiteGraph.ALWAYS || (origin.mode === LiteGraph.ON_EVENT && this.showsHeld(origin))) &&
+            !this.declarationOf(origin)?.ticks && !this.emitsEvents(origin) && !origin.graph._compiled?.hasRun(origin);
     }
 
     /** true when a node has an event output with links (its events cannot fire inside a pull) */
@@ -4865,26 +5607,173 @@ export class ExecutionEngine {
     }
 
     /**
-     * Pulls the ON_REQUEST data ancestors of a node: each runs at most once per frame or call,
-     * unless one of its inputs has a newer data version. ALWAYS ancestors are never re-run.
+     * True for an ALWAYS node that an event refreshes before it reads it: a deterministic one, in a
+     * graph with values at once. A node with a feedback input counts its turns, so it only runs in them.
      */
-    static pull(node, visiting) {
-        if (!node?.graph || !node.inputs) return;
-        for (const origin of this.requestOrigins(node)) this.ensureFresh(origin, visiting);
+    static refreshedByEvents(node) {
+        if (node.mode !== LiteGraph.ALWAYS || !node.onExecute || !this.isDeterministic(node) || !this.valuesAtOnce(node.graph)) return false;
+        const graph = node.graph;
+        for (const input of node.inputs ?? []) {
+            if (input.link == null || this.isEventType(input.type)) continue;
+            const origin = graph.getNodeById(graph.links[input.link]?.origin_id);
+            if (origin && origin.order >= node.order) return false;
+        }
+        return true;
     }
 
-    /** runs an ON_REQUEST node if it is not fresh (its own ON_REQUEST inputs first) */
-    static ensureFresh(node, visiting = new Set()) {
-        if (visiting.has(node)) return this.drop(node, "cycle", {
+    /** pull() for an event that reaches the node: with values at once, deterministic ALWAYS ancestors are refreshed too */
+    static pullForEvent(node) {
+        const outer = this._forEvent;
+        this._forEvent = true;
+        try {
+            this.pull(node);
+        } finally {
+            this._forEvent = outer;
+        }
+    }
+
+    /** a forced read of one origin (`getInputData(slot, true)`); outside a run ALWAYS nodes are left alone */
+    static refreshOrigin(node) {
+        const outer = this._forEvent;
+        this._forEvent = true;
+        try {
+            if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || (this._scope && this.refreshedByEvents(node))) this.ensureFresh(node);
+        } finally {
+            this._forEvent = outer;
+        }
+    }
+
+    // ---- held values -----------------------------------------------------------------------------
+
+    /** true when a node's actions show what they change at once: its type declares `holds` and has `publishHeld()` */
+    static showsHeld(node) {
+        return typeof node.publishHeld === "function" && !!this.declarationOf(node)?.holds && this.valuesAtOnce(node.graph);
+    }
+
+    /** after an action: a node that holds a value sets its outputs now, not only when it runs next */
+    static publishHeld(node, action) {
+        if (typeof node.publishHeld !== "function" || !node.graph) return;
+        const holds = this.declarationOf(node)?.holds;
+        if (holds && (holds === true || holds.includes(action)) && this.valuesAtOnce(node.graph)) node.publishHeld();
+    }
+
+    /**
+     * Pulls the ON_REQUEST data ancestors of a node: each runs at most once per frame or call,
+     * unless one of its inputs has a newer data version. For a node's own turn, ALWAYS ancestors are
+     * never re-run; for an event see `pullForEvent`.
+     */
+    static pull(node, walk) {
+        if (!node?.graph || !node.inputs) return;
+        const origins = this.requestOrigins(node);
+        if (origins === NO_ORIGINS) return;
+        walk ??= new PullWalk();
+        for (const origin of origins) this.ensureFresh(origin, walk);
+    }
+
+    /**
+     * Runs an ON_REQUEST node if it is not fresh (its own ON_REQUEST inputs first). `walk` is the
+     * pull this belongs to: a node several paths lead to is settled once, not once per path.
+     */
+    static ensureFresh(node, walk = new PullWalk()) {
+        if (!this._entersPull(node, walk)) return;
+        // a loop with its own stack: a row of thousands of nodes would overflow the call stack
+        let frame = this._openPull(node, walk, null);
+        try {
+            while (frame) {
+                if (frame.next < frame.origins.length) {
+                    const origin = frame.origins[frame.next++];
+                    if (this._entersPull(origin, walk)) frame = this._openPull(origin, walk, frame);
+                    continue;
+                }
+                const done = frame.node;
+                if (frame.wire && !this._sourcesCurrent(frame.wire)) { // a source changed: the whole row, after all
+                    frame.wire = null;
+                    frame.origins = this.requestOrigins(done);
+                    frame.next = 0;
+                    continue;
+                }
+                frame = frame.outer;
+                walk.nodes.delete(done); // off the path before it runs
+                this._settle(done, walk);
+            }
+        } finally {
+            for (; frame; frame = frame.outer) walk.nodes.delete(frame.node);
+        }
+    }
+
+    /** puts a node on the path of a pull, with what has to be current before it; one that needs nothing is settled at once */
+    static _openPull(node, walk, outer) {
+        const wire = node.mode === LiteGraph.BYPASS && node.graph ? this._currentWire(node) : null;
+        let origins = NO_ORIGINS;
+        if (wire) {
+            for (const {
+                    origin
+                }
+                of wire.sources) {
+                if (!this._runsInPull(origin)) continue;
+                if (origins === NO_ORIGINS) origins = [];
+                origins.push(origin);
+            }
+        } else if (node.graph && node.inputs) origins = this.requestOrigins(node);
+        if (origins === NO_ORIGINS && (!wire || this._sourcesCurrent(wire))) {
+            this._settle(node, walk);
+            return outer;
+        }
+        walk.nodes.set(node, true);
+        return {
+            node,
+            origins,
+            wire,
+            next: 0,
+            outer
+        };
+    }
+
+    /** true while no source of a bypassed node was set again since the node took its data */
+    static _sourcesCurrent(wire) {
+        for (const {
+                link
+            }
+            of wire.sources)
+            if (link._data_version > wire.version) return false;
+        return true;
+    }
+
+    /** false for a node this pull settled already, and for one on the current path (a cycle, reported) */
+    static _entersPull(node, walk) {
+        if (node.graph?._compiled?.serves(node)) return false; // compiled, and computed for this read
+        if (this._regime && this._isSettled(node)) return false;
+        const state = walk.stateOf(node, this._edits);
+        if (state && !this._heldCycle(node, walk)) this.drop(node, "cycle", {
             message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run`
         });
-        visiting.add(node);
-        try {
-            this.pull(node, visiting);
-        } finally {
-            visiting.delete(node);
+        return state === undefined;
+    }
+
+    /**
+     * True when the cycle a pull met passes through a node that holds its value, such as a running
+     * sum: Add reads the Data Store that keeps its result. The value held from before ends it.
+     */
+    static _heldCycle(node, walk) {
+        let inside = false; // the map keeps the order of the path; the cycle begins where the node is on it
+        for (const [entry, onPath] of walk.nodes) {
+            inside ||= entry === node;
+            if (inside && onPath && this.declarationOf(entry)?.holds) return true;
         }
-        node.graph._compiled?.handOver(node); // src/compile/mixed.js
+        return false;
+    }
+
+    /** the inputs of a node are current: runs it if it is not, and remembers that for the pull */
+    static _settle(node, walk) {
+        node.graph?._compiled?.handOver(node); // src/compile/mixed.js
+        this.runStale(node);
+        if (this._regime) this._markSettled(node);
+        // outside a call scope a node that is not deterministic runs again on every read, as before
+        if (this._scope) walk.settle(node, this._edits);
+    }
+
+    /** runs a node whose inputs are current, unless it is fresh */
+    static runStale(node) {
         if (this.isFresh(node)) return;
         const before = node._exec_memo;
         this._pulling++;
@@ -4949,7 +5838,7 @@ export class ExecutionEngine {
             }
             if (target.mode === LiteGraph.BYPASS) {
                 // a bypassed node is a wire: the event passes through now, in every model
-                if (rules.refresh === "ancestors" || emitNow) this.pull(target);
+                if (rules.refresh === "ancestors" || emitNow) this.pullForEvent(target);
                 target.actionDo(input?.name, param, call, link.target_slot);
                 continue;
             }
@@ -4961,7 +5850,7 @@ export class ExecutionEngine {
                     });
                     continue;
                 }
-                if (rules.refresh === "ancestors" || emitNow) this.pull(target);
+                if (rules.refresh === "ancestors" || emitNow) this.pullForEvent(target);
                 target.doExecute(param, call);
             } else if (target.onAction) {
                 const immediateInput = this.declarationOf(target)?.immediate_inputs?.includes(input.name);
@@ -4976,7 +5865,7 @@ export class ExecutionEngine {
                     }
                     continue;
                 }
-                if (rules.refresh === "ancestors" || emitNow) this.pull(target);
+                if (rules.refresh === "ancestors" || emitNow) this.pullForEvent(target);
                 target.actionDo(input.name, param, call, link.target_slot);
             } else {
                 this.drop(target, "no-handler", {
@@ -5067,6 +5956,7 @@ export class ExecutionEngine {
             node.setOutputData(index, source < 0 ? undefined : node.getInputData(source));
         }
         if (!events) return;
+        this._wiring++;
         for (let index = 0; index < outputs.length; index++) {
             if (this.isEventType(outputs[index].type) && outputs[index].links?.length) node.triggerSlot(index, param, null, {
                 ...options
@@ -5095,7 +5985,7 @@ export class ExecutionEngine {
 
     /**
      * Normalizes a node type's execution declaration:
-     * `{models: {<model>: false | {default_mode, modes}}, modes, default_mode, emit: "immediate", ticks, pure (true | "volatile"), volatile, branches, loop, immediate_inputs}`.
+     * `{models: {<model>: false | {default_mode, modes}}, modes, default_mode, emit: "immediate", ticks, pure (true | "volatile"), volatile, branches, loop, holds, immediate_inputs}`.
      * @returns {Readonly<object>|null}
      */
     static normalizeDeclaration(raw) {
@@ -5114,11 +6004,15 @@ export class ExecutionEngine {
             default_mode: Number.isInteger(raw.default_mode) ? raw.default_mode : undefined,
             emit: raw.emit === "immediate" ? "immediate" : undefined,
             ticks: !!raw.ticks,
+            // steps per second it needs, or a function of the node: what an "auto" step rate looks at (StepPacer)
+            rate: raw.rate > 0 || typeof raw.rate === "function" ? raw.rate : undefined,
             // pure: "volatile" (or volatile: true) reads time, randomness or outside state: memoized per call scope
             pure: !!raw.pure || !!raw.volatile,
             volatile: raw.pure === "volatile" || !!raw.volatile,
             branches: !!raw.branches,
             loop: !!raw.loop,
+            // its actions (all, or the named ones) change what it holds, and its outputs follow when it runs next
+            holds: Array.isArray(raw.holds) ? Object.freeze(raw.holds.filter((name) => typeof name === "string")) : raw.holds === true || undefined,
             immediate_inputs: Object.freeze(Array.isArray(raw.immediate_inputs) ? [...raw.immediate_inputs] : []),
             // the host phases the node runs in (A2, LiteGraph.registerPhase): onPhase(name, context)
             phases: Object.freeze(Array.isArray(raw.phases) ? [...new Set(raw.phases.filter((p) => typeof p === "string" && p))] : []),
@@ -5200,6 +6094,91 @@ export class ExecutionEngine {
         return out;
     }
 
+    /**
+     * Runs the pure nodes of a graph and its subgraphs on request, as far as their results stay
+     * the same, and leaves the document as it is: `asSaved(fn)` runs `fn` (a save) with the modes
+     * the nodes had. Left alone are nodes in another mode than Always, with connected event outputs
+     * or inputs that write a property, nodes on a loop of data links (each round of it is a step),
+     * and nodes read in a host phase. Only under a model that pulls ("ancestors").
+     * @returns {{nodes: object[], asSaved: <T>(fn: () => T) => T, restore: () => void}}
+     */
+    static runPureOnRequest(graph) {
+        const nodes = [];
+        const visit = (g) => {
+            const candidates = g._nodes.filter((node) => node.mode === LiteGraph.ALWAYS && this.isDeterministic(node) && !!node.onExecute &&
+                this.isModeValid(node, LiteGraph.ON_REQUEST) && !this.emitsEvents(node) &&
+                !(node.inputs ?? []).some((slot) => slot.link != null && (slot.property || slot.param_bind)));
+            if (candidates.length) {
+                const looped = this._onDataLoops(g);
+                const phased = (node) => (node.outputs ?? []).some((slot) => slot.links?.some((id) => this.declarationOf(g.getNodeById(g.links[id]?.target_id))?.phases?.length));
+                for (const node of candidates)
+                    if (!looped.has(node) && !phased(node)) nodes.push(node);
+            }
+            for (const node of g._nodes)
+                if (node.subgraph && node.subgraph !== g) visit(node.subgraph);
+        };
+        if (this.rulesFor(graph).frame_pull) visit(graph);
+        const change = (from, to) => {
+            const changed = nodes.filter((node) => node.mode === from); // one changed since keeps its mode
+            for (const node of changed) node.mode = to;
+            return changed;
+        };
+        const {
+            ALWAYS,
+            ON_REQUEST
+        } = LiteGraph;
+        change(ALWAYS, ON_REQUEST);
+        this._unsettle();
+        return {
+            nodes,
+            asSaved(fn) {
+                const changed = change(ON_REQUEST, ALWAYS);
+                try {
+                    return fn();
+                } finally {
+                    for (const node of changed) node.mode = ON_REQUEST;
+                }
+            },
+            restore: () => {
+                change(ON_REQUEST, ALWAYS);
+                nodes.length = 0;
+                this._unsettle();
+            },
+        };
+    }
+
+    /** the nodes of one graph on a loop of data links, and those between two loops */
+    static _onDataLoops(graph) {
+        const left = new Set(graph._nodes);
+        // takes away what nothing that is left leads to, from the sources on, then the same from the ends
+        for (const [from, to] of [
+                ["origin_id", "target_id"],
+                ["target_id", "origin_id"]
+            ]) {
+            const degree = new Map(),
+                next = new Map();
+            for (const key in graph.links) {
+                const link = graph.links[key];
+                const a = link && graph.getNodeById(link[from]),
+                    b = link && graph.getNodeById(link[to]);
+                if (!left.has(a) || !left.has(b) || this.isEventType(graph.getNodeById(link.target_id).inputs?.[link.target_slot]?.type)) continue;
+                degree.set(b, (degree.get(b) ?? 0) + 1);
+                if (next.has(a)) next.get(a).push(b);
+                else next.set(a, [b]);
+            }
+            const open = [...left].filter((node) => !degree.has(node));
+            while (open.length) {
+                const node = open.pop();
+                left.delete(node);
+                for (const other of next.get(node) ?? []) {
+                    degree.set(other, degree.get(other) - 1);
+                    if (!degree.get(other)) open.push(other);
+                }
+            }
+        }
+        return left;
+    }
+
     // ---- diagnostics ---------------------------------------------------------------------------------
 
     /** the volatile ON_REQUEST node a data link comes from, through ON_REQUEST and BYPASS nodes, or null (FLW-14) */
@@ -5219,21 +6198,127 @@ export class ExecutionEngine {
     }
 
     /**
+     * Nodes that a loop changes and reads while their outputs keep the old value (`holds` in the
+     * declaration): the loop's body sends them an action, and something the loop reaches, or its
+     * own condition, reads them. With values at once (`valuesAtOnce`) this is only a type without
+     * `publishHeld()`; otherwise only On Request nodes are run again between two rounds.
+     * Follows the events and data links of one graph; what happens inside subgraphs is not seen.
+     * @returns {Map<object, object>} the node -> the loop
+     */
+    static staleInLoops(graph) {
+        const stale = new Map();
+        const active = (node) => !!node && !this.isInactiveMode(node.mode);
+        /** adds the nodes the event outputs lead to, and what their events lead to */
+        const follow = (node, outputs, reached, visit) => {
+            for (const output of outputs ?? []) {
+                if (!this.isEventType(output.type)) continue;
+                for (const id of output.links ?? []) {
+                    const link = graph.links[id],
+                        target = link && graph.getNodeById(link.target_id);
+                    if (!active(target)) continue;
+                    visit?.(target, target.inputs?.[link.target_slot]);
+                    if (reached.has(target)) continue;
+                    reached.add(target);
+                    follow(target, target.outputs, reached, visit);
+                }
+            }
+        };
+        for (const loop of graph._nodes) {
+            if (!active(loop) || !this.declarationOf(loop)?.loop) continue;
+            const reached = new Set([loop]),
+                changed = new Set(),
+                run = new Set();
+            follow(loop, loop.outputs?.filter((output) => output.name === "do"), reached, (target, slot) => {
+                const holds = this.declarationOf(target)?.holds;
+                // an exec slot runs the node, which sets its outputs
+                if (LiteGraph.LGraphNode.isExecSlot(slot)) run.add(target);
+                else if (holds && target.mode !== LiteGraph.ON_REQUEST && !this.showsHeld(target) && (holds === true || holds.includes(slot.name))) changed.add(target);
+            });
+            for (const node of run) changed.delete(node);
+            if (!changed.size) continue;
+            follow(loop, loop.outputs, reached); // also what follows the last round
+            const seen = new Set();
+            const read = (first) => {
+                const inputs = [...first ?? []]; // a list, not calls: rows of On Request nodes can be long
+                while (inputs.length) {
+                    const input = inputs.pop();
+                    if (input.link == null || this.isEventType(input.type)) continue;
+                    const origin = graph.getNodeById(graph.links[input.link]?.origin_id);
+                    if (!origin || seen.has(origin)) continue;
+                    seen.add(origin);
+                    if (changed.has(origin)) {
+                        if (!stale.has(origin)) stale.set(origin, loop);
+                    } else if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || this.refreshedByEvents(origin)) inputs.push(...origin.inputs ?? []);
+                }
+            };
+            // a loop reads its inputs once, before the first round; only a condition is read in every round
+            for (const node of reached) read(node === loop ? loop.inputs?.filter((input) => input.name === "condition") : node.inputs);
+        }
+        return stale;
+    }
+
+    /** the issue of a node of staleInLoops, with a fix where the node can be On Request */
+    static staleInLoopIssue(node, loop) {
+        const modes = LiteGraph.NODE_MODES,
+            request = modes[LiteGraph.ON_REQUEST];
+        const what = `${node.type}: the loop ${loop.type} ${loop.id} changes it and reads it again, but in ${modes[node.mode]} mode its output keeps the old value meanwhile`;
+        if (this.emitsEvents(node) || !this.isModeValid(node, LiteGraph.ON_REQUEST)) return {
+            message: `${what}; keep the value in a Data Store in ${request} mode instead`
+        };
+        return {
+            message: `${what}; ${request} mode gives the new value in every round`,
+            fix: {
+                label: `Set to ${request}`,
+                run: () => this.changeModeInOneStep(node, LiteGraph.ON_REQUEST)
+            },
+        };
+    }
+
+    /** changes a node's mode as one undo step; false when the type or the host refuses it */
+    static changeModeInOneStep(node, mode) {
+        const root = node.graph?.rootGraph;
+        if (!root) return false;
+        let changed = false;
+        root.transact("changeMode", () => {
+            changed = node.changeMode(mode);
+            if (!changed) return;
+            if (node.graph !== root) node.graph.revision++; // the instance's definition follows when saved
+            root.onGraphChanged({
+                action: "changeMode"
+            });
+        });
+        return changed;
+    }
+
+    /**
      * Checks a graph (and its subgraphs) against the model and the node declarations.
-     * @returns {{model: string, issues: Array<{node, path, code, message}>}}
+     * @returns {{model: string, issues: Array<{node, path, code, message, fix?}>}}
      */
     static check(graph) {
         const root = graph.rootGraph ?? graph;
         const model = this.modelNameFor(root);
         const issues = [];
-        const add = (node, code, message) => issues.push({
+        const add = (node, code, message, fix) => issues.push({
             node,
             path: node.getPath?.() ?? null,
             code,
-            message
+            message,
+            ...(fix ? {
+                fix
+            } : {})
         });
+        const atOnce = this.valuesAtOnce(root);
+        const pulls = this.rulesFor(root).refresh === "ancestors"; // the other models run nothing again within a loop
         const hasEventOutput = (node) => (node.outputs ?? []).some((o) => o.type === LiteGraph.EVENT || o.type === LiteGraph.ACTION);
         const visit = (g, parentMode) => {
+            if (pulls)
+                for (const [node, loop] of this.staleInLoops(g)) {
+                    const {
+                        message,
+                        fix
+                    } = this.staleInLoopIssue(node, loop);
+                    add(node, "stale-in-loop", message, fix);
+                }
             for (const node of g._nodes) {
                 const decl = this.declarationOf(node);
                 if (!this.isInactiveMode(node.mode)) {
@@ -5249,8 +6334,9 @@ export class ExecutionEngine {
                         add(node, "loop-without-body", `${node.type}: the loop body ("do" output) is not connected`);
                     }
                     // a volatile node in ALWAYS mode is a deliberate "new value every frame"
-                    if (decl?.pure && !decl.volatile && model === "ancestors" && node.mode === LiteGraph.ALWAYS) {
-                        add(node, "pure-always", `${node.type}: a pure node in ALWAYS mode runs every frame; ON_REQUEST runs it only when needed`);
+                    // with values at once the node is right in ALWAYS mode too; before, an event could read an old value
+                    if (!atOnce && decl?.pure && !decl.volatile && model === "ancestors" && node.mode === LiteGraph.ALWAYS) {
+                        add(node, "pure-always", `${node.type}: a pure node in ALWAYS mode runs every frame, and an event within the frame can read its old value; ON_REQUEST runs it only when needed`);
                     }
                     for (const phase of decl?.phases ?? []) {
                         if (!LiteGraph.phases?.has(phase)) add(node, "unknown-phase", `${node.type}: declares the phase "${phase}", which is not registered (LiteGraph.registerPhase)`);
@@ -5383,7 +6469,8 @@ const QUIET_DROP_REASONS = new Set(["mode"]);
  *   `load-report` and the links `configured` dropped (`load`);
  * - **providers**, recomputed after the document changes: `missing-nodes`, `execution`
  *   (`getExecutionBlockReason` and `checkExecution`) and `capabilities` (`checkCapabilities`, one
- *   `info` per missing capability, naming every node that needs it). Hosts add their own with
+ *   `info` per missing capability, naming every node that needs it) and `references`
+ *   (`checkReferences`, what the host's reference kinds refuse). Hosts add their own with
  *   `setProvider(source, fn)`;
  * - **`report()`** for anything else.
  *
@@ -5402,7 +6489,7 @@ export class GraphDiagnostics {
     static SEVERITIES = Object.freeze(["error", "warning", "info"]);
 
     /** sources the store feeds itself */
-    static BUILTIN_SOURCES = Object.freeze(["node-error", "event-dropped", "invalid-data", "load", "missing-nodes", "execution", "capabilities"]);
+    static BUILTIN_SOURCES = Object.freeze(["node-error", "event-dropped", "invalid-data", "load", "missing-nodes", "execution", "capabilities", "references"]);
 
     /**
      * @param {object} graph - the root graph (LGraph); use `graph.diagnostics` rather than this
@@ -5424,6 +6511,7 @@ export class GraphDiagnostics {
         this.setProvider("missing-nodes", GraphDiagnostics.missingNodes);
         this.setProvider("execution", GraphDiagnostics.execution);
         this.setProvider("capabilities", GraphDiagnostics.capabilities);
+        this.setProvider("references", GraphDiagnostics.references);
     }
 
     // ---- reading ----------------------------------------------------------------------------------
@@ -5710,7 +6798,10 @@ export class GraphDiagnostics {
                 severity: "warning",
                 path: issue.path ?? null,
                 node: issue.node ?? null,
-                message: issue.message
+                message: issue.message,
+                ...(issue.fix ? {
+                    fix: issue.fix
+                } : {})
             });
         }
         return entries;
@@ -5731,6 +6822,36 @@ export class GraphDiagnostics {
                 capability: issue.capability,
                 description: issue.description
             },
+        }));
+    }
+
+    /** one entry per property whose reference its kind refuses; a changed host needs `refresh("references")` */
+    static references(graph) {
+        return graph.checkReferences().map(({
+            code,
+            severity,
+            kind,
+            property,
+            value,
+            node,
+            path,
+            message,
+            fix
+        }) => ({
+            code,
+            key: property,
+            severity,
+            path,
+            node,
+            message,
+            data: {
+                kind,
+                property,
+                value
+            },
+            ...(fix ? {
+                fix
+            } : {}),
         }));
     }
 
@@ -6023,10 +7144,14 @@ export class InvalidData {
         object: (value) => typeof value === "object" && !Array.isArray(value),
     });
 
-    /** node -> Map(slot -> issue); kept here, so a document cannot carry one */
-    static _issues = new WeakMap();
+    /** node -> Map(slot -> issue); kept beside the node, so a document cannot carry one */
+    static get _issues() {
+        return LiteGraph._invalid_data.issues;
+    }
     /** root graph -> Set of nodes with an issue */
-    static _nodes = new WeakMap();
+    static get _nodes() {
+        return LiteGraph._invalid_data.nodes;
+    }
 
     /** @returns {string} the policy in effect, for a node or for a graph */
     static policyOf(target) {
@@ -6687,6 +7812,15 @@ export const DEFAULT_GESTURES = Object.freeze([{
         where: "Group title",
         gesture: "drag",
         does: "moves the group with what is inside it",
+        from: "core"
+    },
+    {
+        id: "node.clone.alt",
+        group: "canvas",
+        where: "Node",
+        gesture: "Alt + drag (add Shift to keep its input links)",
+        does: "adds a copy of the node and drags the copy, as one undo step",
+        settings: ["LiteGraph.Canvas.AltDragClone", "LiteGraph.Canvas.AltDragCloneKeepInputs"],
         from: "core"
     },
     {
@@ -7608,8 +8742,9 @@ export class MenuRegistry {
 
 /** A contribution owner. Cleanup is idempotent and runs in reverse registration order. */
 class ExtensionScope {
-    constructor(name) {
+    constructor(name, owner = "extension") {
         this.name = name;
+        this.owner = owner;
         this.active = true;
         this.disposers = new Set();
     }
@@ -7624,7 +8759,7 @@ class ExtensionScope {
             try {
                 dispose();
             } catch (error) {
-                console.error?.(`extension ${this.name}: cleanup failed`, error);
+                console.error?.(`${this.owner} ${this.name}: cleanup failed`, error);
             }
         };
         if (this.active) this.disposers.add(remove);
@@ -7957,6 +9092,9 @@ export class ExtensionRegistry {
     }
 }
 
+// used by the pack registry too (a static keeps the bundles' export list as it is)
+ExtensionRegistry.Scope = ExtensionScope;
+
 /**
  * A point that links are routed through. Reroutes form chains: a link's parentId is the reroute
  * nearest its target, and each reroute's parentId is the next one towards the origin.
@@ -8165,9 +9303,9 @@ export class LGraph {
     static VISIT_STOP = Symbol("LGraph.VISIT_STOP");
 
     /** runtime fields a host sets (host context, clock, faults): never read from a document */
-    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
+    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_paused", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
         // state that says who is acting on the graph: a document cannot claim it (node profiles)
-        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction"
+        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction", "_order_held", "_order_stale", "_pacer"
     ]);
 
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
@@ -8537,6 +9675,12 @@ export class LGraph {
         /** number of saved changes to this document */
         this.revision = 0;
 
+        // fields a document brings: V8 keeps an object fast to read only while its fields are not added by
+        // computed name, as configure() does
+        this.version = undefined;
+        this.litegraph_version = undefined;
+        this.litegraph_modes = undefined;
+
         this.clear();
 
         if (o) {
@@ -8843,14 +9987,20 @@ export class LGraph {
         return request.promise;
     }
 
-    /** Start when ready. With manual scheduling the host drives frames with runStep(). */
+    /**
+     * Start when ready. With manual scheduling the host drives frames with runStep().
+     * @param {number} [interval] milliseconds between two steps; 0 steps on every animation frame, or as often as timers fire
+     * @param {{manual?: boolean, rate?: number|"max"|"auto"}} [options] rate: steps per second instead of an interval (see StepPacer)
+     */
     start(interval = 0, {
-        manual = false
+        manual = false,
+        rate
     } = {}) {
         if (this.getExecutionBlockReason()) return;
         if (this.status === LGraph.STATUS_RUNNING) return;
         if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval, {
-            manual
+            manual,
+            rate
         });
         this.initialization_error = null;
         // a restart clears the faults the isolate policy set (A4)
@@ -8882,11 +10032,27 @@ export class LGraph {
         if (!this._subgraph_node) this.reportExecutionState(null, "reset");
         if (manual) return;
 
+        if (rate != null) {
+            this._pacer = new StepPacer(() => {
+                if (this._paused) return;
+                this.processCallbackHandlers("onBeforeStep", {
+                    def_cb: this.onBeforeStep
+                });
+                this.runStep(1, !this.catch_errors);
+                this.processCallbackHandlers("onAfterStep", {
+                    def_cb: this.onAfterStep
+                });
+            }, this._resolveRate(rate));
+            this._pacer.start();
+            return;
+        }
+
         const onAnimationFrame = () => {
             if (this.execution_timer_id !== -1) {
                 return;
             }
             window.requestAnimationFrame(onAnimationFrame);
+            if (this._paused) return;
             this.processCallbackHandlers("onBeforeStep", {
                 def_cb: this.onBeforeStep
             });
@@ -8901,6 +10067,7 @@ export class LGraph {
             onAnimationFrame();
         } else {
             this.execution_timer_id = setInterval(() => {
+                if (this._paused) return;
                 this.processCallbackHandlers("onBeforeStep", {
                     def_cb: this.onBeforeStep
                 });
@@ -8910,6 +10077,27 @@ export class LGraph {
                 });
             }, interval);
         }
+    }
+
+    _resolveRate(rate) {
+        const wanted = StepPacer.normalize(rate);
+        return wanted === "auto" ? StepPacer.rateFor(this) : wanted;
+    }
+
+    /** the steps per second of a graph started with a `rate` ("max": as often as timers fire); null otherwise */
+    get step_rate() {
+        return this._pacer?.rate ?? null;
+    }
+
+    /**
+     * Changes the rate of a running graph that was started with one; "auto" looks at the nodes again.
+     * @param {number|"max"|"auto"} rate
+     * @returns {number|"max"|null} the rate it runs at; null, and nothing changes, when it was started without one
+     */
+    setStepRate(rate) {
+        const resolved = this._resolveRate(rate);
+        if (this._pacer) this._pacer.rate = resolved;
+        return this.step_rate;
     }
 
     /**
@@ -8995,6 +10183,7 @@ export class LGraph {
      * @returns {boolean} true when the graph is still running after the step
      */
     step(options) {
+        if (this._paused) return true;
         const timing = this._beginStep(options);
         const outer = this._hosted;
         this._hosted = timing;
@@ -9252,6 +10441,56 @@ export class LGraph {
         return count;
     }
 
+    /** true while the document is paused */
+    get paused() {
+        return !!this.rootGraph._paused;
+    }
+
+    /**
+     * Holds the steps and the clock of a running document: the loop and `step()` do nothing until
+     * `resume()`. Events still work, and a direct `runStep()` takes one step of `fixedtime_lapse`.
+     * The nodes get `onPause`; the root graph emits `graph-paused`. `stop()` ends a pause.
+     * @returns {boolean} true when it was running and is paused now
+     */
+    pause() {
+        const root = this.rootGraph;
+        if (root.status !== LGraph.STATUS_RUNNING || root._paused) return false;
+        root._paused = true;
+        root.sendEventToAllNodes("onPause", undefined, null);
+        root._emit("graph-paused", {});
+        return true;
+    }
+
+    /**
+     * Goes on after `pause()`, with the time where it stood. The nodes get `onUnpause`; the root
+     * graph emits `graph-resumed`.
+     * @returns {boolean} true when it was paused
+     */
+    resume() {
+        const root = this.rootGraph;
+        if (!root._paused) return false;
+        root._paused = false;
+        const now = root.now();
+        root.starttime = now - root.globaltime * 1000;
+        root.last_update_time = now;
+        if (root._step_now != null) root._step_now = now;
+        root._shareTiming();
+        root.sendEventToAllNodes("onUnpause", undefined, null);
+        root._emit("graph-resumed", {});
+        return true;
+    }
+
+    /**
+     * Calls an event of this graph, or of the graphs around it, by name (see `NamedEvents`).
+     * @param {string} name
+     * @param {Object<string, any>} [values] - by parameter name
+     * @param {any} [param] - what the event carries
+     * @returns {number} the nodes that have this name; 0 when it reaches nothing
+     */
+    callEvent(name, values, param) {
+        return NamedEvents.call(this, name, values, param);
+    }
+
     /**
      * Stops the execution loop of the graph
      * @method stop execution
@@ -9263,6 +10502,9 @@ export class LGraph {
             return;
         }
         this.status = LGraph.STATUS_STOPPED;
+        this._pacer?.stop();
+        this._pacer = null;
+        this._paused = false;
         this._stop_reason = {
             reason: options?.reason ?? "stop",
             error: options?.error,
@@ -9280,6 +10522,12 @@ export class LGraph {
                 def_cb: this.onStopEvent,
                 on_result: (value) => this._trackCleanup(value)
             });
+        } catch (error) {
+            errors.push(error);
+        }
+        // before any node lets go of what it holds: an event fired here still finds the others at work
+        try {
+            this.sendEventToAllNodes("onBeforeStop", this._stop_reason.reason, null);
         } catch (error) {
             errors.push(error);
         }
@@ -9382,7 +10630,13 @@ export class LGraph {
         const parent = this._subgraph_node?.graph;
         // a host step (graph.step) gives the timing; an inner graph takes its parent's (A1)
         const outerHosted = this._hosted;
-        const hosted = parent ? (this._hosted = parent._hosted ?? null) : outerHosted;
+        // a step taken by hand while paused moves the held clock by one fixed step
+        if (this._paused && !outerHosted) this._hosted = {
+            dt: this.fixedtime_lapse,
+            time: this.globaltime + this.fixedtime_lapse,
+            fixed_dt: this.fixedtime_lapse
+        };
+        const hosted = parent ? (this._hosted = parent._hosted ?? null) : this._hosted;
         const clock = this.getClock();
         const start = clock ? clock.now() : LiteGraph.getTime();
         if (hosted) {
@@ -9477,7 +10731,7 @@ export class LGraph {
             ExecutionEngine._scope = outerScope;
             const now = clock ? clock.now() : LiteGraph.getTime();
             this.execution_time = 0.001 * Math.max(1, now - start);
-            if (parent) this._hosted = outerHosted;
+            this._hosted = outerHosted;
             if (!hosted) {
                 this.globaltime += this.execution_time;
                 this.elapsed_time = (now - this.last_update_time) * 0.001;
@@ -9493,12 +10747,63 @@ export class LGraph {
      * @method updateExecutionOrder
      */
     updateExecutionOrder() {
-        this._nodes_in_order = this.computeExecutionOrder(false);
-        this._nodes_executable = [];
-        for (var i = 0; i < this._nodes_in_order.length; ++i) {
-            if (this._nodes_in_order[i].onExecute) {
-                this._nodes_executable.push(this._nodes_in_order[i]);
-            }
+        const nodes = this.computeExecutionOrder(false);
+        this._nodes_in_order = nodes;
+        this._nodes_executable = nodes.filter((node) => node.onExecute);
+    }
+
+    /**
+     * After a change of nodes or links: the order is computed when something reads it next, so
+     * building or editing a graph does not compute it once per node and link. A host that replaced
+     * updateExecutionOrder or computeExecutionOrder is called at once, as before.
+     */
+    _orderChanged() {
+        this._order_stale = true;
+        if (!this._order_held && this._orderReplaced()) this._syncOrder();
+    }
+
+    _orderReplaced() {
+        const own = LGraph.prototype;
+        return this.updateExecutionOrder !== own.updateExecutionOrder || this.computeExecutionOrder !== own.computeExecutionOrder;
+    }
+
+    /** computes the execution order if a change made it stale */
+    _syncOrder() {
+        if (!this._order_stale) return;
+        this._order_stale = false; // first: computing reads and writes node.order
+        this.updateExecutionOrder();
+    }
+
+    /** the nodes in execution order */
+    get _nodes_in_order() {
+        if (this._order_stale) this._syncOrder();
+        return this._ordered_nodes;
+    }
+
+    set _nodes_in_order(nodes) {
+        this._order_stale = false;
+        this._ordered_nodes = nodes;
+    }
+
+    /** those with an onExecute, or null before the first order */
+    get _nodes_executable() {
+        if (this._order_stale) this._syncOrder();
+        return this._executable_nodes;
+    }
+
+    set _nodes_executable(nodes) {
+        this._executable_nodes = nodes;
+    }
+
+    /** Runs `fn`, which adds or connects many nodes: a host's own execution order is then computed once after it, too. */
+    _holdExecutionOrder(fn) {
+        if (this._order_held) return fn();
+        this._order_held = true;
+        try {
+            return fn();
+        } finally {
+            this._order_held = false;
+            if (this._order_stale && this._orderReplaced()) this._syncOrder();
         }
     }
 
@@ -9513,136 +10818,66 @@ export class LGraph {
      *                      so let's investigate, develop, try and document better
      */
     computeExecutionOrder(only_onExecute, set_level) {
-        var L = [];
-        var S = [];
-        var M = {};
-        var visited_links = {}; // to avoid repeating links
-        var remaining_links = {}; // to a
+        const order = [];
+        const remaining = new Map(); // node -> input links not reached yet
+        let count = 0,
+            prioritized = false;
 
-        // search for the nodes without inputs (starting nodes)
-        for (let i = 0, l = this._nodes.length; i < l; ++i) {
-            let node = this._nodes[i];
-            if (only_onExecute && !node.onExecute) {
-                continue;
-            }
-
-            M[node.id] = node; // add to pending nodes
-
-            var num = 0; // num of input connections
-            if (node.inputs) {
-                for (var j = 0, l2 = node.inputs.length; j < l2; j++) {
-                    if (node.inputs[j] && node.inputs[j].link != null) {
-                        num += 1;
-                    }
-                }
-            }
-
-            if (num == 0) {
-                // is a starting node
-                S.push(node);
-                if (set_level) {
-                    node._level = 1;
-                }
-            } else { // num of input links
-                if (set_level) {
-                    node._level = 0;
-                }
-                remaining_links[node.id] = num;
-            }
+        // the nodes without connected inputs start
+        for (const node of this._nodes) {
+            if (only_onExecute && !node.onExecute) continue;
+            count++;
+            if (node.constructor.priority || node.priority) prioritized = true;
+            let links = 0;
+            for (const input of node.inputs ?? [])
+                if (input && input.link != null) links++;
+            if (links) remaining.set(node, links);
+            else order.push(node);
+            if (set_level) node._level = links ? 0 : 1;
         }
 
-        while (S.length != 0) {
-
-            // get an starting node
-            var node = S.shift();
-            L.push(node); // add to ordered list
-            delete M[node.id]; // remove from the pending nodes
-
-            if (!node.outputs) {
-                continue;
-            }
-
-            // for every output
-            for (let i = 0; i < node.outputs.length; i++) {
-                let output = node.outputs[i];
-                // not connected
-                if (
-                    output == null ||
-                    output.links == null ||
-                    output.links.length == 0
-                ) {
-                    continue;
-                }
-
-                // for every connection
-                for (let j = 0; j < output.links.length; j++) {
-                    let link_id = output.links[j];
-                    let link = this.links[link_id];
-                    if (!link) {
-                        continue;
+        // `order` is also the queue: a node joins when its last input link is reached
+        const visited = new Set();
+        const placed = new Set(order);
+        for (let index = 0; index < order.length; index++) {
+            const node = order[index];
+            for (const output of node.outputs ?? []) {
+                if (!output?.links?.length) continue;
+                for (const id of output.links) {
+                    const link = this.links[id];
+                    if (!link || visited.has(link.id)) continue; // each link counts once
+                    visited.add(link.id);
+                    const target = this.getNodeById(link.target_id);
+                    if (target == null) continue;
+                    if (set_level && (!target._level || target._level <= node._level)) target._level = node._level + 1;
+                    const left = remaining.get(target) - 1;
+                    remaining.set(target, left);
+                    if (left === 0) {
+                        order.push(target);
+                        placed.add(target);
                     }
-
-                    // already visited link (ignore it)
-                    if (visited_links[link.id]) {
-                        continue;
-                    }
-
-                    let target_node = this.getNodeById(link.target_id);
-                    if (target_node == null) {
-                        visited_links[link.id] = true;
-                        continue;
-                    }
-
-                    if (
-                        set_level &&
-                        (!target_node._level ||
-                            target_node._level <= node._level)
-                    ) {
-                        target_node._level = node._level + 1;
-                    }
-
-                    visited_links[link.id] = true; // mark as visited
-                    remaining_links[target_node.id] -= 1; // reduce the number of links remaining
-                    if (remaining_links[target_node.id] == 0) {
-                        S.push(target_node);
-                    } // if no more links, then add to starters array
                 }
             }
         }
 
-        // the remaining ones (loops)
-        for (let i in M) {
-            L.push(M[i]);
+        // the rest are in loops: by id, numbers first
+        if (order.length < count) {
+            const rest = {};
+            for (const node of this._nodes)
+                if ((!only_onExecute || node.onExecute) && !placed.has(node)) rest[node.id] = node;
+            order.push(...Object.values(rest));
         }
-
-        if (L.length != this._nodes.length && LiteGraph.debug) {
+        if (order.length != this._nodes.length && LiteGraph.debug) {
             LiteGraph.log_warn("lgraph", "computeExecutionOrder", "something went wrong, nodes missing");
         }
 
-        var l = L.length;
-
-        // save order number in the node
-        for (let i = 0; i < l; ++i) {
-            L[i].order = i;
+        // lower priority first; the sort is stable, so equal ones keep the order above
+        if (prioritized) {
+            const priority = (node) => node.constructor.priority || node.priority || 0;
+            order.sort((a, b) => priority(a) - priority(b));
         }
-
-        // sort now by priority
-        L = L.sort((A, B) => {
-            let Ap = A.constructor.priority || A.priority || 0;
-            let Bp = B.constructor.priority || B.priority || 0;
-            if (Ap == Bp) {
-                // if same priority, sort by order
-                return A.order - B.order;
-            }
-            return Ap - Bp; // sort by priority
-        });
-
-        // save order number in the node, again...
-        for (let i = 0; i < l; ++i) {
-            L[i].order = i;
-        }
-
-        return L;
+        for (let index = 0; index < order.length; index++) order[index].order = index;
+        return order;
     }
 
     /**
@@ -9838,7 +11073,7 @@ export class LGraph {
                 }
             } catch (error) {
                 // Startup and ordinary events abort on failure; shutdown visits everyone.
-                if (eventname !== "onStop") throw error;
+                if (eventname !== "onStop" && eventname !== "onBeforeStop") throw error;
                 errors.push(error);
             }
         }
@@ -9927,7 +11162,7 @@ export class LGraph {
                 const mode = ExecutionEngine.declaredDefaultMode(node, ExecutionEngine.rulesFor(this));
                 if (mode != null) node.mode = mode;
             }
-            delete node._constructed_mode;
+            node._constructed_mode = undefined; // not `delete`: V8 would keep the node's properties in a hash table from then on
         }
 
         // nodes
@@ -9940,7 +11175,9 @@ export class LGraph {
             }
         }
 
-        if (LiteGraph.MAX_NUMBER_OF_NODES > 0 && this._nodes.length >= LiteGraph.MAX_NUMBER_OF_NODES) {
+        // a guard against code that adds nodes for ever; a document being loaded is never cut short
+        // (the validated loader has its own limit, LiteGraph.Loader.MaxNodes)
+        if (!this.isConfiguring && LiteGraph.MAX_NUMBER_OF_NODES > 0 && this._nodes.length >= LiteGraph.MAX_NUMBER_OF_NODES) {
             LiteGraph.log_error("lgraph", "add", "max number of nodes in a graph reached", LiteGraph.MAX_NUMBER_OF_NODES);
             return;
             // throw new Error("LiteGraph: max number of nodes in a graph reached");
@@ -9975,7 +11212,7 @@ export class LGraph {
         }
 
         if (!skip_compute_order) {
-            this.updateExecutionOrder();
+            this._orderChanged();
         }
 
         this.processCallbackHandlers("onNodeAdded", {
@@ -10094,6 +11331,11 @@ export class LGraph {
                     if (canvas.node_dragged == node) {
                         canvas.node_dragged = null;
                     }
+                    if (canvas.node_over === node) {
+                        // its card must not outlive it
+                        canvas.node_over = canvas.over_slot = canvas.over_widget = null;
+                        canvas.hideInteractiveTooltip?.(true);
+                    }
                 }
             }
 
@@ -10106,7 +11348,7 @@ export class LGraph {
             cleanup(() => this._removeFloatingLinksOf(node.id));
             this._notifyReadinessChange();
 
-            this.updateExecutionOrder();
+            this._orderChanged();
             cleanup(() => this.processCallbackHandlers("onNodeRemoved", {
                 def_cb: this.onNodeRemoved
             }, node));
@@ -10712,7 +11954,7 @@ export class LGraph {
      * @param {object} link_info - Information about the changed connection.
      */
     connectionChange(node) {
-        this.updateExecutionOrder();
+        this._orderChanged();
         this.processCallbackHandlers("onConnectionChange", {
             def_cb: this.onConnectionChange
         }, node);
@@ -12086,11 +13328,10 @@ export class LGraph {
                 profile: this.getCompatibilityProfile()
             }
         };
-        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return config;
-        return {
-            ...config,
-            execution: ExecutionEngine.resolveDefaultModel()
-        };
+        if (this._subgraph_node || this._execution_from_document) return config;
+        config.execution ||= ExecutionEngine.resolveDefaultModel();
+        if (config.execution !== "legacy") config.always_values ??= ExecutionEngine.valuesAtOnce(this) ? "at-once" : "next-step";
+        return config;
     }
 
     // ---- execution model (Wave 6) -----------------------------------------------------------
@@ -12147,9 +13388,36 @@ export class LGraph {
     }
 
     /**
+     * Chooses when ALWAYS nodes show a value that changes within a step, for this document (the root
+     * graph's `config.always_values`), as one undo step: "at-once" for new graphs, "next-step" for
+     * graphs saved before 0.18.3-rc.7. The setting LiteGraph.Execution.AlwaysValues can overrule it.
+     * @param {"at-once"|"next-step"} choice
+     * @returns {boolean} true when it changed
+     */
+    setAlwaysValues(choice) {
+        if (choice !== "at-once" && choice !== "next-step") throw new Error(`unknown choice "${choice}"; known: at-once, next-step`);
+        const root = this.rootGraph;
+        const current = root.config.always_values ?? (root._execution_from_document ? "next-step" : "at-once");
+        if (current === choice) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
+        root.transact("alwaysValues", () => {
+            root.config = {
+                ...root.config,
+                always_values: choice
+            };
+            root.onGraphChanged({
+                action: "alwaysValues"
+            });
+            ExecutionEngine._unsettle();
+        });
+        return true;
+    }
+
+    /**
      * Checks the document against its execution model and the node declarations: invalid model or
-     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body.
-     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string}>}}
+     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body, a held
+     * value that a loop changes and reads too early. Some issues have a `fix`, one undo step.
+     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string, fix?: {label: string, run: Function}}>}}
      */
     checkExecution() {
         const report = ExecutionEngine.check(this);
@@ -12194,6 +13462,36 @@ export class LGraph {
     }
 
     /**
+     * Checks the document's references with the registered reference kinds (C1,
+     * `LiteGraph.registerReferenceKind`), inner graphs included. Unregistered kinds are not checked.
+     * @returns {Array<{code: "invalid-reference", severity: string, kind: string, property: string, value: *, node: object, path: string, message: string, fix?: object}>}
+     */
+    checkReferences() {
+        return LiteGraph.referenceKinds.check(this.rootGraph);
+    }
+
+    /**
+     * Renames references in this graph and its inner graphs after the host gave its objects new ids
+     * (one undo step). Definitions follow their instances; one without an instance is not touched.
+     * @param {string} kind - a registered reference kind
+     * @param {Map|object} map - old value → new value; other values stay
+     * @returns {number} the properties changed
+     */
+    remapReferences(kind, map) {
+        const kinds = LiteGraph.referenceKinds;
+        const maps = kinds.maps({
+            [kind]: map
+        });
+        return this.transact("remapReferences", () => {
+            const count = kinds.remapGraph(this, maps);
+            if (count) this.onGraphChanged({
+                action: "remapReferences"
+            });
+            return count;
+        }) ?? 0;
+    }
+
+    /**
      * Applies the model's default modes to the nodes of declared types (one undo step).
      * @returns {number} the nodes changed
      */
@@ -12207,6 +13505,7 @@ export class LGraph {
                     mode
                 }
                 of changes) node.mode = mode;
+            ExecutionEngine._unsettle();
             // a changed node inside a subgraph instance edits that instance: its definition is
             // synced from it when the document is saved (registerSubgraphDefinitions)
             for (const inner of new Set(changes.map(({
@@ -12310,17 +13609,20 @@ export class LGraph {
     /**
      * Inserts a subgraph node for a definition (a blueprint), as one undo step.
      * @param {object|string} definition - a definition, or the id of one in the root registry
-     * @param {{pos?: number[], linked?: boolean, definitions?: object[]}} [options]
+     * @param {{pos?: number[], linked?: boolean, definitions?: object[], references?: object}} [options]
      *   linked: use that registry entry (instances share it); default: a copy with a new id.
      *   definitions: nested definitions the definition uses (a copy keeps identical ones shared and
      *   gives new ids to ones that differ from what this document has)
+     *   references: `{kind: map}` renames references inside (C1); a linked definition is then copied
      * @returns {object} the subgraph node
      */
     insertDefinition(definition, {
         pos = [0, 0],
         linked = false,
-        definitions = []
+        definitions = [],
+        references = null
     } = {}) {
+        const maps = references && LiteGraph.referenceKinds.maps(references);
         const root = this.rootGraph;
         const byId = typeof definition === "string";
         let node = null;
@@ -12354,6 +13656,12 @@ export class LGraph {
             node.pos = [pos[0], pos[1]];
             this.add(node);
             node.refreshFromDefinition();
+            if (maps && LiteGraph.referenceKinds.remapInserted(node, maps, new Map([
+                    [id, linked ? LiteGraph.uuidv4() : id]
+                ]))) {
+                if (!linked) root.subgraphs.delete(id); // registered again, as it is now
+                this.registerSubgraphDefinitions();
+            }
             node.title = root.subgraphs.get(id)?.name ?? node.title;
         });
         return node;
@@ -12675,7 +13983,8 @@ export class LGraph {
                 // not part of this runtime's model (e.g. another editor's document state): keep it for serialize
                 this._foreign_fields[i] = LiteGraph.cloneObject(data[i]);
             }
-            this[i] = data[i]; // TODO should probably use LiteGraph.cloneObject
+            if (i === "definitions") this.definitions = data[i]; // by name: see the constructor
+            else this[i] = data[i]; // TODO should probably use LiteGraph.cloneObject
         }
         if (!keep_old) this._execution_from_document = true; // a document without config.execution runs as "legacy"
 
@@ -12749,7 +14058,7 @@ export class LGraph {
             });
         }
 
-        this.updateExecutionOrder();
+        this._orderChanged();
         if (!this._subgraph_node) this.registerSubgraphDefinitions();
         if (subgraphErrors.length) error = true;
 
@@ -12828,14 +14137,17 @@ export class LGraph {
      * undo step. Needs no canvas; LGraphCanvas.insertFragment also selects what was inserted.
      * @param {object} fragment
      * @param {number[]|null} [pos] - where its top-left corner goes; default: the places it was saved with
-     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas}} [options] - connectUnselected keeps links
-     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy
+     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas, references?: object}} [options] - connectUnselected keeps links
+     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy;
+     *   references: `{kind: map}` renames references in what is inserted, inner graphs included (C1).
+     *   Listeners of `fragment-inserting` can change these and the fragment, or cancel
      * @returns {{nodes: object[], groups: object[], skipped: string[]}} skipped: types that are not
      *   registered, one entry per node left out
      */
     insertFragment(fragment, pos = null, {
         connectUnselected = false,
-        canvas = null
+        canvas = null,
+        references = null
     } = {}) {
         const result = {
             nodes: [],
@@ -12846,6 +14158,26 @@ export class LGraph {
         if (fragment.nodes.length && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", this, canvas ? {
                 canvas
             } : {})) return result;
+        const root = this.rootGraph;
+        if (root._events?.has("fragment-inserting")) {
+            // a listener gets its own copy: the clipboard may be pasted again
+            const detail = {
+                graph: this,
+                fragment: LiteGraph.cloneObject(fragment),
+                references: {
+                    ...references
+                }
+            };
+            if (root._emit("fragment-inserting", detail, {
+                    cancelable: true
+                })?.defaultPrevented) return result;
+            ({
+                fragment,
+                references
+            } = detail);
+        }
+        const maps = references && Object.keys(references).length ? LiteGraph.referenceKinds.maps(references) : null;
+        const definitionIds = new Map(); // definitions whose references changed: old id -> new id
         const nodesData = fragment.nodes;
         const groupsData = Array.isArray(fragment.groups) ? fragment.groups : [];
         // top-left of everything inserted
@@ -12871,12 +14203,11 @@ export class LGraph {
                     return null;
                 }
                 node.configure(LiteGraph.cloneObject(data));
+                if (maps) LiteGraph.referenceKinds.remapInserted(node, maps, definitionIds);
                 node.id = -1; // a fresh id
                 node.pos[0] += dx;
                 node.pos[1] += dy;
-                if (!this.add(node, {
-                        doProcessChange: false
-                    })) return null; // refused: the type is off here
+                if (!this.add(node)) return null; // refused: the type is off here
                 result.nodes.push(node);
                 return node;
             });
@@ -12916,7 +14247,11 @@ export class LGraph {
                 doSave: true
             });
         };
-        this.transact("insertFragment", insert);
+        this.transact("insertFragment", () => this._holdExecutionOrder(insert));
+        root._emit("fragment-inserted", {
+            graph: this,
+            ...result
+        });
         if (result.skipped.length) {
             LiteGraph.logDiagnostic("warn", "graph/paste", `Left out ${result.skipped.length} node(s) of unregistered types: ${[...new Set(result.skipped)].join(", ")}`);
         }
@@ -13206,6 +14541,8 @@ export class LGraph {
             if (opts.doSaveGraph) {
                 // this seems a heavy method, but the alternative is way more complex: every action has to have its contrary
                 oHistory = Object.assign(oHistory, this._historySnapshot());
+                const before = this.history.actionHistory[this.history.actionHistoryVersions[this.history.actionHistoryPtr]];
+                oHistory.graphSave = storeDocument(oHistory.graphSave, before?.graphSave);
                 LiteGraph.log_debug("LG_history", "onGraphChanged SAVED", oHistory); // debug history
             }
 
@@ -13321,14 +14658,20 @@ export class LGraph {
 
         if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
         if (obH.actionHistory[opts.iVersion] && obH.actionHistory[opts.iVersion].graphSave) {
-            var tmpHistory = JSON.stringify(this.history);
             this._configureReason = "history";
+            // changes that loading itself makes are not part of this history
+            this.history = {
+                actionHistory: [],
+                actionHistoryVersions: [],
+                actionHistoryPtr: 0
+            };
             try {
-                this._configureHistorySnapshot(obH.actionHistory[opts.iVersion]);
+                // a copy: loading may keep or change what it is given, and entries share their parts
+                this._configureHistorySnapshot(LiteGraph.cloneObject(obH.actionHistory[opts.iVersion]));
             } finally {
                 this._configureReason = null;
+                this.history = obH;
             }
-            this.history = JSON.parse(tmpHistory);
             LiteGraph.log_debug("history loaded: " + opts.iVersion, obH.actionHistory[opts.iVersion].actionName); // debug history
             this.onGraphLoaded({
                 iVersion: opts.iVersion
@@ -13694,6 +15037,8 @@ export class LGraphGroup {
 installHooks(LGraphGroup);
 
 // src/lgraphnode.js
+/** node classes whose getTitle() throws before the node has properties (computeSize) */
+const titleNeedsProperties = new WeakSet();
 const localInputProperties = new WeakMap();
 const automaticInputEditors = new WeakMap();
 
@@ -13880,6 +15225,16 @@ export class LGraphNode {
 
     loadRequiredLibraries() {
         return this.loadLibraries(this.requiredLibraries || []);
+    }
+
+    /** the node's place in the execution order; the graph computes it when it is read after a change */
+    get order() {
+        this.graph?._syncOrder?.();
+        return this._order;
+    }
+
+    set order(value) {
+        this._order = value;
     }
 
     set pos(v) {
@@ -14099,6 +15454,15 @@ export class LGraphNode {
     }
 
     /**
+     * What a property points at (C1): its value, resolved by the reference kind the property
+     * declares (`LiteGraph.registerReferenceKind`). Without a kind that resolves, the value itself.
+     * @param {string} name - the property
+     */
+    getReference(name) {
+        return LiteGraph.referenceKinds.resolve(this, name);
+    }
+
+    /**
      * The value an output holds now (A6): what the node last set with `setOutputData`, the value
      * its links carry. `serialize` clears the output's own copy; the links keep it, so it is read
      * from them then.
@@ -14109,7 +15473,7 @@ export class LGraphNode {
         const index = typeof slot === "string" ? this.findOutputSlot(slot) : slot;
         const output = Number.isInteger(index) ? this.outputs?.[index] : null;
         if (!output) return undefined;
-        if ("_data" in output) return output._data;
+        if (output._data !== undefined) return output._data;
         for (const id of output.links ?? []) {
             const link = this.graph?.links?.[id];
             if (link && "data" in link) return link.data;
@@ -14146,7 +15510,7 @@ export class LGraphNode {
      */
     clearFault() {
         if (!this._fault) return false;
-        delete this._fault;
+        this._fault = undefined; // not deleted: that makes every later read of the node slower
         this.graph?.rootGraph._faults?.delete(this);
         this.graph?.rootGraph._diagnostics?._faultCleared(this);
         if (this.execution_state?.status === "error") this.graph?.reportExecutionState(this, "reset");
@@ -14197,7 +15561,7 @@ export class LGraphNode {
         if (this.outputs) {
             // clear outputs last data (because data in connections is never serialized but stored inside the outputs info)
             this.outputs.forEach((output) => {
-                delete output._data;
+                output._data = undefined; // undefined fields are not saved; deleting makes the slot slow to read
             });
             o.outputs = LiteGraph.cloneObject(this.outputs);
         }
@@ -14332,6 +15696,23 @@ export class LGraphNode {
      */
 
     /**
+     * The title a rename starts from. A type with `static titleProperty` shows a property as its
+     * title (the name of a Variable), and renaming edits that property.
+     */
+    getEditableTitle() {
+        const property = this.constructor.titleProperty;
+        return String((property ? this.properties?.[property] : this.title) ?? "");
+    }
+
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title) {
+        const property = this.constructor.titleProperty;
+        if (!property) this.title = title;
+        else if (typeof this.switchTo === "function") this.switchTo(title);
+        else this.setProperty(property, title);
+    }
+
+    /**
      * The node's address from the root graph: node ids joined by ":", outermost first
      * (e.g. "3:7:2" is node 2 inside subgraph node 7 inside subgraph node 3).
      * @returns {string}
@@ -14439,7 +15820,7 @@ export class LGraphNode {
         if (slot == -1 || slot >= this.outputs.length) {
             return;
         }
-        slot = this.getOutputSlot(slot);
+        if (typeof slot !== "number") slot = this.getOutputSlot(slot);
 
         var output_info = this.outputs[slot];
         if (!output_info) {
@@ -14452,12 +15833,17 @@ export class LGraphNode {
         // if there are connections, pass the data to the connections
         const links = output_info.links;
         if (!links?.length) return;
-        for (let index = 0; index < links.length; index++) {
-            const link = this.graph.links[links[index]];
-            if (link) link.data = data;
-        }
         // a new data version on the links: the ancestors model re-runs pure consumers only on newer data
-        ExecutionEngine.stamp(links, this.graph);
+        const version = ++ExecutionEngine._version;
+        const graphLinks = this.graph.links,
+            skips = ExecutionEngine._regime > 0;
+        for (let index = 0; index < links.length; index++) {
+            const link = graphLinks[links[index]];
+            if (!link) continue;
+            if (skips && ExecutionEngine.isNewValue(link.data, data)) ExecutionEngine._newValue(link, this.graph, version);
+            link.data = data;
+            link._data_version = version;
+        }
     }
 
     /**
@@ -14547,9 +15933,10 @@ export class LGraphNode {
         const rules = ExecutionEngine.rulesFor(this.graph);
         if (!rules.legacy) {
             // a forced pull runs the origin once per frame or call (or again on newer input data); under
-            // the ancestors model only ON_REQUEST origins: ALWAYS nodes give this frame's value
-            // a node that ticks (Timer, Delay) is never re-run by a pull
-            if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || (rules.refresh !== "ancestors" && !ExecutionEngine.declarationOf(node)?.ticks)) ExecutionEngine.ensureFresh(node);
+            // the ancestors model only ON_REQUEST origins and the ALWAYS ones an event refreshes: the
+            // others give this frame's value; a node that ticks (Timer, Delay) is never re-run by a pull
+            if (rules.refresh === "ancestors") ExecutionEngine.refreshOrigin(node);
+            else if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || !ExecutionEngine.declarationOf(node)?.ticks) ExecutionEngine.ensureFresh(node);
             return link.data;
         }
 
@@ -14976,6 +16363,8 @@ export class LGraphNode {
                 return false;
         }
         this.mode = modeTo;
+        ExecutionEngine._wiring++;
+        ExecutionEngine._unsettle();
         return true;
     }
 
@@ -15040,9 +16429,10 @@ export class LGraphNode {
             if (bypassed) ExecutionEngine.passThrough(this); // a wire: data only, its own code does not run
             else {
                 this.doUpdateBindedInputProperties();
-                this.processCallbackHandlers("onExecute", {
+                if (!CallbackHandler.runsOnlyDefault(this)) this.processCallbackHandlers("onExecute", {
                     def_cb: this.onExecute
                 }, param, options);
+                else if (typeof this.onExecute === "function") this.onExecute(param, options);
             }
             if (!rules.legacy) ExecutionEngine.remember(this);
             this.exec_version = graph.iteration;
@@ -15050,9 +16440,12 @@ export class LGraphNode {
             graph.nodes_executedAction[this.id] = options.action_call;
             if (!bypassed) this.doUpdateBindedOutputProperties();
             this.execute_triggered = 2;
-            if (!bypassed) this.processCallbackHandlers("onAfterExecuteNode", {
-                def_cb: this.onAfterExecuteNode
-            }, param, options);
+            if (!bypassed) {
+                if (!CallbackHandler.runsOnlyDefault(this)) this.processCallbackHandlers("onAfterExecuteNode", {
+                    def_cb: this.onAfterExecuteNode
+                }, param, options);
+                else if (typeof this.onAfterExecuteNode === "function") this.onAfterExecuteNode(param, options);
+            }
             if (reportRun) this._reportRunDone();
         } catch (error) {
             this.exec_version = previousExecution;
@@ -15154,7 +16547,7 @@ export class LGraphNode {
         if (!(LiteGraph._dispatch_depth > 0) && this.graph) {
             // a host call is an event entry: under refresh "ancestors" its data is pulled first, as for a delivered event
             return this._dispatchEvent(() => {
-                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pull(this);
+                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pullForEvent(this);
                 return this.actionDo(action, param, options, action_slot);
             });
         }
@@ -15196,6 +16589,7 @@ export class LGraphNode {
                 this.processCallbackHandlers("onAction", {
                     def_cb: this.onAction
                 }, action, param, options, action_slot);
+                if (!rules.legacy) ExecutionEngine.publishHeld(this, action);
                 this.doUpdateBindedOutputProperties();
             }
             this.action_call = options.action_call;
@@ -15768,10 +17162,15 @@ export class LGraphNode {
             return font_size * text.length * 0.423; // TODO this is not precise
         };
         var node_title = node.title;
-        try {
-            node_title = this.getTitle();
-        } catch (e) {
-            // skip :: being in construction properties could not be set yet
+        // a class whose title reads properties throws while its constructor has not set them: once, not
+        // for every slot of every node (creating the error costs more than the rest of the node)
+        const early = this.properties === undefined;
+        if (!early || !titleNeedsProperties.has(this.constructor)) {
+            try {
+                node_title = this.getTitle();
+            } catch (e) {
+                if (early) titleNeedsProperties.add(this.constructor);
+            }
         }
         var title_width = 40 + get_text_width(node_title, true); // this.title
         var input_width = 0;
@@ -15848,12 +17247,16 @@ export class LGraphNode {
 
     getSlotsHeight() {
         // minimum height calculated by slots or 1
-        const rowHeight = Math.max(
-            // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
-            this.inputs ? this.inputs.filter((input) => this._takesSlotRow(true, input)).length : 1,
-            this.outputs ? this.outputs.filter((output) => this._takesSlotRow(false, output)).length : 1,
-            1,
-        ) * LiteGraph.NODE_SLOT_HEIGHT + 10;
+        // widget inputs sit on their widget rows and placed exec slots on the edges, not in the slot rows
+        let inputRows = 0;
+        let outputRows = 0;
+        if (this.inputs)
+            for (const input of this.inputs)
+                if (this._takesSlotRow(true, input)) inputRows++;
+        if (this.outputs)
+            for (const output of this.outputs)
+                if (this._takesSlotRow(false, output)) outputRows++;
+        const rowHeight = Math.max(inputRows, outputRows, 1) * LiteGraph.NODE_SLOT_HEIGHT + 10;
         // add margin (should this be always?)
         return rowHeight + (this.constructor.slot_start_y || 0);
     }
@@ -16102,6 +17505,49 @@ export class LGraphNode {
         return mapLocal ? mapLocal(local) : local;
     }
 
+    /**
+     * What an input holds without its link: the value of its control or bound property.
+     * @param {number|object} slot - an input or its index
+     * @returns {*} undefined when the input has no value of its own
+     */
+    getInputLocalValue(slot) {
+        const input = typeof slot === "number" ? this.inputs?.[slot] : slot;
+        if (!input) return undefined;
+        if (localInputProperties.has(input)) return localInputProperties.get(input);
+        const widget = this.getWidgetFromSlot(input);
+        const property = this._inputWidgetProperty(input) ?? widget?.options?.property;
+        if (property != null && Object.hasOwn(this.properties ?? {}, property)) return this.properties[property];
+        return Object.hasOwn(input, "localValue") ? input.localValue : widget?.value;
+    }
+
+    /**
+     * The property an output gives out unchanged: declared by the class
+     * (`static outputProperties = { property: "output name" }`) or bound to the output.
+     * @returns {string|null}
+     */
+    getOutputProperty(index) {
+        const output = this.outputs?.[index];
+        if (!output) return null;
+        const declared = this.constructor.outputProperties;
+        const property = output.property ?? (declared && Object.keys(declared).find((name) => declared[name] === output.name));
+        return property != null && Object.hasOwn(this.properties ?? {}, property) ? property : null;
+    }
+
+    /**
+     * What a connected input shows in the editor. A source that gives out a property shows its
+     * current value: an ON_REQUEST node puts it on the link only when something asks for it.
+     * Anything else shows what the link carries. Execution reads getInputData.
+     */
+    getConnectedValue(index) {
+        const link = this.graph?.links?.[this.inputs?.[index]?.link];
+        const source = link && this.graph.getNodeById(link.origin_id);
+        const property = source?.mode === LiteGraph.ON_REQUEST || link?.data === undefined ? source?.getOutputProperty?.(link.origin_slot) : null;
+        if (property == null) return this.getInputData(index);
+        const widget = source.widgets?.find((item) => item?.options?.property === property);
+        // driven by a link itself: what that link brings is known only when it runs
+        return widget && source.isWidgetLinked(widget) ? this.getInputData(index) : source.properties[property];
+    }
+
     isSlotWidgetVisible(widget) {
         const input = this.getSlotFromWidget(widget);
         const output = this.getOutputFromWidget(widget);
@@ -16325,6 +17771,35 @@ export class LGraphNode {
         }
     }
 
+    /** the slot type a property or widget is exposed with */
+    _exposedValueType(property, widget) {
+        const info = property ? this.getPropertyInfo(property) : null;
+        const value = property ? this.properties?.[property] : widget?.value;
+        const valueType = LiteGraph.valueTypes?.get(widget?.type ?? info?.widget ?? info?.type)?.name;
+        return valueType === "enum" || (valueType === "object" && Array.isArray(value)) ?
+            (Array.isArray(value) ? "array" : typeof value) :
+            {
+                text: "string",
+                slider: "number",
+                int: "number",
+                code: "string"
+            } [valueType] ?? info?.type ?? valueType ?? typeof value;
+    }
+
+    /**
+     * Whether addWidgetInput would give this widget an input that takes a link of `type`. False for
+     * a button, a disabled or read-only widget, and one that has its input already.
+     */
+    canAddWidgetInput(widget, type) {
+        if (!widget || widget.type === "button" || widget.disabled || widget.options?.read_only || widget.options?.socket === false) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const property = widget.options?.property;
+        const info = property ? this.getPropertyInfo(property) : null;
+        if (info?.readonly || info?.prevent_input_bind || this.isOutputWidgetReadOnly(widget) || this.getExposedSlot(true, widget.name, widget)) return false;
+        const native = property && this.inputs?.find((slot) => slot.name === this.constructor.inputProperties?.[property]);
+        return LiteGraph.isValidConnection(type, native?.type ?? this._exposedValueType(property, widget));
+    }
+
     /** Expose a property or widget through a typed input or output, reusing a matching port. */
     exposeSlotValue(input, name, widget, slotType) {
         if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return null;
@@ -16333,15 +17808,7 @@ export class LGraphNode {
         if (input ? info?.readonly || info?.prevent_input_bind : info?.prevent_output_bind) return null;
         const value = property ? this.properties?.[property] : widget?.value;
         const widgetType = widget?.type ?? info?.widget ?? info?.type;
-        const valueType = LiteGraph.valueTypes?.get(widgetType)?.name;
-        const type = valueType === "enum" || (valueType === "object" && Array.isArray(value)) ?
-            (Array.isArray(value) ? "array" : typeof value) :
-            {
-                text: "string",
-                slider: "number",
-                int: "number",
-                code: "string"
-            } [valueType] ?? info?.type ?? valueType ?? typeof value;
+        const type = this._exposedValueType(property, widget);
         const lookup = input ? this.findInputSlot.bind(this) : this.findOutputSlot.bind(this);
         const slots = input ? this.inputs : this.outputs;
         widget ??= property && this.widgets?.find((item) => item.options?.property === property);
@@ -16393,6 +17860,82 @@ export class LGraphNode {
         });
         if (!input) this.doUpdateBindedOutputProperties();
         return slot;
+    }
+
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input, name, widget) {
+        const property = widget?.options?.property ?? (!widget ? name : null);
+        widget ??= this.widgets?.find((item) => item?.options?.property === property);
+        const slots = input ? this.inputs : this.outputs;
+        return (input ? this.getSlotFromWidget(widget) : this.getOutputFromWidget(widget)) ??
+            slots?.find((slot) => property && (slot.property === property || (slot.param_bind && slot.name === property))) ?? null;
+    }
+
+    /** true when a property's widget was added in the editor, so it can be removed; the node type's own cannot */
+    isPropertyWidgetRemovable(property) {
+        const widget = this.widgets?.find((item) => item?.options?.property === property);
+        if (!widget) return false;
+        return !!(this.property_widgets?.[property]?.type || this.getSlotFromWidget(widget)?.widget?.type || this.getOutputFromWidget(widget)?.widget?.type);
+    }
+
+    /**
+     * Undoes exposeSlotValue: removes the input or output added for a property or widget, with its
+     * links. The value stays in the property. A slot that belongs to the node type is kept.
+     * @returns {boolean} true when a slot was removed
+     */
+    unexposeSlotValue(input, name, widget) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const slot = this.getExposedSlot(input, name, widget);
+        if (!slot?.removable) return false;
+        if (input) this.removeInput(this.inputs.indexOf(slot));
+        else this.removeOutput(this.outputs.indexOf(slot));
+        return true;
+    }
+
+    /**
+     * Undoes bindPropertyWidget: removes the widget added for a property. The property keeps its
+     * value, and an input or output of the same property stays as a plain socket.
+     * @returns {boolean} true when a widget was removed
+     */
+    removePropertyWidget(property) {
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        if (!this.isPropertyWidgetRemovable(property)) return false;
+        const widget = this.widgets.find((item) => item?.options?.property === property);
+        for (const slot of [this.getSlotFromWidget(widget), this.getOutputFromWidget(widget)])
+            if (slot) delete slot.widget;
+        if (this.property_widgets) delete this.property_widgets[property];
+        this.widgets.splice(this.widgets.indexOf(widget), 1);
+        // give the row back, keep the rest of a size chosen by hand
+        if (this.size) this.setSize([this.size[0], Math.max(this.computeSize()[1], this.size[1] - LiteGraph.NODE_WIDGET_HEIGHT - 4)]);
+        this.setDirtyCanvas(true, true);
+        return true;
+    }
+
+    /** how far this node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit() {
+        const own = this.flags?.resize_limit;
+        if (own === "free" || own === "slots" || own === "content") return own;
+        return LiteGraph.settings?.get?.("LiteGraph.Node.ResizeLimit") ?? "free";
+    }
+
+    /**
+     * The smallest size a resize by hand may give, or null for no limit of its own. `slots`: every
+     * socket stays on the node; `content`: the computed size (sockets, labels and widgets).
+     * @returns {number[]|null}
+     */
+    getMinResize(limit = this.getResizeLimit()) {
+        if (limit !== "slots" && limit !== "content") return null;
+        const size = [...this.computeSize()];
+        if (limit === "content" || this.horizontal) return size;
+        let bottom = 0;
+        for (const input of [true, false]) {
+            const slots = (input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; i++) {
+                if (this.getExecSlotPlacement(input, slots[i])) continue; // sits on the edge, wherever that is
+                bottom = Math.max(bottom, this.getConnectionPos(input, i)[1] - this.pos[1]);
+            }
+        }
+        return [0, bottom ? bottom + LiteGraph.NODE_SLOT_HEIGHT * 0.5 : 0];
     }
 
     /**
@@ -16544,63 +18087,78 @@ export class LGraphNode {
         return false;
     }
 
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin() {
+        const margin = LiteGraph.settings?.get?.("LiteGraph.Canvas.SlotHitMargin");
+        return margin >= 0 ? margin : 2;
+    }
+
     /**
-     * checks if a point is inside a node slot, and returns info about which slot
+     * The box a slot is drawn in, relative to its connection point. Keep it in step with the slot
+     * shapes in LGraphCanvas.drawNode.
+     * @param {boolean} is_input
+     * @param {object} slot
+     * @param {number[]} [out] [left, top, right, bottom]
+     * @returns {number[]}
+     */
+    getSlotDrawBounds(is_input, slot, out = [0, 0, 0, 0]) {
+        const event = slot.type === LiteGraph.EVENT || slot.type === LiteGraph.ACTION;
+        const exec = LGraphNode.isExecSlot(slot) || slot.name == (is_input ? "onTrigger" : "onExecuted");
+        out[0] = out[1] = -4;
+        out[2] = out[3] = 4;
+        if (slot.type == "array") return out; // the grid
+        if (exec || (!event && slot.shape === LiteGraph.ARROW_SHAPE)) {
+            // the arrow: 8 ahead of the point, 4 behind it, 6 to each side
+            const dir = this.getExecSlotPlacement(is_input, slot)?.dir;
+            const vertical = dir === LiteGraph.UP || dir === LiteGraph.DOWN;
+            const back = dir === (is_input ? LiteGraph.RIGHT : LiteGraph.LEFT) || dir === (is_input ? LiteGraph.DOWN : LiteGraph.UP);
+            const along = vertical ? 1 : 0;
+            out[1 - along] = -6;
+            out[3 - along] = 6;
+            out[along] = back ? -8 : -4;
+            out[along + 2] = back ? 4 : 8;
+        } else if (!event && slot.shape === LiteGraph.BOX_SHAPE) {
+            out[0] = this.horizontal ? -4.5 : -5.5;
+            out[1] = this.horizontal ? -7.5 : -4.5;
+            out[2] = this.horizontal ? 5.5 : 8.5;
+            out[3] = this.horizontal ? 6.5 : 5.5;
+        }
+        return out;
+    }
+
+    /**
+     * checks if a point is on a node slot, and returns info about which slot: the nearest one whose
+     * drawing, grown by `margin`, holds the point
      * @method getSlotInPosition
      * @param {number} x
      * @param {number} y
+     * @param {number} [margin] graph units around the drawn slot; the setting LiteGraph.Canvas.SlotHitMargin by default
      * @return {Object} if found the object contains { input|output: slot object, slot: number, link_pos: [x,y] }
      */
-    getSlotInPosition(x, y) {
-        // search for inputs
-        var link_pos = new Float32Array(2);
-        if (this.inputs) {
-            for (let i = 0, l = this.inputs.length; i < l; ++i) {
-                let input = this.inputs[i];
-                this.getConnectionPos(true, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return {
-                        input: input,
-                        slot: i,
-                        link_pos: link_pos
-                    };
-                }
+    getSlotInPosition(x, y, margin = LGraphNode.slotHitMargin()) {
+        const pos = new Float32Array(2);
+        const box = [0, 0, 0, 0];
+        let found = null;
+        let best = Infinity;
+        for (const is_input of [true, false]) {
+            const slots = (is_input ? this.inputs : this.outputs) ?? [];
+            for (let i = 0; i < slots.length; ++i) {
+                this.getConnectionPos(is_input, i, pos);
+                const dx = x - pos[0];
+                const dy = y - pos[1];
+                this.getSlotDrawBounds(is_input, slots[i], box);
+                if (dx < box[0] - margin || dx > box[2] + margin || dy < box[1] - margin || dy > box[3] + margin) continue;
+                const distance = dx * dx + dy * dy;
+                if (distance >= best) continue;
+                best = distance;
+                found = {
+                    [is_input ? "input" : "output"]: slots[i],
+                    slot: i,
+                    link_pos: new Float32Array(pos)
+                };
             }
         }
-
-        if (this.outputs) {
-            for (let i = 0, l = this.outputs.length; i < l; ++i) {
-                let output = this.outputs[i];
-                this.getConnectionPos(false, i, link_pos);
-                if (
-                    LiteGraph.isInsideRectangle(
-                        x,
-                        y,
-                        link_pos[0] - 10,
-                        link_pos[1] - 5,
-                        20,
-                        10,
-                    )
-                ) {
-                    return {
-                        output: output,
-                        slot: i,
-                        link_pos: link_pos
-                    };
-                }
-            }
-        }
-
-        return null;
+        return found;
     }
 
     /**
@@ -17985,6 +19543,10 @@ export class LGraphNode {
 // the hook API (registerCallbackHandler, processCallbackHandlers, onHook, ...)
 installHooks(LGraphNode);
 
+// the canvas may skip a link from the boxes of its nodes; a node class with a getConnectionPos of its
+// own, or a patched one, does not have this mark and is asked every time
+LGraphNode.prototype.getConnectionPos.staysInside = true;
+
 
 /**
  * Class representing a link object that stores link information between two nodes.
@@ -18743,7 +20305,7 @@ const DEFINITION_KEYS = new Set(["name", "description", "category", "inputs", "o
 const GRAPH_RUNTIME = new Set(["list_of_graphcanvas", "status", "subgraphs", "rootGraph", "floating_links", "iteration", "vars",
     "globaltime", "runningtime", "fixedtime", "fixedtime_lapse", "elapsed_time", "last_update_time", "starttime", "catch_errors",
     "history", "nodes_executing", "nodes_actioning", "node_ancestorsCalculated", "nodes_executedAction", "inputs", "outputs",
-    "ancestorsCall", "initialization_error", "events", "savedVersion", "execution_timer_id", "errors_in_execution",
+    "ancestorsCall", "initialization_error", "events", "savedVersion", "execution_timer_id", "step_rate", "errors_in_execution",
     "execution_time", "supported_types", "filter", "config_defaults", "unmarkedCompatibilityProfile", "compatibilityResolver", "host"
 ]);
 /** node keys the loader reads as document structure (never dropped) */
@@ -22926,7 +24488,12 @@ export function evaluateMathExpression(text) {
  * Typos (Damerau-Levenshtein ≤ 1 from 4 letters, ≤ 2 from 8) and subsequences (from 3 letters) are
  * tried on titles, types, aliases and keywords only, and only when no stronger tier matched. Every
  * word must match somewhere. A result earns a bonus when its words appear in query order inside
- * one value. Results are sorted by score, then title, then type.
+ * one value. Results are sorted by score, then how common the node is, then title, then type.
+ *
+ * Common nodes. A definition's `common` (1: a primitive such as Const Number, 0.25: an everyday node
+ * such as Add) earns up to `weights.common` points for the words that match the node's own name,
+ * aliases or keywords, so "num" lists Const Number before Length, but never more than an exact title
+ * (`LiteGraph.Search.CommonFirst`).
  */
 
 /** default weights; presets and `configure({weights})` override them (also NodeSearch.WEIGHTS) */
@@ -22952,6 +24519,8 @@ const NODE_SEARCH_WEIGHTS = Object.freeze({
     favorite: 15,
     recent: 8,
     frequent: 12,
+    // a primitive (def.common 1) found by its own name; less than the habits together, so they can still win
+    common: 20,
     // subtracted: deprecated and experimental types (when the filters show them at all)
     deprecated: 30,
     experimental: 4,
@@ -22963,13 +24532,14 @@ const NODE_SEARCH_PRESETS = Object.freeze({
     balanced: Object.freeze({
         weights: Object.freeze({})
     }),
-    /** close to the 0.18 ranking: no typos or subsequences, no habits, no source node bonus */
+    /** close to the 0.18 ranking: no typos or subsequences, no habits, no common or source node bonus */
     strict: Object.freeze({
         fuzzy: "off",
         weights: Object.freeze({
             favorite: 0,
             recent: 0,
             frequent: 0,
+            common: 0,
             sameCategory: 0,
             samePack: 0
         })
@@ -23328,8 +24898,13 @@ export class NodeSearch {
             for (const op of NodeSearch.operatorTokens(pair?.[0])) ops.add(op);
         const ctor = LiteGraph.registered_node_types?.[def.type];
         if (ctor && !def._searchKey) {
-            for (const key of Object.getOwnPropertyNames(ctor)) {
-                if (key[0] !== "@") continue;
+            // inherited descriptors count: a class may take its operators from a base class
+            const keys = new Set();
+            for (let owner = ctor; owner && owner !== Function.prototype; owner = Object.getPrototypeOf(owner)) {
+                for (const key of Object.getOwnPropertyNames(owner))
+                    if (key[0] === "@") keys.add(key);
+            }
+            for (const key of keys) {
                 const values = ctor[key]?.values;
                 const list = Array.isArray(values) ? values : (values && typeof values === "object" ? Object.keys(values) : []);
                 for (const value of list)
@@ -23744,6 +25319,8 @@ export class NodeSearch {
             source: sourceType ? LiteGraph.getNodeDefinition(sourceType) : null,
             usage: this.usage.snapshot(now),
             rankers: [...this._rankers.values()],
+            // points of a primitive; 0 (LiteGraph.Search.CommonFirst off, or the weight): `common` does not rank
+            common: NodeSearch._setting("LiteGraph.Search.CommonFirst") === false ? 0 : this.weights.common ?? 0,
         };
     }
 
@@ -23785,9 +25362,11 @@ export class NodeSearch {
     }
 
     /**
-     * Sorts results in place: `relevance` (score, then title, then type), `az` (title), `category`
+     * Sorts results in place: `relevance` (score, then `common`, then title, then type), `az` (title), `category`
      * (category path, then relevance), `recent` (newest recent first, the rest by relevance),
-     * `frequent` (frecency, then relevance). Results need `type`, `score` and `def`; `id` (the
+     * `frequent` (frecency, then relevance). In the last four, results whose name is or holds the
+     * words typed come first (`LiteGraph.Search.StrongFirst`; `text`, set by search()); by title and by
+     * category, primitives lead the names that hold them. Results need `type`, `score` and `def`; `id` (the
      * usage key, a provider item's key) defaults to `type`.
      * @param {Array<{type: string, id?: string, score: number, def?: object}>} results
      * @param {string} [mode]
@@ -23796,7 +25375,7 @@ export class NodeSearch {
     sortResults(results, mode = this.sortMode, state = null) {
         const title = (result) => String(result.def?.title ?? result.type);
         const id = (result) => String(result.id ?? result.type);
-        const relevance = (a, b) => b.score - a.score || title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
+        const relevance = (a, b) => b.score - a.score || (b.common ?? 0) - (a.common ?? 0) || title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
         let compare = relevance;
         if (mode === "az") {
             compare = (a, b) => title(a).localeCompare(title(b)) || id(a).localeCompare(id(b));
@@ -23809,6 +25388,18 @@ export class NodeSearch {
                 -usage.frecency(id(result))
             ]));
             compare = (a, b) => (key.get(a) - key.get(b)) || relevance(a, b);
+        }
+        if (mode !== "relevance" && NodeSearch._setting("LiteGraph.Search.StrongFirst") !== false) {
+            // what was typed comes before the order: the exact name, then names that hold it, then the rest
+            // a primitive found by its own name leads the names that hold the words (your own habits decide in the usage orders)
+            const primitives = mode === "az" || mode === "category";
+            const grade = ({
+                text,
+                common,
+                named
+            }) => (text >= 85 ? 0 : text >= 42 ? (primitives && common >= 1 && named === 1 ? 1 : 2) : 3);
+            const ordered = compare;
+            compare = (a, b) => (a.text === undefined || b.text === undefined ? 0 : grade(a) - grade(b)) || ordered(a, b);
         }
         return results.sort(compare);
     }
@@ -24354,14 +25945,16 @@ export class NodeSearch {
      * Scores a definition for the query's words.
      * @param {object} def - from LiteGraph.getNodeDefinition
      * @param {{terms: string[]}} query
-     * @returns {{score: number, ranges: Array<[number, number]>}|null} null when a word matches nothing;
-     *   `ranges` are the matched character ranges of the title
+     * @returns {{score: number, ranges: Array<[number, number]>, named: number}|null} null when a word matches nothing;
+     *   `ranges` are the matched character ranges of the title; `named` is the share of the words
+     *   that start a word of the node's own title, type, aliases or keywords
      */
     scoreDefinition(def, query) {
         const terms = NodeSearch._prepareTerms(query);
         if (!terms.length) return {
             score: 0,
-            ranges: []
+            ranges: [],
+            named: 0
         };
         const entry = this.entryFor(def);
         const {
@@ -24370,6 +25963,7 @@ export class NodeSearch {
             fuzzyCeiling
         } = this._frame ?? this._scoring();
         let total = 0;
+        let named = 0;
         const ranges = [];
         // per value (field + index): the token each word matched, for the word-order bonus
         const hits = terms.length > 1 ? new Map() : null;
@@ -24380,6 +25974,7 @@ export class NodeSearch {
                 phrase
             } = item;
             let best = null;
+            let byName = false;
             if (item.operator) {
                 // operator symbols match whole operators only: an alias that is the operator, the title's, then the others (enum values, slots, presets)
                 const title = entry.fields.title[0];
@@ -24405,6 +26000,7 @@ export class NodeSearch {
                         token: match.token
                     });
                 }
+                if (!onPath && match.score >= NODE_SEARCH_TIERS.wordPrefix && FUZZY_FIELDS.has(field)) byName = true;
                 const score = match.score * weight;
                 if (!best || score > best.score) best = {
                     score,
@@ -24450,6 +26046,7 @@ export class NodeSearch {
             }
             if (!best) return null;
             total += best.score;
+            if (byName) named++;
             if (best.field === "title" && (best.match.range || best.match.ranges)) {
                 if (best.match.range) ranges.push(best.match.range);
                 if (best.match.ranges) ranges.push(...best.match.ranges);
@@ -24482,7 +26079,8 @@ export class NodeSearch {
         }
         return {
             score: total,
-            ranges: NodeSearch._toOriginalRanges(NodeSearch._mergeRanges(ranges), entry)
+            ranges: NodeSearch._toOriginalRanges(NodeSearch._mergeRanges(ranges), entry),
+            named: named / terms.length
         };
     }
 
@@ -25144,7 +26742,8 @@ export class NodeSearch {
      * Searches registered node types, and with `providers` the items of search providers.
      *
      * score = text + slot grade × `weights.context` + rankBonus (favourite, recent, frequency,
-     * source node, rankers, penalties); see NodeSearch.WEIGHTS and the presets.
+     * source node, rankers, penalties) + `def.common` × `weights.common` × the share of the words that
+     * match the node's own name; see NodeSearch.WEIGHTS and the presets.
      *
      * With a connection `context` ({from, type, node?}, see contextMatch), only nodes with a
      * compatible slot are kept, each result carries that `slot` and its `group`, and exact types
@@ -25209,6 +26808,7 @@ export class NodeSearch {
                 type
             })),
         ];
+        const words = NodeSearch._prepareTerms(query).length;
         const results = [];
         const others = [];
         const consider = (def, extra) => {
@@ -25229,6 +26829,14 @@ export class NodeSearch {
                 ranges: scored.ranges,
                 favorite: state.usage.favorites.has(id)
             };
+            if (state.common && def.common) {
+                result.common = def.common;
+                result.named = scored.named;
+                // an exact title (100 a word) stays ahead: "switch" is Switch before Toggle
+                const room = Math.max(0, words * NODE_SEARCH_TIERS.exact - 1 - scored.score);
+                result.score += Math.min(def.common * state.common * scored.named, room);
+            }
+            if (words) result.text = scored.score / words; // how well the words match, 100: the exact title
             if (extra.provider) {
                 result.provider = extra.provider;
                 result.item = extra.item;
@@ -25452,6 +27060,7 @@ export class NodeSearch {
             search_aliases: Object.freeze(strings(item.aliases)),
             tags: Object.freeze([...new Set([...strings(item.tags).map((tag) => tag.toLowerCase()), String(provider.kind).toLowerCase()])]),
             keywords: Object.freeze(strings(item.keywords)),
+            common: LiteGraph.normalizeCommon(item.common), // a preset or a variable is not the primitive it makes
             category: item.category ?? base?.category ?? "",
             inputs: slots(item.inputs) ?? base?.inputs,
             outputs: slots(item.outputs) ?? base?.outputs,
@@ -25671,6 +27280,220 @@ export class NodeSearch {
     }
 }
 
+const isEmptyReference = (value) => value === undefined || value === null || value === "";
+
+/** the default remap: one id, or a list of them; what the map does not know stays as it is */
+function remapReference(value, map) {
+    if (!Array.isArray(value)) return map.has(value) ? map.get(value) : value;
+    return value.some((entry) => map.has(entry)) ? value.map((entry) => (map.has(entry) ? map.get(entry) : entry)) : value;
+}
+
+/**
+ * Reference kinds (host contract C1): what a property points at outside the graph, such as an object
+ * of a host's scene. A property opts in with `reference: "<kind>"` in its definition or in
+ * `addProperty`; the host registers the kind with `LiteGraph.registerReferenceKind` and says how its
+ * values are renamed, checked, looked up and described. The property keeps its type and its editor.
+ *
+ * A property whose kind is not registered is left alone everywhere.
+ */
+export class ReferenceKinds {
+
+    constructor() {
+        /** @type {Map<string, Readonly<object>>} */
+        this._kinds = new Map();
+    }
+
+    /** see LiteGraph.registerReferenceKind */
+    register(name, spec = {}) {
+        if (typeof name !== "string" || !name) throw new TypeError("registerReferenceKind: a name is required");
+        for (const key of ["remap", "validate", "resolve", "describe", "pick"]) {
+            if (spec[key] !== undefined && typeof spec[key] !== "function") throw new TypeError(`registerReferenceKind ${name}: ${key} must be a function`);
+        }
+        const {
+            remap = remapReference, validate = null, resolve = null, describe = null, pick = null, description = ""
+        } = spec;
+        const entry = Object.freeze({
+            name,
+            description: String(description),
+            remap,
+            validate,
+            resolve,
+            describe,
+            pick
+        });
+        const previous = this._kinds.get(name);
+        this._kinds.set(name, entry);
+        return () => {
+            if (this._kinds.get(name) !== entry) return;
+            if (previous) this._kinds.set(name, previous);
+            else this._kinds.delete(name);
+        };
+    }
+
+    get(name) {
+        return this._kinds.get(name) ?? null;
+    }
+
+    list() {
+        return [...this._kinds.values()];
+    }
+
+    /** The properties of a node that declare a registered kind: `{name, value, kind}`. */
+    of(node) {
+        if (!this._kinds.size || !node.properties) return [];
+        const found = [];
+        for (const name of Object.keys(node.properties)) {
+            const kind = this._kinds.get(node.getPropertyInfo(name)?.reference);
+            if (kind) found.push({
+                name,
+                value: node.properties[name],
+                kind
+            });
+        }
+        return found;
+    }
+
+    /** `{kind: map}` as `Map(kind -> Map)`. An unknown kind throws, before anything is changed. */
+    maps(references) {
+        const maps = new Map();
+        for (const [name, map] of Object.entries(references ?? {})) {
+            const kind = this._kinds.get(name);
+            if (!kind) throw new TypeError(`Unknown reference kind "${name}"; register it with LiteGraph.registerReferenceKind`);
+            maps.set(kind, map instanceof Map ? map : new Map(Object.entries(map ?? {})));
+        }
+        return maps;
+    }
+
+    /** Renames the references of one node, not of its inner graph. @returns {number} the properties changed */
+    remapNode(node, maps) {
+        let changed = 0;
+        for (const {
+                name,
+                value,
+                kind
+            }
+            of this.of(node)) {
+            if (!maps.has(kind) || isEmptyReference(value)) continue;
+            const next = kind.remap(value, maps.get(kind), {
+                node,
+                name
+            });
+            if (next === undefined || next === value) continue;
+            node.setProperty(name, next);
+            if (node.properties[name] !== value) changed++;
+        }
+        return changed;
+    }
+
+    /**
+     * Renames the references of a node being inserted and of its inner graphs. A definition whose
+     * content changes gets a new id, so other instances of it keep theirs; `ids` (old id → new id)
+     * lets the instances inserted together go on sharing one.
+     * @returns {number} the properties changed
+     */
+    remapInserted(node, maps, ids, depth = 0) {
+        let inside = 0;
+        if (node.subgraph && depth < (LiteGraph.subgraph_max_depth ?? 32)) {
+            for (const inner of node.subgraph._nodes) inside += this.remapInserted(inner, maps, ids, depth + 1);
+            const id = node.properties?.subgraph_id;
+            if (inside && typeof id === "string") {
+                if (!ids.has(id)) ids.set(id, LiteGraph.uuidv4());
+                node.properties.subgraph_id = node.subgraph.id = ids.get(id);
+            }
+        }
+        return inside + this.remapNode(node, maps);
+    }
+
+    /** What the validators of the registered kinds say about a document's references; see LGraph.checkReferences. */
+    check(graph) {
+        const issues = [];
+        if (!this.list().some((kind) => kind.validate)) return issues;
+        graph.visitNodes((node) => {
+            for (const {
+                    name,
+                    value,
+                    kind
+                }
+                of this.of(node)) {
+                if (!kind.validate || isEmptyReference(value)) continue;
+                let said;
+                try {
+                    said = kind.validate(value, node.getHost(), {
+                        node,
+                        name
+                    });
+                } catch (error) {
+                    said = `the check failed: ${error?.message ?? error}`;
+                }
+                if (said === undefined || said === null || said === true) continue;
+                const {
+                    message,
+                    severity = "warning",
+                    fix
+                } = typeof said === "object" ? said : {
+                    message: said === false ? `${this.describe(node, name)} is not there` : String(said)
+                };
+                issues.push({
+                    code: "invalid-reference",
+                    severity,
+                    kind: kind.name,
+                    property: name,
+                    value,
+                    node,
+                    path: node.getPath(),
+                    message: `${node.title || node.type}, ${name}: ${message}`,
+                    ...(fix ? {
+                        fix
+                    } : {})
+                });
+            }
+        }, {
+            descend: "all"
+        });
+        return issues;
+    }
+
+    /** What a property points at now: what its kind resolves the value to, else the value. */
+    resolve(node, name) {
+        const value = node.properties?.[name];
+        const kind = this._kinds.get(node.getPropertyInfo(name)?.reference);
+        return kind?.resolve && !isEmptyReference(value) ? kind.resolve(value, node.getHost(), {
+            node,
+            name
+        }) : value;
+    }
+
+    /** A reference as text for people: its kind's description, else the value. */
+    describe(node, name) {
+        const value = node.properties?.[name];
+        const kind = this._kinds.get(node.getPropertyInfo(name)?.reference);
+        const text = kind?.describe && !isEmptyReference(value) ? kind.describe(value, node.getHost(), {
+            node,
+            name
+        }) : null;
+        return String(text ?? (Array.isArray(value) ? value.join(", ") : value ?? ""));
+    }
+
+    /** Renames the references of a graph in place, inner graphs included; see LGraph.remapReferences. */
+    remapGraph(graph, maps) {
+        const changed = new Set();
+        let count = 0;
+        graph.visitNodes((node, owner) => {
+            const here = this.remapNode(node, maps);
+            if (!here) return;
+            count += here;
+            changed.add(owner);
+            ExecutionEngine.touch(node);
+        }, {
+            descend: "all"
+        });
+        // an edited inner graph is the new content of its definition (registerSubgraphDefinitions)
+        for (const inner of changed)
+            if (inner !== graph.rootGraph) inner.revision++;
+        return count;
+    }
+}
+
 /**
  * Node packs: a manifest (plain JSON) that names a group of node types, extensions and libraries,
  * with a version and the litegraph range it needs. Manifests are data: nothing here fetches or
@@ -25692,6 +27515,27 @@ export class NodeSearch {
  * Design references (no code copied): ComfyUI-Manager's pack metadata and node-provenance
  * fields, and the ComfyUI frontend's node replacement mappings.
  */
+
+/**
+ * What a pack's `setup(ctx)` can register besides node types: the name in `ctx`, and the object and
+ * method that do it. Each returns a disposer. An object this runtime lacks (link styles, without a
+ * canvas) has nothing to register with, and the call does nothing.
+ */
+const PACK_REGISTRARS = {
+    registerCapability: (host) => [host, "registerCapability"],
+    registerPhase: (host) => [host, "registerPhase"],
+    registerReferenceKind: (host) => [host, "registerReferenceKind"],
+    registerValueType: (host) => [host, "registerValueType"],
+    registerNodeReplacement: (host) => [host, "registerNodeReplacement"],
+    registerExtension: (host) => [host, "registerExtension"],
+    registerPanelEditor: (host) => [host, "registerPanelEditor"],
+    registerPanelSection: (host) => [host, "registerPanelSection"],
+    registerSearchProvider: (host) => [host.nodeSearch, "registerSearchProvider"],
+    registerLinkStyle: (host) => [host.linkStyles, "register"],
+    registerLinkRouter: (host) => [host.linkRouters, "register"],
+    registerLayout: (host) => [host.layout, "register"],
+    registerFlavor: (host) => [host.packs, "registerFlavor"],
+};
 
 const PACK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@/-]*$/;
 
@@ -25900,28 +27744,64 @@ export class PackRegistry {
 
     /**
      * Registers a pack. `setup(ctx)` runs at once (unless the pack is disabled); node types it
-     * registers belong to the pack, as do types listed in `manifest.nodes`.
+     * registers belong to the pack, as do types listed in `manifest.nodes`. What it registers through
+     * `ctx` belongs to the pack too, also later (once a library has loaded), and goes with it:
+     * `registerNodeType`, `defineNodeType`, `registerCapability`, `registerPhase`,
+     * `registerReferenceKind`, `registerValueType`, `registerNodeReplacement`, `registerExtension`,
+     * `registerPanelEditor`, `registerPanelSection`, `registerSearchProvider`, `registerLinkStyle`,
+     * `registerLinkRouter`, `registerLayout` and `registerFlavor`. `ctx.track(dispose)` adds a cleanup of
+     * your own. Registering the pack again with a setup first takes away what the last one registered
+     * through `ctx`; its node types stay until they are replaced.
      * Refused (throws) when `requires.litegraph` does not match, unless the setting
      * `LiteGraph.Packs.AllowIncompatible` is on.
      * @param {object} manifest
-     * @param {(ctx: {manifest: object, registerNodeType: Function}) => *} [setup]
-     * @returns {() => void} disposer: unregisters the pack's node types and forgets the pack
+     * @param {(ctx: object) => *} [setup]
+     * @returns {() => void} disposer: unregisters what the pack registered and forgets the pack
      */
     register(manifest, setup) {
         const normalized = this._add(manifest);
         const entry = this._packs.get(normalized.id);
+        if (entry.state !== "active" || typeof setup === "function") {
+            entry.scope?.dispose();
+            entry.scope = null;
+        }
         if (entry.state === "active" && typeof setup === "function") {
-            this._open.push(normalized.id);
-            try {
-                setup({
-                    manifest: normalized,
-                    registerNodeType: (type, cls) => this.host.registerNodeType(type, cls)
-                });
-            } finally {
-                this.close(normalized.id);
-            }
+            entry.scope = new ExtensionRegistry.Scope(normalized.id, "pack");
+            this._attributed(normalized.id, () => setup(this._setupContext(normalized, entry.scope)));
         }
         return () => this.unregister(normalized.id);
+    }
+
+    /** runs `fn` with the node types it registers belonging to the pack */
+    _attributed(id, fn) {
+        this._open.push(id);
+        try {
+            return fn();
+        } finally {
+            this.close(id);
+        }
+    }
+
+    /** what `setup` gets; once the pack is gone, its functions register nothing */
+    _setupContext(manifest, scope) {
+        const {
+            host
+        } = this;
+        const ctx = {
+            manifest,
+            host,
+            track: (dispose) => scope.track(dispose)
+        };
+        for (const name of ["registerNodeType", "defineNodeType"]) {
+            ctx[name] = (...args) => (scope.active ? this._attributed(manifest.id, () => host[name](...args)) : undefined);
+        }
+        for (const [name, find] of Object.entries(PACK_REGISTRARS)) {
+            ctx[name] = (...args) => {
+                const [target, method] = find(host);
+                return scope.active && target ? scope.track(target[method](...args)) : () => {};
+            };
+        }
+        return Object.freeze(ctx);
     }
 
     _add(manifest) {
@@ -25943,6 +27823,7 @@ export class PackRegistry {
             manifest: normalized,
             state: disabled ? "disabled" : (refusal ? "incompatible" : "active"),
             types: previous?.types ?? new Set(),
+            scope: previous?.scope ?? null,
             ...(blocked ?? refusal ? {
                 error: blocked ?? refusal
             } : {}),
@@ -25959,7 +27840,7 @@ export class PackRegistry {
         return normalized;
     }
 
-    /** Forgets a pack and unregisters the node types it owns. */
+    /** Forgets a pack and unregisters the node types it owns and what its setup registered through `ctx`. */
     unregister(id) {
         const entry = this._packs.get(id);
         if (!entry) return false;
@@ -25969,6 +27850,7 @@ export class PackRegistry {
             }
             this._typeToPack.delete(type);
         }
+        entry.scope?.dispose();
         this._packs.delete(id);
         this._revision++;
         return true;
@@ -26439,7 +28321,10 @@ function replaceNodeInGraph(graph, node, mapping) {
     if (customTitle !== undefined) newNode.title = customTitle;
     for (const key of ["color", "bgcolor", "boxcolor"])
         if (node[key]) newNode[key] = node[key];
-    newNode.mode = node.mode ?? newNode.mode;
+    if (node.mode != null) {
+        newNode.mode = node.mode;
+        newNode._constructed_mode = undefined; // a kept mode, also Always: graph.add sets no default
+    }
     if (node.flags) newNode.flags = {
         ...newNode.flags,
         ...LiteGraph.cloneObject(node.flags)
@@ -26607,6 +28492,11 @@ const HEADLESS_WIDGETS = new Set(["button", "combo", "number", "slider", "string
 
 const isDefinitionObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
+const isNested = (object) => Object.values(object).some((value) => value !== null && typeof value === "object");
+
+/** definition -> what `build` needs of it (NodeDefinitions.plan) */
+const buildPlans = new WeakMap();
+
 export class NodeDefinitions {
 
     /** A copy of a default value, so two nodes never share an array or object. */
@@ -26696,32 +28586,78 @@ export class NodeDefinitions {
         return typeof type === "string" && NodeDefinitions.hasEditor(LiteGraph, type) ? type : null;
     }
 
+    /**
+     * What `build` needs of a definition, worked out once: a definition is read when its first node
+     * is built, and a graph builds thousands. Slot and property options without nested values can be
+     * handed over as they are, because `addSlot` and `addProperty` copy them.
+     * @private
+     */
+    static plan(def) {
+        let plan = buildPlans.get(def);
+        if (plan) return plan;
+        const pick = (object, metadata) => Object.fromEntries(Object.entries(object).filter(([key]) => !metadata.has(key)));
+        const infos = NodeDefinitions.normalizeProperties(def.properties) ?? {};
+        const properties = new Map(Object.entries(infos).map(([name, info]) => {
+            const options = pick(info, PROPERTY_METADATA);
+            const tooltip = info.tooltip ?? info.description;
+            const extra = tooltip === undefined ? options : {
+                ...options,
+                tooltip
+            };
+            return [name, {
+                info,
+                options,
+                extra,
+                nested: isNested(extra),
+                type: info.type ?? (info.values ? "enum" : undefined)
+            }];
+        }));
+        const slots = (list) => (list ?? []).filter((slot) => !slot.optional).map((slot) => ({
+            slot,
+            own: pick(slot, SLOT_METADATA)
+        }));
+        plan = {
+            properties,
+            inputs: slots(def.inputs),
+            outputs: slots(def.outputs)
+        };
+        buildPlans.set(def, plan);
+        return plan;
+    }
+
     /** Adds the slots, properties and bound controls a definition declares to a node being constructed. */
     static build(LiteGraph, node, def) {
-        const properties = NodeDefinitions.normalizeProperties(def.properties) ?? {};
-        const options = {};
-        for (const [name, info] of Object.entries(properties)) {
-            const extra = Object.fromEntries(Object.entries(info).filter(([key]) => !PROPERTY_METADATA.has(key)));
-            options[name] = extra;
-            const tooltip = info.tooltip ?? info.description;
-            node.addProperty(name, NodeDefinitions.copyValue(info.default), info.type ?? (info.values ? "enum" : undefined),
-                NodeDefinitions.copyValue(tooltip === undefined ? extra : {
-                    ...extra,
-                    tooltip
-                }));
+        const {
+            properties,
+            inputs,
+            outputs
+        } = NodeDefinitions.plan(def);
+        for (const [name, {
+                info,
+                extra,
+                nested,
+                type
+            }] of properties) {
+            node.addProperty(name, NodeDefinitions.copyValue(info.default), type, nested ? NodeDefinitions.copyValue(extra) : extra);
         }
-        const own = (slot) => Object.fromEntries(Object.entries(slot).filter(([key]) => !SLOT_METADATA.has(key)));
-        for (const slot of def.outputs ?? [])
-            if (!slot.optional) node.addOutput(slot.name, slot.type, own(slot));
-        for (const slot of def.inputs ?? []) {
-            if (slot.optional) continue;
-            node.addInput(slot.name, slot.type, own(slot));
-            const editor = NodeDefinitions.editorOf(LiteGraph, slot, properties[slot.property]);
+        for (const {
+                slot,
+                own
+            }
+            of outputs) node.addOutput(slot.name, slot.type, own);
+        for (const {
+                slot,
+                own
+            }
+            of inputs) {
+            node.addInput(slot.name, slot.type, own);
+            const property = properties.get(slot.property);
+            const editor = NodeDefinitions.editorOf(LiteGraph, slot, property?.info);
             if (!editor) continue;
             const widget = node.addWidget(editor, slot.label ?? slot.name, node.properties[slot.property], null,
                 // readsInput: the node reads the wire itself, so an incoming value never replaces the saved one
                 {
-                    ...NodeDefinitions.copyValue(options[slot.property]),
+                    ...NodeDefinitions.copyValue(property?.options),
                     property: slot.property,
                     readsInput: true
                 });
@@ -26836,6 +28772,259 @@ export class NodeDefinitions {
             }
         }
         return problems;
+    }
+}
+
+/**
+ * Operator nodes: one node whose `OP` property picks what it does to A and B.
+ *
+ * ```js
+ * const { OperatorFamily, OperatorNode } = LiteGraph;
+ * const distances = new OperatorFamily({
+ *     straight: { run: (a, b) => Math.hypot(a, b), label: "Straight line", aliases: ["euclidean"] },
+ *     blocks: { run: (a, b) => Math.abs(a) + Math.abs(b), label: "City blocks", aliases: ["manhattan"] },
+ * });
+ * class Distance extends OperatorNode {
+ *     static title = "Distance";
+ *     static operators = distances;
+ *     static operatorLabel = "how"; // the list on the node; leave it out to keep OP in Details
+ *     static def = {
+ *         display_name: "Distance", description: "Measure how far A and B reach together.",
+ *         keywords: distances.words(),
+ *         properties: { A: { default: 3, type: "number" }, B: { default: 4, type: "number" }, OP: distances.property("straight", "How to measure.") },
+ *         inputs: [{ name: "A", type: "number", property: "A" }, { name: "B", type: "number", property: "B" }],
+ *         outputs: [{ name: "distance", type: "number" }],
+ *     };
+ * }
+ * LiteGraph.registerNodeType("acme/distance", Distance);
+ * ```
+ */
+
+/**
+ * The operators of a node, by the id a graph saves. An operator is a function, or
+ * `{run, label, aliases, call, hidden}`: `call` writes the title as `max(A,B)`, and a `hidden` one
+ * still runs in saved graphs and is not offered.
+ */
+export class OperatorFamily {
+    /**
+     * @param {Object<string, Function|object>} operators
+     * @param {{unknown?: Function}} [options] - `unknown` runs for an id the family does not have; it gives undefined by default
+     */
+    constructor(operators, {
+        unknown = () => undefined
+    } = {}) {
+        this.operators = {};
+        /** the ids on offer, in order */
+        this.values = [];
+        /** the function of every id, hidden ones too; without a prototype, so any saved id is a safe lookup */
+        this.funcs = Object.create(null);
+        this.unknown = unknown;
+        for (const [id, entry] of Object.entries(operators)) {
+            const operator = typeof entry === "function" ? {
+                run: entry
+            } : {
+                ...entry
+            };
+            if (typeof operator.run !== "function") throw new TypeError(`OperatorFamily: "${id}" needs a run function`);
+            this.operators[id] = Object.freeze(operator);
+            this.funcs[id] = operator.run;
+            if (!operator.hidden) this.values.push(id);
+        }
+        if (!this.values.length) throw new TypeError("OperatorFamily: at least one operator is needed");
+    }
+
+    has(id) {
+        return id in this.funcs;
+    }
+
+    /** The function of an id, or the one for unknown ids. */
+    find(id) {
+        return this.funcs[id] ?? this.unknown;
+    }
+
+    /** `A > B`, or `max(A,B)` for a `call` operator. */
+    title(id) {
+        return this.has(id) && this.operators[id]?.call ? `${id}(A,B)` : `A ${id} B`;
+    }
+
+    /** The definition of the `OP` property. */
+    property(value, description) {
+        if (!this.values.includes(value)) throw new TypeError(`OperatorFamily: the default "${value}" is not one of ${this.values.join(" ")}`);
+        return {
+            default: value,
+            type: "enum",
+            values: this.values,
+            description
+        };
+    }
+
+    /** The labels and aliases of the operators on offer, for the `keywords` of a definition. */
+    words() {
+        return this.values.flatMap((id) => [this.operators[id]?.label, ...(this.operators[id]?.aliases ?? [])]).filter(Boolean);
+    }
+
+    /**
+     * A new family with these operators added or replaced; this one stays as it is. Give it a node
+     * type of its own, so a graph that needs it says so when the pack is missing.
+     */
+    extend(operators, options) {
+        return new OperatorFamily({
+            ...this.operators,
+            ...operators
+        }, {
+            unknown: this.unknown,
+            ...options
+        });
+    }
+}
+
+/**
+ * Base class of operator nodes. A subclass sets `static operators` and `static def`, and overrides
+ * what differs; `super` reaches these methods and those of LGraphNode.
+ */
+export class OperatorNode {
+    /** @type {OperatorFamily} */
+    static operators = null;
+    /** The label of the operator list on the node; null keeps OP in Details only. */
+    static operatorLabel = null;
+    /** The inputs that edit a property, `{property: input}`. */
+    static inputProperties = {
+        A: "A",
+        B: "B"
+    };
+
+    static get "@OP"() {
+        return {
+            type: "enum",
+            title: "operation",
+            values: this.operators.values
+        };
+    }
+
+    /** Builds what the definition declares, and the operator list. */
+    constructor() {
+        const {
+            def,
+            operators,
+            operatorLabel
+        } = this.constructor;
+        NodeDefinitions.build(LiteGraph, this, def);
+        const {
+            values
+        } = operators;
+        this.properties_info.find((info) => info.name === "OP").values = values;
+        if (operatorLabel) this.addWidget("combo", operatorLabel, this.properties.OP, {
+            property: "OP",
+            values
+        });
+    }
+
+    /** A renamed node keeps its own title; the default one shows the operator. */
+    getTitle() {
+        if (this.title && this.title !== this.constructor.title) return this.title;
+        return this.constructor.operators.title(this.properties.OP);
+    }
+
+    onPropertyChanged(name, value) {
+        if (name !== "OP" || this.constructor.operators.has(this.properties.OP)) return;
+        LiteGraph.logDiagnostic("warn", this.constructor.type, "Unknown operator", {
+            operator: value,
+            nodeId: this.id
+        });
+    }
+
+    /** Publishes `run(A, B)`; nothing while an operand has no value. */
+    onExecute() {
+        const A = this.getInputOrProperty("A");
+        const B = this.getInputOrProperty("B");
+        this.setOutputData(0, A == null || B == null ? undefined : this.constructor.operators.find(this.properties.OP)(A, B));
+    }
+
+    /** For onDrawBackground: the operator, large, in the middle of the node. */
+    drawOperator(ctx, font = "36px Arial") {
+        if (this.flags?.collapsed) return;
+        ctx.font = font;
+        ctx.fillStyle = "#666";
+        ctx.textAlign = "center";
+        ctx.fillText(this.properties.OP, this.size[0] * 0.5, (this.size[1] + LiteGraph.NODE_TITLE_HEIGHT) * 0.5);
+        ctx.textAlign = "left";
+    }
+}
+
+let calls = 0;
+
+/**
+ * Events called by name. A receiver is a node with a `name` property that is added here while it is
+ * in a graph; a call reaches it as the action `receive`, with the values in `options.event_values`.
+ *
+ * A name is looked up in the graph of the caller first and then in the graphs around it, up to the
+ * root. The nearest graph that has the name answers, with all its receivers in the order they were
+ * added. An inner graph can so replace an event of the document around it.
+ */
+export class NamedEvents {
+    /** graph -> the nodes that receive events by name, in the order they were added */
+    static get _receivers() {
+        return LiteGraph._named_event_receivers;
+    }
+
+    static add(graph, node) {
+        const nodes = NamedEvents._receivers.get(graph);
+        if (nodes) nodes.add(node);
+        else NamedEvents._receivers.set(graph, new Set([node]));
+    }
+
+    static remove(graph, node) {
+        NamedEvents._receivers.get(graph)?.delete(node);
+    }
+
+    /** The receivers in one graph, not in those around or inside it. */
+    static in (graph) {
+        return [...(NamedEvents._receivers.get(graph) ?? [])].filter((node) => node.graph === graph);
+    }
+
+    /** The receivers a call of `name` from `graph` reaches; `accepts` leaves some out of the search. */
+    static find(graph, name, accepts = () => true) {
+        for (let around = graph; around; around = around._subgraph_node?.graph) {
+            const found = NamedEvents.in(around).filter((node) => node.properties.name === name && accepts(node));
+            if (found.length) return found;
+        }
+        return [];
+    }
+
+    /** The names a call from `graph` can use, nearest graph first. */
+    static names(graph, accepts = () => true) {
+        const names = new Set();
+        for (let around = graph; around; around = around._subgraph_node?.graph) {
+            for (const node of NamedEvents.in(around))
+                if (accepts(node)) names.add(node.properties.name);
+        }
+        return [...names];
+    }
+
+    /**
+     * Calls an event, each receiver in a call scope of its own, so it reads current data.
+     * @param {LGraph} graph - where the call comes from
+     * @param {string} name
+     * @param {Object<string, any>} [values] - by parameter name
+     * @param {any} [param] - what the event carries
+     * @returns {number} the receivers with this name, muted ones too
+     */
+    static call(graph, name, values = {}, param) {
+        const receivers = NamedEvents.find(graph, name);
+        for (const node of receivers) {
+            if (node.graph) NamedEvents.deliver(node, values, param); // an earlier receiver may have removed it
+        }
+        return receivers.length;
+    }
+
+    static deliver(node, values, param) {
+        if (node.mode === LiteGraph.NEVER) return ExecutionEngine.drop(node, "mode", {
+            message: `${node.type} ${node.id}: the node is NEVER; the event is not delivered`
+        });
+        ExecutionEngine.inScope(ExecutionEngine.scopeFor(node, `e${++calls}`), () => node.actionDo("receive", param, {
+            event_values: values
+        }));
+        return true;
     }
 }
 
@@ -27824,7 +30013,7 @@ export class ExecutionState {
     /** Applies a message to a known node (its path is not resolved). */
     static applyToNode(node, message) {
         if (message.kind === "reset") {
-            delete node.execution_state;
+            if (node.execution_state !== undefined) node.execution_state = undefined; // `delete` would make the node slow to read
         } else {
             const previous = node.execution_state ?? {};
             const state = {
@@ -27849,9 +30038,275 @@ export class ExecutionState {
     static clear(graph, depth = 0) {
         if (!graph || depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
         for (const node of graph._nodes ?? []) {
-            delete node.execution_state;
+            if (node.execution_state !== undefined) node.execution_state = undefined; // `delete` would make the node slow to read
             if (node.subgraph) ExecutionState.clear(node.subgraph, depth + 1);
         }
+    }
+}
+
+/** the hooks a trace records, and what it calls them */
+const TRACED_HOOKS = Object.freeze({
+    onExecute: "execute",
+    onAction: "action"
+});
+
+/** the traces that record now; one dispatch tap serves them all */
+const ACTIVE_TRACES = new Set();
+let tapToken = null;
+
+function installTraceTap() {
+    const token = tapToken = {
+        previous: null,
+        tap: null
+    };
+    token.tap = (record) => {
+        token.previous?.(record);
+        // a tap set later may still call an old one of ours: only the newest records
+        if (token !== tapToken) return;
+        const kind = record.phase === "hook" ? TRACED_HOOKS[record.name] : undefined;
+        if (kind)
+            for (const trace of ACTIVE_TRACES) trace._record(kind, record);
+    };
+    token.previous = LiteGraph.setDispatchTap(token.tap);
+}
+
+function removeTraceTap() {
+    const token = tapToken;
+    tapToken = null;
+    const current = LiteGraph.setDispatchTap(token.previous);
+    // someone chained theirs on top: put it back; ours only passes on from now on
+    if (current !== token.tap) LiteGraph.setDispatchTap(current);
+}
+
+/**
+ * Records which nodes of a document run, in what order, for how long and with what error. It works in
+ * every execution model, with or without a canvas, and inside subgraphs.
+ *
+ * ```js
+ * const trace = new ExecutionTrace(graph, { limit: 500 });
+ * trace.start();
+ * graph.runStep();
+ * trace.stop();
+ * trace.entries();   // [{seq, kind: "execute", path: "3:7", title, scope, depth, start, ms, selfMs, error}]
+ * trace.summary();   // per node: {path, title, type, executions, actions, dropped, errors, ms, selfMs, maxMs, lastMs}
+ * ```
+ *
+ * Entries are in the order the calls ended, so a node that calls others comes after them; `depth` and
+ * `start` give the nesting. `ms` includes the nodes it called, `selfMs` does not. Only the last
+ * `limit` entries are kept; the summary counts all of them.
+ *
+ * A host that runs a copy of the document sets `graph.isRunningCopy = (other) => boolean` on it: the
+ * copy's nodes are then recorded too, under the same paths.
+ *
+ * Nothing is recorded or measured until start(). While a trace records, every hook in the process is
+ * timed (LiteGraph.setDispatchTap; a tap that was set before keeps working). Values are not recorded.
+ */
+export class ExecutionTrace {
+
+    static DEFAULT_LIMIT = 1000;
+
+    /**
+     * @param {object} graph any graph of the document; the whole document is traced
+     * @param {{limit?: number, dropped?: boolean, copies?: boolean}} [options] `dropped` (default true)
+     *   also records the events and runs that were refused, with the reason; `copies` (default true) also
+     *   records the graphs the document's `isRunningCopy` accepts
+     */
+    constructor(graph, {
+        limit = ExecutionTrace.DEFAULT_LIMIT,
+        dropped = true,
+        copies = true
+    } = {}) {
+        if (!graph?.rootGraph) throw new TypeError("ExecutionTrace: needs a graph");
+        this.graph = graph.rootGraph;
+        this.dropped = dropped;
+        this.copies = copies;
+        /** grows with every entry and every clear(): compare it to know whether to redraw */
+        this.version = 0;
+        this.limit = limit;
+        this.clear();
+    }
+
+    /** the most entries kept */
+    get limit() {
+        return this._limit;
+    }
+    set limit(value) {
+        if (!Number.isInteger(value) || value < 1) throw new RangeError("ExecutionTrace: limit must be a whole number from 1");
+        const kept = this._ring ? this.entries().slice(-value) : [];
+        this._limit = value;
+        this._ring = kept;
+        this._next = kept.length % value;
+        this.version++;
+    }
+
+    get recording() {
+        return ACTIVE_TRACES.has(this);
+    }
+
+    /** Starts or goes on recording. @returns {ExecutionTrace} this */
+    start() {
+        if (this.recording) return this;
+        ACTIVE_TRACES.add(this);
+        if (ACTIVE_TRACES.size === 1) installTraceTap();
+        /** root graph -> whether it is recorded; asked once per graph and recording */
+        this._roots = new WeakMap();
+        this._offDropped = [];
+        this._follow(this.graph);
+        this.version++;
+        return this;
+    }
+
+    /** Stops recording; what was recorded stays. @returns {ExecutionTrace} this */
+    stop() {
+        if (!ACTIVE_TRACES.delete(this)) return this;
+        for (const off of this._offDropped) off();
+        this._offDropped = this._roots = null;
+        this._open.length = 0;
+        if (!ACTIVE_TRACES.size) removeTraceTap();
+        this.version++;
+        return this;
+    }
+
+    /** Forgets what was recorded; a running trace goes on. */
+    clear() {
+        this._ring = [];
+        this._next = 0;
+        /** calls and refusals since the last clear, also those no longer kept */
+        this.total = 0;
+        this._summary = new Map();
+        this._open = [];
+        this.version++;
+    }
+
+    /** The kept entries, oldest first. They are the trace's own: read them only. */
+    entries() {
+        return this._ring.length < this._limit ? this._ring.slice() : [...this._ring.slice(this._next), ...this._ring.slice(0, this._next)];
+    }
+
+    /**
+     * One row per node that ran, the slowest first.
+     * @param {"selfMs"|"ms"|"maxMs"|"executions"|"actions"|"errors"|"dropped"} [sort]
+     */
+    summary(sort = "selfMs") {
+        return [...this._summary.values()].map((row) => ({
+            ...row
+        })).sort((a, b) => b[sort] - a[sort]);
+    }
+
+    /** Plain data: `{limit, total, summary, entries}`, the errors as text. */
+    toJSON() {
+        return {
+            limit: this._limit,
+            total: this.total,
+            summary: this.summary(),
+            entries: this.entries().map((entry) => ({
+                ...entry,
+                error: entry.error ? String(entry.error.message ?? entry.error) : null
+            })),
+        };
+    }
+
+    /** Records a graph from now on, its refused calls too. */
+    _follow(root) {
+        this._roots.set(root, true);
+        if (!this.dropped) return;
+        this._offDropped.push(root.events.on("event-dropped", ({
+            detail
+        }) => {
+            if (detail?.node) this._push("dropped", detail.node, {
+                ms: 0,
+                reason: detail.reason,
+                message: detail.message
+            });
+        }));
+    }
+
+    _covers(root) {
+        if (root === this.graph) return true;
+        if (!root || !this.copies || typeof this.graph.isRunningCopy !== "function") return false;
+        let covered = this._roots.get(root);
+        if (covered === undefined) {
+            covered = !!this.graph.isRunningCopy(root);
+            if (covered) this._follow(root);
+            else this._roots.set(root, false);
+        }
+        return covered;
+    }
+
+    _record(kind, {
+        owner,
+        ms,
+        error
+    }) {
+        if (this._covers(owner?.graph?.rootGraph) && typeof owner.getPath === "function") this._push(kind, owner, {
+            ms,
+            error
+        });
+    }
+
+    _push(kind, node, {
+        ms,
+        error = null,
+        reason,
+        message
+    }) {
+        const engine = LiteGraph.ExecutionEngine;
+        const path = String(node.getPath());
+        const depth = kind === "dropped" ? engine._depth + 1 : engine._depth;
+        const start = LiteGraph.getTime() - ms;
+        // calls end before their caller: each waits, by depth, for the caller that began before it
+        let inside = 0;
+        if (kind !== "dropped") {
+            for (const child of this._open[depth + 1] ?? [])
+                if (child.start >= start) inside += child.ms;
+            this._open.length = Math.min(this._open.length, depth + 1);
+            if (depth > 1)(this._open[depth] ??= []).push({
+                start,
+                ms
+            });
+        }
+        const selfMs = Math.max(0, ms - inside);
+        const entry = {
+            seq: ++this.total,
+            kind,
+            path,
+            title: node.getEditableTitle?.() ?? node.title ?? node.type,
+            type: node.type,
+            scope: engine.scopeId,
+            depth,
+            start,
+            ms,
+            selfMs,
+            error,
+        };
+        if (reason) entry.reason = reason;
+        if (message) entry.message = message;
+        this._ring[this._next] = entry;
+        this._next = (this._next + 1) % this._limit;
+
+        let row = this._summary.get(path);
+        if (!row) this._summary.set(path, row = {
+            path,
+            executions: 0,
+            actions: 0,
+            dropped: 0,
+            errors: 0,
+            ms: 0,
+            selfMs: 0,
+            maxMs: 0,
+            lastMs: 0
+        });
+        row.title = entry.title;
+        row.type = entry.type;
+        row[kind === "execute" ? "executions" : kind === "action" ? "actions" : "dropped"]++;
+        if (error) row.errors++;
+        if (kind !== "dropped") {
+            row.ms += ms;
+            row.selfMs += selfMs;
+            row.maxMs = Math.max(row.maxMs, ms);
+            row.lastMs = ms;
+        }
+        this.version++;
     }
 }
 
@@ -28555,7 +31010,7 @@ function defineDataNode(type, {
         for (let i = 0; i < count; i++) node.setOutputData(i, undefined);
     };
 
-    return LiteGraph.defineNodeType(type, {
+    const Defined = LiteGraph.defineNodeType(type, {
         execution: {
             pure: true
         },
@@ -28606,6 +31061,11 @@ function defineDataNode(type, {
         },
         ...methods,
     });
+    // for the compiled forms (src/compile/forms.js)
+    Object.defineProperty(Defined, "compute", {
+        value: compute
+    });
+    return Defined;
 }
 
 /**
@@ -28764,6 +31224,9 @@ LiteGraph.registerNodeType("basic/empty", Empty);
 
 // Constant
 class ConstantNumber {
+    static outputProperties = {
+        value: "value"
+    };
 
     static title = "Const Number";
     static def = {
@@ -28911,6 +31374,9 @@ LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Integer", {
 });
 
 class ConstantBoolean {
+    static outputProperties = {
+        value: "bool"
+    };
 
     static title = "Const Boolean";
     static def = {
@@ -28990,13 +31456,16 @@ LiteGraph.registerNodeType("basic/boolean", ConstantBoolean);
 
 
 class ConstantString {
+    static outputProperties = {
+        value: "string"
+    };
 
     static title = "Const String";
     static def = {
         display_name: "Const String",
         description: "A text that you edit on the node.",
         usage: "Edit value, expose it as an input, or drop a text file on the node to load it. Turn multiline on for several lines.",
-        search_aliases: ["Const Text"],
+        search_aliases: ["Const Text", "text"],
         keywords: ["text", "multiline"],
         tags: ["text"],
         properties: {
@@ -30047,17 +32516,19 @@ LiteGraph.registerNodeType("basic/table[][]", TableElement);
 class Variable {
 
     static title = "Variable";
+    /** renaming the node edits this property: the title of a Variable is its name */
+    static titleProperty = "varname";
     static def = {
         display_name: "Variable",
         description: "Read or write a named value that other nodes share.",
-        usage: "Connect in to write the variable on every run; without a wire, out reads it. Give varname the name, and choose with container who shares it.",
+        usage: "Connect in to write the variable on every run; without a wire, out reads it. Rename the node, or pick a name in its menu under Variable, to switch to another variable; Rename everywhere changes the name on every node that shares it. Choose with container who shares it. Read before it is written in the same step, it gives the value of the step before.",
         search_aliases: ["shared value", "get variable", "set variable"],
         keywords: ["store", "global"],
         properties: {
             varname: {
                 default: "myname",
                 type: "string",
-                description: "The name of the variable."
+                description: "The name of the variable. Pick one in use or type a new one."
             },
             container: {
                 default: 0,
@@ -30065,9 +32536,16 @@ class Variable {
                 values: {
                     litegraph: 0,
                     graph: 1,
-                    global: 2
+                    global: 2,
+                    "graph and its parents": 3
                 },
-                description: "Who shares it: all graphs, this graph only, or the whole page."
+                description: "Who shares it: all graphs, this graph only, the whole page, or this graph and the graphs around it."
+            },
+            type: {
+                default: "any",
+                type: "enum",
+                values: ["any", "number", "string", "boolean", "array", "object"],
+                description: "The type of the value, for every node of this variable. It sets which wires fit; the value is not converted."
             },
         },
         inputs: [{
@@ -30083,15 +32561,58 @@ class Variable {
         examples: ["Connect a number to one Variable named score, and read it from another Variable named score."],
     };
 
+    /** the Variable nodes of each graph, so names and scopes are found without a walk over all nodes */
+    static _byGraph = new WeakMap();
+
     constructor() {
         this.size = [60, 30];
         this.addInput("in");
         this.addOutput("out");
+        const scope = LiteGraph.settings?.get("LiteGraph.Node.VariableScope");
         this.properties = {
             varname: "myname",
-            container: Variable.LITEGRAPH
+            container: Variable["@container"].values[scope] ?? Variable.LITEGRAPH,
+            type: "any"
         };
         this.value = null;
+    }
+
+    onAdded(graph) {
+        const nodes = Variable._byGraph.get(graph);
+        if (nodes) nodes.add(this);
+        else Variable._byGraph.set(graph, new Set([this]));
+    }
+
+    onRemoved(graph) {
+        Variable._byGraph.get(graph ?? this.graph)?.delete(this);
+    }
+
+    onPropertyChanged(name, value) {
+        if (name !== "type") return;
+        if (!Variable["@type"].values.includes(value)) return false;
+        this._applyType();
+        if (!this.graph || this.graph.isConfiguring) return;
+        for (const node of Variable.uses(this))
+            if (node.properties.type !== value) node.setProperty("type", value);
+    }
+
+    onConfigure(data) {
+        // the setting is for new nodes: a document without the property means all graphs
+        if (data?.properties && data.properties.container === undefined) this.properties.container = Variable.LITEGRAPH;
+        if (this.properties.type && this.properties.type !== "any") this._applyType();
+    }
+
+    // saved only when set, so documents without it keep their exact form
+    onSerialize(data) {
+        if (data.properties?.type === "any") delete data.properties.type;
+    }
+
+    _applyType() {
+        const type = this.properties.type === "any" ? 0 : this.properties.type;
+        for (const slot of [...(this.inputs ?? []), ...(this.outputs ?? [])]) slot.type = type;
+        // only a wire writes the variable: an editor on the free input would do nothing
+        for (const slot of this.inputs ?? []) slot.autoInputWidget = false;
+        this.setDirtyCanvas?.(true, true);
     }
 
     onExecute() {
@@ -30112,6 +32633,8 @@ class Variable {
             case Variable.GRAPH:
                 if (this.graph) return this.graph.vars;
                 return {};
+            case Variable.PARENTS:
+                return this.graph ? Variable.ownerOf(this.graph, this.properties.varname).vars : {};
             case Variable.GLOBALSCOPE:
                 return globalThis;
             default:
@@ -30123,20 +32646,270 @@ class Variable {
         return this.properties?.varname;
     }
 
+    /** the Variable nodes in a graph */
+    static nodesIn(graph) {
+        return [...(Variable._byGraph.get(graph) ?? [])].filter((node) => node.graph === graph);
+    }
+
+    /**
+     * The graph that holds a variable shared with the graphs around it: the nearest graph around
+     * `graph` that has the name (a value, or a Variable node), followed outwards while that one
+     * shares it with its own parents too. Without any, the graph itself.
+     */
+    static ownerOf(graph, name) {
+        let owner = graph;
+        for (let around = graph._subgraph_node?.graph; around; around = around._subgraph_node?.graph) {
+            let shares = false;
+            for (const node of Variable._byGraph.get(around) ?? []) {
+                if (node.graph !== around || node.properties.varname !== name) continue;
+                if (node.properties.container === Variable.GRAPH) return around;
+                if (node.properties.container === Variable.PARENTS) shares = true;
+            }
+            if (shares) owner = around;
+            else if (Object.hasOwn(around.vars, name)) return around;
+        }
+        return owner;
+    }
+
+    /** every Variable node of the document that `node` is in, inside subgraphs too */
+    static inDocument(graph) {
+        const found = [];
+        const visit = (inner, depth) => {
+            if (depth > (LiteGraph.subgraph_max_depth ?? 32)) return;
+            found.push(...Variable.nodesIn(inner));
+            for (const node of inner._nodes)
+                if (node.subgraph?._nodes) visit(node.subgraph, depth + 1);
+        };
+        if (graph) visit(graph.rootGraph ?? graph, 0);
+        return found;
+    }
+
+    /** the nodes of the document that share the variable of `node`, itself included */
+    static uses(node) {
+        const container = node.getContainer(),
+            name = node.properties.varname;
+        return Variable.inDocument(node.graph).filter((other) => other === node || (other.properties.varname === name && other.getContainer() === container));
+    }
+
+    /** the names `node` can switch to: those in use, or with a value, where it looks */
+    static namesFor(node) {
+        const scope = node.properties.container,
+            names = new Set();
+        const own = node.graph;
+        const around = new Set();
+        for (let graph = own; graph; graph = scope === Variable.PARENTS ? graph._subgraph_node?.graph : null) around.add(graph);
+        for (const other of Variable.inDocument(own)) {
+            const theirs = other.properties.container;
+            const reached = scope === Variable.GRAPH || scope === Variable.PARENTS ? around.has(other.graph) && (theirs === Variable.GRAPH || theirs === Variable.PARENTS) : theirs === scope;
+            if (reached) names.add(other.properties.varname);
+        }
+        const values = scope === Variable.GLOBALSCOPE ? [] : scope === Variable.GRAPH || scope === Variable.PARENTS ? [...around].map((graph) => graph.vars) : [LiteGraph.Globals];
+        for (const container of values)
+            for (const name of Object.keys(container)) names.add(name);
+        names.delete("");
+        return [...names].sort((a, b) => String(a).localeCompare(String(b)));
+    }
+
+    /** points this node at another variable, new or in use; it takes the type the variable has */
+    switchTo(name) {
+        name = String(name ?? "").trim();
+        if (!name || name === this.properties.varname) return false;
+        this.setProperty("varname", name);
+        if (this.properties.varname !== name) return false;
+        const other = this.graph && Variable.uses(this).find((node) => node !== this);
+        if (other) this.setProperty("type", other.properties.type ?? "any");
+        return true;
+    }
+
+    /** gives the variable another name on every node of the document that shares it; one undo step */
+    renameEverywhere(name) {
+        name = String(name ?? "").trim();
+        const from = this.properties.varname;
+        if (!name || name === from || !this.graph) return 0;
+        const nodes = Variable.uses(this),
+            container = this.getContainer();
+        const graphs = new Set(nodes.map((node) => node.graph));
+        const target = graphs.size === 1 ? this.graph : this.graph.rootGraph;
+        target.transact("Rename variable", () => {
+            if (container !== globalThis && Object.hasOwn(container, from)) {
+                if (!Object.hasOwn(container, name)) container[name] = container[from];
+                delete container[from];
+            }
+            for (const node of nodes) node.setProperty("varname", name);
+            for (const graph of graphs)
+                if (graph !== target) graph.onGraphChanged({
+                    action: "Rename variable"
+                });
+            target.onGraphChanged({
+                action: "Rename variable"
+            });
+            target.setDirtyCanvas(true, true);
+        });
+        return nodes.length;
+    }
+
+    getExtraMenuOptions(canvas) {
+        const current = this.properties.varname,
+            graph = this.graph;
+        const pick = (name) => graph.transact("Switch variable", () => {
+            if (this.switchTo(name)) graph.onGraphChanged({
+                action: "Switch variable"
+            });
+            this.setDirtyCanvas(true, true);
+        });
+        const plain = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+        const uses = Variable.uses(this).length;
+        return [{
+            id: "node.variable",
+            content: "Variable",
+            submenu: {
+                options: [
+                    ...Variable.namesFor(this).map((name) => ({
+                        content: (name === current ? "✓ " : "") + plain(name),
+                        callback: () => pick(name)
+                    })),
+                    null,
+                    {
+                        id: "node.variable-new",
+                        content: "Other name…",
+                        callback: (_item, _options, event) => {
+                            canvas.prompt("Variable name", current, pick, event, {
+                                multiline: false,
+                                choices: Variable.namesFor(this)
+                            });
+                        }
+                    },
+                    {
+                        id: "node.variable-rename",
+                        content: `Rename everywhere (${uses})…`,
+                        callback: (_item, _options, event) => {
+                            canvas.prompt("Rename variable", current, (name) => this.renameEverywhere(name), event, {
+                                multiline: false
+                            });
+                        }
+                    },
+                ]
+            }
+        }];
+    }
+
+    /** "Get score" and "Set score" in the node search, for the variables of the open document */
+    static searchProvider() {
+        const items = new WeakMap();
+        return {
+            id: "variables",
+            kind: "variable",
+            title: "Variables",
+            enabled: () => LiteGraph.settings?.get("LiteGraph.Search.Variables") !== false,
+            items: ({
+                graph
+            } = {}) => {
+                const out = [],
+                    seen = new Set();
+                for (const node of Variable.inDocument(graph)) {
+                    const {
+                        varname,
+                        container,
+                        type = "any"
+                    } = node.properties;
+                    if (!varname) continue;
+                    // a variable of another graph cannot be reached from here
+                    if (container === Variable.GRAPH && node.graph !== graph) continue;
+                    if (container === Variable.PARENTS && node.getContainer() !== Variable.ownerOf(graph, varname).vars) continue;
+                    const key = `${container}:${type}:${varname}`;
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    let made = items.get(node);
+                    if (made?.key !== key) {
+                        const slot = type === "any" ? 0 : type;
+                        const base = {
+                            type: "basic/variable",
+                            aliases: [varname],
+                            properties: {
+                                varname,
+                                container,
+                                type
+                            }
+                        };
+                        made = {
+                            key,
+                            list: [{
+                                    ...base,
+                                    id: `get:${key}`,
+                                    title: `Get ${varname}`,
+                                    description: `Read the variable ${varname}.`,
+                                    reads: true,
+                                    inputs: [],
+                                    outputs: [{
+                                        name: "out",
+                                        type: slot
+                                    }]
+                                },
+                                {
+                                    ...base,
+                                    id: `set:${key}`,
+                                    title: `Set ${varname}`,
+                                    description: `Write the variable ${varname}.`,
+                                    inputs: [{
+                                        name: "in",
+                                        type: slot
+                                    }],
+                                    outputs: [{
+                                        name: "out",
+                                        type: slot
+                                    }]
+                                },
+                            ]
+                        };
+                        items.set(node, made);
+                    }
+                    out.push(...made.list);
+                }
+                return out;
+            },
+            create: (item) => {
+                const node = LiteGraph.createNode(item.type);
+                for (const [name, value] of Object.entries(item.properties)) node.setProperty(name, value);
+                if (item.reads) node.removeInput(0);
+                return node;
+            },
+        };
+    }
+
+    /** a node made to read has no input; the slot menu gives it back */
+    onGetInputs() {
+        const type = this.properties.type === "any" ? 0 : this.properties.type;
+        return this.inputs?.length ? [] : [
+            ["in", type]
+        ];
+    }
+
 }
 // @TODO:Enum
 Variable.LITEGRAPH = 0; // between all graphs
 Variable.GRAPH = 1; // only inside this graph
 Variable.GLOBALSCOPE = 2; // attached to Window
+Variable.PARENTS = 3; // this graph and the graphs around it
 Variable["@container"] = {
     type: "enum",
     values: {
         litegraph: Variable.LITEGRAPH,
         graph: Variable.GRAPH,
         global: Variable.GLOBALSCOPE,
+        "graph and its parents": Variable.PARENTS,
     },
 };
+Variable["@type"] = {
+    type: "enum",
+    values: ["any", "number", "string", "boolean", "array", "object"]
+};
+Variable["@varname"] = {
+    type: "string",
+    multiline: false,
+    choices: (ctx) => ctx.target ? Variable.namesFor(ctx.target) : []
+};
 LiteGraph.registerNodeType("basic/variable", Variable);
+LiteGraph.nodeSearch?.registerSearchProvider(Variable.searchProvider());
 
 
 class Length {
@@ -31031,12 +33804,25 @@ class NodeScript {
 }
 
 
-class GenericCompare {
-    static inputProperties = {
-        A: "A",
-        B: "B"
-    };
+/** same type and value; objects and lists by their own fields, one level deep */
+function sameValue(A, B) {
+    if (typeof A !== typeof B) return false;
+    if (A === null || B === null || typeof A !== "object") return A === B;
+    const keys = Object.getOwnPropertyNames(A);
+    return keys.length === Object.getOwnPropertyNames(B).length &&
+        keys.every((key) => Object.hasOwn(B, key) && A[key] === B[key]);
+}
+const EQUALITY = new OperatorFamily({
+    "==": sameValue,
+    "!=": (A, B) => !sameValue(A, B),
+}, {
+    unknown: sameValue
+});
 
+class GenericCompare extends OperatorNode {
+    static operators = EQUALITY;
+    static operatorLabel = "Op.";
+    static values = EQUALITY.values;
     static title = "Compare *";
     static def = {
         display_name: "Compare *",
@@ -31046,20 +33832,13 @@ class GenericCompare {
         properties: {
             A: {
                 default: 1,
-                type: "number",
                 description: "The first value while A is not wired."
             },
             B: {
                 default: 1,
-                type: "number",
                 description: "The second value while B is not wired."
             },
-            OP: {
-                default: "==",
-                type: "enum",
-                values: ["==", "!="],
-                description: "Test for equal (==) or different (!=)."
-            },
+            OP: EQUALITY.property("==", "Test for equal (==) or different (!=)."),
         },
         inputs: [{
                 name: "A",
@@ -31101,20 +33880,7 @@ class GenericCompare {
     };
 
     constructor() {
-        this.addInput("A", 0);
-        this.addInput("B", 0);
-        this.addOutput("true", "boolean");
-        this.addOutput("false", "boolean");
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", "==", "enum", {
-            values: GenericCompare.values
-        });
-        this.addWidget("combo", "Op.", this.properties?.OP, {
-            property: "OP",
-            values: GenericCompare.values,
-        });
-
+        super();
         this.size = [80, 60];
     }
 
@@ -31123,30 +33889,11 @@ class GenericCompare {
     }
 
     onExecute() {
-        const A = this.getInputOrProperty("A");
-        const B = this.getInputOrProperty("B");
-        let equal = false;
-        if (typeof A === typeof B) {
-            if (A !== null && B !== null && typeof A === "object") {
-                const keys = Object.getOwnPropertyNames(A);
-                equal = keys.length === Object.getOwnPropertyNames(B).length &&
-                    keys.every((key) => Object.hasOwn(B, key) && A[key] === B[key]);
-            } else {
-                equal = A === B;
-            }
-        }
-        const result = this.properties.OP === "!=" ? !equal : equal;
+        const run = this.constructor.operators.find(this.properties.OP);
+        const result = run(this.getInputOrProperty("A"), this.getInputOrProperty("B"));
         this.setOutputData(0, result);
         this.setOutputData(1, !result);
     }
-
-    static values = ["==", "!="];
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: GenericCompare.values,
-    };
 }
 LiteGraph.registerNodeType("basic/CompareValues", GenericCompare);
 
@@ -31457,13 +34204,165 @@ LiteGraph.declareNodeExecution(["basic/const", "basic/boolean", "basic/string", 
 });
 // volatile (FLW-02, flows step 4): they read time or outside state; ON_REQUEST runs them once per call
 // scope (a step, an event, a loop iteration, a Sequence output)
-LiteGraph.declareNodeExecution(["basic/time"], {
+LiteGraph.declareNodeExecution(["basic/time", "basic/object"], {
     pure: "volatile"
 });
-// Volatile but kept undeclared and ALWAYS until checked in a browser: basic/object, basic/script, basic/file.
+// Kept ALWAYS: basic/script (its code may do anything) and basic/file (it loads when its address changes).
 // basic/variable is not pure: with its input connected it writes the variable (a setter, often ON_TRIGGER).
 // Side effects or state, kept ALWAYS (a mode change would stop them): basic/set_array, basic/array_append,
 // basic/console, basic/download, basic/jsonparse, basic/data_store, basic/watch.
+
+// ---- dates and ids ----------------------------------------------------------------------------
+
+defineDataNode("basic/now", {
+    display_name: "Now",
+    search_aliases: ["current time", "date", "today", "timestamp", "clock"],
+    description: "Get the current date and time.",
+    usage: "time counts milliseconds since 1970 and goes into Format Date and Date Difference; text is the same moment in ISO form, in UTC. For the time since the graph started, use Time.",
+    inputs: [],
+    execution: {
+        pure: "volatile"
+    },
+    outputs: [{
+        name: "time",
+        type: "number",
+        tooltip: "Milliseconds since 1 January 1970, UTC."
+    }, {
+        name: "text",
+        type: "string",
+        tooltip: "The moment as ISO text, such as 2026-01-31T09:30:00.000Z."
+    }],
+    examples: ["Connect time to Format Date to show a clock."],
+}, () => {
+    const now = new Date();
+    return [now.getTime(), now.toISOString()];
+});
+
+const DATE = {
+    type: "number,string",
+    tooltip: "A date: milliseconds since 1970, or a text such as 2026-01-31 or 2026-01-31T09:30:00Z."
+};
+
+function dateOf(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw new DataProblem("a date cannot be read");
+    return date;
+}
+defineDataNode("basic/format_date", {
+    display_name: "Format Date",
+    search_aliases: ["date to text", "time to text", "strftime"],
+    validates: true,
+    description: "Write a date as text.",
+    usage: "In the format, YYYY is the year, MM the month, DD the day, HH the hour, mm the minutes, ss the seconds and SSS the milliseconds. Other characters stay as they are. The time is local; turn utc on for UTC. A text with only a date counts as UTC midnight.",
+    inputs: [{
+            name: "date",
+            ...DATE
+        }, dataInput("format", "string", "YYYY-MM-DD HH:mm:ss", "How to write the date."),
+        dataInput("utc", "boolean", false, "Use UTC instead of the local time."),
+    ],
+    outputs: [{
+        name: "text",
+        type: "string",
+        tooltip: "The date as text."
+    }],
+    examples: [{
+        title: "A day in UTC",
+        inputs: {
+            date: "2026-01-31T09:05:00Z",
+            format: "DD/MM/YYYY HH:mm",
+            utc: true
+        },
+        outputs: {
+            text: "31/01/2026 09:05"
+        }
+    }],
+}, (value, format, utc) => {
+    const date = dateOf(value),
+        get = (part) => date[`get${utc ? "UTC" : ""}${part}`]();
+    const parts = {
+        YYYY: [get("FullYear"), 4],
+        MM: [get("Month") + 1, 2],
+        DD: [get("Date"), 2],
+        HH: [get("Hours"), 2],
+        mm: [get("Minutes"), 2],
+        ss: [get("Seconds"), 2],
+        SSS: [get("Milliseconds"), 3]
+    };
+    return format.replace(/YYYY|MM|DD|HH|mm|SSS|ss/g, (name) => String(parts[name][0]).padStart(parts[name][1], "0"));
+});
+
+const DATE_UNITS = {
+    milliseconds: 1,
+    seconds: 1000,
+    minutes: 60000,
+    hours: 3600000,
+    days: 86400000,
+    weeks: 604800000
+};
+defineDataNode("basic/date_difference", {
+    display_name: "Date Difference",
+    search_aliases: ["days between", "elapsed between", "time until"],
+    validates: true,
+    description: "Get the time between two dates.",
+    usage: "The result is positive when to is later than from, and has decimals; add Floor for whole days. A day is always 24 hours.",
+    inputs: [{
+        name: "from",
+        ...DATE
+    }, {
+        name: "to",
+        ...DATE
+    }, dataInput("unit", "string", "days", "What to count.", {
+        type: "enum",
+        values: Object.keys(DATE_UNITS)
+    })],
+    outputs: [{
+        name: "difference",
+        type: "number",
+        tooltip: "The time from the first date to the second."
+    }],
+    examples: [{
+        title: "Days in January",
+        inputs: {
+            from: "2026-01-01",
+            to: "2026-02-01",
+            unit: "days"
+        },
+        outputs: {
+            difference: 31
+        }
+    }],
+}, (from, to, unit) => {
+    if (!Object.hasOwn(DATE_UNITS, unit)) throw new DataProblem("the unit is unknown");
+    return (dateOf(to) - dateOf(from)) / DATE_UNITS[unit];
+});
+
+LiteGraph.defineNodeType("basic/uuid", {
+    display_name: "Unique Id",
+    search_aliases: ["uuid", "guid", "random id"],
+    description: "Make a text that is different every time.",
+    usage: "The id stays the same until new gets an event, and is a new one each time the graph starts. It tells things apart; it is not a secret.",
+    inputs: [{
+        name: "new",
+        type: LiteGraph.ACTION,
+        tooltip: "Makes another id."
+    }],
+    outputs: [{
+        name: "id",
+        type: "string",
+        tooltip: "The id, such as 3f2b8c1e-…"
+    }],
+    examples: ["Connect a button to new, and id to a Set Property node: each press names a new record."],
+}, {
+    onExecute() {
+        this.setOutputData(0, this._id ??= LiteGraph.uuidv4());
+    },
+    onAction() {
+        this.setOutputData(0, this._id = LiteGraph.uuidv4());
+    },
+    onStart() {
+        this._id = null;
+    },
+});
 
 LiteGraph.packs.close("litegraph/basic");
 
@@ -31500,6 +34399,14 @@ LiteGraph.packs.open({
 });
 LiteGraph.registerNodeType("basic/script", NodeScript);
 LiteGraph.packs.close("litegraph/scripting");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["basic/const", "basic/boolean", "basic/string", "basic/object", "basic/array", "basic/variable", "basic/watch"], {
+    common: 1
+});
+LiteGraph.declareNodeSearch(["basic/time", "basic/jsonparse", "basic/json_stringify", "basic/console"], {
+    common: 0.25
+});
 
 // built-in pack: node types registered below belong to "litegraph/events" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -32049,6 +34956,9 @@ class Stepper {
             }
         },
         examples: ["Connect a button to step: three presses fire the three outputs in order."],
+        execution: {
+            holds: true
+        },
     };
 
     constructor() {
@@ -32124,6 +35034,10 @@ class Stepper {
         }
         if (wired) this._wiredIndex = index;
         else this.properties.index = index;
+    }
+
+    publishHeld() {
+        this.setOutputData(0, this.isInputConnected(0) ? this._wiredIndex : this.properties.index);
     }
 }
 LiteGraph.registerNodeType("events/stepper", Stepper);
@@ -32375,6 +35289,16 @@ class EventCounter {
 LiteGraph.registerNodeType("events/counter", EventCounter);
 
 
+/**
+ * The steps per second a node that waits needs, so that no two waits end in one step. A wait that comes
+ * from a wire can be anything: only the highest rate is sure to do.
+ */
+function stepsForWait(node, name) {
+    if (node.inputs?.some((slot) => slot.name === name && slot.link != null)) return Infinity;
+    const wait = Number(node.properties[name]);
+    return wait > 0 ? 1000 / wait : 0;
+}
+
 // Show value inside the debug console
 class DelayEvent {
     static inputProperties = {
@@ -32418,7 +35342,8 @@ class DelayEvent {
         examples: ["With 1000, an event comes out one second after it went in."],
         execution: {
             ticks: true,
-            modes: [LiteGraph.ALWAYS, LiteGraph.NEVER]
+            modes: [LiteGraph.ALWAYS, LiteGraph.NEVER],
+            rate: (node) => stepsForWait(node, "time_in_ms")
         },
     };
 
@@ -32522,7 +35447,8 @@ class TimerEvent {
         examples: ["With 1000, it fires once per second."],
         execution: {
             ticks: true,
-            modes: [LiteGraph.ALWAYS, LiteGraph.NEVER]
+            modes: [LiteGraph.ALWAYS, LiteGraph.NEVER],
+            rate: (node) => stepsForWait(node, "interval")
         },
     };
 
@@ -32625,6 +35551,9 @@ class SemaphoreEvent {
             },
         ],
         examples: ["Connect a Start button to green and a Stop button to red to turn a flow on and off."],
+        execution: {
+            holds: ["green", "red"]
+        },
     };
 
     constructor() {
@@ -32643,6 +35572,10 @@ class SemaphoreEvent {
     }
 
     onExecute() {
+        this.publishHeld();
+    }
+
+    publishHeld() {
         this.setOutputData(2, this._ready);
         this.boxcolor = this._ready ? "#9F9" : "#FA5";
     }
@@ -32711,7 +35644,7 @@ class DataStore {
     static def = {
         display_name: "Data Store",
         description: "Keep a value until an event replaces it.",
-        usage: "Connect data and send assign to keep its current value. The store button does the same. The value is saved with the graph; turn serialize off to leave it out.",
+        usage: "Connect data and send assign to keep its current value. The store button does the same. The output has the new value at once, also within a loop. The value is saved with the graph; turn serialize off to leave it out.",
         search_aliases: ["memory", "capture", "hold", "latch value"],
         properties: {
             data: {
@@ -32742,6 +35675,9 @@ class DataStore {
             tooltip: "The kept value."
         }],
         examples: ["Connect a changing number to data and a button to assign: the output stays at the number of the last press."],
+        execution: {
+            holds: true
+        },
     };
 
     constructor() {
@@ -32761,6 +35697,10 @@ class DataStore {
 
     onExecute() {
         this._last_value = this.getInputData(0);
+        this.publishHeld();
+    }
+
+    publishHeld() {
         this.setOutputData(0, this.properties.data);
     }
 
@@ -33079,10 +36019,595 @@ LiteGraph.defineNodeType("events/previous_value", {
     },
 });
 
-const PACED = {
-    ticks: true,
-    modes: [LiteGraph.ALWAYS, LiteGraph.NEVER]
+LiteGraph.defineNodeType("events/on_start", {
+    display_name: "On Start",
+    description: "Fire an event once when the graph starts.",
+    usage: "started fires in the first step, before the nodes that follow it. It fires again after the graph is stopped and started.",
+    search_aliases: ["begin", "on load", "init", "on play", "setup"],
+    inputs: [],
+    outputs: [{
+        name: "started",
+        type: LiteGraph.EVENT,
+        tooltip: "Fires once, in the first step."
+    }],
+    examples: ["Connect started to a Variable or to a request node to prepare the graph."],
+    execution: {
+        modes: [LiteGraph.ALWAYS, LiteGraph.NEVER]
+    },
+}, {
+    onExecute(_param, options) {
+        if (this._started) return;
+        this._started = true; // before the event, which may run this node again
+        this.triggerSlot(0, null, null, options);
+    },
+    onStart() {
+        this._started = false;
+    },
+});
+
+// ---- lifecycle ---------------------------------------------------------------------------------
+
+LiteGraph.defineNodeType("events/on_tick", {
+    display_name: "On Tick",
+    description: "Fire an event in every step.",
+    usage: "tick fires once per step, after dt, time and frame are up to date. It fires under every execution model. Multiply a speed by dt to move at the same pace on every computer. Most nodes run in every step by themselves: use this to start a chain of events.",
+    search_aliases: ["every frame", "update", "loop", "each step"],
+    inputs: [],
+    outputs: [{
+            name: "tick",
+            type: LiteGraph.EVENT,
+            tooltip: "Fires in every step. It carries dt."
+        },
+        {
+            name: "dt",
+            type: "number",
+            tooltip: "The time since the last step, in seconds."
+        },
+        {
+            name: "time",
+            type: "number",
+            tooltip: "The time since the start, in seconds."
+        },
+        {
+            name: "frame",
+            type: "number",
+            tooltip: "The number of this step, from 1."
+        },
+    ],
+    examples: ["Connect tick to a Counter: it counts the steps since the start."],
+    execution: {
+        ticks: true,
+        emit: "immediate",
+        modes: [LiteGraph.ALWAYS, LiteGraph.NEVER]
+    },
+}, {
+    onExecute(_param, options) {
+        const {
+            elapsed_time,
+            globaltime
+        } = this.graph;
+        this._frame = (this._frame ?? 0) + 1;
+        this.setOutputData(1, elapsed_time);
+        this.setOutputData(2, globaltime);
+        this.setOutputData(3, this._frame);
+        this.triggerSlot(0, elapsed_time, null, options);
+    },
+    onStart() {
+        this._frame = 0;
+    },
+});
+
+for (const [type, title, event, method, description, usage, aliases] of [
+        ["on_stop", "On Stop", "stopped", "onBeforeStop", "Fire an event when the graph stops.",
+            "stopped fires before the nodes let go of what they hold, so the nodes that follow it still work. What waits for a later step, such as a Delay, does not run any more. It carries the reason: stop, or error after a failure.", ["end", "on exit", "cleanup", "on end"]
+        ],
+        ["on_pause", "On Pause", "paused", "onPause", "Fire an event when the graph is paused.",
+            "Pausing holds the steps and the clock. Events still pass, so the nodes that follow it run at once.", ["hold", "on suspend"]
+        ],
+        ["on_resume", "On Resume", "resumed", "onUnpause", "Fire an event when a paused graph goes on.",
+            "resumed fires before the next step. The clock goes on from where it stood.", ["continue", "unpause"]
+        ],
+    ]) {
+    LiteGraph.defineNodeType(`events/${type}`, {
+        display_name: title,
+        description,
+        usage,
+        search_aliases: aliases,
+        inputs: [],
+        outputs: [{
+            name: event,
+            type: LiteGraph.EVENT,
+            tooltip: description
+        }],
+        examples: [`Connect ${event} to Log Event to see when it happens.`],
+        execution: {
+            emit: "immediate",
+            modes: EMITTER_MODES
+        },
+    }, {
+        [method](reason) {
+            this.triggerSlot(0, reason ?? null);
+        },
+    });
+}
+
+// ---- events called by name -----------------------------------------------------------------------
+
+const PARAMETERS = {
+    default: "",
+    type: "string",
+    description: "The values the event brings, as name:type with commas between them. Example: amount:number, target:string"
 };
+
+/** "amount:number, target" as [{name: "amount", type: "number"}, {name: "target", type: 0}] */
+function eventParameters(text) {
+    const parameters = new Map();
+    for (const part of String(text ?? "").split(",")) {
+        const [name, type = ""] = part.split(":").map((word) => word.trim());
+        if (name && !parameters.has(name)) parameters.set(name, {
+            name,
+            type: type || 0
+        });
+    }
+    return [...parameters.values()];
+}
+
+/** Matches the slots after the first `fixed` ones to the parameters; a slot that stays keeps its wires. */
+function syncParameterSlots(node, side, fixed) {
+    const wanted = eventParameters(node.properties.parameters).filter(({
+        name
+    }) => !node[side].slice(0, fixed).some((slot) => slot.name === name));
+    const input = side === "inputs";
+    for (let index = node[side].length - 1; index >= fixed; index--) {
+        if (wanted.some(({
+                name
+            }) => name === node[side][index].name)) continue;
+        if (!node.graph) node[side].splice(index, 1); // no graph, no wires
+        else if (input) node.removeInput(index);
+        else node.removeOutput(index);
+    }
+    for (const {
+            name,
+            type
+        }
+        of wanted) {
+        const slot = node[side].slice(fixed).find((entry) => entry.name === name);
+        if (slot) slot.type = type;
+        else if (input) node.addInput(name, type);
+        else node.addOutput(name, type);
+    }
+}
+
+/** the values on the parameter inputs, by name */
+function parameterValues(node, fixed) {
+    const values = {};
+    for (let index = fixed; index < node.inputs.length; index++) values[node.inputs[index].name] = node.getInputData(index);
+    return values;
+}
+
+/** a restored document has its slots already */
+const isRestoring = (node) => !!node.graph?.isConfiguring;
+
+/** gives the Call Event nodes that reach a receiver its parameters */
+function updateCallers(receiver) {
+    const visit = (graph) => {
+        for (const node of [...graph._nodes]) {
+            if (node.type === "events/call_event" && NamedEvents.find(graph, node.properties.name).includes(receiver)) node.setProperty("parameters", receiver.properties.parameters);
+            if (node.subgraph && node.subgraph !== graph) visit(node.subgraph);
+        }
+    };
+    visit(receiver.graph);
+}
+
+/** what nodes that receive events by name share; their parameters are slots after the first ones */
+const receiverMethods = (side, fixed) => ({
+    setup() {
+        this.addWidget("text", "name", this.properties.name, "name");
+    },
+    onAdded(graph) {
+        NamedEvents.add(graph, this);
+    },
+    onRemoved(graph) {
+        NamedEvents.remove(graph ?? this.graph, this);
+    },
+    onPropertyChanged(name) {
+        if (name !== "parameters" || isRestoring(this)) return;
+        syncParameterSlots(this, side, fixed);
+        if (this.graph) updateCallers(this);
+    },
+    getTitle() {
+        return this.title && this.title !== this.constructor.title ? this.title : `${this.constructor.title}: ${this.properties.name}`;
+    },
+});
+
+/** a list of the names in use, and the title that shows the one picked */
+const callerMethods = (property, accepts) => ({
+    setup() {
+        this.addWidget("combo", property, this.properties[property], property, {
+            values: (_widget, node) => NamedEvents.names((node ?? this).graph, accepts)
+        });
+    },
+    getTitle() {
+        return this.title && this.title !== this.constructor.title ? this.title : `${this.constructor.title}: ${this.properties[property]}`;
+    },
+});
+const isDispatcher = (node) => node.type === "events/dispatcher";
+
+LiteGraph.defineNodeType("events/custom_event", {
+    display_name: "Custom Event",
+    description: "Start a chain of events by name.",
+    usage: "Give it a name, and call it with Call Event from this graph or from any subgraph in it. List the values it brings in parameters: each one becomes an output, set before called fires. Two with the same name in one graph both run, in the order they were added. In code: graph.callEvent(name, values).",
+    search_aliases: ["receive", "function", "handler", "listener", "named event"],
+    properties: {
+        name: {
+            default: "my_event",
+            type: "string",
+            description: "The name to call it by."
+        },
+        parameters: PARAMETERS
+    },
+    inputs: [],
+    outputs: [{
+        name: "called",
+        type: LiteGraph.EVENT,
+        tooltip: "Fires when the event is called."
+    }],
+    dynamic: {
+        outputs: {
+            type: 0,
+            pattern: "the parameters",
+            min: 0
+        }
+    },
+    examples: ["Name it hit with the parameter amount:number, and subtract amount from a Variable named health."],
+    execution: {
+        emit: "immediate",
+        modes: EMITTER_MODES
+    },
+}, {
+    ...receiverMethods("outputs", 1),
+    onAction(action, param, options) {
+        if (action !== "receive") return;
+        const values = options?.event_values ?? {};
+        for (let index = 1; index < this.outputs.length; index++) this.setOutputData(index, values[this.outputs[index].name]);
+        this.triggerSlot(0, param);
+    },
+});
+
+LiteGraph.defineNodeType("events/call_event", {
+    display_name: "Call Event",
+    description: "Call a Custom Event or a Dispatcher by name.",
+    usage: "Pick the name of an event in this graph or in a graph around it; the nearest one with the name answers. The inputs follow the parameters of the event. done fires when everything the event started has returned. A name that nothing has is reported on the node.",
+    search_aliases: ["send", "run event", "trigger event", "invoke"],
+    properties: {
+        name: {
+            default: "my_event",
+            type: "string",
+            description: "The name of the event."
+        },
+        parameters: PARAMETERS
+    },
+    inputs: [{
+        name: "call",
+        type: LiteGraph.ACTION,
+        tooltip: "Calls the event."
+    }],
+    outputs: [{
+        name: "done",
+        type: LiteGraph.EVENT,
+        tooltip: "Fires after the event, with what call carried."
+    }],
+    dynamic: {
+        inputs: {
+            type: 0,
+            pattern: "the parameters",
+            min: 0
+        }
+    },
+    examples: ["Connect a button to call and pick hit: every press runs the Custom Event named hit."],
+    execution: {
+        emit: "immediate",
+        modes: EMITTER_MODES
+    },
+}, {
+    ...callerMethods("name"),
+    onPropertyChanged(name) {
+        if (isRestoring(this)) return;
+        if (name === "parameters") syncParameterSlots(this, "inputs", 1);
+        if (name !== "name" || !this.graph) return;
+        const [event] = NamedEvents.find(this.graph, this.properties.name);
+        if (event) this.setProperty("parameters", event.properties.parameters);
+    },
+    onAction(action, param, options) {
+        if (action !== "call") return;
+        const {
+            name
+        } = this.properties;
+        if (!NamedEvents.call(this.graph, name, parameterValues(this, 1), param)) {
+            ExecutionEngine.drop(this, "no-event", {
+                message: `${this.type} ${this.id}: nothing receives the event "${name}" here`
+            });
+        }
+        this.triggerSlot(0, param, null, options);
+    },
+});
+
+const DISPATCHER_INPUTS = 4;
+LiteGraph.defineNodeType("events/dispatcher", {
+    display_name: "Event Dispatcher",
+    description: "Call every event that is bound to it.",
+    usage: "Bind Custom Events to it with Bind Event while the graph runs; call then runs them in the order they were bound. Call Event reaches it by name too. Bindings are not saved: bind again from On Start. Add handler in the node menu makes a Bind Event and its Custom Event.",
+    search_aliases: ["multicast", "delegate", "signal", "publish", "observer"],
+    properties: {
+        name: {
+            default: "my_dispatcher",
+            type: "string",
+            description: "The name to bind to and to call it by."
+        },
+        parameters: PARAMETERS
+    },
+    inputs: [{
+            name: "call",
+            type: LiteGraph.ACTION,
+            tooltip: "Calls the bound events."
+        },
+        {
+            name: "bind",
+            type: LiteGraph.ACTION,
+            tooltip: "Binds the event whose name it carries."
+        },
+        {
+            name: "unbind",
+            type: LiteGraph.ACTION,
+            tooltip: "Takes out the event whose name it carries."
+        },
+        {
+            name: "unbind_all",
+            type: LiteGraph.ACTION,
+            tooltip: "Takes out every event."
+        },
+    ],
+    outputs: [{
+        name: "done",
+        type: LiteGraph.EVENT,
+        tooltip: "Fires after the bound events."
+    }, {
+        name: "bound",
+        type: "number",
+        tooltip: "How many events are bound."
+    }],
+    dynamic: {
+        inputs: {
+            type: 0,
+            pattern: "the parameters",
+            min: 0
+        }
+    },
+    examples: ["Bind a sound and a score event to a dispatcher named goal: one call runs both."],
+    execution: {
+        emit: "immediate",
+        modes: EMITTER_MODES
+    },
+}, {
+    ...receiverMethods("inputs", DISPATCHER_INPUTS),
+    onStart() {
+        this.unbindAll();
+    },
+    onStop() {
+        this.unbindAll();
+    },
+    /** Binds the event `name` as `graph` finds it, once. */
+    bind(graph, name) {
+        if (!name || this.isBound(graph, name)) return false;
+        this._bindings = [...(this._bindings ?? []), {
+            graph,
+            name
+        }];
+        this.setOutputData(1, this._bindings.length);
+        return true;
+    },
+    isBound(graph, name) {
+        return !!this._bindings?.some((binding) => binding.graph === graph && binding.name === name);
+    },
+    unbind(graph, name) {
+        if (!this.isBound(graph, name)) return false;
+        this._bindings = this._bindings.filter((binding) => binding.graph !== graph || binding.name !== name);
+        this.setOutputData(1, this._bindings.length);
+        return true;
+    },
+    unbindAll() {
+        this._bindings = [];
+        this.setOutputData(1, 0);
+    },
+    onAction(action, param, options) {
+        if (action === "bind") this.bind(this.graph, String(param ?? ""));
+        else if (action === "unbind") this.unbind(this.graph, String(param ?? ""));
+        else if (action === "unbind_all") this.unbindAll();
+        else if (action === "call" || action === "receive") {
+            const values = action === "call" ? parameterValues(this, DISPATCHER_INPUTS) : options?.event_values;
+            const root = this.graph.rootGraph;
+            // a new list per change, so a handler may bind and unbind while the events run
+            const bindings = (this._bindings ?? []).filter((binding) => binding.graph.rootGraph === root);
+            if (!bindings.length) ExecutionEngine.drop(this, "unbound", {
+                message: `${this.type} ${this.id}: "${this.properties.name}" is called and no event is bound to it`
+            });
+            for (const {
+                    graph,
+                    name
+                }
+                of bindings) {
+                if (!NamedEvents.call(graph, name, values, param)) ExecutionEngine.drop(this, "no-event", {
+                    message: `${this.type} ${this.id}: nothing receives the bound event "${name}"`
+                });
+            }
+            this.triggerSlot(0, param);
+        }
+    },
+    /** Adds a Bind Event and a Custom Event for this dispatcher, as one undo step. */
+    addHandler() {
+        const {
+            graph
+        } = this;
+        const names = NamedEvents.names(graph);
+        let event = `on_${this.properties.name}`;
+        for (let number = 2; names.includes(event); number++) event = `on_${this.properties.name}_${number}`;
+        const create = (type, x, properties) => {
+            const node = LiteGraph.createNode(type);
+            node.pos = [this.pos[0] + x, this.pos[1] + this.size[1] + 60];
+            graph.add(node);
+            for (const [name, value] of Object.entries(properties)) node.setProperty(name, value);
+            return node;
+        };
+        let added;
+        graph.transact("Add event handler", () => {
+            const handler = create("events/custom_event", 240, {
+                name: event,
+                parameters: this.properties.parameters
+            });
+            added = [create("events/bind_event", 0, {
+                dispatcher: this.properties.name,
+                event
+            }), handler];
+        });
+        return added;
+    },
+    getExtraMenuOptions(canvas) {
+        return [{
+            id: "node.dispatcher-handler",
+            content: "Add handler",
+            callback: () => {
+                this.addHandler();
+                canvas?.setDirty(true, true);
+            }
+        }];
+    },
+});
+
+LiteGraph.defineNodeType("events/bind_event", {
+    display_name: "Bind Event",
+    description: "Make a Dispatcher call a Custom Event.",
+    usage: "Pick the dispatcher and the event. bind adds the event to it, once; unbind takes it out. Both names are found in this graph first, then in the graphs around it.",
+    search_aliases: ["subscribe", "assign event", "add listener", "connect event"],
+    properties: {
+        dispatcher: {
+            default: "my_dispatcher",
+            type: "string",
+            description: "The name of the dispatcher."
+        },
+        event: {
+            default: "my_event",
+            type: "string",
+            description: "The name of the event to bind."
+        }
+    },
+    inputs: [{
+        name: "bind",
+        type: LiteGraph.ACTION,
+        tooltip: "Binds the event."
+    }, {
+        name: "unbind",
+        type: LiteGraph.ACTION,
+        tooltip: "Takes the event out."
+    }],
+    outputs: [{
+        name: "done",
+        type: LiteGraph.EVENT,
+        tooltip: "Fires after bind and unbind."
+    }],
+    examples: ["Connect On Start to bind, so the event is bound each time the graph starts."],
+    execution: {
+        emit: "immediate",
+        modes: EMITTER_MODES
+    },
+}, {
+    setup() {
+        const names = (accepts) => (_widget, node) => NamedEvents.names((node ?? this).graph, accepts);
+        this.addWidget("combo", "dispatcher", this.properties.dispatcher, "dispatcher", {
+            values: names(isDispatcher)
+        });
+        this.addWidget("combo", "event", this.properties.event, "event", {
+            values: names((node) => !isDispatcher(node))
+        });
+    },
+    onAction(action, param, options) {
+        const {
+            dispatcher,
+            event
+        } = this.properties;
+        const found = NamedEvents.find(this.graph, dispatcher, isDispatcher);
+        if (!found.length) ExecutionEngine.drop(this, "no-event", {
+            message: `${this.type} ${this.id}: there is no dispatcher "${dispatcher}" here`
+        });
+        for (const node of found) {
+            if (action === "unbind") node.unbind(this.graph, event);
+            else node.bind(this.graph, event);
+        }
+        this.triggerSlot(0, param, null, options);
+    },
+});
+
+LiteGraph.defineNodeType("events/sample_and_hold", {
+    display_name: "Sample and Hold",
+    description: "Take a value when an event arrives, and keep it.",
+    usage: "The output stays at the value of the last sample event. Before the first one it has no value; turn first on to take the first value by itself. The value is not saved with the graph; use Data Store for that.",
+    search_aliases: ["latch", "freeze value", "snapshot", "hold"],
+    properties: {
+        first: {
+            default: false,
+            type: "boolean",
+            description: "Take the first value without an event."
+        }
+    },
+    inputs: [{
+        name: "value",
+        type: 0,
+        tooltip: "The value to follow."
+    }, {
+        name: "sample",
+        type: LiteGraph.ACTION,
+        tooltip: "Takes the current value."
+    }],
+    outputs: [{
+        name: "held",
+        type: 0,
+        tooltip: "The value of the last sample."
+    }, {
+        name: "sampled",
+        type: LiteGraph.EVENT,
+        tooltip: "Fires after a sample. It carries the value."
+    }],
+    examples: ["Connect Random to value and a button to sample: each press keeps one random number."],
+    execution: {
+        modes: EMITTER_MODES
+    },
+}, {
+    onExecute() {
+        if (!this._taken && this.properties.first) {
+            const value = this.getInputData(0);
+            if (value !== undefined) {
+                this._taken = true;
+                this._held = value;
+            }
+        }
+        this.setOutputData(0, this._held);
+    },
+    onAction(_action, _param, options) {
+        this._taken = true;
+        this._held = this.getInputData(0);
+        this.setOutputData(0, this._held);
+        this.triggerSlot(1, this._held, null, options);
+    },
+    onStart() {
+        this._taken = false;
+        this._held = undefined;
+    },
+});
+
+const PACED = (name) => ({
+    ticks: true,
+    modes: [LiteGraph.ALWAYS, LiteGraph.NEVER],
+    rate: (node) => stepsForWait(node, name)
+});
 /** a time in milliseconds from an input or its property; 0 when it is not usable */
 const milliseconds = (node, name) => Math.max(0, Number(node.getInputOrProperty(name)) || 0);
 
@@ -33125,7 +36650,7 @@ LiteGraph.defineNodeType("events/debounce", {
         tooltip: "Fires once after the last event, with its payload."
     }],
     examples: ["With a delay of 300, five quick events give one, 300 ms after the fifth."],
-    execution: PACED,
+    execution: PACED("delay_ms"),
 }, {
     onAction(action, param) {
         this._waiting = action === "event" ? {
@@ -33190,7 +36715,7 @@ LiteGraph.defineNodeType("events/throttle", {
         tooltip: "At most one event per interval, with its payload."
     }],
     examples: ["With an interval of 1000, a Timer of 100 ms gives about one event per second."],
-    execution: PACED,
+    execution: PACED("interval_ms"),
 }, {
     onAction(action, param, options) {
         if (action === "reset") this.release();
@@ -33220,14 +36745,23 @@ LiteGraph.defineNodeType("events/throttle", {
     },
 });
 
-// declaration pass (flows track): nodes that only react to events (no onExecute)
-LiteGraph.declareNodeExecution(["events/once", "events/waitAll", "events/filter", "events/log"], {
+// nodes that only react to events (no onExecute): nothing to do in a step
+LiteGraph.declareNodeExecution([
+    "events/once", "events/waitAll", "events/filter", "events/log", "events/sequence", "events/dispatcher",
+    "events/custom_event", "events/call_event", "events/bind_event", "events/on_stop", "events/on_pause", "events/on_resume",
+], {
     default_mode: LiteGraph.ON_EVENT
 });
-// Kept ALWAYS: counter, semaphore, stepper, switch and branch read data or count steps in onExecute,
-// and basic/data_store mirrors its value there; ON_EVENT would stop that.
+// Kept ALWAYS: nodes that follow a value or the clock in each step (switch, branch, change, the edges, timer,
+// delay, ...), and nodes that keep one (counter, semaphore, stepper, data_store, ...): their outputs are also
+// there for a host and for the next step.
 
 LiteGraph.packs.close("litegraph/events");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["events/timer", "events/delay", "events/branch", "events/on_start", "events/custom_event", "events/call_event"], {
+    common: 0.25
+});
 
 // built-in pack: node types registered below belong to "litegraph/math" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -34558,12 +38092,39 @@ class MathTendTo {
 }
 
 
-class MathOperation {
-    static inputProperties = {
-        A: "A",
-        B: "B"
-    };
+const multiply = (A, B) => A * B;
+const ARITHMETIC = new OperatorFamily({
+    "+": (A, B) => A + B,
+    "-": (A, B) => A - B,
+    "*": multiply,
+    "/": (A, B) => A / B,
+    "%": (A, B) => A % B,
+    "^": (A, B) => Math.pow(A, B),
+    max: {
+        run: (A, B) => Math.max(A, B),
+        call: true
+    },
+    min: {
+        run: (A, B) => Math.min(A, B),
+        call: true
+    },
+    // how old graphs write *
+    x: {
+        run: multiply,
+        hidden: true
+    },
+    X: {
+        run: multiply,
+        hidden: true
+    },
+}, {
+    unknown: (A) => A
+});
 
+class MathOperation extends OperatorNode {
+    static operators = ARITHMETIC;
+    static values = ARITHMETIC.values;
+    static funcs = ARITHMETIC.funcs;
     static resultType = "number,array,object";
     static title = "Operation";
     static def = {
@@ -34580,12 +38141,7 @@ class MathOperation {
                 default: 1,
                 description: "The second operand while B is not wired."
             },
-            OP: {
-                default: "+",
-                type: "enum",
-                values: ["+", "-", "*", "/", "%", "^", "max", "min"],
-                description: "The operator."
-            },
+            OP: ARITHMETIC.property("+", "The operator."),
         },
         // widget: false: the node draws its operator, so the operands stay in Details
         inputs: [{
@@ -34624,15 +38180,7 @@ class MathOperation {
     };
 
     constructor() {
-        this.addInput("A", "number,array,object");
-        this.addInput("B", "number");
-        this.addOutput("=", MathOperation.resultType);
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", "+", "enum", {
-            values: MathOperation.values
-        });
-        this._func = MathOperation.funcs[this.properties.OP];
+        super();
         this._result = []; // only used for arrays
     }
 
@@ -34641,33 +38189,11 @@ class MathOperation {
         if (output?.name === "=" && output.type === "number") output.type = MathOperation.resultType;
     }
 
-    getTitle() {
-        // a renamed node keeps its own title; the default title shows the operator
-        if (this.title && this.title !== this.constructor.title) return this.title;
-        if (this.properties.OP == "max" || this.properties.OP == "min")
-            return this.properties.OP + "(A,B)";
-        return "A " + this.properties.OP + " B";
-    }
-
     setValue(v) {
         if (typeof v == "string") {
             v = parseFloat(v);
         }
         this.properties["value"] = v;
-    }
-
-    onPropertyChanged(name, _value) {
-        if (name != "OP") return;
-        this._func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : null;
-        if (!this._func) {
-            LiteGraph.logDiagnostic("warn", "math/operation", "Unknown operator", {
-                operator: this.properties.OP,
-                nodeId: this.id
-            });
-            this._func = function(A) {
-                return A;
-            };
-        }
     }
 
     onExecute() {
@@ -34678,7 +38204,7 @@ class MathOperation {
             return;
         }
 
-        const func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : this._func;
+        const func = this.constructor.operators.find(this.properties.OP);
         let result;
         if (typeof A === "number") {
             result = func(A, B);
@@ -34693,63 +38219,8 @@ class MathOperation {
     }
 
     onDrawBackground(ctx) {
-        if (this.flags?.collapsed) {
-            return;
-        }
-
-        ctx.font = "36px Arial";
-        ctx.fillStyle = "#666";
-        ctx.textAlign = "center";
-        ctx.fillText(
-            this.properties.OP,
-            this.size[0] * 0.5,
-            (this.size[1] + LiteGraph.NODE_TITLE_HEIGHT) * 0.5,
-        );
-        ctx.textAlign = "left";
+        this.drawOperator(ctx);
     }
-
-    static values = ["+", "-", "*", "/", "%", "^", "max", "min"];
-
-    static funcs = {
-        "+": function(A, B) {
-            return A + B;
-        },
-        "-": function(A, B) {
-            return A - B;
-        },
-        x: function(A, B) {
-            return A * B;
-        },
-        X: function(A, B) {
-            return A * B;
-        },
-        "*": function(A, B) {
-            return A * B;
-        },
-        "/": function(A, B) {
-            return A / B;
-        },
-        "%": function(A, B) {
-            return A % B;
-        },
-        "^": function(A, B) {
-            return Math.pow(A, B);
-        },
-        max: function(A, B) {
-            return Math.max(A, B);
-        },
-        min: function(A, B) {
-            return Math.min(A, B);
-        },
-    };
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: MathOperation.values,
-    };
-
-    // static size = [100, 60];
 }
 LiteGraph.registerNodeType("math/operation", MathOperation);
 
@@ -35034,6 +38505,143 @@ defineDataNode("math/in_range", {
 }, (value, min, max) => value >= Math.min(min, max) && value <= Math.max(min, max));
 
 
+defineDataNode("math/logarithm", {
+    display_name: "Logarithm",
+    category: "math/arithmetic",
+    search_aliases: ["log", "ln", "log10", "log2"],
+    validates: true,
+    description: "Get the power a base needs to give a number.",
+    usage: "With base 10, 1000 gives 3. Turn natural on for the natural logarithm, with base e. Numbers of 0 and below have no logarithm, and neither has a base of 1.",
+    properties: {
+        natural: {
+            default: false,
+            type: "boolean",
+            description: "Use base e instead of base."
+        }
+    },
+    inputs: [dataInput("value", "number", 1, "The number."), dataInput("base", "number", 10, "The base.")],
+    outputs: [{
+        name: "result",
+        type: "number",
+        tooltip: "The logarithm."
+    }],
+    examples: [{
+        title: "Base 2 of 8",
+        inputs: {
+            value: 8,
+            base: 2
+        },
+        outputs: {
+            result: 3
+        }
+    }],
+}, function(value, base) {
+    if (!(value > 0)) throw new DataProblem("a number of 0 or below has no logarithm");
+    if (this.properties.natural) return Math.log(value);
+    if (!(base > 0) || base === 1) throw new DataProblem("the base must be above 0 and not 1");
+    return base === 10 ? Math.log10(value) : base === 2 ? Math.log2(value) : Math.log(value) / Math.log(base);
+});
+
+defineDataNode("math/exponential", {
+    display_name: "Exponential",
+    category: "math/arithmetic",
+    search_aliases: ["exp", "e^x", "natural exponential"],
+    description: "Raise the number e to a power.",
+    usage: "e is about 2.71828. It undoes the natural Logarithm. Use Power for any other base.",
+    inputs: [dataInput("value", "number", 0, "The power.")],
+    outputs: [{
+        name: "result",
+        type: "number",
+        tooltip: "e to the power of the value."
+    }],
+    examples: [{
+        title: "Power 0",
+        inputs: {
+            value: 0
+        },
+        outputs: {
+            result: 1
+        }
+    }],
+}, Math.exp);
+
+defineDataNode("math/arctangent", {
+    display_name: "Arctangent",
+    category: "math/trigonometry",
+    family: "math/trigonometry",
+    search_aliases: ["atan2", "angle of", "direction angle"],
+    description: "Get the angle of a direction, from its y and x.",
+    usage: "The result is in radians, from -π to π: 0 points along x, and a quarter turn, about 1.5708, along y. With x at 1 it is the plain inverse tangent of y.",
+    inputs: [dataInput("y", "number", 0, "How far along y."), dataInput("x", "number", 1, "How far along x.")],
+    outputs: [{
+        name: "angle",
+        type: "number",
+        tooltip: "The angle, in radians."
+    }],
+    examples: [{
+        title: "Along x",
+        inputs: {
+            y: 0,
+            x: 5
+        },
+        outputs: {
+            angle: 0
+        }
+    }],
+}, Math.atan2);
+
+const CONSTANTS = {
+    pi: Math.PI,
+    tau: 2 * Math.PI,
+    e: Math.E,
+    sqrt2: Math.SQRT2,
+    golden: (1 + Math.sqrt(5)) / 2,
+    degree: Math.PI / 180
+};
+defineDataNode("math/constant", {
+    display_name: "Math Constant",
+    category: "math/arithmetic",
+    search_aliases: ["pi", "tau", "euler", "golden ratio", "degrees to radians"],
+    description: "Get a well-known number, such as π.",
+    usage: "Pick the number on the node. Multiply degrees by One degree to get radians.",
+    properties: {
+        constant: {
+            default: "pi",
+            type: "enum",
+            values: {
+                "Pi (π)": "pi",
+                "Full turn (2π)": "tau",
+                "e": "e",
+                "Square root of 2": "sqrt2",
+                "Golden ratio": "golden",
+                "One degree in radians": "degree"
+            },
+            description: "Which number."
+        }
+    },
+    inputs: [],
+    outputs: [{
+        name: "value",
+        type: "number",
+        tooltip: "The number."
+    }],
+    examples: [{
+        title: "Pi",
+        outputs: {
+            value: Math.PI
+        }
+    }],
+}, function() {
+    return CONSTANTS[this.properties.constant];
+}, {
+    setup() {
+        this.addWidget("combo", "constant", this.properties.constant, "constant", {
+            values: Object.keys(CONSTANTS)
+        });
+    },
+});
+
+
 class MathCompare {
     static inputProperties = {
         A: "A",
@@ -35169,12 +38777,24 @@ class MathCompare {
 LiteGraph.registerNodeType("math/compare", MathCompare);
 
 
-class MathCondition {
-    static inputProperties = {
-        A: "A",
-        B: "B"
-    };
+const CONDITIONS = new OperatorFamily({
+    ">": (A, B) => A > B,
+    "<": (A, B) => A < B,
+    "==": (A, B) => A == B,
+    "!=": (A, B) => A != B,
+    "<=": (A, B) => A <= B,
+    ">=": (A, B) => A >= B,
+    "||": (A, B) => Boolean(A || B),
+    "&&": (A, B) => Boolean(A && B),
+}, {
+    unknown: () => true
+});
 
+class MathCondition extends OperatorNode {
+    static operators = CONDITIONS;
+    static operatorLabel = "Cond.";
+    static values = CONDITIONS.values;
+    static funcs = CONDITIONS.funcs;
     static title = "Condition";
     static def = {
         display_name: "Condition",
@@ -35184,20 +38804,13 @@ class MathCondition {
         properties: {
             A: {
                 default: 1,
-                type: "number",
                 description: "The first number while A is not wired."
             },
             B: {
                 default: 1,
-                type: "number",
                 description: "The second number while B is not wired."
             },
-            OP: {
-                default: ">",
-                type: "enum",
-                values: [">", "<", "==", "!=", "<=", ">=", "||", "&&"],
-                description: "The test."
-            },
+            OP: CONDITIONS.property(">", "The test."),
         },
         inputs: [{
                 name: "A",
@@ -35239,79 +38852,37 @@ class MathCondition {
     };
 
     constructor() {
-        this.addInput("A", "number");
-        this.addInput("B", "number");
-        this.addOutput("true", "boolean");
-        this.addOutput("false", "boolean");
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", ">", "enum", {
-            values: MathCondition.values
-        });
-        this.addWidget("combo", "Cond.", this.properties.OP, {
-            property: "OP",
-            values: MathCondition.values,
-        });
-
+        super();
         this.size = [80, 60];
     }
 
-    getTitle() {
-        if (this.title && this.title !== this.constructor.title) return this.title;
-        return "A " + this.properties.OP + " B";
-    }
-
     onExecute() {
-        const A = this.getInputOrProperty("A");
-        const B = this.getInputOrProperty("B");
-
-        const {
-            OP
-        } = this.properties;
-        const result = Object.hasOwn(MathCondition.funcs, OP) ? MathCondition.funcs[OP](A, B) : true;
+        const run = this.constructor.operators.find(this.properties.OP);
+        const result = run(this.getInputOrProperty("A"), this.getInputOrProperty("B"));
         this.setOutputData(0, result);
         this.setOutputData(1, !result);
     }
-
-    static values = [">", "<", "==", "!=", "<=", ">=", "||", "&&"];
-
-    static funcs = {
-        ">": (A, B) => A > B,
-        "<": (A, B) => A < B,
-        "==": (A, B) => A == B,
-        "!=": (A, B) => A != B,
-        "<=": (A, B) => A <= B,
-        ">=": (A, B) => A >= B,
-        "||": (A, B) => Boolean(A || B),
-        "&&": (A, B) => Boolean(A && B),
-    };
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: MathCondition.values,
-    };
 }
 LiteGraph.registerNodeType("math/condition", MathCondition);
 
 // The dedicated comparisons of Condition.
 for (const [type, title, OP, words, aliases, [a, b]] of [
-        ["equal", "Equal", "==", "equal to", ["equals", "same", "==", "="],
+        ["equal", "Equal", "==", "equal to", ["equals", "same", "eq", "==", "="],
             [7, 7]
         ],
-        ["not_equal", "Not Equal", "!=", "not equal to", ["different", "!=", "≠"],
+        ["not_equal", "Not Equal", "!=", "not equal to", ["different", "neq", "!=", "≠"],
             [6, 7]
         ],
-        ["less_than", "Less Than", "<", "less than", ["smaller", "below", "<"],
+        ["less_than", "Less Than", "<", "less than", ["less", "smaller", "below", "lt", "<"],
             [6, 7]
         ],
-        ["less_than_or_equal", "Less Than or Equal", "<=", "less than or equal to", ["at most", "<=", "≤"],
+        ["less_than_or_equal", "Less Than or Equal", "<=", "less than or equal to", ["at most", "lte", "<=", "≤"],
             [7, 7]
         ],
-        ["greater_than", "Greater Than", ">", "greater than", ["bigger", "above", ">"],
+        ["greater_than", "Greater Than", ">", "greater than", ["greater", "bigger", "above", "gt", ">"],
             [7, 6]
         ],
-        ["greater_than_or_equal", "Greater Than or Equal", ">=", "greater than or equal to", ["at least", ">=", "≥"],
+        ["greater_than_or_equal", "Greater Than or Equal", ">=", "greater than or equal to", ["at least", "gte", ">=", "≥"],
             [7, 7]
         ],
     ]) {
@@ -35801,6 +39372,11 @@ LiteGraph.declareNodeExecution(["math/formula"], {
     pure: "volatile"
 }); // may read TIME
 LiteGraph.packs.close("litegraph/math-tools");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["math/add", "math/subtract", "math/multiply", "math/divide", "math/equal", "math/greater_than", "math/less_than", "math/compare", "math/rand", "math/round", "math/to_number"], {
+    common: 0.25
+});
 
 // built-in pack: node types registered below belong to "litegraph/math3d" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -36410,8 +39986,46 @@ LiteGraph.registerNodeType("math3d/mat4", Math3DMat4);
 
 
 // Math 3D operation
-class Math3DOperation {
+/** runs a scalar function on each component; `out` is the vector the node reuses */
+const perComponent = (run) => (A, B, out) => {
+    for (let i = 0; i < 3; i++) out[i] = run(A[i], B[i]);
+    return out;
+};
+const multiplyVectors = (A, B, out) => vec3.mul(out, A, B);
+const VECTOR_ARITHMETIC = new OperatorFamily({
+    "+": (A, B, out) => vec3.add(out, A, B),
+    "-": (A, B, out) => vec3.sub(out, A, B),
+    "*": multiplyVectors,
+    "/": (A, B, out) => vec3.div(out, A, B),
+    "%": perComponent((a, b) => a % b),
+    "^": perComponent(Math.pow),
+    max: {
+        run: perComponent(Math.max),
+        call: true
+    },
+    min: {
+        run: perComponent(Math.min),
+        call: true
+    },
+    dot: (A, B) => vec3.dot(A, B),
+    cross: (A, B, out) => vec3.cross(out, A, B),
+    // how old graphs write *
+    x: {
+        run: multiplyVectors,
+        hidden: true
+    },
+    X: {
+        run: multiplyVectors,
+        hidden: true
+    },
+}, {
+    unknown: (A, B, out) => out
+});
 
+class Math3DOperation extends OperatorNode {
+    static operators = VECTOR_ARITHMETIC;
+    static values = VECTOR_ARITHMETIC.values;
+    static inputProperties = undefined; // A and B come from wires only
     static title = "Operation";
     static def = {
         display_name: "Vector Operation",
@@ -36419,12 +40033,7 @@ class Math3DOperation {
         usage: "Choose OP. Scalars are repeated across all three components. Dot returns a number and other operators return a vector. Requires gl-matrix.",
         search_aliases: ["add vectors", "subtract vectors", "cross product", "vector math"],
         properties: {
-            OP: {
-                default: "+",
-                type: "enum",
-                values: ["+", "-", "*", "/", "%", "^", "max", "min", "dot", "cross"],
-                description: "The operation: +, -, *, /, %, ^, max, min, dot or cross."
-            },
+            OP: VECTOR_ARITHMETIC.property("+", "The operation: +, -, *, /, %, ^, max, min, dot or cross."),
         },
         inputs: [{
                 name: "A",
@@ -36455,19 +40064,12 @@ class Math3DOperation {
     };
 
     constructor() {
-        this.addInput("A", "number,vec3");
-        this.addInput("B", "number,vec3");
-        this.addOutput("=", "number,vec3");
-        this.addProperty("OP", "+", "enum", {
-            values: Math3DOperation.values
-        });
+        super();
         this._result = vec3.create();
     }
 
     getTitle() {
-        if (this.properties.OP == "max" || this.properties.OP == "min")
-            return this.properties.OP + "(A,B)";
-        return "A " + this.properties.OP + " B";
+        return this.constructor.operators.title(this.properties.OP);
     }
 
     onExecute() {
@@ -36477,88 +40079,12 @@ class Math3DOperation {
         if (A.constructor === Number) A = [A, A, A];
         if (B.constructor === Number) B = [B, B, B];
 
-        var result = this._result;
-        switch (this.properties.OP) {
-            case "+":
-                result = vec3.add(result, A, B);
-                break;
-            case "-":
-                result = vec3.sub(result, A, B);
-                break;
-            case "x":
-            case "X":
-            case "*":
-                result = vec3.mul(result, A, B);
-                break;
-            case "/":
-                result = vec3.div(result, A, B);
-                break;
-            case "%":
-                result[0] = A[0] % B[0];
-                result[1] = A[1] % B[1];
-                result[2] = A[2] % B[2];
-                break;
-            case "^":
-                result[0] = Math.pow(A[0], B[0]);
-                result[1] = Math.pow(A[1], B[1]);
-                result[2] = Math.pow(A[2], B[2]);
-                break;
-            case "max":
-                result[0] = Math.max(A[0], B[0]);
-                result[1] = Math.max(A[1], B[1]);
-                result[2] = Math.max(A[2], B[2]);
-                break;
-            case "min":
-                result[0] = Math.min(A[0], B[0]);
-                result[1] = Math.min(A[1], B[1]);
-                result[2] = Math.min(A[2], B[2]);
-                break;
-            case "dot":
-                result = vec3.dot(A, B);
-                break;
-            case "cross":
-                vec3.cross(result, A, B);
-                break;
-            default:
-                LiteGraph.logDiagnostic("warn", "math3d/operation", "Unknown operation: " + this.properties.OP);
-        }
-        this.setOutputData(0, result);
+        this.setOutputData(0, this.constructor.operators.find(this.properties.OP)(A, B, this._result));
     }
 
     onDrawBackground(ctx) {
-        if (this.flags.collapsed) {
-            return;
-        }
-
-        ctx.font = "40px Arial";
-        ctx.fillStyle = "#666";
-        ctx.textAlign = "center";
-        ctx.fillText(
-            this.properties.OP,
-            this.size[0] * 0.5,
-            (this.size[1] + LiteGraph.NODE_TITLE_HEIGHT) * 0.5,
-        );
-        ctx.textAlign = "left";
+        this.drawOperator(ctx, "40px Arial");
     }
-
-    static values = [
-        "+",
-        "-",
-        "*",
-        "/",
-        "%",
-        "^",
-        "max",
-        "min",
-        "dot",
-        "cross",
-    ];
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: Math3DOperation.values,
-    };
 
     static size = [100, 60];
 }
@@ -38271,6 +41797,334 @@ defineDataNode("string/format", {
     });
 });
 
+const MAX_TEXT = 1000000;
+const PATTERN_INPUTS = [
+    dataInput("pattern", "string", "", "The regular expression, without slashes, such as [0-9]+."),
+    dataInput("ignore_case", "boolean", false, "Treat uppercase and lowercase as the same."),
+];
+/** the compiled pattern of a node, kept until the text changes */
+function patternOf(node, pattern, ignoreCase) {
+    const flags = ignoreCase ? "gi" : "g";
+    if (node._pattern?.source !== pattern || node._pattern.flags !== flags) {
+        let expression;
+        try {
+            expression = new RegExp(pattern, flags);
+        } catch {
+            throw new DataProblem("the pattern is not a valid regular expression");
+        }
+        node._pattern = {
+            source: pattern,
+            flags,
+            expression
+        };
+    }
+    node._pattern.expression.lastIndex = 0;
+    return node._pattern.expression;
+}
+
+defineDataNode("string/match_pattern", {
+    display_name: "Match Pattern",
+    search_aliases: ["regex", "regular expression", "extract text", "find pattern"],
+    validates: true,
+    description: "Find the parts of a text that fit a regular expression.",
+    usage: "Write a pattern such as [0-9]+ for digits. match is the first part that fits, groups what its parentheses found, and all every part that fits. An empty pattern finds nothing. A complicated pattern on a long text can take very long.",
+    inputs: [TEXT, ...PATTERN_INPUTS],
+    outputs: [{
+            name: "found",
+            type: "boolean",
+            tooltip: "True when some part fits."
+        }, {
+            name: "match",
+            type: "string",
+            tooltip: "The first part that fits, or an empty text."
+        },
+        {
+            name: "groups",
+            type: "array",
+            tooltip: "What the parentheses found in the first match."
+        }, {
+            name: "all",
+            type: "array",
+            tooltip: "Every part that fits."
+        },
+    ],
+    examples: [{
+        title: "Numbers in a text",
+        inputs: {
+            text: "12 cats, 5 dogs",
+            pattern: "([0-9]+) (cat|dog)s"
+        },
+        outputs: {
+            found: true,
+            match: "12 cats",
+            groups: ["12", "cat"],
+            all: ["12 cats", "5 dogs"]
+        }
+    }],
+}, function(text, pattern, ignoreCase) {
+    if (pattern === "") return [false, "", [],
+        []
+    ];
+    const matches = [...text.matchAll(patternOf(this, pattern, ignoreCase))];
+    const [first] = matches;
+    return first ? [true, first[0], first.slice(1).map((group) => group ?? null), matches.map((match) => match[0])] : [false, "", [],
+        []
+    ];
+});
+
+defineDataNode("string/replace_pattern", {
+    display_name: "Replace Pattern",
+    search_aliases: ["regex replace", "regular expression replace"],
+    validates: true,
+    description: "Replace the parts of a text that fit a regular expression.",
+    usage: "Every match is replaced. In with, $1 is what the first parentheses found and $& the whole match; write $$ for a real dollar sign. An empty pattern changes nothing. Use Replace for a plain text.",
+    inputs: [TEXT_OR_LIST, ...PATTERN_INPUTS, dataInput("with", "string", "", "What to put in its place.")],
+    outputs: [TEXT_RESULT],
+    examples: [{
+        title: "Swap two words",
+        inputs: {
+            text: "Lovelace Ada",
+            pattern: "([A-Za-z]+) ([A-Za-z]+)",
+            with: "$2 $1"
+        },
+        outputs: {
+            text: "Ada Lovelace"
+        }
+    }],
+}, function(text, pattern, ignoreCase, replacement) {
+    const expression = pattern === "" ? null : patternOf(this, pattern, ignoreCase);
+    return eachText(text, (item) => expression ? item.replace(expression, replacement) : item);
+});
+
+defineDataNode("string/repeat", {
+    display_name: "Repeat",
+    search_aliases: ["repeat text", "duplicate text", "times"],
+    validates: true,
+    description: "Repeat a text a number of times.",
+    usage: "Count 0 gives an empty text. A result of more than a million characters is invalid data.",
+    inputs: [TEXT, dataInput("count", "number", 2, "How many times.", {
+        min: 0,
+        step: 10,
+        precision: 0
+    })],
+    outputs: [{
+        name: "text",
+        type: "string",
+        tooltip: "The repeated text."
+    }],
+    examples: [{
+        title: "A line",
+        inputs: {
+            text: "-",
+            count: 5
+        },
+        outputs: {
+            text: "-----"
+        }
+    }],
+}, (text, count) => {
+    const times = Math.max(0, Math.floor(count)) || 0;
+    if (text.length * times > MAX_TEXT || times > MAX_TEXT) throw new DataProblem("the result has more than a million characters");
+    return text.repeat(times);
+});
+
+defineDataNode("string/pad", {
+    display_name: "Pad",
+    search_aliases: ["pad text", "leading zeros", "align text", "fill"],
+    validates: true,
+    description: "Fill a text up to a length.",
+    usage: "The fill goes before the text, so 7 becomes 007; choose end in Details to put it after. A longer text stays as it is.",
+    properties: {
+        side: {
+            default: "start",
+            type: "enum",
+            values: ["start", "end"],
+            description: "Where the fill goes."
+        }
+    },
+    inputs: [TEXT, dataInput("length", "number", 3, "The length to reach.", {
+        min: 0,
+        step: 10,
+        precision: 0
+    }), dataInput("fill", "string", "0", "The text to fill with.")],
+    outputs: [{
+        name: "text",
+        type: "string",
+        tooltip: "The filled text."
+    }],
+    examples: [{
+        title: "Leading zeros",
+        inputs: {
+            text: "7",
+            length: 3,
+            fill: "0"
+        },
+        outputs: {
+            text: "007"
+        }
+    }],
+}, function(text, length, fill) {
+    if (length > MAX_TEXT) throw new DataProblem("the result has more than a million characters");
+    return this.properties.side === "end" ? text.padEnd(length, fill) : text.padStart(length, fill);
+});
+
+defineDataNode("string/title_case", {
+    display_name: "Title Case",
+    search_aliases: ["capitalize words", "uppercase first letter"],
+    validates: true,
+    description: "Start each word of a text with a capital letter.",
+    usage: "The other letters become lowercase; turn lower_rest off in Details to leave them. Set each to first to change only the first word.",
+    properties: {
+        each: {
+            default: "word",
+            type: "enum",
+            values: {
+                "Every word": "word",
+                "First word": "first"
+            },
+            description: "Which words get a capital."
+        },
+        lower_rest: {
+            default: true,
+            type: "boolean",
+            description: "Change the other letters to lowercase."
+        },
+    },
+    inputs: [TEXT_OR_LIST],
+    outputs: [TEXT_RESULT],
+    examples: [{
+        title: "A name",
+        inputs: {
+            text: "ada LOVELACE"
+        },
+        outputs: {
+            text: "Ada Lovelace"
+        }
+    }],
+}, function(text) {
+    const {
+        each,
+        lower_rest
+    } = this.properties;
+    return eachText(text, (item) => (lower_rest ? item.toLowerCase() : item)
+        .replace(each === "first" ? /^(\P{L}*)(\p{L})/u : /(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase()));
+});
+
+defineDataNode("string/base64_encode", {
+    display_name: "Base64 Encode",
+    search_aliases: ["to base64", "btoa"],
+    description: "Write a text as Base64.",
+    usage: "The text is taken as UTF-8, so every character works. Base64 is a way to write data, not a protection.",
+    inputs: [TEXT],
+    outputs: [{
+        name: "text",
+        type: "string",
+        tooltip: "The Base64 text."
+    }],
+    examples: [{
+        title: "A word",
+        inputs: {
+            text: "Zoë"
+        },
+        outputs: {
+            text: "Wm/Dqw=="
+        }
+    }],
+}, (text) => {
+    let binary = "";
+    for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+    return btoa(binary);
+});
+
+defineDataNode("string/base64_decode", {
+    display_name: "Base64 Decode",
+    search_aliases: ["from base64", "atob"],
+    validates: true,
+    description: "Read a text written as Base64.",
+    usage: "Connect Base64 made from UTF-8 text. Anything else is invalid data.",
+    inputs: [TEXT],
+    outputs: [{
+        name: "text",
+        type: "string",
+        tooltip: "The text."
+    }],
+    examples: [{
+        title: "A word",
+        inputs: {
+            text: "Wm/Dqw=="
+        },
+        outputs: {
+            text: "Zoë"
+        }
+    }],
+}, (text) => {
+    try {
+        return new TextDecoder("utf-8", {
+            fatal: true
+        }).decode(Uint8Array.from(atob(text), (char) => char.charCodeAt(0)));
+    } catch {
+        throw new DataProblem("the text is not Base64 of UTF-8 text");
+    }
+});
+
+defineDataNode("string/url_encode", {
+    display_name: "URL Encode",
+    search_aliases: ["encode uri", "percent encoding", "escape url"],
+    validates: true,
+    description: "Make a text safe to use as a part of a web address.",
+    usage: "Use it on one part, such as a search word, not on a whole address: / and ? are written as codes too.",
+    inputs: [TEXT],
+    outputs: [{
+        name: "text",
+        type: "string",
+        tooltip: "The encoded text."
+    }],
+    examples: [{
+        title: "Two words",
+        inputs: {
+            text: "cats & dogs"
+        },
+        outputs: {
+            text: "cats%20%26%20dogs"
+        }
+    }],
+}, (text) => {
+    try {
+        return encodeURIComponent(text);
+    } catch {
+        throw new DataProblem("the text has half of a character");
+    }
+});
+
+defineDataNode("string/url_decode", {
+    display_name: "URL Decode",
+    search_aliases: ["decode uri", "unescape url"],
+    validates: true,
+    description: "Read a text taken from a web address.",
+    usage: "Codes such as %20 become characters again. A plus sign stays a plus sign.",
+    inputs: [TEXT],
+    outputs: [{
+        name: "text",
+        type: "string",
+        tooltip: "The text."
+    }],
+    examples: [{
+        title: "Two words",
+        inputs: {
+            text: "cats%20%26%20dogs"
+        },
+        outputs: {
+            text: "cats & dogs"
+        }
+    }],
+}, (text) => {
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        throw new DataProblem("a code after % is wrong");
+    }
+});
+
 LiteGraph.declareNodeExecution([
     "string/toString", "string/compare", "string/concatenate", "string/contains",
     "string/toUpperCase", "string/split", "string/toFixed", "string/toTable",
@@ -38296,6 +42150,11 @@ LiteGraph.declareNodeSearch("string/toString", {
 });
 
 LiteGraph.packs.close("litegraph/strings");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["string/concatenate", "string/toString", "string/format"], {
+    common: 0.25
+});
 
 // Built-in pack: the registrations below belong to litegraph/lists.
 // Every node here returns a new list and leaves its input alone. Items are not copied.
@@ -38769,6 +42628,170 @@ defineDataNode("list/pluck_field", {
 }, (list, field) => {
     const parts = parsePath(field);
     return list.map((item) => readPath(item, parts) ?? null);
+});
+
+defineDataNode("list/unique", {
+    display_name: "Unique Items",
+    search_aliases: ["distinct", "remove duplicates", "deduplicate"],
+    description: "Remove repeated items from a list.",
+    usage: "The first of equal items stays, in its place. Leave field empty to compare the items themselves, or write a field such as id to keep one item per value. Texts and numbers are equal when they are the same; objects only when they are the same object.",
+    inputs: [LIST, fieldInput("The field to compare. Empty compares the items themselves.")],
+    outputs: [RESULT_LIST],
+    examples: [{
+        title: "Repeated numbers",
+        inputs: {
+            list: [1, 2, 1, 3, 2]
+        },
+        outputs: {
+            list: [1, 2, 3]
+        }
+    }],
+}, (list, field) => {
+    const parts = parsePath(field),
+        seen = new Set();
+    return list.filter((item) => {
+        const key = readPath(item, parts);
+        return !seen.has(key) && seen.add(key);
+    });
+});
+
+defineDataNode("list/flatten", {
+    display_name: "Flatten List",
+    search_aliases: ["flat", "unnest", "merge lists"],
+    description: "Turn a list of lists into one list.",
+    usage: "The items of inner lists take the place of the list. Depth says how many levels to open; -1 opens them all.",
+    inputs: [LIST, dataInput("depth", "number", 1, "How many levels of lists to open. -1 opens them all.", {
+        min: -1,
+        step: 10,
+        precision: 0
+    })],
+    outputs: [RESULT_LIST],
+    examples: [{
+        title: "One level",
+        inputs: {
+            list: [1, [2, [3]]],
+            depth: 1
+        },
+        outputs: {
+            list: [1, 2, [3]]
+        }
+    }],
+}, (list, depth) => list.flat(depth < 0 ? Infinity : Math.floor(depth)));
+
+const MAX_RANGE = 1000000;
+defineDataNode("list/range", {
+    display_name: "Number Range",
+    search_aliases: ["sequence of numbers", "count from to", "series"],
+    validates: true,
+    description: "Make a list of evenly spaced numbers.",
+    usage: "The list starts at start and goes up or down to end by step, whatever the sign of step. End is included when a step lands on it. A step of 0, or more than a million numbers, is invalid data.",
+    inputs: [
+        dataInput("start", "number", 0, "The first number."), dataInput("end", "number", 9, "The last number, when a step lands on it."),
+        dataInput("step", "number", 1, "The distance between two numbers."),
+    ],
+    outputs: [{
+        name: "list",
+        type: "array",
+        tooltip: "The numbers."
+    }],
+    examples: [{
+        title: "Tens",
+        inputs: {
+            start: 0,
+            end: 30,
+            step: 10
+        },
+        outputs: {
+            list: [0, 10, 20, 30]
+        }
+    }],
+}, (start, end, step) => {
+    const size = Math.abs(step),
+        direction = end < start ? -1 : 1;
+    if (!(size > 0) || !Number.isFinite(size)) throw new DataProblem("the step must be a number other than 0");
+    // a hair of tolerance: 0 to 0.3 by 0.1 has four numbers
+    const count = Math.floor(Math.abs(end - start) / size + 1e-9) + 1;
+    if (!(count <= MAX_RANGE)) throw new DataProblem("the range has more than a million numbers");
+    return Array.from({
+        length: count
+    }, (_, index) => start + index * size * direction);
+});
+
+for (const [type, title, aliases, description, usage, compute, result] of [
+        ["sum", "Sum List", ["total", "add all", "add up"], "Add the numbers of a list.", "An empty list gives 0.", (list) => list.reduce((sum, value) => sum + value, 0), 9],
+        ["average", "Average of List", ["mean"], "Get the average of the numbers of a list.", "An empty list gives no value.", (list) => list.length ? list.reduce((sum, value) => sum + value, 0) / list.length : undefined, 3],
+        ["minimum", "Smallest in List", ["min of list", "lowest"], "Get the smallest number of a list.", "An empty list gives no value.", (list) => list.length ? list.reduce((a, b) => Math.min(a, b)) : undefined, 1],
+        ["maximum", "Largest in List", ["max of list", "highest"], "Get the largest number of a list.", "An empty list gives no value.", (list) => list.length ? list.reduce((a, b) => Math.max(a, b)) : undefined, 6],
+    ]) {
+    defineDataNode(`list/${type}`, {
+        display_name: title,
+        search_aliases: aliases,
+        description,
+        validates: true,
+        usage: `${usage} Every item must be a number; use Pluck Field first for a list of objects.`,
+        inputs: [LIST],
+        outputs: [{
+            name: "result",
+            type: "number",
+            tooltip: description
+        }],
+        examples: [{
+            title: "Three numbers",
+            inputs: {
+                list: [2, 6, 1]
+            },
+            outputs: {
+                result
+            }
+        }],
+    }, (list) => {
+        if (!list.every((item) => typeof item === "number")) throw new DataProblem("an item of the list is not a number");
+        return compute(list);
+    });
+}
+
+defineDataNode("list/shuffle", {
+    display_name: "Shuffle List",
+    search_aliases: ["random order", "mix"],
+    description: "Put the items of a list in a random order.",
+    usage: "There is a new order on every step in which it runs. To keep one, send it through Sample and Hold.",
+    inputs: [LIST],
+    outputs: [RESULT_LIST],
+    execution: {
+        pure: "volatile"
+    },
+    examples: ["Shuffle a list of names and take the First Item: it draws a winner."],
+}, (list) => {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+});
+
+defineDataNode("list/pick_random", {
+    display_name: "Pick Random",
+    search_aliases: ["random item", "choose one", "draw"],
+    description: "Get a random item of a list.",
+    usage: "There is a new choice on every step in which it runs. To keep one, send it through Sample and Hold. An empty list gives no value and index -1.",
+    inputs: [LIST],
+    outputs: [{
+        name: "item",
+        type: 0,
+        tooltip: "The chosen item."
+    }, {
+        name: "index",
+        type: "number",
+        tooltip: "Its position, from 0."
+    }],
+    execution: {
+        pure: "volatile"
+    },
+    examples: ["Connect a list of greetings: each step gives one of them."],
+}, (list) => {
+    const index = list.length ? Math.floor(Math.random() * list.length) : -1;
+    return [list[index], index];
 });
 
 LiteGraph.packs.close("litegraph/lists");
@@ -39710,6 +43733,11 @@ LiteGraph.declareNodeExecution(["logic/selector", "logic/AND", "logic/OR", "logi
 });
 
 LiteGraph.packs.close("litegraph/logic");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["logic/IF", "logic/AND", "logic/OR", "logic/NOT"], {
+    common: 0.25
+});
 
 // built-in pack: node types registered below belong to "litegraph/objects" (see LiteGraph.packs)
 LiteGraph.setupPlatform();
@@ -40932,12 +44960,12 @@ defineDataNode("objects/get_path", {
     return [value, value !== undefined];
 });
 
-// Volatile (FLW-02): they read time, randomness, outside state or the UI; kept undeclared and ALWAYS until
-// checked in a browser (declare them with { pure: "volatile" }, flows step 4):
-// objects/evaluate, objects/event_function, objects/method_widget, objects/property_widget, objects/json_editor.
-// Pure-ish, left undeclared: objects/get_property, objects/object_keys, objects/properties read an object
-// that another node may mutate in place without a new data stamp (audit §2).
-// Side effects, kept ALWAYS: objects/set_property, objects/merge_objects.
+// Volatile: they only read, but another node may change the object in place without a new data stamp.
+LiteGraph.declareNodeExecution(["objects/get_property", "objects/object_keys"], {
+    pure: "volatile"
+});
+// Kept ALWAYS: objects/set_property and objects/merge_objects write; objects/evaluate, event_function and
+// method_widget run code; property_widget and json_editor show a value on the node.
 
 LiteGraph.packs.close("litegraph/objects");
 
@@ -40952,6 +44980,9 @@ LiteGraph.packs.open({
     builtin: true
 });
 LiteGraph.registerNodeType("objects/properties", objProperties);
+LiteGraph.declareNodeExecution(["objects/properties"], {
+    pure: "volatile"
+});
 LiteGraph.registerNodeType("objects/property_widget", objPropertyWidget);
 LiteGraph.registerNodeType("objects/json_editor", ObjectEditorNode);
 LiteGraph.packs.close("litegraph/object-tools");
@@ -40970,3 +45001,8 @@ LiteGraph.registerNodeType("objects/method_widget", objMethodWidget);
 LiteGraph.registerNodeType("objects/evaluate", objEvalGlo);
 LiteGraph.registerNodeType("objects/event_function", EventAsFunction);
 LiteGraph.packs.close("litegraph/scripting");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["objects/get_property", "objects/set_property"], {
+    common: 0.25
+});

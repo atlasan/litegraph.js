@@ -28,7 +28,7 @@ bun run graphrunner:bun  # http://127.0.0.1:3000/; npm run graphrunner on Node
 |---|---|
 | `bun run check` | Lint, builds, type checks, Jest, integration, package, browser smoke, and execution parity |
 | `bun run check:bun` | Native Bun integration tests with per-file isolation, then the Bun launcher; requires a current local build (`bun run build` or `bun run check`) |
-| `bun run test:integration:bun` | `bun test --isolate tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
+| `bun run test:integration:bun` | `bun test --isolate --timeout 60000 tools/tests`; matches Node's per-file test environments. Running without isolation shares the global node registry and test stubs across files |
 | `bun run capture:examples` | Local Firefox screenshots and one-step workability audit of the visible examples; [options and limits](examples.md#local-screenshots-and-workability-audit) |
 | `bun run check:browser` | The [browser smoke test](#browser-smoke-test): `editor_build.html` in a headless Firefox, driven by pointer and key input. Skipped (exit 0) when no Firefox is found |
 | `bun run check:execution-parity` | [Browser and Node execution parity](#browser-and-node-execution-parity) across the built editor and Node runner. Requires Firefox. |
@@ -53,7 +53,7 @@ The [Basics compatibility corpus](../test/fixtures/node-base-compatibility/READM
 
 `--ignore-scripts` skips native integration bindings. Browser GPU, audio and MIDI nodes, and external services, are outside the gate.
 
-Runtime dependency security checks use `npm audit --omit=dev` with the npm lockfile. The direct `ws` dependency is pinned to 8.23.0, and the `ws: "$ws"` override makes nested Socket.IO/Engine.IO copies use the same reviewed version. Engine.IO is overridden to 6.6.12 for its invalid-upgrade error fix. Check both Socket.IO polling and WebSocket transport behavior on Bun and Node when changing these overrides. The [Engine.IO security verification](../agents/executions/2026-12-02-engineio-security-verification.md) records the completed fixes and clean runtime audit, following the [WebSocket update](../agents/executions/2026-12-02-websocket-dependency-security.md).
+Runtime dependency security checks use `npm audit --omit=dev` with the npm lockfile. The direct `ws` dependency is pinned to 8.23.4, and the `ws: "$ws"` override makes nested Socket.IO/Engine.IO copies use the same reviewed version. Engine.IO is overridden to 6.6.12 for its invalid-upgrade error fix. Check both Socket.IO polling and WebSocket transport behavior on Bun and Node when changing these overrides. The [Engine.IO security verification](../agents/executions/2026-12-02-engineio-security-verification.md) records the completed fixes and clean runtime audit, following the [WebSocket update](../agents/executions/2026-12-02-websocket-dependency-security.md). The [latest `ws` update](../agents/executions/2026-12-31-ws-security-update.md) is from 2026-12-31.
 
 Assess security fixes promptly and verify confirmed patches on Bun and Node. For routine modernization, review the benefit, license, dependency tree and migration impact and allow 14 days for the release to settle. Prefer supported stable or LTS lines. See [dependency maintenance](../agents/memories/decisions/0010-dependency-free-core.md#dependency-maintenance).
 
@@ -133,6 +133,34 @@ A snap Firefox (Ubuntu) gets its throwaway profile under `~/snap/firefox/common/
 - Reports go to `.lg/native/` (`report.md`, `history.jsonl`).
 - `bun run plan:native` prints the progress of the [native compilation plan](../agents/plans/2026-12-23-native-compilation.md).
 
+## Performance suite
+
+`bun run bench` (or `npm run bench`) times the engine, events, subgraphs, graph edits, undo, compiled graphs, whole jobs against plain code, growing graphs, the canvas and the runner, in Node.js, Bun, a compiled Bun binary and Firefox. `--ref <commit>` compares with another commit, and `--profile <case>` shows where the time goes. The [suite's README](../tools/bench/README.md) has every option, how to read the numbers and how to add a case.
+
+```bash
+bun run bench -- --targets node:src,firefox:src --filter engine,canvas --ref HEAD
+```
+
+`bun run bench:bytes` (or `npm run bench:bytes`) checks what each operation allocates against `tools/bench/budgets.json`, in about 40 s. Neither is part of the gate.
+
+| When | Run |
+|---|---|
+| After a change to execution, graph edits or drawing | `bun run bench -- --ref HEAD --filter <area>` before you commit, and `bun run bench:bytes` |
+| After a change that visits other nodes or follows links | `bun run bench -- --targets node:src --filter growth`: no line may become `steep` |
+| Before a merge that touches those paths | `bun run ci:local HEAD --perf` |
+| Before a release | `bun run ci:local HEAD --full`, which also times against the last tag, then `bun run bench:draw` |
+| To see the results and the trend | `bun run bench:report`, then open `.lg/bench/report.html` |
+
+An intended rise in allocations is accepted with `bun run bench -- --bytes --update-budgets --filter <case>`; say why in the commit.
+
+**Fast paths to keep:**
+- Do not `delete` a property of a node, link or graph. Assign `undefined`: a deleted property makes the object slow for the rest of its life.
+- Do not compute the execution order after an edit. Read `graph._nodes_in_order`, which computes it once.
+- Do not change an entry of `graph.history`: entries share their unchanged parts (`src/historyshare.js`).
+- Do not recurse along links. A document may have thousands of nodes in a row.
+- Measure text with `LGraphCanvas.textWidth(ctx, text)` when drawing, not with `ctx.measureText`.
+- Do not read `ctx.fillStyle` or `ctx.font` back while drawing. Keep the value in a variable.
+
 ## Draw benchmark
 
 `bun run bench:draw` (or `npm run bench:draw`) measures redraw, pan and pointer-move cost in a real Firefox on a 900-node, 1,189-link graph: the core alone, with all bundled extensions, and with 119 reroutes, at zoom 0.35 and 1. It uses the local build, so run `bun run build` first. `--base <ref>` adds the milestone bundle committed at that ref (for example `--base v0.18.3-rc.3`); `--runs <n>` repeats each page load (default 3); each value is the fastest of eight batches. Times depend on the machine, so the budget is a ratio: no case may cost more than `--budget` (default `1.25`) times the core redraw at the same zoom, and the exit code is 1 when one does. It is not part of the gate, because timings are noisy; run it before a release and after changes to drawing or pointer paths.
@@ -164,7 +192,7 @@ GitHub CI is kept but switched off (roadmap D10); the local CI is the proof for 
 ```sh
 bun run ci:local                       # HEAD: npm ci --ignore-scripts, bun run check, snapshot guard
 bun run ci:local LG/dev my-branch -j 2  # several refs at once, each in its own clone
-bun run ci:local --full                 # plus npm audit, the packed install, the ComfyUI probes, Bun
+bun run ci:local --full                 # plus npm audit, the packed install, the ComfyUI probes, Bun, performance
 bun run ci:local list                   # recent runs; show [run] --md|--json|--summary; clean
 npm run ci:local -- --full              # the same with npm: arguments after --
 ```
@@ -177,8 +205,11 @@ npm run ci:local -- --full              # the same with npm: arguments after --
 | `snapshot` | Verifies that validation left the tracked bundle directories untouched. Older refs keep their original `fresh` check. | always |
 | `audit` | `npm audit --omit=dev` (needs the network) | `--audit` |
 | `pack` | Installs the tarball with `--omit=optional` in a temporary project outside the checkout. Tests public exports and defaults, a core graph round trip in ESM and CommonJS, and recovery after a missing optional layout library. The consumer must contain only LiteGraph. | `--pack` (Node alone, or Bun and Node when combined with `--bun` or `--full`) |
-| `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema and content), copied into the clone; skipped when absent | `--comfy` |
-| `bun` | `bun test --isolate tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
+| `comfy` | the ComfyUI probes from the git-ignored `experiments/comfy-interop/` (schema, content, and the `comfyui` format of the interop module), copied into the clone; skipped when absent | `--comfy` |
+| `nodered` | Builds flows from the Node-RED node list and has a real Node-RED load and run them. Uses the packages in the git-ignored `experiments/foreign-packs/work/` ([how to install them](../experiments/foreign-packs/README.md)); skipped when absent | `--nodered` |
+| `bun` | `bun test --isolate --timeout 60000 tools/tests` gives each integration file a fresh global environment and module registry. CI also checks the launcher. Either failure fails the run; skipped when Bun is absent | `--bun` |
+| `perf` | The performance suite's allocations against `tools/bench/budgets.json`. Over budget fails the run | `--perf` |
+| `bench` | The suite's times on Node.js against the last release tag, 3 rounds. A case is reported when its best and its middle round are over 1.3 times slower. Informs only, since times depend on what else the machine does. Leaves `bench.json` and `bench.html` in the run's folder | `--bench` |
 
 Each run has its own clone, `TMPDIR` and state, with `CI=true` and no npm settings inherited from an outer `npm run` or `bun run`; the tests use free ports (`listen(0)`), so runs can go in parallel (`--jobs N`, default 2). A passing run removes its clone; a failing one keeps it for inspection (`--keep` / `--no-keep` decide).
 
@@ -298,7 +329,16 @@ Introduced in Wave 1:
 
 ## Graph runner
 
-`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`.
+`apps/runner` (formerly `headless/graphrunner`) executes graphs pushed from its browser page. Each graph runs in its own worker. The runner binds to loopback by default. Settings are in `.env.example`: `WORKFLOWS_DIR`, `RUNNER_ALLOWED_HOSTS`, `RUNNER_DENY_TYPES`, `RUNNER_ALLOW_SYS`, and for speed:
+
+| Setting | Default | Values |
+|---|---|---|
+| `RUNNER_STEP_RATE` | `max` | [Steps per second](guide.md#step-rate) of a running graph: `max` (about 1000), `auto`, or a number; the page offers 240, 180, 120, 90, 72, 60 and 30. A client can set another rate for one graph |
+| `RUNNER_STEP_INTERVAL` | 0 | The same as milliseconds between two steps, when no rate is set |
+| `RUNNER_SPARE_WORKERS` | 1 | Workers that wait with the library loaded: a workflow opens in about 40 ms instead of 300. Each takes about 57 MB on Node.js, 34 MB on Bun; 0 turns them off |
+| `RUNNER_COMPILED` | 0 | Runs what only computes as [compiled code](guide.md#compiled-graphs): `1` (all that can be), `graph` (a whole graph or nothing), or a list of types, prefixes and packs, with `-` to leave one out: `math/,pack:my-pack,-math/noise`. Compiled nodes do not report their status |
+| `RUNNER_ON_REQUEST` | 0 | `1` runs the pure nodes of a workflow [only when something reads them](guide.md#running-only-what-is-needed). The workflow keeps its modes when it is saved or synced. The log says how many, or that the workflow's execution model does not allow it |
+| `RUNNER_SKIP_UNCHANGED` | 0 | `1` [skips On Request nodes](guide.md#running-only-what-is-needed) that nothing before them changed. Use it with the setting above when little changes in a step |
 
 **Security:**
 - **Connections:** the WebSocket accepts only same-origin pages and the runner's own host names.
@@ -313,7 +353,7 @@ Requests have the form `{type, data, requestId?}`. Replies echo `requestId`.
 | Request | Payload | Response |
 |---|---|---|
 | `open_graph` | `file` | `graph_opened` |
-| `control_graph` | `graphId`, `action`: start / stop / status / clear. A stop may include `dropQueued: true`. | `graph_status` |
+| `control_graph` | `graphId`, `action`: start / stop / status / clear / rate. A stop may include `dropQueued: true`; `rate` needs a `rate` and a start may have one. | `graph_status`, with `stepRate` as set and `stepsPerSecond` |
 | `update_graph` | `graphId`, `serializedGraph` | `graph_updated` |
 | `request_sync` | `graphId` | `graph_sync` |
 | `unload_graph` | `graphId` | `graph_status: unloaded` |
@@ -327,6 +367,26 @@ A failed request answers `{type: "error", data: {message, report?}, requestId}`.
 
 Edits are applied in memory only; nothing is written back to the workflow file.
 
+### Runner executable
+
+`bun run build:runner` (or `npm run build:runner`) puts the runner, its page and the library into one file, `.lg/bin/graph-runner`. It needs a local build and Bun 1.5 or newer, and is experimental. Workflows are read from `workflows/` beside it, or `WORKFLOWS_DIR`; it reads no `.env`.
+
+| `bun run build:runner --` | For | Size |
+|---|---|---:|
+| `packed` (default) | The engine at Bun's full speed | 166 MB |
+| `bytecode` | The same, starting in less than half the time | 174 MB |
+| `aot` | The fastest start and the least CPU when idle. The engine runs about 1.5 times slower; use it with `RUNNER_COMPILED=1` | 102 MB |
+
+Bun gives modules, bundles and files inside an executable different paths in each kind. Take them from `tools/app-root.mjs` (`repositoryUrl`, `requireBundle`), never from `import.meta.url` directly. `check:native` starts all three. [Measurements and differences](../agents/executions/2026-12-31-step-rates-and-compile-scope.md)
+
+### Node-RED runner
+
+[`apps/node-red-runner`](../apps/node-red-runner/README.md) runs Node-RED flows, and the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed. No node type runs until `--allow` names it. Its tests on a real Node-RED run when `NODE_RED_DIR` names one:
+
+```bash
+NODE_RED_DIR=<folder> node --test tools/tests/node-red-runner.test.mjs
+```
+
 ## Editor and tester
 
 | Page | Notes |
@@ -337,6 +397,7 @@ Edits are applied in memory only; nothing is written back to the workflow file.
 | `apps/editor/editor_legacy_minimal.html` | Small upstream editor with Play, Step and workflow file controls |
 | `apps/editor/editor_embed.html` | Example host page with an editable LiteGraph canvas and manual execution |
 | `apps/node-pack/` | Example node pack in both authoring styles, on one graph ([tutorial](node-packs.md)) |
+| `apps/compat/` | Editor for graphs of other hosts, with the Node-RED node list ([guide](guide.md#create-nodes-of-another-editor)) |
 | `apps/tester/` | Generates per-node scenarios, with optional performance and stress runs. Coverage counts node types, not code |
 
 ### Shader acceptance

@@ -121,6 +121,67 @@ this.setOutputData(0, result); // undefined here, so an old result does not stay
 
 The node shows the reason until a good value arrives. The graph goes on, uses a fallback or stops, as its [invalid-data policy](guide.md#invalid-data) says.
 
+### One node, many operators
+
+When the choice is what to do with A and B, start from `OperatorNode`. One table names the operators; the list on the node, the title and the search words follow from it.
+
+```js
+const { OperatorFamily, OperatorNode } = LiteGraph;
+
+const distances = new OperatorFamily({
+    straight: { run: Math.hypot, label: "Straight line", aliases: ["euclidean"], call: true },
+    blocks: { run: (a, b) => Math.abs(a) + Math.abs(b), label: "City blocks", aliases: ["manhattan"] },
+});
+
+class Distance extends OperatorNode {
+    static title = "Distance";
+    static operators = distances;
+    static operatorLabel = "how"; // the list on the node; leave it out to keep the choice in Details
+    static def = {
+        display_name: "Distance",
+        description: "Measure how far A and B reach together.",
+        keywords: distances.words(),
+        properties: {
+            A: { default: 3, type: "number" },
+            B: { default: 4, type: "number" },
+            OP: distances.property("straight", "How to measure."),
+        },
+        inputs: [{ name: "A", type: "number", property: "A" }, { name: "B", type: "number", property: "B" }],
+        outputs: [{ name: "distance", type: "number" }],
+    };
+}
+LiteGraph.registerNodeType("acme/distance", Distance);
+```
+
+- An operator is a function, or `{run, label, aliases, call, hidden}`. `call` writes the title as `straight(A,B)` instead of `A straight B`. `hidden` keeps an old id working without offering it.
+- The key is what a graph saves in `OP`. Keep it once graphs use it.
+- An id the family does not have gives `undefined` and a warning. `new OperatorFamily({...}, { unknown: (a) => a })` changes the result.
+- Override what differs: `onExecute` for more outputs or other checks, `getTitle`, or `onDrawBackground(ctx) { this.drawOperator(ctx); }` to show the operator large. `super` reaches the base class and `LGraphNode`.
+- For inputs not called A and B, set `static inputProperties = { property: "input" }` and write `onExecute`.
+
+**Add to a built-in node** by making a type of your own. The built-in node stays the same, so a graph never means something else on another machine:
+
+```js
+const Operation = LiteGraph.registered_node_types["math/operation"];
+const operators = Operation.operators.extend({ avg: (a, b) => (a + b) / 2 });
+
+LiteGraph.registerNodeType("acme/arithmetic", class extends Operation {
+    static title = "Arithmetic";
+    static operators = operators;
+    static def = { ...Operation.def, display_name: "Arithmetic", properties: { ...Operation.def.properties, OP: operators.property("avg") } };
+});
+```
+
+`math/condition`, `basic/CompareValues` and `math3d/operation` can be extended the same way. [`test/operator-nodes.test.js`](../test/operator-nodes.test.js) tests both examples.
+
+### Offer ready-made values
+
+A node type can bring presets. People choose them in the node menu or in Details when the Node Presets extension is on:
+
+```js
+static presets = { Loud: { properties: { gain: 2 } } };
+```
+
 ## 5. Handle events and growing inputs
 
 `acme/any_event` passes on an event from any of its inputs, and always keeps a free input.
@@ -134,15 +195,15 @@ The node shows the reason until a good value arrives. The graph goes on, uses a 
 
 ```js
 export function register(LiteGraph) {
-    return LiteGraph.packs.register(manifest, () => {
-        LiteGraph.defineNodeType("acme/multiply", multiply, { /* … */ });
+    return LiteGraph.packs.register(manifest, (ctx) => {
+        ctx.defineNodeType("acme/multiply", multiply, { /* … */ });
     });
 }
 
 const dispose = register(LiteGraph);
 ```
 
-`dispose()` takes the types out again. A graph that uses them then loads with placeholders that keep every value and wire, and says which pack is missing.
+`dispose()` takes the types out again, and everything else `setup` registered through `ctx`: value types, panel editors, search providers, phases and more ([the list](guide.md#packs-and-missing-nodes)). A graph that uses them then loads with placeholders that keep every value and wire, and says which pack is missing.
 
 Register each type once. To show two versions of a node, as this example does, load them in separate pages.
 

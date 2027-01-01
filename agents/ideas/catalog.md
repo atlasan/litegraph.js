@@ -1,6 +1,6 @@
 # Ideas catalog
 
-> **Updated** 2026-12-23 · **Kind** idea catalog · **Status** living
+> **Updated** 2026-12-25 · **Kind** idea catalog · **Status** living
 
 One row per idea. The [README](README.md#conventions) defines the IDs, fields and lifecycle, and [purposes.md](purposes.md) defines P1 to P10. Details are in each idea's area document.
 
@@ -26,10 +26,10 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-08 | Accessibility: keyboard traversal of nodes and slots, ARIA live region, screen-reader outline of the graph | P10 P9 | core | L | — | seed | 2025 improvements ledger |
 | X-09 | Touch and mobile gestures on `CanvasPointer` (pinch zoom, long-press menu, touch-sized hit areas) | P10 P9 | core | M | — | seed | Retires `editor_mobile.html` defaults |
 | X-10 | Runner health and metrics endpoint (runs, step time, worker memory) | P8 | proto | S | — | seed | Fold into X-01 `/features` |
-| X-11 | Node property presets: named value sets per node type, stored as a setting | P10 | ext | S | — | seed | 2025 improvements ledger |
-| X-12 | Settings files and profiles on `LiteGraph.settings`: validated export / import, startup files, named profiles ([card](cards/X-12-settings-files-and-profiles.md)) | P10 | ext | S | — | partly done in R5c: settings files, startup defaults, Export / Import ([record](../executions/2026-12-19-reroutes-r5c.md)); named profiles open | 2025 improvements ledger; FLW-08 |
+| X-11 | Node property presets: named value sets per node type, stored as a setting | P10 | ext | S | — | done ([record](../executions/2026-12-30-tool-panels-and-trace.md)) | 2025 improvements ledger |
+| X-12 | Settings files and profiles on `LiteGraph.settings`: validated export / import, startup files, named profiles ([card](cards/X-12-settings-files-and-profiles.md)) | P10 | ext | S | — | done: settings files, startup defaults, Export / Import ([record](../executions/2026-12-19-reroutes-r5c.md)); named profiles done ([record](../executions/2026-12-30-tool-panels-and-trace.md)) | 2025 improvements ledger; FLW-08 |
 | X-13 | Movable, dockable and configurable panels: floating and docked panels, stacks and tabs, saved layouts, built on `PanelHost` | P10 | core | M | ref | seed | Follow-up of the [panels and widgets plan](../plans/2026-11-22-panels-options-node-details.md); CFY-47 |
-| X-14 | Mixed-value inspector for nodes, groups and reroutes with one edit transaction | P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
+| X-14 | Mixed-value inspector for nodes, groups and reroutes with one edit transaction | P10 | ext | M | — | done ([record](../executions/2026-12-30-tool-panels-and-trace.md)) | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-15 | Graph document tabs with independent draft, dirty state and resource ownership | P10 | app | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-16 | Higher-order graph map and subgraph definitions as values | P6 P10 | core | M | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
 | X-17 | Live synchronization across linked subgraph instances during edits | P10 | core | L | — | sketched | [Follow-ups](landscape/remaining-platform-gaps.md) |
@@ -41,6 +41,10 @@ These ideas recur across several areas, so each one also absorbs related area id
 | X-23 | Multi-format interop: paste, open, round-trip and convert graphs of Unreal, Node-RED, React Flow, Rete and others through one optional format registry ([plan](../plans/2026-12-23-multi-format-interop.md)) | P10 P3 P5 P8 | ext | L | adapt | promoted | X-05, X-06, CFY-35, 3D-01, 3D-08, USE-11; [research](../memories/research/2026-12-23-node-editor-formats.md) |
 | X-25 | Compiled execution plan: an eligible graph becomes pre-resolved closures, opt-in, falling back to the engine ([plan](../plans/2026-12-23-native-compilation.md) A3 to A6) | P8 P10 | core | L | — | promoted | X-06, FLW models |
 | X-24 | Graph → JavaScript module exporter, and `lg compile` to one native executable (plan B4, B5) | P8 P10 | io | M | — | investigated | X-06, USE-08, X-25 |
+| X-26 | Compatibility editor: one page and an embeddable extension for working with another host's graphs ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C2) | P10 P8 P3 | ext | M | — | promoted | X-23; [area](landscape/node-editor-ecosystems.md) |
+| X-27 | Palette files: one data format for the node lists of Node-RED, ComfyUI, FBP runtimes and learned Unreal nodes ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C1) | P10 P1 P8 | io | M | adapt | promoted | X-05, CFY-33 |
+| X-28 | Pack hosts: run unmodified nodes of a JavaScript host in a runner of its own ([decision 0017](../memories/decisions/0017-library-and-separate-implementations.md)), Node-RED first ([plan](../plans/2026-12-25-compatibility-editor-and-packs.md) C5, C6; [probe](../../experiments/foreign-packs/README.md)) | P8 P5 | runtime | L | adapt | investigated | X-23, BUN-01 |
+| X-29 | Live connection to a running host: load, deploy and follow (Node-RED, ComfyUI) | P8 P1 | proto | L | ref | seed | X-01, X-28; needs a security proposal |
 
 ## Census of litegraph users (`USE`)
 
@@ -81,7 +85,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | USE-31 | Share a graph through a compressed URL | P9 | ext | S | adapt | seed |
 | USE-32 | Pub/sub nodes between users' graphs | P9 | node | M | adapt | seed |
 | USE-33 | Optimistic save conflicts (ETag / If-Match) | P10 | runtime | S | adapt | seed |
-| USE-34 | Per-node execution trace (→ FLW-16; base: the dispatch tap, `LiteGraph.setDispatchTap`) | P10 | runtime | M | adapt | seed |
+| USE-34 | Per-node execution trace (→ FLW-16; base: the dispatch tap, `LiteGraph.setDispatchTap`) | P10 | runtime | M | adapt | done: `ExecutionTrace` and the Trace panel ([record](../executions/2026-12-30-tool-panels-and-trace.md)); values are not recorded |
 | USE-35 | Runaway-node watchdog and deployment limits | P8 | runtime | M | adapt | seed |
 | USE-36 | Portable-format conformance fixtures for other runtimes | P10 | proto | M | adapt | seed |
 | USE-37 | Graph lint before run | P10 | ext | M | ref | seed |
@@ -333,7 +337,7 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | ID | Idea | Purpose | Kind | Effort | Reuse | Maturity |
 |---|---|---|---|---|---|---|
 | DEV-01 | Coverage report in the gate, with a floor threshold | P10 | runtime | S | — | seed |
-| DEV-02 | Large-graph benchmarks (`runStep` and draw at 1k and 10k nodes) with a regression budget, plus a performance guide | P10 | runtime | M | — | seed |
+| DEV-02 | Large-graph benchmarks (`runStep` and draw at 1k and 10k nodes) with a regression budget, plus a performance guide: [suite](../../tools/bench/README.md), [proposals](../plans/2026-12-30-performance-next.md) | P10 | runtime | M | — | promoted |
 | DEV-03 | Canvas visual-regression snapshots of `editor_build.html` fixtures | P10 | runtime | M | — | seed |
 | DEV-04 | Source maps for `build/` bundles | P10 | runtime | S | — | seed |
 | DEV-05 | Release workflow: version alignment checklist, tag-triggered publish after `npm run check` | P10 | app | S | — | seed |
@@ -397,3 +401,7 @@ From the [2025 improvements ledger](../audits/2026-11-19-improvements-ledger.md)
 | HMD-14 | Socket values that were never computed keep the socket label; hover cards avoid the hovered element and open menus ([plan](../plans/2026-12-18-editor-feedback-tooltips-links-search.md)) | P9 P10 | core | S | — | promoted |
 | HMD-15 | Node families and class hierarchy: operator tables, search variants, documented base classes; greater/less discoverable ([card](cards/HMD-15-node-class-hierarchy.md), [plan](../plans/2026-12-18-node-class-hierarchy.md)) | P9 P10 | core | L | — | sketched |
 | HMD-16 | Editor feedback 2026-12-19: wheel-scrolled menus that fit small screens, custom outputs and output widgets off by default (event outputs fire from a button), a Color widget node, the current link menu on right click, Jump ranking for large graphs ([record](../executions/2026-12-19-editor-menus-custom-outputs.md)) | P9 P10 | core | M | — | done |
+| HMD-17 | Editor feedback 2026-12-24: closer slot click areas, exact names first in search, menu keys skip separators, removing exposed inputs and widgets, a smallest node size, Details and tooltips after a removal, a draft bar that leaves ([record](../executions/2026-12-24-editor-feedback.md)) | P9 P10 | core | M | — | done |
+| HMD-18 | Variables that are easy to switch, rename and find, the missing everyday nodes, better collapsed nodes, controls in Live mode ([plan](../plans/2026-12-24-everyday-nodes-and-live-mode.md), [record](../executions/2026-12-24-everyday-nodes-and-live-mode.md)) | P9 P10 | core | L | — | done |
+| HMD-19 | Editor feedback 2026-12-24 (second batch): property choices of every shape (the Properties menu crashed on functions), Alt + drag clone as a setting, slot colours by declared or resolved type, a larger slot name in hover cards without a placeholder ([record](../executions/2026-12-24-editor-feedback-2.md)) | P9 P10 | core | S | — | done |
+| HMD-20 | Copy values and data out of a graph in view-only and Live mode: text, numbers, paths, images, file contents and whole data packs, to the clipboard or a file ([card](cards/HMD-20-copy-values-out.md)) | P9 P10 | core | M | — | seed |

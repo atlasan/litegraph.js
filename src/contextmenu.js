@@ -150,7 +150,7 @@ export class ContextMenu {
         this.keyboardTarget = root;
         this.previousFocus = this.parentMenu?.previousFocus ?? doc.activeElement;
         let selected;
-        const selectable = () => this.menu_elements.filter((item) => item.do_click && !item.hidden);
+        const selectable = () => this.menu_elements.filter((item) => item.do_click && !item.hidden && !item.classList.contains("separator"));
         const highlight = (item, scroll = false) => {
             selected?.classList.remove("selected");
             selected = item;

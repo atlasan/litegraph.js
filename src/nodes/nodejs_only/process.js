@@ -45,6 +45,8 @@ class NodeProcessInfo {
 LiteGraph.registerNodeType("sys/processInfo", NodeProcessInfo);
 LiteGraph.registerNodeReplacement({ old_type: "server/process/NodeProcessInfo", new_type: "sys/processInfo", auto: true, reason: "renamed in the catalog cleanup (Wave 4e)" });
 
+LiteGraph.declareNodeExecution(["sys/processInfo"], { pure: "volatile" }); // reads the machine when asked
+
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("sys/processInfo", ["node", "sys"]);
 

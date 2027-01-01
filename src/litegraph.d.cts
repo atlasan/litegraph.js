@@ -500,11 +500,20 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     registerPhase(name: string, options?: { order?: number; fixed?: boolean; description?: string }): () => void;
     /** the phases, by order then registration */
     listPhases(): Readonly<PhaseEntry>[];
+    /** what properties can point at outside the graph (C1) */
+    readonly referenceKinds: ReferenceKinds;
+    /** registers a kind that properties declare with `reference: "<name>"` (C1); returns a disposer */
+    registerReferenceKind<V = any, H = any>(name: string, spec?: ReferenceKindSpec<V, H>): () => void;
+    listReferenceKinds(): Readonly<ReferenceKind>[];
     /** fixed-step accumulator for hosts (A2) */
     FixedStepper: typeof FixedStepper;
+    /** a steady timer for graph steps, its presets and the "auto" rate */
+    StepPacer: typeof StepPacer;
     isNodeTypeSupported(type: string, runtime?: Set<string>): boolean;
     getNodeSearchText(type: string): string;
     LGraphNode: typeof LGraphNode;
+    OperatorFamily: typeof OperatorFamily;
+    OperatorNode: typeof OperatorNode;
     LGraphCanvas: typeof LGraphCanvas;
     LGraphGroup: typeof LGraphGroup;
     Subgraph: typeof Subgraph;
@@ -517,6 +526,7 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
      */
     setDispatchTap(tap: DispatchTap | null): DispatchTap | null;
     ExecutionState: typeof ExecutionState;
+    ExecutionTrace: typeof ExecutionTrace;
     RenderLink: typeof RenderLink;
     /** link routers by name: "spline", "linear", "straight", and registered ones */
     linkRouters: LinkRouterRegistry;
@@ -592,8 +602,10 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     execSlotLayoutName(): string | ExecSlotLayout;
     /** declares the execution needs of registered types (in-class form: static def.execution) */
     declareNodeExecution(types: string | string[], execution: NodeExecutionDeclaration): void;
-    /** appends search tags and keywords to registered types (the in-class form is `static tags` / `static keywords`) */
-    declareNodeSearch(types: string | string[], search?: { tags?: string[]; keywords?: string[] }): void;
+    /** appends search tags and keywords to registered types (the in-class form is `static tags` / `static keywords`); `common` sets how basic they are */
+    declareNodeSearch(types: string | string[], search?: { tags?: string[]; keywords?: string[]; common?: number | boolean }): void;
+    /** a definition's `common` as a number from 0 to 1 */
+    normalizeCommon(value: unknown): number;
     /** tags a definition earns from its declarations: pure, volatile, ticks, loop, branches, event */
     deriveNodeTags(def: object, execution: Readonly<NodeExecutionDeclaration> | null): string[];
     /** the modes a node may use under its graph's model */
@@ -763,10 +775,23 @@ export declare class LGraph {
      */
     /** Basic graphs start immediately; graphs with dependencies return a readiness promise. */
     /** With manual scheduling the host calls runStep() for each frame. */
-    start(interval?: number, options?: { manual?: boolean }): void | Promise<boolean>;
-    startAsync(interval?: number, options?: { manual?: boolean }): Promise<boolean>;
+    /** interval: milliseconds between two steps (0: every animation frame, or as often as timers fire); rate: steps per second instead */
+    start(interval?: number, options?: GraphStartOptions): void | Promise<boolean>;
+    startAsync(interval?: number, options?: GraphStartOptions): Promise<boolean>;
+    /** the steps per second of a graph started with a `rate`; null otherwise */
+    readonly step_rate: number | 'max' | null;
+    /** changes the rate of a running graph started with one ("auto" looks at the nodes again); returns the rate it runs at, or null */
+    setStepRate(rate: StepRate): number | 'max' | null;
     whenReady(): Promise<this>;
     hasPendingInitialization(): boolean;
+    /** true while the document is paused */
+    readonly paused: boolean;
+    /** holds the steps and the clock of a running document; events still work */
+    pause(): boolean;
+    /** goes on after pause(), with the time where it stood */
+    resume(): boolean;
+    /** calls an event of this graph, or of the graphs around it, by name; returns how many nodes have the name */
+    callEvent(name: string, values?: Record<string, any>, param?: any): number;
     /** Stops the execution loop of the graph */
     /** dropQueued: clear actions queued for deferred delivery (here and in inner graphs) */
     /** reason: what `graph-stopped` reports (default "stop"; errors report "error") */
@@ -807,6 +832,10 @@ export declare class LGraph {
     runPhase(name: string, timing?: { dt?: number; time?: number }): number;
     /** one info issue per runtime capability the document's nodes need and the runtime lacks (B2) */
     checkCapabilities(options?: { runtime?: Set<string> }): CapabilityIssue[];
+    /** the references their registered kinds find fault with, inner graphs included (C1) */
+    checkReferences(): ReferenceIssue[];
+    /** renames references in place, inner graphs included, as one undo step; returns the properties changed (C1) */
+    remapReferences(kind: string, map: ReferenceMap): number;
     /** the execution model this graph runs under, resolved from the root's config.execution; assigning it is `setExecutionModel(name)` (one undo step; an unknown name throws) */
     executionModel: string;
     /** Returns the reason execution is paused, or null when the requested model is available. */
@@ -814,6 +843,8 @@ export declare class LGraph {
     getExecutionRules(): ExecutionModel;
     /** sets the root's config.execution in one undo step; throws for an unknown model */
     setExecutionModel(name: string): boolean;
+    /** sets the root's config.always_values in one undo step: when ALWAYS nodes show a value that changes within a step ("at-once" in new graphs); the setting LiteGraph.Execution.AlwaysValues can overrule it */
+    setAlwaysValues(choice: 'at-once' | 'next-step'): boolean;
     /** Await asynchronous cleanup returned by stop/removal callbacks. */
     whenIdle(): Promise<this>;
     stopAsync(options?: { dropQueued?: boolean }): Promise<this>;
@@ -986,10 +1017,12 @@ export declare class LGraph {
     subgraphs: Map<string, SubgraphDefinition>;
     /** the outermost graph */
     readonly rootGraph: LGraph;
+    /** set by a host that runs a copy of this document: says whether another root graph is such a copy. Execution traces then record it too. */
+    isRunningCopy?: (other: LGraph) => boolean;
     /** adds the definitions of instances the root registry does not know yet; sync: also take instances edited since their last sync */
     registerSubgraphDefinitions(options?: { sync?: boolean }): void;
     /** inserts a subgraph node for a definition (or a registry id): a copy with a new id, or linked; one undo step */
-    insertDefinition(definition: SubgraphDefinition | string, options?: { pos?: ArrayLike<number>; linked?: boolean; definitions?: SubgraphDefinition[] }): Subgraph;
+    insertDefinition(definition: SubgraphDefinition | string, options?: { pos?: ArrayLike<number>; linked?: boolean; definitions?: SubgraphDefinition[]; /** renames references inside; a linked definition is then copied (C1) */ references?: ReferenceMaps }): Subgraph;
     /** inserts a blueprint (a definition, or a document with definitions.subgraphs) as a copy */
     insertBlueprint(json: object, options?: { pos?: ArrayLike<number> }): Subgraph;
     /** the node at a path from the root graph ("3:7:2"), or null */
@@ -1035,7 +1068,7 @@ export declare class LGraph {
      * with issues is emitted as `load-report`.
      */
     /** inserts a fragment (LGraphCanvas.serializeSelection) with fresh ids, one undo step; without `pos` it keeps its places */
-    insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number> | null, options?: { connectUnselected?: boolean; canvas?: LGraphCanvas | null }): { nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
+    insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number> | null, options?: { connectUnselected?: boolean; canvas?: LGraphCanvas | null; /** renames references in what is inserted (C1) */ references?: ReferenceMaps }): { nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
     configureValidated(data: unknown, options?: GraphValidationOptions & CompatibilityImportOptions & { source?: string; keep_old?: boolean }): ConfigureValidatedResult;
     /** loads a file or URL, validated as the setting `LiteGraph.Loader.OnOpen` says */
     load(url: string | Blob, callback?: (result: ConfigureValidatedResult | { ok: true; error: boolean; report: null }) => void): void;
@@ -1102,6 +1135,16 @@ export declare class LGraphNode {
     getAutoInputWidgetsVisible(): boolean;
     getAutoInputWidget(slot: INodeInputSlot): IWidget | null;
     static inputProperties?: Record<string, string>;
+    /** Properties an output gives out unchanged, as `{ property: "output name" }`: shown before the first run, and set when the node is added for an input that has a value. */
+    static outputProperties?: Record<string, string>;
+    /** the value an input has without its link: its control's or bound property's */
+    getInputLocalValue(slot: number | INodeInputSlot): unknown;
+    /** the property an output gives out unchanged (outputProperties, or bound to the output), or null */
+    getOutputProperty(index: number): string | null;
+    /** what a connected input shows in the editor; execution reads getInputData */
+    getConnectedValue(index: number): unknown;
+    /** whether addWidgetInput would give the widget an input that takes a link of this type */
+    canAddWidgetInput(widget: IWidget, type: SlotType): boolean;
     /** Resolves when initialization and declared library loading complete. */
     ready: Promise<this>;
     initialization_state: "loading" | "ready" | "error";
@@ -1208,6 +1251,10 @@ export declare class LGraphNode {
     /** sets the execution status; null clears it */
     setExecutionStatus(status: ExecutionStatus | null, message?: string): ExecutionStateMessage | null;
     getTitle(): string;
+    /** the title a rename starts from: the title, or the property a type names in `static titleProperty` */
+    getEditableTitle(): string;
+    /** renames the node: its title, or the property its type shows as the title */
+    setEditableTitle(title: string): void;
     /** Optional custom summary in place of a collapsed control. */
     getCollapsedText?(): string;
     /** sets the value of a property */
@@ -1254,6 +1301,8 @@ export declare class LGraphNode {
     getOutputValue<T = any>(slot: number | string): T | undefined;
     /** the host context of the root graph (graph.host), or null (A3) */
     getHost<T = unknown>(): T | null;
+    /** what a property points at: its value resolved by the reference kind it declares, else the value (C1) */
+    getReference<T = any>(name: string): T;
     /** the fault the isolate error policy set, or null (A4) */
     readonly fault: Readonly<{ error: unknown; phase: string | null; time: number }> | null;
     /** the value an input falls back to when its wire goes: the saved property, also while the wire drives it */
@@ -1425,6 +1474,18 @@ export declare class LGraphNode {
     attachSlotWidget(input: boolean, index: number, options?: { widget?: IWidget; type?: string; value?: unknown }): IWidget | null;
     exposeSlotValue(input: boolean, name: string, widget?: IWidget, slotType?: string): INodeInputSlot | INodeOutputSlot | null;
     bindPropertyWidget(property: string, widget?: IWidget): IWidget | null;
+    /** the slot a property or widget is exposed through, or null */
+    getExposedSlot(input: boolean, name: string, widget?: IWidget): INodeInputSlot | INodeOutputSlot | null;
+    /** removes the slot exposeSlotValue added, with its links; false for a slot of the node type */
+    unexposeSlotValue(input: boolean, name: string, widget?: IWidget): boolean;
+    /** true when a property's widget was added in the editor */
+    isPropertyWidgetRemovable(property: string): boolean;
+    /** removes the widget bindPropertyWidget added; the property keeps its value */
+    removePropertyWidget(property: string): boolean;
+    /** how far the node can be shrunk by hand: `flags.resize_limit`, else the setting `LiteGraph.Node.ResizeLimit` */
+    getResizeLimit(): "free" | "slots" | "content";
+    /** the smallest size a resize by hand may give, or null for no limit */
+    getMinResize(limit?: "free" | "slots" | "content"): number[] | null;
     /** adds an input on the widget's row; while linked the widget is disabled and the link drives it */
     addWidgetInput(widgetOrName: IWidget | string, type?: string): INodeInputSlot | null;
     /** the linked input's data when connected, else the widget value */
@@ -1445,10 +1506,15 @@ export declare class LGraphNode {
         margin?: number,
         skipTitle?: boolean
     ): boolean;
-    /** checks if a point is inside a node slot, and returns info about which slot */
+    /** how far around its drawing a slot is hit, in graph units (setting `LiteGraph.Canvas.SlotHitMargin`) */
+    static slotHitMargin(): number;
+    /** the box a slot is drawn in, relative to its connection point: [left, top, right, bottom] */
+    getSlotDrawBounds(isInput: boolean, slot: INodeSlot, out?: number[]): number[];
+    /** the nearest slot whose drawing, grown by `margin` graph units (default: the setting `LiteGraph.Canvas.SlotHitMargin`), holds the point */
     getSlotInPosition(
         x: number,
-        y: number
+        y: number,
+        margin?: number
     ): {
         input?: INodeInputSlot;
         output?: INodeOutputSlot;
@@ -1580,6 +1646,11 @@ export declare class LGraphNode {
      */
     onRemoved?(graph: LGraph): void | Promise<void>;
     onStop?(): void | Promise<void>;
+    /** the graph stops, and no node has let go of anything yet */
+    onBeforeStop?(reason: string): void;
+    /** graph.pause() and graph.resume() */
+    onPause?(): void;
+    onUnpause?(): void;
     onStart?(): void;
     onPostConstruct?(): void;
     /**
@@ -1729,6 +1800,10 @@ export interface LGraphEventMap {
     /** a validated load (configureValidated, load, the Editor's drop) refused the data or changed it */
     "load-report": { report: GraphValidationReport; ok: boolean; source: string };
     "node-replaced": { node: LGraphNode; from: string; to: string; dropped: DroppedLink[] };
+    /** before a fragment is inserted (paste, clone, import; root graph): a copy to change, references to rename; cancelable (C1) */
+    "fragment-inserting": { graph: LGraph; fragment: { nodes: object[]; links?: any[]; groups?: object[] }; references: Record<string, ReferenceMap> };
+    /** after it, also when every node was left out (root graph) */
+    "fragment-inserted": { graph: LGraph; nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
     /** one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load */
     "graph-changed": { kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' | 'history' | 'rollback' | 'profile' };
     /** isModified changed */
@@ -1757,6 +1832,10 @@ export interface LGraphEventMap {
     "invalid-data-cleared": { node: LGraphNode; path: string | null; slot: string };
     /** once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) */
     "graph-stopped": { reason: 'stop' | 'error' | string; error?: unknown; node: LGraphNode | null };
+    /** pause() holds the steps and the clock (root graph) */
+    "graph-paused": Record<string, never>;
+    /** resume() goes on where the clock stood (root graph) */
+    "graph-resumed": Record<string, never>;
     /** an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit */
     "event-dropped": { node: LGraphNode | null; path: string | null; reason: EventDropReason; setting?: string; message: string };
     /** the diagnostics store's entries changed (root graph, once per microtask; a repeat report only counts) */
@@ -1863,7 +1942,8 @@ export declare class LinkConnector {
     static rerouteEnd(reroute: Reroute, graph: LGraph, options?: { wholeChain?: boolean }): { node: LGraphNode; slot: number; isOutput: boolean; parentId: number; floating?: LLink } | null;
     /** the slot a drop on the node body would connect to (a free compatible slot first), or -1 */
     findTargetSlot(target: LGraphNode): number;
-    dropOnNode(target: LGraphNode, targetSlot?: number): unknown;
+    /** `widget`: give this widget an input and connect to it */
+    dropOnNode(target: LGraphNode, targetSlot?: number, options?: { keepOriginal?: boolean; widget?: IWidget | null }): unknown;
     /** waypoint reroutes placed during this drag, in the order placed */
     waypoints: Reroute[];
     /** the fixed end's position before the first waypoint */
@@ -2023,6 +2103,14 @@ export declare class LGraphCanvas {
         }
     >;
     static link_type_colors: Record<string, string>;
+    /** a darker shade of a hex colour, as unconnected slots use it */
+    static dimColor(color: string): string;
+    /** whether slots are coloured by type (setting LiteGraph.Canvas.SlotTypeColors) */
+    slotTypeColors(): boolean;
+    /** the fill colour of a slot: its own colours, the palettes by type, then its declared or resolved type's colour */
+    slotFillColor(node: LGraphNode, slot: INodeSlot, isInput: boolean, typeColors?: boolean): string;
+    /** the link colour of a slot's declared or resolved type, or null */
+    slotTypeColor(node: LGraphNode, slot: INodeSlot, isInput: boolean): string | null;
     static gradients: object;
     /** -1 (default): the setting LiteGraph.Search.Limit decides */
     static search_limit: number;
@@ -2399,6 +2487,10 @@ export declare class LGraphCanvas {
     selectNode(node: LGraphNode, add?: boolean): void;
     /** selects several nodes (or adds them to the current selection) */
     selectNodes(nodes?: LGraphNode[], add?: boolean): void;
+    /** selects a node the user added by hand (setting LiteGraph.Canvas.SelectAddedNode) */
+    selectAddedNode(node: LGraphNode, keep?: boolean): void;
+    /** gives a node just connected to an input the value that input had (setting LiteGraph.Canvas.NewNodeTakesValue) */
+    passInputValue(node: LGraphNode, target: LGraphNode, index: number, preset?: Record<string, unknown>): boolean;
     /** removes a node from the current selection */
     deselectNode(node: LGraphNode): void;
     /** removes all nodes from the current selection */
@@ -2418,7 +2510,7 @@ export declare class LGraphCanvas {
     /** the selection as a portable fragment (nodes, links incl. incoming ones, reroute chains, groups) */
     serializeSelection(): { litegraph_fragment: number; nodes: object[]; links: any[]; groups: object[] };
     /** inserts a fragment with fresh ids at pos (graph coordinates), one undo step */
-    insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number>, options?: { select?: boolean; connectUnselected?: boolean }): { nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
+    insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number>, options?: { select?: boolean; connectUnselected?: boolean; references?: ReferenceMaps }): { nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
     /** wraps the selection in a new group, one undo step */
     groupSelected(title?: string): LGraphGroup | null;
     getGroupMenuOptions(group?: LGraphGroup): any[];
@@ -2752,6 +2844,9 @@ export interface LGraphNodeHooks {
     // execution (graph.sendEventToAllNodes dispatches onStart, onStop and other names to every node)
     onStart: [];
     onStop: [];
+    onBeforeStop: [reason: string];
+    onPause: [];
+    onUnpause: [];
     onExecute: [param?: any, options?: ExecutionOptions];
     onAction: [action: string, param: any, options?: ExecutionOptions, slot?: number];
     onAfterExecuteNode: [param?: any, options?: ExecutionOptions];
@@ -3283,6 +3378,8 @@ export interface NodePropertyDefinition {
     default: any;
     type?: string;
     description?: string;
+    /** the kind of thing outside the graph the value points at (LiteGraph.registerReferenceKind) */
+    reference?: string;
     [option: string]: any;
 }
 /** How a slot list grows: `pattern` names the added slots, `#` being their number. */
@@ -3296,6 +3393,8 @@ export interface NodeTypeDefinition {
     search_aliases?: string[];
     tags?: string[];
     keywords?: string[];
+    /** how basic the node is for search: 1 (or true) a primitive, 0.25 an everyday node, 0 (default) the rest */
+    common?: number | boolean;
     capabilities?: string[];
     deprecated?: boolean;
     experimental?: boolean;
@@ -3326,6 +3425,8 @@ export interface NodeDefinition {
     tags: readonly string[];
     /** lower-case searchable synonyms, not shown */
     keywords: readonly string[];
+    /** how basic the node is for search, 0 to 1 (1: a primitive, 0.25: an everyday node) */
+    common: number;
     /** what the type needs from its runtime: "browser", "node", "webgl", "audio", "midi", "dom", "network", "sys", or custom */
     capabilities: readonly string[];
     deprecated: boolean;
@@ -3353,6 +3454,49 @@ export interface NodeDefinition {
 export interface CapabilityEntry { name: string; probe: () => boolean; description: string; builtin: boolean }
 /** A host phase (A2, LiteGraph.registerPhase). */
 export interface PhaseEntry { name: string; order: number; fixed: boolean; description: string }
+/** Old value to new value, for the references of one kind. */
+export type ReferenceMap = Map<any, any> | Record<string, unknown>;
+/** `{kind: map}`; every kind must be registered. */
+export type ReferenceMaps = Record<string, ReferenceMap>;
+export interface ReferenceAbout { node: LGraphNode; /** the property */ name: string }
+export type ReferenceVerdict = void | null | boolean | string | { message: string; severity?: DiagnosticSeverity; fix?: DiagnosticFix };
+/** How values of a kind are renamed, checked, looked up and named (C1, LiteGraph.registerReferenceKind). */
+export interface ReferenceKindSpec<V = any, H = any> {
+    description?: string;
+    /** default: map.get(value), also for each entry of a list; what the map does not know stays */
+    remap?: (value: V, map: Map<any, any>, about: ReferenceAbout) => V;
+    /** nothing or true when it is fine; false or a sentence otherwise. Empty values are not asked about */
+    validate?: (value: V, host: H | null, about: ReferenceAbout) => ReferenceVerdict;
+    resolve?: (value: V, host: H | null, about: ReferenceAbout) => unknown;
+    describe?: (value: V, host: H | null, about: ReferenceAbout) => string | null | undefined;
+    /** lets the user choose one, in the panel editor of `resource` properties */
+    pick?: (ctx: PanelEditorContext) => unknown;
+}
+export interface ReferenceKind {
+    name: string; description: string;
+    remap: NonNullable<ReferenceKindSpec["remap"]>;
+    validate: ReferenceKindSpec["validate"] | null; resolve: ReferenceKindSpec["resolve"] | null;
+    describe: ReferenceKindSpec["describe"] | null; pick: ReferenceKindSpec["pick"] | null;
+}
+export interface ReferenceIssue {
+    code: "invalid-reference"; severity: DiagnosticSeverity;
+    kind: string; property: string; value: unknown;
+    node: LGraphNode; path: string; message: string; fix?: DiagnosticFix;
+}
+/** The registered reference kinds, `LiteGraph.referenceKinds` (C1). */
+export declare class ReferenceKinds {
+    register(name: string, spec?: ReferenceKindSpec): () => void;
+    get(name: string): Readonly<ReferenceKind> | null;
+    list(): Readonly<ReferenceKind>[];
+    /** the properties of a node that declare a registered kind */
+    of(node: LGraphNode): { name: string; value: unknown; kind: Readonly<ReferenceKind> }[];
+    /** see LGraph.checkReferences */
+    check(graph: LGraph): ReferenceIssue[];
+    /** see LGraphNode.getReference */
+    resolve(node: LGraphNode, name: string): any;
+    /** a reference as text for people */
+    describe(node: LGraphNode, name: string): string;
+}
 /** What a node error does (A4, root config.on_error). */
 export type ErrorPolicy = 'stop' | 'isolate' | 'continue';
 /** What a node does with data it cannot use; `keep` is for old documents of a type that kept its last result. */
@@ -3425,6 +3569,32 @@ export declare class FixedStepper {
     readonly alpha: number;
     reset(): void;
 }
+/** steps per second, "max" (as often as timers fire) or "auto" (what the graph's nodes need) */
+export type StepRate = number | 'max' | 'auto';
+export interface GraphStartOptions {
+    /** the host drives the steps (runStep, step) */
+    manual?: boolean;
+    /** steps per second; takes the place of `interval` */
+    rate?: StepRate;
+}
+/** Calls a function at a steady rate, without drift; late steps are dropped, not made up for. */
+export declare class StepPacer {
+    constructor(onStep: () => void, rate?: number | 'max');
+    /** the presets: 240, 180, 120, 90, 72, 60, 30 */
+    static readonly RATES: readonly number[];
+    /** the rate a setting means (strings too); throws a TypeError for anything else */
+    static normalize(value: unknown): StepRate;
+    /** what "auto" gives: the lowest preset at which no node loses work, or "max" */
+    static rateFor(graph: LGraph): number | 'max';
+    /** the steps per second the graph's nodes need; Infinity when one cannot tell */
+    static needOf(graph: LGraph): number;
+    onStep: () => void;
+    readonly running: boolean;
+    /** can be set while running */
+    rate: number | 'max';
+    start(): void;
+    stop(): void;
+}
 /** What a node type needs from the execution model (Wave 6). Undeclared types are valid everywhere and start ALWAYS. */
 export interface NodeExecutionDeclaration {
     /** per model: false = not valid there; or its default mode and valid modes */
@@ -3437,6 +3607,8 @@ export interface NodeExecutionDeclaration {
     emit?: 'immediate';
     /** needs the step loop (Timer, Delay): never re-run by a pull */
     ticks?: boolean;
+    /** steps per second it needs, or a function of the node: an "auto" step rate is at least this (default 60) */
+    rate?: number | ((node: any) => number);
     /** safe to re-run: ON_REQUEST by default under "ancestors". `true`: deterministic, run again only when its
      * inputs, properties or graph changed; `"volatile"`: reads time, randomness or outside state, run once per call scope */
     pure?: boolean | 'volatile';
@@ -3446,12 +3618,17 @@ export interface NodeExecutionDeclaration {
     branches?: boolean;
     /** a loop: checkExecution reports it without a body */
     loop?: boolean;
+    /** its actions (all, or those of the named inputs) change a value it holds. Give the node a `publishHeld()`
+     * that sets its outputs, and they follow at once; without it they follow when the node runs next, and
+     * checkExecution reports it when a loop changes and reads it. A data cycle through such a node is a
+     * running value, not an error */
+    holds?: boolean | readonly string[];
     /** action inputs delivered immediately even under deferred models ("break") */
     immediate_inputs?: readonly string[];
     /** the host phases the node runs in (LiteGraph.registerPhase): it implements onPhase(name, context) (A2) */
     phases?: readonly string[];
 }
-export interface ExecutionIssue { node: LGraphNode; path: string | null; code: 'invalid-model' | 'invalid-mode' | 'ticks-not-stepped' | 'on-request-emitter' | 'loop-without-body' | 'pure-always' | 'volatile-loop-input' | 'unknown-phase'; message: string }
+export interface ExecutionIssue { node: LGraphNode; path: string | null; code: 'invalid-model' | 'invalid-mode' | 'ticks-not-stepped' | 'on-request-emitter' | 'loop-without-body' | 'pure-always' | 'volatile-loop-input' | 'stale-in-loop' | 'unknown-phase'; message: string; fix?: DiagnosticFix }
 export interface ExecutionReport { model: string; issues: ExecutionIssue[] }
 
 /** A pack manifest: plain data, never code (see LiteGraph.packs). */
@@ -3548,6 +3725,24 @@ export interface PackOffer {
     offered: boolean;
 }
 
+/**
+ * What a pack's `setup` gets (B3). Everything registered through it, now or later, goes when the pack is
+ * unregistered or registered again; after that its functions do nothing.
+ */
+export interface PackSetupContext extends Readonly<Pick<LiteGraphClass, "registerNodeType" | "registerCapability" | "registerPhase" | "registerReferenceKind"
+    | "registerValueType" | "registerNodeReplacement" | "registerExtension" | "registerPanelEditor" | "registerPanelSection">> {
+    readonly manifest: Readonly<PackManifest>;
+    readonly host: LiteGraphClass;
+    /** adds a cleanup of your own; the returned function runs it early */
+    readonly track: (dispose: () => void) => () => void;
+    /** undefined once the pack is gone */
+    readonly defineNodeType: (...args: Parameters<LiteGraphClass["defineNodeType"]>) => ReturnType<LiteGraphClass["defineNodeType"]> | undefined;
+    readonly registerSearchProvider: (provider: NodeSearchProvider) => () => void;
+    readonly registerLinkStyle: (name: string, resolver: LinkStyleResolver) => () => void;
+    readonly registerLinkRouter: (name: string, router: LinkRouter) => () => void;
+    readonly registerLayout: (name: string, engine: LayoutEngine) => () => void;
+    readonly registerFlavor: (flavor: PackFlavor) => () => void;
+}
 export declare class PackRegistry {
     constructor(host: object);
     static compareVersions(a: string, b: string): number;
@@ -3556,8 +3751,8 @@ export declare class PackRegistry {
     static isMissingNodePlaceholder(node: LGraphNode): boolean;
     static storedNodeType(node: LGraphNode): string;
     static replaceNodeInGraph(graph: LGraph, node: LGraphNode, mapping: NodeReplacementMapping): { node: LGraphNode; dropped: DroppedLink[] };
-    /** registers a pack; node types registered by setup belong to it; refused when incompatible unless LiteGraph.Packs.AllowIncompatible */
-    register(manifest: PackManifest, setup?: (ctx: { manifest: Readonly<PackManifest>; registerNodeType: (type: string, cls: Function) => void }) => unknown): () => void;
+    /** registers a pack; what setup registers through ctx belongs to it; refused when incompatible unless LiteGraph.Packs.AllowIncompatible */
+    register(manifest: PackManifest, setup?: (ctx: PackSetupContext) => unknown): () => void;
     /** attributes registrations to a pack until close (built-in node files) */
     open(manifest: PackManifest | string): Readonly<PackManifest>;
     close(id?: string): void;
@@ -3621,7 +3816,7 @@ export declare class ExecutionState {
     static clear(graph: LGraph): void;
 }
 
-export type EventDropReason = 'reentry' | 'refreshing' | 'no-handler' | 'mode' | 'stopped-queue' | 'max-passes' | 'max-depth' | 'cycle' | 'once-per-frame';
+export type EventDropReason = 'reentry' | 'refreshing' | 'no-handler' | 'mode' | 'stopped-queue' | 'max-passes' | 'max-depth' | 'cycle' | 'once-per-frame' | 'no-event' | 'unbound';
 export interface ExecutionModelRules {
     /** "immediate": actions run when sent; "deferred": actions to nodes that execute wait for their turn */
     delivery?: 'deferred' | 'immediate';
@@ -3657,6 +3852,12 @@ export declare class ExecutionEngine {
     static rulesFor(graph: LGraph): ExecutionModel | { name: 'legacy'; legacy: true; title: string };
     /** pulls a node's ON_REQUEST data ancestors (memo per call scope or, for deterministic pure nodes, per data and property version) */
     static pull(node: LGraphNode): void;
+    /** the same for an event that reaches the node: with values at once, its deterministic ALWAYS ancestors are refreshed too */
+    static pullForEvent(node: LGraphNode): void;
+    /** whether ALWAYS nodes show a value in the step that changes it: the setting LiteGraph.Execution.AlwaysValues, else the document's config.always_values */
+    static valuesAtOnce(graph: LGraph): boolean;
+    /** true for an ALWAYS node that an event refreshes before it reads it */
+    static refreshedByEvents(node: LGraphNode): boolean;
     static ensureFresh(node: LGraphNode): void;
     /** the current call scope id (`call_3/7.s1/5.i2`), or null outside any run; outside legacy it is the `action_call` */
     static readonly scopeId: string | null;
@@ -3670,6 +3871,10 @@ export declare class ExecutionEngine {
     static isDeterministic(node: LGraphNode): boolean;
     /** a property edit: bumps the node's property version (setProperty calls it) */
     static touch(node: LGraphNode): void;
+    /** skips On Request nodes that nothing before them changed (setting LiteGraph.Execution.SkipUnchanged, off) */
+    static skipUnchanged: boolean;
+    /** runs the pure Always nodes of a graph on request while it stays as saved: save it within `asSaved` */
+    static runPureOnRequest(graph: LGraph): { readonly nodes: LGraphNode[]; asSaved<T>(fn: () => T): T; restore(): void };
     /** true for an ACTION input marked `refresh: true` */
     static isRefreshInput(input: INodeInputSlot | null | undefined): boolean;
     /** whether the Inputs menu offers a refresh input (an ON_REQUEST node without one, outside legacy) */
@@ -3798,6 +4003,59 @@ export declare class NodeDefinitions {
     static createClass(LiteGraph: object, type: string, def: NodeTypeDefinition, methods?: NodeTypeMethods): new (title?: string) => LGraphNode;
     static freeze<T>(value: T): Readonly<T>;
     static compare(LiteGraph: object, type: string): string[];
+}
+export type OperatorFunction = (a: any, b: any, ...rest: any[]) => any;
+export interface Operator {
+    run: OperatorFunction;
+    /** a searchable name, e.g. "Greater than" */
+    label?: string;
+    /** other searchable words */
+    aliases?: readonly string[];
+    /** write the title as `max(A,B)` instead of `A max B` */
+    call?: boolean;
+    /** runs in saved graphs, and is not offered */
+    hidden?: boolean;
+}
+/** Events called by name, in the nearest graph that has the name (see LGraph.callEvent). A receiver gets the action `receive`. */
+export declare class NamedEvents {
+    static add(graph: LGraph, node: LGraphNode): void;
+    static remove(graph: LGraph, node: LGraphNode): void;
+    static in(graph: LGraph): LGraphNode[];
+    static find(graph: LGraph, name: string, accepts?: (node: LGraphNode) => boolean): LGraphNode[];
+    static names(graph: LGraph, accepts?: (node: LGraphNode) => boolean): string[];
+    static call(graph: LGraph, name: string, values?: Record<string, any>, param?: any): number;
+    static deliver(node: LGraphNode, values?: Record<string, any>, param?: any): boolean;
+}
+/** The operators of a node, by the id a graph saves (see OperatorNode). */
+export declare class OperatorFamily {
+    constructor(operators: Record<string, OperatorFunction | Operator>, options?: { unknown?: OperatorFunction });
+    readonly operators: Record<string, Readonly<Operator>>;
+    /** the ids on offer, in order */
+    readonly values: string[];
+    /** the function of every id, hidden ones too */
+    readonly funcs: Record<string, OperatorFunction>;
+    readonly unknown: OperatorFunction;
+    has(id: string): boolean;
+    /** the function of an id, or `unknown` */
+    find(id: string): OperatorFunction;
+    title(id: string): string;
+    /** the definition of the `OP` property; throws when the default is not on offer */
+    property(value: string, description?: string): NodePropertyDefinition;
+    /** labels and aliases, for the `keywords` of a definition */
+    words(): string[];
+    /** a new family with these operators added or replaced */
+    extend(operators: Record<string, OperatorFunction | Operator>, options?: { unknown?: OperatorFunction }): OperatorFamily;
+}
+/** Base class of nodes whose `OP` property picks what they do to A and B. Set `static operators` and `static def`. */
+export declare class OperatorNode extends LGraphNode {
+    static operators: OperatorFamily;
+    /** the label of the operator list on the node; null keeps OP in Details only */
+    static operatorLabel: string | null;
+    static inputProperties: Record<string, string> | undefined;
+    static def: NodeTypeDefinition;
+    constructor(title?: string);
+    /** draws the operator in the middle of the node, for onDrawBackground */
+    drawOperator(ctx: CanvasRenderingContext2D, font?: string): void;
 }
 export type NodeProfileAction = 'setup' | 'profile' | 'create' | 'delete' | 'clone' | 'connect' | 'edit' | 'expose'
     | 'paste' | 'drop' | 'import' | 'export' | 'template' | 'run' | 'trigger';
@@ -3982,7 +4240,13 @@ export declare class BaseWidget<TValue = any, TOptions = any> {
     static clampToOptions(value: number, options: { min?: number; max?: number }): number;
 }
 export declare class ButtonWidget extends BaseWidget {}
-export declare class ToggleWidget extends BaseWidget<boolean> {}
+export declare class ToggleWidget extends BaseWidget<boolean> {
+    /** whether booleans are drawn as a switch (setting LiteGraph.Widget.ToggleStyle) */
+    static readonly asSwitch: boolean;
+    static isToggle(widget: { type?: unknown }): boolean;
+    /** draws an on/off switch with its left top corner at x, y; returns its width */
+    static drawSwitch(ctx: CanvasRenderingContext2D, x: number, y: number, height: number, on: boolean): number;
+}
 export declare class SliderWidget extends BaseWidget<number> {}
 export declare class NumberWidget extends BaseWidget<number> {
     onWheel(direction: number, commit: (value: number) => void): void;
@@ -4034,7 +4298,8 @@ export interface PanelEditor {
 /** A section added to a side panel (see LiteGraph.registerPanelSection). */
 export interface PanelSectionDefinition {
     id: string;
-    panel: "node" | "options";
+    /** "selection": the panel for several selected items (extension litegraph.selection_inspector) */
+    panel: "node" | "selection" | "options";
     title?: string;
     /** options panel: "graph", "canvas", "settings" (default) or a new tab id */
     tab?: string;
@@ -4042,7 +4307,7 @@ export interface PanelSectionDefinition {
     order?: number;
     collapsed?: boolean;
     when?(target: any, ctx: object): boolean;
-    render(section: HTMLDetailsElement, ctx: { panel: PanelElement; section: HTMLDetailsElement; node?: LGraphNode; graph?: LGraph; canvas?: LGraphCanvas; tab?: string }): void;
+    render(section: HTMLDetailsElement, ctx: { panel: PanelElement; section: HTMLDetailsElement; node?: LGraphNode; items?: any[]; graph?: LGraph; canvas?: LGraphCanvas; tab?: string }): void;
 }
 export interface CanvasOptionInfo {
     label?: string;
@@ -4124,6 +4389,21 @@ export declare class PanelBuilder {
     static create(title: string, options?: PanelOptions & { canvas?: LGraphCanvas }): PanelElement;
     static watchDismissal(root: HTMLElement, close: () => void): () => void;
     static highlight(el: HTMLElement | null, query: string): void;
+    /** how a panel edits a graph: one undo step per edit or drag; fn returning false changed nothing */
+    static editSession(canvas: LGraphCanvas, getGraph: () => LGraph | null, subject?: unknown): {
+        edit(label: string, fn: () => unknown): void;
+        /** a drag in progress; commit ends it */
+        preview(label: string, fn: () => unknown): void;
+        commit(label: string, fn: () => unknown): void;
+        dispose(): void;
+    };
+    /** draws the sections registered for a panel (LiteGraph.registerPanelSection) */
+    static renderSections(panel: PanelElement, name: "node" | "selection" | "options", context: Record<string, any>): void;
+    /** the connected input that drives a property, if any */
+    static linkedPropertyInput(node: LGraphNode, name: string): INodeInputSlot | undefined;
+    /** a node's outline by name: default, box, round, circle or card */
+    static shapeName(node: LGraphNode): string;
+    static downloadSettings(file: object, filename: string): void;
     /** builds the graph options panel of a canvas */
     static showGraphOptions(canvas: LGraphCanvas): PanelElement;
     /** downloads the settings as a .lgsettings.json file (changed values only by default) */
@@ -4135,6 +4415,10 @@ export declare class PanelBuilder {
     /** builds the node details panel */
     static showNode(canvas: LGraphCanvas, node: LGraphNode): PanelElement;
     static extraEditors(): Record<string, PanelEditor>;
+    /** choices of any shape LiteGraph allows (array, enum object, function, built-in source name) as `{value, label}`; never throws */
+    static normalizeChoices(source: unknown, ctx?: { target?: LGraphNode; name?: string; options?: object }): { value: string; label: string }[];
+    /** offers `choices` (any shape `normalizeChoices` takes) while typing in `input` */
+    static suggest(input: HTMLInputElement, choices: unknown, ctx?: { target?: LGraphNode; name?: string; options?: object }): void;
 }
 /** Places panels: docking side and width (settings LiteGraph.Panel.Side / Width), resize handle. */
 export declare class PanelHost {
@@ -4408,6 +4692,8 @@ export interface NodeSearchRankState {
     /** the definition of the node a link comes from */
     source: NodeDefinition | null;
     usage: NodeSearchUsageSnapshot;
+    /** points of a primitive; 0 when LiteGraph.Search.CommonFirst is off */
+    common: number;
     rankers: Array<{ id: string; rank(def: NodeDefinition, state: NodeSearchRankState): number; weight: number }>;
 }
 /** Favourites, recents (the palette's settings) and frecency counts (LiteGraph.Search.Usage); LiteGraph.nodeSearch.usage. */
@@ -4479,6 +4765,8 @@ export interface NodeSearchResult {
     provider?: string; item?: NodeSearchItem;
     /** matched character ranges of the title */
     ranges: Array<[number, number]>;
+    /** the definition's `common`, and the share of the words that match the node's own name (set while common nodes rank) */
+    common?: number; named?: number;
     /** with a context: the slot to connect (index -1 when only its type is known), null in the "other" group */
     slot?: Readonly<NodeSearchSlot> | null;
     /** with several contexts: the slot for each (null where it does not connect) */
@@ -4524,7 +4812,7 @@ export declare class NodeSearch {
     /** adds a `prefix:value` filter; built-ins cannot be replaced */
     registerQueryPrefix(prefix: string, spec: { describe?: string; match(def: NodeDefinition, value: string, context: NodeSearchPrefixContext): boolean; values?(): string[] }): () => void;
     listQueryPrefixes(): Array<{ prefix: string; describe: string; builtin: boolean; values: string[] | null }>;
-    /** default weights: per field (title, type, aliases, tags, keywords, category, pack, description); points for `context` (per slot grade), `sameCategory`, `samePack`, `favorite`, `recent`, `frequent`; penalties `deprecated`, `experimental` */
+    /** default weights: per field (title, type, aliases, tags, keywords, category, pack, description); points for `context` (per slot grade), `sameCategory`, `samePack`, `favorite`, `recent`, `frequent`, `common`; penalties `deprecated`, `experimental` */
     static readonly WEIGHTS: Readonly<Record<string, number>>;
     /** named weight sets: balanced, strict (no fuzzy, no habits), habit */
     static readonly PRESETS: Readonly<Record<string, Readonly<{ fuzzy?: NodeSearchFuzzy; weights: Readonly<Record<string, number>> }>>>;
@@ -4641,6 +4929,57 @@ export interface DiagnosticInput {
     fix?: DiagnosticFix;
     data?: unknown;
 }
+/** One call of a node, or one that was refused (kind "dropped", with its reason). Times in ms. */
+export interface ExecutionTraceEntry {
+    seq: number;
+    kind: 'execute' | 'action' | 'dropped';
+    /** see LGraphNode.getPath */
+    path: string;
+    title: string;
+    type: string;
+    /** the call scope it ran in; null under the legacy model */
+    scope: number | string | null;
+    /** 1: called by the step or the host; 2 and more: called by another node */
+    depth: number;
+    start: number;
+    /** with the nodes it called */
+    ms: number;
+    /** without the nodes it called */
+    selfMs: number;
+    error: unknown;
+    reason?: string;
+    message?: string;
+}
+/** What one node did since the trace was cleared. */
+export interface ExecutionTraceRow {
+    path: string; title: string; type: string;
+    executions: number; actions: number; dropped: number; errors: number;
+    ms: number; selfMs: number; maxMs: number; lastMs: number;
+}
+/** Records which nodes of a document run, in what order, for how long and with what error. Costs nothing until start(). */
+export declare class ExecutionTrace {
+    static DEFAULT_LIMIT: number;
+    constructor(graph: LGraph, options?: { limit?: number; dropped?: boolean; copies?: boolean });
+    readonly graph: LGraph;
+    dropped: boolean;
+    /** also record the graphs `graph.isRunningCopy` accepts */
+    copies: boolean;
+    /** the most entries kept; the summary counts all */
+    limit: number;
+    readonly recording: boolean;
+    /** entries since the last clear, also those no longer kept */
+    readonly total: number;
+    /** changes with every entry, start, stop and clear */
+    readonly version: number;
+    start(): this;
+    stop(): this;
+    clear(): void;
+    /** oldest first, in the order the calls ended */
+    entries(): ExecutionTraceEntry[];
+    /** one row per node, the highest first */
+    summary(sort?: 'selfMs' | 'ms' | 'maxMs' | 'executions' | 'actions' | 'errors' | 'dropped'): ExecutionTraceRow[];
+    toJSON(): { limit: number; total: number; summary: ExecutionTraceRow[]; entries: Array<Omit<ExecutionTraceEntry, 'error'> & { error: string | null }> };
+}
 /** A stored diagnostic. */
 export interface DiagnosticEntry extends DiagnosticInput {
     readonly id: number;
@@ -4655,8 +4994,8 @@ export interface DiagnosticEntry extends DiagnosticInput {
 export type DiagnosticProvider = (graph: LGraph) => Iterable<DiagnosticInput>;
 /**
  * The diagnostics store of a document (host runtime contract C4), `graph.diagnostics`. Fed by node-error,
- * event-dropped, load-report and dropped links (`load`), and by the providers `missing-nodes`, `execution`
- * and `capabilities`, rerun after document changes. Nothing is collected until it is first read.
+ * event-dropped, load-report and dropped links (`load`), and by the providers `missing-nodes`, `execution`,
+ * `capabilities` and `references`, rerun after document changes. Nothing is collected until it is first read.
  */
 export declare class GraphDiagnostics {
     static readonly SEVERITIES: readonly DiagnosticSeverity[];

@@ -1,4 +1,201 @@
-import { LiteGraph, LinkConnector, SubgraphDefs } from "./litegraph.js";
+import { LiteGraph, ExecutionTrace, LinkConnector, PanelBuilder, PanelHost, SubgraphDefs } from "./litegraph.js";
+/**
+ * What the panels of the bundled extensions share. A canvas shows one tool panel at a time, in the
+ * place of Details and Options. Opening a subgraph or another document keeps it open: it draws again
+ * for what the canvas shows then.
+ */
+
+/**
+ * Opens a tool panel, or closes it when it is the open one and `toggle` is set.
+ * @param {object} canvas
+ * @param {{id: string, title: string, toggle?: boolean, toolbar?: object, every?: number,
+ *   version?: () => *, setup?: (panel: object) => void, render: (panel: object) => void}} def
+ *   `render` fills the panel; panel.refresh() runs it again, never while a field is being edited.
+ *   With `every` (ms) it also runs when `version()` gave another value since the last time.
+ * @returns {object|null} the panel; null without a DOM or when it was closed
+ */
+function openToolPanel(canvas, def) {
+    const host = canvas?.canvas?.parentNode;
+    if (!host || typeof canvas.createPanel !== "function") return null;
+    const same = canvas.tool_panel?.panel_id === def.id ? canvas.tool_panel : null;
+    if (same) {
+        if (def.toggle) same.close();
+        else same.refresh();
+        return def.toggle ? null : same;
+    }
+    canvas.closePanels();
+    const panel = canvas.createPanel(def.title, {
+        closable: true,
+        id: def.id,
+        window: canvas.getCanvasWindow?.(),
+        onClose() {
+            if (canvas.tool_panel === panel) canvas.tool_panel = null;
+        },
+    });
+    canvas.tool_panel = panel;
+    panel.id = `${def.id}-panel`;
+    panel.classList.add("settings", "lg-tool-panel");
+    if (def.toolbar) panel.addToolbar(def.toolbar);
+    const doc = panel.ownerDocument;
+    const editing = () => panel.contains(doc.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(doc.activeElement.tagName) && doc.activeElement !== panel.search_input;
+    let drawn;
+    panel.refresh = () => {
+        const scroll = panel.content.scrollTop;
+        panel.clear();
+        panel.footer.replaceChildren();
+        // what comes before the first section goes here, above it
+        panel._target = toolElement(panel, "div", "lg-tool-head");
+        panel.content.insertBefore(panel._target, panel.empty_element);
+        def.render(panel);
+        panel.applyFilter();
+        panel.content.scrollTop = scroll;
+        drawn = def.version?.();
+    };
+    let queued = false;
+    /** refresh() once after this turn, and only when nobody is typing in the panel */
+    panel.refreshSoon = () => {
+        if (queued) return;
+        queued = true;
+        queueMicrotask(() => {
+            queued = false;
+            if (canvas.tool_panel === panel && !editing()) panel.refresh();
+        });
+    };
+    def.setup?.(panel);
+    panel.refresh();
+    if (def.every) {
+        // a redraw between press and release would swallow the click
+        let pressed = false;
+        const press = (event) => {
+            pressed = event.type === "pointerdown";
+        };
+        for (const type of ["pointerdown", "pointerup", "pointercancel"]) doc.addEventListener(type, press, true);
+        const timer = setInterval(() => {
+            if (!pressed && def.version() !== drawn && !editing()) panel.refresh();
+        }, def.every);
+        panel.addDisposer(() => {
+            clearInterval(timer);
+            for (const type of ["pointerdown", "pointerup", "pointercancel"]) doc.removeEventListener(type, press, true);
+        });
+    }
+    panel.addDisposer(canvas.events?.on("canvas-graph-changed", panel.refreshSoon));
+    panel.addDisposer(canvas.events?.on("disposed", () => panel.close()));
+    PanelHost.place(panel, host);
+    return panel;
+}
+
+/** Closes a tool panel if it is the open one, e.g. when its extension is switched off. */
+function closeToolPanel(canvas, id) {
+    if (canvas?.tool_panel?.panel_id === id) canvas.tool_panel.close();
+}
+
+/** An element with a class and text. */
+function toolElement(panel, tag, className, text) {
+    const el = panel.ownerDocument.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+}
+
+/** A button that runs `run`. */
+function toolButton(panel, text, title, run, className = "lg-btn") {
+    const button = toolElement(panel, "button", className, text);
+    button.type = "button";
+    if (title) button.title = title;
+    button.addEventListener("click", run);
+    return button;
+}
+
+/** A row that sets a combo setting and draws the panel again. */
+function addToolSetting(panel, id, label) {
+    const def = LiteGraph.settings.getDefinition(id);
+    return panel.addRow({
+        name: id,
+        label,
+        value: LiteGraph.settings.get(id),
+        info: {
+            type: "enum",
+            tooltip: def.tooltip,
+            values: Object.fromEntries(def.options.map(({
+                text,
+                value
+            }) => [text, value]))
+        },
+        commit(value) {
+            LiteGraph.settings.set(id, value);
+            setTimeout(() => {
+                if (panel.isConnected) panel.refresh();
+            }, 0);
+        },
+    });
+}
+
+/** Adds a row of your own elements to the open section; `search` is the text the search field finds. */
+function addToolRow(panel, className, search, ...children) {
+    const row = toolElement(panel, "div", `property lg-row ${className}`);
+    row.dataset.order = String(panel._row_counter++);
+    row.dataset.search = String(search).toLowerCase();
+    row.setValue = () => {};
+    row.append(...children);
+    panel._target.append(row);
+    panel._rows.push(row);
+    return row;
+}
+
+/**
+ * Shows a node on the canvas wherever it is in the document: leaves or opens subgraphs as needed,
+ * selects it and brings it into view.
+ * @param {object} canvas
+ * @param {object|string} target a node, or its path (LGraphNode.getPath)
+ * @returns {boolean} false when the document no longer has it
+ */
+function goToNode(canvas, target) {
+    const root = canvas?.graph?.rootGraph;
+    if (!root) return false;
+    const path = typeof target === "string" ? target : target?.getPath?.();
+    const node = root.resolvePath(path);
+    if (!node) return false;
+    // the graphs from the root to the node's own
+    const steps = String(path).split(":").filter(Boolean);
+    const graphs = [root];
+    for (let i = 1; i < steps.length; i++) graphs.push(root.resolvePath(steps.slice(0, i).join(":"))?.subgraph);
+    if (graphs.some((graph) => !graph)) return false;
+    const shown = [...(canvas._graph_stack ?? []), canvas.graph];
+    let same = 0;
+    while (same < graphs.length && shown[same] === graphs[same]) same++;
+    if (same === 0) canvas.setGraph(root); // the canvas was set to an inner graph directly
+    else canvas.closeSubgraphTo(same - 1);
+    for (const graph of graphs.slice(Math.max(1, same))) canvas.openSubgraph(graph);
+    canvas.selectNodes([node]);
+    canvas.revealNodes([node]);
+    return true;
+}
+
+/** The root graph of what a command or canvas shows. */
+const documentOf = (ctx) => ctx?.graph?.rootGraph ?? ctx?.graph ?? ctx?.canvas?.graph?.rootGraph ?? null;
+
+/** Copies text to the clipboard when the page may, and says so on the canvas. */
+function copyToolText(canvas, text, what) {
+    const clipboard = canvas?.getCanvasWindow?.()?.navigator?.clipboard;
+    if (!clipboard?.writeText) return false;
+    clipboard.writeText(text).then(
+        () => canvas.showExecutionNotice(`${what} copied`, 2000),
+        () => canvas.showExecutionNotice(`${what} not copied: the browser refused the clipboard`, 4000));
+    return true;
+}
+
+/** Asks for a name on the canvas; blank input does nothing. */
+function askToolName(canvas, title, value, event, use) {
+    canvas.prompt(title, value, (text) => {
+        const name = String(text ?? "").trim();
+        if (name) use(name);
+    }, event, {
+        type: "string",
+        multiline: false,
+        singleWord: false
+    });
+}
+
 /**
  * EXAMPLE EXTENSION TO AUTOCONNECT SELECTED NODES TO ANOTHER (SINGLE) NODE
  * press "a", then click on the target node: every selected node is auto-connected to it
@@ -859,7 +1056,9 @@ export function showMissingNodesPanel(canvas, graph = canvas?.graph?.rootGraph ?
     panel.addDisposer(graph?.events?.on("configured", close));
     panel.addDisposer(() => {
         if (reportsByCanvas.get(canvas) === panel) reportsByCanvas.delete(canvas);
+        if (canvas.tool_panel === panel) canvas.tool_panel = null;
     });
+    canvas.tool_panel = panel; // one at a time with the other tool panels
     const describe = (entry) => {
         const pack = entry.pack ?
             `${escapeHtml(entry.pack.id)}${entry.pack.version ? "@" + escapeHtml(entry.pack.version) : ""} <i>(${escapeHtml(entry.pack.source === "stamp" ? "saved with the node" : entry.pack.source === "index" ? (entry.pack.installed ? "installed, not active" : "known pack, not installed") : "ComfyUI pack")})</i>` :
@@ -2832,7 +3031,7 @@ export function graphStatusLabel(graph) {
     const engine = LiteGraph.ExecutionEngine;
     const name = engine?.modelNameFor(graph) ?? "legacy";
     const model = engine?.getModel(name);
-    return model?.title ?? name;
+    return (model?.title ?? name) + (graph?.paused ? " (paused)" : "");
 }
 
 function graphStatusEnabled() {
@@ -2848,7 +3047,8 @@ export function drawGraphStatus(canvas, ctx) {
     canvas._graph_status_rect = null;
     const graph = graphStatusRoot(canvas);
     if (!graph || !graphStatusEnabled()) return;
-    const running = graphStatusRunning(graph);
+    const running = graphStatusRunning(graph),
+        color = graph.paused ? "#fc6" : "#5c5";
     const text = graphStatusLabel(graph);
     ctx.save();
     ctx.font = "12px Arial";
@@ -2860,7 +3060,7 @@ export function drawGraphStatus(canvas, ctx) {
     const y = canvas._graph_stack?.length ? 56 : 10;
     ctx.globalAlpha = 0.85;
     ctx.fillStyle = "#222";
-    ctx.strokeStyle = running ? "#5c5" : "#555";
+    ctx.strokeStyle = running ? color : "#555";
     ctx.lineWidth = 1;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x, y, width, GRAPH_STATUS_HEIGHT, 6);
@@ -2868,7 +3068,7 @@ export function drawGraphStatus(canvas, ctx) {
     ctx.fill();
     ctx.stroke();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = running ? "#5c5" : "#888";
+    ctx.fillStyle = running ? color : "#888";
     ctx.beginPath();
     ctx.arc(x + GRAPH_STATUS_PAD + 4, y + GRAPH_STATUS_HEIGHT * 0.5, 4, 0, Math.PI * 2);
     ctx.fill();
@@ -2878,7 +3078,7 @@ export function drawGraphStatus(canvas, ctx) {
     canvas._graph_status_rect = [x, y, width, GRAPH_STATUS_HEIGHT];
 }
 
-/** the menu the chip opens: the models (current one checked), then Start or Stop */
+/** the menu the chip opens: the models (current one checked), then Start, or Pause and Stop */
 export function graphStatusMenu(canvas) {
     const graph = graphStatusRoot(canvas);
     const engine = LiteGraph.ExecutionEngine;
@@ -2892,7 +3092,19 @@ export function graphStatusMenu(canvas) {
             canvas.setDirty(true, true);
         },
     }));
-    items.push(null, graphStatusRunning(graph) ?
+    if (graphStatusRunning(graph)) {
+        const {
+            paused
+        } = graph;
+        items.push(null, {
+            content: paused ? "Resume" : "Pause",
+            callback: () => {
+                paused ? graph.resume() : graph.pause();
+                canvas.setDirty(true, true);
+            }
+        });
+    } else items.push(null);
+    items.push(graphStatusRunning(graph) ?
         {
             content: "Stop",
             callback: () => {
@@ -2933,7 +3145,7 @@ export const graphStatusExtension = {
             });
         }
         ctx.onGraph((graph, scope) => {
-            scope.onEvent("execution-model-changed", () => {
+            for (const event of ["execution-model-changed", "graph-paused", "graph-resumed"]) scope.onEvent(event, () => {
                 for (const canvas of ctx.host.extensions.canvases) {
                     if (graphStatusRoot(canvas) === graph) canvas.setDirty(true, true);
                 }
@@ -2967,6 +3179,1574 @@ export const graphStatusExtension = {
 /** Registers the extension once (the full bundles and the editor load it). */
 export function registerExtension_graphStatus(graphcanvas) {
     if (!LiteGraph.extensions?.has(graphStatusExtension.name)) LiteGraph.registerExtension(graphStatusExtension);
+    if (graphcanvas) LiteGraph.extensions.attachCanvas(graphcanvas);
+}
+
+
+/**
+ * Details for several selected items at once (idea X-14): nodes, groups and reroutes. A field shows
+ * what all items it applies to have in common; where they differ it shows the first one's value and
+ * a "mixed" button that gives that value to all. One edit is one undo step.
+ *
+ * Packs and hosts add fields with registerSelectionField, or a whole section with
+ * LiteGraph.registerPanelSection({panel: "selection", ...}) (ctx.items holds the items).
+ */
+
+const INSPECTOR_ID = "selection";
+const INSPECTOR_FOLLOW = "LiteGraph.Panel.InspectSelection";
+
+/** what an item is: "node", "group" or "reroute"; null for anything else (wires) */
+export function selectionItemKind(item) {
+    if (LiteGraph.LGraphCanvas.isNodeItem(item)) return "node";
+    if (item instanceof LiteGraph.LGraphGroup) return "group";
+    return Array.isArray(item?.pos) && typeof item.isPointInside === "function" && item.id !== undefined ? "reroute" : null;
+}
+
+/** strict, unlike LGraphCanvas.sameValue: 0, false and "" are different values here */
+const inspectorSame = (a, b) => Object.is(a, b) || (!!a && !!b && typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b));
+const paletteOf = (canvas) => canvas.constructor.node_colors ?? {};
+const pinnedNode = (item) => !!item.flags?.pinned;
+
+function moveSelectionItem(item, axis, value) {
+    if (pinnedNode(item)) return false;
+    if (selectionItemKind(item) !== "group") item.pos[axis] = value;
+    else {
+        // a group takes its contents along, as when it is dragged
+        item.recomputeInsideNodes?.();
+        const delta = value - item.pos[axis];
+        item.move(axis ? 0 : delta, axis ? delta : 0);
+    }
+    return true;
+}
+
+/** the built-in fields, in the order shown */
+const SELECTION_FIELDS = [{
+        id: "mode",
+        label: "Mode",
+        kinds: ["node"],
+        info: (nodes) => ({
+            type: "enum",
+            tooltip: "When the nodes run",
+            values: LiteGraph.NODE_MODES.filter((_, mode) => nodes.every((node) => LiteGraph.getValidNodeModes(node).includes(mode))),
+        }),
+        get: (node) => LiteGraph.NODE_MODES[node.mode],
+        set: (node, value) => node.changeMode(LiteGraph.NODE_MODES.indexOf(value)),
+    },
+    {
+        id: "color",
+        label: "Color",
+        kinds: ["node", "group"],
+        info: () => ({
+            editor: "nodecolor",
+            tooltip: "A colour from the canvas palette, for nodes and groups"
+        }),
+        get(item, canvas) {
+            const group = selectionItemKind(item) === "group";
+            const own = group ? item.color : item.color ?? item.bgcolor;
+            if (own === undefined) return "";
+            return Object.keys(paletteOf(canvas)).find((name) => paletteOf(canvas)[name][group ? "groupcolor" : "color"] === own) ?? "custom";
+        },
+        set(item, value, canvas) {
+            const color = paletteOf(canvas)[value];
+            if (value && !color) return false;
+            if (selectionItemKind(item) === "group") {
+                if (color) item.color = color.groupcolor;
+                else delete item.color;
+            } else if (color) {
+                item.color = color.color;
+                item.bgcolor = color.bgcolor;
+            } else {
+                delete item.color;
+                delete item.bgcolor;
+            }
+            return true;
+        },
+    },
+    {
+        id: "shape",
+        label: "Shape",
+        kinds: ["node"],
+        info: () => ({
+            type: "enum",
+            values: LiteGraph.VALID_SHAPES,
+            tooltip: "The nodes' outline"
+        }),
+        get: (node) => PanelBuilder.shapeName(node),
+        set: (node, value) => {
+            node.shape = value;
+        },
+    },
+    {
+        id: "collapsed",
+        label: "Collapsed",
+        kinds: ["node"],
+        info: () => ({
+            type: "boolean",
+            tooltip: "Show only the title bar"
+        }),
+        get: (node) => !!node.flags?.collapsed,
+        set: (node) => {
+            node.collapse(true);
+        },
+    },
+    {
+        id: "pinned",
+        label: "Pinned",
+        kinds: ["node"],
+        info: () => ({
+            type: "boolean",
+            tooltip: "Pinned nodes cannot be moved or resized"
+        }),
+        get: pinnedNode,
+        set: (node, value) => {
+            node.pin(value);
+        },
+    },
+    {
+        id: "font_size",
+        label: "Font size",
+        kinds: ["group"],
+        info: () => ({
+            type: "number",
+            min: 4,
+            max: 256,
+            step: 1,
+            precision: 0,
+            tooltip: "Group title size in graph units"
+        }),
+        get: (group) => group.font_size,
+        set: (group, value) => {
+            group.font_size = value;
+        },
+    },
+    ...["X", "Y"].map((label, axis) => ({
+        id: label.toLowerCase(),
+        label,
+        kinds: ["node", "group", "reroute"],
+        section: "Position and size",
+        info: () => ({
+            type: "number",
+            precision: 0,
+            step: 1,
+            tooltip: `${axis ? "Top" : "Left"} edge in graph units; one value lines the items up. Groups take their contents along; pinned nodes stay.`
+        }),
+        get: (item) => item.pos[axis],
+        set: (item, value) => moveSelectionItem(item, axis, value),
+    })),
+    ...["Width", "Height"].map((label, axis) => ({
+        id: label.toLowerCase(),
+        label,
+        kinds: ["node", "group"],
+        section: "Position and size",
+        info: () => ({
+            type: "number",
+            min: 1,
+            precision: 0,
+            step: 1,
+            tooltip: `${label} in graph units; a node keeps its own smallest size`
+        }),
+        get: (item) => item.size[axis],
+        set(item, value) {
+            if (pinnedNode(item) || item.resizable === false) return false;
+            const size = [item.size[0], item.size[1]];
+            size[axis] = value;
+            if (item.setSize) item.setSize(size);
+            else item.size = size;
+            return true;
+        },
+    })),
+];
+
+/**
+ * Adds a field to the panel for several selected items.
+ * @param {{id: string, label: string, kinds: ("node"|"group"|"reroute")[], section?: string,
+ *   when?: (item: object) => boolean, info: (items: object[]) => object,
+ *   get: (item: object, canvas: object) => *, set: (item: object, value: *, canvas: object) => (void|false)}} field
+ *   `info` is a panel row's info (type, min, max, values, editor, tooltip); `set` returns false when
+ *   it changed nothing. It shows when every selected item of its kinds passes `when`.
+ * @returns {() => void} removes the field
+ */
+export function registerSelectionField(field) {
+    if (!field?.id || !Array.isArray(field.kinds) || typeof field.get !== "function" || typeof field.set !== "function") {
+        throw new TypeError("registerSelectionField: needs id, kinds, get and set");
+    }
+    if (SELECTION_FIELDS.some((known) => known.id === field.id)) throw new Error(`registerSelectionField: ${field.id} is already a field`);
+    SELECTION_FIELDS.push(field);
+    return () => {
+        const index = SELECTION_FIELDS.indexOf(field);
+        if (index >= 0) SELECTION_FIELDS.splice(index, 1);
+    };
+}
+
+/** the properties every selected node has (with no node: every group), of the same type and not hidden */
+function sharedPropertyFields(items) {
+    const ofKind = (kind) => items.filter((item) => selectionItemKind(item) === kind);
+    const nodes = ofKind("node");
+    const owners = nodes.length ? nodes : ofKind("group");
+    if (!owners.length) return [];
+    const infoOf = (item, name) => {
+        const info = item.getPropertyInfo?.(name) ?? {};
+        const value = item.properties[name];
+        return {
+            ...info,
+            type: info.type ?? (value !== null && typeof value === "object" ? "json" : typeof value)
+        };
+    };
+    const names = Object.keys(owners[0].properties ?? {}).filter((name) => owners.every((item) => Object.hasOwn(item.properties ?? {}, name)));
+    return names.flatMap((name) => {
+        const infos = owners.map((item) => infoOf(item, name));
+        if (infos.some((info) => info.hidden || info.type !== infos[0].type)) return [];
+        const linked = owners.some((item) => item.inputs && PanelBuilder.linkedPropertyInput(item, name));
+        const readonly = linked || infos.some((info) => info.readonly);
+        return [{
+            id: name,
+            label: infos[0].label ?? name,
+            items: owners,
+            info: () => ({
+                ...infos[0],
+                default_value: undefined,
+                readonly,
+                ...(linked ? {
+                    editor: "readonly",
+                    tooltip: "At least one of the nodes gets this value from a link"
+                } : {})
+            }),
+            get: (item) => item.properties[name],
+            set(item, value) {
+                const before = item.properties[name];
+                item.setProperty(name, value !== null && typeof value === "object" ? structuredClone(value) : value);
+                return !Object.is(before, item.properties[name]);
+            },
+        }];
+    });
+}
+
+/** the widgets every selected node has, by name and type, that no property stands for */
+function sharedWidgetFields(items) {
+    const nodes = items.filter((item) => selectionItemKind(item) === "node");
+    if (!nodes.length) return [];
+    const own = (node) => (node.widgets ?? []).filter((w) => w?.name && w.type !== "button" && node.isSlotWidgetVisible(w) &&
+        !Object.hasOwn(node.properties ?? {}, w.options?.property ?? w.name));
+    const find = (node, like) => own(node).find((w) => w.name === like.name && w.type === like.type);
+    return own(nodes[0]).filter((widget) => nodes.every((node) => find(node, widget))).map((widget) => {
+        const linked = nodes.some((node) => node.isWidgetLinked?.(find(node, widget)));
+        const options = {
+            ...widget.options
+        };
+        delete options.property;
+        return {
+            id: widget.name,
+            label: widget.label || widget.name,
+            items: nodes,
+            info: () => ({
+                ...options,
+                widget: widget.type === "text" && !options.multiline ? "string" : widget.type,
+                type: widget.type,
+                map_stores: "key",
+                readonly: linked || !!widget.disabled,
+                ...(linked ? {
+                    editor: "readonly"
+                } : {})
+            }),
+            get: (node) => node.getSlotWidgetValue(find(node, widget)),
+            set: (node, value, canvas) => {
+                canvas.applyWidgetValue(node, find(node, widget), value);
+            },
+        };
+    });
+}
+
+/** "3 nodes, 1 group" */
+function selectionSummary(items) {
+    const counts = {
+        node: 0,
+        group: 0,
+        reroute: 0
+    };
+    for (const item of items) counts[selectionItemKind(item)]++;
+    return Object.entries(counts).filter(([, count]) => count).map(([kind, count]) => `${count} ${kind}${count > 1 ? "s" : ""}`).join(", ");
+}
+
+/** the selected items the panel shows: not wires, and nothing that has left the graph (undo) */
+function inspectedItems(canvas) {
+    return canvas.selectedItems.filter((item) => selectionItemKind(item) && (item.graph === undefined || item.graph === canvas.graph));
+}
+
+/** Opens the panel for the selected items. @returns {object|null} the panel */
+export function showSelectionInspector(canvas, {
+    toggle = false
+} = {}) {
+    let updates = [];
+    let session = null;
+    const addField = (panel, field, items) => {
+        const readonly = !!canvas.read_only;
+        const info = field.info?.(items) ?? {};
+        const values = () => items.map((item) => field.get(item, canvas));
+        const write = (value) => {
+            let changed = false;
+            for (const item of items) {
+                if (!inspectorSame(field.get(item, canvas), value) && field.set(item, value, canvas) !== false) changed = true;
+            }
+            const refusal = items.map((item) => item.mode_refusal).find(Boolean);
+            if (refusal && field.id === "mode") canvas.showExecutionNotice(refusal);
+            return changed;
+        };
+        const label = `Edit ${field.label ?? field.id}`;
+        const first = values();
+        const commit = (value) => {
+            session.commit(label, () => write(value));
+            update();
+        };
+        const row = panel.addRow({
+            name: field.id,
+            label: field.label,
+            value: first[0],
+            info: {
+                ...info,
+                readonly: readonly || info.readonly
+            },
+            commit,
+            preview: (value) => session.preview(label, () => write(value)),
+            target: items[0],
+        });
+        const chip = toolButton(panel, "mixed", "", () => commit(field.get(items[0], canvas)), "lg-btn lg-mixed-chip");
+        chip.disabled = readonly || !!info.readonly;
+        row.querySelector(".lg-row-tail").prepend(chip);
+        const update = () => {
+            const now = values();
+            const different = now.filter((value, i) => now.findIndex((other) => inspectorSame(other, value)) === i);
+            const mixed = different.length > 1;
+            row.setValue(now[0]);
+            row.classList.toggle("lg-mixed", mixed);
+            chip.hidden = !mixed;
+            if (mixed) {
+                const shown = different.slice(0, 6).map((value) => (typeof value === "object" ? JSON.stringify(value) : String(value)));
+                chip.title = `${different.length} different values: ${shown.join(", ")}${different.length > 6 ? ", …" : ""}\nClick to give all of them the value shown`;
+            }
+        };
+        update();
+        updates.push(update);
+    };
+    const addFields = (panel, title, fields) => {
+        if (!fields.length) return;
+        panel.addSection(title, {
+            id: title.toLowerCase().replace(/\W+/g, "-")
+        });
+        for (const {
+                field,
+                items
+            }
+            of fields) addField(panel, field, items);
+    };
+    return openToolPanel(canvas, {
+        id: INSPECTOR_ID,
+        title: "Selection",
+        toggle,
+        toolbar: {
+            placeholder: "Search the shared values",
+            modified: false
+        },
+        setup(panel) {
+            session = PanelBuilder.editSession(canvas, () => canvas.graph);
+            panel.addDisposer(session.dispose);
+            let graph = null,
+                timer = null,
+                offs = [];
+            const soon = () => {
+                timer ??= setTimeout(() => {
+                    timer = null;
+                    const items = inspectedItems(canvas);
+                    // undo and load make new nodes: draw for those
+                    if (items.length !== panel.items.length || items.some((item, i) => item !== panel.items[i])) panel.refreshSoon();
+                    else
+                        for (const update of updates) update();
+                }, 30);
+            };
+            const release = () => {
+                for (const off of offs) off();
+                offs = [];
+            };
+            panel.followGraph = () => {
+                if (graph === canvas.graph) return;
+                graph = canvas.graph;
+                release();
+                if (graph) offs = ["changed", "graph-changed", "node-property-changed", "widget-changed"].map((type) => graph.events.on(type, soon));
+            };
+            panel.addDisposer(() => {
+                release();
+                clearTimeout(timer);
+            });
+        },
+        render(panel) {
+            panel.followGraph();
+            updates = [];
+            const items = panel.items = inspectedItems(canvas);
+            if (!items.length) {
+                panel.addNote("Nothing is selected. Select nodes, groups or reroutes to edit what they have in common.", "lg-note");
+                return;
+            }
+            const types = [...new Set(items.filter((item) => selectionItemKind(item) === "node").map((node) => node.type))];
+            panel.addNote(selectionSummary(items), "lg-note lg-selection-summary").title = types.join(", ");
+            const sections = new Map();
+            for (const field of SELECTION_FIELDS) {
+                const of = items.filter((item) => field.kinds.includes(selectionItemKind(item)));
+                if (!of.length || (field.when && !of.every((item) => field.when(item)))) continue;
+                const title = field.section ?? "General";
+                if (!sections.has(title)) sections.set(title, []);
+                sections.get(title).push({
+                    field,
+                    items: of
+                });
+            }
+            const position = sections.get("Position and size");
+            sections.delete("Position and size");
+            for (const [title, fields] of sections) addFields(panel, title, fields);
+            addFields(panel, "Properties", sharedPropertyFields(items).map((field) => ({
+                field,
+                items: field.items
+            })));
+            addFields(panel, "Widgets", sharedWidgetFields(items).map((field) => ({
+                field,
+                items: field.items
+            })));
+            if (position) addFields(panel, "Position and size", position);
+            PanelBuilder.renderSections(panel, "selection", {
+                items,
+                canvas,
+                graph: canvas.graph
+            });
+            panel.addSection("Items", {
+                id: "items",
+                collapsed: true
+            });
+            for (const item of items) {
+                const kind = selectionItemKind(item);
+                const name = kind === "node" ? item.getEditableTitle() : kind === "group" ? item.title : `Reroute ${item.id}`;
+                panel._target.append(toolElement(panel, "div", "lg-note", `${name || kind}${kind === "node" ? ` · ${item.type} #${item.id}` : kind === "group" ? " · group" : ""}`));
+            }
+            panel.endSection();
+            panel.addButton("Center", () => canvas.frameItems(items.filter((item) => item.getBounding))).title = "Bring the selected items into view";
+            if (!canvas.read_only) panel.addButton("Delete", () => canvas.deleteSelected()).classList.add("delete");
+        },
+    });
+}
+
+export const selectionInspectorExtension = {
+    name: "litegraph.selection_inspector",
+    label: "Selection Inspector",
+    description: "Details for several selected nodes, groups and reroutes at once: what they share, where they differ, and one edit for all of them as one undo step (Alt+I, or Edit selection in the menus). Off: Details shows one node at a time.",
+    toggleable: true,
+    settings: [{
+        id: INSPECTOR_FOLLOW,
+        name: "Details shows several selected items together",
+        default: true,
+        tooltip: "While an open Details panel follows the selection (its ⌖ button), selecting two or more items shows what they have in common, and selecting one node shows that node again. Off: the panel for several items opens only from the menus or Alt+I."
+    }, ],
+    commands: [{
+        id: "litegraph.selection.edit",
+        label: "Edit selection…",
+        category: "selection",
+        when: (ctx) => !!ctx.canvas?.graph && (ctx.selectedItems ?? []).filter(selectionItemKind).length > 1,
+        run: (ctx) => !!showSelectionInspector(ctx.canvas, {
+            toggle: ctx.source !== "menu"
+        }),
+    }, ],
+    keybindings: [{
+        combo: "alt+i",
+        commandId: "litegraph.selection.edit"
+    }],
+    setup(ctx) {
+        const offer = ({
+            canvas
+        }) => ((canvas?.selectedItems ?? []).filter(selectionItemKind).length > 1 ? [{
+            command: "litegraph.selection.edit"
+        }] : []);
+        ctx.menus.register("node", offer);
+        ctx.menus.register("canvas", offer);
+        ctx.onCanvas((canvas, scope) => {
+            let queued = false;
+            const follow = () => {
+                queued = false;
+                const items = inspectedItems(canvas);
+                const open = canvas.tool_panel?.panel_id === INSPECTOR_ID ? canvas.tool_panel : null;
+                const following = ctx.settings.get(INSPECTOR_FOLLOW) && ctx.settings.get("LiteGraph.Panel.FollowSelection");
+                if (open) {
+                    if (following && items.length === 1 && selectionItemKind(items[0]) === "node") canvas.openNodePanel(items[0]);
+                    else open.refreshSoon();
+                } else if (following && items.length > 1 && canvas.node_panel) showSelectionInspector(canvas);
+            };
+            scope.onEvent("selection-changed", () => {
+                if (queued || (!canvas.node_panel && !canvas.tool_panel)) return;
+                queued = true;
+                queueMicrotask(() => {
+                    if (canvas.canvas) follow();
+                });
+            });
+            return () => closeToolPanel(canvas, INSPECTOR_ID);
+        });
+    },
+};
+
+/** Registers the extension once (the full bundles and the editor load it). */
+export function registerExtension_selectionInspector(graphcanvas) {
+    if (!LiteGraph.extensions?.has(selectionInspectorExtension.name)) LiteGraph.registerExtension(selectionInspectorExtension);
+    if (graphcanvas) LiteGraph.extensions.attachCanvas(graphcanvas);
+}
+
+
+/**
+ * Presets: named sets of values for a node type (idea X-11). A preset holds the node's properties
+ * and the values of widgets that no property stands for. Applying one is one undo step.
+ *
+ * - The user's presets are the setting `LiteGraph.Node.Presets`, so settings files and profiles carry
+ *   them: `{type: {name: {properties?: {...}, widgets?: {...}}}}`.
+ * - A node type brings its own with `static presets = {name: {properties: {...}}}`. A user's preset
+ *   of the same name comes first.
+ */
+
+export const NODE_PRESETS_SETTING = "LiteGraph.Node.Presets";
+
+/** never stored: a preset can end up in a settings file someone shares */
+const PRESET_SECRET = /pass(word|phrase)|secret|token|credential|api_?key/i;
+
+const isPresetObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+const userPresets = () => {
+    const stored = LiteGraph.settings.get(NODE_PRESETS_SETTING);
+    return isPresetObject(stored) ? stored : {};
+};
+const presetWidgets = (node) => (node.widgets ?? []).filter((w) => w?.name && w.type !== "button" && !w.options?.property && !Object.hasOwn(node.properties ?? {}, w.name));
+const asPresetData = (value) => {
+    try {
+        const text = JSON.stringify(value);
+        return text === undefined ? undefined : JSON.parse(text);
+    } catch {
+        return undefined; // a live object is not a value to keep
+    }
+};
+
+/**
+ * The presets of a node type, the user's first.
+ * @param {string} type
+ * @returns {{name: string, own: boolean, preset: object}[]} `own`: the user's, so it can be removed
+ */
+export function listNodePresets(type) {
+    const own = isPresetObject(userPresets()[type]) ? userPresets()[type] : {};
+    const shipped = LiteGraph.registered_node_types[type]?.presets;
+    const rows = Object.entries(own).map(([name, preset]) => ({
+        name,
+        own: true,
+        preset
+    }));
+    if (isPresetObject(shipped)) {
+        for (const [name, preset] of Object.entries(shipped))
+            if (!Object.hasOwn(own, name)) rows.push({
+                name,
+                own: false,
+                preset
+            });
+    }
+    return rows.filter((row) => isPresetObject(row.preset));
+}
+
+/** The values of a node as a preset. Hidden, read-only and secret properties are left out. */
+export function captureNodePreset(node) {
+    const preset = {};
+    const properties = {};
+    for (const [name, value] of Object.entries(node.properties ?? {})) {
+        const info = node.getPropertyInfo?.(name) ?? {};
+        if (info.hidden || info.readonly || info.type === "password" || PRESET_SECRET.test(name)) continue;
+        const data = asPresetData(value);
+        if (data !== undefined) properties[name] = data;
+    }
+    const widgets = {};
+    for (const widget of presetWidgets(node)) {
+        const data = PRESET_SECRET.test(widget.name) ? undefined : asPresetData(widget.value);
+        if (data !== undefined) widgets[widget.name] = data;
+    }
+    if (Object.keys(properties).length) preset.properties = properties;
+    if (Object.keys(widgets).length) preset.widgets = widgets;
+    return preset;
+}
+
+function writeNodePresets(type, change) {
+    const all = {
+        ...userPresets()
+    };
+    const own = {
+        ...(isPresetObject(all[type]) ? all[type] : {})
+    };
+    change(own);
+    if (Object.keys(own).length) all[type] = own;
+    else delete all[type];
+    LiteGraph.settings.set(NODE_PRESETS_SETTING, all);
+}
+
+/** Saves a node's values as the user's preset `name` of its type, replacing one of that name. */
+export function saveNodePreset(node, name) {
+    const preset = captureNodePreset(node);
+    writeNodePresets(node.type, (own) => {
+        own[name] = preset;
+    });
+    return preset;
+}
+
+/** Removes the user's preset. @returns {boolean} false when there is none */
+export function removeNodePreset(type, name) {
+    if (!Object.hasOwn(userPresets()[type] ?? {}, name)) return false;
+    writeNodePresets(type, (own) => {
+        delete own[name];
+    });
+    return true;
+}
+
+/**
+ * Applies a preset to nodes of its type, as one undo step. Values the node does not have are skipped.
+ * @param {object[]} nodes of one type, in one graph
+ * @param {string|object} preset a name, or `{properties?, widgets?}`
+ * @param {object} [canvas] writes widget values as an edit on it would
+ * @returns {boolean} false when there is no such preset
+ */
+export function applyNodePreset(nodes, preset, canvas = null) {
+    const [first] = nodes;
+    const values = typeof preset === "string" ? listNodePresets(first?.type).find((row) => row.name === preset)?.preset : preset;
+    if (!first || !isPresetObject(values)) return false;
+    const apply = () => {
+        for (const node of nodes) {
+            for (const [name, value] of Object.entries(values.properties ?? {})) {
+                if (Object.hasOwn(node.properties ?? {}, name)) node.setProperty(name, asPresetData(value));
+            }
+            for (const widget of presetWidgets(node)) {
+                if (!Object.hasOwn(values.widgets ?? {}, widget.name)) continue;
+                const value = asPresetData(values.widgets[widget.name]);
+                if (canvas) canvas.applyWidgetValue(node, widget, value);
+                else widget.value = value;
+            }
+        }
+        first.graph?.onGraphChanged({
+            action: "nodePreset",
+            doSave: true
+        });
+    };
+    if (first.graph) first.graph.transact("nodePreset", apply);
+    else apply();
+    canvas?.setDirty(true, true);
+    return true;
+}
+
+const hasPresetValues = (node) => Object.keys(node?.properties ?? {}).length > 0 || presetWidgets(node ?? {}).length > 0;
+
+/** the clicked node, with the other selected nodes of its type when it is selected too */
+function presetTargets(ctx) {
+    const node = ctx.node ?? (ctx.selectedNodes?.length ? ctx.selectedNodes[0] : null);
+    if (!node) return [];
+    const selected = ctx.selectedNodes ?? [];
+    return selected.includes(node) ? [node, ...selected.filter((other) => other !== node && other.type === node.type)] : [node];
+}
+
+function askNodePreset(canvas, node, event, done) {
+    askToolName(canvas, "Preset name", "", event, (name) => {
+        saveNodePreset(node, name);
+        canvas.showExecutionNotice(`Preset “${name}” saved for ${node.type}`, 2500);
+        done?.();
+    });
+}
+
+function nodePresetMenu(ctx) {
+    const nodes = presetTargets(ctx);
+    const [node] = nodes;
+    if (!node || ctx.canvas?.read_only || !hasPresetValues(node)) return [];
+    const rows = listNodePresets(node.type);
+    const own = rows.filter((row) => row.own);
+    const options = rows.map((row) => ({
+        content: row.name,
+        title: row.own ? "Your preset" : "Comes with the node type",
+        callback: () => applyNodePreset(nodes, row.name, ctx.canvas)
+    }));
+    if (rows.length) options.push(null);
+    options.push({
+        content: "Save as preset…",
+        callback: (_item, _opts, event) => askNodePreset(ctx.canvas, node, event)
+    });
+    if (own.length) {
+        options.push({
+            content: "Remove",
+            has_submenu: true,
+            submenu: {
+                options: own.map((row) => ({
+                    content: row.name,
+                    callback: () => removeNodePreset(node.type, row.name)
+                }))
+            }
+        });
+    }
+    return [{
+        id: "node.presets",
+        content: nodes.length > 1 ? `Presets (${nodes.length} nodes)` : "Presets",
+        has_submenu: true,
+        submenu: {
+            options
+        }
+    }];
+}
+
+export const nodePresetsExtension = {
+    name: "litegraph.node_presets",
+    label: "Node Presets",
+    description: "Presets: save a node's values under a name and apply them to other nodes of its type, from the node menu or Details. They are kept in your settings. Off: the menu and the section are gone; saved presets stay.",
+    toggleable: true,
+    settings: [{
+        id: NODE_PRESETS_SETTING,
+        name: "Node presets",
+        type: "json",
+        default: () => ({}),
+        tooltip: "Your presets by node type: {type: {name: {properties, widgets}}}. Save and remove them in the node menu; settings files and profiles carry them. Values that look like passwords or keys are never saved."
+    }, ],
+    commands: [{
+            id: "litegraph.nodes.savePreset",
+            label: "Save node values as preset…",
+            category: "nodes",
+            when: (ctx) => !!ctx.canvas && presetTargets(ctx).length === 1 && hasPresetValues(presetTargets(ctx)[0]),
+            /** ctx.name saves without asking */
+            run(ctx) {
+                const [node] = presetTargets(ctx);
+                if (ctx.name) return saveNodePreset(node, ctx.name);
+                askNodePreset(ctx.canvas, node, ctx.event);
+                return true;
+            },
+        },
+        {
+            id: "litegraph.nodes.applyPreset",
+            label: "Apply node preset",
+            category: "nodes",
+            when: (ctx) => !!ctx.name && presetTargets(ctx).length > 0 && !ctx.canvas?.read_only,
+            /** ctx.name: the preset */
+            run: (ctx) => applyNodePreset(presetTargets(ctx), ctx.name, ctx.canvas),
+        },
+    ],
+    setup(ctx) {
+        ctx.menus.register("node", nodePresetMenu);
+        ctx.panels.registerSection({
+            id: "node-presets",
+            panel: "node",
+            title: "Presets",
+            collapsed: true,
+            order: -10,
+            when: hasPresetValues,
+            render(section, {
+                node,
+                canvas,
+                panel
+            }) {
+                const redraw = () => {
+                    if (canvas.node_panel === panel) panel.refresh();
+                };
+                const rows = listNodePresets(node.type);
+                if (!rows.length) panel.addNote("No presets for this node type yet.", "lg-note lg-muted");
+                for (const row of rows) {
+                    const line = toolElement(panel, "div", "lg-tool-line");
+                    line.append(toolElement(panel, "span", "lg-tool-name", row.name));
+                    if (!row.own) line.append(toolElement(panel, "span", "lg-chip", "built in"));
+                    if (!canvas.read_only) line.append(toolButton(panel, "Apply", "Give this node the preset's values (one undo step)", () => {
+                        applyNodePreset([node], row.name, canvas);
+                        redraw();
+                    }));
+                    if (row.own) line.append(toolButton(panel, "✕", `Remove the preset “${row.name}”`, () => {
+                        removeNodePreset(node.type, row.name);
+                        redraw();
+                    }, "lg-icon-btn"));
+                    section.body.append(line);
+                }
+                const actions = toolElement(panel, "div", "lg-tool-line");
+                actions.append(toolButton(panel, "Save as preset…", "Keep this node's values under a name", (event) => askNodePreset(canvas, node, event, redraw)));
+                section.body.append(actions);
+            },
+        });
+    },
+};
+
+/** Registers the extension once (the full bundles and the editor load it). */
+export function registerExtension_nodePresets(graphcanvas) {
+    if (!LiteGraph.extensions?.has(nodePresetsExtension.name)) LiteGraph.registerExtension(nodePresetsExtension);
+    if (graphcanvas) LiteGraph.extensions.attachCanvas(graphcanvas);
+}
+
+
+/**
+ * Settings profiles (idea X-12): named settings files to switch between. Switching sets every setting
+ * to the profile's value or, when the profile does not name it, to its default. What was changed since
+ * the last switch is kept as the profile "Before the last switch", so switching never loses settings.
+ */
+
+const PROFILES_SETTING = "LiteGraph.Settings.Profiles";
+const ACTIVE_PROFILE_SETTING = "LiteGraph.Settings.Profile";
+const PROFILES_EXTENSION = "litegraph.settings_profiles";
+const EXTENSION_SWITCHES = "LiteGraph.Extensions.";
+
+export class SettingsProfiles {
+
+    /** the profile with no values: every setting at its default */
+    static DEFAULTS = "Defaults";
+    /** where the settings before a switch go when no profile has them */
+    static PREVIOUS = "Before the last switch";
+
+    constructor(settings) {
+        this._settings = settings;
+        /** @type {Map<string, object>} profiles a host brings */
+        this._registered = new Map([
+            [SettingsProfiles.DEFAULTS, {
+                litegraph_settings: 1,
+                about: "Every setting at its default",
+                values: {}
+            }]
+        ]);
+    }
+
+    get _stored() {
+        const stored = this._settings.get(PROFILES_SETTING);
+        return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+    }
+
+    /** the name of the profile switched to last, or "" */
+    get active() {
+        const name = this._settings.get(ACTIVE_PROFILE_SETTING) ?? "";
+        return this.get(name) ? name : "";
+    }
+
+    /** whether the settings differ from the active profile (with none: from the defaults) */
+    get modified() {
+        return !this._matches(this.get(this.active || SettingsProfiles.DEFAULTS), this._capture());
+    }
+
+    /** the settings a profile may set: not hidden, not kept from files, not this extension's own switch */
+    _switchable(def) {
+        return !def.hidden && def.fromFile !== false && def.bind?.key !== "allow_scripts" && def.id !== `${EXTENSION_SWITCHES}${PROFILES_EXTENSION}.Enabled`;
+    }
+
+    _capture(about) {
+        const file = this._settings.toJSON({
+            about
+        });
+        for (const id of Object.keys(file.values))
+            if (!this._switchable(this._settings.getDefinition(id))) delete file.values[id];
+        return file;
+    }
+
+    _matches(profile, now) {
+        const ids = new Set([...Object.keys(profile.values), ...Object.keys(now.values)]);
+        return [...ids].every((id) => {
+            const def = this._settings.getDefinition(id);
+            if (!def || !this._switchable(def)) return true; // of an extension that is not loaded
+            const wanted = Object.hasOwn(profile.values, id) ? profile.values[id] : typeof def.default === "function" ? def.default() : def.default;
+            return JSON.stringify(wanted) === JSON.stringify(this._settings.get(id));
+        });
+    }
+
+    static check(file) {
+        const data = typeof file === "string" ? JSON.parse(file) : file;
+        if (data?.litegraph_settings !== 1 || !data.values || typeof data.values !== "object" || Array.isArray(data.values)) {
+            throw new TypeError("settings profile: expected a settings file {litegraph_settings: 1, values: {...}}");
+        }
+        return structuredClone(data);
+    }
+
+    /** @returns {{name: string, about: string, own: boolean, active: boolean}[]} the host's, then the user's */
+    list() {
+        const {
+            active
+        } = this;
+        const row = (own) => ([name, file]) => ({
+            name,
+            about: file.about ?? "",
+            own,
+            active: name === active
+        });
+        return [...[...this._registered].map(row(false)), ...Object.entries(this._stored).map(row(true))];
+    }
+
+    /** the settings file of a profile, or null */
+    get(name) {
+        if (this._registered.has(name)) return this._registered.get(name);
+        return Object.hasOwn(this._stored, name) ? this._stored[name] : null;
+    }
+
+    /**
+     * Adds a profile a host or pack brings; users can switch to it but not change it.
+     * @param {string} name
+     * @param {object|string} file a settings file: `{litegraph_settings: 1, about?, values}`
+     * @returns {() => void} removes it
+     */
+    register(name, file) {
+        if (!name || this._registered.has(name)) throw new Error(`settings profile: ${name ? `${name} is already registered` : "needs a name"}`);
+        const data = SettingsProfiles.check(file);
+        this._registered.set(name, data);
+        return () => {
+            if (this._registered.get(name) === data) this._registered.delete(name);
+        };
+    }
+
+    _store(name, file) {
+        if (!name || typeof name !== "string") throw new TypeError("settings profile: needs a name");
+        if (this._registered.has(name)) throw new Error(`settings profile: ${name} is built in; choose another name`);
+        this._settings.set(PROFILES_SETTING, {
+            ...this._stored,
+            [name]: file
+        });
+    }
+
+    /** Saves the settings that differ from their default as a profile, and makes it the active one. */
+    save(name, {
+        about
+    } = {}) {
+        this._store(name, this._capture(about ?? this._stored[name]?.about));
+        this._settings.set(ACTIVE_PROFILE_SETTING, name);
+        return this.get(name);
+    }
+
+    /** Adds a settings file as a profile without switching to it. */
+    add(name, file) {
+        this._store(name, SettingsProfiles.check(file));
+        return this.get(name);
+    }
+
+    /** Removes one of the user's profiles; the settings stay as they are. */
+    remove(name) {
+        if (!Object.hasOwn(this._stored, name)) return false;
+        const rest = {
+            ...this._stored
+        };
+        delete rest[name];
+        this._settings.set(PROFILES_SETTING, rest);
+        return true;
+    }
+
+    /**
+     * Switches to a profile.
+     * @returns {{applied: string[], reset: string[], pending: string[], refused: object[], kept: boolean}}
+     *   `kept`: the settings before it are now the profile SettingsProfiles.PREVIOUS
+     */
+    use(name) {
+        const file = this.get(name);
+        if (!file) throw new Error(`settings profile: there is no ${name}`);
+        const kept = this.modified;
+        const before = kept ? this._capture("Your settings before you last switched profiles") : null;
+        const result = {
+            applied: [],
+            reset: [],
+            pending: [],
+            refused: [],
+            kept
+        };
+        const apply = (ids) => {
+            for (const def of this._settings.list()) {
+                if (ids(def.id) && this._switchable(def) && !Object.hasOwn(file.values, def.id) && this._settings.reset(def.id)) result.reset.push(def.id);
+            }
+            const values = Object.fromEntries(Object.entries(file.values).filter(([id]) => ids(id) && id !== `${EXTENSION_SWITCHES}${PROFILES_EXTENSION}.Enabled`));
+            const loaded = this._settings.load({
+                litegraph_settings: 1,
+                values
+            });
+            for (const key of ["applied", "pending", "refused"]) result[key].push(...loaded[key]);
+        };
+        // extensions first: switching one on brings its settings
+        apply((id) => id.startsWith(EXTENSION_SWITCHES));
+        apply((id) => !id.startsWith(EXTENSION_SWITCHES));
+        if (before) this._settings.set(PROFILES_SETTING, {
+            ...this._stored,
+            [SettingsProfiles.PREVIOUS]: before
+        });
+        this._settings.set(ACTIVE_PROFILE_SETTING, name);
+        return result;
+    }
+}
+
+let sharedProfiles = null;
+/** The profiles of LiteGraph.settings. */
+export function getSettingsProfiles() {
+    return sharedProfiles ??= new SettingsProfiles(LiteGraph.settings);
+}
+
+function useSettingsProfile(canvas, name) {
+    const result = getSettingsProfiles().use(name);
+    const refused = result.refused.length ? ` ${result.refused.length} refused: ${result.refused.slice(0, 3).map((r) => `${r.id} ${r.reason}`).join("; ")}.` : "";
+    canvas?.showExecutionNotice(`Settings profile: ${name}.${result.kept ? ` Your changes are kept as “${SettingsProfiles.PREVIOUS}”.` : ""}${refused}`, refused ? 8000 : 3500);
+    canvas?.setDirty(true, true);
+    return result;
+}
+
+function saveSettingsProfile(canvas, event, done) {
+    const profiles = getSettingsProfiles();
+    const own = profiles.list().some((row) => row.own && row.active && row.name !== SettingsProfiles.PREVIOUS);
+    askToolName(canvas, "Profile name", own ? profiles.active : "", event, (name) => {
+        try {
+            profiles.save(name);
+            canvas.showExecutionNotice(`Settings saved as the profile “${name}”`, 2500);
+        } catch (error) {
+            canvas.showExecutionNotice(error.message);
+        }
+        done?.();
+    });
+}
+
+function settingsProfileMenu(canvas) {
+    return [
+        ...getSettingsProfiles().list().map((row) => ({
+            content: `${row.active ? "✓ " : ""}${row.name}`,
+            title: row.about,
+            callback: () => useSettingsProfile(canvas, row.name)
+        })),
+        null,
+        {
+            content: "Save settings as profile…",
+            callback: (_item, _opts, event) => saveSettingsProfile(canvas, event)
+        },
+    ];
+}
+
+function renderSettingsProfiles(section, {
+    panel,
+    canvas
+}) {
+    const profiles = getSettingsProfiles();
+    const redraw = () => {
+        if (canvas.options_panel === panel) panel.refresh();
+    };
+    panel.addNote(`${profiles.active ? `In use: ${profiles.active}` : "No profile in use"}${profiles.modified ? ", with changes since" : ""}. Switching sets every setting to the profile's value or its default; your changes are kept as “${SettingsProfiles.PREVIOUS}”.`, "lg-note");
+    for (const row of profiles.list()) {
+        const line = toolElement(panel, "div", "lg-tool-line");
+        const name = toolElement(panel, "span", "lg-tool-name", `${row.active ? "✓ " : ""}${row.name}`);
+        name.title = row.about;
+        line.append(name);
+        if (!row.own) line.append(toolElement(panel, "span", "lg-chip", "built in"));
+        line.append(toolButton(panel, "Use", "Switch to this profile", () => {
+            useSettingsProfile(canvas, row.name);
+            redraw();
+        }));
+        line.append(toolButton(panel, "Export", "Save this profile as a settings file", () => PanelBuilder.downloadSettings(profiles.get(row.name), `${row.name.replace(/[^\w.-]+/g, "-")}.lgsettings.json`)));
+        if (row.own) line.append(toolButton(panel, "✕", `Remove the profile “${row.name}”; your settings stay as they are`, () => {
+            profiles.remove(row.name);
+            redraw();
+        }, "lg-icon-btn"));
+        section.body.append(line);
+    }
+    const actions = toolElement(panel, "div", "lg-tool-line");
+    actions.append(
+        toolButton(panel, "Save settings as profile…", "Keep the settings you changed under a name", (event) => saveSettingsProfile(canvas, event, redraw)),
+        toolButton(panel, "Add from file…", "Add a .lgsettings.json file as a profile, without switching to it", () => {
+            const input = toolElement(panel, "input");
+            input.type = "file";
+            input.accept = ".json,application/json";
+            input.addEventListener("change", async () => {
+                const file = input.files?.[0];
+                if (!file) return;
+                try {
+                    profiles.add(file.name.replace(/(\.lgsettings)?\.json$/i, ""), await file.text());
+                } catch (error) {
+                    canvas.showExecutionNotice(`Not added: ${error.message}`, 5000);
+                }
+                redraw();
+            });
+            input.click();
+        }),
+    );
+    section.body.append(actions);
+}
+
+export const settingsProfilesExtension = {
+    name: PROFILES_EXTENSION,
+    label: "Settings Profiles",
+    description: "Settings profiles: save your settings under a name, switch between sets, and share them as files (Options, Profiles tab, and the canvas menu once you have one). Off: the tab and menu are gone; saved profiles stay.",
+    toggleable: true,
+    settings: [{
+            id: PROFILES_SETTING,
+            name: "Settings profiles",
+            type: "json",
+            default: () => ({}),
+            hidden: true,
+            fromFile: false,
+            tooltip: "Your settings profiles: a settings file for each name. Kept out of settings files."
+        },
+        {
+            id: ACTIVE_PROFILE_SETTING,
+            name: "Settings profile in use",
+            type: "text",
+            default: "",
+            hidden: true,
+            fromFile: false,
+            tooltip: "The settings profile you switched to last."
+        },
+    ],
+    commands: [{
+            id: "litegraph.settings.saveProfile",
+            label: "Save settings as profile…",
+            category: "settings",
+            when: (ctx) => !!ctx.canvas,
+            /** ctx.name saves without asking */
+            run(ctx) {
+                if (ctx.name) return getSettingsProfiles().save(ctx.name);
+                saveSettingsProfile(ctx.canvas, ctx.event);
+                return true;
+            },
+        },
+        {
+            id: "litegraph.settings.useProfile",
+            label: "Switch settings profile…",
+            category: "settings",
+            when: (ctx) => !!ctx.canvas,
+            /** ctx.name switches without asking */
+            run(ctx) {
+                if (ctx.name) return useSettingsProfile(ctx.canvas, ctx.name);
+                LiteGraph.ContextMenu(settingsProfileMenu(ctx.canvas), {
+                    event: ctx.event,
+                    title: "Settings profile"
+                }, ctx.canvas.getCanvasWindow());
+                return true;
+            },
+        },
+    ],
+    setup(ctx) {
+        ctx.panels.registerSection({
+            id: "settings-profiles",
+            panel: "options",
+            tab: "profiles",
+            tabTitle: "Profiles",
+            title: "Settings profiles",
+            render: renderSettingsProfiles
+        });
+        ctx.menus.register("canvas", ({
+            canvas
+        }) => (canvas && getSettingsProfiles().list().length > 1 ?
+            [{
+                id: "canvas.settings-profile",
+                content: "Settings profile",
+                has_submenu: true,
+                submenu: {
+                    options: settingsProfileMenu(canvas)
+                }
+            }] : []));
+    },
+};
+
+/** Registers the extension once (the full bundles and the editor load it). */
+export function registerExtension_settingsProfiles(graphcanvas) {
+    if (!LiteGraph.extensions?.has(settingsProfilesExtension.name)) LiteGraph.registerExtension(settingsProfilesExtension);
+    if (graphcanvas) LiteGraph.extensions.attachCanvas(graphcanvas);
+}
+
+
+/**
+ * The Problems panel: the document's diagnostics store (`graph.diagnostics`) as a live list. A row
+ * leads to its node, also inside subgraphs, and offers the fix the entry brings. Whatever reports to
+ * the store shows here: the library's own checks, packs and hosts.
+ */
+
+const PROBLEMS_ID = "problems";
+const PROBLEMS_SHOW = "LiteGraph.Problems.Show";
+const PROBLEMS_HIGHLIGHT = "LiteGraph.Problems.Highlight";
+const PROBLEM_TITLES = {
+    error: "Errors",
+    warning: "Warnings",
+    info: "Notes"
+};
+const PROBLEM_COLORS = {
+    error: "#e0605a",
+    warning: "#e0a030"
+};
+
+/** the severities the setting lets through */
+function shownSeverities() {
+    const all = Object.keys(PROBLEM_TITLES);
+    return all.slice(0, all.indexOf(LiteGraph.settings.get(PROBLEMS_SHOW)) + 1);
+}
+
+/** Opens the Problems panel of the document a canvas shows. @returns {object|null} the panel */
+export function showProblemsPanel(canvas, {
+    toggle = false
+} = {}) {
+    let root = null,
+        off = null;
+    const highlight = (entries) => {
+        for (const [severity, color] of Object.entries(PROBLEM_COLORS)) {
+            const nodes = LiteGraph.settings.get(PROBLEMS_HIGHLIGHT) ?
+                entries.filter((entry) => entry.severity === severity).flatMap((entry) => (entry.paths ?? [entry.path]).map((path) => path && root.resolvePath(path))) : [];
+            canvas.setHighlight(`${PROBLEMS_ID}-${severity}`, nodes.filter((node) => node?.graph === canvas.graph), {
+                color
+            });
+        }
+    };
+    return openToolPanel(canvas, {
+        id: PROBLEMS_ID,
+        title: "Problems",
+        toggle,
+        toolbar: {
+            placeholder: "Search the problems",
+            modified: false
+        },
+        setup(panel) {
+            panel.addDisposer(() => {
+                off?.();
+                for (const severity of Object.keys(PROBLEM_COLORS)) canvas.clearHighlight(`${PROBLEMS_ID}-${severity}`);
+            });
+        },
+        render(panel) {
+            const current = documentOf({
+                canvas
+            });
+            if (current !== root) {
+                off?.();
+                root = current;
+                off = root?.events.on("diagnostics-changed", panel.refreshSoon);
+            }
+            if (!root) return;
+            addToolSetting(panel, PROBLEMS_SHOW, "Show");
+            const store = root.diagnostics;
+            const severities = shownSeverities();
+            const entries = store.list().filter((entry) => severities.includes(entry.severity));
+            const hidden = store.size - entries.length;
+            for (const severity of severities) {
+                const list = entries.filter((entry) => entry.severity === severity);
+                if (!list.length) continue;
+                panel.addSection(PROBLEM_TITLES[severity], {
+                    id: severity
+                });
+                for (const entry of list) {
+                    const text = toolElement(panel, "span", "lg-tool-text", entry.message);
+                    text.title = `${entry.source} · ${entry.code}`;
+                    const actions = toolElement(panel, "span", "lg-tool-actions");
+                    if (entry.count > 1) actions.append(toolElement(panel, "span", "lg-chip", `×${entry.count}`));
+                    const paths = (entry.paths ?? [entry.path]).filter(Boolean);
+                    for (const path of paths.slice(0, 8)) {
+                        const node = root.resolvePath(path);
+                        if (node) actions.append(toolButton(panel, `→ ${node.getEditableTitle?.() || node.type}`, `Show node ${path}`, () => goToNode(canvas, path), "lg-link-btn"));
+                    }
+                    if (paths.length > 8) actions.append(toolElement(panel, "span", "lg-muted", `and ${paths.length - 8} more`));
+                    if (typeof entry.fix?.run === "function" && !canvas.read_only) {
+                        actions.append(toolButton(panel, entry.fix.label || "Fix", "Fix this problem", () => {
+                            entry.fix.run();
+                            canvas.setDirty(true, true);
+                            panel.refreshSoon();
+                        }));
+                    }
+                    actions.append(toolButton(panel, "✕", "Take it off the list; it comes back when it is found again", () => {
+                        store.remove(entry);
+                        panel.refreshSoon();
+                    }, "lg-icon-btn"));
+                    addToolRow(panel, `lg-problem lg-problem-${severity}`, [entry.message, entry.source, entry.code, ...paths].join(" "), text, actions);
+                }
+            }
+            panel.endSection();
+            if (!entries.length) panel.addNote(hidden ? "No problems at this level." : "No problems found.", "lg-note");
+            if (hidden) panel.addNote(`${hidden} more at other levels.`, "lg-note lg-muted");
+            highlight(entries);
+            panel.addButton("Check again", () => {
+                store.refresh();
+                panel.refreshSoon();
+            }).title = "Run the checks again";
+            if (entries.length) panel.addButton("Copy", () => copyToolText(canvas, JSON.stringify(store.toJSON(), null, 2), "Problems")).title = "Copy all problems as JSON";
+        },
+    });
+}
+
+export const problemsExtension = {
+    name: "litegraph.problems",
+    label: "Problems Panel",
+    description: "The Problems panel (Alt+P): errors, warnings and notes found in the document, live, with a way to each node and the fixes on offer. Off: the panel is gone; problems are still collected for hosts that read them.",
+    toggleable: true,
+    settings: [{
+            id: PROBLEMS_SHOW,
+            name: "Problems shown",
+            type: "combo",
+            default: "info",
+            options: [{
+                text: "Errors",
+                value: "error"
+            }, {
+                text: "Errors and warnings",
+                value: "warning"
+            }, {
+                text: "Everything",
+                value: "info"
+            }],
+            tooltip: "Which problems the Problems panel lists. The document keeps all of them."
+        },
+        {
+            id: PROBLEMS_HIGHLIGHT,
+            name: "Outline nodes with problems",
+            default: true,
+            tooltip: "While the Problems panel is open, nodes with an error or a warning get an outline on the canvas. Off: only the list."
+        },
+    ],
+    commands: [{
+        id: "litegraph.problems.show",
+        label: "Problems",
+        category: "view",
+        when: (ctx) => !!documentOf(ctx) && !!ctx.canvas,
+        run: (ctx) => !!showProblemsPanel(ctx.canvas, {
+            toggle: ctx.source !== "menu"
+        }),
+    }, ],
+    keybindings: [{
+        combo: "alt+p",
+        commandId: "litegraph.problems.show"
+    }],
+    setup(ctx) {
+        ctx.menus.register("canvas", () => [{
+            command: "litegraph.problems.show"
+        }]);
+        ctx.onCanvas((canvas) => () => closeToolPanel(canvas, PROBLEMS_ID));
+    },
+};
+
+/** Registers the extension once (the full bundles and the editor load it). */
+export function registerExtension_problems(graphcanvas) {
+    if (!LiteGraph.extensions?.has(problemsExtension.name)) LiteGraph.registerExtension(problemsExtension);
+    if (graphcanvas) LiteGraph.extensions.attachCanvas(graphcanvas);
+}
+
+
+/**
+ * The Trace panel: which nodes ran, how often, how long and in what order, recorded by the core's
+ * ExecutionTrace. It records only while the panel is open and Record is on.
+ */
+
+const TRACE_ID = "trace";
+const TRACE_LIMIT = "LiteGraph.Trace.Limit";
+const TRACE_ROWS = "LiteGraph.Trace.Rows";
+const TRACE_SORT = "LiteGraph.Trace.Sort";
+const TRACE_REFUSED = "LiteGraph.Trace.Refused";
+const TRACE_COPIES = "LiteGraph.Trace.RunningCopies";
+const TRACE_REFRESH = "LiteGraph.Trace.Refresh";
+const TRACE_SORTS = [{
+        value: "selfMs",
+        text: "Time in the node itself"
+    }, {
+        value: "ms",
+        text: "Time with the nodes it calls"
+    },
+    {
+        value: "maxMs",
+        text: "Slowest single run"
+    }, {
+        value: "executions",
+        text: "Times executed"
+    }, {
+        value: "errors",
+        text: "Errors"
+    },
+];
+
+/** one trace per document, kept while the document lives */
+const documentTraces = new WeakMap();
+
+/** The trace the panel shows for a document, made on first use. */
+export function documentTrace(graph) {
+    const root = graph?.rootGraph ?? graph;
+    if (!root) return null;
+    let trace = documentTraces.get(root);
+    if (!trace) documentTraces.set(root, trace = new ExecutionTrace(root, {
+        limit: LiteGraph.settings.get(TRACE_LIMIT)
+    }));
+    return trace;
+}
+
+function startTrace(trace) {
+    const limit = LiteGraph.settings.get(TRACE_LIMIT);
+    if (trace.limit !== limit) trace.limit = limit;
+    trace.dropped = LiteGraph.settings.get(TRACE_REFUSED);
+    trace.copies = LiteGraph.settings.get(TRACE_COPIES);
+    return trace.start();
+}
+
+const traceMs = (ms) => `${ms >= 100 ? ms.toFixed(0) : ms >= 1 ? ms.toFixed(1) : ms.toFixed(3)} ms`;
+
+/** Opens the Trace panel of the document a canvas shows. @returns {object|null} the panel */
+export function showTracePanel(canvas, {
+    toggle = false,
+    record = false
+} = {}) {
+    let trace = null;
+    const settings = LiteGraph.settings;
+    const link = (panel, path, title) => toolButton(panel, title || path, `Show node ${path}`, () => {
+        if (!goToNode(canvas, path)) canvas.showExecutionNotice(`Node ${path} is no longer in the document`, 2500);
+    }, "lg-link-btn lg-tool-name");
+    const follow = () => {
+        const current = documentTrace(documentOf({
+            canvas
+        }));
+        if (current === trace) return;
+        const recording = trace?.recording;
+        trace?.stop();
+        trace = current;
+        if (trace && recording) startTrace(trace);
+    };
+    const panel = openToolPanel(canvas, {
+        id: TRACE_ID,
+        title: "Trace",
+        toggle,
+        every: settings.get(TRACE_REFRESH),
+        version: () => trace?.version,
+        toolbar: {
+            placeholder: "Search the nodes",
+            modified: false
+        },
+        setup(opened) {
+            opened.trace = () => trace;
+            opened.addDisposer(() => trace?.stop());
+        },
+        render(opened) {
+            follow();
+            if (!trace) return;
+            const rows = trace.summary(settings.get(TRACE_SORT));
+            const most = settings.get(TRACE_ROWS);
+            opened.addButton(trace.recording ? "Stop" : "Record", () => {
+                trace.recording ? trace.stop() : startTrace(trace);
+                opened.refresh();
+            }).title = trace.recording ? "Stop recording; the results stay" : "Record what runs from now on";
+            opened.addButton("Clear", () => {
+                trace.clear();
+                opened.refresh();
+            }).title = "Forget what was recorded";
+            if (trace.total) opened.addButton("Copy", () => copyToolText(canvas, JSON.stringify(trace.toJSON(), null, 2), "Trace")).title = "Copy the trace as JSON";
+            opened.addNote(trace.recording ? "Recording. Run the graph to see its nodes here." : trace.total ? "Stopped." : "Press Record, then run the graph.", "lg-note");
+            if (!trace.total) return;
+            addToolSetting(opened, TRACE_SORT, "First");
+
+            opened.addSection("Nodes", {
+                id: "nodes"
+            });
+            const longest = Math.max(...rows.map((row) => row.selfMs)) || 1;
+            for (const row of rows.slice(0, most)) {
+                const counts = [
+                    row.executions && `${row.executions} run${row.executions === 1 ? "" : "s"}`,
+                    row.actions && `${row.actions} event${row.actions === 1 ? "" : "s"}`,
+                    row.dropped && `${row.dropped} refused`,
+                ].filter(Boolean).join(", ");
+                const calls = row.executions + row.actions;
+                const info = toolElement(opened, "span", "lg-tool-text", `${counts}${calls ? ` · ${traceMs(row.selfMs)}` : ""}`);
+                info.title = `In the node: ${traceMs(row.selfMs)}\nWith the nodes it calls: ${traceMs(row.ms)}\nAverage: ${traceMs(calls ? row.ms / calls : 0)}\nSlowest: ${traceMs(row.maxMs)}\nLast: ${traceMs(row.lastMs)}`;
+                const line = addToolRow(opened, "lg-trace-node", `${row.title} ${row.type} ${row.path}`, link(opened, row.path, row.title), info);
+                line.style.setProperty("--lg-share", `${(100 * row.selfMs) / longest}%`);
+                if (row.errors) line.append(toolElement(opened, "span", "lg-chip lg-chip-warn", `${row.errors} error${row.errors === 1 ? "" : "s"}`));
+            }
+            if (rows.length > most) opened.addNote(`${rows.length - most} more nodes not shown (setting ${TRACE_ROWS}).`, "lg-note lg-muted");
+
+            opened.addSection("Last calls", {
+                id: "calls",
+                collapsed: true
+            });
+            for (const entry of trace.entries().slice(-most).reverse()) {
+                const text = entry.kind === "dropped" ? `refused: ${entry.reason ?? ""}` : `${entry.kind === "action" ? "event" : "run"} · ${traceMs(entry.ms)}`;
+                const info = toolElement(opened, "span", "lg-tool-text", text);
+                info.title = [entry.message, entry.scope != null ? `call ${entry.scope}` : "", entry.error ? String(entry.error.message ?? entry.error) : ""].filter(Boolean).join("\n");
+                const line = addToolRow(opened, `lg-trace-call${entry.error ? " lg-problem-error" : ""}`, `${entry.title} ${entry.type} ${entry.path} ${text}`,
+                    toolElement(opened, "span", "lg-muted", `${entry.seq}`), link(opened, entry.path, entry.title), info);
+                line.style.setProperty("--lg-depth", String(Math.min(12, Math.max(0, entry.depth - 1))));
+            }
+            opened.endSection();
+        },
+    });
+    if (panel && record && !trace.recording) {
+        startTrace(trace);
+        panel.refresh();
+    }
+    return panel;
+}
+
+export const executionTraceExtension = {
+    name: "litegraph.execution_trace",
+    label: "Execution Trace",
+    description: "The Trace panel (Alt+T): record which nodes run, how often, how long and in what order, also inside subgraphs. It measures only while you record. Off: the panel is gone.",
+    toggleable: true,
+    settings: [{
+            id: TRACE_LIMIT,
+            name: "Calls a trace keeps",
+            type: "number",
+            default: 1000,
+            min: 10,
+            max: 100000,
+            step: 100,
+            tooltip: "How many of the last calls the Trace panel keeps. The counts and times per node cover every call. Used from the next Record."
+        },
+        {
+            id: TRACE_ROWS,
+            name: "Rows in the Trace panel",
+            type: "number",
+            default: 100,
+            min: 10,
+            max: 2000,
+            step: 10,
+            tooltip: "The most nodes and the most calls the Trace panel lists. More rows make each refresh slower."
+        },
+        {
+            id: TRACE_SORT,
+            name: "Trace panel order",
+            type: "combo",
+            default: "selfMs",
+            options: TRACE_SORTS,
+            tooltip: "What puts a node first in the Trace panel."
+        },
+        {
+            id: TRACE_REFUSED,
+            name: "Trace refused calls",
+            default: true,
+            tooltip: "Also record events and runs the execution rules refused, with the reason: why a node did not run. Used from the next Record."
+        },
+        {
+            id: TRACE_COPIES,
+            name: "Trace the running copy",
+            default: true,
+            tooltip: "Also record a copy of the document that the application runs, such as a game engine's Play. Used from the next Record."
+        },
+        {
+            id: TRACE_REFRESH,
+            name: "Trace panel refresh",
+            type: "number",
+            default: 500,
+            min: 100,
+            max: 10000,
+            step: 100,
+            unit: "ms",
+            tooltip: "How often the Trace panel updates while it records. Used the next time it opens."
+        },
+    ],
+    commands: [{
+            id: "litegraph.trace.show",
+            label: "Execution trace",
+            category: "view",
+            when: (ctx) => !!documentOf(ctx) && !!ctx.canvas,
+            run: (ctx) => !!showTracePanel(ctx.canvas, {
+                toggle: ctx.source !== "menu"
+            }),
+        },
+        {
+            id: "litegraph.trace.record",
+            label: (ctx) => (documentTraces.get(documentOf(ctx))?.recording ? "Stop recording the trace" : "Record an execution trace"),
+            category: "view",
+            when: (ctx) => !!documentOf(ctx) && !!ctx.canvas,
+            run(ctx) {
+                const trace = documentTrace(documentOf(ctx));
+                if (!trace.recording) return !!showTracePanel(ctx.canvas, {
+                    record: true
+                });
+                trace.stop();
+                return true;
+            },
+        },
+    ],
+    keybindings: [{
+        combo: "alt+t",
+        commandId: "litegraph.trace.show"
+    }],
+    setup(ctx) {
+        ctx.menus.register("canvas", () => [{
+            command: "litegraph.trace.show"
+        }]);
+        ctx.onCanvas((canvas) => () => closeToolPanel(canvas, TRACE_ID));
+    },
+};
+
+/** Registers the extension once (the full bundles and the editor load it). */
+export function registerExtension_executionTrace(graphcanvas) {
+    if (!LiteGraph.extensions?.has(executionTraceExtension.name)) LiteGraph.registerExtension(executionTraceExtension);
     if (graphcanvas) LiteGraph.extensions.attachCanvas(graphcanvas);
 }
 
@@ -3293,6 +5073,11 @@ export const BUNDLED_EXTENSIONS = [
     reroutesExtension,
     linkToolsExtension,
     graphStatusExtension,
+    selectionInspectorExtension,
+    nodePresetsExtension,
+    settingsProfilesExtension,
+    problemsExtension,
+    executionTraceExtension,
 ];
 
 /**

@@ -1,0 +1,185 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "node-red-contrib-influxdb",
+   "version": "0.7.0",
+   "license": "Apache-2.0"
+  }
+ ],
+ "types": [
+  {
+   "type": "influxdb",
+   "title": "influxdb",
+   "category": "config",
+   "module": "node-red-contrib-influxdb",
+   "color": "rgb(218, 196, 180)",
+   "description": "",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "credentials": [
+    "username",
+    "password",
+    "token"
+   ],
+   "fields": {
+    "hostname": {
+     "value": "127.0.0.1",
+     "required": true
+    },
+    "port": {
+     "value": 8086,
+     "required": true
+    },
+    "protocol": {
+     "value": "http",
+     "required": true
+    },
+    "database": {
+     "value": "database"
+    },
+    "name": {
+     "value": ""
+    },
+    "usetls": {
+     "value": false
+    },
+    "tls": {
+     "ref": "tls-config",
+     "optional": true
+    },
+    "influxdbVersion": {
+     "value": "1.x"
+    },
+    "url": {
+     "value": "http://localhost:8086"
+    },
+    "timeout": {
+     "value": 10
+    },
+    "rejectUnauthorized": {
+     "value": true
+    }
+   }
+  },
+  {
+   "type": "influxdb out",
+   "title": "influxdb out",
+   "category": "storage-output",
+   "module": "node-red-contrib-influxdb",
+   "color": "rgb(218, 196, 180)",
+   "description": "A simple influxdb output node to write values and tags to an influxdb measurement.",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "influxdb": {
+     "ref": "influxdb",
+     "required": true
+    },
+    "name": {
+     "value": ""
+    },
+    "measurement": {
+     "value": ""
+    },
+    "precision": {
+     "value": ""
+    },
+    "retentionPolicy": {
+     "value": ""
+    },
+    "database": {
+     "value": "database"
+    },
+    "precisionV18FluxV20": {
+     "value": "ms"
+    },
+    "retentionPolicyV18Flux": {
+     "value": ""
+    },
+    "org": {
+     "value": "organisation"
+    },
+    "bucket": {
+     "value": "bucket"
+    }
+   }
+  },
+  {
+   "type": "influxdb batch",
+   "title": "influx batch",
+   "category": "storage-output",
+   "module": "node-red-contrib-influxdb",
+   "color": "rgb(218, 196, 180)",
+   "description": "InfluxDB 1.8",
+   "inputs": 1,
+   "outputs": 0,
+   "fields": {
+    "influxdb": {
+     "ref": "influxdb",
+     "required": true
+    },
+    "precision": {
+     "value": ""
+    },
+    "retentionPolicy": {
+     "value": ""
+    },
+    "name": {
+     "value": ""
+    },
+    "database": {
+     "value": "database"
+    },
+    "precisionV18FluxV20": {
+     "value": "ms"
+    },
+    "retentionPolicyV18Flux": {
+     "value": ""
+    },
+    "org": {
+     "value": "organisation"
+    },
+    "bucket": {
+     "value": "bucket"
+    }
+   }
+  },
+  {
+   "type": "influxdb in",
+   "title": "influxdb in",
+   "category": "storage-input",
+   "module": "node-red-contrib-influxdb",
+   "color": "rgb(218, 196, 180)",
+   "description": "Allows basic queries to be made to an influxdb time series database.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "influxdb": {
+     "ref": "influxdb",
+     "required": true
+    },
+    "name": {
+     "value": ""
+    },
+    "query": {
+     "value": ""
+    },
+    "rawOutput": {
+     "value": false
+    },
+    "precision": {
+     "value": ""
+    },
+    "retentionPolicy": {
+     "value": ""
+    },
+    "org": {
+     "value": "organisation"
+    }
+   }
+  }
+ ]
+}

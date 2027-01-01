@@ -1,4 +1,4 @@
-import { LiteGraph, LinkConnector, SubgraphDefs } from "./litegraph.js";
+import { LiteGraph, ExecutionTrace, LinkConnector, PanelBuilder, PanelHost, SubgraphDefs } from "./litegraph.js";
 /**
  * Graphs of other node editors: read their text, show it, and write it back.
  *
@@ -17,6 +17,12 @@ import { LiteGraph, LinkConnector, SubgraphDefs } from "./litegraph.js";
  * - A LiteGraph input holds one link. Where the other editor allows several, the node gets one slot
  *   per wire, all with the same `interop_port`.
  *
+ * - A **palette** (`Interop.addPalette`) is a host's list of nodes as plain data, made by
+ *   tools/palette.mjs. With one, nodes of that host can be created here (`Interop.create`), and a
+ *   text that does not state its ports is read with the right ones.
+ * - An entry of a palette may be a **sample** (`Interop.keep`): nodes someone kept, as text of their
+ *   own editor. Creating it reads that text again, so it works for every format.
+ *
  * Text from outside is untrusted: it is bounded, validated by the graph loader with only the
  * format's node type allowed, never evaluated and never rendered as HTML.
  */
@@ -24,18 +30,33 @@ import { LiteGraph, LinkConnector, SubgraphDefs } from "./litegraph.js";
 const INTEROP_KEEP_SECRETS = "LiteGraph.Interop.KeepSecrets";
 const INTEROP_PASTE = "LiteGraph.Interop.PasteDetection";
 const INTEROP_COPY = "LiteGraph.Interop.CopyToSystemClipboard";
+const INTEROP_COPY_HOST = "LiteGraph.Interop.CopyAsHost";
+const INTEROP_LOOK = "LiteGraph.Interop.HostLook";
 const INTEROP_DROP = "LiteGraph.Interop.FileDrop";
 const INTEROP_PASTE_WAIT = 500; // ms for the browser's paste event before our own clipboard is pasted
 const INTEROP_TYPE = "interop/";
 const INTEROP_LIKELY = 0.5; // the least detection score that counts as recognised
 const INTEROP_MAX_ISSUES = 200;
+const INTEROP_MAX_TYPES = 5000; // of one palette
+const INTEROP_MAX_PORTS = 100;
+const INTEROP_MAX_SAMPLE = 1048576; // characters of a kept node
+const INTEROP_ACCENT = 4; // width of the colour strip on a node
 const INTEROP_BODY_TEXT = 4000; // characters of a note that are looked at to show it
 const INTEROP_BODY_LINE = 16;
 const INTEROP_BODY_SCALE = 0.4; // below this zoom a note's text is not drawn
+const INTEROP_OFF = "rgba(20, 20, 20, 0.55)"; // laid over a node that is switched off
+const INTEROP_BYPASSED = "rgba(150, 60, 200, 0.25)";
 const INTEROP_SECRET = /(^token|api[-_]?key|password|passwd|secret|(access|auth|bearer|refresh)[-_]?token|private[-_]?key|credentials?)$/i;
 
 const interopFormats = new Map();
 const interopPanels = new WeakMap();
+const interopPalettes = []; // {format, types: Map(type -> entry)}, the newest last
+const interopListeners = new Set(); // called when formats or palettes change
+let interopRevision = 0; // of the formats and palettes, for what nodes remember of them
+const interopChanged = () => {
+    interopRevision++;
+    interopListeners.forEach((listener) => listener());
+};
 
 /** by title, so turning a format off and on does not move it */
 const interopSorted = () => [...interopFormats.values()].sort((a, b) => a.title.localeCompare(b.title));
@@ -48,6 +69,110 @@ const interopIssue = (level, code, message, node) => ({
         node
     } : {})
 });
+
+/** one entry of a palette, checked and copied; throws with the reason */
+function interopPaletteEntry(entry, at) {
+    const text = (value) => (typeof value === "string" ? value : "");
+    if (!interopPlain(entry) || !text(entry.type)) throw new TypeError(`palette entry ${at} needs a type`);
+    const count = (key) => {
+        const value = entry[key] ?? 0;
+        if (!Number.isInteger(value) || value < 0 || value > INTEROP_MAX_PORTS) throw new TypeError(`palette entry ${entry.type}: ${key} must be a whole number up to ${INTEROP_MAX_PORTS}`);
+        return value;
+    };
+    const fields = {};
+    for (const [name, field] of Object.entries(interopPlain(entry.fields) ? entry.fields : {})) {
+        if (name === "__proto__" || !interopPlain(field)) continue;
+        fields[name] = {
+            ...("value" in field ? {
+                value: LiteGraph.cloneObject(field.value)
+            } : {}),
+            ...(text(field.ref) ? {
+                ref: field.ref
+            } : {}),
+            ...(field.required === true ? {
+                required: true
+            } : {}),
+            ...(field.optional === true ? {
+                optional: true
+            } : {}),
+            ...(Array.isArray(field.choices) ? {
+                choices: field.choices.filter((choice) => ["string", "number", "boolean"].includes(typeof choice))
+            } : {})
+        };
+    }
+    const sample = text(entry.sample);
+    if (sample.length > INTEROP_MAX_SAMPLE) throw new RangeError(`palette entry ${entry.type}: the sample is longer than ${INTEROP_MAX_SAMPLE} characters`);
+    const slots = (list) => list.filter((port) => interopPlain(port) && ["in", "out"].includes(port.dir) && typeof port.key === "string")
+        .map((port) => ({
+            key: port.key,
+            dir: port.dir,
+            name: text(port.name),
+            type: typeof port.type === "number" ? port.type : text(port.type),
+            ...(text(port.label) ? {
+                label: port.label
+            } : {}),
+            ...(port.multi === true ? {
+                multi: true
+            } : {}),
+            ...(port.required === true ? {
+                required: true
+            } : {})
+        }));
+    const ports = {};
+    for (const [key, list] of Object.entries(sample && interopPlain(entry.ports) ? entry.ports : {})) {
+        if (key === "__proto__" || !Array.isArray(list) || list.length > INTEROP_MAX_PORTS * 2) continue;
+        ports[key] = slots(list);
+    }
+    return {
+        id: text(entry.id) || entry.type,
+        ...(sample ? {
+            sample,
+            ports
+        } : {}),
+        type: entry.type,
+        title: text(entry.title) || entry.type,
+        category: text(entry.category) || "other",
+        description: text(entry.description),
+        color: text(entry.color),
+        inputs: count("inputs"),
+        outputs: count("outputs"),
+        config: entry.config === true,
+        ...(entry.hidden === true ? {
+            hidden: true
+        } : {}),
+        fields,
+        ...(Array.isArray(entry.slots) ? {
+            slots: slots(entry.slots.slice(0, INTEROP_MAX_PORTS * 2))
+        } : {}),
+        credentials: Array.isArray(entry.credentials) ? entry.credentials.filter((name) => typeof name === "string") : []
+    };
+}
+
+/** the width of a node whose editor stores none; Node-RED draws at least 100 */
+const INTEROP_MIN_WIDTH = 110;
+
+const interopLookup = (id) => (type) => Interop.paletteType(id, type);
+
+/** what is drawn on a node for its own editor: a colour, and what is missing. Remembered until something changes. */
+function interopLook(format, node) {
+    const version = node.graph?._version;
+    const cached = node._interop_look;
+    if (cached && cached.version === version && cached.revision === interopRevision) return cached;
+    const entry = Interop.paletteType(format.id, node.interop.type);
+    const problems = entry && node.graph && format.check ? format.check({
+            ...node.interop.raw?.data,
+            ...node.properties
+        }, entry, (key) => node.graph._nodes.some((other) => other.interop?.key === key), interopLookup(format.id),
+        (name) => !!node.inputs?.some((input) => input.name === name && input.link != null)) : [];
+    return (node._interop_look = {
+        version,
+        revision: interopRevision,
+        color: entry?.color || format.color || "",
+        config: !!entry?.config,
+        problems,
+        summary: format.summary?.(node) ?? ""
+    });
+}
 
 /** collects report lines; past the limit it only counts */
 function interopReporter(issues) {
@@ -94,19 +219,67 @@ function interopNodeClass(format) {
 
         onConfigure(info) {
             this.interop = interopPlain(info.interop) ? LiteGraph.cloneObject(info.interop) : {};
-            if (!info.size) this.setSize(this.computeSize());
+            if (info.size) return;
+            const [width, height] = this.computeSize();
+            this.setSize([Math.max(width, INTEROP_MIN_WIDTH), height]); // other editors have no very narrow nodes
         }
 
         onSerialize(o) {
             o.interop = LiteGraph.cloneObject(this.interop);
         }
 
-        /** the text of a note or card, plain, in the space under the slots */
+        /** an edited setting can change the ports; loading a document (no previous value) does not */
+        onPropertyChanged(name, value, ...previous) {
+            if (previous.length) format.changed?.(this, name, value);
+        }
+
+        /** the other editor's colour as a strip on the left, and a mark when a needed setting is missing */
+        _drawLook(ctx) {
+            if (!LiteGraph.settings.get(INTEROP_LOOK)) return;
+            const {
+                color,
+                problems,
+                config
+            } = interopLook(format, this);
+            const title = LiteGraph.NODE_TITLE_HEIGHT;
+            const collapsed = this.flags?.collapsed;
+            const width = collapsed ? this._collapsed_width ?? LiteGraph.NODE_COLLAPSED_WIDTH : this.size[0];
+            ctx.save();
+            const veil = this.mode === LiteGraph.BYPASS ? INTEROP_BYPASSED : this.mode === LiteGraph.NEVER ? INTEROP_OFF : null;
+            if (veil) {
+                ctx.fillStyle = veil;
+                ctx.fillRect(0, -title, width, collapsed ? title : this.size[1] + title);
+            }
+            if (color) {
+                ctx.fillStyle = color;
+                ctx.fillRect(0, -title + 6, INTEROP_ACCENT, collapsed ? title - 12 : this.size[1] + title - 12);
+            }
+            if (problems.length) {
+                const [x, y] = [width - 12, -title + 5];
+                ctx.fillStyle = "#e3b45a";
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + 5, y + 9);
+                ctx.lineTo(x - 5, y + 9);
+                ctx.closePath();
+                ctx.fill();
+            }
+            if (config && !collapsed && !this.inputs?.length && !this.outputs?.length) {
+                ctx.font = `${LiteGraph.NODE_SUBTEXT_SIZE}px Arial`;
+                ctx.textAlign = "left";
+                ctx.fillStyle = "#999";
+                ctx.fillText("configuration", 12, Math.min(18, this.size[1] - 6));
+            }
+            ctx.restore();
+        }
+
+        /** the look, and the text of a note or card, plain, in the space under the slots */
         onDrawForeground(ctx, canvas) {
+            this._drawLook(ctx);
             const {
                 body
             } = this.interop;
-            const text = body && this.properties?.[body];
+            const text = body ? this.properties?.[body] : format.summary && interopLook(format, this).summary;
             if (typeof text !== "string" || !text || this.flags?.collapsed || canvas.ds.scale < INTEROP_BODY_SCALE) return;
             const top = Math.max(this.inputs?.length ?? 0, this.outputs?.length ?? 0) * LiteGraph.NODE_SLOT_HEIGHT + 6;
             const [width, height] = [this.size[0] - 20, this.size[1] - top - 4];
@@ -147,6 +320,62 @@ function interopNodeClass(format) {
             return this.inputs.length - 1;
         }
     };
+}
+
+/**
+ * Places for nodes whose file has none: a column further than the last node that feeds them, and a
+ * node nothing feeds right before the first one it feeds.
+ * @param {string[]} keys
+ * @param {Array<{from: {node: string}, to: {node: string}}>} edges - those to other nodes are ignored
+ * @param {{top?: number, width: number, height: (key: string) => number}} options - of a column, and of a node with its gap
+ * @returns {Map<string, [number, number]>}
+ */
+export function interopLayout(keys, edges, {
+    top = 0,
+    width,
+    height
+}) {
+    const targets = new Map(keys.map((key) => [key, []]));
+    const waits = new Map(keys.map((key) => [key, 0]));
+    for (const {
+            from,
+            to
+        }
+        of edges) {
+        if (!targets.has(from.node) || !targets.has(to.node)) continue;
+        targets.get(from.node).push(to.node);
+        waits.set(to.node, waits.get(to.node) + 1);
+    }
+    const column = new Map();
+    const done = new Set();
+    const ready = keys.filter((key) => waits.get(key) === 0);
+    const starts = [...ready];
+    for (let next = 0, at = 0; done.size < keys.length; next++) {
+        let key = ready[next];
+        if (key === undefined) { // only rings are left: open one at its first node
+            while (done.has(keys[at])) at++;
+            ready.push(key = keys[at]);
+        }
+        if (done.has(key)) continue;
+        done.add(key);
+        for (const target of targets.get(key)) {
+            if (done.has(target)) continue;
+            column.set(target, Math.max(column.get(target) ?? 0, (column.get(key) ?? 0) + 1));
+            waits.set(target, waits.get(target) - 1);
+            if (waits.get(target) === 0) ready.push(target);
+        }
+    }
+    for (const key of starts) {
+        const first = targets.get(key).reduce((least, target) => Math.min(least, column.get(target) ?? 0), Infinity);
+        if (first !== Infinity) column.set(key, Math.max(0, first - 1));
+    }
+    const rows = new Map();
+    return new Map(keys.map((key) => {
+        const x = column.get(key) ?? 0;
+        const y = rows.get(x) ?? 0;
+        rows.set(x, y + height(key));
+        return [key, [x * width, top + y]];
+    }));
 }
 
 /** the type both ends of a wire accept: a foreign wire is never refused by our type check */
@@ -241,7 +470,7 @@ function interopBuild(format, foreign, report) {
             } : {}),
             flags: {},
             order: nodes.length,
-            mode: node.disabled ? LiteGraph.NEVER : LiteGraph.ALWAYS,
+            mode: node.bypassed ? LiteGraph.BYPASS : node.disabled ? LiteGraph.NEVER : LiteGraph.ALWAYS,
             inputs: slots.inputs,
             outputs: slots.outputs,
             properties: node.properties ?? {},
@@ -440,6 +669,7 @@ function interopExtract(format, graph, nodes, groups, report) {
                 pos: position(node.pos, data),
                 properties: LiteGraph.cloneObject(node.properties ?? {}),
                 disabled: node.mode === LiteGraph.NEVER,
+                bypassed: node.mode === LiteGraph.BYPASS,
                 ...(data.size && [0, 1].some((axis) => Math.abs(node.size[axis] - data.size[axis]) >= 1) ? {
                     resized: [0, 1].map((axis) => Math.round(node.size[axis] / scale[axis]))
                 } : {}),
@@ -517,6 +747,10 @@ function interopInsert(graph, text, {
     if (canvas?.read_only || !graph) return refuse("read-only", "The graph is read-only");
     const denied = interopDenied(graph, canvas, action, result.format);
     if (denied) return refuse("not-allowed", denied);
+    const most = LiteGraph.MAX_NUMBER_OF_NODES;
+    if (most > 0 && graph._nodes.length + result.fragment.nodes.length > most) { // a part of a graph helps nobody
+        return refuse("too-many-nodes", `The graph would have ${graph._nodes.length + result.fragment.nodes.length} nodes, more than ${most} (LiteGraph.MAX_NUMBER_OF_NODES)`);
+    }
     let nodes, skipped;
     graph.transact("interop.insert", () => {
         let groups;
@@ -546,6 +780,40 @@ function interopInsert(graph, text, {
     };
 }
 
+/** creates what a palette entry with a sample holds */
+function interopCreateSample(target, canvas, format, entry, {
+    pos,
+    select
+}) {
+    const read = Interop.read(entry.sample, {
+        format: format.id,
+        keepSecrets: false,
+        _ports: entry.ports
+    });
+    const issues = read.issues.filter((issue) => issue.level !== "info"); // the notes were for whoever kept it
+    const at = Array.from(pos ?? canvas?.graph_mouse ?? [0, 0], Math.round);
+    const done = canvas ? Interop.insert(canvas, {
+        ...read,
+        issues
+    }, {
+        pos: at,
+        select,
+        action: "create"
+    }) : Interop.load(target, {
+        ...read,
+        issues
+    }, {
+        pos: at,
+        action: "create"
+    });
+    return {
+        ok: done.inserted,
+        node: done.nodes[0] ?? null,
+        nodes: done.nodes,
+        issues: done.issues
+    };
+}
+
 export const Interop = {
     /** node types of foreign nodes start with this; the format id follows */
     NODE_TYPE_PREFIX: INTEROP_TYPE,
@@ -571,8 +839,277 @@ export const Interop = {
         };
         interopFormats.set(entry.id, entry);
         if (!LiteGraph.registered_node_types[INTEROP_TYPE + entry.id]) LiteGraph.registerNodeType(INTEROP_TYPE + entry.id, interopNodeClass(entry));
+        interopChanged();
         return () => {
-            if (interopFormats.get(entry.id) === entry) interopFormats.delete(entry.id);
+            if (interopFormats.get(entry.id) !== entry) return;
+            interopFormats.delete(entry.id);
+            interopChanged();
+        };
+    },
+
+    /**
+     * A palette from its text, or from a list in the other editor's own form where the format knows one,
+     * such as the answer of a ComfyUI server to `/object_info`. Anything else comes back as it is.
+     */
+    readPalette(palette) {
+        const data = typeof palette === "string" ? Interop._json(palette) : palette;
+        if (!interopPlain(data) || data.litegraph_palette !== undefined) return data;
+        for (const format of interopFormats.values()) {
+            const read = format.palette?.(data);
+            if (read) return read;
+        }
+        return data;
+    },
+
+    /**
+     * Adds a host's list of nodes (a palette file of tools/palette.mjs). It is plain data: nothing in it runs.
+     * A type that an earlier palette also has is taken from this one.
+     * @param {object|string} palette - `{litegraph_palette: 1, format, types: [{type, title, category, inputs, outputs, fields, …}]}`, or its text
+     * @returns {() => void} removes the palette; nodes already in a graph stay
+     */
+    addPalette(palette) {
+        const data = Interop.readPalette(palette);
+        if (!interopPlain(data) || data.litegraph_palette !== 1) throw new TypeError("this is not a palette file (litegraph_palette: 1)");
+        if (typeof data.format !== "string" || !Array.isArray(data.types)) throw new TypeError("a palette needs a format and a list of types");
+        if (data.types.length > INTEROP_MAX_TYPES) throw new RangeError(`the palette has ${data.types.length} types, more than ${INTEROP_MAX_TYPES}`);
+        const entry = {
+            format: data.format,
+            types: new Map(data.types.map(interopPaletteEntry).map((type) => [type.id, type]))
+        };
+        interopPalettes.push(entry);
+        interopChanged();
+        return () => {
+            const at = interopPalettes.indexOf(entry);
+            if (at === -1) return;
+            interopPalettes.splice(at, 1);
+            interopChanged();
+        };
+    },
+
+    /** the node types known for a format, by category and title */
+    paletteTypes(id) {
+        const types = new Map();
+        for (const palette of interopPalettes)
+            if (palette.format === id)
+                for (const [type, entry] of palette.types) types.set(type, entry);
+        return [...types.values()].sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title));
+    },
+
+    /** what the palettes say about one type of a format, or null */
+    paletteType(id, type) {
+        return interopPalettes.findLast((palette) => palette.format === id && palette.types.has(type))?.types.get(type) ?? null;
+    },
+
+    /** calls `listener` when formats or palettes are added or removed; returns a function that stops it */
+    onChange(listener) {
+        interopListeners.add(listener);
+        return () => {
+            interopListeners.delete(listener);
+        };
+    },
+
+    /**
+     * Creates a node of another editor from its palette, as one undo step.
+     * @param {LGraphCanvas|LGraph} target - with a canvas, the node is selected
+     * @param {string} id - the format
+     * @param {string} type - the other editor's node type, or the `id` of a kept entry
+     * @param {{pos?: number[], select?: boolean}} [options] pos: default the pointer, or [0, 0] without a canvas
+     * @returns {{ok: boolean, node: LGraphNode|null, nodes?: LGraphNode[], issues: object[]}} nodes: all of a kept selection
+     */
+    create(target, id, type, {
+        pos,
+        select = true
+    } = {}) {
+        const canvas = target.insertFragment && "graph" in target && target.ds ? target : null;
+        const graph = canvas ? canvas.graph : target;
+        const issues = [];
+        const report = interopReporter(issues);
+        const fail = (code, message) => {
+            report("error", code, message);
+            return {
+                ok: false,
+                node: null,
+                issues
+            };
+        };
+        const format = interopFormats.get(id);
+        if (!format) return fail("no-format", `The format ${id} is not registered or is turned off`);
+        const entry = Interop.paletteType(id, type);
+        if (entry?.sample) return interopCreateSample(target, canvas, format, entry, {
+            pos,
+            select
+        });
+        if (!format.create) return fail("cannot-create", `${format.title} nodes can be pasted, but created here only from kept ones`);
+        if (!entry) return fail("unknown-type", `No ${format.title} palette has the type ${type}`);
+        if (!graph || canvas?.read_only) return fail("read-only", "The graph is read-only");
+        const denied = interopDenied(graph, canvas, "create", id);
+        if (denied) return fail("not-allowed", denied);
+        const at = Array.from(pos ?? canvas?.graph_mouse ?? [0, 0], Math.round);
+        const scale = format.scale ?? [1, 1];
+        const nodes = graph._nodes.filter((node) => node.type === INTEROP_TYPE + id);
+        const groups = graph._groups.filter((group) => group.extra_fields?.interop?.format === id);
+        const taken = new Set([...nodes, ...groups.map((group) => group.extra_fields)].map((item) => item.interop.key));
+        let key;
+        do key = format.newKey("", taken); while (taken.has(key));
+        // `like`: the place `at` in the other editor's units, measured from an item that came from there
+        const like = (item) => {
+            const data = item?.interop ?? item?.extra_fields.interop;
+            const now = item?._bounding && item.extra_fields ? item._bounding : item?.pos;
+            const drift = data ? [0, 1].map((axis) => now[axis] - data.at[axis]) : [0, 0];
+            return {
+                drift,
+                pos: [0, 1].map((axis) => Math.round((data?.pos[axis] ?? 0) + (at[axis] - (now?.[axis] ?? 0)) / scale[axis]))
+            };
+        };
+        const {
+            near = null, ...node
+        } = format.create(entry, {
+            key,
+            at,
+            nodes,
+            groups,
+            like
+        });
+        const built = interopBuild(format, {
+            nodes: [node],
+            edges: [],
+            groups: []
+        }, report);
+        const checked = LiteGraph.validateGraphData(built.document, {
+            allowType: (name) => name === INTEROP_TYPE + id
+        });
+        if (!checked.ok) return fail("refused", `${format.title}: ${checked.report.issues[0]?.message ?? "the node was refused"}`);
+        const fragment = {
+            litegraph_fragment: 1,
+            nodes: checked.data.nodes,
+            links: [],
+            groups: []
+        };
+        let made = null;
+        graph.transact("interop.create", () => {
+            [made = null] = (canvas ? canvas.insertFragment(fragment, at, {
+                select
+            }) : graph.insertFragment(fragment, at)).nodes;
+            // as if it had been read with the items around it, which may have moved since
+            if (made) made.interop.at = [0, 1].map((axis) => made.pos[axis] - (near?.drift[axis] ?? 0));
+        });
+        return made ? {
+            ok: true,
+            node: made,
+            issues
+        } : fail("not-inserted", "The node could not be created");
+    },
+
+    /**
+     * Turns nodes into a palette entry, to create them again here or in another graph (`addPalette`).
+     * The entry holds their text without credentials and without wires to other nodes.
+     * @param {LGraph} graph
+     * @param {LGraphNode[]} nodes - of one format
+     * @param {{title?: string, category?: string, groups?: LGraphGroup[]}} [options]
+     * @returns {{ok: boolean, format: string, entry: object|null, issues: object[]}}
+     */
+    keep(graph, nodes, {
+        title = "",
+        category = "Kept",
+        groups = []
+    } = {}) {
+        const issues = [];
+        const id = isInteropNode(nodes[0]) ? nodes[0].type.slice(INTEROP_TYPE.length) : "";
+        const fail = (code, message, more = []) => ({
+            ok: false,
+            format: id,
+            entry: null,
+            issues: [...more, interopIssue("error", code, message)]
+        });
+        const format = interopFormats.get(id);
+        if (!format || nodes.some((node) => node.type !== nodes[0].type)) return fail("mixed-nodes", "Choose nodes of one other editor");
+        let sample;
+        if (format.write) {
+            // read and written once more: without credentials, and without what the nodes remember of others
+            const [first, bare] = [Interop.write(graph, {
+                format: id,
+                nodes,
+                groups
+            }), new LiteGraph.LGraph()];
+            if (!first.ok) return fail("not-kept", "The nodes could not be written", first.issues);
+            const read = Interop.load(bare, first.text, {
+                format: id,
+                keepSecrets: false
+            });
+            if (!read.inserted) return fail("not-kept", "The nodes could not be read again", read.issues);
+            issues.push(...read.issues.filter((issue) => issue.code === "secrets-removed"));
+            for (const {
+                    raw
+                }
+                of [...bare._nodes.map((node) => node.interop), ...bare._groups.map((group) => group.extra_fields?.interop ?? {})]) {
+                if (!interopPlain(raw)) continue;
+                for (const key of ["outside", "outsideGroup", "kept", "absent"]) delete raw[key];
+                format.detach?.(raw);
+            }
+            const again = Interop.write(bare, {
+                format: id
+            });
+            if (!again.ok) return fail("not-kept", "The nodes could not be written", again.issues);
+            sample = again.text;
+        } else {
+            if (nodes.some((node) => typeof node.interop.raw !== "string")) return fail("not-kept", `${format.title} nodes cannot be kept`);
+            sample = nodes.map((node) => node.interop.raw).join("\n");
+        }
+        // texts of some editors state no ports: the ones known now are kept beside it
+        const ports = {};
+        for (const node of format.numbered ? [] : nodes) { // a node known by its place in the file has another key in the text
+            const list = new Map();
+            for (const [dir, slots] of [
+                    ["in", node.inputs ?? []],
+                    ["out", node.outputs ?? []]
+                ]) {
+                for (const slot of slots) {
+                    const key = String(slot.interop_port);
+                    if (!list.has(dir + key)) list.set(dir + key, {
+                        key,
+                        dir,
+                        name: slot.name,
+                        type: slot.type,
+                        ...(slot.label ? {
+                            label: slot.label
+                        } : {}),
+                        ...(slot.interop_multi ? {
+                            multi: true
+                        } : {})
+                    });
+                }
+            }
+            ports[node.interop.key] = [...list.values()];
+        }
+        const [node] = nodes;
+        const known = Interop.paletteType(id, node.interop.type);
+        const count = (slots) => new Set((slots ?? []).map((slot) => String(slot.interop_port))).size;
+        const entry = {
+            id: `kept:${LiteGraph.uuidv4()}`,
+            type: node.interop.type,
+            title: title.trim() || (nodes.length > 1 ? `${node.title} + ${nodes.length - 1}` : node.title),
+            category,
+            description: nodes.length > 1 ? `${nodes.length} nodes with their wires` : `A kept ${node.interop.type}`,
+            ...(known?.color ? {
+                color: known.color
+            } : {}),
+            ...(nodes.length === 1 ? {
+                inputs: count(node.inputs),
+                outputs: count(node.outputs)
+            } : {}),
+            sample,
+            ports,
+        };
+        try {
+            interopPaletteEntry(entry, 0);
+        } catch (error) {
+            return fail("not-kept", error.message);
+        }
+        return {
+            ok: true,
+            format: id,
+            entry,
+            issues
         };
     },
 
@@ -581,13 +1118,21 @@ export const Interop = {
         return interopSorted().map(({
             id,
             title,
-            support
+            support,
+            hint,
+            extension
         }) => ({
             id,
             title,
             support: {
                 ...support
-            }
+            },
+            ...(hint ? {
+                hint
+            } : {}),
+            ...(extension ? {
+                extension
+            } : {})
         }));
     },
 
@@ -623,15 +1168,15 @@ export const Interop = {
     /** does a field name say that it holds a credential? */
     _isSecret: (name) => INTEROP_SECRET.test(name),
 
-    /** empties text fields whose name says they hold a credential, at any depth; adds their names to `found` */
-    _dropSecrets(value, found = []) {
-        if (Array.isArray(value)) value.forEach((entry) => Interop._dropSecrets(entry, found));
+    /** empties text fields whose name says they hold a credential, at any depth, except those `harmless(name, text)`; adds their names to `found` */
+    _dropSecrets(value, found = [], harmless = () => false) {
+        if (Array.isArray(value)) value.forEach((entry) => Interop._dropSecrets(entry, found, harmless));
         else if (interopPlain(value)) {
             for (const [key, entry] of Object.entries(value)) {
-                if (typeof entry === "string" && entry && INTEROP_SECRET.test(key)) {
+                if (typeof entry === "string" && entry && INTEROP_SECRET.test(key) && !harmless(key, entry)) {
                     value[key] = "";
                     found.push(key);
-                } else Interop._dropSecrets(entry, found);
+                } else Interop._dropSecrets(entry, found, harmless);
             }
         }
         return found;
@@ -674,7 +1219,8 @@ export const Interop = {
      */
     read(text, {
         format: id = null,
-        keepSecrets = !!LiteGraph.settings?.get(INTEROP_KEEP_SECRETS)
+        keepSecrets = !!LiteGraph.settings?.get(INTEROP_KEEP_SECRETS),
+        _ports = null
     } = {}) {
         const issues = [];
         const report = interopReporter(issues);
@@ -711,7 +1257,8 @@ export const Interop = {
             foreign = format.parse(text, json, {
                 issue: report,
                 keepSecrets,
-                limits
+                limits,
+                lookup: interopLookup(id)
             });
         } catch (error) {
             return fail("unreadable", `${format.title}: ${error.message}`);
@@ -723,6 +1270,11 @@ export const Interop = {
             groups: [],
             ...foreign
         };
+        if (_ports) foreign.groups = foreign.groups.filter((group) => !group.raw?.doc); // a kept node brings no file with it
+        for (const node of _ports ? foreign.nodes : [])
+            if (Object.hasOwn(_ports, node.key)) node.ports = _ports[node.key].map((port) => ({
+                ...port
+            }));
         const built = interopBuild(format, foreign, report);
         const checked = LiteGraph.validateGraphData(built.document, {
             allowType: (type) => type === INTEROP_TYPE + format.id
@@ -816,15 +1368,19 @@ export const Interop = {
     },
 
     /**
-     * Writes nodes of a format back to its text.
+     * Writes nodes of a format back to its text. Credentials in the text are reported, not removed.
      * @param {LGraph} graph
-     * @param {{format: string, nodes?: LGraphNode[], groups?: LGraphGroup[]}} options - default: the whole graph
+     * @param {{format: string, nodes?: LGraphNode[], groups?: LGraphGroup[], complete?: boolean}} options - default: the whole graph
+     *   complete: for a file the other editor opens or runs, instead of nodes to paste into one
+     *   verify: reads the text again and reports when nodes or wires are missing in it
      * @returns {{ok: boolean, text: string, issues: object[]}}
      */
     write(graph, {
         format: id,
         nodes = graph._nodes,
-        groups = graph._groups
+        groups = graph._groups,
+        complete = false,
+        verify = false
     }) {
         const issues = [];
         const report = interopReporter(issues);
@@ -841,17 +1397,39 @@ export const Interop = {
         if (!format.write) return fail("read-only-format", `${format.title} can be read, but not written yet`);
         const foreign = interopExtract(format, graph, nodes, groups, report);
         if (!foreign.nodes.length) return fail("no-nodes", `There are no ${format.title} nodes to write`);
+        let text;
         try {
-            return {
-                ok: true,
-                text: format.write(foreign, {
-                    issue: report
-                }),
-                issues
-            };
+            text = format.write(foreign, {
+                issue: report,
+                complete,
+                lookup: interopLookup(id)
+            });
         } catch (error) {
             return fail("not-written", `${format.title}: ${error.message}`);
         }
+        const secrets = [...new Set(Interop._dropSecrets(Interop._json(text), [], (name, value) => Interop.paletteTypes(id).some((entry) => entry.fields[name]?.value === value)))]; // of a copy: the text keeps them
+        if (secrets.length) report("warn", "secrets-included", `The text contains credentials (${secrets.join(", ")}): look before you share it`);
+        if (verify) {
+            const again = Interop.read(text, {
+                format: id,
+                keepSecrets: true
+            });
+            // the writer has just numbered copies and dropped what it reported: compare with its own input
+            const [had, has] = [foreign, again.foreign ?? {
+                nodes: [],
+                edges: []
+            }].map((side) => ({
+                nodes: side.nodes.length,
+                wires: new Set(side.edges.map((edge) => JSON.stringify([edge.from, edge.to]))).size
+            }));
+            if (!again.ok) report("error", "not-verified", `The written text cannot be read again: ${again.issues.at(-1)?.message ?? ""}`);
+            else if (had.nodes !== has.nodes || had.wires !== has.wires) report("warn", "not-verified", `Read again, the text has ${interopCount(has.nodes, "node")} and ${interopCount(has.wires, "wire")}, the graph ${had.nodes} and ${had.wires}`);
+        }
+        return {
+            ok: true,
+            text,
+            issues
+        };
     },
 };
 
@@ -891,16 +1469,31 @@ function interopWriteClipboard(canvas, text) {
     return clipboard.writeText(text).then(() => true, () => false);
 }
 
+/** a selection that is all of one writable editor, as that editor's text; else "" */
+function interopHostText(canvas) {
+    const nodes = Object.values(canvas.selected_nodes ?? {});
+    const id = isInteropNode(nodes[0]) ? nodes[0].type.slice(INTEROP_TYPE.length) : "";
+    if (!interopFormats.get(id)?.write || nodes.some((node) => node.type !== nodes[0].type)) return "";
+    return Interop.write(canvas.graph, {
+        format: id,
+        nodes,
+        groups: interopSelectedGroups(canvas)
+    }).text;
+}
+
+const interopSelectedGroups = (canvas) => [...(canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup);
+
 /** LiteGraph's own copy: also on the system clipboard, so the newest copy is what Ctrl+V finds */
 function interopCopied(canvas, fragment) {
     if (!fragment.nodes.length && !fragment.groups.length) return;
     const outdated = interopClipboard.seen;
     interopClipboard.stale = outdated; // until the text is known to be on the clipboard
-    if (!LiteGraph.settings.get(INTEROP_COPY)) return;
-    const text = JSON.stringify(fragment);
+    const host = LiteGraph.settings.get(INTEROP_COPY_HOST) ? interopHostText(canvas) : "";
+    if (!host && !LiteGraph.settings.get(INTEROP_COPY)) return;
+    const text = host || JSON.stringify(fragment);
     interopWriteClipboard(canvas, text).then((written) => {
         if (!written) return;
-        interopClipboard.own = text;
+        interopClipboard.own = text.trim(); // pasted here, it is LiteGraph's own copy, which keeps everything
         if (interopClipboard.stale === outdated) interopClipboard.stale = null;
     });
 }
@@ -1048,7 +1641,11 @@ function interopDropped(canvas, event) {
         name,
         pos
     } = event.detail;
-    if (canvas.read_only || !LiteGraph.settings.get(INTEROP_DROP) || !Interop.detect(text).length) return;
+    if (canvas.read_only || !LiteGraph.settings.get(INTEROP_DROP)) return;
+    // a file LiteGraph opens itself is left to it, except where a workbench is for foreign graphs
+    if (!Interop.detect(text).some(({
+            id
+        }) => canvas.interop_workbench || !interopFormats.get(id).native)) return;
     if (showInteropImport(canvas, {
             text,
             pos,
@@ -1229,11 +1826,12 @@ export function showInteropExport(canvas, id, {
     const type = INTEROP_TYPE + id;
     const chosen = Object.values(canvas.selected_nodes ?? {});
     const selected = node && !chosen.includes(node) ? [node] : chosen.filter((item) => item.type === type);
-    const groups = selected.length ? [...(canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup) : graph._groups;
+    const groups = selected.length ? interopSelectedGroups(canvas) : graph._groups;
     const result = Interop.write(graph, {
         format: id,
         nodes: selected.length ? selected : graph._nodes,
-        groups
+        groups,
+        verify: true
     });
     const title = Interop.formats().find((format) => format.id === id)?.title ?? id;
     const panel = interopPanel(canvas, `Copy as ${title}`, "interop-export-panel");
@@ -1251,23 +1849,51 @@ export function showInteropExport(canvas, id, {
     return panel;
 }
 
+/**
+ * Copies the selected nodes of a format (or all of them) to the system clipboard as that editor's text.
+ * Call it inside a click or key press.
+ * @returns {Promise<{ok: boolean, copied: boolean, count: number, text: string, issues: object[]}>}
+ */
+export async function copyInteropText(canvas, id) {
+    const type = INTEROP_TYPE + id;
+    const selected = Object.values(canvas.selected_nodes ?? {}).filter((node) => node.type === type);
+    const nodes = selected.length ? selected : canvas.graph._nodes;
+    const result = Interop.write(canvas.graph, {
+        format: id,
+        nodes,
+        groups: selected.length ? interopSelectedGroups(canvas) : canvas.graph._groups,
+        verify: true
+    });
+    const copied = result.ok && !result.issues.some((issue) => issue.level === "error") && await interopWriteClipboard(canvas, result.text);
+    return {
+        ...result,
+        copied,
+        count: nodes.filter((node) => node.type === type).length
+    };
+}
+
+/** what the other editor stored for a node, with the settings as they are now */
+export function interopSourceText(node) {
+    const {
+        raw
+    } = node.interop;
+    return typeof raw === "string" ? raw : JSON.stringify(raw?.item ?? {
+        ...(raw?.data ?? raw),
+        ...node.properties
+    }, null, 2);
+}
+
 /** Shows what the other editor stored for a node, as text. */
 export function showInteropSource(canvas, node) {
     const panel = interopPanel(canvas, "Original data", "interop-source-panel");
     if (!panel) return null;
     panel.addNote(`${node.interop.type} · ${node.interop.key}`);
-    const {
-        raw
-    } = node.interop;
-    const area = interopTextArea(panel, typeof raw === "string" ? raw : JSON.stringify(raw?.item ?? {
-        ...(raw?.data ?? raw),
-        ...node.properties
-    }, null, 2), true);
+    const area = interopTextArea(panel, interopSourceText(node), true);
     interopCopyButton(panel, area);
     return panel;
 }
 
-const isInteropNode = (node) => typeof node?.type === "string" && node.type.startsWith(INTEROP_TYPE) && interopPlain(node.interop);
+export const isInteropNode = (node) => typeof node?.type === "string" && node.type.startsWith(INTEROP_TYPE) && interopPlain(node.interop);
 
 /** The shared part; every format extension requires it. */
 export const interopExtension = {
@@ -1297,11 +1923,25 @@ export const interopExtension = {
             tooltip: "On: copied nodes also go to the system clipboard as text, so Ctrl+V always finds the newest copy, also in another browser or site. Off: they stay in LiteGraph's own clipboard."
         },
         {
+            id: INTEROP_COPY_HOST,
+            name: "Copy nodes of another editor as its own text",
+            default: false,
+            type: "boolean",
+            tooltip: "On: Ctrl+C on nodes that all come from one other editor puts that editor's text on the system clipboard, ready to paste there. Pasting here still keeps everything. Off: they are copied like LiteGraph nodes."
+        },
+        {
+            id: INTEROP_LOOK,
+            name: "Show the other editor's colours and warnings",
+            default: true,
+            type: "boolean",
+            tooltip: "On: a node of another editor has a strip in that editor's colour, and a mark when a setting it needs is missing. Off: it looks like any other node."
+        },
+        {
             id: INTEROP_DROP,
             name: "Dropped files may be graphs of other editors",
             default: true,
             type: "boolean",
-            tooltip: "On: a dropped .json, .txt or .canvas file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other."
+            tooltip: "On: a dropped .json, .txt, .canvas or .gltf file with a graph of another editor opens a dialog to add it or replace the graph. Off: such files are treated like any other."
         },
     ],
     commands: [{
@@ -1373,6 +2013,877 @@ export function interopFormatExtension(format) {
         requires: ["litegraph.interop"],
         setup: () => Interop.registerFormat(format),
     };
+}
+
+/**
+ * The parts of an editor for another host's graphs, around a canvas the page already has: a toolbar,
+ * the host's node list, and an inspector with the node's settings, its original data and a report.
+ * Each part goes into an element the page gives; parts without an element are left out.
+ *
+ *     const workbench = new InteropWorkbench(canvas, { toolbar, palette, inspector, format: "node-red" });
+ *     workbench.dispose();
+ *
+ * `packs` offers more node lists to switch on: `[{id, title, types?: string[], load(): Promise<palette>}]`.
+ * `kept` stores the nodes the user keeps: `{load(): string|null, save(text)}`; without it they last until the page closes.
+ *
+ * Names, descriptions and data of the other editor are only ever shown as text. Edits are one undo
+ * step each. Nothing runs.
+ */
+
+const INTEROP_DRAG_MIME = "application/x-litegraph-interop";
+const INTEROP_LONG_TEXT = 60;
+const INTEROP_TABS = [
+    ["node", "Node"],
+    ["source", "Original"],
+    ["report", "Report"]
+];
+const INTEROP_LEVELS = ["", "can be viewed", "can be edited and sent back"];
+
+export class InteropWorkbench {
+
+    constructor(canvas, {
+        toolbar = null,
+        palette = null,
+        inspector = null,
+        format = null,
+        packs = [],
+        kept = null,
+        lists = null
+    } = {}) {
+        this.canvas = canvas;
+        canvas.interop_workbench = this; // files LiteGraph would open itself are for the workbench here
+        this.format = Interop.formats().some((entry) => entry.id === format) ? format : Interop.formats()[0]?.id ?? "";
+        this.tab = "node";
+        this.query = "";
+        this.issues = [];
+        this.fileName = "";
+        this._parts = {
+            toolbar,
+            palette,
+            inspector
+        };
+        this._disposers = [];
+        this._packs = packs.map((pack) => ({
+            ...pack,
+            remove: null,
+            loading: null
+        }));
+        this._keptStore = kept;
+        this._listStore = lists;
+        this._lists = []; // loaded by the user: {name, palette, remove}
+        this._kept = new Map(); // format -> {entries, remove}
+        this._document = canvas.canvas.ownerDocument;
+        this._listenGraph();
+        const refresh = () => this._schedule();
+        this._listen(canvas.events, "selection-changed", refresh);
+        this._listen(canvas.events, "canvas-graph-changed", () => {
+            this._listenGraph();
+            refresh();
+        });
+        this._listen(canvas.events, "disposed", () => this.dispose());
+        this._disposers.push(Interop.onChange(() => this._formatsChanged()));
+        if (palette) this._acceptDrops();
+        for (const [part, element] of Object.entries(this._parts)) element?.classList.add("lg-interop", `lg-interop-${part}`);
+        try {
+            this._loadKept(kept?.load() ?? "");
+        } catch (error) {
+            this._setIssues([{
+                level: "warn",
+                code: "kept-nodes",
+                message: `Your kept nodes could not be loaded: ${error.message}`
+            }]);
+        }
+        if (lists) this._loadLists();
+        this._drawToolbar();
+        this._drawPalette();
+        this._drawInspector();
+    }
+
+    dispose() {
+        if (this._disposed) return;
+        this._disposed = true;
+        if (this.canvas.interop_workbench === this) this.canvas.interop_workbench = null;
+        this._stopGraph?.();
+        for (const dispose of this._disposers.splice(0)) dispose();
+        for (const {
+                remove
+            }
+            of [...this._packs, ...this._kept.values(), ...this._lists.splice(0)]) remove?.();
+        for (const [part, element] of Object.entries(this._parts)) {
+            element?.classList.remove("lg-interop", `lg-interop-${part}`);
+            element?.replaceChildren();
+        }
+    }
+
+    setFormat(id) {
+        if (!Interop.formats().some((entry) => entry.id === id)) throw new RangeError(`unknown format ${id}`);
+        this.format = id;
+        this.query = "";
+        this._drawToolbar();
+        this._drawPalette();
+        this._drawInspector();
+    }
+
+    /** creates a node of the chosen format; without a place, in the middle of what is on screen */
+    create(type, pos = null) {
+        const {
+            ds
+        } = this.canvas;
+        const middle = [0, 1].map((axis) => (this.canvas.canvas[axis ? "clientHeight" : "clientWidth"] || 0) / 2 / ds.scale - ds.offset[axis]);
+        // several clicks in a row do not hide one node behind the other
+        while (!pos && this.canvas.graph?._nodes.some((node) => Math.abs(node.pos[0] - middle[0]) < 10 && Math.abs(node.pos[1] - middle[1]) < 10)) middle.forEach((_value, axis) => {
+            middle[axis] += 30;
+        });
+        const result = Interop.create(this.canvas, this.format, type, {
+            pos: pos ?? middle
+        });
+        this._setIssues(result.issues);
+        return result.node;
+    }
+
+    /** the whole graph as a file the other editor opens, with its report */
+    exportFile() {
+        const result = Interop.write(this.canvas.graph, {
+            format: this.format,
+            complete: true,
+            verify: true
+        });
+        this._setIssues(result.issues);
+        return result;
+    }
+
+    /** copies the selected nodes (or all) as the other editor's text; call it inside a click */
+    async copy() {
+        const result = await copyInteropText(this.canvas, this.format);
+        this._setIssues(result.issues);
+        if (result.copied) this.canvas.showExecutionNotice(`${result.count} node${result.count === 1 ? "" : "s"} copied as ${this._title}: paste there`);
+        else if (result.ok) showInteropExport(this.canvas, this.format); // the browser refused: copy by hand
+        return result;
+    }
+
+    /** keeps the selected nodes as one entry of the node list */
+    keep(title = "") {
+        const nodes = this._selected;
+        if (!nodes.length) return null;
+        const groups = [...(this.canvas._selected_items ?? [])].filter((item) => item instanceof LiteGraph.LGraphGroup);
+        const {
+            ok,
+            format,
+            entry,
+            issues
+        } = Interop.keep(this.canvas.graph, nodes, {
+            title,
+            groups
+        });
+        this._setIssues(issues);
+        if (!ok) return null;
+        this._setKept(format, [...(this._kept.get(format)?.entries ?? []), entry]);
+        this._storeKept();
+        return entry;
+    }
+
+    /** removes a kept entry; nodes made from it stay */
+    forget(id) {
+        for (const [format, {
+                entries
+            }] of [...this._kept]) {
+            if (!entries.some((entry) => entry.id === id)) continue;
+            this._setKept(format, entries.filter((entry) => entry.id !== id));
+            this._storeKept();
+        }
+    }
+
+    /** switches a node list of `packs` on or off */
+    async setPack(id, on) {
+        const pack = this._packs.find((entry) => entry.id === id);
+        if (!pack) throw new RangeError(`unknown node list ${id}`);
+        pack.wanted = on;
+        if (!on) {
+            pack.remove?.();
+            pack.remove = null;
+        } else if (!pack.remove) {
+            try {
+                const data = await (pack.loading ??= Promise.resolve(pack.load()));
+                // switched off, or the page left, while it loaded
+                if (pack.wanted && !pack.remove && !this._disposed) pack.remove = Interop.addPalette(data);
+            } catch (error) {
+                pack.wanted = false;
+                this._setIssues([{
+                    level: "error",
+                    code: "palette",
+                    message: `${pack.title}: ${error.message}`
+                }]);
+            } finally {
+                pack.loading = null;
+            }
+        }
+        if (!this._disposed) this._drawPalette();
+    }
+
+    /** the ids of the node lists that are on */
+    get activePacks() {
+        return this._packs.filter((pack) => pack.remove).map((pack) => pack.id);
+    }
+
+    /** the node lists the user has switched on, also those still loading */
+    get wantedPacks() {
+        return this._packs.filter((pack) => pack.wanted).map((pack) => pack.id);
+    }
+
+    // ---- kept nodes ----
+
+    get _title() {
+        return Interop.formats().find((entry) => entry.id === this.format)?.title ?? this.format;
+    }
+
+    get _selected() {
+        return Object.values(this.canvas.selected_nodes ?? {}).filter(isInteropNode);
+    }
+
+    _setKept(format, entries) {
+        const remove = entries.length ? Interop.addPalette({
+            litegraph_palette: 1,
+            format,
+            types: entries
+        }) : null;
+        const before = this._kept.get(format)?.remove;
+        this._kept.set(format, {
+            entries,
+            remove
+        });
+        before?.();
+        this._formatsChanged();
+    }
+
+    _loadKept(text) {
+        const lists = text ? JSON.parse(text) : [];
+        if (!Array.isArray(lists)) throw new TypeError("the stored list is damaged");
+        for (const {
+                format,
+                types
+            }
+            of lists) this._setKept(format, types);
+    }
+
+    _storeKept() {
+        const lists = [...this._kept].filter(([, {
+            entries
+        }]) => entries.length).map(([format, {
+            entries
+        }]) => ({
+            litegraph_palette: 1,
+            format,
+            types: entries
+        }));
+        try {
+            this._keptStore?.save(JSON.stringify(lists));
+        } catch (error) {
+            this._setIssues([{
+                level: "warn",
+                code: "kept-nodes",
+                message: `Kept until this page closes, because storing failed: ${error.message}`
+            }]);
+        }
+    }
+
+    // ---- what it follows ----
+
+    _listen(target, type, listener) {
+        target.on(type, listener);
+        this._disposers.push(() => target.off(type, listener));
+    }
+
+    _listenGraph() {
+        this._stopGraph?.();
+        const {
+            graph
+        } = this.canvas;
+        if (!graph) return;
+        const refresh = () => this._schedule();
+        graph.events.on("graph-changed", refresh);
+        this._stopGraph = () => graph.events.off("graph-changed", refresh);
+    }
+
+    /** one redraw for a burst of changes; the field being typed in keeps its focus */
+    _schedule() {
+        if (this._pending || this._disposed) return;
+        this._pending = true;
+        queueMicrotask(() => {
+            this._pending = false;
+            if (!this._disposed) this._drawInspector();
+        });
+    }
+
+    _formatsChanged() {
+        const ids = Interop.formats().map((entry) => entry.id);
+        if (!ids.includes(this.format)) this.format = ids[0] ?? "";
+        this._drawToolbar();
+        this._drawPalette();
+        this._drawInspector();
+    }
+
+    _setIssues(issues) {
+        this.issues = issues;
+        if (issues.some((issue) => issue.level !== "info")) this.tab = "report";
+        this._drawInspector();
+    }
+
+    _acceptDrops() {
+        const area = this.canvas.canvas.parentNode ?? this.canvas.canvas;
+        const onDrop = (event) => {
+            const type = event.dataTransfer?.getData(INTEROP_DRAG_MIME);
+            if (!type || event.target !== this.canvas.canvas) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.canvas.adjustMouseEvent(event);
+            this.create(type, [event.canvasX, event.canvasY]);
+        };
+        area.addEventListener("drop", onDrop, true);
+        this._disposers.push(() => area.removeEventListener("drop", onDrop, true));
+    }
+
+    // ---- drawing ----
+
+    _element(tag, {
+        text,
+        className,
+        ...attributes
+    } = {}, children = []) {
+        const element = this._document.createElement(tag);
+        if (text !== undefined) element.textContent = text;
+        if (className) element.className = className;
+        for (const [name, value] of Object.entries(attributes)) {
+            if (name.startsWith("on")) element.addEventListener(name.slice(2), value);
+            else if (value !== false && value !== null && value !== undefined) element.setAttribute(name, value === true ? "" : value);
+        }
+        element.append(...children);
+        return element;
+    }
+
+    _button(text, onclick, attributes = {}) {
+        return this._element("button", {
+            type: "button",
+            text,
+            onclick,
+            ...attributes
+        });
+    }
+
+    _drawToolbar() {
+        const {
+            toolbar
+        } = this._parts;
+        if (!toolbar) return;
+        const formats = Interop.formats();
+        const format = formats.find((entry) => entry.id === this.format);
+        const select = this._element("select", {
+                "aria-label": "Editor to work with",
+                onchange: () => this.setFormat(select.value)
+            },
+            formats.map(({
+                id,
+                title
+            }) => this._element("option", {
+                value: id,
+                text: title
+            })));
+        select.value = this.format;
+        const file = this._element("input", {
+            type: "file",
+            accept: ".json,.txt,.canvas,.gltf",
+            hidden: true,
+            onchange: () => this._openFile(file)
+        });
+        const known = Interop.paletteTypes(this.format).filter((entry) => !entry.hidden).length;
+        const level = !format ? "No format is turned on" :
+            `Its graphs ${INTEROP_LEVELS[Math.max(format.support.import, format.support.export)] || "can be read"}${known ? `; ${known} node types can be created here` : ""}`;
+        toolbar.replaceChildren(select,
+            this._button("Paste…", () => showInteropImport(this.canvas)),
+            this._button("Open…", () => file.click()), file,
+            this._button("Copy", () => this.copy(), {
+                disabled: !format?.support.export,
+                title: "Copies the selected nodes, or all, as text of the other editor"
+            }),
+            this._button("Save file", () => this._saveFile(), {
+                disabled: !format?.support.export,
+                title: "Saves the whole graph as a file of the other editor"
+            }),
+            this._element("span", {
+                className: "lg-interop-level",
+                role: "status",
+                text: level
+            }));
+    }
+
+    async _openFile(input) {
+        const [file] = input.files;
+        input.value = "";
+        if (!file) return;
+        this.fileName = file.name;
+        showInteropImport(this.canvas, {
+            text: await file.text(),
+            pos: [0, 0],
+            name: file.name
+        });
+    }
+
+    async _openPalette(input) {
+        const [file] = input.files;
+        input.value = "";
+        if (!file) return;
+        try {
+            const palette = Interop.readPalette(await file.text());
+            this._addList(file.name, palette);
+            this._storeLists();
+            const {
+                problems = [], format
+            } = palette;
+            if (format !== this.format) this.setFormat(format);
+            this._drawPalette();
+            this._setIssues(problems.slice(0, 50).map((problem) => ({
+                level: "info",
+                code: "palette",
+                message: `Left out: ${problem}`
+            })));
+        } catch (error) {
+            this._setIssues([{
+                level: "error",
+                code: "palette",
+                message: `${file.name}: ${error.message}`
+            }]);
+        }
+    }
+
+    /** a list of the same name is replaced */
+    _addList(name, palette) {
+        const remove = Interop.addPalette(palette);
+        const old = this._lists.find((list) => list.name === name);
+        this._lists = [...this._lists.filter((list) => list !== old), {
+            name,
+            palette,
+            remove
+        }];
+        old?.remove();
+    }
+
+    /** lists the user loaded earlier; the host may keep them in a slow place */
+    async _loadLists() {
+        try {
+            for (const {
+                    name,
+                    palette
+                }
+                of(await this._listStore?.load()) ?? [])
+                if (!this._disposed && !this._lists.some((list) => list.name === name)) this._addList(name, palette);
+        } catch (error) {
+            this._setIssues([{
+                level: "warn",
+                code: "palette",
+                message: `Your node lists could not be loaded: ${error.message}`
+            }]);
+        }
+        if (!this._disposed) this._drawPalette();
+    }
+
+    async _storeLists() {
+        try {
+            await this._listStore?.save(this._lists.map(({
+                name,
+                palette
+            }) => ({
+                name,
+                palette
+            })));
+        } catch (error) {
+            this._setIssues([{
+                level: "warn",
+                code: "palette",
+                message: `The node list works now, but could not be stored: ${error.message}`
+            }]);
+        }
+    }
+
+    /** takes a list away that the user loaded */
+    removeList(name) {
+        const list = this._lists.find((entry) => entry.name === name);
+        if (!list) return;
+        this._lists = this._lists.filter((entry) => entry !== list);
+        list.remove();
+        this._storeLists();
+        this._drawPalette();
+    }
+
+    _saveFile() {
+        const result = this.exportFile();
+        if (!result.ok) return;
+        this._download(result.text, this.fileName || `${this.format}-graph.${Interop.formats().find((format) => format.id === this.format)?.extension ?? "json"}`);
+    }
+
+    _download(text, name) {
+        const {
+            URL,
+            Blob
+        } = this._document.defaultView;
+        const url = URL.createObjectURL(new Blob([text], {
+            type: "application/json"
+        }));
+        this._element("a", {
+            href: url,
+            download: name
+        }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    _drawPalette() {
+        const {
+            palette
+        } = this._parts;
+        if (!palette) return;
+        const types = Interop.paletteTypes(this.format).filter((entry) => !entry.hidden);
+        const list = this._element("div", {
+            className: "lg-interop-types"
+        });
+        const draw = () => {
+            const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
+            const shown = types.filter((entry) => words.every((word) => `${entry.title} ${entry.type} ${entry.category} ${entry.description}`.toLowerCase().includes(word)));
+            const sections = new Map();
+            for (const entry of shown) {
+                const name = entry.config && !entry.sample ? "configuration" : entry.category;
+                sections.set(name, [...(sections.get(name) ?? []), entry]);
+            }
+            list.replaceChildren(...[...sections].sort(([, [a]], [, [b]]) => !!b.sample - !!a.sample || a.config - b.config).map(([category, entries]) =>
+                this._element("details", {
+                    open: true
+                }, [this._element("summary", {
+                    text: category.replaceAll("_", " ")
+                }), ...entries.map((entry) => this._typeButton(entry))])));
+            if (!shown.length) {
+                list.append(this._element("p", {
+                    text: types.length ? "No node matches." : "No node list for this editor yet. Paste or open a graph, select nodes and choose “Keep in the node list” to use them again."
+                }));
+            }
+        };
+        const search = this._element("input", {
+            type: "search",
+            placeholder: "Search nodes",
+            "aria-label": "Search nodes",
+            oninput: () => {
+                this.query = search.value;
+                draw();
+            }
+        });
+        search.value = this.query;
+        palette.replaceChildren(...(types.length ? [search] : []), list, this._drawLists());
+        draw();
+    }
+
+    /** the switches of the node lists */
+    _drawLists() {
+        const file = this._element("input", {
+            type: "file",
+            accept: ".json",
+            hidden: true,
+            onchange: () => this._openPalette(file)
+        });
+        const rows = this._packs.filter((pack) => (pack.format ?? "node-red") === this.format).map((pack) => {
+            const input = this._element("input", {
+                type: "checkbox",
+                onchange: () => this.setPack(pack.id, input.checked)
+            });
+            input.checked = !!pack.remove || !!pack.wanted;
+            return this._element("label", {
+                title: pack.description
+            }, [input, this._element("span", {
+                text: pack.title
+            })]);
+        });
+        for (const {
+                name
+            }
+            of this._lists.filter(({
+                palette
+            }) => palette.format === this.format)) {
+            rows.push(this._element("div", {
+                className: "lg-interop-kept"
+            }, [this._element("span", {
+                text: name
+            }), this._button("×", () => this.removeList(name), {
+                title: `Remove the list ${name}`,
+                "aria-label": `Remove the list ${name}`
+            })]));
+        }
+        const {
+            hint
+        } = Interop.formats().find((format) => format.id === this.format) ?? {};
+        if (hint) rows.push(this._element("p", {
+            text: hint
+        }));
+        const kept = this._kept.get(this.format)?.entries.length;
+        const lists = this._element("details", {
+            className: "lg-interop-lists",
+            open: this._listsOpen,
+            ontoggle: () => {
+                this._listsOpen = lists.open;
+            }
+        }, [this._element("summary", {
+                text: "Node lists"
+            }), ...rows,
+            this._button("Load a list…", () => file.click()), ...(kept ? [this._button(`Save my ${kept} kept`, () => this._saveKept())] : []), file
+        ]);
+        return lists;
+    }
+
+    _saveKept() {
+        this._download(JSON.stringify({
+            litegraph_palette: 1,
+            format: this.format,
+            types: this._kept.get(this.format).entries
+        }, null, 1), `${this.format}-kept-nodes.json`);
+    }
+
+    _typeButton(entry) {
+        const ports = entry.sample ? "kept" : entry.config ? "configuration" : `${entry.inputs} in, ${entry.outputs} out`;
+        const button = this._button(entry.title, () => this.create(entry.id), {
+            draggable: "true",
+            title: `${entry.type} · ${ports}${entry.description ? `\n${entry.description}` : ""}`,
+            ondragstart: (event) => {
+                event.dataTransfer.setData(INTEROP_DRAG_MIME, entry.id);
+                event.dataTransfer.effectAllowed = "copy";
+            }
+        });
+        const swatch = this._element("span", {
+            className: "lg-interop-swatch",
+            "aria-hidden": "true"
+        });
+        swatch.style.backgroundColor = entry.color; // the browser drops anything that is not a colour
+        button.prepend(swatch);
+        if (!this._kept.get(this.format)?.entries.some((kept) => kept.id === entry.id)) return button;
+        return this._element("div", {
+            className: "lg-interop-kept"
+        }, [button, this._button("×", () => this.forget(entry.id), {
+            "aria-label": `Remove ${entry.title} from the list`,
+            title: "Remove from the list"
+        })]);
+    }
+
+    /** the one selected node of another editor */
+    get node() {
+        const nodes = Object.values(this.canvas.selected_nodes ?? {});
+        return nodes.length === 1 && isInteropNode(nodes[0]) ? nodes[0] : null;
+    }
+
+    _drawInspector() {
+        const {
+            inspector
+        } = this._parts;
+        if (!inspector) return;
+        const active = this._document.activeElement;
+        const focused = inspector.contains(active) ? {
+            name: active.dataset.focus,
+            start: active.selectionStart,
+            end: active.selectionEnd
+        } : null;
+        const body = this._element("div", {
+            className: "lg-interop-body",
+            role: "tabpanel"
+        });
+        const tabs = this._element("div", {
+            role: "tablist"
+        }, INTEROP_TABS.map(([id, text]) => this._button(text, () => {
+            this.tab = id;
+            this._drawInspector();
+        }, {
+            role: "tab",
+            "aria-selected": String(this.tab === id),
+            "data-focus": `tab:${id}`
+        })));
+        if (this.tab === "report") this._drawReport(body);
+        else if (!this.node) {
+            const count = this._selected.length;
+            body.append(this._element("p", {
+                text: count ? `${count} nodes selected.` : "Select a node to see its settings."
+            }), ...(count ? [this._keepButton()] : []));
+        } else if (this.tab === "source") body.append(this._element("pre", {
+            text: interopSourceText(this.node),
+            tabindex: "0",
+            "aria-label": "Original data"
+        }));
+        else this._drawFields(body, this.node);
+        inspector.replaceChildren(tabs, body);
+        const again = focused?.name && [...inspector.querySelectorAll("[data-focus]")].find((element) => element.dataset.focus === focused.name);
+        if (!again) return;
+        again.focus();
+        try {
+            if (typeof focused.start === "number") again.setSelectionRange(focused.start, focused.end);
+        } catch {
+            /* not a text field */ }
+    }
+
+    _keepButton() {
+        return this._button("Keep in the node list", () => this.keep(), {
+            title: "Adds the selected nodes, with their settings and the wires between them, to the list. Credentials are left out",
+            "data-focus": "keep"
+        });
+    }
+
+    _drawReport(body) {
+        const {
+            graph
+        } = this.canvas;
+        const count = Interop.writable(graph).find((entry) => entry.id === this.format)?.count ?? 0;
+        const written = count ? Interop.write(graph, {
+            format: this.format,
+            complete: true,
+            verify: true
+        }).issues : [];
+        const section = (title, issues, none) => [this._element("h3", {
+                text: title
+            }),
+            issues.length ? this._element("ul", {}, issues.map((issue) => this._element("li", {
+                text: issue.message,
+                "data-level": issue.level
+            }))) : this._element("p", {
+                text: none
+            })
+        ];
+        body.append(...(this.issues.length ? section("Last action", this.issues, "") : []),
+            ...this._missingPacks().flatMap((pack) => [this._element("p", {
+                text: `This graph has nodes of ${pack.title}.`
+            }), this._button("Turn on its node list", () => this.setPack(pack.id, true), {
+                "data-focus": `pack:${pack.id}`
+            })]),
+            ...section("When written back", written, count ? "Nothing is lost or missing, as far as this can be known here." : "There are no nodes to write yet."));
+    }
+
+    /** node lists that are off and know a type this graph has and no list that is on knows */
+    _missingPacks() {
+        const strange = new Set(this.canvas.graph?._nodes.filter((node) => isInteropNode(node) && node.type === Interop.NODE_TYPE_PREFIX + this.format && !Interop.paletteType(this.format, node.interop.type)).map((node) => node.interop.type));
+        return this._packs.filter((pack) => !pack.remove && (pack.format ?? "node-red") === this.format && pack.types?.some((type) => strange.has(type)));
+    }
+
+    _drawFields(body, node) {
+        const id = node.type.slice(Interop.NODE_TYPE_PREFIX.length);
+        const entry = Interop.paletteType(id, node.interop.type);
+        body.append(this._element("h3", {
+            text: node.interop.type
+        }));
+        if (entry?.description) body.append(this._element("p", {
+            text: entry.description
+        }));
+        const names = [...new Set([...Object.keys(entry?.fields ?? {}), ...Object.keys(node.properties ?? {})])];
+        for (const name of names) body.append(this._field(node, id, name, entry?.fields[name] ?? {}));
+        if (Interop.formats().some((format) => format.id === id)) body.append(this._keepButton());
+        if (!names.length) body.append(this._element("p", {
+            text: "This node has no settings."
+        }));
+        if (entry?.credentials.length) body.append(this._element("p", {
+            text: `Entered in the other editor, never stored here: ${entry.credentials.join(", ")}.`
+        }));
+    }
+
+    _field(node, format, name, field) {
+        const value = node.properties?.[name] ?? field.value;
+        const set = (next) => node.graph?.transact("interop.field", () => {
+            const previous = node.properties[name];
+            node.setProperty(name, next);
+            if (node.properties[name] !== previous) node.graph.onGraphChanged({
+                action: "propertyChanged",
+                doSave: true
+            });
+        });
+        const attributes = {
+            "data-focus": `field:${name}`,
+            disabled: !!this.canvas.read_only
+        };
+        let input;
+        const needed = field.required || (field.ref && !field.optional && !!Interop.paletteType(format, field.ref));
+        if (field.ref && !Array.isArray(value)) {
+            const choices = node.graph._nodes.filter((other) => other.type === node.type && other.interop.type === field.ref);
+            input = this._element("select", {
+                ...attributes,
+                onchange: () => set(input.value)
+            }, [this._element("option", {
+                    value: "",
+                    text: "none"
+                }),
+                ...choices.map((other) => this._element("option", {
+                    value: other.interop.key,
+                    text: other.title
+                }))
+            ]);
+            if (value && !choices.some((other) => other.interop.key === value)) input.append(this._element("option", {
+                value,
+                text: `${value} (not in this graph)`
+            }));
+            input.value = value ?? "";
+        } else if (field.choices?.length) {
+            input = this._element("select", {
+                ...attributes,
+                onchange: () => set(choices[input.selectedIndex])
+            });
+            const choices = field.choices.includes(value) || value === undefined ? field.choices : [value, ...field.choices];
+            input.append(...choices.map((choice) => this._element("option", {
+                text: choice === value && choices !== field.choices ? `${choice} (not offered)` : String(choice)
+            })));
+            input.selectedIndex = choices.indexOf(value);
+        } else if (typeof value === "boolean") {
+            input = this._element("input", {
+                ...attributes,
+                type: "checkbox",
+                onchange: () => set(input.checked)
+            });
+            input.checked = value;
+        } else if (typeof value === "number") {
+            input = this._element("input", {
+                ...attributes,
+                type: "number",
+                step: "any",
+                onchange: () => {
+                    if (Number.isFinite(input.valueAsNumber)) set(input.valueAsNumber);
+                }
+            });
+            input.value = String(value);
+        } else if (value === undefined || typeof value === "string") {
+            const long = /\n/.test(value ?? "") || (value ?? "").length > INTEROP_LONG_TEXT || ["func", "template", "initialize", "finalize"].includes(name);
+            input = this._element(long ? "textarea" : "input", {
+                ...attributes,
+                spellcheck: "false",
+                ...(long ? {
+                    rows: "6"
+                } : {
+                    type: "text"
+                }),
+                onchange: () => set(input.value)
+            });
+            input.value = value ?? "";
+        } else {
+            input = this._element("textarea", {
+                ...attributes,
+                spellcheck: "false",
+                rows: "5",
+                onchange: () => {
+                    try {
+                        const next = JSON.parse(input.value);
+                        input.removeAttribute("aria-invalid");
+                        input.setCustomValidity("");
+                        set(next);
+                    } catch (error) {
+                        input.setAttribute("aria-invalid", "true");
+                        input.setCustomValidity(`Not saved: ${error.message}`);
+                        input.reportValidity();
+                    }
+                }
+            });
+            input.value = JSON.stringify(value, null, 1);
+        }
+        // the graph has its own keys: Delete in a field must not delete the node
+        input.addEventListener("keydown", (event) => event.stopPropagation());
+        return this._element("label", {
+            "data-required": needed && (value === "" || (!!field.ref && !value))
+        }, [this._element("span", {
+            text: needed ? `${name} *` : name
+        }), input]);
+    }
 }
 
 /**
@@ -1573,6 +3084,7 @@ function unrealPorts(object) {
 export const unrealFormat = {
     id: "unreal",
     title: "Unreal Engine",
+    color: "#1b6ec2",
     support: {
         import: 1,
         export: 0
@@ -1668,9 +3180,11 @@ export const interopUnrealExtension = interopFormatExtension(unrealFormat);
  * and the node's own settings in `node.properties`, where they can be edited. Unchanged objects are
  * written back equal and in the same order. Function code and templates are only ever text.
  *
+ * - Nodes without a place, as scripts write them, are arranged; they get one in the text once moved.
  * - Tabs and subflow definitions are laid out below each other, each in a group.
  * - A subflow's own inputs, outputs and status are small nodes inside its group.
  * - Configuration nodes have no place in Node-RED; they get a row of their own.
+ * - A node created here gets the tab it is put on. A complete flow gives nodes without one a tab.
  */
 
 const NODERED_SCALE = [1.4, 2]; // Node-RED packs nodes tighter than LiteGraph's title and slots allow
@@ -1684,13 +3198,14 @@ const NODERED_ONE_INPUT = new Set(["debug", "function", "switch", "change", "ran
     "split", "join", "sort", "batch", "file", "file in", "link out", "link call"
 ]);
 
+const NODERED_STEP = [260, 80]; // between nodes that are arranged here
 const noderedPlaced = (item) => typeof item.x === "number" && typeof item.y === "number";
 const noderedObject = (item) => !!item && typeof item === "object" && !Array.isArray(item) && typeof item.id === "string" && typeof item.type === "string";
 const noderedCopy = (value) => JSON.parse(JSON.stringify(value));
 const noderedList = (value) => (Array.isArray(value) ? value : []);
 
 /** removes credentials from one object; returns the names of what was removed */
-function noderedDropSecrets(item) {
+function noderedDropSecrets(item, entry) {
     const removed = [];
     if (item.credentials !== undefined) {
         removed.push("credentials");
@@ -1702,7 +3217,7 @@ function noderedDropSecrets(item) {
             delete entry.value;
         }
     }
-    Interop._dropSecrets(item, removed); // nodes of others may hold a key in a plain field
+    Interop._dropSecrets(item, removed, (name, value) => entry?.fields[name]?.value === value); // nodes of others may hold a key in a plain field
     return removed;
 }
 
@@ -1720,6 +3235,23 @@ function noderedWires(original, current, keep, toRef, fromRef) {
     }
     return [...out, ...left.map(toRef)];
 }
+
+/** keeps the outputs of a node and the wires in its data at a new count */
+function noderedSetOutputs(node, count) {
+    const data = node.interop.raw?.data;
+    if (!Array.isArray(data?.wires) || !Number.isInteger(count) || count < 0 || count > 100 || count === (node.outputs?.length ?? 0)) return;
+    while ((node.outputs?.length ?? 0) > count) node.removeOutput(node.outputs.length - 1);
+    while ((node.outputs?.length ?? 0) < count) node.addOutput("msg", "msg", {
+        interop_port: String(node.outputs?.length ?? 0)
+    });
+    node.outputs?.forEach((output, i) => {
+        output.name = count > 1 ? `msg ${i + 1}` : "msg";
+    });
+    data.wires = Array.from({
+        length: count
+    }, (_wires, i) => data.wires[i] ?? []);
+}
+
 
 export const nodeRedFormat = {
         id: "node-red",
@@ -1740,9 +3272,123 @@ export const nodeRedFormat = {
             return typical ? (Array.isArray(json) ? 0.95 : 0.7) : 0;
         },
 
+        color: "#8f0000",
+
+        /** settings a node cannot work without, by the rules of Node-RED's own editor, as far as the palette knows them */
+        check(item, entry, has, lookup) {
+            const problems = [];
+            for (const [key, field] of Object.entries(entry.fields)) {
+                const value = item[key];
+                if (/^\$(\(\w+\)|\{\w+\})$/.test(value)) continue; // comes from the environment
+                const ref = field.ref && lookup(field.ref); // not for lists of nodes ("link in[]") and unknown types
+                if (ref && value && !has(value)) problems.push({
+                    code: "missing-config",
+                    message: `${key} names a ${field.ref} node that is not included`
+                });
+                else if ((field.required && value === "") || (ref && !value && !field.optional)) problems.push({
+                    code: "empty-field",
+                    message: `${key} is empty`
+                });
+            }
+            return problems;
+        },
+
+        /** a kept node belongs to no tab or group */
+        detach(raw) {
+            for (const key of ["z", "g"])
+                if (raw.data && raw.data.type !== "group") delete raw.data[key];
+        },
+
+        create(entry, {
+            key,
+            at,
+            nodes,
+            groups,
+            like
+        }) {
+            const properties = Object.fromEntries(Object.entries(entry.fields).filter(([, field]) => "value" in field).map(([name, field]) => [name, noderedCopy(field.value)]));
+            const node = {
+                key,
+                type: entry.type,
+                title: properties.name || entry.type,
+                properties
+            };
+            // the tab or subflow under the pointer, else the first tab, else where its neighbours are
+            const areas = groups.filter((group) => ["tab", "subflow"].includes(group.extra_fields.interop.raw?.data?.type));
+            const area = areas.find(({
+                    _bounding: [x, y, w, h]
+                }) => at[0] >= x && at[0] < x + w && at[1] >= y && at[1] < y + h) ??
+                areas.find((group) => group.extra_fields.interop.raw.data.type === "tab");
+            // measured from the nearest node there: reading a flow rounds places, so a far one is less exact
+            const distance = (other) => Math.hypot(other.pos[0] - at[0], other.pos[1] - at[1]);
+            const neighbour = nodes.filter(({
+                    interop: {
+                        raw
+                    }
+                }) => noderedPlaced(raw?.data ?? {}) && (!area || raw.data.z === area.extra_fields.interop.key))
+                .reduce((best, other) => (!best || distance(other) < distance(best) ? other : best), null);
+            const near = like(neighbour ?? area);
+            const offset = [...((area?.extra_fields ?? neighbour)?.interop.raw.offset ?? [0, 0])];
+            if (entry.config) return {
+                ...node,
+                near,
+                pos: near.pos,
+                ports: [],
+                raw: {
+                    offset,
+                    data: {},
+                    outside: []
+                }
+            };
+            const outputs = Number.isInteger(Number(properties.outputs)) && properties.outputs !== "" && properties.outputs != null ? Number(properties.outputs) : entry.outputs;
+            const z = area?.extra_fields.interop.key ?? neighbour?.interop.raw.data.z;
+            const data = {
+                ...(z ? {
+                    z
+                } : {}),
+                x: near.pos[0] - offset[0] + NODERED_CENTER[0],
+                y: near.pos[1] - offset[1] + NODERED_CENTER[1],
+                wires: Array.from({
+                    length: outputs
+                }, () => [])
+            };
+            const ports = data.wires.map((_wires, i) => ({
+                key: String(i),
+                dir: "out",
+                name: outputs > 1 ? `msg ${i + 1}` : "msg",
+                type: "msg"
+            }));
+            if (entry.inputs) ports.unshift({
+                key: "in",
+                dir: "in",
+                name: "msg",
+                type: "msg",
+                multi: true
+            });
+            return {
+                ...node,
+                near,
+                pos: near.pos,
+                ports,
+                raw: {
+                    offset,
+                    data,
+                    outside: []
+                }
+            };
+        },
+
+        /** settings that change more than themselves */
+        changed(node, name, value) {
+            if (name === "name") node.title = node.interop.title = value || node.interop.type;
+            else if (name === "outputs") noderedSetOutputs(node, Number(value));
+            else if (name === "rules" && node.interop.type === "switch" && Array.isArray(value)) node.setProperty("outputs", value.length); // one output per rule
+        },
+
         parse(_text, json, {
             issue,
-            keepSecrets
+            keepSecrets,
+            lookup
         }) {
             if (json === undefined) throw new Error("the text is not valid JSON");
             const items = noderedCopy(Array.isArray(json) ? json : [json]);
@@ -1756,7 +3402,7 @@ export const nodeRedFormat = {
             const secrets = [];
             if (!keepSecrets) {
                 for (const item of items) {
-                    const removed = noderedDropSecrets(item);
+                    const removed = noderedDropSecrets(item, lookup?.(item.type));
                     if (removed.length) secrets.push(`${item.name || item.label || item.type} (${removed.join(", ")})`);
                 }
             }
@@ -1788,6 +3434,22 @@ export const nodeRedFormat = {
                 boxes.set(area, [bounds[0] - 100, bounds[1] + offset[1] - 50, bounds[2] - bounds[0] + 240, bounds[3] - bounds[1] + 110]);
                 nextY += bounds[3] - bounds[1] + 110 + NODERED_GAP;
             }
+
+            // a node with wires but no place is part of a flow; one with neither is a configuration node
+            const loose = items.filter((item) => !noderedPlaced(item) && Array.isArray(item.wires) && !["tab", "subflow", "group"].includes(item.type));
+            const places = interopLayout(loose.map((item) => item.id), loose.flatMap((item) => noderedList(item.wires).flatMap(noderedList).map((id) => ({
+                from: {
+                    node: item.id
+                },
+                to: {
+                    node: id
+                }
+            }))), {
+                top: nextY,
+                width: NODERED_STEP[0],
+                height: () => NODERED_STEP[1]
+            });
+            for (const [, y] of places.values()) nextY = Math.max(nextY, y + NODERED_STEP[1] + NODERED_GAP);
 
             let guessed = 0,
                 configs = 0;
@@ -1902,11 +3564,14 @@ export const nodeRedFormat = {
                         properties = {};
                     for (const [key, value] of Object.entries(item))(NODERED_STRUCTURE.has(key) ? data : properties)[key] = value;
                     const definition = subflows.get(item.type);
+                    const at = places.get(item.id);
                     const placed = noderedPlaced(item);
                     const ports = [];
-                    if (placed) {
+                    if (placed || at) {
                         let inputs = wired.has(item.id) || NODERED_ONE_INPUT.has(item.type) ? 1 : 0;
+                        const known = definition ? null : lookup?.(item.type);
                         if (definition) inputs = noderedList(definition.in).length ? 1 : 0;
+                        else if (known) inputs ||= known.inputs ? 1 : 0;
                         else if (!inputs && !NODERED_SOURCES.has(item.type)) {
                             inputs = 1;
                             guessed++;
@@ -1944,7 +3609,7 @@ export const nodeRedFormat = {
                         key: item.id,
                         type: item.type,
                         title: item.name || definition?.name || item.type,
-                        pos: placed ? place(item) : [(configs % 5) * 180, nextY + Math.floor(configs++/ 5) * 60], ports, properties, disabled: item.d === true,
+                        pos: placed ? place(item) : at ?? [(configs % 5) * 180, nextY + Math.floor(configs++/ 5) * 60], ports, properties, disabled: item.d === true,
                             raw: {
                                 seq,
                                 offset,
@@ -1960,7 +3625,10 @@ export const nodeRedFormat = {
                     const outside = new Set(foreign.edges.filter((edge) => !ids.has(edge.to.node.split?.("#")[0]) || !ids.has(edge.from.node.split?.("#")[0])));
                     foreign.edges = foreign.edges.filter((edge) => !outside.has(edge));
                     if (outside.size) issue("info", "outside-wires", `${outside.size} wire(s) go to nodes that are not in the text; they are kept for writing back`);
+                    const strange = Interop.paletteTypes("node-red").some((entry) => !entry.sample) ? [...new Set(items.filter((item) => !["tab", "subflow", "group", "junction"].includes(item.type) && !subflows.has(item.type) && !lookup(item.type)).map((item) => item.type))] : [];
+                    if (strange.length) issue("info", "unknown-types", `Not in a loaded node list: ${strange.slice(0, 8).join(", ")}${strange.length > 8 ? ` and ${strange.length - 8} more` : ""}. They are kept as they are`);
                     if (guessed) issue("info", "guessed-inputs", `${guessed} node(s) have no incoming wire, and Node-RED text does not say if they have an input: shown with one`);
+                    if (loose.length) issue("info", "no-position", `${loose.length} node(s) have no position and are arranged here`);
                     if (configs) issue("info", "config-nodes", `${configs} configuration node(s) are shown below the flows`);
                     if (subflows.size) issue("info", "subflows", `${subflows.size} subflow definition(s) are shown as groups, not as LiteGraph subgraphs`);
                     if (secrets.length) issue("warn", "secrets-removed", `Credentials were removed from ${secrets.join(", ")} (LiteGraph.Interop.KeepSecrets)`);
@@ -1968,7 +3636,9 @@ export const nodeRedFormat = {
                 },
 
                 write(foreign, {
-                    issue
+                    issue,
+                    complete,
+                    lookup
                 }) {
                     const byKey = new Map(foreign.nodes.map((node) => [node.key, node]));
                     const containers = new Map(); // original id -> written group ids, the original first
@@ -2002,7 +3672,7 @@ export const nodeRedFormat = {
                             ...node.properties
                         };
                         if (node.retitled) item.name = node.title;
-                        if (typeof data.x === "number" && moved(node)) Object.assign(item, center(node));
+                        if ((typeof data.x === "number" || Array.isArray(data.wires)) && moved(node)) Object.assign(item, center(node));
                         if (node.disabled) item.d = true;
                         else if (data.d === true) delete item.d;
                         if (data.z) item.z = containerFor(node, data.z) ?? data.z;
@@ -2079,7 +3749,60 @@ export const nodeRedFormat = {
                             item
                         });
                     }
-                    written.sort((a, b) => a.seq - b.seq);
+                    written.sort((a, b) => (a.seq === b.seq ? 0 : a.seq - b.seq)); // nodes created here come last
+                    const items = written.map(({
+                        item
+                    }) => item);
+                    const areaIds = new Set(items.filter((item) => item.type === "tab" || item.type === "subflow").map((item) => item.id));
+                    let loose = complete ? items.filter((item) => noderedPlaced(item) && !areaIds.has(item.z)) : [];
+                    // a node without a tab goes where the nodes it is wired to are
+                    for (let moved = true; moved && loose.length;) {
+                        const byId = new Map(items.map((item) => [item.id, item]));
+                        const homes = new Map();
+                        const near = (item, other) => {
+                            if (other && !areaIds.has(item.z) && areaIds.has(other.z)) homes.set(item, other.z);
+                        };
+                        for (const item of items) {
+                            for (const id of noderedList(item.wires).flat()) {
+                                near(item, byId.get(id));
+                                if (byId.has(id)) near(byId.get(id), item);
+                            }
+                        }
+                        for (const [item, z] of homes) Object.assign(item, {
+                            z,
+                            x: Math.max(item.x, 100),
+                            y: Math.max(item.y, 60)
+                        });
+                        moved = homes.size > 0;
+                        loose = loose.filter((item) => !areaIds.has(item.z));
+                    }
+                    if (loose.length) { // Node-RED runs only what is on a tab
+                        const tab = {
+                            id: nodeRedFormat.newKey(),
+                            type: "tab",
+                            label: "Flow",
+                            disabled: false,
+                            info: ""
+                        };
+                        const move = ["x", "y"].map((axis, i) => Math.max(0, [100, 60][i] - Math.min(...loose.map((item) => item[axis]))));
+                        for (const item of loose) Object.assign(item, {
+                            z: tab.id,
+                            x: item.x + move[0],
+                            y: item.y + move[1]
+                        });
+                        written.unshift({
+                            item: tab
+                        });
+                    }
+                    const ids = new Set(items.map((item) => item.id));
+                    for (const item of items) {
+                        const entry = lookup?.(item.type);
+                        for (const {
+                                code,
+                                message
+                            }
+                            of entry ? nodeRedFormat.check(item, entry, (id) => ids.has(id), lookup) : []) issue("warn", code, `${item.name || item.type}: ${message}`, item.id);
+                    }
                     return JSON.stringify(written.map(({
                         item
                     }) => item), null, 4);
@@ -2152,6 +3875,7 @@ export const nodeRedFormat = {
             const reactFlowProfile = {
                 id: "react-flow",
                 title: "React Flow",
+                color: "#ff0072",
                 certainty: 0.6, // a profile that knows its nodes is surer
                 scale: [1, 1],
                 newKey: (key) => `${key || "node"}-${rfRandom(5)}`,
@@ -2248,6 +3972,7 @@ export const nodeRedFormat = {
                 ...reactFlowProfile,
                 id: "langflow",
                 title: "Langflow",
+                color: "#7c5cff",
                 certainty: 0.95,
                 scale: [0.75, 0.6],
                 newKey: (key) => `${String(key || "Node").replace(/-[A-Za-z0-9]{5}$/, "")}-${rfRandom(5)}`,
@@ -2421,6 +4146,7 @@ export const nodeRedFormat = {
                 ...reactFlowProfile,
                 id: "flowise",
                 title: "Flowise",
+                color: "#4f6bed",
                 certainty: 0.95,
                 scale: [0.75, 0.6],
                 newKey: (key) => `${String(key || "node").replace(/_\d+$/, "")}_${1000 + Math.floor(Math.random() * 9000)}`,
@@ -2572,6 +4298,7 @@ export const nodeRedFormat = {
                 return {
                     id: tool.id,
                     title: tool.title,
+                    color: tool.color,
                     support: {
                         import: 2,
                         export: 2
@@ -3054,6 +4781,7 @@ export const nodeRedFormat = {
             const reteDialect = {
                 id: "rete",
                 title: "Rete v1",
+                color: "#cc4b4c",
                 far: {
                     out: "input",
                     in: "output"
@@ -3104,6 +4832,7 @@ export const nodeRedFormat = {
             const drawflowDialect = {
                 id: "drawflow",
                 title: "Drawflow",
+                color: "#4ea9ff",
                 far: {
                     out: "output",
                     in: "input"
@@ -3176,6 +4905,7 @@ export const nodeRedFormat = {
                 return {
                     id: dialect.id,
                     title: dialect.title,
+                    color: dialect.color,
                     support: {
                         import: 2,
                         export: 2
@@ -4276,6 +6006,7 @@ export const nodeRedFormat = {
             export const n8nFormat = {
                 id: "n8n",
                 title: "n8n",
+                color: "#ea4b71",
                 support: {
                     import: 2,
                     export: 2
@@ -4571,16 +6302,2555 @@ export const nodeRedFormat = {
 
             export const interopN8nExtension = interopFormatExtension(n8nFormat);
 
+            /**
+             * FBP graphs as JSON: the files of NoFlo and other flow-based programming tools. Written from the
+             * public schema (flowbased/fbp, schema/graph.json) and published graphs; no code of either is used.
+             *
+             * - A process is known by its **name**: wires, groups and exported ports refer to it. Renaming or
+             *   copying a node here updates them. Where a file also gives a label, the label is the title.
+             * - An **initial packet** is a connection with `data` instead of a source. Here it is a property with
+             *   the name of its port; a new property is a new packet, and one taken away is a packet less.
+             * - A file does not list the ports of a process: they come from its connections and exported ports.
+             * - Groups list their members and have no place: here they are drawn around them.
+             * - Everything is kept in `interop.raw`: what was not touched is written back equal and in order.
+             */
+
+            const FBP_SCALE = [1.5, 1.5]; // FBP editors draw small squares; ours need room for port names
+            const FBP_NODE = [130, 80]; // a guess at a node's size, for the groups around it
+            const FBP_GROUP = "#3a8a80";
+            const FBP_STEP = [180, 110]; // between nodes that have no position
+
+            const fbpObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+            const fbpCopy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+            const fbpIsEnd = (end) => fbpObject(end) && typeof end.process === "string" && typeof end.port === "string";
+            const fbpIsProcess = (item) => fbpObject(item) && (typeof item.component === "string" || item.component === undefined || item.component === null);
+            const fbpIsWire = (wire) => fbpObject(wire) && fbpIsEnd(wire.tgt) && (fbpIsEnd(wire.src) || (wire.src === undefined && "data" in wire));
+            const fbpIsGraph = (value) => fbpObject(value) && fbpObject(value.processes) && Object.values(value.processes).every(fbpIsProcess) &&
+                Object.values(value.processes).some((item) => typeof item.component === "string") &&
+                (value.connections === undefined || (Array.isArray(value.connections) && value.connections.every(fbpIsWire)));
+
+            /** a port and its index, if it has one, as one text: "in", "in[2]" */
+            const fbpPort = (end) => (Number.isInteger(end.index) ? `${end.port}[${end.index}]` : end.port);
+            const fbpEnd = (process, port) => {
+                const [, name, index] = /^(.+)\[(\d+)\]$/.exec(port) ?? [null, port];
+                return {
+                    process,
+                    port: name,
+                    ...(index === undefined ? {} : {
+                        index: Number(index)
+                    })
+                };
+            };
+            /** the port a property stands for: the second packet of a port is called "in (2)" */
+            const fbpUnsafe = ["__proto__", "constructor", "prototype"]; // no graph keeps properties of these names
+            const fbpPacketPort = (name) => name.replace(/ \(\d+\)$/, "");
+
+            const fbpName = (name, item) => (typeof item.metadata?.label === "string" && item.metadata.label) || name;
+            const fbpPos = (item) => [item.metadata?.x, item.metadata?.y];
+            const fbpPlaced = (item) => fbpPos(item).every(Number.isFinite);
+            const fbpInside = (pos, [x, y, w, h]) => {
+                const [cx, cy] = [pos[0] + FBP_NODE[0] / 2, pos[1] + FBP_NODE[1] / 2];
+                return cx > x && cx < x + w && cy > y && cy < y + h;
+            };
+
+            /** empties the credentials of an initial packet; returns the names of what it emptied */
+            function fbpDropSecrets(wire) {
+                if (typeof wire.data !== "string") return Interop._dropSecrets(wire.data);
+                if (!wire.data || !fbpIsSecret(wire)) return [];
+                wire.data = "";
+                return [wire.tgt.port];
+            }
+            const fbpIsSecret = (wire) => wire.metadata?.secure === true || Interop._isSecret(wire.tgt.port);
+
+            export const fbpFormat = {
+                id: "fbp",
+                title: "FBP",
+                color: "#2a9d8f",
+                support: {
+                    import: 2,
+                    export: 2
+                },
+                scale: FBP_SCALE,
+                newKey(key, taken) {
+                    const base = key.replace(/\d+$/, "") || key;
+                    for (let i = 2;; i++)
+                        if (!taken.has(`${base}${i}`)) return `${base}${i}`;
+                },
+
+                detect: (_text, json) => (Interop._find(json, fbpIsGraph) ? 0.95 : 0),
+
+                parse(_text, json, {
+                    issue,
+                    keepSecrets
+                }) {
+                    if (json === undefined) throw new Error("the text is not valid JSON");
+                    const doc = fbpCopy(json);
+                    const found = Interop._find(doc, fbpIsGraph);
+                    if (!found) throw new Error("there are no processes in the text");
+                    const {
+                        path,
+                        graph,
+                        more
+                    } = found;
+                    const {
+                        processes,
+                        connections = []
+                    } = graph;
+                    const names = Object.keys(processes);
+                    const foreign = {
+                        nodes: [],
+                        edges: [],
+                        groups: []
+                    };
+                    const secrets = [];
+                    const held = new Map(names.map((name) => [name, {
+                        in: new Map(),
+                        out: new Map(),
+                        wires: [],
+                        packets: [],
+                        kept: []
+                    }]));
+
+                    // "IN" and "in" are one port unless the file says otherwise: the first spelling stands for both
+                    const port = (end, side) => {
+                        const text = fbpPort(end);
+                        const ports = held.get(end.process)[side];
+                        const id = graph.caseSensitive === true ? text : text.toLowerCase();
+                        if (!ports.has(id)) ports.set(id, text);
+                        return ports.get(id);
+                    };
+                    const loose = [];
+                    let outside = 0,
+                        own = 0;
+                    connections.forEach((wire, seq) => {
+                        const {
+                            src,
+                            tgt
+                        } = wire;
+                        const target = held.get(tgt.process);
+                        if (src === undefined) {
+                            if (!keepSecrets) {
+                                const dropped = fbpDropSecrets(wire);
+                                if (dropped.length) secrets.push(`${tgt.process} (${dropped.join(", ")})`);
+                            }
+                            if (!target) return void loose.push({
+                                seq,
+                                wire
+                            });
+                            const at = port(tgt, "in");
+                            const count = target.packets.filter((packet) => packet.port === at).length;
+                            target.packets.push({
+                                seq,
+                                port: at,
+                                name: count ? `${at} (${count + 1})` : at,
+                                wire
+                            });
+                            return;
+                        }
+                        const source = held.get(src.process);
+                        const from = source && port(src, "out");
+                        const to = target && port(tgt, "in");
+                        if (!source && !target) loose.push({
+                            seq,
+                            wire
+                        });
+                        else if (!source || !target || source === target)(target ?? source).kept.push({
+                            seq,
+                            wire
+                        });
+                        else {
+                            target.wires.push({
+                                seq,
+                                wire,
+                                source: src.process,
+                                from,
+                                to
+                            });
+                            foreign.edges.push({
+                                from: {
+                                    node: src.process,
+                                    port: from
+                                },
+                                to: {
+                                    node: tgt.process,
+                                    port: to
+                                }
+                            });
+                            return;
+                        }
+                        if (source && target) own++;
+                        else outside++;
+                    });
+                    for (const [side, ports] of [
+                            ["in", graph.inports],
+                            ["out", graph.outports]
+                        ]) {
+                        for (const end of Object.values(fbpObject(ports) ? ports : {}))
+                            if (fbpIsEnd(end) && held.has(end.process)) port(end, side);
+                    }
+
+                    const placed = names.filter((name) => fbpPlaced(processes[name]));
+                    const low = placed.length ? placed.reduce((most, name) => Math.max(most, processes[name].metadata.y), -Infinity) + 200 : 0;
+                    const places = interopLayout(names.filter((name) => !fbpPlaced(processes[name])), foreign.edges, {
+                        top: low,
+                        width: FBP_STEP[0],
+                        height: () => FBP_STEP[1]
+                    });
+                    for (const name of placed) places.set(name, fbpPos(processes[name]));
+                    const around = (members, side, top) => {
+                        const box = [Infinity, Infinity, -Infinity, -Infinity];
+                        for (const [x, y] of members.map((name) => places.get(name))) {
+                            [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x + FBP_NODE[0]), Math.max(box[3], y + FBP_NODE[1])];
+                        }
+                        return [box[0] - side, box[1] - top, box[2] - box[0] + 2 * side, box[3] - box[1] + top + side];
+                    };
+
+                    let guessed = 0;
+                    names.forEach((name, seq) => {
+                        const item = processes[name];
+                        const {
+                            in: inputs,
+                            out: outputs,
+                            wires,
+                            packets,
+                            kept
+                        } = held.get(name);
+                        if (!inputs.size || !outputs.size) guessed++;
+                        if (!inputs.size) inputs.set("in", "in");
+                        if (!outputs.size) outputs.set("out", "out");
+                        if (!keepSecrets) {
+                            const dropped = Interop._dropSecrets(item);
+                            if (dropped.length) secrets.push(`${name} (${dropped.join(", ")})`);
+                        }
+                        foreign.nodes.push({
+                            key: name,
+                            type: item.component ?? "process",
+                            title: fbpName(name, item),
+                            pos: places.get(name),
+                            ports: [...[...inputs.values()].map((key) => ({
+                                key,
+                                dir: "in",
+                                name: key,
+                                type: 0,
+                                multi: true
+                            })), ...[...outputs.values()].map((key) => ({
+                                key,
+                                dir: "out",
+                                name: key,
+                                type: 0
+                            }))],
+                            properties: Object.fromEntries(packets.filter((packet) => !fbpUnsafe.includes(packet.name)).map((packet) => [packet.name, fbpCopy(packet.wire.data)])),
+                            raw: {
+                                seq,
+                                item,
+                                ...(wires.length ? {
+                                    wires
+                                } : {}),
+                                ...(packets.length ? {
+                                    packets
+                                } : {}),
+                                ...(kept.length ? {
+                                    kept
+                                } : {}),
+                                ...(graph.caseSensitive === true ? {
+                                    caseSensitive: true
+                                } : {})
+                            },
+                        });
+                    });
+
+                    const bare = []; // groups that have nothing to be drawn around
+                    (Array.isArray(graph.groups) ? graph.groups : []).forEach((item, seq) => {
+                        const listed = Array.isArray(item?.nodes) ? item.nodes : [];
+                        const members = listed.filter((name) => held.has(name));
+                        const absent = listed.filter((name) => !held.has(name));
+                        if (members.length) foreign.groups.push({
+                            key: `group:${seq}`,
+                            title: String(item.name ?? ""),
+                            color: FBP_GROUP,
+                            bounding: around(members, 20, 50),
+                            raw: {
+                                seq,
+                                item,
+                                ...(absent.length ? {
+                                    absent
+                                } : {})
+                            }
+                        });
+                        else bare.push({
+                            seq,
+                            item
+                        });
+                    });
+                    if (path !== null || loose.length || bare.length || !graph.connections || Object.keys(graph).some((key) => !["processes", "connections", "groups"].includes(key))) {
+                        graph.processes = null;
+                        if (graph.connections) graph.connections = null;
+                        if (Array.isArray(graph.groups)) graph.groups = null;
+                        if (!keepSecrets) secrets.push(...Interop._dropSecrets(doc));
+                        const title = [graph.properties?.name, graph.name].find((text) => typeof text === "string" && text) ?? "FBP graph";
+                        foreign.groups.unshift({
+                            key: "file:",
+                            title,
+                            color: "#888",
+                            bounding: around(names, 50, 100),
+                            raw: {
+                                path,
+                                doc,
+                                ...(loose.length ? {
+                                    loose
+                                } : {}),
+                                ...(bare.length ? {
+                                    bare
+                                } : {})
+                            }
+                        });
+                    }
+                    if (more) issue("warn", "more-graphs", `The text has ${more} more FBP graph(s): only ${path} is shown, the others are kept`);
+                    if (outside + loose.length) issue("info", "outside-wires", `${outside + loose.length} connection(s) name processes that are not in the text; they are kept for writing back`);
+                    if (own) issue("info", "hidden-wires", `${own} connection(s) go from a process to itself: they are not shown, but kept for writing back`);
+                    if (guessed) issue("info", "guessed-ports", `${guessed} process(es) have no known input or output, and FBP files do not list ports: shown with "in" or "out"`);
+                    if (placed.length < names.length) issue("info", "no-position", `${names.length - placed.length} process(es) have no position and are arranged here`);
+                    if (secrets.length) issue("warn", "secrets-removed", `Credentials were removed from ${secrets.join(", ")} (LiteGraph.Interop.KeepSecrets)`);
+                    return foreign;
+                },
+
+                write(foreign, {
+                    issue
+                }) {
+                    const files = foreign.groups.filter((group) => group.raw?.doc);
+                    const isCopy = (member) => member.key !== member.sourceKey;
+                    const order = (member, seq) => seq + (isCopy(member) ? 1e9 : 0);
+                    const inOrder = (list) => list.sort((a, b) => (a.seq === b.seq ? 0 : a.seq - b.seq));
+                    const members = inOrder(foreign.nodes.map((node) => ({
+                        ...node,
+                        seq: order(node, node.raw.seq)
+                    })));
+                    const byKey = new Map(members.map((member) => [member.key, member]));
+
+                    // names: a title changed here is the label of a process that has one, else its new name
+                    const names = new Map(members.map((member) => [member.key, member.key]));
+                    const taken = new Set(names.values());
+                    for (const member of members) {
+                        const wanted = member.title.trim();
+                        if (!member.retitled || !wanted || wanted === member.key || fbpName("", member.raw.item)) continue;
+                        taken.delete(member.key);
+                        const name = taken.has(wanted) ? fbpFormat.newKey(wanted, taken) : wanted;
+                        if (name !== wanted) issue("info", "name-changed", `Another process is called ${wanted}, and names must be unique: written as ${name}`, member.key);
+                        taken.add(name);
+                        names.set(member.key, name);
+                    }
+                    const renamed = (end) => (names.has(end.process) && names.get(end.process) !== end.process ? {
+                        ...end,
+                        process: names.get(end.process)
+                    } : end);
+
+                    // places given here are written together, once one of them changed: half a layout helps nobody
+                    const moved = (member) => member.pos.some((value, axis) => value !== member.original?.[axis]);
+                    const arranged = members.some((member) => !fbpPlaced(member.raw.item) && moved(member));
+                    const processes = [];
+                    const wires = [];
+                    const secrets = [];
+                    for (const member of members) {
+                        const item = fbpCopy(member.raw.item);
+                        const name = names.get(member.key);
+                        if (moved(member) || (arranged && !fbpPlaced(item))) item.metadata = {
+                            ...item.metadata,
+                            x: member.pos[0],
+                            y: member.pos[1]
+                        };
+                        if (member.retitled && fbpName("", item)) item.metadata.label = member.title;
+                        if (member.disabled || member.bypassed) issue("warn", "mode-left-out", `${member.title} is off here; FBP has no such state in its files`, member.key);
+                        processes.push([name, item]);
+
+                        const pool = [...(member.raw.wires ?? [])];
+                        for (const {
+                                from,
+                                to
+                            }
+                            of foreign.edges.filter((edge) => edge.to.node === member.key)) {
+                            const source = byKey.get(from.node);
+                            const at = pool.findIndex((entry) => entry.source === source.sourceKey && entry.from === from.port && entry.to === to.port);
+                            const [entry] = at === -1 ? [] : pool.splice(at, 1);
+                            const ends = [names.get(from.node), name];
+                            if (entry) {
+                                const {
+                                    src,
+                                    tgt
+                                } = entry.wire;
+                                wires.push({
+                                    seq: order(member, entry.seq),
+                                    wire: {
+                                        ...entry.wire,
+                                        src: {
+                                            ...src,
+                                            process: ends[0]
+                                        },
+                                        tgt: {
+                                            ...tgt,
+                                            process: ends[1]
+                                        }
+                                    }
+                                });
+                            } else wires.push({
+                                seq: Infinity,
+                                wire: {
+                                    src: fbpEnd(ends[0], from.port),
+                                    tgt: fbpEnd(ends[1], to.port)
+                                }
+                            });
+                        }
+                        const packets = new Map((member.raw.packets ?? []).map((packet) => [packet.name, packet]));
+                        const values = [...Object.entries(member.properties), ...fbpUnsafe.filter((key) => packets.has(key)).map((key) => [key, packets.get(key).wire.data])];
+                        for (const [key, data] of values) {
+                            const packet = packets.get(key);
+                            const wire = {
+                                ...packet?.wire,
+                                data,
+                                tgt: {
+                                    ...(packet?.wire.tgt ?? fbpEnd(name, fbpPacketPort(key))),
+                                    process: name
+                                }
+                            };
+                            if (typeof data === "string" && data && fbpIsSecret(wire)) secrets.push(`${name} ${key}`);
+                            wires.push({
+                                seq: packet ? order(member, packet.seq) : Infinity,
+                                wire
+                            });
+                        }
+                        for (const {
+                                seq,
+                                wire
+                            }
+                            of member.raw.kept ?? []) {
+                            const itself = wire.src.process === wire.tgt.process;
+                            if (itself) wires.push({
+                                seq: order(member, seq),
+                                wire: {
+                                    ...wire,
+                                    src: {
+                                        ...wire.src,
+                                        process: name
+                                    },
+                                    tgt: {
+                                        ...wire.tgt,
+                                        process: name
+                                    }
+                                }
+                            });
+                            else if (!isCopy(member)) wires.push({
+                                seq,
+                                wire: {
+                                    ...wire,
+                                    src: renamed(wire.src),
+                                    tgt: renamed(wire.tgt)
+                                }
+                            });
+                        }
+                    }
+                    if (secrets.length) issue("warn", "secrets-included", `The text contains credentials (${secrets.join(", ")}): look before you share it`);
+
+                    const [file] = files;
+                    if (files.length > 1) issue("warn", "several-files", `${files.length} files are written as one, with the rest of ${file.title}`);
+                    // who is in a group: as the file says, except for nodes dragged into its box or out of it
+                    const titles = new Set();
+                    const groups = inOrder(foreign.groups.filter((group) => group.raw?.item).map((group) => ({
+                        seq: order(group, group.raw.seq),
+                        group
+                    }))).map(({
+                        seq,
+                        group
+                    }) => {
+                        const {
+                            item,
+                            absent = []
+                        } = group.raw;
+                        const belongs = (member) => {
+                            const now = fbpInside(member.pos, group.bounding);
+                            return now === fbpInside(member.original, group.original) ? item.nodes.includes(member.sourceKey) && (now || !isCopy(member)) : now;
+                        };
+                        const inside = new Map(members.filter(belongs).map((member) => [member.key, names.get(member.key)]));
+                        const listed = item.nodes.filter((key) => inside.has(key) || (!isCopy(group) && absent.includes(key)));
+                        const nodes = [...listed.map((key) => inside.get(key) ?? key), ...[...inside].filter(([key]) => !listed.includes(key)).map(([, name]) => name)];
+                        const name = isCopy(group) && titles.has(group.title) ? fbpFormat.newKey(group.title, titles) : group.title;
+                        titles.add(name);
+                        return {
+                            seq,
+                            item: {
+                                ...item,
+                                ...(item.name !== undefined || group.retitled ? {
+                                    name
+                                } : {}),
+                                nodes
+                            }
+                        };
+                    });
+
+                    const {
+                        doc,
+                        path
+                    } = file ? fbpCopy(file.raw) : {
+                        path: null,
+                        doc: members.some((member) => member.raw.caseSensitive) ? {
+                            caseSensitive: true
+                        } : {}
+                    };
+                    const graph = path === null ? doc : doc[path];
+                    graph.processes = Object.fromEntries(processes);
+                    let gone = 0;
+                    for (const side of ["inports", "outports"]) {
+                        if (!fbpObject(graph[side])) continue;
+                        graph[side] = Object.fromEntries(Object.entries(graph[side]).map(([name, end]) => {
+                            if (!fbpIsEnd(end)) return [name, end];
+                            if (!names.has(end.process)) gone++;
+                            return [name, renamed(end)];
+                        }));
+                    }
+                    if (gone) issue("info", "outside-ports", `${gone} exported port(s) name a process that is not written; they are kept as they were`);
+                    wires.push(...(file?.raw.loose ?? []));
+                    if (wires.length || !file || "connections" in graph) graph.connections = inOrder(wires).map(({
+                        wire
+                    }) => wire);
+                    const all = inOrder([...groups, ...(file?.raw.bare ?? [])]).map(({
+                        item
+                    }) => item);
+                    if (all.length || "groups" in graph) graph.groups = all;
+                    return JSON.stringify(doc, null, 2);
+                },
+            };
+
+            export const interopFbpExtension = interopFormatExtension(fbpFormat);
+
+            /**
+             * Behaviour graphs of glTF files: the ratified extension KHR_interactivity. Reads a whole `.gltf`
+             * text, its extension object or one graph. Written from the public specification; no code of another
+             * implementation is used. The nodes are shown and edited here, they do not run.
+             *
+             * - A file refers to everything by place: nodes, types, variables, events, declarations. Here variables
+             *   and events go by name (`handle`), each node remembers the entries it uses, and `write` puts them
+             *   back in their tables. What was not touched is written back equal.
+             * - Wires only lead forward in the list of nodes, so `write` sorts it, and cuts a wire that closes a loop.
+             * - An input holds a wire, a value (a property) or its type's default (a property that is null).
+             * - glTF has no place for positions and titles: once something was moved or named here, they go in
+             *   `extras.litegraph` of the nodes, which other tools ignore.
+             */
+
+            const KHR_NAME = "KHR_interactivity";
+            const KHR_WIDTH = 270;
+            const KHR_FILE = 1e9; // copies come after the nodes of the file
+            const KHR_MAX_FLOWS = 64; // of flow/waitAll
+            const KHR_TABLES = ["types", "variables", "events", "declarations", "nodes"];
+            /** numbers in a value of each type */
+            const KHR_SIZES = {
+                bool: 1,
+                int: 1,
+                float: 1,
+                ref: 1,
+                float2: 2,
+                float3: 3,
+                float4: 4,
+                float2x2: 4,
+                float3x3: 9,
+                float4x4: 16
+            };
+            const KHR_LETTERS = "abcdefghijklmnop";
+
+            /**
+             * Operations and sockets: `inputs > outputs`, a flow with `!`, a configuration property with `#`.
+             * `*`: the operation takes several types, the same for all its `*`; `^`: the matrix that fits `*`.
+             */
+            const KHR_OPERATIONS = `
+math/E math/Pi math/Tau math/Inf math/NaN math/random > value:float
+math/abs math/sign math/trunc math/floor math/ceil math/round math/fract math/neg math/saturate a:* > value:*
+math/rad math/deg math/sin math/cos math/tan math/asin math/acos math/atan math/sinh math/cosh math/tanh math/asinh math/acosh math/atanh a:* > value:*
+math/exp math/log math/log2 math/log10 math/sqrt math/cbrt math/not math/transpose a:* > value:*
+math/add math/sub math/mul math/div math/rem math/min math/max math/atan2 math/pow math/and math/or math/xor math/matMul a:* b:* > value:*
+math/clamp math/mix math/smoothStep a:* b:* c:* > value:*
+math/eq math/lt math/le math/gt math/ge a:* b:* > value:bool
+math/isNaN math/isInf a:float > value:bool
+math/select condition:bool a:* b:* > value:*
+math/switch #cases:int[] selection:int default:* > value:*
+math/length math/determinant a:* > value:float
+math/normalize math/inverse a:* > value:* isValid:bool
+math/dot a:* b:* > value:float
+math/cross a:float3 b:float3 > value:float3
+math/rotate2D a:float2 angle:float > value:float2
+math/rotate3D a:float3 rotation:float4 > value:float3
+math/transform a:* b:^ > value:*
+math/slerp a:* b:* c:float > value:*
+math/matCompose translation:float3 rotation:float4 scale:float3 > value:float4x4
+math/matDecompose a:float4x4 > translation:float3 rotation:float4 scale:float3
+math/quatConjugate a:float4 > value:float4
+math/quatMul a:float4 b:float4 > value:float4
+math/quatAngleBetween a:float4 b:float4 > value:float
+math/quatFromAxisAngle axis:float3 angle:float > value:float4
+math/quatToAxisAngle a:float4 > axis:float3 angle:float
+math/quatFromDirections a:float3 b:float3 > value:float4
+math/quatFromUpForward up:float3 forward:float3 > value:float4
+math/quatFromAngles #order:string x:float y:float z:float > value:float4
+math/quatSlerp a:float4 b:float4 c:float > value:float4
+math/asr math/lsl a:int b:int > value:int
+math/clz math/ctz math/popcnt a:int > value:int
+math/rgbToOkLCh r:float g:float b:float > l:float c:float h:float
+math/rgbFromOkLCh l:float c:float h:float > r:float g:float b:float
+ref/eq a:ref b:ref > value:bool
+type/boolToInt a:bool > value:int
+type/boolToFloat a:bool > value:float
+type/intToBool a:int > value:bool
+type/intToFloat a:int > value:float
+type/floatToBool a:float > value:bool
+type/floatToInt a:float > value:int
+flow/sequence !in >
+flow/branch !in condition:bool > !true !false
+flow/switch #cases:int[] !in selection:int > !default
+flow/while !in condition:bool > !loopBody !completed
+flow/for #initialIndex:int !in startIndex:int endIndex:int > !loopBody !completed index:int
+flow/doN !in !reset n:int > !out currentCount:int
+flow/multiGate #isRandom:bool #isLoop:bool !in !reset > lastIndex:int
+flow/waitAll #inputFlows:int !reset > !out !completed remainingInputs:int
+flow/throttle !in !reset duration:float > !out !err lastRemainingTime:float
+flow/setDelay !in !cancel duration:float > !out !err !done lastDelay:ref
+flow/cancelDelay !in delay:ref > !out
+variable/get #variable:variable >
+variable/set #variables:variables !in > !out
+variable/interpolate #variable:variable #useSlerp:bool !in duration:float p1:float2 p2:float2 > !out !err !done
+pointer/get #pointer:string #type:type > isValid:bool
+pointer/set #pointer:string #type:type !in > !out !err
+pointer/interpolate #pointer:string #type:type !in duration:float p1:float2 p2:float2 > !out !err !done
+animation/start !in animation:ref startTime:float endTime:float speed:float > !out !err !done
+animation/stop !in animation:ref > !out !err
+animation/stopAt !in animation:ref stopTime:float > !out !err !done
+event/onStart > !out event:ref
+event/onTick > !out timeSinceStart:float timeSinceLastTick:float event:ref
+event/stopPropagation !in stopImmediate:bool event:ref > !out
+event/receive #event:event > !out event:ref
+event/send #event:event !in > !out
+debug/log #severity:int #message:string !in > !out`;
+
+            /** what a new node starts with, where zero would do nothing */
+            const KHR_STARTS = {
+                duration: 1,
+                endTime: 1,
+                speed: 1,
+                n: 1,
+                endIndex: 1,
+                inputFlows: 2,
+                p2: [1, 1],
+                scale: [1, 1, 1],
+                rotation: [0, 0, 0, 1],
+                order: "yxz",
+                pointer: "/nodes/0/translation",
+                type: "float3"
+            };
+            const KHR_COLORS = {
+                math: "#4d7fa8",
+                type: "#4d7fa8",
+                ref: "#4d7fa8",
+                flow: "#8a8f98",
+                event: "#b0413e",
+                variable: "#4e8d57",
+                pointer: "#9a6fb0",
+                animation: "#c08a3e",
+                debug: "#6b7280"
+            };
+
+            const khrObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+            const khrList = (value) => (Array.isArray(value) ? value : []);
+            const khrCopy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+            const khrSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+            const khrIsGraph = (value) => khrObject(value) && Array.isArray(value.nodes) && value.nodes.length > 0 && Array.isArray(value.declarations) &&
+                value.declarations.every((entry) => typeof entry?.op === "string") && value.nodes.every((node) => Number.isInteger(node?.declaration));
+
+            /** the graph a text is about: `{shape, ext, at}`; shape: a glTF file, the extension's object or one graph */
+            function khrFind(json) {
+                if (khrIsGraph(json)) return {
+                    shape: "graph",
+                    at: null,
+                    more: 0
+                };
+                const shape = Array.isArray(json?.extensions?.[KHR_NAME]?.graphs) ? "gltf" : "extension";
+                const ext = shape === "gltf" ? json.extensions[KHR_NAME] : json;
+                if (!Array.isArray(ext?.graphs)) return null;
+                const known = ext.graphs.flatMap((graph, i) => (khrIsGraph(graph) ? [i] : []));
+                if (!known.length) return null;
+                const chosen = ext.graph ?? 0;
+                return {
+                    shape,
+                    at: known.includes(chosen) ? chosen : known[0],
+                    more: ext.graphs.length - 1
+                };
+            }
+            const khrGraphs = (doc, shape) => (shape === "gltf" ? doc.extensions[KHR_NAME] : doc).graphs;
+
+            let khrOperationTable = null;
+            /** what the specification says about an operation: `{in, out, config}`, or undefined */
+            function khrOperation(op) {
+                if (!khrOperationTable) {
+                    khrOperationTable = new Map();
+                    for (const line of KHR_OPERATIONS.trim().split("\n")) {
+                        const operation = {
+                            in: [],
+                            out: [],
+                            config: new Map()
+                        };
+                        const ops = [];
+                        let side = operation.in;
+                        for (const word of line.split(" ")) {
+                            const [name, type] = word.replace(/^[!#]/, "").split(":");
+                            if (word === ">") side = operation.out;
+                            else if (word[0] === "#") operation.config.set(name, type);
+                            else if (word[0] === "!") side.push({
+                                kind: "flow",
+                                id: name
+                            });
+                            else if (type) side.push({
+                                kind: "value",
+                                id: name,
+                                type
+                            });
+                            else ops.push(word);
+                        }
+                        for (const name of ops) khrOperationTable.set(name, operation);
+                    }
+                    for (const [n, parts] of Object.entries({
+                            2: 2,
+                            3: 3,
+                            4: 4,
+                            "2x2": 4,
+                            "3x3": 9,
+                            "4x4": 16
+                        })) {
+                        const letters = [...KHR_LETTERS].slice(0, parts).map((id) => ({
+                            kind: "value",
+                            id,
+                            type: "float"
+                        }));
+                        const numbers = letters.map((_port, i) => ({
+                            kind: "value",
+                            id: String(i),
+                            type: "float"
+                        }));
+                        khrOperationTable.set(`math/combine${n}`, {
+                            in: letters,
+                            out: [{
+                                kind: "value",
+                                id: "value",
+                                type: `float${n}`
+                            }],
+                            config: new Map()
+                        });
+                        khrOperationTable.set(`math/extract${n}`, {
+                            in: [{
+                                kind: "value",
+                                id: "a",
+                                type: `float${n}`
+                            }],
+                            out: numbers,
+                            config: new Map()
+                        });
+                    }
+                }
+                return khrOperationTable.get(op);
+            }
+
+            /** the inputs a pointer template asks for: `/nodes/[index]` a number, `/nodes/{node}` a reference */
+            const khrPointerPorts = (text) => String(text ?? "").split("/").flatMap((part) => {
+                const [, open, name] = /^([[{])([^[\]{}]+)[\]}]$/.exec(part) ?? [];
+                return name ? [{
+                    kind: "value",
+                    id: name.replaceAll("~1", "/").replaceAll("~0", "~"),
+                    type: open === "[" ? "int" : "ref"
+                }] : [];
+            });
+            /** the inputs a log message asks for: `{name}`; doubled brackets are text */
+            const khrMessagePorts = (text) => [...String(text ?? "").replace(/\{\{|\}\}/g, " ").matchAll(/\{([^{}]+)\}/g)].map(([, id]) => ({
+                kind: "value",
+                id,
+                type: ""
+            }));
+
+            /**
+             * The sockets of a node as its settings are now. `look(kind, handle)` finds a variable or an event.
+             * A type is a signature, `*` or `^` (see KHR_OPERATIONS), or "" for any on its own.
+             */
+            function khrSockets(op, settings, declared, look) {
+                const known = khrOperation(op);
+                const found = {
+                    in: [...(known?.in ?? declared?.in ?? [])],
+                    out: [...(known?.out ?? declared?.out ?? [])]
+                };
+                const type = (handle) => look("variables", handle)?.type ?? "";
+                const whole = khrList(settings.cases);
+                const cases = whole.every((value) => value === (value | 0)) ? whole.map(String) : []; // one that is no integer voids them all
+                switch (op) {
+                    case "math/switch":
+                        found.in.push(...cases.map((id) => ({
+                            kind: "value",
+                            id,
+                            type: "*"
+                        })));
+                        break;
+                    case "flow/switch":
+                        found.out.unshift(...cases.map((id) => ({
+                            kind: "flow",
+                            id
+                        })));
+                        break;
+                    case "flow/sequence":
+                    case "flow/multiGate":
+                        found.out.unshift(...khrList(settings.outputs).map((id) => ({
+                            kind: "flow",
+                            id: String(id)
+                        })));
+                        break;
+                    case "flow/waitAll":
+                        found.in.unshift(...Array.from({
+                            length: Math.min(KHR_MAX_FLOWS, Math.max(0, Math.trunc(settings.inputFlows) || 0))
+                        }, (_, i) => ({
+                            kind: "flow",
+                            id: String(i)
+                        })));
+                        break;
+                    case "variable/get":
+                        found.out.push({
+                            kind: "value",
+                            id: "value",
+                            type: type(settings.variable)
+                        });
+                        break;
+                    case "variable/interpolate":
+                        found.in.splice(1, 0, {
+                            kind: "value",
+                            id: "value",
+                            type: type(settings.variable)
+                        });
+                        break;
+                    case "variable/set":
+                        found.in.push(...khrList(settings.variables).map((handle) => ({
+                            kind: "value",
+                            id: String(handle),
+                            type: type(handle)
+                        })));
+                        break;
+                    case "pointer/get":
+                        found.in.push(...khrPointerPorts(settings.pointer));
+                        found.out.unshift({
+                            kind: "value",
+                            id: "value",
+                            type: settings.type ?? ""
+                        });
+                        break;
+                    case "pointer/set":
+                    case "pointer/interpolate":
+                        found.in.splice(1, 0, {
+                            kind: "value",
+                            id: "value",
+                            type: settings.type ?? ""
+                        }, ...khrPointerPorts(settings.pointer));
+                        break;
+                    case "event/send":
+                        found.in.push(...(look("events", settings.event)?.sockets ?? []));
+                        break;
+                    case "event/receive":
+                        found.out.push(...(look("events", settings.event)?.sockets ?? []));
+                        break;
+                    case "debug/log":
+                        found.in.push(...khrMessagePorts(settings.message));
+                        break;
+                    default:
+                        if (!known && op.startsWith("event/") && !found.out.some((port) => port.kind === "flow")) found.out.unshift({
+                            kind: "flow",
+                            id: "out"
+                        });
+                }
+                const once = (list) => [...new Map(list.map((port) => [khrKey(port), port])).values()];
+                return {
+                    in: once(found.in),
+                    out: once(found.out)
+                };
+            }
+            const khrKey = ({
+                kind,
+                id
+            }) => `${kind}:${id}`;
+            const khrId = (key) => key.slice(key.indexOf(":") + 1);
+            const khrSlot = (dir, port) => ({
+                key: khrKey(port),
+                dir,
+                name: port.id,
+                type: port.kind === "flow" ? LiteGraph.EVENT : KHR_SIZES[port.type] ? port.type : 0,
+                ...(dir === "in" && port.kind === "flow" ? {
+                    multi: true
+                } : {})
+            });
+
+            /** names of the entries of a table: their own where only one has it, else with their place */
+            function khrHandles(entries) {
+                const names = entries.map((entry) => (typeof entry?.name === "string" && entry.name.trim()) || (typeof entry?.id === "string" && entry.id) || "");
+                const count = new Map();
+                for (const name of names) count.set(name, (count.get(name) ?? 0) + 1);
+                return names.map((name, i) => (name && count.get(name) === 1 && !name.includes("#") ? name : `${name}#${i}`));
+            }
+
+            /** a table entry with the types it names, so that it can leave its file */
+            function khrEntry(graph, file, kind, at, handle) {
+                const entry = khrList(graph[kind])[at];
+                if (!khrObject(entry)) return null;
+                const types = {};
+                for (const value of [entry, ...["values", "inputValueSockets", "outputValueSockets"].flatMap((key) => Object.values(entry[key] ?? {}))]) {
+                    if (khrObject(khrList(graph.types)[value?.type])) types[value.type] = graph.types[value.type];
+                }
+                return khrCopy({
+                    file,
+                    at,
+                    ...(handle === undefined ? {} : {
+                        handle
+                    }),
+                    entry,
+                    types
+                });
+            }
+            const khrSignature = (held, type) => held.types[type]?.signature ?? "";
+            const khrValueSockets = (held, values) => Object.entries(values ?? {}).map(([id, value]) => ({
+                kind: "value",
+                id,
+                type: khrSignature(held, value?.type)
+            }));
+            /** what `khrSockets` wants to know of a remembered entry */
+            const khrDescribe = (held) => held && {
+                type: khrSignature(held, held.entry.type),
+                sockets: khrValueSockets(held, held.entry.values)
+            };
+            const khrDeclared = (held) => held && !khrOperation(held.entry.op) ? {
+                in: khrValueSockets(held, held.entry.inputValueSockets),
+                out: khrValueSockets(held, held.entry.outputValueSockets)
+            } : null;
+            const khrLook = (raw) => (kind, handle) => khrDescribe(raw[kind]?.find((held) => held.handle === handle));
+
+            /** a setting that has the name of an input keeps it; the input then says that it is one */
+            const khrValueName = (op, id) => (khrOperation(op)?.config.has(id) || (["flow/sequence", "flow/multiGate"].includes(op) && id === "outputs") ? `${id} (value)` : id);
+            const khrUnsafe = (name) => name === "__proto__" || name === "constructor" || name === "prototype"; // no graph keeps properties of these names
+            const khrBare = (list) => (Array.isArray(list) && list.length === 1 ? list[0] : list);
+
+            /** the settings and values of a node as properties: `[name, kind, key, value]` */
+            function khrFields(op, raw) {
+                const fields = [];
+                const known = khrOperation(op)?.config;
+                const handle = (kind, at) => raw[kind]?.find((held) => held.at === at)?.handle ?? at;
+                for (const [key, holder] of Object.entries(raw.item.configuration ?? {})) {
+                    let value = holder?.value;
+                    const type = known?.get(key);
+                    if (type === "variables") value = khrList(value).map((at) => handle("variables", at));
+                    else if (type !== "int[]") value = khrBare(value);
+                    if (type === "variable") value = handle("variables", value);
+                    if (type === "event") value = handle("events", value);
+                    if (type === "type") value = raw.types?.[value]?.signature ?? value;
+                    fields.push([key, "config", key, value]);
+                }
+                if (raw.outputs) fields.push(["outputs", "outputs", "outputs", raw.outputs]);
+                for (const [key, holder] of Object.entries(raw.item.values ?? {})) {
+                    if (holder?.node !== undefined) continue;
+                    const id = khrInputId(op, raw, key);
+                    fields.push([khrValueName(op, id), "value", id, holder?.value === undefined ? null : khrBare(holder.value)]);
+                }
+                return fields.filter(([name]) => !khrUnsafe(name)).map((field) => [...field.slice(0, 3), khrCopy(field[3])]);
+            }
+            /** the inputs of variable/set are places in the table of variables: here they have the variable's name */
+            const khrInputId = (op, raw, key) => (op === "variable/set" ? raw.variables?.find((held) => String(held.at) === key)?.handle ?? key : key);
+
+            const khrExtras = (item) => (khrObject(item.extras?.litegraph) ? item.extras.litegraph : {});
+            const khrPlace = (item) => (khrList(khrExtras(item).pos).length === 2 && khrExtras(item).pos.every(Number.isFinite) ? khrExtras(item).pos : null);
+
+            /** a short name for the tables of a file, to tell its entries from those of another */
+            function khrFingerprint(graph) {
+                const text = JSON.stringify(KHR_TABLES.slice(0, 4).map((name) => graph[name] ?? 0));
+                let hash = 0x811c9dc5;
+                for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+                return `${text.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+            }
+
+            /** a property as the list of numbers its type wants, or null when it does not fit */
+            function khrFit(value, type) {
+                const size = KHR_SIZES[type];
+                const list = Array.isArray(value) ? value : ArrayBuffer.isView(value) ? Array.from(value) : [value];
+                if (!size) return list;
+                if (type === "bool" || type === "ref") return list.length === 1 && typeof list[0] === (type === "bool" ? "boolean" : "string") ? list : null;
+                if (type === "int") return list.length === 1 && list[0] === (list[0] | 0) ? list : null;
+                if (!list.every(Number.isFinite)) return null;
+                if (list.length === 1 && [2, 3, 4].includes(size) && !type.includes("x")) return Array(size).fill(list[0]); // one number for all
+                return list.length === size ? list : null;
+            }
+            /** the type a value looks like, when nothing else says it */
+            function khrGuess(value) {
+                if (typeof value === "boolean") return "bool";
+                if (typeof value === "string") return "ref";
+                return {
+                    2: "float2",
+                    3: "float3",
+                    4: "float4",
+                    9: "float3x3",
+                    16: "float4x4"
+                } [value?.length] ?? "float";
+            }
+            const khrMatrix = {
+                float2: "float2x2",
+                float3: "float3x3",
+                float4: "float4x4"
+            };
+
+            /** the wires that close a loop */
+            function khrLoops(keys, edges) {
+                const out = new Map(keys.map((key) => [key, []]));
+                for (const edge of edges) out.get(edge.from.node).push(edge);
+                const state = new Map(); // 1: on the way, 2: done
+                const loops = new Set();
+                for (const start of keys) {
+                    const way = state.has(start) ? [] : [{
+                        key: start,
+                        next: 0
+                    }];
+                    while (way.length) {
+                        const step = way.at(-1);
+                        state.set(step.key, 1);
+                        const edge = out.get(step.key)[step.next++];
+                        if (!edge) {
+                            state.set(step.key, 2);
+                            way.pop();
+                        } else if (state.get(edge.to.node) === 1) loops.add(edge);
+                        else if (!state.has(edge.to.node)) way.push({
+                            key: edge.to.node,
+                            next: 0
+                        });
+                    }
+                }
+                return loops;
+            }
+
+            /** the nodes with every wire leading forward, and otherwise in the order they had */
+            function khrSort(members, edges) {
+                const at = new Map(members.map((member, i) => [member.key, i]));
+                const out = members.map(() => []);
+                const waits = members.map(() => 0);
+                for (const {
+                        from,
+                        to
+                    }
+                    of edges) {
+                    out[at.get(from.node)].push(at.get(to.node));
+                    waits[at.get(to.node)]++;
+                }
+                const ready = waits.flatMap((count, i) => (count ? [] : [i])); // kept sorted, smallest last
+                ready.reverse();
+                const sorted = [];
+                while (ready.length) {
+                    const next = ready.pop();
+                    sorted.push(members[next]);
+                    for (const target of out[next]) {
+                        if (--waits[target]) continue;
+                        let [low, high] = [0, ready.length];
+                        while (low < high) {
+                            const middle = (low + high) >> 1;
+                            if (ready[middle] > target) low = middle + 1;
+                            else high = middle;
+                        }
+                        ready.splice(low, 0, target);
+                    }
+                }
+                return sorted;
+            }
+
+            /** the tables of the graph being written: entries of its file stay where they are, others are added */
+            class KhrTables {
+
+                constructor(graph, file, issue) {
+                    this.graph = graph;
+                    this.file = file;
+                    this.issue = issue;
+                    this.placed = new Map(); // "kind file place" -> place now
+                    this.handles = {
+                        variables: new Map(),
+                        events: new Map()
+                    }; // name -> place
+                    for (const kind of ["variables", "events"]) khrHandles(khrList(graph[kind])).forEach((handle, at) => this.handles[kind].set(handle, at));
+                }
+
+                _table(kind) {
+                    return Array.isArray(this.graph[kind]) ? this.graph[kind] : (this.graph[kind] = []);
+                }
+
+                /** the place of a type; a signature is listed once */
+                type(entry) {
+                    const table = this._table("types");
+                    const at = table.findIndex((other) => (entry.signature === "custom" ? khrSame(other, entry) : other?.signature === entry.signature));
+                    return at === -1 ? table.push(khrCopy(entry)) - 1 : at;
+                }
+
+                signature(at) {
+                    return this.graph.types?.[at]?.signature ?? "";
+                }
+
+                /** an entry with its types renumbered for this file */
+                _moved(held) {
+                    const entry = khrCopy(held.entry);
+                    for (const value of [entry, ...["values", "inputValueSockets", "outputValueSockets"].flatMap((key) => Object.values(entry[key] ?? {}))]) {
+                        if (held.types[value?.type]) value.type = this.type(held.types[value.type]);
+                    }
+                    return entry;
+                }
+
+                /** the place of a remembered declaration, variable or event */
+                place(kind, held) {
+                    const table = this._table(kind);
+                    if (held.file === this.file && khrSame(table[held.at], held.entry)) return held.at;
+                    const key = `${kind} ${held.file} ${held.at}`;
+                    if (!this.placed.has(key)) this.placed.set(key, this._add(kind, held, table));
+                    return this.placed.get(key);
+                }
+
+                _add(kind, held, table) {
+                    const entry = this._moved(held);
+                    if (kind === "declarations") {
+                        const at = table.findIndex((other) => other.op === entry.op && other.extension === entry.extension && khrSame(other.inputValueSockets, entry.inputValueSockets));
+                        return at === -1 ? table.push(entry) - 1 : at;
+                    }
+                    if (kind === "events" && entry.id !== undefined) { // an id is known outside and listed once
+                        const at = table.findIndex((other) => other.id === entry.id);
+                        if (at !== -1 && khrSame(table[at].values, entry.values)) return at;
+                        if (at !== -1) {
+                            this.issue("warn", "event-id", `Two events have the id ${entry.id} and other values: the second is written without its id`);
+                            delete entry.id;
+                        }
+                    }
+                    const at = table.push(entry) - 1;
+                    if (this.handles[kind].has(held.handle)) this.issue("info", "same-name", `Two files have ${kind === "events" ? "an event" : "a variable"} called ${held.handle}: they stay apart`);
+                    else this.handles[kind].set(held.handle, at);
+                    return at;
+                }
+
+                /** the place of a variable or event the user named; a name nobody has becomes a new one */
+                named(kind, name, type, node) {
+                    const known = this.handles[kind].get(name);
+                    if (known !== undefined) return known;
+                    const entry = kind === "events" ? {
+                        name
+                    } : {
+                        name,
+                        type: this.type({
+                            signature: type
+                        }),
+                        ...(type === "ref" ? {} : {
+                            value: type === "bool" ? [false] : Array(KHR_SIZES[type]).fill(0)
+                        })
+                    };
+                    const at = this._table(kind).push(entry) - 1;
+                    this.handles[kind].set(name, at);
+                    this.issue("info", kind === "events" ? "event-added" : "variable-added", kind === "events" ? `New event: ${name}` : `New variable: ${name} (${type})`, node);
+                    return at;
+                }
+            }
+
+            /** what a node is made of, for reading, changing and writing */
+            function khrNode(op, properties, raw, look = khrLook(raw)) {
+                const settings = {
+                    ...properties
+                };
+                return khrSockets(op, settings, khrDeclared(raw.declaration), look);
+            }
+
+            export const khrInteractivityFormat = {
+                id: "khr-interactivity",
+                title: "glTF Interactivity",
+                color: "#87c540",
+                support: {
+                    import: 2,
+                    export: 2
+                },
+                hint: "A .gltf text, or one of its KHR_interactivity graphs",
+                extension: "gltf",
+                numbered: true,
+                newKey(_key, taken) {
+                    let next = taken.size;
+                    while (taken.has(String(next))) next++;
+                    return String(next);
+                },
+
+                detect: (_text, json) => (khrFind(json) ? 0.97 : 0),
+
+                parse(_text, json, {
+                    issue,
+                    keepSecrets
+                }) {
+                    if (json === undefined) throw new Error("the text is not valid JSON");
+                    const found = khrFind(json);
+                    if (!found) throw new Error(json?.extensions?.[KHR_NAME] ? "its interactivity graph has no nodes" : `there is no ${KHR_NAME} graph in the text`);
+                    const {
+                        shape,
+                        at,
+                        more
+                    } = found;
+                    const doc = khrCopy(json);
+                    const secrets = keepSecrets ? [] : Interop._dropSecrets(doc);
+                    const graph = shape === "graph" ? doc : khrGraphs(doc, shape)[at];
+                    const {
+                        nodes,
+                        declarations
+                    } = graph;
+                    const file = khrFingerprint(graph);
+                    const handles = {
+                        variables: khrHandles(khrList(graph.variables)),
+                        events: khrHandles(khrList(graph.events))
+                    };
+                    const foreign = {
+                        nodes: [],
+                        edges: [],
+                        groups: []
+                    };
+
+                    // sockets that only a wire names
+                    const wired = nodes.map(() => ({
+                        in: new Set(),
+                        out: new Set()
+                    }));
+                    let broken = 0,
+                        backward = 0;
+                    const wire = (from, output, to, input) => {
+                        if (!nodes[from] || !nodes[to] || from === to) return void broken++;
+                        if (from > to) backward++;
+                        wired[from].out.add(output);
+                        wired[to].in.add(input);
+                        foreign.edges.push({
+                            from: {
+                                node: String(from),
+                                port: output
+                            },
+                            to: {
+                                node: String(to),
+                                port: input
+                            }
+                        });
+                    };
+                    const parts = nodes.map((item, i) => {
+                        const declaration = khrEntry(graph, file, "declarations", item.declaration);
+                        if (!declaration) throw new Error(`node ${i} has a declaration that is not listed`);
+                        const {
+                            op
+                        } = declaration.entry;
+                        const raw = {
+                            seq: i,
+                            file,
+                            item,
+                            declaration
+                        };
+                        const keep = (kind, places) => {
+                            const held = [...new Set(places)].filter(Number.isInteger).map((place) => khrEntry(graph, file, kind, place, handles[kind][place])).filter(Boolean);
+                            if (held.length) raw[kind] = held;
+                        };
+                        const setting = (name) => khrList(item.configuration?.[name]?.value);
+                        if (op.startsWith("variable/")) keep("variables", [...setting("variable"), ...setting("variables")]);
+                        if (op.startsWith("event/")) keep("events", setting("event"));
+                        const types = [...Object.values(item.values ?? {}).map((value) => value?.type), ...(op.startsWith("pointer/") ? setting("type") : [])].filter((type) => khrObject(graph.types?.[type]));
+                        if (types.length) raw.types = Object.fromEntries([...new Set(types)].map((type) => [type, khrCopy(graph.types[type])]));
+                        if (["flow/sequence", "flow/multiGate"].includes(op)) raw.outputs = Object.keys(item.flows ?? {}).sort();
+                        return {
+                            op,
+                            raw
+                        };
+                    });
+                    nodes.forEach((item, i) => {
+                        const {
+                            op,
+                            raw
+                        } = parts[i];
+                        for (const [id, value] of Object.entries(item.values ?? {}))
+                            if (value?.node !== undefined) wire(value.node, `value:${value.socket ?? "value"}`, i, `value:${khrInputId(op, raw, id)}`);
+                        for (const [id, flow] of Object.entries(item.flows ?? {})) wire(i, `flow:${id}`, flow?.node, `flow:${flow?.socket ?? "in"}`);
+                    });
+
+                    const built = nodes.map((item, i) => {
+                        const {
+                            op,
+                            raw
+                        } = parts[i];
+                        const properties = Object.fromEntries(khrFields(op, raw).map(([name, , , value]) => [name, value]));
+                        const sockets = khrNode(op, properties, raw);
+                        const extra = (dir, keys) => {
+                            const known = new Set(sockets[dir].map(khrKey));
+                            return [...keys].filter((key) => !known.has(key)).map((key) => ({
+                                kind: key.slice(0, key.indexOf(":")),
+                                id: khrId(key),
+                                type: ""
+                            }));
+                        };
+                        const values = Object.keys(item.values ?? {}).map((id) => `value:${khrInputId(op, raw, id)}`);
+                        const ports = [...[...sockets.in, ...extra("in", [...values, ...wired[i].in].filter((key, n, all) => all.indexOf(key) === n))].map((port) => khrSlot("in", port)),
+                            ...[...sockets.out, ...extra("out", wired[i].out)].map((port) => khrSlot("out", port))
+                        ];
+                        return {
+                            key: String(i),
+                            type: op,
+                            title: typeof khrExtras(item).title === "string" ? khrExtras(item).title : op,
+                            ports,
+                            properties,
+                            raw
+                        };
+                    });
+                    const height = (node) => 90 + 20 * Math.max(...["in", "out"].map((dir) => node.ports.filter((port) => port.dir === dir).length));
+                    const loose = built.filter((node) => !khrPlace(node.raw.item));
+                    const low = built.reduce((most, node) => Math.max(most, khrPlace(node.raw.item) ? khrPlace(node.raw.item)[1] + height(node) : 0), 0);
+                    const places = interopLayout(loose.map((node) => node.key), foreign.edges, {
+                        top: low,
+                        width: KHR_WIDTH,
+                        height: (key) => height(built[key])
+                    });
+                    const box = [Infinity, Infinity, -Infinity, -Infinity];
+                    for (const node of built) {
+                        const [x, y] = khrPlace(node.raw.item) ?? places.get(node.key);
+                        foreign.nodes.push({
+                            ...node,
+                            pos: [x, y]
+                        });
+                        [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x + 210), Math.max(box[3], y + height(node) - 30)];
+                    }
+
+                    if (more) issue("warn", "more-graphs", `The file has ${more} more interactivity graph(s): only graph ${at} is shown, the others are kept`);
+                    if (broken) issue("warn", "broken-wires", `${broken} wire(s) lead to a node that is not there, or to their own: they are left out`);
+                    if (backward) issue("info", "wrong-order", `${backward} wire(s) lead back to an earlier node, which glTF does not allow: the nodes are sorted when written`);
+                    const strange = [...new Set(declarations.map((entry) => entry.op).filter((op) => !khrOperation(op)))];
+                    if (strange.length) issue("info", "unknown-types", `Not in the specification itself: ${strange.join(", ")}. Shown with the sockets the file gives`);
+                    if (loose.length) issue("info", "no-position", `${loose.length} node(s) have no position, as is usual in glTF, and are arranged here`);
+                    if (secrets.length) issue("warn", "secrets-removed", `Credentials were removed (${[...new Set(secrets)].join(", ")}) (LiteGraph.Interop.KeepSecrets)`);
+
+                    // a graph the nodes alone can give back needs nothing else
+                    const text = JSON.stringify(graph);
+                    const alone = shape === "graph" && !broken && khrSame(khrCompose({
+                        nodes: foreign.nodes.map((node) => ({
+                            ...node,
+                            sourceKey: node.key,
+                            original: node.pos
+                        })),
+                        edges: foreign.edges,
+                        groups: []
+                    }, () => {}).doc, JSON.parse(text));
+                    if (!alone) {
+                        for (const name of ["nodes"]) graph[name] = null;
+                        const title = [doc.asset?.extras?.title, doc.scenes?.[doc.scene ?? 0]?.name].find((name) => typeof name === "string" && name) ?? "glTF Interactivity";
+                        foreign.groups.push({
+                            key: "file:",
+                            title,
+                            color: "#888",
+                            bounding: [box[0] - 50, box[1] - 100, box[2] - box[0] + 100, box[3] - box[1] + 150],
+                            raw: {
+                                shape,
+                                at,
+                                file,
+                                doc
+                            }
+                        });
+                    }
+                    return foreign;
+                },
+
+                write(foreign, {
+                    issue,
+                    complete
+                }) {
+                    const {
+                        doc,
+                        shape,
+                        declared
+                    } = khrCompose(foreign, issue);
+                    const wrap = (extension) => ({
+                        asset: {
+                            version: "2.0"
+                        },
+                        extensionsUsed: [KHR_NAME],
+                        extensions: {
+                            [KHR_NAME]: extension
+                        }
+                    });
+                    const whole = !complete || shape === "gltf" ? doc : wrap(shape === "extension" ? doc : {
+                        graphs: [doc],
+                        graph: 0
+                    });
+                    if (whole.extensions?.[KHR_NAME] && declared.length) { // operations of other extensions are announced
+                        const used = khrList(whole.extensionsUsed);
+                        const missing = [...new Set(declared)].filter((name) => !used.includes(name));
+                        if (missing.length) whole.extensionsUsed = [...used, ...missing];
+                    }
+                    return JSON.stringify(whole, null, 2);
+                },
+
+                /** a node of the list, with a value for every input */
+                create(entry, {
+                    key,
+                    like
+                }) {
+                    const near = like(null);
+                    const properties = khrCopy(Object.fromEntries(Object.entries(entry.fields).map(([name, field]) => [name, field.value ?? null])));
+                    const raw = {
+                        seq: 0,
+                        file: "",
+                        fresh: true,
+                        item: {},
+                        declaration: {
+                            file: "",
+                            at: entry.type,
+                            entry: {
+                                op: entry.type
+                            },
+                            types: {}
+                        }
+                    };
+                    const sockets = khrNode(entry.type, properties, raw);
+                    return {
+                        key,
+                        type: entry.type,
+                        title: entry.type,
+                        near,
+                        pos: near.pos,
+                        properties,
+                        ports: ["in", "out"].flatMap((dir) => sockets[dir].map((port) => khrSlot(dir, port))),
+                        raw
+                    };
+                },
+
+                /** settings that change the sockets: cases, a pointer, a message, variables, an event */
+                changed(node, name) {
+                    const {
+                        type: op,
+                        raw
+                    } = node.interop;
+                    const setting = khrOperation(op)?.config.get(name);
+                    if (!setting && name !== "outputs") return;
+                    for (const kind of ["variables", "events"]) khrLearn(node, kind, setting === kind.slice(0, -1) || setting === kind ? [node.properties[name]].flat() : []);
+                    const sockets = khrNode(op, node.properties, raw);
+                    for (const [dir, list, add, remove] of [
+                            ["in", "inputs", "addInput", "removeInput"],
+                            ["out", "outputs", "addOutput", "removeOutput"]
+                        ]) {
+                        const wanted = new Map(sockets[dir].map((port) => [khrKey(port), khrSlot(dir, port)]));
+                        for (let i = (node[list]?.length ?? 0) - 1; i >= 0; i--) {
+                            const slot = node[list][i];
+                            const now = wanted.get(slot.interop_port);
+                            const wired = dir === "in" ? slot.link != null : !!slot.links?.length;
+                            if (now) slot.type = now.type;
+                            else if (!wired) node[remove](i);
+                        }
+                        for (const [key, port] of wanted) {
+                            if (node[list]?.some((slot) => slot.interop_port === key)) continue;
+                            node[add](port.name, port.type, {
+                                interop_port: key,
+                                ...(port.multi ? {
+                                    interop_multi: true
+                                } : {})
+                            });
+                        }
+                    }
+                },
+
+                /** the setting that says what a node is about */
+                summary({
+                    properties
+                }) {
+                    const about = ["pointer", "message", "variable", "variables", "event"].map((name) => properties?.[name]).find((value) => (typeof value === "string" ? value : value?.length));
+                    return about === undefined ? "" : [about].flat().join(", ");
+                },
+
+                /** settings a graph cannot do without */
+                check(values, entry) {
+                    return Object.entries(entry.fields).filter(([name, field]) => field.required && (values[name] === undefined || values[name] === null || values[name] === "" || values[name]?.length === 0))
+                        .map(([name]) => ({
+                            code: "empty-field",
+                            message: `${name} is empty`
+                        }));
+                },
+            };
+
+            /** remembers the variables or events a node now names, as another node or the file has them */
+            function khrLearn(node, kind, handles) {
+                const {
+                    raw
+                } = node.interop;
+                for (const handle of handles) {
+                    if (raw[kind]?.some((held) => held.handle === handle)) continue;
+                    const own = (node.graph?._nodes ?? []).filter((other) => other.type === node.type);
+                    let held = own.flatMap((other) => other.interop.raw?.[kind] ?? []).find((entry) => entry.handle === handle);
+                    for (const group of held ? [] : node.graph?._groups ?? []) {
+                        const data = group.extra_fields?.interop?.format === khrInteractivityFormat.id && group.extra_fields.interop.raw;
+                        if (!data?.doc) continue;
+                        const graph = data.shape === "graph" ? data.doc : khrGraphs(data.doc, data.shape)[data.at];
+                        const at = khrHandles(khrList(graph[kind])).indexOf(handle);
+                        if (at !== -1) held ??= khrEntry(graph, data.file, kind, at, handle);
+                    }
+                    if (held) raw[kind] = [...(raw[kind] ?? []), khrCopy(held)];
+                }
+            }
+
+            /** the file a foreign graph makes: `{doc, shape, declared}`; declared: extensions that operations were added from */
+            function khrCompose(foreign, issue) {
+                const files = foreign.groups.filter((group) => group.raw?.doc);
+                const [holder] = files;
+                if (files.length > 1) issue("warn", "several-files", `${files.length} files are written as one, with the rest of ${holder.title}`);
+                const {
+                    doc,
+                    shape,
+                    at,
+                    file
+                } = holder ? khrCopy(holder.raw) : {
+                    doc: {},
+                    shape: "graph",
+                    at: null,
+                    file: null
+                };
+                const graph = shape === "graph" ? doc : khrGraphs(doc, shape)[at];
+                if (!holder)
+                    for (const name of KHR_TABLES) graph[name] = null; // in the order of the specification
+                const tables = new KhrTables(graph, file, issue);
+                const before = khrList(graph.declarations).length;
+
+                const byKey = new Map(foreign.nodes.map((member) => [member.key, member]));
+                const flows = new Map(); // an output flow leads to one input
+                const single = foreign.edges.filter((edge) => {
+                    const key = `${edge.from.node} ${edge.from.port}`;
+                    if (!edge.from.port.startsWith("flow:") || !flows.has(key)) return !!flows.set(key, edge);
+                    issue("warn", "one-flow", `${byKey.get(edge.from.node).title}: ${khrId(edge.from.port)} can lead to one node only. Put a flow/sequence between them`, edge.from.node);
+                    return false;
+                });
+                const rank = (member) => member.raw.seq + (member.key !== member.sourceKey || member.raw.fresh ? KHR_FILE : 0);
+                const ranked = [...foreign.nodes].sort((a, b) => rank(a) - rank(b));
+                const loops = khrLoops(ranked.map((member) => member.key), single);
+                for (const {
+                        from,
+                        to
+                    }
+                    of loops) issue("warn", "loop", `The wire from ${byKey.get(from.node).title} to ${byKey.get(to.node).title} closes a loop, which glTF does not allow: it is left out. Use flow/while, or send and receive an event`, from.node);
+                const edges = single.filter((edge) => !loops.has(edge));
+                const members = khrSort(ranked, edges);
+                const place = new Map(members.map((member, i) => [member.key, i]));
+                const into = new Map(members.map((member) => [member.key, new Map()]));
+                const out = new Map(members.map((member) => [member.key, new Map()]));
+                for (const edge of edges) {
+                    if (edge.from.port.startsWith("flow:")) out.get(edge.from.node).set(khrId(edge.from.port), edge.to);
+                    else into.get(edge.to.node).set(khrId(edge.to.port), edge.from);
+                }
+
+                const all = new Map(); // variables and events any node remembers, for names typed by hand
+                for (const {
+                        raw
+                    }
+                    of members) {
+                    for (const kind of ["variables", "events"])
+                        for (const held of raw[kind] ?? [])
+                            if (!all.has(`${kind} ${held.handle}`)) all.set(`${kind} ${held.handle}`, held);
+                }
+                const known = (member) => (kind, handle) => {
+                    const held = member.raw[kind]?.find((entry) => entry.handle === handle);
+                    if (held) return khrDescribe(held);
+                    const place = tables.handles[kind].get(handle);
+                    if (place !== undefined) return khrDescribe(khrEntry(graph, file, kind, place, handle));
+                    return khrDescribe(all.get(`${kind} ${handle}`));
+                };
+
+                const shifted = (member) => member.raw.fresh || member.pos.some((value, axis) => value !== member.original?.[axis]);
+                const arranged = members.some((member) => !khrPlace(member.raw.item) && shifted(member));
+                const types = new Map(); // "node output" -> signature
+                const repaired = []; // inputs the file left out or gave another type
+                const written = members.map((member) => {
+                    const {
+                        raw,
+                        type: op,
+                        key,
+                        title
+                    } = member;
+                    const item = khrCopy(raw.item);
+                    const wires = into.get(key);
+                    const fields = new Map(khrFields(op, raw).map(([name, kind, id, value]) => [name, {
+                        kind,
+                        id,
+                        value
+                    }]));
+                    const sockets = khrNode(op, member.properties, raw, known(member));
+                    const past = khrNode(op, Object.fromEntries([...fields].map(([name, field]) => [name, field.value])), raw);
+                    const config = khrOperation(op)?.config ?? new Map();
+                    const wireType = (id) => {
+                        const from = wires.get(id);
+                        return from ? types.get(`${from.node} ${khrId(from.port)}`) ?? "" : "";
+                    };
+
+                    // the type every `*` of this node stands for: a wire says it, else the file, else the value
+                    const generic = sockets.in.filter((port) => port.type === "*");
+                    const stored = (id) => {
+                        const held = Object.entries(item.values ?? {}).find(([slot]) => khrInputId(op, raw, slot) === id)?.[1];
+                        return raw.types?.[held?.type]?.signature ?? "";
+                    };
+                    const valueOf = (id) => member.properties[khrValueName(op, id)];
+                    const first = (find) => generic.map((port) => find(port.id)).find(Boolean) ?? "";
+                    const star = first(wireType) || first(stored) || first((id) => (valueOf(id) === undefined || valueOf(id) === null ? "" : khrGuess(valueOf(id)))) || "float";
+                    const real = (port) => (port.type === "*" ? star : port.type === "^" ? khrMatrix[star] ?? "" : port.type);
+
+                    // settings
+                    const configuration = {};
+                    const reference = (kind, name, type) => {
+                        const held = raw[kind]?.find((entry) => entry.handle === name) ?? (tables.handles[kind].has(name) ? null : all.get(`${kind} ${name}`));
+                        if (held) return tables.place(kind, held);
+                        if (typeof name !== "string") return name; // a place, or what the file has instead of one
+                        return tables.named(kind, String(name), type, key);
+                    };
+                    const inputType = (id, port = sockets.in.find((socket) => socket.id === id && socket.kind === "value")) => (port && real(port)) || wireType(id) || stored(id) || (valueOf(id) === undefined || valueOf(id) === null ? "float" : khrGuess(valueOf(id)));
+                    const places = new Map(); // variable/set: name -> place
+                    for (const name of new Set([...Object.keys(item.configuration ?? {}), ...config.keys()])) {
+                        const old = item.configuration?.[name];
+                        const value = khrUnsafe(name) ? undefined : member.properties[name];
+                        const type = config.get(name);
+                        if (value === undefined && (!old || !khrUnsafe(name))) continue;
+                        if (value === null && !old) continue;
+                        const same = khrUnsafe(name) || khrSame(value, fields.get(name)?.value);
+                        let list = same && old ? old.value : Array.isArray(value) ? value : [value];
+                        if (type === "variables") {
+                            list = khrList(value).map((handle) => reference("variables", handle, inputType(String(handle))));
+                            khrList(value).forEach((handle, n) => places.set(String(handle), list[n]));
+                        } else if (type === "variable" && value !== "" && value !== null && value?.length !== 0) list = [reference("variables", value, op === "variable/interpolate" ? inputType("value") : khrReaderType(key, edges, byKey))];
+                        else if (type === "event" && value !== "" && value !== null && value?.length !== 0) list = [reference("events", value, "", key)];
+                        else if (type === "type" && KHR_SIZES[value]) list = [tables.type(khrSame(value, fields.get(name)?.value) ? Object.values(raw.types ?? {}).find((entry) => entry.signature === value) ?? {
+                            signature: value
+                        } : {
+                            signature: value
+                        })];
+                        configuration[name] = {
+                            ...old,
+                            value: list
+                        };
+                    }
+
+                    // inputs
+                    const values = {};
+                    const wanted = new Map(sockets.in.filter((port) => port.kind === "value").map((port) => [port.id, port]));
+                    const gone = new Set(past.in.filter((port) => port.kind === "value" && !wanted.has(port.id)).map((port) => port.id));
+                    const stay = Object.keys(item.values ?? {}).map((slot) => [slot, khrInputId(op, raw, slot)]);
+                    const ids = new Map(stay.filter(([, id]) => !gone.has(id) || wires.has(id)));
+                    for (const id of [...wanted.keys(), ...wires.keys()])
+                        if (![...ids.values()].includes(id)) ids.set(`new:${id}`, id);
+                    for (const [slot, id] of ids) {
+                        const old = slot.startsWith("new:") ? undefined : item.values[slot];
+                        const name = places.has(id) ? String(places.get(id)) : id;
+                        const from = wires.get(id);
+                        const port = wanted.get(id) ?? {
+                            kind: "value",
+                            id,
+                            type: ""
+                        };
+                        if (from) {
+                            const socket = khrId(from.port);
+                            const given = wireType(id),
+                                needed = port.type === "" ? "" : real(port);
+                            if (given && needed && given !== needed && given !== "custom") issue("warn", "type-mismatch", `${title}: ${id} is ${needed}, but its wire brings ${given}`, key);
+                            const kept = old?.node !== undefined;
+                            const entry = kept ? {
+                                ...old,
+                                node: place.get(from.node)
+                            } : {
+                                node: place.get(from.node),
+                                socket
+                            };
+                            if (kept && (old.socket !== undefined || socket !== "value")) entry.socket = socket;
+                            if (kept && old.type !== undefined) { // stated for people: true again after a change
+                                if (raw.types?.[old.type] && (raw.types[old.type].signature === given || !KHR_SIZES[given])) entry.type = tables.type(raw.types[old.type]);
+                                else delete entry.type;
+                            }
+                            values[name] = entry;
+                            continue;
+                        }
+                        const field = khrValueName(op, id);
+                        const value = khrUnsafe(field) ? undefined : member.properties[field];
+                        const type = inputType(id, wanted.get(id));
+                        if (old && old.node === undefined && (khrUnsafe(field) || khrSame(value, fields.get(field)?.value)) && (!wanted.has(id) || !KHR_SIZES[type] || stored(id) === type)) {
+                            values[name] = {
+                                ...old,
+                                ...(raw.types?.[old.type] ? {
+                                    type: tables.type(raw.types[old.type])
+                                } : {})
+                            };
+                            continue;
+                        }
+                        const index = KHR_SIZES[type] ? tables.type({
+                            signature: type
+                        }) : raw.types?.[old?.type] ? tables.type(raw.types[old.type]) : tables.type({
+                            signature: "float"
+                        });
+                        const fit = value === undefined || value === null ? null : khrFit(value, type);
+                        if (value !== undefined && value !== null && !fit) issue("warn", "bad-value", `${title}: ${id} is not a ${type}; its default is written`, key);
+                        const asRead = !raw.fresh && khrSame(value, fields.get(field)?.value);
+                        if (asRead && (old ? old.node === undefined && !(KHR_SIZES[type] && stored(id) === type) : past.in.some((port) => port.kind === "value" && port.id === id))) repaired.push({
+                            key,
+                            text: `${title}: ${id} (${type})`
+                        });
+                        const {
+                            node: _node,
+                            socket: _socket,
+                            value: _value,
+                            type: _type,
+                            ...rest
+                        } = old ?? {};
+                        values[name] = {
+                            ...rest,
+                            type: index,
+                            ...(fit ? {
+                                value: fit
+                            } : {})
+                        };
+                    }
+                    for (const [name, value] of Object.entries(member.properties)) {
+                        if (value === undefined || value === null || config.has(name) || fields.has(name) || (name === "outputs" && raw.outputs) || (name === "outputs" && ["flow/sequence", "flow/multiGate"].includes(op))) continue;
+                        if (![...ids.values()].some((id) => khrValueName(op, id) === name)) issue("info", "setting-left-out", `${title}: ${name} is not an input or a setting of ${op} and is not written`, key);
+                    }
+
+                    // where its flows lead
+                    const leads = {};
+                    const ways = out.get(key);
+                    for (const id of [...Object.keys(item.flows ?? {}).filter((id) => ways.has(id)), ...[...ways.keys()].filter((id) => !Object.hasOwn(item.flows ?? {}, id))]) {
+                        const to = ways.get(id);
+                        const socket = khrId(to.port);
+                        const old = item.flows?.[id];
+                        leads[id] = old ? {
+                            ...old,
+                            node: place.get(to.node),
+                            ...(old.socket !== undefined || socket !== "in" ? {
+                                socket
+                            } : {})
+                        } : {
+                            node: place.get(to.node),
+                            socket
+                        };
+                    }
+
+                    for (const port of sockets.out)
+                        if (port.kind === "value") types.set(`${key} ${port.id}`, real(port));
+                    item.declaration = tables.place("declarations", raw.declaration);
+                    for (const [name, table] of [
+                            ["configuration", configuration],
+                            ["values", values],
+                            ["flows", leads]
+                        ]) {
+                        if (Object.keys(table).length || (khrObject(raw.item[name]) && !Object.keys(raw.item[name]).length)) item[name] = table;
+                        else delete item[name];
+                    }
+                    for (const [name, type] of config) {
+                        if (["variable", "variables", "event"].includes(type) && !khrList(configuration[name]?.value).some(Number.isInteger)) issue("warn", "empty-field", `${title}: ${name} names nothing, and glTF refuses a graph with such a node`, key);
+                    }
+                    const note = {
+                        ...(shifted(member) || (arranged && !khrPlace(raw.item)) ? {
+                            pos: member.pos
+                        } : {}),
+                        ...(member.retitled ? {
+                            title
+                        } : {})
+                    };
+                    if (Object.keys(note).length) item.extras = {
+                        ...item.extras,
+                        litegraph: {
+                            ...khrExtras(item),
+                            ...note
+                        }
+                    };
+                    if (member.disabled || member.bypassed) issue("warn", "mode-left-out", `${title} is off here; glTF has no such state`, key);
+                    return item;
+                });
+
+                if (repaired.length) issue("info", "repaired", `${repaired.length} input(s) were missing or had another type and are written with the type they need: ${repaired.slice(0, 5).map(({ text }) => text).join(", ")}${repaired.length > 5 ? ", …" : ""}`, repaired[0].key);
+
+                for (const name of KHR_TABLES)
+                    if (graph[name] === null || (Array.isArray(graph[name]) && !graph[name].length && !holder)) delete graph[name];
+                // `nodes` keeps its place among the keys of the file
+                if (holder) graph.nodes = written;
+                else Object.assign(graph, {
+                    nodes: written
+                });
+                return {
+                    doc,
+                    shape,
+                    declared: khrList(graph.declarations).slice(before).map((entry) => entry.extension).filter(Boolean)
+                };
+            }
+
+            /** the type the readers of a variable expect, for a variable that does not exist yet */
+            function khrReaderType(key, edges, byKey) {
+                for (const {
+                        from,
+                        to
+                    }
+                    of edges) {
+                    if (from.node !== key || from.port !== "value:value") continue;
+                    const {
+                        type,
+                        properties,
+                        raw
+                    } = byKey.get(to.node);
+                    const port = khrNode(type, properties, raw).in.find((socket) => khrKey(socket) === to.port);
+                    if (KHR_SIZES[port?.type]) return port.type;
+                }
+                return "float";
+            }
+
+            /**
+             * The operations of the specification as a node list for `Interop.addPalette`.
+             * @returns {{litegraph_palette: 1, format: string, types: object[]}}
+             */
+            export function khrInteractivityPalette() {
+                const zero = {
+                    bool: false,
+                    int: 0,
+                    float: 0,
+                    "*": 0,
+                    float2: [0, 0],
+                    float3: [0, 0, 0],
+                    float4: [0, 0, 0, 0]
+                };
+                khrOperation("");
+                const types = [...khrOperationTable].map(([op, {
+                    in: inputs,
+                    config
+                }]) => {
+                    const fields = {};
+                    for (const [name, type] of config) {
+                        const start = {
+                            "int[]": [0, 1],
+                            int: 0,
+                            bool: false,
+                            string: "",
+                            variable: "",
+                            variables: [],
+                            event: ""
+                        } [type];
+                        fields[name] = {
+                            value: KHR_STARTS[name] ?? start,
+                            ...(["variable", "variables", "event"].includes(type) || name === "pointer" ? {
+                                required: true
+                            } : {}),
+                            ...(type === "type" ? {
+                                choices: Object.keys(KHR_SIZES)
+                            } : {}),
+                            ...(name === "order" ? {
+                                choices: ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"]
+                            } : {})
+                        };
+                    }
+                    if (["flow/sequence", "flow/multiGate"].includes(op)) fields.outputs = {
+                        value: ["0", "1"]
+                    };
+                    for (const port of inputs)
+                        if (port.kind === "value") fields[khrValueName(op, port.id)] = {
+                            value: KHR_STARTS[port.id] ?? zero[port.type] ?? null
+                        };
+                    const sockets = khrSockets(op, Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.value])), null, () => null);
+                    const category = op.slice(0, op.indexOf("/"));
+                    return {
+                        type: op,
+                        title: op,
+                        category,
+                        color: KHR_COLORS[category],
+                        inputs: sockets.in.length,
+                        outputs: sockets.out.length,
+                        fields
+                    };
+                });
+                return {
+                    litegraph_palette: 1,
+                    format: khrInteractivityFormat.id,
+                    source: "KHR_interactivity specification: operation names and sockets",
+                    types
+                };
+            }
+
+            export const interopKhrInteractivityExtension = interopFormatExtension(khrInteractivityFormat);
+
+            /**
+             * ComfyUI workflows, versions 0.4 and 1, as nodes that are shown, edited and written back here. Made
+             * from exported files, the published workflow documentation and the answer of a server's
+             * `/object_info`; no ComfyUI code is used. (`ComfyInterop` in the full bundle is the other way in: it
+             * turns a workflow into the graph itself, for hosts that have node classes of the same names.)
+             *
+             * - A node lists the values of its widgets without their names. The names come from a node list, else
+             *   from the node's own inputs, else they are numbered. The order is kept in `interop.raw.names`.
+             * - An input that belongs to a widget is shown only when something is wired to it.
+             * - Reroutes, floating links and the insides of subgraphs stay in the file and are not shown.
+             * - Untouched nodes and links are written back equal and in order.
+             */
+
+            const CU_VIRTUAL = new Set(["Note", "MarkdownNote", "PrimitiveNode", "Reroute"]); // ComfyUI's editor has them, its server does not
+            const CU_VALUES = new Set(["INT", "FLOAT", "STRING", "BOOLEAN", "COMBO"]);
+            const CU_AFTER = ["fixed", "increment", "decrement", "randomize"];
+            const CU_UPLOADS = ["image_upload", "video_upload", "animated_image_upload", "file_upload"];
+            const CU_SUMMARY = 12; // values shown in a node
+            const CU_WIDTH = 270;
+            const CU_MODES = {
+                ALWAYS: 0,
+                NEVER: 2,
+                BYPASS: 4
+            };
+
+            const cuObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+            const cuCopy = (value) => JSON.parse(JSON.stringify(value));
+            const cuList = (value) => (Array.isArray(value) ? value : []);
+            /** `[x, y]`, or `{0: x, 1: y}` in files that went through typed arrays */
+            const cuPair = (value) => (value && Number.isFinite(value[0]) && Number.isFinite(value[1]) ? [value[0], value[1]] : null);
+            const cuType = (type) => (typeof type !== "string" ? (Array.isArray(type) ? "COMBO" : 0) : type === "*" ? 0 : type);
+            const cuMax = (values) => values.reduce((most, value) => (Number.isFinite(value) && value > most ? value : most), 0);
+
+            const cuIsNode = (item) => cuObject(item) && typeof item.type === "string" && (typeof item.id === "number" || typeof item.id === "string") && !("position" in item) && !("data" in item);
+            const cuIsLink = (link) => (Array.isArray(link) ? link.length >= 5 : cuObject(link) && "origin_id" in link && "target_id" in link);
+            const cuIsWorkflow = (value) => cuObject(value) && Array.isArray(value.nodes) && value.nodes.length > 0 && value.nodes.every(cuIsNode) &&
+                Array.isArray(value.links) && value.links.every((link) => link === null || cuIsLink(link));
+            /** signs of ComfyUI: other programs built on LiteGraph save almost the same file */
+            const cuIsOwn = (doc) => cuIsWorkflow(doc) && typeof doc.litegraph_version !== "string" && doc.litegraph_modes === undefined &&
+                (cuObject(doc.state) || cuObject(doc.extra?.ds) || !!doc.extra?.frontendVersion || !!doc.definitions?.subgraphs || Array.isArray(doc.models) ||
+                    doc.nodes.some((node) => node.cnr_id !== undefined || node.properties?.["Node name for S&R"] !== undefined));
+
+            const cuReadLink = (link) => (Array.isArray(link) ? {
+                    id: link[0],
+                    from: link[1],
+                    output: link[2],
+                    to: link[3],
+                    input: link[4]
+                } :
+                {
+                    id: link.id,
+                    from: link.origin_id,
+                    output: link.origin_slot,
+                    to: link.target_id,
+                    input: link.target_slot
+                });
+            const cuDefinitions = (doc) => cuList(doc?.definitions?.subgraphs).filter(cuObject);
+
+            /** the definitions a subgraph node needs: its own, and those used inside */
+            function cuNeeded(type, known, found = new Map()) {
+                const definition = known.get(type);
+                if (!definition || found.has(type)) return found;
+                found.set(type, definition);
+                for (const node of cuList(definition.nodes)) cuNeeded(node?.type, known, found);
+                return found;
+            }
+
+            /** the names of a node's values, in their order; null when the file names them itself */
+            function cuNames(item, entry) {
+                const values = item.widgets_values;
+                if (!Array.isArray(values)) return cuObject(values) ? null : Object.keys(entry?.fields ?? {});
+                const listed = Object.keys(entry?.fields ?? {});
+                if (listed.length === values.length) return listed;
+                // newer files list an input for each widget; the choice what a seed does next has none
+                const own = cuList(item.inputs).filter((input) => typeof input?.widget?.name === "string").map((input) => input.widget.name);
+                const full = own.flatMap((name) => (/^(noise_)?seed$/.test(name) ? [name, cuAfter(name)] : [name]));
+                for (const names of [own, full])
+                    if (names.length === values.length && new Set(names).size === names.length) return names;
+                if (["Note", "MarkdownNote"].includes(item.type) && values.length === 1) return ["text"];
+                return values.map((_value, i) => `value ${i + 1}`);
+            }
+            const cuAfter = (name) => `${name}: afterwards`;
+
+            function cuSettings(item, names) {
+                if (names === null) return cuCopy(item.widgets_values);
+                return Object.fromEntries(cuList(item.widgets_values).map((value, i) => [names[i], value === undefined ? null : cuCopy(value)]));
+            }
+
+            const cuPorts = (item, wired = new Set()) => [
+                ["in", item.inputs],
+                ["out", item.outputs]
+            ].flatMap(([dir, slots]) => cuList(slots).flatMap((slot, i) =>
+                (!cuObject(slot) || (dir === "in" && slot.widget && !wired.has(String(i))) ? [] : [{
+                    key: String(i),
+                    dir,
+                    name: String(slot.label ?? slot.localized_name ?? slot.name ?? ""),
+                    type: cuType(slot.type)
+                }])));
+
+            // ---- a server's list of nodes ----
+
+            const cuIsInfo = (value) => cuObject(value) && Object.values(value).length > 0 &&
+                Object.values(value).every((info) => cuObject(info) && cuObject(info.input) && Array.isArray(info.output) && typeof info.name === "string");
+
+            /** one input of `/object_info`: `[type, options]`, where the type of a choice may be the list itself */
+            function cuInput(name, spec, required) {
+                const [type, options] = Array.isArray(spec) ? [spec[0], cuObject(spec[1]) ? spec[1] : {}] : [spec, {}];
+                const choices = Array.isArray(type) ? type : type === "COMBO" ? cuList(options.options) : null;
+                return {
+                    name,
+                    required,
+                    options,
+                    choices: choices?.filter((entry) => ["string", "number", "boolean"].includes(typeof entry)) ?? null,
+                    type: choices ? "COMBO" : String(type),
+                    socket: !!options.forceInput || (!choices && !CU_VALUES.has(type))
+                };
+            }
+
+            /** `/object_info` as a palette. Types that cannot be made correctly from it are left out, with the reason. */
+            function cuPalette(infos) {
+                const made = new Set(Object.values(infos).flatMap((info) => info.output.map((type) => (Array.isArray(type) ? "COMBO" : String(type)))).flatMap((type) => type.split(",")));
+                const types = [],
+                    problems = [];
+                for (const [type, info] of Object.entries(infos)) {
+                    const inputs = ["required", "optional"].flatMap((group) => {
+                        const specs = cuObject(info.input[group]) ? info.input[group] : {};
+                        const order = cuList(info.input_order?.[group]).filter((name) => Object.hasOwn(specs, name));
+                        return [...order, ...Object.keys(specs).filter((name) => !order.includes(name))].map((name) => cuInput(name, specs[name], group === "required"));
+                    });
+                    // a widget of a pack looks like a socket here; a socket nobody can feed is most likely one, and
+                    // leaving it out would move every value after it
+                    const strange = inputs.find((input) => input.socket && !CU_VALUES.has(input.type) && input.type !== "*" && !input.type.split(",").some((part) => made.has(part) || CU_VALUES.has(part)));
+                    const dynamic = inputs.find((input) => /^COMFY_/.test(input.type));
+                    if (dynamic || strange || inputs.some((input) => /^\d+$/.test(input.name))) {
+                        problems.push(`${type}: ${dynamic || strange ? `the input ${(dynamic ?? strange).name} (${(dynamic ?? strange).type}) is not a plain socket or value` : "an input is named by a number"}`);
+                        continue;
+                    }
+                    const fields = {};
+                    for (const {
+                            name,
+                            options,
+                            choices,
+                            type: kind
+                        }
+                        of inputs.filter((input) => !input.socket)) {
+                        const value = options.default ?? (choices ? choices[0] : {
+                            INT: 0,
+                            FLOAT: 0,
+                            BOOLEAN: false,
+                            STRING: ""
+                        } [kind]) ?? "";
+                        fields[name] = {
+                            value,
+                            ...(choices?.length ? {
+                                choices
+                            } : {})
+                        };
+                        const after = options.control_after_generate ?? (kind === "INT" && /^(noise_)?seed$/.test(name));
+                        if (after) fields[cuAfter(name)] = {
+                            value: CU_AFTER.includes(after) ? after : "randomize",
+                            choices: CU_AFTER
+                        };
+                        if (after && choices) fields[`${name}: filter`] = {
+                            value: ""
+                        };
+                        if (CU_UPLOADS.some((key) => options[key])) fields[`${name}: upload`] = {
+                            value: "image"
+                        };
+                    }
+                    const slots = [...inputs.filter((input) => input.socket).map((input, i) => ({
+                            key: String(i),
+                            dir: "in",
+                            name: input.name,
+                            type: cuType(input.type),
+                            ...(input.required ? {
+                                required: true
+                            } : {})
+                        })),
+                        ...info.output.map((output, i) => ({
+                            key: String(i),
+                            dir: "out",
+                            name: String(cuList(info.output_name)[i] || (Array.isArray(output) ? "COMBO" : output)),
+                            type: cuType(output)
+                        }))
+                    ];
+                    types.push({
+                        type,
+                        title: info.display_name || type,
+                        category: info.category || "other",
+                        description: String(info.description ?? "").slice(0, 300),
+                        ...(typeof info.python_module === "string" ? {
+                            module: info.python_module
+                        } : {}),
+                        inputs: slots.filter((slot) => slot.dir === "in").length,
+                        outputs: info.output.length,
+                        fields,
+                        slots,
+                        ...(info.deprecated ? {
+                            hidden: true
+                        } : {})
+                    });
+                }
+                return {
+                    litegraph_palette: 1,
+                    format: "comfyui",
+                    sources: [{
+                        name: "ComfyUI /object_info",
+                        version: "",
+                        license: "see each package"
+                    }],
+                    types,
+                    problems
+                };
+            }
+
+            export const comfyUIFormat = {
+                id: "comfyui",
+                title: "ComfyUI",
+                color: "#2f6fdb",
+                support: {
+                    import: 2,
+                    export: 2
+                },
+                /** LiteGraph opens these files itself: dropped on a normal canvas they are not caught */
+                native: true,
+                hint: "The nodes of your own ComfyUI: open its address with /object_info at the end, save that page as a file, and load it here.",
+
+                newKey(key, taken) {
+                    if (key.startsWith("group:"))
+                        for (let i = 1;; i++)
+                            if (!taken.has(`group:${i}`)) return `group:${i}`;
+                    return String(cuMax([...taken].map(Number)) + 1);
+                },
+
+                detect: (_text, json) => (Interop._find(json, cuIsOwn) ? 0.95 : 0),
+
+                palette: (json) => (cuIsInfo(json) ? cuPalette(json) : null),
+
+                /** the values in the node, as its widgets would show them */
+                summary: (node) => Object.entries(node.properties ?? {}).slice(0, CU_SUMMARY)
+                    .map(([name, value]) => `${name}: ${(typeof value === "string" ? value : JSON.stringify(value) ?? "").replace(/\s+/g, " ").slice(0, 80)}`).join("\n"),
+
+                /** what ComfyUI refuses: a needed input without a wire, and a model or option it does not have */
+                check(item, entry, _has, _lookup, wired) {
+                    const problems = [];
+                    for (const slot of entry.slots ?? [])
+                        if (slot.required && slot.dir === "in" && !wired(slot.name)) problems.push({
+                            code: "empty-input",
+                            message: `nothing is wired to ${slot.name}`
+                        });
+                    for (const [name, field] of Object.entries(entry.fields)) {
+                        if (field.choices && item[name] !== undefined && !field.choices.includes(item[name]) && !wired(name)) problems.push({
+                            code: "unknown-choice",
+                            message: `${name} is ${JSON.stringify(item[name])}, which this ComfyUI does not offer`
+                        });
+                    }
+                    return problems;
+                },
+
+                create(entry, {
+                    key,
+                    nodes,
+                    groups,
+                    like
+                }) {
+                    const names = Object.keys(entry.fields);
+                    const properties = Object.fromEntries(names.map((name) => [name, cuCopy(entry.fields[name].value ?? null)]));
+                    const slots = (dir) => (entry.slots ?? []).filter((slot) => slot.dir === dir);
+                    const near = like(groups[0] ?? nodes[0]);
+                    const size = [CU_WIDTH, Math.max(slots("in").length, slots("out").length, 1) * 20 + names.length * 24 + 10];
+                    const type = (slot) => slot.type || "*";
+                    const item = {
+                        id: Number(key),
+                        type: entry.type,
+                        pos: near.pos,
+                        size,
+                        flags: {},
+                        order: 0,
+                        mode: CU_MODES.ALWAYS,
+                        inputs: slots("in").map((slot) => ({
+                            name: slot.name,
+                            type: type(slot),
+                            link: null
+                        })),
+                        outputs: slots("out").map((slot) => ({
+                            name: slot.name,
+                            type: type(slot),
+                            links: []
+                        })),
+                        properties: CU_VIRTUAL.has(entry.type) ? {} : {
+                            "Node name for S&R": entry.type
+                        },
+                        widgets_values: Object.values(properties)
+                    };
+                    return {
+                        key,
+                        type: entry.type,
+                        title: entry.title,
+                        near,
+                        pos: near.pos,
+                        size,
+                        ports: cuPorts(item),
+                        properties,
+                        raw: {
+                            seq: 1e9 + Number(key),
+                            item,
+                            names
+                        }
+                    };
+                },
+
+                parse(_text, json, {
+                    issue,
+                    keepSecrets,
+                    lookup
+                }) {
+                    if (json === undefined) throw new Error("the text is not valid JSON");
+                    const doc = cuCopy(json);
+                    const found = Interop._find(doc, cuIsWorkflow);
+                    if (!found) throw new Error("there are no nodes and links in the text");
+                    const {
+                        path,
+                        graph,
+                        more
+                    } = found;
+                    const {
+                        nodes,
+                        links
+                    } = graph;
+                    const foreign = {
+                        nodes: [],
+                        edges: [],
+                        groups: []
+                    };
+                    const secrets = [],
+                        loose = [],
+                        unnamed = new Set(),
+                        strange = new Set();
+                    const definitions = new Map(cuDefinitions(graph).map((definition) => [definition.id, definition]));
+                    const items = new Map(nodes.map((item) => [String(item.id), item]));
+                    const wires = new Map([...items.keys()].map((key) => [key, []]));
+
+                    links.forEach((link, seq) => {
+                        const {
+                            from,
+                            output,
+                            to,
+                            input
+                        } = link ? cuReadLink(link) : {};
+                        const [source, target] = [items.get(String(from)), items.get(String(to))];
+                        if (!source?.outputs?.[output] || !target?.inputs?.[input] || source === target) return void loose.push({
+                            seq,
+                            link
+                        });
+                        // an input holds one link: the one it names, when a damaged file lists two
+                        const held = wires.get(String(to));
+                        if (held.some((other) => other.to === String(input))) return void loose.push({
+                            seq,
+                            link
+                        });
+                        held.push({
+                            seq,
+                            link,
+                            source: String(from),
+                            from: String(output),
+                            to: String(input)
+                        });
+                        foreign.edges.push({
+                            from: {
+                                node: String(from),
+                                port: String(output)
+                            },
+                            to: {
+                                node: String(to),
+                                port: String(input)
+                            }
+                        });
+                    });
+
+                    const listed = Interop.paletteTypes("comfyui").some((entry) => !entry.sample && !CU_VIRTUAL.has(entry.type));
+                    const box = [Infinity, Infinity, -Infinity, -Infinity];
+                    let low = 0,
+                        unplaced = 0;
+                    for (const item of nodes) low = Math.max(low, (cuPair(item.pos)?.[1] ?? 0) + 300);
+                    nodes.forEach((item, seq) => {
+                        const key = String(item.id);
+                        const definition = definitions.get(item.type);
+                        const entry = lookup?.(item.type);
+                        if (listed && !entry && !definition && !CU_VIRTUAL.has(item.type)) strange.add(item.type);
+                        const names = cuNames(item, entry);
+                        if (names?.[0] === "value 1") unnamed.add(item.type);
+                        const properties = cuSettings(item, names);
+                        if (!keepSecrets) {
+                            const dropped = Interop._dropSecrets(properties, []);
+                            if (dropped.length) {
+                                secrets.push(`${item.title || item.type} (${dropped.join(", ")})`);
+                                item.widgets_values = names === null ? cuCopy(properties) : names.map((name) => cuCopy(properties[name]));
+                            }
+                            Interop._dropSecrets(item.properties, []);
+                        }
+                        const pos = cuPair(item.pos) ?? [(unplaced % 5) * 320, low + Math.floor(unplaced / 5) * 300];
+                        if (!cuPair(item.pos)) unplaced++;
+                        const size = cuPair(item.size);
+                        [box[0], box[1], box[2], box[3]] = [Math.min(box[0], pos[0]), Math.min(box[1], pos[1]), Math.max(box[2], pos[0] + (size?.[0] ?? 200)), Math.max(box[3], pos[1] + (size?.[1] ?? 100))];
+                        const needed = definition ? [...cuNeeded(item.type, definitions).values()] : [];
+                        const incoming = wires.get(key);
+                        foreign.nodes.push({
+                            key,
+                            type: item.type,
+                            title: String(item.title || definition?.name || entry?.title || item.type),
+                            pos,
+                            ...(size ? {
+                                size
+                            } : {}),
+                            ...(typeof item.color === "string" ? {
+                                color: item.color
+                            } : {}),
+                            ports: cuPorts(item, new Set(incoming.map((wire) => wire.to))),
+                            properties,
+                            disabled: item.mode === CU_MODES.NEVER,
+                            bypassed: item.mode === CU_MODES.BYPASS,
+                            raw: {
+                                seq,
+                                item,
+                                names,
+                                ...(incoming.length ? {
+                                    wires: incoming
+                                } : {}),
+                                ...(needed.length ? {
+                                    definitions: cuCopy(needed)
+                                } : {})
+                            }
+                        });
+                    });
+                    cuList(graph.groups).forEach((group, seq) => {
+                        const bounding = cuList(group?.bounding);
+                        if (bounding.length !== 4 || !bounding.every(Number.isFinite)) return;
+                        foreign.groups.push({
+                            key: `group:${seq + 1}`,
+                            title: String(group.title ?? ""),
+                            bounding: [...bounding],
+                            ...(typeof group.color === "string" ? {
+                                color: group.color
+                            } : {}),
+                            raw: {
+                                seq,
+                                group
+                            }
+                        });
+                    });
+
+                    const bends = cuList(graph.reroutes ?? graph.extra?.reroutes).length;
+                    const floating = cuList(graph.floatingLinks ?? graph.extra?.floatingLinks).length;
+                    graph.nodes = null;
+                    graph.links = null;
+                    const groupsRead = foreign.groups.length;
+                    if (groupsRead) graph.groups = cuList(graph.groups).map((group, seq) => (foreign.groups.some((entry) => entry.raw.seq === seq) ? null : group));
+                    foreign.groups.unshift({
+                        key: "file",
+                        title: "ComfyUI workflow",
+                        color: "#888",
+                        bounding: [box[0] - 40, box[1] - 90, box[2] - box[0] + 80, box[3] - box[1] + 130],
+                        raw: {
+                            path,
+                            doc,
+                            ...(loose.length ? {
+                                loose
+                            } : {})
+                        }
+                    });
+
+                    if (more) issue("warn", "more-graphs", `The text has ${more} more workflow(s): only ${path} is shown, the others are kept`);
+                    if (loose.length) issue("info", "outside-wires", `${loose.length} link(s) do not fit the nodes in the text; they are kept but not shown`);
+                    if (bends || floating) issue("info", "reroutes-kept", `${bends} reroute(s) and ${floating} loose link(s) are kept but not shown: moved nodes leave them where they are`);
+                    if (definitions.size) issue("info", "subgraphs-kept", `${definitions.size} subgraph definition(s) are kept; their insides are not shown`);
+                    if (unplaced) issue("info", "no-position", `${unplaced} node(s) have no position and are shown below the others`);
+                    if (unnamed.size) issue("info", "unnamed-values", `Settings of ${[...unnamed].slice(0, 5).join(", ")}${unnamed.size > 5 ? ` and ${unnamed.size - 5} more types` : ""} are numbered: the file does not name them. A node list of this ComfyUI does`);
+                    if (strange.size) issue("info", "unknown-types", `Not in a loaded node list: ${[...strange].slice(0, 10).join(", ")}${strange.size > 10 ? ` and ${strange.size - 10} more` : ""}. They are kept as they are`);
+                    if (secrets.length) issue("warn", "secrets-removed", `Credentials were removed from ${secrets.join(", ")} (LiteGraph.Interop.KeepSecrets)`);
+                    return foreign;
+                },
+
+                write(foreign, {
+                    issue,
+                    lookup
+                }) {
+                    const files = foreign.groups.filter((group) => group.raw?.doc);
+                    const [file] = files;
+                    if (files.length > 1) issue("warn", "several-files", `${files.length} files are written as one, with the rest of ${file.title}`);
+                    const {
+                        doc,
+                        path,
+                        loose = []
+                    } = file ? cuCopy(file.raw) : {
+                        path: null,
+                        doc: {
+                            last_node_id: 0,
+                            last_link_id: 0,
+                            nodes: null,
+                            links: null,
+                            groups: [],
+                            config: {},
+                            extra: {},
+                            version: 0.4
+                        }
+                    };
+                    const graph = path === null ? doc : doc[path];
+                    const first = graph.version === 1;
+                    const isCopy = (member) => member.key !== member.sourceKey;
+                    // several files number their nodes alike: only the first keeps its order and its links
+                    const rank = (member) => member.raw.seq + (isCopy(member) ? 2e9 : 0);
+                    const members = [...foreign.nodes].sort((a, b) => rank(a) - rank(b));
+                    const byKey = new Map(members.map((member) => [member.key, member]));
+                    const written = new Map(members.map((member) => {
+                        const item = cuCopy(member.raw.item);
+                        if (isCopy(member)) item.id = Number(member.key);
+                        return [member.key, item];
+                    }));
+
+                    // links: untouched ones as they were, the others with new numbers
+                    const kept = [],
+                        fresh = [];
+                    for (const edge of foreign.edges) {
+                        const target = byKey.get(edge.to.node);
+                        const old = isCopy(target) || isCopy(byKey.get(edge.from.node)) ? null :
+                            cuList(target.raw.wires).find((wire) => wire.source === edge.from.node && wire.from === edge.from.port && wire.to === edge.to.port);
+                        if (old) kept.push({
+                            ...old,
+                            edge
+                        });
+                        else fresh.push(edge);
+                    }
+                    const used = new Set();
+                    const oldLinks = [...loose, ...kept].sort((a, b) => a.seq - b.seq).filter((entry) => {
+                        const id = entry.link && cuReadLink(entry.link).id;
+                        if (!entry.link || !used.has(id)) {
+                            used.add(id);
+                            return true;
+                        }
+                        if (entry.edge) fresh.push(entry.edge); // the number is taken by a link of another file
+                        return false;
+                    });
+                    let next = Math.max(graph.last_link_id ?? 0, graph.state?.lastLinkId ?? 0, cuMax([...used]));
+                    const newLinks = fresh.map((edge) => {
+                        const [source, target] = [written.get(edge.from.node), written.get(edge.to.node)];
+                        const type = source.outputs[Number(edge.from.port)]?.type ?? "*";
+                        const [output, input, id] = [Number(edge.from.port), Number(edge.to.port), ++next];
+                        return {
+                            edge,
+                            link: first ? {
+                                id,
+                                origin_id: source.id,
+                                origin_slot: output,
+                                target_id: target.id,
+                                target_slot: input,
+                                type
+                            } : [id, source.id, output, target.id, input, type]
+                        };
+                    });
+                    const links = [...oldLinks, ...newLinks].map((entry) => entry.link);
+                    const numbers = new Set(links.filter(Boolean).map((link) => cuReadLink(link).id));
+                    const looseIds = new Set(loose.filter((entry) => entry.link).map((entry) => cuReadLink(entry.link).id));
+
+                    const incoming = new Map(),
+                        outgoing = new Map();
+                    for (const {
+                            edge,
+                            link
+                        }
+                        of [...oldLinks, ...newLinks]) {
+                        if (!edge) continue;
+                        const {
+                            id
+                        } = cuReadLink(link);
+                        incoming.set(`${edge.to.node} ${edge.to.port}`, id);
+                        const from = `${edge.from.node} ${edge.from.port}`;
+                        outgoing.set(from, [...(outgoing.get(from) ?? []), id]);
+                    }
+                    const definitions = new Map(cuDefinitions(graph).map((definition) => [definition.id, definition]));
+                    for (const member of members) {
+                        const item = written.get(member.key);
+                        const {
+                            names
+                        } = member.raw;
+                        cuList(item.inputs).forEach((input, i) => {
+                            const id = incoming.get(`${member.key} ${i}`) ?? (!isCopy(member) && looseIds.has(input?.link) ? input.link : null);
+                            if (input && (input.link ?? null) !== id) input.link = id;
+                        });
+                        cuList(item.outputs).forEach((output, i) => {
+                            if (!output) return;
+                            const ids = outgoing.get(`${member.key} ${i}`) ?? [];
+                            const old = cuList(output.links);
+                            const now = [...old.filter((id) => ids.includes(id) || (!isCopy(member) && looseIds.has(id))), ...ids.filter((id) => !old.includes(id))];
+                            if (now.length !== old.length || now.some((id, at) => id !== old[at])) output.links = now;
+                        });
+                        if (member.retitled) item.title = member.title;
+                        if (member.pos.some((value, axis) => value !== member.original?.[axis])) item.pos = member.pos;
+                        if (member.resized) item.size = member.resized;
+                        if (member.bypassed) item.mode = CU_MODES.BYPASS;
+                        else if (member.disabled) item.mode = CU_MODES.NEVER;
+                        else if ([CU_MODES.NEVER, CU_MODES.BYPASS].includes(item.mode)) item.mode = CU_MODES.ALWAYS;
+                        const before = cuSettings(item, names);
+                        for (const [name, value] of Object.entries(member.properties)) {
+                            if (JSON.stringify(before[name]) === JSON.stringify(value)) continue;
+                            if (names === null) item.widgets_values[name] = value;
+                            else if (names.includes(name))(Array.isArray(item.widgets_values) ? item.widgets_values : (item.widgets_values = []))[names.indexOf(name)] = value;
+                            else issue("info", "setting-left-out", `${member.title}: ${name} is not a value of this node and is not written`, member.key);
+                        }
+                        const secret = Object.entries(member.properties).filter(([name, value]) => typeof value === "string" && value && Interop._isSecret(name)).map(([name]) => name);
+                        if (secret.length) issue("warn", "secrets-included", `${member.title}: the text contains credentials (${secret.join(", ")}): look before you share it`, member.key);
+                        for (const definition of cuList(member.raw.definitions))
+                            if (!definitions.has(definition.id)) definitions.set(definition.id, definition);
+                        const entry = lookup?.(item.type);
+                        const wired = (name) => cuList(item.inputs).some((input) => input?.name === name && input.link != null);
+                        for (const {
+                                code,
+                                message
+                            }
+                            of entry ? comfyUIFormat.check(member.properties, entry, null, lookup, wired) : []) issue("warn", code, `${member.title}: ${message}`, member.key);
+                    }
+
+                    graph.nodes = members.map((member) => written.get(member.key));
+                    graph.links = links;
+                    const groups = foreign.groups.filter((group) => group.raw?.group).sort((a, b) => rank(a) - rank(b));
+                    const rest = cuList(graph.groups).filter(Boolean);
+                    if (groups.length || rest.length || graph.groups) {
+                        graph.groups = [...groups.map((group) => {
+                            const item = cuCopy(group.raw.group);
+                            if (group.retitled) item.title = group.title;
+                            if (group.bounding.some((value, i) => value !== group.original?.[i])) item.bounding = group.bounding;
+                            return item;
+                        }), ...rest];
+                        const ids = new Set();
+                        for (const group of graph.groups) { // a copied group needs its own number
+                            if (!Number.isFinite(group.id)) continue;
+                            if (ids.has(group.id)) group.id = cuMax(graph.groups.map((entry) => entry.id)) + 1;
+                            ids.add(group.id);
+                        }
+                    }
+                    if (definitions.size > cuDefinitions(graph).length) graph.definitions = {
+                        ...graph.definitions,
+                        subgraphs: [...definitions.values()]
+                    };
+                    const lastNode = cuMax(graph.nodes.map((item) => item.id));
+                    if (first && cuObject(graph.state)) {
+                        graph.state.lastNodeId = Math.max(graph.state.lastNodeId ?? 0, lastNode);
+                        graph.state.lastLinkId = Math.max(graph.state.lastLinkId ?? 0, next);
+                        graph.state.lastGroupId = Math.max(graph.state.lastGroupId ?? 0, cuMax(cuList(graph.groups).map((group) => group.id)));
+                    } else {
+                        graph.last_node_id = Math.max(graph.last_node_id ?? 0, lastNode);
+                        graph.last_link_id = Math.max(graph.last_link_id ?? 0, next);
+                    }
+                    cuPruneReroutes(graph, numbers);
+                    return JSON.stringify(doc, null, 2);
+                },
+            };
+
+            /** reroutes of links that are gone */
+            function cuPruneReroutes(graph, numbers) {
+                const extensions = graph.extra?.linkExtensions;
+                if (Array.isArray(extensions) && extensions.some((entry) => !numbers.has(entry?.id))) graph.extra.linkExtensions = extensions.filter((entry) => numbers.has(entry?.id));
+                const holder = Array.isArray(graph.reroutes) ? graph : graph.extra;
+                if (!Array.isArray(holder?.reroutes)) return;
+                let changed = false;
+                for (const reroute of holder.reroutes) {
+                    if (!Array.isArray(reroute?.linkIds) || reroute.linkIds.every((id) => numbers.has(id))) continue;
+                    reroute.linkIds = reroute.linkIds.filter((id) => numbers.has(id));
+                    changed = true;
+                }
+                while (changed) { // a point without links stays only while another one hangs on it or a loose link ends there
+                    const parents = new Set(holder.reroutes.map((reroute) => reroute?.parentId));
+                    const left = holder.reroutes.filter((reroute) => !Array.isArray(reroute?.linkIds) || reroute.linkIds.length || reroute.floating || parents.has(reroute.id));
+                    changed = left.length < holder.reroutes.length;
+                    holder.reroutes = left;
+                }
+            }
+
+            export const interopComfyUIExtension = interopFormatExtension(comfyUIFormat);
+
             /** The formats this module brings, in the order dialogs list them. */
             export const INTEROP_EXTENSIONS = [interopUnrealExtension, interopNodeRedExtension, interopReactFlowExtension, interopLangflowExtension, interopFlowiseExtension,
-                interopReteExtension, interopDrawflowExtension, interopBaklavaExtension, interopJsonCanvasExtension, interopN8nExtension
+                interopReteExtension, interopDrawflowExtension, interopBaklavaExtension, interopJsonCanvasExtension, interopN8nExtension, interopFbpExtension, interopKhrInteractivityExtension, interopComfyUIExtension
             ];
 
             /**
              * Registers the shared extension and the formats. Nothing is registered by loading the module.
              * @param {{only?: string[], except?: string[], canvas?: object}} [options] format ids ("unreal",
              *   "node-red", "react-flow", "langflow", "flowise", "rete", "drawflow", "baklava", "json-canvas",
-             *   "n8n"); unknown ids throw
+             *   "n8n", "fbp", "khr-interactivity", "comfyui"); unknown ids throw
              * @returns {string[]} the ids of the formats registered by this call
              */
             export function registerInterop({

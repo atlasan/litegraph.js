@@ -1,8 +1,8 @@
 // Declaration pass (flows track, part B): the execution needs of the node types the event flows
 // audit (§2) found undeclared. pure → ON_REQUEST for new nodes under "ancestors"; ticks → advanced
-// by the step loop only, never by a pull; ON_EVENT default for event-only nodes. Since flows step 4
-// (FLW-02) time and randomness readers are declared volatile (pure, memoized per call scope); the
-// other volatile nodes (outside state, scripts, widgets) stay undeclared, so ALWAYS.
+// by the step loop only, never by a pull; ON_EVENT default for event-only nodes. Nodes that only read
+// (time, randomness, an object, the page) are declared volatile (pure, memoized per call scope);
+// scripts and widgets stay undeclared, so ALWAYS. test/always-mode.test.js checks every built-in type.
 import { jest } from '@jest/globals';
 import { LiteGraph } from '../src/litegraph.js';
 import { LGraph } from '../src/lgraph.js';
@@ -20,10 +20,10 @@ const PURE = [
     'math3d/vec3-scale', 'math3d/vec3-length', 'math3d/vec3-normalize', 'math3d/vec3-lerp', 'math3d/vec3-dot', 'math3d/operation',
 ];
 const TICKS = ['math/average', 'math/tendTo', 'math/spikes', 'math/accumulate'];
-const ON_EVENT = ['events/once', 'events/waitAll', 'events/filter', 'events/log', 'basic/alert'];
-const DECLARED_VOLATILE = ['basic/time', 'math/rand', 'math/formula'];
+const ON_EVENT = ['events/once', 'events/waitAll', 'events/filter', 'events/log', 'basic/alert', 'events/sequence', 'events/call_event', 'events/custom_event'];
+const DECLARED_VOLATILE = ['basic/time', 'math/rand', 'math/formula', 'basic/object', 'objects/get_property', 'objects/object_keys'];
 const VOLATILE = [
-    'basic/variable', 'basic/object', 'basic/script', 'objects/evaluate',
+    'basic/variable', 'basic/script', 'objects/evaluate',
     'widget/button', 'widget/toggle', 'widget/number', 'widget/combo', 'widget/knob', 'widget/hslider', 'widget/internal_slider',
 ];
 // stateful or side effects: they keep their ALWAYS behaviour (a mode change would stop them)
@@ -55,11 +55,18 @@ describe('declarations', () => {
     test('event-only types default to ON_EVENT outside legacy', () => {
         for (const type of ON_EVENT) expect([type, decl(type)?.default_mode]).toEqual([type, LiteGraph.ON_EVENT]);
     });
+    test('declareNodeExecution adds to what the class declares', () => {
+        expect(decl('events/sequence')).toMatchObject({ emit: 'immediate', branches: true, default_mode: LiteGraph.ON_EVENT });
+    });
     test('time and randomness readers are declared volatile (flows step 4)', () => {
         for (const type of DECLARED_VOLATILE) expect([type, decl(type)?.pure, decl(type)?.volatile]).toEqual([type, true, true]);
     });
     test('the other volatile and stateful types stay undeclared (ALWAYS everywhere)', () => {
-        for (const type of [...VOLATILE, ...STATEFUL]) expect([type, decl(type)]).toEqual([type, null]);
+        for (const type of [...VOLATILE, ...STATEFUL].filter((type) => type !== 'basic/data_store')) expect([type, decl(type)]).toEqual([type, null]);
+        // Data Store says only that it holds a value: no mode, and still Always
+        const { holds, pure, ticks, modes, default_mode, models } = decl('basic/data_store');
+        expect({ holds, pure, ticks, modes, default_mode, models }).toEqual({ holds: true, pure: false, ticks: false, modes: undefined, default_mode: undefined, models: {} });
+        expect(make(graph('ancestors'), 'basic/data_store').mode).toBe(LiteGraph.ALWAYS);
     });
 });
 
@@ -122,6 +129,7 @@ describe('behaviour (changed results, with the reason)', () => {
         const c = make(g, 'basic/const', { value: 1 });
         c.mode = LiteGraph.ALWAYS; // as saved by an older editor
         const w = make(g, 'basic/watch');
+        g.config.always_values = 'next-step'; // as documents saved before
         c.connect(0, w, 0);
         expect(g.checkExecution().issues.map((i) => i.code)).toEqual(['pure-always']);
         g.applyExecutionModelModes();

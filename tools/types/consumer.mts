@@ -7,7 +7,7 @@ import DefaultLibraryManager, {
 import { LGraph as NodeGraph } from '@litegraph/litegraph/node';
 import { registerBundledExtensions, BUNDLED_EXTENSIONS, quickNodeKeys } from '@litegraph/litegraph/extensions';
 import { compileGraph, createCompiledStepper, type CompiledForm } from '@litegraph/litegraph/compile';
-import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, Interop, type InteropReadResult } from '@litegraph/litegraph/interop';
+import { registerInterop, reactFlowFormat, drawflowFormat, reteFormat, n8nFormat, fbpFormat, khrInteractivityPalette, comfyUIFormat, Interop, InteropWorkbench, interopSourceText, copyInteropText, type InteropPack, type InteropPaletteType, type InteropReadResult } from '@litegraph/litegraph/interop';
 import HeadlessLibraryManager, { LiteGraph as HeadlessLiteGraph, LGraph as HeadlessGraph, GraphLoader as HeadlessLoader } from '@litegraph/litegraph/headless';
 
 class Scale extends LGraphNode {
@@ -205,6 +205,15 @@ void extensionNames; void firstExtension; void quickKeys;
     if (plan.ok) { plan.step(0.5); const value: unknown = plan.value(1, 0); plan.flush(); void value; }
     // @ts-expect-error a refused graph has no step
     else plan.step(0.5);
+    void graph.start(0, { rate: 'auto' });
+    const stepRate: number | 'max' | null = graph.setStepRate(60) ?? graph.step_rate;
+    void [stepRate, LiteGraph.StepPacer.RATES.length, LiteGraph.StepPacer.rateFor(graph)];
+    // @ts-expect-error not a rate
+    void graph.start(0, { rate: 'fast' });
+    createCompiledStepper(graph, { include: ['math/'], exclude: { packs: 'mine', nodes: [3, '3:7'] } });
+    createCompiledStepper(graph, { include: (node) => node.id === 1 });
+    // @ts-expect-error unknown key
+    createCompiledStepper(graph, { include: { type: 'math/' } });
     const stepper = createCompiledStepper(graph, { mixed: true, onChange: ({ mode, compiled, compiledNodes, issues }) => void [mode === 'mixed', compiled, compiledNodes, issues.length] });
     const mode: 'compiled' | 'mixed' | 'engine' = stepper.mode;
     void [mode, stepper.runs(1)];
@@ -223,7 +232,11 @@ const removeTool: () => void = Interop.registerFormat(reactFlowFormat({ id: 'my-
 void removeTool;
 const nextId: string | undefined = drawflowFormat.newKey?.('1', new Set(['1']));
 const nextName: string | undefined = n8nFormat.newKey?.('Fetch', new Set(['Fetch']));
+const nextProcess: string | undefined = fbpFormat.newKey?.('Read', new Set(['Read']));
 void nextName;
+const removeOperations: () => void = Interop.addPalette(khrInteractivityPalette());
+removeOperations();
+void nextProcess;
 void [nextId, reteFormat.id];
 const interopLoaded: boolean = Interop.load(new LGraph(), '[]', { format: 'node-red', pos: [0, 0] }).inserted;
 void interopLoaded;
@@ -233,3 +246,65 @@ interopCanvas.events.on('graph-text-dropped', (event) => { if (event.detail.name
 void stopPasteKeys;
 const interopRead: InteropReadResult = Interop.read('[]');
 void [interopIds, removeFormat, interopRead.issues[0]?.level];
+// nodes of another editor created here
+const removePalette: () => void = Interop.addPalette({ litegraph_palette: 1, format: 'node-red', types: [{ type: 'debug', inputs: 1, fields: { name: { value: '' } } }] });
+const interopTypes: InteropPaletteType[] = Interop.paletteTypes('node-red');
+const interopMade = Interop.create(new LGraph(), 'node-red', 'debug', { pos: [0, 0] });
+if (interopMade.node) interopSourceText(interopMade.node);
+const workbench = new InteropWorkbench(interopCanvas as unknown as ConstructorParameters<typeof InteropWorkbench>[0], { toolbar: null, format: 'node-red' });
+const interopPack: InteropPack = { id: 'mine', title: 'Mine', types: ['debug'], load: async () => ({ litegraph_palette: 1, format: 'node-red', types: [] }) };
+new InteropWorkbench(interopCanvas as unknown as ConstructorParameters<typeof InteropWorkbench>[0], { packs: [interopPack], kept: { load: () => null, save: (text) => void text.length }, lists: { load: async () => [], save: (lists) => void lists.length } }).dispose();
+const interopComfy: InteropPaletteType[] = Interop.paletteTypes(Interop.readPalette({}).format);
+void [interopComfy[0]?.slots?.[0]?.required, interopComfy[0]?.fields.seed?.choices, comfyUIFormat.hint];
+const interopKept: InteropPaletteType | null = Interop.keep(new LGraph(), [], { title: 'Mine', category: 'kept' }).entry;
+void [interopKept, workbench.setPack('mine', true), workbench.activePacks, workbench.keep('Mine')?.id, copyInteropText(workbench.canvas, 'node-red').then(({ copied, count }) => copied && count)];
+workbench.setFormat('node-red');
+workbench.dispose();
+void [removePalette, interopTypes, Interop.write(new LGraph(), { format: 'node-red', complete: true, verify: true }).text];
+
+// a pack's own operator node, and one that builds on a built-in family
+const distances = new LiteGraph.OperatorFamily({
+    straight: { run: Math.hypot, label: "Straight line", aliases: ["euclidean"], call: true },
+    blocks: (a: number, b: number) => Math.abs(a) + Math.abs(b),
+}, { unknown: (a: number) => a });
+class Distance extends LiteGraph.OperatorNode {
+    static operators = distances.extend({ widest: Math.max });
+    static operatorLabel = "how";
+    static def = {
+        display_name: "Distance",
+        keywords: distances.words(),
+        properties: { A: 3, B: 4, OP: distances.property("straight") },
+        inputs: [{ name: "A", type: "number", property: "A" }, { name: "B", type: "number", property: "B" }],
+        outputs: [{ name: "distance", type: "number" }],
+    };
+    onDrawBackground(ctx: CanvasRenderingContext2D): void { this.drawOperator(ctx); }
+}
+LiteGraph.registerNodeType("acme/distance", Distance);
+// @ts-expect-error an operator needs a run function
+new LiteGraph.OperatorFamily({ blocks: { label: "City blocks" } });
+
+// a host's scene objects as references, brought by its pack and gone with it
+interface Scene { objects: Map<string, { name: string }> }
+const removeScenePack: () => void = LiteGraph.packs.register({ id: "scene", version: "1.0.0" }, (ctx) => {
+    ctx.registerReferenceKind<string, Scene>("scene-object", {
+        validate: (id, scene) => scene?.objects.has(id) || { message: `no object ${id}`, severity: "error" },
+        resolve: (id, scene) => scene?.objects.get(id),
+        describe: (id, scene) => scene?.objects.get(id)?.name,
+    });
+    ctx.registerPhase("late-update", { order: 20 });
+    ctx.registerLinkRouter("scene-router", { path() {}, point: () => [0, 0] } as unknown as Parameters<typeof LiteGraph.linkRouters.register>[1]);
+    const early: () => void = ctx.track(() => {});
+    early();
+    // @ts-expect-error a reference kind's functions are functions
+    ctx.registerReferenceKind("broken", { validate: "yes" });
+});
+const sceneGraph = new LGraph();
+sceneGraph.events.on("fragment-inserting", (event) => {
+    event.detail.references["scene-object"] = new Map([["a", "b"]]);
+    if (!event.detail.fragment.nodes.length) event.preventDefault();
+});
+sceneGraph.events.on("fragment-inserted", ({ detail }) => void detail.nodes.map((node) => node.getReference<{ name: string } | undefined>("target")?.name));
+sceneGraph.insertFragment({ nodes: [] }, null, { references: { "scene-object": { a: "b" } } });
+const sceneIssues: string[] = sceneGraph.checkReferences().map(({ message, node, property }) => `${node.id} ${property}: ${message}`);
+void [sceneIssues, sceneGraph.remapReferences("scene-object", { a: "b" }), LiteGraph.listReferenceKinds()[0]?.name];
+removeScenePack();

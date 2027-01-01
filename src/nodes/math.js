@@ -1,6 +1,7 @@
 import { LiteGraph } from "../litegraph.js";
 import { InvalidData } from "../invaliddata.js";
 import { NodeDefinitions } from "../nodedefs.js";
+import { OperatorFamily, OperatorNode } from "../operators.js";
 import { DataProblem, addBoundInput, dataInput, defineDataNode, missingInputs } from "./datanodes.js";
 
 // built-in pack: node types registered below belong to "litegraph/math" (see LiteGraph.packs)
@@ -886,9 +887,25 @@ class MathTendTo {
 }
 
 
-class MathOperation {
-    static inputProperties = { A: "A", B: "B" };
+const multiply = (A, B) => A * B;
+const ARITHMETIC = new OperatorFamily({
+    "+": (A, B) => A + B,
+    "-": (A, B) => A - B,
+    "*": multiply,
+    "/": (A, B) => A / B,
+    "%": (A, B) => A % B,
+    "^": (A, B) => Math.pow(A, B),
+    max: { run: (A, B) => Math.max(A, B), call: true },
+    min: { run: (A, B) => Math.min(A, B), call: true },
+    // how old graphs write *
+    x: { run: multiply, hidden: true },
+    X: { run: multiply, hidden: true },
+}, { unknown: (A) => A });
 
+class MathOperation extends OperatorNode {
+    static operators = ARITHMETIC;
+    static values = ARITHMETIC.values;
+    static funcs = ARITHMETIC.funcs;
     static resultType = "number,array,object";
     static title = "Operation";
     static def = {
@@ -899,7 +916,7 @@ class MathOperation {
         properties: {
             A: { default: 1, description: "The first operand while A is not wired." },
             B: { default: 1, description: "The second operand while B is not wired." },
-            OP: { default: "+", type: "enum", values: ["+", "-", "*", "/", "%", "^", "max", "min"], description: "The operator." },
+            OP: ARITHMETIC.property("+", "The operator."),
         },
         // widget: false: the node draws its operator, so the operands stay in Details
         inputs: [
@@ -911,13 +928,7 @@ class MathOperation {
     };
 
     constructor() {
-        this.addInput("A", "number,array,object");
-        this.addInput("B", "number");
-        this.addOutput("=", MathOperation.resultType);
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", "+", "enum", { values: MathOperation.values });
-        this._func = MathOperation.funcs[this.properties.OP];
+        super();
         this._result = []; // only used for arrays
     }
 
@@ -926,30 +937,11 @@ class MathOperation {
         if (output?.name === "=" && output.type === "number") output.type = MathOperation.resultType;
     }
 
-    getTitle() {
-        // a renamed node keeps its own title; the default title shows the operator
-        if (this.title && this.title !== this.constructor.title) return this.title;
-        if (this.properties.OP == "max" || this.properties.OP == "min")
-            return this.properties.OP + "(A,B)";
-        return "A " + this.properties.OP + " B";
-    }
-
     setValue(v) {
         if (typeof v == "string") {
             v = parseFloat(v);
         }
         this.properties["value"] = v;
-    }
-
-    onPropertyChanged(name, _value) {
-        if (name != "OP") return;
-        this._func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : null;
-        if (!this._func) {
-            LiteGraph.logDiagnostic("warn", "math/operation", "Unknown operator", { operator: this.properties.OP, nodeId: this.id });
-            this._func = function (A) {
-                return A;
-            };
-        }
     }
 
     onExecute() {
@@ -960,7 +952,7 @@ class MathOperation {
             return;
         }
 
-        const func = Object.hasOwn(MathOperation.funcs, this.properties.OP) ? MathOperation.funcs[this.properties.OP] : this._func;
+        const func = this.constructor.operators.find(this.properties.OP);
         let result;
         if (typeof A === "number") {
             result = func(A, B);
@@ -975,63 +967,8 @@ class MathOperation {
     }
 
     onDrawBackground(ctx) {
-        if (this.flags?.collapsed) {
-            return;
-        }
-
-        ctx.font = "36px Arial";
-        ctx.fillStyle = "#666";
-        ctx.textAlign = "center";
-        ctx.fillText(
-            this.properties.OP,
-            this.size[0] * 0.5,
-            (this.size[1] + LiteGraph.NODE_TITLE_HEIGHT) * 0.5,
-        );
-        ctx.textAlign = "left";
+        this.drawOperator(ctx);
     }
-
-    static values = ["+", "-", "*", "/", "%", "^", "max", "min"];
-
-    static funcs = {
-        "+": function (A, B) {
-            return A + B;
-        },
-        "-": function (A, B) {
-            return A - B;
-        },
-        x: function (A, B) {
-            return A * B;
-        },
-        X: function (A, B) {
-            return A * B;
-        },
-        "*": function (A, B) {
-            return A * B;
-        },
-        "/": function (A, B) {
-            return A / B;
-        },
-        "%": function (A, B) {
-            return A % B;
-        },
-        "^": function (A, B) {
-            return Math.pow(A, B);
-        },
-        max: function (A, B) {
-            return Math.max(A, B);
-        },
-        min: function (A, B) {
-            return Math.min(A, B);
-        },
-    };
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: MathOperation.values,
-    };
-
-    // static size = [100, 60];
 }
 LiteGraph.registerNodeType("math/operation", MathOperation);
 
@@ -1151,6 +1088,56 @@ defineDataNode("math/in_range", {
 }, (value, min, max) => value >= Math.min(min, max) && value <= Math.max(min, max));
 
 
+defineDataNode("math/logarithm", {
+    display_name: "Logarithm", category: "math/arithmetic", search_aliases: ["log", "ln", "log10", "log2"], validates: true,
+    description: "Get the power a base needs to give a number.",
+    usage: "With base 10, 1000 gives 3. Turn natural on for the natural logarithm, with base e. Numbers of 0 and below have no logarithm, and neither has a base of 1.",
+    properties: { natural: { default: false, type: "boolean", description: "Use base e instead of base." } },
+    inputs: [dataInput("value", "number", 1, "The number."), dataInput("base", "number", 10, "The base.")],
+    outputs: [{ name: "result", type: "number", tooltip: "The logarithm." }],
+    examples: [{ title: "Base 2 of 8", inputs: { value: 8, base: 2 }, outputs: { result: 3 } }],
+}, function (value, base) {
+    if (!(value > 0)) throw new DataProblem("a number of 0 or below has no logarithm");
+    if (this.properties.natural) return Math.log(value);
+    if (!(base > 0) || base === 1) throw new DataProblem("the base must be above 0 and not 1");
+    return base === 10 ? Math.log10(value) : base === 2 ? Math.log2(value) : Math.log(value) / Math.log(base);
+});
+
+defineDataNode("math/exponential", {
+    display_name: "Exponential", category: "math/arithmetic", search_aliases: ["exp", "e^x", "natural exponential"],
+    description: "Raise the number e to a power.",
+    usage: "e is about 2.71828. It undoes the natural Logarithm. Use Power for any other base.",
+    inputs: [dataInput("value", "number", 0, "The power.")],
+    outputs: [{ name: "result", type: "number", tooltip: "e to the power of the value." }],
+    examples: [{ title: "Power 0", inputs: { value: 0 }, outputs: { result: 1 } }],
+}, Math.exp);
+
+defineDataNode("math/arctangent", {
+    display_name: "Arctangent", category: "math/trigonometry", family: "math/trigonometry", search_aliases: ["atan2", "angle of", "direction angle"],
+    description: "Get the angle of a direction, from its y and x.",
+    usage: "The result is in radians, from -π to π: 0 points along x, and a quarter turn, about 1.5708, along y. With x at 1 it is the plain inverse tangent of y.",
+    inputs: [dataInput("y", "number", 0, "How far along y."), dataInput("x", "number", 1, "How far along x.")],
+    outputs: [{ name: "angle", type: "number", tooltip: "The angle, in radians." }],
+    examples: [{ title: "Along x", inputs: { y: 0, x: 5 }, outputs: { angle: 0 } }],
+}, Math.atan2);
+
+const CONSTANTS = { pi: Math.PI, tau: 2 * Math.PI, e: Math.E, sqrt2: Math.SQRT2, golden: (1 + Math.sqrt(5)) / 2, degree: Math.PI / 180 };
+defineDataNode("math/constant", {
+    display_name: "Math Constant", category: "math/arithmetic", search_aliases: ["pi", "tau", "euler", "golden ratio", "degrees to radians"],
+    description: "Get a well-known number, such as π.",
+    usage: "Pick the number on the node. Multiply degrees by One degree to get radians.",
+    properties: { constant: { default: "pi", type: "enum", values: { "Pi (π)": "pi", "Full turn (2π)": "tau", "e": "e", "Square root of 2": "sqrt2", "Golden ratio": "golden", "One degree in radians": "degree" }, description: "Which number." } },
+    inputs: [], outputs: [{ name: "value", type: "number", tooltip: "The number." }],
+    examples: [{ title: "Pi", outputs: { value: Math.PI } }],
+}, function () {
+    return CONSTANTS[this.properties.constant];
+}, {
+    setup() {
+        this.addWidget("combo", "constant", this.properties.constant, "constant", { values: Object.keys(CONSTANTS) });
+    },
+});
+
+
 class MathCompare {
     static inputProperties = { A: "A", B: "B" };
 
@@ -1237,9 +1224,22 @@ class MathCompare {
 LiteGraph.registerNodeType("math/compare", MathCompare);
 
 
-class MathCondition {
-    static inputProperties = { A: "A", B: "B" };
+const CONDITIONS = new OperatorFamily({
+    ">": (A, B) => A > B,
+    "<": (A, B) => A < B,
+    "==": (A, B) => A == B,
+    "!=": (A, B) => A != B,
+    "<=": (A, B) => A <= B,
+    ">=": (A, B) => A >= B,
+    "||": (A, B) => Boolean(A || B),
+    "&&": (A, B) => Boolean(A && B),
+}, { unknown: () => true });
 
+class MathCondition extends OperatorNode {
+    static operators = CONDITIONS;
+    static operatorLabel = "Cond.";
+    static values = CONDITIONS.values;
+    static funcs = CONDITIONS.funcs;
     static title = "Condition";
     static def = {
         display_name: "Condition",
@@ -1247,9 +1247,9 @@ class MathCondition {
         usage: "Choose the test in Cond. and set A and B in Details or wire them. true has the result and false the opposite. For a fixed test, a node such as Greater Than is simpler.",
         search_aliases: ["test numbers"],
         properties: {
-            A: { default: 1, type: "number", description: "The first number while A is not wired." },
-            B: { default: 1, type: "number", description: "The second number while B is not wired." },
-            OP: { default: ">", type: "enum", values: [">", "<", "==", "!=", "<=", ">=", "||", "&&"], description: "The test." },
+            A: { default: 1, description: "The first number while A is not wired." },
+            B: { default: 1, description: "The second number while B is not wired." },
+            OP: CONDITIONS.property(">", "The test."),
         },
         inputs: [
             { name: "A", type: "number", property: "A", widget: false, tooltip: "The first number." },
@@ -1263,65 +1263,27 @@ class MathCondition {
     };
 
     constructor() {
-        this.addInput("A", "number");
-        this.addInput("B", "number");
-        this.addOutput("true", "boolean");
-        this.addOutput("false", "boolean");
-        this.addProperty("A", 1);
-        this.addProperty("B", 1);
-        this.addProperty("OP", ">", "enum", { values: MathCondition.values });
-        this.addWidget("combo", "Cond.", this.properties.OP, {
-            property: "OP",
-            values: MathCondition.values,
-        });
-
+        super();
         this.size = [80, 60];
     }
 
-    getTitle() {
-        if (this.title && this.title !== this.constructor.title) return this.title;
-        return "A " + this.properties.OP + " B";
-    }
-
     onExecute() {
-        const A = this.getInputOrProperty("A");
-        const B = this.getInputOrProperty("B");
-
-        const { OP } = this.properties;
-        const result = Object.hasOwn(MathCondition.funcs, OP) ? MathCondition.funcs[OP](A, B) : true;
+        const run = this.constructor.operators.find(this.properties.OP);
+        const result = run(this.getInputOrProperty("A"), this.getInputOrProperty("B"));
         this.setOutputData(0, result);
         this.setOutputData(1, !result);
     }
-
-    static values = [">", "<", "==", "!=", "<=", ">=", "||", "&&"];
-
-    static funcs = {
-        ">": (A, B) => A > B,
-        "<": (A, B) => A < B,
-        "==": (A, B) => A == B,
-        "!=": (A, B) => A != B,
-        "<=": (A, B) => A <= B,
-        ">=": (A, B) => A >= B,
-        "||": (A, B) => Boolean(A || B),
-        "&&": (A, B) => Boolean(A && B),
-    };
-
-    static "@OP" = {
-        type: "enum",
-        title: "operation",
-        values: MathCondition.values,
-    };
 }
 LiteGraph.registerNodeType("math/condition", MathCondition);
 
 // The dedicated comparisons of Condition.
 for (const [type, title, OP, words, aliases, [a, b]] of [
-    ["equal", "Equal", "==", "equal to", ["equals", "same", "==", "="], [7, 7]],
-    ["not_equal", "Not Equal", "!=", "not equal to", ["different", "!=", "≠"], [6, 7]],
-    ["less_than", "Less Than", "<", "less than", ["smaller", "below", "<"], [6, 7]],
-    ["less_than_or_equal", "Less Than or Equal", "<=", "less than or equal to", ["at most", "<=", "≤"], [7, 7]],
-    ["greater_than", "Greater Than", ">", "greater than", ["bigger", "above", ">"], [7, 6]],
-    ["greater_than_or_equal", "Greater Than or Equal", ">=", "greater than or equal to", ["at least", ">=", "≥"], [7, 7]],
+    ["equal", "Equal", "==", "equal to", ["equals", "same", "eq", "==", "="], [7, 7]],
+    ["not_equal", "Not Equal", "!=", "not equal to", ["different", "neq", "!=", "≠"], [6, 7]],
+    ["less_than", "Less Than", "<", "less than", ["less", "smaller", "below", "lt", "<"], [6, 7]],
+    ["less_than_or_equal", "Less Than or Equal", "<=", "less than or equal to", ["at most", "lte", "<=", "≤"], [7, 7]],
+    ["greater_than", "Greater Than", ">", "greater than", ["greater", "bigger", "above", "gt", ">"], [7, 6]],
+    ["greater_than_or_equal", "Greater Than or Equal", ">=", "greater than or equal to", ["at least", "gte", ">=", "≥"], [7, 7]],
 ]) {
     defineDataNode(`math/${type}`, {
         display_name: title, category: "math/comparison", family: "math/condition", search_aliases: aliases,
@@ -1630,3 +1592,6 @@ LiteGraph.declareNodeExecution([
 LiteGraph.declareNodeExecution(["math/average", "math/tendTo", "math/spikes"], { ticks: true }); // history or time
 LiteGraph.declareNodeExecution(["math/formula"], { pure: "volatile" }); // may read TIME
 LiteGraph.packs.close("litegraph/math-tools");
+
+// basic nodes come first in search (def.common)
+LiteGraph.declareNodeSearch(["math/add", "math/subtract", "math/multiply", "math/divide", "math/equal", "math/greater_than", "math/less_than", "math/compare", "math/rand", "math/round", "math/to_number"], { common: 0.25 });

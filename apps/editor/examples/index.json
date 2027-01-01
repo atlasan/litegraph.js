@@ -440,6 +440,35 @@
       }
     },
     {
+      "id": "named-events",
+      "file": "flows/named_events.json",
+      "title": "Goal: events by name and a dispatcher",
+      "description": "Goal! calls the dispatcher “goal” by name. On Start binds two events to it, the scoreboard and the crowd, so one call runs both. No wires go from the button to what happens.",
+      "category": "flows/blueprint",
+      "profile": "blueprint",
+      "flow": "blueprint",
+      "tags": [
+        "events",
+        "custom event",
+        "dispatcher",
+        "on start"
+      ],
+      "packs": [
+        "events",
+        "basic",
+        "interface"
+      ],
+      "level": "intermediate",
+      "guide": {
+        "steps": [
+          "Press Play, then click Goal! a few times: both counters grow.",
+          "Click Quiet, then Goal!: only the scoreboard counts, because the crowd is no longer bound.",
+          "Click Loud to bind the crowd again. Right-click the Event Dispatcher and choose Add handler to add an event of your own."
+        ],
+        "expected": "Goals counts every click. Cheers counts the clicks while the crowd is bound."
+      }
+    },
+    {
       "id": "values-math",
       "file": "basics/values_math.json",
       "title": "Calculator board",
@@ -1741,7 +1770,7 @@
       "id": "other-editors",
       "file": "features/other-editors.json",
       "title": "Graphs of other node editors",
-      "description": "Paste graphs of Node-RED, n8n, Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, JSON Canvas or Unreal Engine, and copy all but Unreal back.",
+      "description": "Paste graphs of Node-RED, ComfyUI, n8n, NoFlo (FBP), Langflow, Flowise, React Flow, Rete, Drawflow, BaklavaJS, JSON Canvas, glTF Interactivity or Unreal Engine, and copy all but Unreal back.",
       "category": "editor-lessons",
       "profile": "mixed",
       "flow": "mixed",
@@ -1759,7 +1788,8 @@
           "Click empty canvas and press Ctrl+V. To read the report first, right-click and choose Paste from another editor instead.",
           "Rename Start with a double click on its title. Right-click empty canvas and choose Copy as Node-RED: the text has the new name.",
           "Copied nodes from an Unreal Engine Blueprint paste the same way; they are shown, but not written back yet.",
-          "Drop a file of n8n, Langflow, Flowise, React Flow, Rete v1, Drawflow, BaklavaJS or Obsidian (.canvas) on empty canvas and choose Add to graph. Change a setting, then right-click and choose Copy as with the name of that editor."
+          "Right-click, choose Paste from another editor and paste the text of a saved ComfyUI workflow: it stays a ComfyUI graph. A dropped workflow file opens as the graph itself instead.",
+          "Drop a file of n8n, NoFlo, Langflow, Flowise, React Flow, Rete v1, Drawflow, BaklavaJS, Obsidian (.canvas) or glTF (.gltf with a behaviour graph) on empty canvas and choose Add to graph. Change a setting, then right-click and choose Copy as with the name of that editor."
         ],
         "expected": "Two linked nodes appear. They keep their data and do not run; the native nodes beside them still do.",
         "settings": [
@@ -1769,15 +1799,56 @@
         "extensions": [
           "litegraph.interop",
           "litegraph.interop.baklava",
+          "litegraph.interop.comfyui",
           "litegraph.interop.drawflow",
+          "litegraph.interop.fbp",
           "litegraph.interop.flowise",
           "litegraph.interop.json-canvas",
+          "litegraph.interop.khr-interactivity",
           "litegraph.interop.langflow",
           "litegraph.interop.n8n",
           "litegraph.interop.node-red",
           "litegraph.interop.react-flow",
           "litegraph.interop.rete",
           "litegraph.interop.unreal"
+        ]
+      }
+    },
+    {
+      "id": "edit-check-trace",
+      "file": "features/edit-check-trace.json",
+      "title": "Edit many, find problems, trace a run",
+      "description": "Three prices with different settings, a text that is not JSON and a sum: edit the prices together, save a preset, find the broken text and see which node takes the time.",
+      "category": "editor-lessons",
+      "profile": "dataflow",
+      "flow": "dataflow",
+      "tags": [
+        "selection",
+        "presets",
+        "settings",
+        "problems",
+        "trace"
+      ],
+      "packs": [
+        "basic",
+        "math"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Ctrl-drag around the three prices and press Alt+I. “mixed” marks what differs: click it at precision to give all three the first one’s value. Ctrl+Z takes it back in one step.",
+          "Right-click a price → Presets → Save as preset…, then apply it to another price.",
+          "Press Step, click parse on “Read the settings”, then press Alt+P. The Problems panel says the text is not JSON; its → button leads to the node. Close the text with a }, step and parse again: the entry goes.",
+          "Press Alt+T and Record, then Play for a moment. The nodes are listed by time; “Last calls” shows their order.",
+          "Open Options → Profiles, save your settings under a name, change some, and switch back."
+        ],
+        "expected": "Total is 60 before you edit the prices. Each shared edit and each preset is one undo step, and the Problems panel empties once the text is JSON.",
+        "extensions": [
+          "litegraph.selection_inspector",
+          "litegraph.node_presets",
+          "litegraph.problems",
+          "litegraph.execution_trace",
+          "litegraph.settings_profiles"
         ]
       }
     },

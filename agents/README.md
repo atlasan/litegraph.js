@@ -59,5 +59,6 @@ Every record starts with its title and one metadata line:
 - **Index it:** add a row to the folder's `README.md` in the same change.
 - **One home per subject:** indexes link to records and never copy them. When a record is replaced, mark the old one `superseded` and link forward.
 - **Evidence:** link every claim (`path:line`, a commit, a URL) and mark inferences **[I]**. Save screenshots only when they prove something a test cannot.
+- **Blocked work has one home:** anything that waits for a person is a row in the roadmap's [Waiting for you](plans/roadmap.md#waiting-for-you) table (ID, question, recommendation, what it unblocks). A record's "Left open" links to its row and does not repeat it.
 - **Keep it tight:** tables and short paragraphs, no filler, no timelines or budgets. Records are read by agents, so precise beats long.
 - **History:** the 2025 automated analysis was replaced by the [codebase map](memories/codebase/README.md) and the [improvements ledger](audits/2026-11-19-improvements-ledger.md). The originals are in git at `41d3de5`.

@@ -74,13 +74,13 @@ function drawWidgetText(widget, ctx, env, left, right, baseline, value, color = 
     if (room <= 0) return;
     const raw = String(value ?? "");
     const name = env.show_label ? String(widget.label || widget.name || "") : "";
-    const label = name && name !== raw ? LGraphCanvas.fitText(ctx, name, room - Math.min(ctx.measureText(raw).width, room * 0.5) - 4) : "";
+    const label = name && name !== raw ? LGraphCanvas.fitText(ctx, name, room - Math.min(LGraphCanvas.textWidth(ctx, raw), room * 0.5) - 4) : "";
     if (label) {
         ctx.fillStyle = env.colors.secondary;
         ctx.textAlign = "left";
         ctx.fillText(label, left, baseline);
     }
-    const text = LGraphCanvas.fitText(ctx, raw, room - (label ? ctx.measureText(label).width + 4 : 0));
+    const text = LGraphCanvas.fitText(ctx, raw, room - (label ? LGraphCanvas.textWidth(ctx, label) + 4 : 0));
     if (text) {
         ctx.fillStyle = color;
         ctx.textAlign = "right";
@@ -125,8 +125,47 @@ export class ButtonWidget extends BaseWidget {
 }
 
 export class ToggleWidget extends BaseWidget {
+    /** booleans are drawn as a switch (setting `LiteGraph.Widget.ToggleStyle`), else as the classic light */
+    static get asSwitch() {
+        return LiteGraph.settings?.get?.("LiteGraph.Widget.ToggleStyle") !== "classic";
+    }
+
+    /** by type, so it holds for widgets of another copy of the library too */
+    static isToggle(widget) {
+        return widget.type === "toggle" || widget.type === "boolean";
+    }
+
+    /** An on/off switch `height` high with its left top corner at x, y. Returns its width. */
+    static drawSwitch(ctx, x, y, height, on) {
+        const width = height * 1.875;
+        const radius = height * 0.5;
+        ctx.fillStyle = on ? LiteGraph.WIDGET_SWITCH_ON_COLOR : LiteGraph.WIDGET_SWITCH_OFF_COLOR;
+        ctx.beginPath();
+        ctx.roundRect(x, y, width, height, [radius]);
+        ctx.fill();
+        ctx.fillStyle = on ? "#FFF" : "#BBB";
+        ctx.beginPath();
+        ctx.arc(on ? x + width - radius : x + radius, y + radius, radius * 0.74, 0, Math.PI * 2);
+        ctx.fill();
+        return width;
+    }
+
     draw(ctx, node, widget_width, y, H, env) {
         const margin = env.margin;
+        if (ToggleWidget.asSwitch) {
+            // no box around it: the switch is the control
+            const height = H * 0.64;
+            const left = widget_width - margin - 2 - height * 1.875;
+            if (left < margin) return;
+            ToggleWidget.drawSwitch(ctx, left, y + (H - height) * 0.5, height, !!this.value);
+            if (env.show_text) {
+                const own = this.value ? this.options.on : this.options.off;
+                // the switch says on or off; only a widget's own words add something
+                const state = own && !/^(on|off|true|false)$/i.test(own) ? own : "";
+                drawWidgetText(this, ctx, env, margin + (env.linked ? 4 : 2), left - 6, y + H * 0.7, state, this.value ? env.colors.text : env.colors.secondary);
+            }
+            return;
+        }
         BaseWidget.drawPill(ctx, widget_width, y, H, env);
         if (env.show_text && !this.disabled) ctx.stroke();
         ctx.fillStyle = this.value ? "#89A" : "#333";

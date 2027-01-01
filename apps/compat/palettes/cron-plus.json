@@ -1,0 +1,91 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "node-red-contrib-cron-plus",
+   "version": "3.2.0",
+   "license": "MIT"
+  }
+ ],
+ "types": [
+  {
+   "type": "cronplus",
+   "title": "cronplus",
+   "category": "input",
+   "module": "node-red-contrib-cron-plus",
+   "color": "#a6bbcf",
+   "description": "Schedule the injection of a payload to start a flow pop out",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "outputField": {
+     "value": "payload"
+    },
+    "timeZone": {
+     "value": ""
+    },
+    "persistDynamic": {},
+    "storeName": {
+     "value": ""
+    },
+    "commandResponseMsgOutput": {
+     "value": "output1"
+    },
+    "defaultLocation": {
+     "value": ""
+    },
+    "defaultLocationType": {
+     "value": ""
+    },
+    "outputs": {
+     "value": 1
+    },
+    "options": {
+     "value": [
+      {
+       "payload": "",
+       "topic": "",
+       "expression": ""
+      }
+     ],
+     "required": true
+    }
+   }
+  },
+  {
+   "type": "cronplus-when-gate",
+   "title": "when gate",
+   "category": "function",
+   "module": "node-red-contrib-cron-plus",
+   "color": "#a6bbcf",
+   "description": "Allows or blocks messages based on a free-text temporal condition, such as on saturdays, when the moon is visible or weekdays between 9am and 5pm. Typically wired after a cronplus node to gate schedule events on conditions cron syntax cannot express, but any message can be gated.",
+   "inputs": 1,
+   "outputs": 2,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "condition": {
+     "value": "",
+     "required": true
+    },
+    "conditionType": {
+     "value": "str"
+    },
+    "location": {
+     "value": ""
+    },
+    "locationType": {
+     "value": "none"
+    },
+    "timeZone": {
+     "value": ""
+    }
+   }
+  }
+ ]
+}

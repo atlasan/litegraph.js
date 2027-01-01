@@ -53,6 +53,8 @@ async function loadStartupSettings(canvas) {
         canvas.showExecutionNotice?.(`Settings file not loaded: ${error.message}`, 6000);
     }
 }
+// off for library users, on in this editor; what the user chose in Settings still wins
+LiteGraph.settings.load({ litegraph_settings: 1, values: { "LiteGraph.Canvas.LinkDropOnWidget": true } }, { asDefaults: true });
 const graph = window.graph = editor.graph;
 // The canvas owns its backing-store ratio. Observe its layout so docking guides and
 // responsive toolbars use the same CSS-pixel geometry as drawing and pointer input.

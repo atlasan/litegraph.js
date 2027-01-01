@@ -8,7 +8,7 @@
 | Inspiration | UE Blueprints (BeginPlay, Tick, EndPlay, Custom Events, Event Dispatchers); glTF KHR_interactivity (`event/onStart`, `event/onTick`, `event/send`/`receive`); Pd `send`/`receive` |
 | License of the inspiration | UE: proprietary, design reference only. KHR: open standard. Babylon.js FlowGraph: Apache-2.0, adaptable with attribution. Pd: BSD-3 |
 | Effort | M |
-| Maturity | sketched |
+| Maturity | done 2026-12-30 ([record](../../executions/2026-12-30-lifecycle-and-named-events.md)) |
 | Depends on | Wave 6 (execution models, `_dispatchEvent`, `event-dropped`); Wave 7 event integration, done (the listener engine that dispatchers should run on, [plan](../../plans/2026-11-22-event-integration.md)); FLW-01 (a new scope per event entry); FLW-08 (the blueprint profile) |
 | Last reviewed | 2026-11-22 |
 
@@ -51,6 +51,10 @@ These are the gaps between this fork and an event-scripting editor (Blueprints, 
 - UE: [custom events](https://dev.epicgames.com/documentation/en-us/unreal-engine/custom-events-in-unreal-engine), [event dispatchers](https://dev.epicgames.com/documentation/en-us/unreal-engine/event-dispatchers-in-unreal-engine).
 - KHR_interactivity: `event/onStart`, `event/onTick` and `event/send`/`receive` over an `events` array ([Babylon typedoc](https://doc.babylonjs.com/typedoc/interfaces/_babylonjs_loaders.GLTF2.InteractivityEvent)). Names alike make [3D-01](3D-01-gltf-khr-interactivity.md) close to a mapping table.
 - Pd `send`/`receive`: global names, depth-first delivery ([manual](https://msp.ucsd.edu/Pd_documentation/x2.htm)).
+
+## Decided (user, 2026-12-30)
+
+The proposals below hold: names are root-wide with a local-first lookup, handlers run in binding order, and parameters are typed slots declared in properties. `events/on_start` exists already. `on_tick` fires in every step under every model, `event` too; only `graph.start` or the host's `step()` makes steps.
 
 ## Open questions
 

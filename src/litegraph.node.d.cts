@@ -1,6 +1,6 @@
 // The Node full bundle also exports the optional browser editor and extensions.
 export * from './litegraph.full.cjs';
-import { LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition, SettingDefinition } from './litegraph.cjs';
+import { ExecutionTrace, LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition, PanelElement, SettingDefinition, SettingsRegistry } from './litegraph.cjs';
 export declare class Editor {
     constructor(containerId: string, options?: { skip_livemode?: boolean; skip_maximize?: boolean; miniwindow?: boolean; skip_persistence?: boolean; skip_autosave?: boolean; draft_storage?: DraftStorage; skip_palette?: boolean });
     autosave?: DraftAutosave;
@@ -48,7 +48,11 @@ export declare class DraftAutosave {
     start(): this;
     schedule(): void;
     save(force?: boolean): boolean;
-    load(): Draft | null;
+    load(key?: string): Draft | null;
+    /** keeps a copy of an earlier session's draft, out of reach of save() */
+    keep(draft: Draft): void;
+    loadKept(): Draft | null;
+    clearKept(): void;
     clear(): void;
     dispose(): void;
 }
@@ -62,6 +66,77 @@ export declare function registerExtension_nodePacks(canvas?: LGraphCanvas): void
 export declare function registerExtension_viewTools(canvas?: LGraphCanvas): void;
 export declare function registerExtension_nodePin(canvas?: LGraphCanvas): void;
 export declare function registerExtension_graphStatus(canvas?: LGraphCanvas): void;
+export declare function registerExtension_selectionInspector(canvas?: LGraphCanvas): void;
+export declare const selectionInspectorExtension: ExtensionDefinition;
+export declare function registerExtension_nodePresets(canvas?: LGraphCanvas): void;
+export declare const nodePresetsExtension: ExtensionDefinition;
+export declare function registerExtension_settingsProfiles(canvas?: LGraphCanvas): void;
+export declare const settingsProfilesExtension: ExtensionDefinition;
+export declare function registerExtension_problems(canvas?: LGraphCanvas): void;
+export declare const problemsExtension: ExtensionDefinition;
+export declare function registerExtension_executionTrace(canvas?: LGraphCanvas): void;
+export declare const executionTraceExtension: ExtensionDefinition;
+/** what the panel for several selected items calls an item; null for a wire */
+export declare function selectionItemKind(item: unknown): "node" | "group" | "reroute" | null;
+/** A field of that panel (see registerSelectionField). */
+export interface SelectionField {
+    id: string;
+    label?: string;
+    kinds: Array<"node" | "group" | "reroute">;
+    /** default "General" */
+    section?: string;
+    when?(item: any): boolean;
+    /** a panel row's info: type, min, max, values, editor, tooltip */
+    info?(items: any[]): Record<string, any>;
+    get(item: any, canvas: LGraphCanvas): any;
+    /** false: nothing changed */
+    set(item: any, value: any, canvas: LGraphCanvas): void | boolean;
+}
+/** Adds a field to the panel for several selected items; returns its remover. */
+export declare function registerSelectionField(field: SelectionField): () => void;
+/** Opens the panel for the selected items. */
+export declare function showSelectionInspector(canvas: LGraphCanvas, options?: { toggle?: boolean }): PanelElement | null;
+/** A named set of values for a node type; a type brings its own with `static presets = {name: preset}`. */
+export interface NodePreset { properties?: Record<string, any>; widgets?: Record<string, any> }
+export declare const NODE_PRESETS_SETTING: string;
+/** the user's presets (`own`), then those the type brings */
+export declare function listNodePresets(type: string): Array<{ name: string; own: boolean; preset: NodePreset }>;
+/** a node's values, without hidden, read-only and secret ones */
+export declare function captureNodePreset(node: LGraphNode): NodePreset;
+export declare function saveNodePreset(node: LGraphNode, name: string): NodePreset;
+export declare function removeNodePreset(type: string, name: string): boolean;
+/** applies a preset (or its name) to nodes of one type as one undo step; false when there is none */
+export declare function applyNodePreset(nodes: LGraphNode[], preset: string | NodePreset, canvas?: LGraphCanvas | null): boolean;
+/** A settings file (see SettingsRegistry.toJSON). */
+export interface SettingsProfileFile { litegraph_settings: 1; about?: string; values: Record<string, any> }
+/** Named settings files to switch between. */
+export declare class SettingsProfiles {
+    static readonly DEFAULTS: string;
+    /** the profile that keeps the settings from before a switch */
+    static readonly PREVIOUS: string;
+    static check(file: object | string): SettingsProfileFile;
+    constructor(settings: SettingsRegistry);
+    /** the profile switched to last, or "" */
+    readonly active: string;
+    /** the settings differ from the active profile */
+    readonly modified: boolean;
+    list(): Array<{ name: string; about: string; own: boolean; active: boolean }>;
+    get(name: string): SettingsProfileFile | null;
+    /** a profile a host brings; returns its remover */
+    register(name: string, file: object | string): () => void;
+    save(name: string, options?: { about?: string }): SettingsProfileFile;
+    add(name: string, file: object | string): SettingsProfileFile;
+    remove(name: string): boolean;
+    use(name: string): { applied: string[]; reset: string[]; pending: string[]; refused: Array<{ id: string; value: any; reason: string }>; kept: boolean };
+}
+/** the profiles of LiteGraph.settings */
+export declare function getSettingsProfiles(): SettingsProfiles;
+/** Opens the Problems panel (graph.diagnostics of the document shown). */
+export declare function showProblemsPanel(canvas: LGraphCanvas, options?: { toggle?: boolean }): PanelElement | null;
+/** Opens the Trace panel; `record` starts recording. */
+export declare function showTracePanel(canvas: LGraphCanvas, options?: { toggle?: boolean; record?: boolean }): PanelElement | null;
+/** the trace that panel shows for a document */
+export declare function documentTrace(graph: LGraph): ExecutionTrace | null;
 export declare function registerExtension_reroutes(canvas?: LGraphCanvas): void;
 /** the reroute editing extension's settings (LiteGraph.Canvas.Reroute.*), in Settings tab order */
 export declare const REROUTE_SETTINGS: SettingDefinition[];

@@ -21,7 +21,7 @@ export function graphStatusLabel(graph) {
     const engine = LiteGraph.ExecutionEngine;
     const name = engine?.modelNameFor(graph) ?? "legacy";
     const model = engine?.getModel(name);
-    return model?.title ?? name;
+    return (model?.title ?? name) + (graph?.paused ? " (paused)" : "");
 }
 
 function graphStatusEnabled() {
@@ -37,7 +37,7 @@ export function drawGraphStatus(canvas, ctx) {
     canvas._graph_status_rect = null;
     const graph = graphStatusRoot(canvas);
     if (!graph || !graphStatusEnabled()) return;
-    const running = graphStatusRunning(graph);
+    const running = graphStatusRunning(graph), color = graph.paused ? "#fc6" : "#5c5";
     const text = graphStatusLabel(graph);
     ctx.save();
     ctx.font = "12px Arial";
@@ -49,7 +49,7 @@ export function drawGraphStatus(canvas, ctx) {
     const y = canvas._graph_stack?.length ? 56 : 10;
     ctx.globalAlpha = 0.85;
     ctx.fillStyle = "#222";
-    ctx.strokeStyle = running ? "#5c5" : "#555";
+    ctx.strokeStyle = running ? color : "#555";
     ctx.lineWidth = 1;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x, y, width, GRAPH_STATUS_HEIGHT, 6);
@@ -57,7 +57,7 @@ export function drawGraphStatus(canvas, ctx) {
     ctx.fill();
     ctx.stroke();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = running ? "#5c5" : "#888";
+    ctx.fillStyle = running ? color : "#888";
     ctx.beginPath();
     ctx.arc(x + GRAPH_STATUS_PAD + 4, y + GRAPH_STATUS_HEIGHT * 0.5, 4, 0, Math.PI * 2);
     ctx.fill();
@@ -67,7 +67,7 @@ export function drawGraphStatus(canvas, ctx) {
     canvas._graph_status_rect = [x, y, width, GRAPH_STATUS_HEIGHT];
 }
 
-/** the menu the chip opens: the models (current one checked), then Start or Stop */
+/** the menu the chip opens: the models (current one checked), then Start, or Pause and Stop */
 export function graphStatusMenu(canvas) {
     const graph = graphStatusRoot(canvas);
     const engine = LiteGraph.ExecutionEngine;
@@ -81,7 +81,11 @@ export function graphStatusMenu(canvas) {
             canvas.setDirty(true, true);
         },
     }));
-    items.push(null, graphStatusRunning(graph)
+    if (graphStatusRunning(graph)) {
+        const { paused } = graph;
+        items.push(null, { content: paused ? "Resume" : "Pause", callback: () => { paused ? graph.resume() : graph.pause(); canvas.setDirty(true, true); } });
+    } else items.push(null);
+    items.push(graphStatusRunning(graph)
         ? { content: "Stop", callback: () => { graph.stop(); canvas.setDirty(true, true); } }
         : { content: "Start", disabled: !!blocked, callback: () => { graph.start(); canvas.setDirty(true, true); } });
     return items;
@@ -105,7 +109,7 @@ export const graphStatusExtension = {
                 tooltip: "The chip at the top left: the execution model and whether the graph runs; click it to switch the model or to start and stop. Off: hidden (the Editor turns it on by default)." });
         }
         ctx.onGraph((graph, scope) => {
-            scope.onEvent("execution-model-changed", () => {
+            for (const event of ["execution-model-changed", "graph-paused", "graph-resumed"]) scope.onEvent(event, () => {
                 for (const canvas of ctx.host.extensions.canvases) {
                     if (graphStatusRoot(canvas) === graph) canvas.setDirty(true, true);
                 }

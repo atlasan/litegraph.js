@@ -24,7 +24,8 @@ const QUIET_DROP_REASONS = new Set(["mode"]);
  *   `load-report` and the links `configured` dropped (`load`);
  * - **providers**, recomputed after the document changes: `missing-nodes`, `execution`
  *   (`getExecutionBlockReason` and `checkExecution`) and `capabilities` (`checkCapabilities`, one
- *   `info` per missing capability, naming every node that needs it). Hosts add their own with
+ *   `info` per missing capability, naming every node that needs it) and `references`
+ *   (`checkReferences`, what the host's reference kinds refuse). Hosts add their own with
  *   `setProvider(source, fn)`;
  * - **`report()`** for anything else.
  *
@@ -43,7 +44,7 @@ export class GraphDiagnostics {
     static SEVERITIES = Object.freeze(["error", "warning", "info"]);
 
     /** sources the store feeds itself */
-    static BUILTIN_SOURCES = Object.freeze(["node-error", "event-dropped", "invalid-data", "load", "missing-nodes", "execution", "capabilities"]);
+    static BUILTIN_SOURCES = Object.freeze(["node-error", "event-dropped", "invalid-data", "load", "missing-nodes", "execution", "capabilities", "references"]);
 
     /**
      * @param {object} graph - the root graph (LGraph); use `graph.diagnostics` rather than this
@@ -65,6 +66,7 @@ export class GraphDiagnostics {
         this.setProvider("missing-nodes", GraphDiagnostics.missingNodes);
         this.setProvider("execution", GraphDiagnostics.execution);
         this.setProvider("capabilities", GraphDiagnostics.capabilities);
+        this.setProvider("references", GraphDiagnostics.references);
     }
 
     // ---- reading ----------------------------------------------------------------------------------
@@ -295,7 +297,7 @@ export class GraphDiagnostics {
         const blocked = graph.getExecutionBlockReason();
         if (blocked) entries.push({ code: "execution-blocked", severity: "error", path: null, message: blocked });
         for (const issue of graph.checkExecution().issues) {
-            entries.push({ code: issue.code, severity: "warning", path: issue.path ?? null, node: issue.node ?? null, message: issue.message });
+            entries.push({ code: issue.code, severity: "warning", path: issue.path ?? null, node: issue.node ?? null, message: issue.message, ...(issue.fix ? { fix: issue.fix } : {}) });
         }
         return entries;
     }
@@ -306,6 +308,13 @@ export class GraphDiagnostics {
             code: "missing-capability", key: issue.capability, severity: "info",
             path: issue.paths[0] ?? null, node: issue.node, nodes: issue.nodes, paths: issue.paths,
             message: issue.message, data: { capability: issue.capability, description: issue.description },
+        }));
+    }
+
+    /** one entry per property whose reference its kind refuses; a changed host needs `refresh("references")` */
+    static references(graph) {
+        return graph.checkReferences().map(({ code, severity, kind, property, value, node, path, message, fix }) => ({
+            code, key: property, severity, path, node, message, data: { kind, property, value }, ...(fix ? { fix } : {}),
         }));
     }
 

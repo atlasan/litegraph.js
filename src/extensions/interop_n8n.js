@@ -120,6 +120,7 @@ function n8nPorts(item, used) {
 export const n8nFormat = {
     id: "n8n",
     title: "n8n",
+    color: "#ea4b71",
     support: { import: 2, export: 2 },
     scale: N8N_SCALE,
     /** as n8n names a copy: "Fetch", "Fetch1", "Fetch2" */

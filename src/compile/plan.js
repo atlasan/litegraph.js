@@ -49,21 +49,31 @@ export const isSubgraphNode = (node, LiteGraph) => !!node.subgraph && isBuiltin(
 
 export const isEventSlot = (slot, LiteGraph) => slot.type === LiteGraph.ACTION || slot.type === LiteGraph.EVENT;
 
-/** the nodes one step runs, in the engine's order: each turn first pulls its ON_REQUEST and BYPASS origins */
+/**
+ * The nodes one step runs, in the engine's order: each turn first pulls its ON_REQUEST and BYPASS
+ * origins. With a stack of its own: a row of thousands of nodes would overflow the call stack.
+ */
 export function stepOrder(graph, rules, LiteGraph) {
-    const order = [], seen = new Set();
-    const run = (node) => {
+    const order = [], seen = new Set(), path = [];
+    const enter = (node) => {
         if (seen.has(node)) return;
         seen.add(node);
-        if (rules.frame_pull) for (const input of node.inputs ?? []) {
+        path.push({ node, inputs: rules.frame_pull ? node.inputs ?? [] : [], next: 0 });
+    };
+    for (const first of graph._nodes_in_order) {
+        if (first.onExecute && (first.mode === LiteGraph.ALWAYS || first.mode === LiteGraph.BYPASS)) enter(first);
+        while (path.length) {
+            const frame = path[path.length - 1], { node, inputs } = frame;
+            if (frame.next === inputs.length) {
+                path.pop();
+                if (node.onExecute || node.mode === LiteGraph.BYPASS) order.push(node);
+                continue;
+            }
+            const input = inputs[frame.next++];
             if (input.link == null || isEventSlot(input, LiteGraph)) continue;
             const origin = graph.getNodeById(graph.links[input.link]?.origin_id);
-            if (origin && (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS)) run(origin);
+            if (origin && (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS)) enter(origin);
         }
-        if (node.onExecute || node.mode === LiteGraph.BYPASS) order.push(node);
-    };
-    for (const node of graph._nodes_in_order) {
-        if (node.onExecute && (node.mode === LiteGraph.ALWAYS || node.mode === LiteGraph.BYPASS)) run(node);
     }
     return order;
 }

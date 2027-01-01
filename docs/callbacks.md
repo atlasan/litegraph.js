@@ -195,6 +195,9 @@ The tables below are generated from those maps by `npm run docs:callbacks` (`too
 |  | `onGetPropertyInfo` | `name: string` |
 | Execution (graph.sendEventToAllNodes dispatches onStart, onStop and other names to every node) | `onStart` | none |
 |  | `onStop` | none |
+|  | `onBeforeStop` | `reason: string` |
+|  | `onPause` | none |
+|  | `onUnpause` | none |
 |  | `onExecute` | `param?: any, options?: ExecutionOptions` |
 |  | `onAction` | `action: string, param: any, options?: ExecutionOptions, slot?: number` |
 |  | `onAfterExecuteNode` | `param?: any, options?: ExecutionOptions` |
@@ -319,6 +322,8 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `action-denied` | `{ action: NodeProfileAction; type: string \| null; code: string; reason: string }` | a node profile or the host policy refused an action (root graph); reason is a sentence for the user |
 | `load-report` | `{ report: GraphValidationReport; ok: boolean; source: string }` | a validated load (configureValidated, load, the Editor's drop) refused the data or changed it |
 | `node-replaced` | `{ node: LGraphNode; from: string; to: string; dropped: DroppedLink[] }` |  |
+| `fragment-inserting` | `{ graph: LGraph; fragment: { nodes: object[]; links?: any[]; groups?: object[] }; references: Record<string, ReferenceMap> }` | before a fragment is inserted (paste, clone, import; root graph): a copy to change, references to rename; cancelable (C1) |
+| `fragment-inserted` | `{ graph: LGraph; nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] }` | after it, also when every node was left out (root graph) |
 | `graph-changed` | `{ kind: GraphChangeKind; kinds: GraphChangeKind[]; action: string; revision: number; graph: LGraph; reason?: 'load' \| 'history' \| 'rollback' \| 'profile' }` | one per recorded change (per transaction); from a subgraph also on the root graph with kind "subgraph"; kind "configure" after a load |
 | `modified-changed` | `{ modified: boolean }` | isModified changed |
 | `execution-state` | `{ message: ExecutionStateMessage; node: LGraphNode \| null; remote?: boolean }` | a node's execution state changed (root graph); remote: applied from a received message |
@@ -336,6 +341,8 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `invalid-data` | `{ node: LGraphNode; path: string \| null } & InvalidDataIssue` | a node got data it cannot use (root graph); a repeat of the same problem emits nothing |
 | `invalid-data-cleared` | `{ node: LGraphNode; path: string \| null; slot: string }` | the node got a usable value for that slot again (root graph) |
 | `graph-stopped` | `{ reason: 'stop' \| 'error' \| string; error?: unknown; node: LGraphNode \| null }` | once per stop, whatever stopped the graph: the single cleanup point for hosts (A4) |
+| `graph-paused` | `Record<string, never>` | pause() holds the steps and the clock (root graph) |
+| `graph-resumed` | `Record<string, never>` | resume() goes on where the clock stood (root graph) |
 | `event-dropped` | `{ node: LGraphNode \| null; path: string \| null; reason: EventDropReason; setting?: string; message: string }` | an event or execution was refused (root graph; only when someone listens); setting names what lifts a limit |
 | `diagnostics-changed` | `{ sources: string[]; counts: DiagnosticCounts; size: number }` | the diagnostics store's entries changed (root graph, once per microtask; a repeat report only counts) |
 | `execution-model-changed` | `{ model: string }` | setExecutionModel changed the document's model (root graph) |

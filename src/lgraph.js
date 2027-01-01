@@ -9,9 +9,12 @@ import { SubgraphDefs } from "./subgraphdefs.js";
 import { PackRegistry } from "./packs.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionEngine } from "./execution.js";
+import { storeDocument } from "./historyshare.js";
+import { StepPacer } from "./steppacer.js";
 import { GraphLoader } from "./graphloader.js";
 import { GraphDiagnostics } from "./diagnostics.js";
 import { InvalidData } from "./invaliddata.js";
+import { NamedEvents } from "./namedevents.js";
 
 /**
  * LGraph is the class that contain a full graph. We instantiate one and add nodes to it, and then we can run the execution loop.
@@ -33,9 +36,9 @@ export class LGraph {
     static VISIT_STOP = Symbol("LGraph.VISIT_STOP");
 
     /** runtime fields a host sets (host context, clock, faults): never read from a document */
-    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
+    static HOST_RUNTIME_FIELDS = Object.freeze(["host", "_host", "_clock", "_hosted", "_faults", "_paused", "_step_now", "_step_time", "_stop_reason", "_diagnostics",
         // state that says who is acting on the graph: a document cannot claim it (node profiles)
-        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction"]);
+        "status", "_subgraph_node", "_configuring", "_configureReason", "_clearing", "_removingNodes", "_transaction", "_order_held", "_order_stale", "_pacer"]);
 
     static serialized_fields = ["id", "revision", "state", "last_node_id", "last_link_id", "links", "config", "extra", "version", "litegraph_version", "litegraph_modes"];
 
@@ -324,6 +327,12 @@ export class LGraph {
         /** number of saved changes to this document */
         this.revision = 0;
 
+        // fields a document brings: V8 keeps an object fast to read only while its fields are not added by
+        // computed name, as configure() does
+        this.version = undefined;
+        this.litegraph_version = undefined;
+        this.litegraph_modes = undefined;
+
         this.clear();
 
         if (o) {
@@ -599,11 +608,15 @@ export class LGraph {
         return request.promise;
     }
 
-    /** Start when ready. With manual scheduling the host drives frames with runStep(). */
-    start(interval = 0, { manual = false } = {}) {
+    /**
+     * Start when ready. With manual scheduling the host drives frames with runStep().
+     * @param {number} [interval] milliseconds between two steps; 0 steps on every animation frame, or as often as timers fire
+     * @param {{manual?: boolean, rate?: number|"max"|"auto"}} [options] rate: steps per second instead of an interval (see StepPacer)
+     */
+    start(interval = 0, { manual = false, rate } = {}) {
         if (this.getExecutionBlockReason()) return;
         if (this.status === LGraph.STATUS_RUNNING) return;
-        if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval, { manual });
+        if (this.hasPendingInitialization() || this._pendingCleanup?.size || this._cleanupWait) return this.startAsync(interval, { manual, rate });
         this.initialization_error = null;
         // a restart clears the faults the isolate policy set (A4)
         if (this._faults?.size) this.clearFaults();
@@ -630,11 +643,23 @@ export class LGraph {
         if (!this._subgraph_node) this.reportExecutionState(null, "reset");
         if (manual) return;
 
+        if (rate != null) {
+            this._pacer = new StepPacer(() => {
+                if (this._paused) return;
+                this.processCallbackHandlers("onBeforeStep", { def_cb: this.onBeforeStep });
+                this.runStep(1, !this.catch_errors);
+                this.processCallbackHandlers("onAfterStep", { def_cb: this.onAfterStep });
+            }, this._resolveRate(rate));
+            this._pacer.start();
+            return;
+        }
+
         const onAnimationFrame = () => {
             if (this.execution_timer_id !== -1) {
                 return;
             }
             window.requestAnimationFrame(onAnimationFrame);
+            if (this._paused) return;
             this.processCallbackHandlers("onBeforeStep",{
                 def_cb: this.onBeforeStep
             });
@@ -649,6 +674,7 @@ export class LGraph {
             onAnimationFrame();
         } else {
             this.execution_timer_id = setInterval(() => {
+                if (this._paused) return;
                 this.processCallbackHandlers("onBeforeStep",{
                     def_cb: this.onBeforeStep
                 });
@@ -658,6 +684,25 @@ export class LGraph {
                 });
             }, interval);
         }
+    }
+
+    _resolveRate(rate) {
+        const wanted = StepPacer.normalize(rate);
+        return wanted === "auto" ? StepPacer.rateFor(this) : wanted;
+    }
+
+    /** the steps per second of a graph started with a `rate` ("max": as often as timers fire); null otherwise */
+    get step_rate() { return this._pacer?.rate ?? null; }
+
+    /**
+     * Changes the rate of a running graph that was started with one; "auto" looks at the nodes again.
+     * @param {number|"max"|"auto"} rate
+     * @returns {number|"max"|null} the rate it runs at; null, and nothing changes, when it was started without one
+     */
+    setStepRate(rate) {
+        const resolved = this._resolveRate(rate);
+        if (this._pacer) this._pacer.rate = resolved;
+        return this.step_rate;
     }
 
     /**
@@ -732,6 +777,7 @@ export class LGraph {
      * @returns {boolean} true when the graph is still running after the step
      */
     step(options) {
+        if (this._paused) return true;
         const timing = this._beginStep(options);
         const outer = this._hosted;
         this._hosted = timing;
@@ -936,6 +982,56 @@ export class LGraph {
         return count;
     }
 
+    /** true while the document is paused */
+    get paused() {
+        return !!this.rootGraph._paused;
+    }
+
+    /**
+     * Holds the steps and the clock of a running document: the loop and `step()` do nothing until
+     * `resume()`. Events still work, and a direct `runStep()` takes one step of `fixedtime_lapse`.
+     * The nodes get `onPause`; the root graph emits `graph-paused`. `stop()` ends a pause.
+     * @returns {boolean} true when it was running and is paused now
+     */
+    pause() {
+        const root = this.rootGraph;
+        if (root.status !== LGraph.STATUS_RUNNING || root._paused) return false;
+        root._paused = true;
+        root.sendEventToAllNodes("onPause", undefined, null);
+        root._emit("graph-paused", {});
+        return true;
+    }
+
+    /**
+     * Goes on after `pause()`, with the time where it stood. The nodes get `onUnpause`; the root
+     * graph emits `graph-resumed`.
+     * @returns {boolean} true when it was paused
+     */
+    resume() {
+        const root = this.rootGraph;
+        if (!root._paused) return false;
+        root._paused = false;
+        const now = root.now();
+        root.starttime = now - root.globaltime * 1000;
+        root.last_update_time = now;
+        if (root._step_now != null) root._step_now = now;
+        root._shareTiming();
+        root.sendEventToAllNodes("onUnpause", undefined, null);
+        root._emit("graph-resumed", {});
+        return true;
+    }
+
+    /**
+     * Calls an event of this graph, or of the graphs around it, by name (see `NamedEvents`).
+     * @param {string} name
+     * @param {Object<string, any>} [values] - by parameter name
+     * @param {any} [param] - what the event carries
+     * @returns {number} the nodes that have this name; 0 when it reaches nothing
+     */
+    callEvent(name, values, param) {
+        return NamedEvents.call(this, name, values, param);
+    }
+
     /**
      * Stops the execution loop of the graph
      * @method stop execution
@@ -947,6 +1043,9 @@ export class LGraph {
             return;
         }
         this.status = LGraph.STATUS_STOPPED;
+        this._pacer?.stop();
+        this._pacer = null;
+        this._paused = false;
         this._stop_reason = { reason: options?.reason ?? "stop", error: options?.error, node: options?.node ?? null };
         if (this.execution_timer_id != null) {
             if (this.execution_timer_id != -1) {
@@ -956,6 +1055,9 @@ export class LGraph {
         }
         const errors = [];
         try { this.processCallbackHandlers("onStopEvent", { def_cb: this.onStopEvent, on_result: (value) => this._trackCleanup(value) }); }
+        catch (error) { errors.push(error); }
+        // before any node lets go of what it holds: an event fired here still finds the others at work
+        try { this.sendEventToAllNodes("onBeforeStop", this._stop_reason.reason, null); }
         catch (error) { errors.push(error); }
         try { this.sendEventToAllNodes("onStop", undefined, null); }
         catch (error) { errors.push(error); }
@@ -1031,7 +1133,9 @@ export class LGraph {
         const parent = this._subgraph_node?.graph;
         // a host step (graph.step) gives the timing; an inner graph takes its parent's (A1)
         const outerHosted = this._hosted;
-        const hosted = parent ? (this._hosted = parent._hosted ?? null) : outerHosted;
+        // a step taken by hand while paused moves the held clock by one fixed step
+        if (this._paused && !outerHosted) this._hosted = { dt: this.fixedtime_lapse, time: this.globaltime + this.fixedtime_lapse, fixed_dt: this.fixedtime_lapse };
+        const hosted = parent ? (this._hosted = parent._hosted ?? null) : this._hosted;
         const clock = this.getClock();
         const start = clock ? clock.now() : LiteGraph.getTime();
         if (hosted) {
@@ -1101,7 +1205,7 @@ export class LGraph {
             ExecutionEngine._scope = outerScope;
             const now = clock ? clock.now() : LiteGraph.getTime();
             this.execution_time = 0.001 * Math.max(1, now - start);
-            if (parent) this._hosted = outerHosted;
+            this._hosted = outerHosted;
             if (!hosted) {
                 this.globaltime += this.execution_time;
                 this.elapsed_time = (now - this.last_update_time) * 0.001;
@@ -1117,12 +1221,63 @@ export class LGraph {
      * @method updateExecutionOrder
      */
     updateExecutionOrder() {
-        this._nodes_in_order = this.computeExecutionOrder(false);
-        this._nodes_executable = [];
-        for (var i = 0; i < this._nodes_in_order.length; ++i) {
-            if (this._nodes_in_order[i].onExecute) {
-                this._nodes_executable.push(this._nodes_in_order[i]);
-            }
+        const nodes = this.computeExecutionOrder(false);
+        this._nodes_in_order = nodes;
+        this._nodes_executable = nodes.filter((node) => node.onExecute);
+    }
+
+    /**
+     * After a change of nodes or links: the order is computed when something reads it next, so
+     * building or editing a graph does not compute it once per node and link. A host that replaced
+     * updateExecutionOrder or computeExecutionOrder is called at once, as before.
+     */
+    _orderChanged() {
+        this._order_stale = true;
+        if (!this._order_held && this._orderReplaced()) this._syncOrder();
+    }
+
+    _orderReplaced() {
+        const own = LGraph.prototype;
+        return this.updateExecutionOrder !== own.updateExecutionOrder || this.computeExecutionOrder !== own.computeExecutionOrder;
+    }
+
+    /** computes the execution order if a change made it stale */
+    _syncOrder() {
+        if (!this._order_stale) return;
+        this._order_stale = false; // first: computing reads and writes node.order
+        this.updateExecutionOrder();
+    }
+
+    /** the nodes in execution order */
+    get _nodes_in_order() {
+        if (this._order_stale) this._syncOrder();
+        return this._ordered_nodes;
+    }
+
+    set _nodes_in_order(nodes) {
+        this._order_stale = false;
+        this._ordered_nodes = nodes;
+    }
+
+    /** those with an onExecute, or null before the first order */
+    get _nodes_executable() {
+        if (this._order_stale) this._syncOrder();
+        return this._executable_nodes;
+    }
+
+    set _nodes_executable(nodes) {
+        this._executable_nodes = nodes;
+    }
+
+    /** Runs `fn`, which adds or connects many nodes: a host's own execution order is then computed once after it, too. */
+    _holdExecutionOrder(fn) {
+        if (this._order_held) return fn();
+        this._order_held = true;
+        try {
+            return fn();
+        } finally {
+            this._order_held = false;
+            if (this._order_stale && this._orderReplaced()) this._syncOrder();
         }
     }
 
@@ -1137,136 +1292,63 @@ export class LGraph {
      *                      so let's investigate, develop, try and document better
      */
     computeExecutionOrder(only_onExecute, set_level) {
-        var L = [];
-        var S = [];
-        var M = {};
-        var visited_links = {}; // to avoid repeating links
-        var remaining_links = {}; // to a
+        const order = [];
+        const remaining = new Map(); // node -> input links not reached yet
+        let count = 0, prioritized = false;
 
-        // search for the nodes without inputs (starting nodes)
-        for (let i = 0, l = this._nodes.length; i < l; ++i) {
-            let node = this._nodes[i];
-            if (only_onExecute && !node.onExecute) {
-                continue;
-            }
-
-            M[node.id] = node; // add to pending nodes
-
-            var num = 0; // num of input connections
-            if (node.inputs) {
-                for (var j = 0, l2 = node.inputs.length; j < l2; j++) {
-                    if (node.inputs[j] && node.inputs[j].link != null) {
-                        num += 1;
-                    }
-                }
-            }
-
-            if (num == 0) {
-                // is a starting node
-                S.push(node);
-                if (set_level) {
-                    node._level = 1;
-                }
-            } else { // num of input links
-                if (set_level) {
-                    node._level = 0;
-                }
-                remaining_links[node.id] = num;
-            }
+        // the nodes without connected inputs start
+        for (const node of this._nodes) {
+            if (only_onExecute && !node.onExecute) continue;
+            count++;
+            if (node.constructor.priority || node.priority) prioritized = true;
+            let links = 0;
+            for (const input of node.inputs ?? []) if (input && input.link != null) links++;
+            if (links) remaining.set(node, links);
+            else order.push(node);
+            if (set_level) node._level = links ? 0 : 1;
         }
 
-        while (S.length != 0) {
-
-            // get an starting node
-            var node = S.shift();
-            L.push(node); // add to ordered list
-            delete M[node.id]; // remove from the pending nodes
-
-            if (!node.outputs) {
-                continue;
-            }
-
-            // for every output
-            for (let i = 0; i < node.outputs.length; i++) {
-                let output = node.outputs[i];
-                // not connected
-                if (
-                    output == null ||
-                    output.links == null ||
-                    output.links.length == 0
-                ) {
-                    continue;
-                }
-
-                // for every connection
-                for (let j = 0; j < output.links.length; j++) {
-                    let link_id = output.links[j];
-                    let link = this.links[link_id];
-                    if (!link) {
-                        continue;
+        // `order` is also the queue: a node joins when its last input link is reached
+        const visited = new Set();
+        const placed = new Set(order);
+        for (let index = 0; index < order.length; index++) {
+            const node = order[index];
+            for (const output of node.outputs ?? []) {
+                if (!output?.links?.length) continue;
+                for (const id of output.links) {
+                    const link = this.links[id];
+                    if (!link || visited.has(link.id)) continue; // each link counts once
+                    visited.add(link.id);
+                    const target = this.getNodeById(link.target_id);
+                    if (target == null) continue;
+                    if (set_level && (!target._level || target._level <= node._level)) target._level = node._level + 1;
+                    const left = remaining.get(target) - 1;
+                    remaining.set(target, left);
+                    if (left === 0) {
+                        order.push(target);
+                        placed.add(target);
                     }
-
-                    // already visited link (ignore it)
-                    if (visited_links[link.id]) {
-                        continue;
-                    }
-
-                    let target_node = this.getNodeById(link.target_id);
-                    if (target_node == null) {
-                        visited_links[link.id] = true;
-                        continue;
-                    }
-
-                    if (
-                        set_level &&
-                        (!target_node._level ||
-                            target_node._level <= node._level)
-                    ) {
-                        target_node._level = node._level + 1;
-                    }
-
-                    visited_links[link.id] = true; // mark as visited
-                    remaining_links[target_node.id] -= 1; // reduce the number of links remaining
-                    if (remaining_links[target_node.id] == 0) {
-                        S.push(target_node);
-                    } // if no more links, then add to starters array
                 }
             }
         }
 
-        // the remaining ones (loops)
-        for (let i in M) {
-            L.push(M[i]);
+        // the rest are in loops: by id, numbers first
+        if (order.length < count) {
+            const rest = {};
+            for (const node of this._nodes) if ((!only_onExecute || node.onExecute) && !placed.has(node)) rest[node.id] = node;
+            order.push(...Object.values(rest));
         }
-
-        if (L.length != this._nodes.length && LiteGraph.debug) {
+        if (order.length != this._nodes.length && LiteGraph.debug) {
             LiteGraph.log_warn("lgraph", "computeExecutionOrder", "something went wrong, nodes missing");
         }
 
-        var l = L.length;
-
-        // save order number in the node
-        for (let i = 0; i < l; ++i) {
-            L[i].order = i;
+        // lower priority first; the sort is stable, so equal ones keep the order above
+        if (prioritized) {
+            const priority = (node) => node.constructor.priority || node.priority || 0;
+            order.sort((a, b) => priority(a) - priority(b));
         }
-
-        // sort now by priority
-        L = L.sort((A, B) => {
-            let Ap = A.constructor.priority || A.priority || 0;
-            let Bp = B.constructor.priority || B.priority || 0;
-            if (Ap == Bp) {
-                // if same priority, sort by order
-                return A.order - B.order;
-            }
-            return Ap - Bp; // sort by priority
-        });
-
-        // save order number in the node, again...
-        for (let i = 0; i < l; ++i) {
-            L[i].order = i;
-        }
-
-        return L;
+        for (let index = 0; index < order.length; index++) order[index].order = index;
+        return order;
     }
 
     /**
@@ -1459,7 +1541,7 @@ export class LGraph {
                 }
             } catch (error) {
                 // Startup and ordinary events abort on failure; shutdown visits everyone.
-                if (eventname !== "onStop") throw error;
+                if (eventname !== "onStop" && eventname !== "onBeforeStop") throw error;
                 errors.push(error);
             }
         }
@@ -1541,7 +1623,7 @@ export class LGraph {
                 const mode = ExecutionEngine.declaredDefaultMode(node, ExecutionEngine.rulesFor(this));
                 if (mode != null) node.mode = mode;
             }
-            delete node._constructed_mode;
+            node._constructed_mode = undefined; // not `delete`: V8 would keep the node's properties in a hash table from then on
         }
 
         // nodes
@@ -1554,7 +1636,9 @@ export class LGraph {
             }
         }
 
-        if (LiteGraph.MAX_NUMBER_OF_NODES > 0 && this._nodes.length >= LiteGraph.MAX_NUMBER_OF_NODES) {
+        // a guard against code that adds nodes for ever; a document being loaded is never cut short
+        // (the validated loader has its own limit, LiteGraph.Loader.MaxNodes)
+        if (!this.isConfiguring && LiteGraph.MAX_NUMBER_OF_NODES > 0 && this._nodes.length >= LiteGraph.MAX_NUMBER_OF_NODES) {
             LiteGraph.log_error("lgraph", "add", "max number of nodes in a graph reached", LiteGraph.MAX_NUMBER_OF_NODES);
             return;
             // throw new Error("LiteGraph: max number of nodes in a graph reached");
@@ -1589,7 +1673,7 @@ export class LGraph {
         }
 
         if (!skip_compute_order) {
-            this.updateExecutionOrder();
+            this._orderChanged();
         }
 
         this.processCallbackHandlers("onNodeAdded",{
@@ -1684,6 +1768,11 @@ export class LGraph {
                     if (canvas.node_dragged == node) {
                         canvas.node_dragged = null;
                     }
+                    if (canvas.node_over === node) {
+                        // its card must not outlive it
+                        canvas.node_over = canvas.over_slot = canvas.over_widget = null;
+                        canvas.hideInteractiveTooltip?.(true);
+                    }
                 }
             }
 
@@ -1696,7 +1785,7 @@ export class LGraph {
             cleanup(() => this._removeFloatingLinksOf(node.id));
             this._notifyReadinessChange();
 
-            this.updateExecutionOrder();
+            this._orderChanged();
             cleanup(() => this.processCallbackHandlers("onNodeRemoved", { def_cb: this.onNodeRemoved }, node));
 
             this._markChange("node-removed");
@@ -2262,7 +2351,7 @@ export class LGraph {
      * @param {object} link_info - Information about the changed connection.
      */
     connectionChange(node) {
-        this.updateExecutionOrder();
+        this._orderChanged();
         this.processCallbackHandlers("onConnectionChange",{
             def_cb: this.onConnectionChange
         }, node);
@@ -3285,8 +3374,10 @@ export class LGraph {
     _serializeConfig() {
         // a copy: history snapshots must not share the live config object
         const config = { ...this.config, litegraph_compatibility: { version: 1, profile: this.getCompatibilityProfile() } };
-        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return config;
-        return { ...config, execution: ExecutionEngine.resolveDefaultModel() };
+        if (this._subgraph_node || this._execution_from_document) return config;
+        config.execution ||= ExecutionEngine.resolveDefaultModel();
+        if (config.execution !== "legacy") config.always_values ??= ExecutionEngine.valuesAtOnce(this) ? "at-once" : "next-step";
+        return config;
     }
 
     // ---- execution model (Wave 6) -----------------------------------------------------------
@@ -3336,9 +3427,31 @@ export class LGraph {
     }
 
     /**
+     * Chooses when ALWAYS nodes show a value that changes within a step, for this document (the root
+     * graph's `config.always_values`), as one undo step: "at-once" for new graphs, "next-step" for
+     * graphs saved before 0.18.3-rc.7. The setting LiteGraph.Execution.AlwaysValues can overrule it.
+     * @param {"at-once"|"next-step"} choice
+     * @returns {boolean} true when it changed
+     */
+    setAlwaysValues(choice) {
+        if (choice !== "at-once" && choice !== "next-step") throw new Error(`unknown choice "${choice}"; known: at-once, next-step`);
+        const root = this.rootGraph;
+        const current = root.config.always_values ?? (root._execution_from_document ? "next-step" : "at-once");
+        if (current === choice) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
+        root.transact("alwaysValues", () => {
+            root.config = { ...root.config, always_values: choice };
+            root.onGraphChanged({ action: "alwaysValues" });
+            ExecutionEngine._unsettle();
+        });
+        return true;
+    }
+
+    /**
      * Checks the document against its execution model and the node declarations: invalid model or
-     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body.
-     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string}>}}
+     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body, a held
+     * value that a loop changes and reads too early. Some issues have a `fix`, one undo step.
+     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string, fix?: {label: string, run: Function}}>}}
      */
     checkExecution() {
         const report = ExecutionEngine.check(this);
@@ -3374,6 +3487,32 @@ export class LGraph {
     }
 
     /**
+     * Checks the document's references with the registered reference kinds (C1,
+     * `LiteGraph.registerReferenceKind`), inner graphs included. Unregistered kinds are not checked.
+     * @returns {Array<{code: "invalid-reference", severity: string, kind: string, property: string, value: *, node: object, path: string, message: string, fix?: object}>}
+     */
+    checkReferences() {
+        return LiteGraph.referenceKinds.check(this.rootGraph);
+    }
+
+    /**
+     * Renames references in this graph and its inner graphs after the host gave its objects new ids
+     * (one undo step). Definitions follow their instances; one without an instance is not touched.
+     * @param {string} kind - a registered reference kind
+     * @param {Map|object} map - old value → new value; other values stay
+     * @returns {number} the properties changed
+     */
+    remapReferences(kind, map) {
+        const kinds = LiteGraph.referenceKinds;
+        const maps = kinds.maps({ [kind]: map });
+        return this.transact("remapReferences", () => {
+            const count = kinds.remapGraph(this, maps);
+            if (count) this.onGraphChanged({ action: "remapReferences" });
+            return count;
+        }) ?? 0;
+    }
+
+    /**
      * Applies the model's default modes to the nodes of declared types (one undo step).
      * @returns {number} the nodes changed
      */
@@ -3383,6 +3522,7 @@ export class LGraph {
         if (!changes.length) return 0;
         root.transact("executionModelModes", () => {
             for (const { node, mode } of changes) node.mode = mode;
+            ExecutionEngine._unsettle();
             // a changed node inside a subgraph instance edits that instance: its definition is
             // synced from it when the document is saved (registerSubgraphDefinitions)
             for (const inner of new Set(changes.map(({ node }) => node.graph).filter((g) => g && g !== root))) inner.revision++;
@@ -3471,13 +3611,15 @@ export class LGraph {
     /**
      * Inserts a subgraph node for a definition (a blueprint), as one undo step.
      * @param {object|string} definition - a definition, or the id of one in the root registry
-     * @param {{pos?: number[], linked?: boolean, definitions?: object[]}} [options]
+     * @param {{pos?: number[], linked?: boolean, definitions?: object[], references?: object}} [options]
      *   linked: use that registry entry (instances share it); default: a copy with a new id.
      *   definitions: nested definitions the definition uses (a copy keeps identical ones shared and
      *   gives new ids to ones that differ from what this document has)
+     *   references: `{kind: map}` renames references inside (C1); a linked definition is then copied
      * @returns {object} the subgraph node
      */
-    insertDefinition(definition, { pos = [0, 0], linked = false, definitions = [] } = {}) {
+    insertDefinition(definition, { pos = [0, 0], linked = false, definitions = [], references = null } = {}) {
+        const maps = references && LiteGraph.referenceKinds.maps(references);
         const root = this.rootGraph;
         const byId = typeof definition === "string";
         let node = null;
@@ -3502,6 +3644,10 @@ export class LGraph {
             node.pos = [pos[0], pos[1]];
             this.add(node);
             node.refreshFromDefinition();
+            if (maps && LiteGraph.referenceKinds.remapInserted(node, maps, new Map([[id, linked ? LiteGraph.uuidv4() : id]]))) {
+                if (!linked) root.subgraphs.delete(id); // registered again, as it is now
+                this.registerSubgraphDefinitions();
+            }
             node.title = root.subgraphs.get(id)?.name ?? node.title;
         });
         return node;
@@ -3768,7 +3914,8 @@ export class LGraph {
                 // not part of this runtime's model (e.g. another editor's document state): keep it for serialize
                 this._foreign_fields[i] = LiteGraph.cloneObject(data[i]);
             }
-            this[i] = data[i]; // TODO should probably use LiteGraph.cloneObject
+            if (i === "definitions") this.definitions = data[i]; // by name: see the constructor
+            else this[i] = data[i]; // TODO should probably use LiteGraph.cloneObject
         }
         if (!keep_old) this._execution_from_document = true; // a document without config.execution runs as "legacy"
 
@@ -3838,7 +3985,7 @@ export class LGraph {
             });
         }
 
-        this.updateExecutionOrder();
+        this._orderChanged();
         if (!this._subgraph_node) this.registerSubgraphDefinitions();
         if (subgraphErrors.length) error = true;
 
@@ -3891,15 +4038,26 @@ export class LGraph {
      * undo step. Needs no canvas; LGraphCanvas.insertFragment also selects what was inserted.
      * @param {object} fragment
      * @param {number[]|null} [pos] - where its top-left corner goes; default: the places it was saved with
-     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas}} [options] - connectUnselected keeps links
-     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy
+     * @param {{connectUnselected?: boolean, canvas?: LGraphCanvas, references?: object}} [options] - connectUnselected keeps links
+     *   that came from nodes outside the copied selection; canvas: the one acting, for a host policy;
+     *   references: `{kind: map}` renames references in what is inserted, inner graphs included (C1).
+     *   Listeners of `fragment-inserting` can change these and the fragment, or cancel
      * @returns {{nodes: object[], groups: object[], skipped: string[]}} skipped: types that are not
      *   registered, one entry per node left out
      */
-    insertFragment(fragment, pos = null, { connectUnselected = false, canvas = null } = {}) {
+    insertFragment(fragment, pos = null, { connectUnselected = false, canvas = null, references = null } = {}) {
         const result = { nodes: [], groups: [], skipped: [] };
         if (!fragment || !Array.isArray(fragment.nodes)) return result;
         if (fragment.nodes.length && LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", this, canvas ? { canvas } : {})) return result;
+        const root = this.rootGraph;
+        if (root._events?.has("fragment-inserting")) {
+            // a listener gets its own copy: the clipboard may be pasted again
+            const detail = { graph: this, fragment: LiteGraph.cloneObject(fragment), references: { ...references } };
+            if (root._emit("fragment-inserting", detail, { cancelable: true })?.defaultPrevented) return result;
+            ({ fragment, references } = detail);
+        }
+        const maps = references && Object.keys(references).length ? LiteGraph.referenceKinds.maps(references) : null;
+        const definitionIds = new Map(); // definitions whose references changed: old id -> new id
         const nodesData = fragment.nodes;
         const groupsData = Array.isArray(fragment.groups) ? fragment.groups : [];
         // top-left of everything inserted
@@ -3917,10 +4075,11 @@ export class LGraph {
                     return null;
                 }
                 node.configure(LiteGraph.cloneObject(data));
+                if (maps) LiteGraph.referenceKinds.remapInserted(node, maps, definitionIds);
                 node.id = -1; // a fresh id
                 node.pos[0] += dx;
                 node.pos[1] += dy;
-                if (!this.add(node, { doProcessChange: false })) return null; // refused: the type is off here
+                if (!this.add(node)) return null; // refused: the type is off here
                 result.nodes.push(node);
                 return node;
             });
@@ -3957,7 +4116,8 @@ export class LGraph {
             }
             this.onGraphChanged({ action: "paste", doSave: true });
         };
-        this.transact("insertFragment", insert);
+        this.transact("insertFragment", () => this._holdExecutionOrder(insert));
+        root._emit("fragment-inserted", { graph: this, ...result });
         if (result.skipped.length) {
             LiteGraph.logDiagnostic("warn", "graph/paste", `Left out ${result.skipped.length} node(s) of unregistered types: ${[...new Set(result.skipped)].join(", ")}`);
         }
@@ -4172,6 +4332,8 @@ export class LGraph {
             if(opts.doSaveGraph) {
                 // this seems a heavy method, but the alternative is way more complex: every action has to have its contrary
                 oHistory = Object.assign(oHistory, this._historySnapshot());
+                const before = this.history.actionHistory[this.history.actionHistoryVersions[this.history.actionHistoryPtr]];
+                oHistory.graphSave = storeDocument(oHistory.graphSave, before?.graphSave);
                 LiteGraph.log_debug("LG_history","onGraphChanged SAVED",oHistory); // debug history
             }
 
@@ -4277,14 +4439,16 @@ export class LGraph {
 
         if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
         if(obH.actionHistory[opts.iVersion] && obH.actionHistory[opts.iVersion].graphSave) {
-            var tmpHistory = JSON.stringify(this.history);
             this._configureReason = "history";
+            // changes that loading itself makes are not part of this history
+            this.history = { actionHistory: [], actionHistoryVersions: [], actionHistoryPtr: 0 };
             try {
-                this._configureHistorySnapshot(obH.actionHistory[opts.iVersion]);
+                // a copy: loading may keep or change what it is given, and entries share their parts
+                this._configureHistorySnapshot(LiteGraph.cloneObject(obH.actionHistory[opts.iVersion]));
             } finally {
                 this._configureReason = null;
+                this.history = obH;
             }
-            this.history = JSON.parse(tmpHistory);
             LiteGraph.log_debug("history loaded: "+opts.iVersion,obH.actionHistory[opts.iVersion].actionName); // debug history
             this.onGraphLoaded({ iVersion: opts.iVersion });
             return true;

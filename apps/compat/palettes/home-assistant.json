@@ -1,0 +1,1953 @@
+{
+ "litegraph_palette": 1,
+ "format": "node-red",
+ "sources": [
+  {
+   "name": "node-red-contrib-home-assistant-websocket",
+   "version": "0.89.1",
+   "license": "MIT"
+  }
+ ],
+ "types": [
+  {
+   "type": "ha-device-config",
+   "title": "ha-device-config",
+   "category": "config",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "description": "The Device Config node is used for configuring devices that have been added to Home Assistant. It allows you to set up and manage device-specific settings and options within Node-RED, ensuring that your automations can correctly interact with your devices.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "version": {},
+    "name": {
+     "value": ""
+    },
+    "hwVersion": {
+     "value": ""
+    },
+    "manufacturer": {
+     "value": "Node-RED"
+    },
+    "model": {
+     "value": ""
+    },
+    "swVersion": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "type": "ha-entity-config",
+   "title": "ha-entity-config",
+   "category": "config",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "description": "The Entity Config node provides configuration options for the different entity type nodes within Node-RED. It’s used to set up and manage the properties and settings for entities, ensuring they behave as expected within your automations and Home Assistant environment.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "fields": {
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "deviceConfig": {
+     "value": "",
+     "ref": "ha-device-config",
+     "optional": true
+    },
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "entityType": {
+     "value": "binary_sensor",
+     "required": true
+    },
+    "haConfig": {
+     "value": []
+    },
+    "resend": {
+     "value": false
+    },
+    "debugEnabled": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "server",
+   "title": "server",
+   "category": "config",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "description": "The Server Config node defines how Node-RED connects to your Home Assistant instance. It manages connection details, authentication, and various integration settings to ensure a stable connection between Node-RED and Home Assistant.",
+   "inputs": 0,
+   "outputs": 0,
+   "config": true,
+   "credentials": [
+    "host",
+    "access_token"
+   ],
+   "fields": {
+    "name": {
+     "value": "Home Assistant"
+    },
+    "version": {},
+    "addon": {
+     "value": false
+    },
+    "rejectUnauthorizedCerts": {
+     "value": true
+    },
+    "ha_boolean": {
+     "value": [
+      "y",
+      "yes",
+      "true",
+      "on",
+      "home",
+      "open"
+     ]
+    },
+    "connectionDelay": {
+     "value": true
+    },
+    "cacheJson": {
+     "value": true
+    },
+    "heartbeat": {
+     "value": false
+    },
+    "heartbeatInterval": {
+     "value": 30
+    },
+    "areaSelector": {
+     "value": "friendlyName"
+    },
+    "deviceSelector": {
+     "value": "friendlyName"
+    },
+    "entitySelector": {
+     "value": "friendlyName"
+    },
+    "statusSeparator": {
+     "value": ": "
+    },
+    "statusYear": {
+     "value": "hidden"
+    },
+    "statusMonth": {
+     "value": "short"
+    },
+    "statusDay": {
+     "value": "numeric"
+    },
+    "statusHourCycle": {
+     "value": "default"
+    },
+    "statusTimeFormat": {
+     "value": "h:m"
+    },
+    "enableGlobalContextStore": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "ha-api",
+   "title": "API",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The API node provides access to all points of the Home Assistant WebSocket and HTTP API. This enables you to interact programmatically with Home Assistant, sending and receiving data through these protocols. It’s a powerful tool for integrating third-party systems, custom automations, or advanced co",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "protocol": {
+     "value": "websocket"
+    },
+    "method": {
+     "value": "get"
+    },
+    "path": {
+     "value": ""
+    },
+    "data": {
+     "value": ""
+    },
+    "dataType": {
+     "value": "jsonata"
+    },
+    "responseType": {
+     "value": "json"
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "results"
+      }
+     ]
+    },
+    "location": {},
+    "locationType": {}
+   }
+  },
+  {
+   "type": "api-call-service",
+   "title": "action",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "This node allows you to send a request to Home Assistant to perform specific actions. These actions could include tasks such as turning on a light (light.turn_on), selecting an option from a dropdown menu (input_select.select_option), or any other service call supported by Home Assistant. It serves ",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "action": {
+     "value": ""
+    },
+    "floorId": {
+     "value": []
+    },
+    "areaId": {
+     "value": []
+    },
+    "deviceId": {
+     "value": []
+    },
+    "entityId": {
+     "value": []
+    },
+    "labelId": {
+     "value": []
+    },
+    "data": {
+     "value": ""
+    },
+    "dataType": {
+     "value": "jsonata"
+    },
+    "mergeContext": {
+     "value": ""
+    },
+    "mustacheAltTags": {
+     "value": false
+    },
+    "outputProperties": {
+     "value": []
+    },
+    "queue": {
+     "value": "none"
+    },
+    "blockInputOverrides": {
+     "value": true
+    },
+    "domain": {
+     "value": ""
+    },
+    "service": {
+     "value": ""
+    },
+    "target": {},
+    "output_location": {},
+    "output_location_type": {},
+    "service_domain": {},
+    "mergecontext": {}
+   }
+  },
+  {
+   "type": "api-current-state",
+   "title": "current state",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "This node is used to fetch the last known state of any entity within Home Assistant when it receives an input. It’s useful for making decisions based on the current status of entities, such as checking if a light is already on before turning it off, or determining the temperature reading before adju",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "outputs": {
+     "value": 1
+    },
+    "halt_if": {
+     "value": ""
+    },
+    "halt_if_type": {
+     "value": "str"
+    },
+    "halt_if_compare": {
+     "value": "is"
+    },
+    "entity_id": {
+     "value": ""
+    },
+    "state_type": {
+     "value": "str"
+    },
+    "blockInputOverrides": {
+     "value": true
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "string",
+       "valueType": "entityState"
+      }
+     ]
+    },
+    "for": {
+     "value": "0"
+    },
+    "forType": {
+     "value": "num"
+    },
+    "forUnits": {
+     "value": "minutes"
+    },
+    "override_topic": {
+     "value": false
+    },
+    "state_location": {
+     "value": "payload"
+    },
+    "override_payload": {
+     "value": "msg"
+    },
+    "entity_location": {
+     "value": "data"
+    },
+    "override_data": {
+     "value": "msg"
+    }
+   }
+  },
+  {
+   "type": "ha-device",
+   "title": "device",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#77DD77",
+   "description": "The Device node enables you to create device automations and call device actions within Home Assistant. This node interacts with devices connected to your Home Assistant instance, allowing you to perform tasks such as turning devices on or off, changing settings, or triggering specific device-relate",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "inputs": {
+     "value": 0
+    },
+    "deviceType": {
+     "value": "trigger"
+    },
+    "device": {
+     "value": ""
+    },
+    "event": {},
+    "capabilities": {
+     "value": []
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "eventData"
+      },
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      }
+     ]
+    },
+    "exposeToHomeAssistant": {},
+    "haConfig": {}
+   }
+  },
+  {
+   "type": "ha-entity",
+   "title": "entity",
+   "category": "home_assistant_deprecated",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#A6BBCF",
+   "description": "DEPRECATED",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "outputs": {
+     "value": 1
+    },
+    "entityType": {
+     "value": "sensor"
+    },
+    "config": {
+     "value": [
+      {
+       "property": "name",
+       "value": ""
+      },
+      {
+       "property": "device_class",
+       "value": ""
+      },
+      {
+       "property": "icon",
+       "value": ""
+      },
+      {
+       "property": "unit_of_measurement",
+       "value": ""
+      },
+      {
+       "property": "state_class",
+       "value": ""
+      },
+      {
+       "property": "last_reset",
+       "value": ""
+      }
+     ]
+    },
+    "state": {
+     "value": "payload"
+    },
+    "stateType": {
+     "value": "msg"
+    },
+    "attributes": {
+     "value": []
+    },
+    "resend": {
+     "value": true
+    },
+    "outputLocation": {
+     "value": "payload"
+    },
+    "outputLocationType": {
+     "value": "none"
+    },
+    "inputOverride": {
+     "value": "allow"
+    },
+    "outputOnStateChange": {
+     "value": null
+    },
+    "outputPayload": {
+     "value": null
+    },
+    "outputPayloadType": {
+     "value": null
+    }
+   }
+  },
+  {
+   "type": "server-events",
+   "title": "events: all",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "This node listens for all types of events from Home Assistant, with the ability to filter by event type. It’s a powerful tool for triggering automations based on specific events occurring within Home Assistant, such as state changes, sensor readings, or user interactions.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "eventType": {
+     "value": ""
+    },
+    "eventData": {
+     "value": ""
+    },
+    "waitForRunning": {
+     "value": true
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "eventData"
+      },
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "$outputData(\"eventData\").event_type",
+       "valueType": "jsonata"
+      }
+     ]
+    },
+    "event_type": {},
+    "exposeToHomeAssistant": {},
+    "haConfig": {}
+   }
+  },
+  {
+   "type": "ha-events-calendar",
+   "title": "events: calendar",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Calendar node listens for events from Home Assistant's calendar integration. It triggers a flow in Node-RED when a calendar event starts or ends, allowing you to automate actions based on your calendar schedule. This node polls the configured calendar at roughly 15‑minute intervals to discover u",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "entityId": {
+     "value": "",
+     "required": true
+    },
+    "filter": {
+     "value": ""
+    },
+    "filterType": {
+     "value": "str",
+     "required": true
+    },
+    "eventType": {
+     "value": "start",
+     "required": true
+    },
+    "offset": {
+     "value": 0,
+     "required": true
+    },
+    "offsetType": {
+     "value": "num",
+     "required": true
+    },
+    "offsetUnits": {
+     "value": "minutes",
+     "required": true
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "calendarItem"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "server-state-changed",
+   "title": "events: state",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Events: State node listens for state changes of entities within Home Assistant. It triggers a flow in Node-RED whenever an entity's state changes, allowing you to automate responses to various conditions, like turning on lights when motion is detected or sending a notification when a door is ope",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "outputs": {
+     "value": 1
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "entities": {
+     "value": {
+      "entity": [
+       ""
+      ],
+      "substring": [],
+      "regex": []
+     }
+    },
+    "outputInitially": {
+     "value": false
+    },
+    "conditions": {
+     "value": {
+      "condition": "and",
+      "conditions": []
+     }
+    },
+    "outputOnlyOnStateChange": {
+     "value": true
+    },
+    "for": {
+     "value": "0"
+    },
+    "forType": {
+     "value": "num"
+    },
+    "forUnits": {
+     "value": "minutes"
+    },
+    "ignorePrevStateNull": {
+     "value": false
+    },
+    "ignorePrevStateUnknown": {
+     "value": false
+    },
+    "ignorePrevStateUnavailable": {
+     "value": false
+    },
+    "ignoreCurrentStateUnknown": {
+     "value": false
+    },
+    "ignoreCurrentStateUnavailable": {
+     "value": false
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "string",
+       "valueType": "entityState"
+      },
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      }
+     ]
+    },
+    "entityId": {},
+    "entityIdType": {},
+    "exposeToHomeAssistant": {},
+    "haConfig": {},
+    "entityidfilter": {},
+    "entityidfiltertype": {},
+    "outputinitially": {},
+    "state_type": {},
+    "haltifstate": {},
+    "halt_if_type": {},
+    "halt_if_compare": {},
+    "output_only_on_state_change": {},
+    "stateType": {},
+    "ifState": {},
+    "ifStateType": {},
+    "ifStateOperator": {}
+   }
+  },
+  {
+   "type": "ha-fire-event",
+   "title": "fire event",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Fire Event node allows you to fire an event on the Home Assistant event bus. This can be used to trigger automations or notify other parts of the system about specific occurrences. It’s a way to programmatically generate events that other nodes or systems can listen to and react upon.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "event": {
+     "value": ""
+    },
+    "data": {
+     "value": ""
+    },
+    "dataType": {
+     "value": "jsonata"
+    }
+   }
+  },
+  {
+   "type": "ha-get-entities",
+   "title": "get entities",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Get Entities node retrieves entities based on specific search criteria, with three different output options. This node is useful for filtering and finding entities that match certain conditions, such as all lights that are currently on, or sensors reporting a specific range of values.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "rules": {
+     "value": [
+      {
+       "condition": "state_object",
+       "property": "",
+       "logic": "is",
+       "value": "",
+       "valueType": "str"
+      }
+     ]
+    },
+    "outputType": {
+     "value": "array"
+    },
+    "outputEmptyResults": {
+     "value": false
+    },
+    "outputLocationType": {
+     "value": "msg"
+    },
+    "outputLocation": {
+     "value": "payload"
+    },
+    "outputResultsCount": {
+     "value": 1
+    },
+    "output_type": {},
+    "output_empty_results": {},
+    "output_location_type": {},
+    "output_location": {},
+    "output_results_count": {}
+   }
+  },
+  {
+   "type": "api-get-history",
+   "title": "get history",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Get History node fetches the history of Home Assistant entities based on input criteria. This can be used to analyze past states or events, such as tracking temperature changes over time or reviewing when a door was last opened. It’s useful for creating more complex automations based on historic",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "startDate": {
+     "value": ""
+    },
+    "endDate": {
+     "value": ""
+    },
+    "entityId": {
+     "value": ""
+    },
+    "entityIdType": {
+     "value": "equals"
+    },
+    "useRelativeTime": {
+     "value": true
+    },
+    "relativeTime": {
+     "value": ""
+    },
+    "flatten": {
+     "value": true
+    },
+    "outputType": {
+     "value": "array"
+    },
+    "outputLocationType": {
+     "value": "msg"
+    },
+    "outputLocation": {
+     "value": "payload"
+    },
+    "startdate": {},
+    "enddate": {},
+    "entityid": {},
+    "entityidtype": {},
+    "output_type": {},
+    "output_location_type": {},
+    "output_location": {}
+   }
+  },
+  {
+   "type": "poll-state",
+   "title": "poll state",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Poll State node outputs the state of an entity at regular intervals. It can also be configured to trigger at startup and whenever the entity changes state, if desired. This node is useful for regularly checking the status of an entity, ensuring your automations stay up to date with the latest in",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "updateInterval": {
+     "value": "60"
+    },
+    "updateIntervalType": {
+     "value": "num"
+    },
+    "updateIntervalUnits": {
+     "value": "seconds"
+    },
+    "outputInitially": {
+     "value": false
+    },
+    "outputOnChanged": {
+     "value": false
+    },
+    "entityId": {
+     "value": "",
+     "required": true
+    },
+    "stateType": {
+     "value": "str"
+    },
+    "ifState": {
+     "value": ""
+    },
+    "ifStateType": {
+     "value": "str"
+    },
+    "ifStateOperator": {
+     "value": "is"
+    },
+    "outputs": {
+     "value": 1
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "entityState"
+      },
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      }
+     ]
+    },
+    "exposeToHomeAssistant": {},
+    "haConfig": {},
+    "updateinterval": {},
+    "outputinitially": {},
+    "outputonchanged": {},
+    "entity_id": {},
+    "state_type": {},
+    "halt_if": {},
+    "halt_if_type": {},
+    "halt_if_compare": {}
+   }
+  },
+  {
+   "type": "api-render-template",
+   "title": "render template",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Render Template node allows you to render templates based on input data. Templates in Home Assistant are powerful tools for dynamically generating text or values based on the state of entities or other variables. This node sends the template to Home Assistant for rendering and outputs the result",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "template": {
+     "value": ""
+    },
+    "resultsLocation": {
+     "value": "payload"
+    },
+    "resultsLocationType": {
+     "value": "msg"
+    },
+    "templateLocation": {
+     "value": ""
+    },
+    "templateLocationType": {
+     "value": "none"
+    }
+   }
+  },
+  {
+   "type": "ha-sentence",
+   "title": "sentence",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Sentence node is triggered when the Home Assistant Assist feature matches a sentence from a voice assistant using the default conversation agent. This node enables voice control integrations, allowing specific voice commands to trigger automations within Node-RED.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "inputs": {
+     "value": 0
+    },
+    "outputs": {
+     "value": 1
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "mode": {
+     "value": "trigger"
+    },
+    "sentences": {
+     "value": []
+    },
+    "response": {
+     "value": ""
+    },
+    "responseType": {
+     "value": "str"
+    },
+    "triggerResponse": {
+     "value": ""
+    },
+    "triggerResponseType": {
+     "value": "fixed"
+    },
+    "responseTimeout": {
+     "value": 1000
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      },
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "ha-tag",
+   "title": "tag",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Tag node outputs data when Home Assistant receives a tag scanned event for a configured tag ID. This node is useful for creating automations based on NFC tags or other scannable identifiers, allowing specific actions to be triggered when a tag is scanned.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "tags": {
+     "value": [
+      ""
+     ],
+     "required": true
+    },
+    "devices": {
+     "value": []
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "eventData"
+      },
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      }
+     ]
+    },
+    "exposeToHomeAssistant": {},
+    "haConfig": {}
+   }
+  },
+  {
+   "type": "ha-time",
+   "title": "time",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Time node can be scheduled to trigger at a specific future date and time, based on a Home Assistant entity. This node is useful for creating time-based automations, such as triggering a notification or alarm at a specific hour.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "entityId": {
+     "value": "",
+     "required": true
+    },
+    "property": {
+     "value": ""
+    },
+    "offset": {
+     "value": "0"
+    },
+    "offsetType": {
+     "value": "num"
+    },
+    "offsetUnits": {
+     "value": "minutes"
+    },
+    "randomOffset": {
+     "value": false
+    },
+    "repeatDaily": {
+     "value": false
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "string",
+       "valueType": "entityState"
+      },
+      {
+       "property": "data",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "entity"
+      },
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      }
+     ]
+    },
+    "sunday": {
+     "value": true
+    },
+    "monday": {
+     "value": true
+    },
+    "tuesday": {
+     "value": true
+    },
+    "wednesday": {
+     "value": true
+    },
+    "thursday": {
+     "value": true
+    },
+    "friday": {
+     "value": true
+    },
+    "saturday": {
+     "value": true
+    },
+    "ignorePastDate": {
+     "value": true
+    },
+    "debugenabled": {},
+    "exposeToHomeAssistant": {},
+    "haConfig": {},
+    "payload": {},
+    "payloadType": {}
+   }
+  },
+  {
+   "type": "trigger-state",
+   "title": "trigger: state",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "Legacy node",
+   "inputs": 0,
+   "outputs": 2,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "inputs": {
+     "value": 0
+    },
+    "outputs": {
+     "value": 2
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "entities": {
+     "value": {
+      "entity": [
+       ""
+      ],
+      "substring": [],
+      "regex": []
+     }
+    },
+    "debugEnabled": {
+     "value": false
+    },
+    "constraints": {
+     "value": [
+      {
+       "targetType": "this_entity",
+       "targetValue": "",
+       "propertyType": "current_state",
+       "propertyValue": "new_state.state",
+       "comparatorType": "is",
+       "comparatorValueDatatype": "str",
+       "comparatorValue": ""
+      }
+     ]
+    },
+    "customOutputs": {
+     "value": []
+    },
+    "outputInitially": {
+     "value": false
+    },
+    "stateType": {
+     "value": "str"
+    },
+    "enableInput": {
+     "value": false
+    },
+    "entityId": {},
+    "entityIdType": {},
+    "exposeToHomeAssistant": {},
+    "haConfig": {},
+    "entityid": {},
+    "entityidfiltertype": {},
+    "debugenabled": {},
+    "customoutputs": {},
+    "outputinitially": {},
+    "state_type": {}
+   }
+  },
+  {
+   "type": "ha-wait-until",
+   "title": "wait until",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Wait Until node waits for a specific condition to be met or for a timeout to occur before passing on the last received message. This node is useful for pausing the flow of automation until certain criteria are met, such as waiting for a door to close before turning off the lights.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "outputs": {
+     "value": 1
+    },
+    "entities": {
+     "value": {
+      "entity": [
+       ""
+      ],
+      "substring": [],
+      "regex": []
+     }
+    },
+    "property": {
+     "value": ""
+    },
+    "comparator": {
+     "value": "is"
+    },
+    "value": {
+     "value": ""
+    },
+    "valueType": {
+     "value": "str"
+    },
+    "timeout": {
+     "value": "0"
+    },
+    "timeoutType": {
+     "value": "num"
+    },
+    "timeoutUnits": {
+     "value": "seconds"
+    },
+    "checkCurrentState": {
+     "value": true
+    },
+    "blockInputOverrides": {
+     "value": true
+    },
+    "outputProperties": {
+     "value": []
+    },
+    "entityId": {},
+    "entityIdFilterType": {},
+    "entityLocation": {},
+    "entityLocationType": {}
+   }
+  },
+  {
+   "type": "ha-webhook",
+   "title": "webhook",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Webhook node outputs data received from a created webhook in Home Assistant. Webhooks are a way to receive data or trigger automations from external sources, and this node allows you to integrate those triggers into your Node-RED flows.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "outputs": {
+     "value": 1
+    },
+    "webhookId": {
+     "value": "",
+     "required": true
+    },
+    "method_get": {
+     "value": false
+    },
+    "method_head": {
+     "value": false
+    },
+    "method_post": {
+     "value": true
+    },
+    "method_put": {
+     "value": true
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      },
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "data"
+      }
+     ]
+    },
+    "payloadLocation": {
+     "value": false
+    },
+    "payloadLocationType": {
+     "value": false
+    },
+    "headersLocation": {
+     "value": false
+    },
+    "headersLocationType": {
+     "value": false
+    }
+   }
+  },
+  {
+   "type": "ha-zone",
+   "title": "zone",
+   "category": "home_assistant",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Zone node outputs data when a configured entity enters or leaves one of the defined zones in Home Assistant. Zones are geographical areas you define in Home Assistant, and this node can trigger automations based on whether entities (like phones or trackers) enter or exit these zones.",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "version": {},
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "entities": {
+     "value": [
+      ""
+     ],
+     "required": true
+    },
+    "event": {
+     "value": "enter"
+    },
+    "zones": {
+     "value": [
+      ""
+     ],
+     "required": true
+    },
+    "exposeToHomeAssistant": {},
+    "haConfig": {}
+   }
+  },
+  {
+   "type": "ha-binary-sensor",
+   "title": "binary sensor",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "version": {},
+    "state": {
+     "value": "payload"
+    },
+    "stateType": {
+     "value": "msg"
+    },
+    "available": {
+     "value": "true"
+    },
+    "availableType": {
+     "value": "bool"
+    },
+    "attributes": {
+     "value": []
+    },
+    "inputOverride": {
+     "value": "allow"
+    },
+    "outputProperties": {
+     "value": []
+    }
+   }
+  },
+  {
+   "type": "ha-button",
+   "title": "button",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "outputs": {
+     "value": 1
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "string",
+       "valueType": "entityState"
+      },
+      {
+       "property": "topic",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "triggerId"
+      },
+      {
+       "property": "data",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "entity"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "ha-number",
+   "title": "number",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "inputs": {
+     "value": 0
+    },
+    "outputs": {
+     "value": 1
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "mode": {
+     "value": "listen"
+    },
+    "value": {
+     "value": "payload"
+    },
+    "valueType": {
+     "value": "msg"
+    },
+    "available": {
+     "value": "true"
+    },
+    "availableType": {
+     "value": "bool"
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "value"
+      },
+      {
+       "property": "previousValue",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "previousValue"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "ha-select",
+   "title": "select",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "inputs": {
+     "value": 0
+    },
+    "outputs": {
+     "value": 1
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "mode": {
+     "value": "listen"
+    },
+    "value": {
+     "value": "payload"
+    },
+    "valueType": {
+     "value": "msg"
+    },
+    "available": {
+     "value": "true"
+    },
+    "availableType": {
+     "value": "bool"
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "value"
+      },
+      {
+       "property": "previousValue",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "previousValue"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "ha-sensor",
+   "title": "sensor",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "version": {},
+    "state": {
+     "value": "payload"
+    },
+    "stateType": {
+     "value": "msg"
+    },
+    "available": {
+     "value": "true"
+    },
+    "availableType": {
+     "value": "bool"
+    },
+    "attributes": {
+     "value": []
+    },
+    "inputOverride": {
+     "value": "allow"
+    },
+    "outputProperties": {
+     "value": []
+    }
+   }
+  },
+  {
+   "type": "ha-switch",
+   "title": "switch",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "inputs": {
+     "value": 0
+    },
+    "outputs": {
+     "value": 2
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "enableInput": {
+     "value": false
+    },
+    "outputOnStateChange": {
+     "value": false
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "outputType",
+       "propertyType": "msg",
+       "value": "state change",
+       "valueType": "str"
+      },
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "string",
+       "valueType": "entityState"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "ha-text",
+   "title": "text",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "inputs": {
+     "value": 0
+    },
+    "outputs": {
+     "value": 1
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "mode": {
+     "value": "listen"
+    },
+    "value": {
+     "value": "payload"
+    },
+    "valueType": {
+     "value": "msg"
+    },
+    "available": {
+     "value": "true"
+    },
+    "availableType": {
+     "value": "bool"
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "value"
+      },
+      {
+       "property": "previousValue",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "previousValue"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "ha-time-entity",
+   "title": "time",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "WARNING",
+   "inputs": 0,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "version": {},
+    "debugenabled": {
+     "value": false
+    },
+    "inputs": {
+     "value": 0
+    },
+    "outputs": {
+     "value": 1
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "required": true
+    },
+    "exposeAsEntityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "mode": {
+     "value": "listen"
+    },
+    "value": {
+     "value": "payload"
+    },
+    "valueType": {
+     "value": "msg"
+    },
+    "available": {
+     "value": "true"
+    },
+    "availableType": {
+     "value": "bool"
+    },
+    "outputProperties": {
+     "value": [
+      {
+       "property": "payload",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "value"
+      },
+      {
+       "property": "previousValue",
+       "propertyType": "msg",
+       "value": "",
+       "valueType": "previousValue"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "ha-update-config",
+   "title": "update config",
+   "category": "home_assistant_entities",
+   "module": "node-red-contrib-home-assistant-websocket",
+   "color": "#41BDF5",
+   "description": "The Update Config node allows you to update the configuration of entities within Home Assistant. This node is used for dynamically adjusting the settings of entities, ensuring they stay in sync with your automation requirements.",
+   "inputs": 1,
+   "outputs": 1,
+   "fields": {
+    "name": {
+     "value": ""
+    },
+    "server": {
+     "value": "",
+     "ref": "server",
+     "required": true
+    },
+    "entityConfig": {
+     "value": "",
+     "ref": "ha-entity-config",
+     "optional": true
+    },
+    "version": {},
+    "outputProperties": {
+     "value": []
+    }
+   }
+  }
+ ]
+}

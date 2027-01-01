@@ -1,7 +1,202 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
-# Unreleased
+# 0.18.3-rc.7
+
+RC7 is [rc.6](#0183-rc6), which was prepared but never released, and everything on `LG/dev` since: values that an event changes show at once, new nodes start in the mode that suits them, widgets are easier to wire and edit, a trace records a graph that the host runs as a copy, and large graphs step and compile faster.
+
+**Upgrading.** Saved graphs keep their types, slots, modes, timing and results. Coming from rc.5, read the [table of rc.6](#0183-rc6) too. These defaults changed since rc.6:
+
+| Now | As before with |
+|---|---|
+| In a new graph, a value that an event changes shows at once | `LiteGraph.Execution.AlwaysValues` = `next-step` |
+| New nodes that only read start On Request, and nodes that only react to events On Event | Set the mode on the node |
+| Booleans on nodes are switches | `LiteGraph.Widget.ToggleStyle` = `classic` |
+| A click outside a value editor applies and closes it | `LiteGraph.Canvas.ValueEditorClickOutside` = `stay` |
+| A node you add by hand is selected | `LiteGraph.Canvas.SelectAddedNode` off |
+| A constant or control added from an input takes its value | `LiteGraph.Canvas.NewNodeTakesValue` off |
+
+* **Always mode gives the new value at once.** When an event changes a value in the middle of a step, every reader after that gets the new one, so a running total in a loop is right in any mode. [Guide](docs/guide.md#when-a-changed-value-shows) · [Record](agents/executions/2027-01-01-always-mode-and-default-modes.md)
+  * Data Store, Stepper and Semaphore show their value in the action; calculations set to Always run again before an event reads them.
+  * **For new graphs.** Graphs saved before keep their timing and results. Choose per graph with **Values in Always mode** in Options or `graph.setAlwaysValues()`, or for all graphs with the setting `LiteGraph.Execution.AlwaysValues`.
+  * For your own nodes: `holds` with a `publishHeld()` method.
+* **New nodes start in the mode that suits them.** Nodes that only read (Get Property, Object Keys, Object, the DOM selectors, Palette, the mesh makers) start On Request, and nodes that only react to events (Sequence, Call Event, Custom Event, the MIDI and file nodes) start On Event. Saved nodes keep their mode. [The rule](docs/guide.md#declaring-a-nodes-execution-needs)
+* Fixed: `LiteGraph.declareNodeExecution` was ignored for a class with its own `def.execution`. It adds to it now.
+* Fixed: replacing an old node type keeps its Always mode. The new type's default mode took its place.
+* Fixed: in a partly compiled graph an event could run a compiled node, such as a subgraph, a second time in one step.
+* **Widget inputs are quicker to wire.** [Guide](docs/guide.md#automatic-input-widgets) · [Record](agents/executions/2027-01-01-widget-input-editing.md)
+  * Drop a link on a widget without a socket: it gets an input and is connected. Setting `LiteGraph.Canvas.LinkDropOnWidget` (off; on in the example editor).
+  * A constant or control added from an input starts with the value the input had. Setting `LiteGraph.Canvas.NewNodeTakesValue` (on). Node types declare it with `static outputProperties`.
+  * Fixed: a connected widget showed "undefined" until its source ran. It shows the value of a constant at once, and otherwise only its name.
+* **Booleans are switches** on nodes, in Details and in the popup, where one click applies it. Setting `LiteGraph.Widget.ToggleStyle` (`switch`; `classic` is as before). Fixed: **OK** in the boolean popup saved the text "on" instead of true or false.
+* **A node you add by hand is selected.** Setting `LiteGraph.Canvas.SelectAddedNode` (on). Nodes added by code are not.
+* **One value editor everywhere.** Every popup that edits a value has the same look, and a click outside applies and closes it (`LiteGraph.Canvas.ValueEditorClickOutside`); before, it stayed open. It also follows `LiteGraph.dialog_close_on_mouse_leave` now, as other dialogs do. Text fields no longer explain the Enter keys; the **Apply** button's tooltip names the shortcut.
+* **A loop that reads an old value is reported.** A running sum kept in a Data Store gave a wrong total without a word: in Always mode the store shows its new value only in the next step, in graphs saved before this version. [Guide](docs/guide.md#a-value-kept-from-round-to-round) · [Record](agents/executions/2026-12-31-loop-held-values.md)
+  * `graph.checkExecution()` and the Problems panel report it (`stale-in-loop`) for Data Store, Stepper and Semaphore, with a fix that sets the node to On Request in one undo step. Results of existing graphs do not change.
+  * Your own node types can declare it: `execution: { holds: true }`.
+  * Fixed: a running sum through an On Request node gave the right total but was reported as a cycle in every round.
+* **Fixed: compiling a long row of On Request nodes could freeze or fail.** With a node that cannot be compiled at its end, a row of 1000 took 34 seconds and now takes 0.05; a row of 10,000 overflowed the call stack. Which nodes compile, and their results, are the same. [Record](agents/executions/2026-12-31-compile-long-rows.md)
+* **More Math nodes compile:** Add, Multiply, Sine, Round, Equal and the other nodes with one operation (30 types). A step of a graph made of them takes about a quarter of the time in the compiled stepper, which left them to the engine before. [Record](agents/executions/2026-12-31-plain-code-comparison.md)
+* **Performance suite:** `bun run bench -- --filter jobs` runs five jobs as plain code and as graphs, and shows how many times the plain code's time a graph takes. [Guide](tools/bench/README.md#jobs-against-plain-code)
+* **Faster: rows of bypassed nodes, and On Request nodes beside nodes that cannot compile.** Values are the same. [Record](agents/executions/2027-01-01-bypassed-rows-and-engine-readers.md)
+  * A step pulled a whole row of bypassed nodes again at each of them. It now looks only at where the row's data comes from: a row of 1000 steps about 70 to 100 times faster, and the time grows with the length, not with its square.
+  * In the compiled stepper, a node without a compiled form kept every On Request node behind it on the engine. They compile now: such rows step 3 to 10 times faster. The runner's compiled option gains the same.
+* **Two settings for large graphs, both off.** [Guide](docs/guide.md#running-only-what-is-needed) · [Record](agents/executions/2027-01-01-skip-unchanged-and-pure-on-request.md)
+  * `LiteGraph.Execution.SkipUnchanged`: a step does not look at On Request nodes that nothing before them changed. Code that writes `node.properties` or `node.mode` directly then has to call `LiteGraph.ExecutionEngine.touch(node)`.
+  * `ExecutionEngine.runPureOnRequest(graph)`: pure nodes run only when something reads them, and the document keeps its modes.
+  * In the runner: `RUNNER_SKIP_UNCHANGED=1` and `RUNNER_ON_REQUEST=1`.
+* **`bun run bench:bytes` is steady.** Each case runs in a process of its own, and the same code gives the same bytes. [Guide](tools/bench/README.md#reading-the-results)
+* **Performance suite: growing graphs.** `bun run bench -- --filter growth` runs the same work on 100 to 10,000 nodes and shows how its time grows, as a table and as charts. [Guide](tools/bench/README.md#growing-graphs)
+* **Trace a graph that the host runs as a copy.** [Guide](docs/guide.md#tracing-a-run) · [Record](agents/executions/2026-12-31-trace-running-copy.md)
+  * In an engine such as nunuStudio, Play runs a copy of the document, so the Trace panel stayed empty. The host sets `graph.isRunningCopy = (other) => boolean`, and `ExecutionTrace` records the copy too, under the same paths.
+  * Setting `LiteGraph.Trace.RunningCopies` (on), in code the option `copies`. Without the hook nothing changes.
+
+# 0.18.3-rc.6
+
+RC6 is everything on `LG/dev` since rc.5: a faster engine, editor and runner; panels to edit many nodes, find problems and trace runs; events by name and pause; 29 everyday nodes; ComfyUI, FBP and glTF graphs beside the other editors; and a separate runner for Node-RED flows.
+
+**Upgrading.** Saved graphs keep their types, slots and results. These defaults changed, and each has a setting that brings the old one back:
+
+| Now | As before with |
+|---|---|
+| Alt + drag clones a node | `LiteGraph.Canvas.AltDragClone` off |
+| Sockets have the colour of their type | `LiteGraph.Canvas.SlotTypeColors` off |
+| Live mode shows nodes with controls | `LiteGraph.Canvas.LiveShow` = `displays` |
+| Search puts basic nodes first | `LiteGraph.Search.CommonFirst` off |
+| The example runner keeps a spare worker (about 57 MB) | `RUNNER_SPARE_WORKERS=0` |
+
+For code around the library: entries in `graph.history` share their parts, so copy one before changing it, and the example runner refuses nodes of other editors by name.
+
+* **Faster engine, editing and drawing.** Saved graphs, results and hooks are unchanged. In Node.js a step costs about 1.4 times less, an event delivery 1.9 times, loading a graph 1.9 times and undo 4.3 times; adding or removing a node no longer sorts the whole graph. In Firefox a redraw is 1.1 to 1.3 times faster and a pointer move 2.8 times. [Record](agents/executions/2026-12-30-performance-follow-up.md) · [What is next](agents/plans/2026-12-30-performance-next.md)
+  * **Fixed: a saved graph of more than 1000 nodes lost the rest when it was loaded**, and saving it made that permanent. Loading now ignores `LiteGraph.MAX_NUMBER_OF_NODES`, which still limits nodes added by code.
+  * **Undo** keeps one copy of what did not change: at 1000 nodes an entry takes 10 kB instead of 901, and an undo and redo with 40 entries behind them 49 ms instead of 642. Recording an edit takes about 15% longer. Entries in `graph.history` read as before, but they share their parts: copy one before changing it. Undo keeps the `graph.history` object; it used to replace it.
+  * Fixed: a value a node changed in place could change the undo entries before it too.
+  * Fixed: reading data through thousands of nodes in a row overflowed the call stack.
+  * Links that are off screen cost less to skip: with 5000 nodes the library's share of a frame goes from 3.1 to 1.8 ms.
+  * Fixed: reading data through paths that split and rejoin took twice as long with every layer.
+  * Fixed: `LiteGraph.getTime()` returned nothing where there is no `performance`.
+  * `graph._nodes_in_order` and `node.order` are computed when they are read. Code that replaces `updateExecutionOrder` or `computeExecutionOrder` is still called on every change.
+* **Step rates.** `graph.start(0, { rate: 60 })` steps a graph at a steady rate, and `graph.setStepRate()` changes it. Presets 240, 180, 120, 90, 72, 60 and 30, `"max"`, or `"auto"`, which takes the lowest preset at which no Timer or Delay loses a tick. Without a rate nothing changes. [Guide](docs/guide.md#step-rate) · [Record](agents/executions/2026-12-31-step-rates-and-compile-scope.md)
+* **Compile a pack, a type or a whole graph:** `createCompiledStepper(graph, { include, exclude })`. [Guide](docs/guide.md#compiled-graphs)
+* **Runner:**
+  * **A spare worker is ready by default:** a workflow opens in about 40 ms instead of 300, for about 57 MB more memory on Node.js. `RUNNER_SPARE_WORKERS=0` turns it off.
+  * `RUNNER_STEP_RATE` sets the steps per second, and the page has a selector for the open graph. The default, `max`, is as before; 60 more than halves the CPU of a busy or idle graph.
+  * `RUNNER_COMPILED=1` runs what only computes as compiled code, with the same values: about half the CPU per step for 1000 numeric nodes on Node.js and a quarter on Bun. It also takes `graph` or a list of types and packs. Compiled nodes do not report their status. Default off.
+  * `bun run build:runner` makes one executable of the runner with Bun (experimental). [Kinds](docs/development.md#runner-executable)
+* **Performance suite.** `bun run bench` measures the engine, model, canvas and runner in Node.js, Bun, compiled binaries and Firefox, and compares with any commit. `bun run bench:report` writes the last result and the trend as a page. The local CI has `--perf`, which checks allocations, and `--bench`, which times against the last release. [Guide](tools/bench/README.md)
+* **Security:** `ws` 8.23.4 for the example runner and the optional network nodes. It fixes four ways a remote peer could exhaust or crash the process. The core has no dependencies. [Record](agents/executions/2026-12-31-ws-security-update.md)
+
+* **Edit many nodes, keep values, find problems, trace runs.** [Guide](docs/guide.md#panels) · [Record](agents/executions/2026-12-30-tool-panels-and-trace.md) · Demo: *Edit many, find problems, trace a run*
+  * **Selection Inspector** (Alt+I): one panel for several selected nodes, groups and reroutes. It marks values that differ and changes all of them in one undo step.
+  * **Node Presets:** save a node's values under a name and apply them to other nodes of its type. A node type can bring its own (`static presets`).
+  * **Settings Profiles:** save your settings under a name, switch between sets, and share them as files. Switching keeps what you had changed.
+  * **Problems Panel** (Alt+P): the document's errors, warnings and notes, with a way to each node and the fixes on offer.
+  * **Execution Trace** (Alt+T): which nodes ran, how often, how long and in what order. In code, also without a canvas: `new ExecutionTrace(graph)`.
+  * Each one is a bundled extension you can switch off. `closePanels()` closes these panels too; the missing-nodes report is one of them now.
+  * **Fixed:** in the editor, a problem with a node's data that came before the first look at `graph.diagnostics` was missing from it, and `graph.callEvent` could miss its receivers.
+
+* **Run Node-RED flows.** [README](apps/node-red-runner/README.md) · [Record](agents/executions/2026-12-30-node-red-runner.md)
+  * New app `apps/node-red-runner/`: a command that runs a Node-RED flow, or the Node-RED nodes of a LiteGraph file, with the Node-RED you have installed.
+  * Run it with Node. On Bun, Node-RED loses context without a message, so the runner refuses to start there (`--allow-bun` lifts it).
+  * Node types run only when `--allow` names them.
+
+* **glTF behaviour graphs (KHR_interactivity).** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-khr-interactivity-format.md)
+  * New format `khr-interactivity` in the optional interop module: open, edit and save the behaviour graph of a `.gltf` file. An unchanged file is written back equal. The nodes do not run.
+  * Every operation of the specification can be created in `apps/compat/`, or in code with `khrInteractivityPalette()`.
+  * Writing keeps the rules of the format: it sorts the nodes, gives every input a value or a type, makes new variables and events, and reports wires that glTF does not allow and inputs it had to repair.
+
+* **Node-RED flows without positions keep their wires.** Nodes that a script wrote without `x` and `y` were read as configuration nodes, and saving the flow lost their wires. They are arranged in columns now.
+
+* **Large graphs paste fast.** Inserting nodes computes the execution order once instead of after every wire: 2,134 nodes with 2,740 wires took 21 s and now take 0.4 s. `graph.updateExecutionOrder()` inside a callback of an insert waits until its end.
+  * Fixed: nodes pasted without wires into a graph that already had nodes did not run until its next change.
+  * Fixed: a graph of another editor with more nodes than `LiteGraph.MAX_NUMBER_OF_NODES` was pasted in part. It is now refused, and the message names the setting.
+
+* **For hosts: references to scene objects, and packs that leave nothing behind.** [Guide](docs/guide.md#hosting-a-graph-in-an-engine) · [Record](agents/executions/2026-12-30-host-stage2.md)
+  * A property can declare what it points at in the host (`reference: "<kind>"`, `LiteGraph.registerReferenceKind`). `graph.checkReferences()` and `graph.diagnostics` report the broken ones, `node.getReference(name)` looks one up, and `graph.remapReferences(kind, map)` renames them in one undo step.
+  * `insertFragment` and `insertDefinition` take `references` to rename while inserting. New events `fragment-inserting` (can change or cancel a paste) and `fragment-inserted`.
+  * The `setup(ctx)` of a pack registers phases, capabilities, value types, panel editors, search providers, link styles and more through `ctx`; unregistering the pack removes them.
+
+* **FBP graphs (NoFlo) among the other editors.** [Guide](docs/guide.md#graphs-of-other-node-editors) · [Record](agents/executions/2026-12-30-fbp-format.md)
+  * New format `fbp` in the optional interop module: paste, open, edit, copy and save graph JSON. An unchanged file is written back equal.
+  * Initial packets are properties. Renaming or copying a process updates the wires, groups and exported ports that name it.
+
+* **Events by name, lifecycle events and pause.** [Guide](docs/guide.md#events-by-name) · [Record](agents/executions/2026-12-30-lifecycle-and-named-events.md)
+  * New nodes: Custom Event, Call Event, Event Dispatcher and Bind Event call and bind events by name, also from inside a subgraph. On Tick, On Stop, On Pause and On Resume join On Start.
+  * New: `graph.callEvent(name, values)`, `graph.pause()`, `graph.resume()`, `graph.paused`, the events `graph-paused` and `graph-resumed`, and the node hook `onBeforeStop`. The status chip in the editor has Pause and Resume.
+  * Audio nodes had `onPause` and `onUnpause`, and nothing called them; pausing the graph now pauses them.
+  * New demo: *Goal: events by name and a dispatcher*.
+
+* **Operator nodes from one table, open to packs.** [Guide](docs/node-packs.md#one-node-many-operators) · [Record](agents/executions/2026-12-30-operator-nodes.md)
+  * New `LiteGraph.OperatorFamily` and `LiteGraph.OperatorNode`: a pack lists its operators once and gets the property, its list on the node, the title and search words. `family.extend(...)` builds on a built-in node under a type of your own.
+  * Operation, Condition, Compare * and Vector Operation use them. Saved graphs, operators and results are unchanged. Their settings now have tooltips, and a new Operation node is wide enough for its title.
+  * Fixed: Condition and Compare * described A and B as numbers only; they take any value.
+  * Condition, Compare * and Vector Operation report an unknown operator once, when it is set or loaded.
+  * Search reads the operators of a node class from its base class too.
+
+* **The example runner refuses nodes of other editors by name.** [Decision](agents/memories/decisions/0017-library-and-separate-implementations.md)
+  * A workflow with Node-RED, ComfyUI or other foreign nodes, also inside a subgraph, is refused with a list such as *node-red: function (node 2)*. Before, the message was only "Unknown node type". No setting allows them: each foreign system gets a runner of its own.
+  * The C# port moved from `csharp/` to `apps/csharp/`. It is unmaintained and not part of the package.
+
+* **ComfyUI workflows beside the other editors.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-comfyui-format.md)
+  * New format `comfyui` in the optional interop module: paste, open, edit, copy and save workflows of versions 0.4 and 1. An unchanged workflow is written back equal.
+  * Build workflows in `apps/compat/` from the node list of your own ComfyUI (`/object_info`), loaded as a file or fetched with `lg palette comfyui <address>`. Choices are menus; a missing model or wire is marked.
+  * Node lists loaded from files are kept in the browser (`InteropWorkbench` option `lists`).
+  * Foreign nodes that are off or bypassed look so (`LiteGraph.Interop.HostLook`).
+  * With `LiteGraph.Interop.PasteDetection` on, Ctrl+V now recognises a ComfyUI workflow. Dropped workflow files open as before.
+
+* **Other editors' graphs: reuse nodes, more node lists, safer copies.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-28-compatibility-editor-reuse.md)
+  * **Keep in the node list:** any selected nodes of any format become an entry you can place again. In code: `Interop.keep`.
+  * **Seven more Node-RED lists** in `apps/compat/`, turned on as needed: Dashboard, Home Assistant, InfluxDB, Cron plus, Moment, Email, Random. The report offers the list a pasted flow needs.
+  * **Look:** these nodes have a strip in the other editor's colour and a mark when a needed setting is missing (`LiteGraph.Interop.HostLook`, on).
+  * **Copy:** `LiteGraph.Interop.CopyAsHost` (off; on in `apps/compat/`) makes Ctrl+C give the other editor's own text. `copyInteropText` does it from a button.
+  * **Safer writing:** `Interop.write(…, {verify: true})` reads its text again and reports what did not come back; a credential typed in here is named before it leaves. In a complete Node-RED file, nodes join the tab of the nodes they are wired to.
+  * The page keeps the graph, kept nodes and chosen lists in the browser, and has **New** (undoable).
+  * Changed: nodes whose editor stores no size are at least 110 wide. A field that only looks like a credential, such as Email's `token` setting with its default, is no longer emptied.
+
+* **Search puts basic nodes first.** [Guide](docs/guide.md) · [Record](agents/executions/2026-12-26-search-basic-nodes.md)
+  * *num* lists Number and Const Number before Length, and *text*, *list*, *set* and *get* lead with Const String, Const Array and Variable. An exact title stays first; favourites and nodes you use often can still win.
+  * Setting `LiteGraph.Search.CommonFirst` (on). The weight is `common` in `nodeSearch.configure({weights})`; the `strict` preset sets it to 0.
+  * A node type declares it with `static def = { common: 1 }` (a primitive) or `0.25` (an everyday node), or `LiteGraph.declareNodeSearch(types, { common })`.
+  * *greater*, *less*, *gt*, *lt*, *gte*, *lte* and *neq* list the comparison of that name first. *greater* and *less* listed Compare first.
+
+* **Build Node-RED flows here.** [Guide](docs/guide.md#create-nodes-of-another-editor) · [Record](agents/executions/2026-12-25-compatibility-editor.md)
+  * New page `apps/compat/`: pick Node-RED nodes from their own list, set and wire them, and save a file that Node-RED runs. The nodes do not run in LiteGraph.
+  * `InteropWorkbench` in the optional interop module puts the same toolbar, node list and inspector into your own page.
+  * `Interop.addPalette`, `paletteTypes`, `paletteType`, `onChange` and `create`; `Interop.write(graph, {format, complete: true})` writes a whole file instead of nodes to paste.
+  * `lg palette node-red <folder or address>` makes the node list of any pack. `--hide <type>` keeps a node out of view.
+  * A pasted Node-RED flow gets the right inputs for node types on a loaded list, instead of guessed ones. An edited `outputs`, `name` or the rules of a Switch change the node at once.
+
+* **Editor feedback from nunuStudio, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback-2.md)
+  * Fixed: **Properties → varname** on a Variable threw `choices.map is not a function`, and the editor did not open. Choices of a property or prompt now take every shape LiteGraph allows: an array, an enum object (key shown, value stored), a function that returns one of those, or a built-in list name. `PanelBuilder.normalizeChoices` gives them as `{value, label}` and never throws. An enum whose `values` is a function opens a select too, and an enum object now preselects the stored value.
+  * **Alt + drag clones a node** and drags the copy, as in classic LiteGraph and ComfyUI; Shift as well keeps the copy's input links. Settings `LiteGraph.Canvas.AltDragClone` and `LiteGraph.Canvas.AltDragCloneKeepInputs`, both on. Before, it needed `LiteGraph.alt_drag_do_clone_nodes = true`, which only the demo editor set. The legacy flags now default to `null` (follow the settings); `true` or `false` still override them.
+  * Fixed: Alt + drag took two undo steps, and one more for each input link kept with Shift. The copy, its links and the drag are now one step.
+  * **Slots are coloured by type** (`LiteGraph.Canvas.SlotTypeColors`, on): the colour of the type's links, for the declared type or, on a slot of any type such as a Variable set to *any* or a Watch, the type of its link, else of its value. Unconnected slots are darker. A slot's `color_on` / `color_off` and `default_connection_color_byType` still win. Off gives the classic grey and green.
+  * **Socket hover card:** the slot name is larger. Before a value exists the card shows only the name, without "no value yet"; the plain tooltip drops that line too.
+  * Removed a leftover `console.warn` from the node Properties menu.
+
+* **Editor feedback, 24 December.** [Record](agents/executions/2026-12-24-editor-feedback.md) · [What is next](agents/plans/2026-12-24-everyday-nodes-and-live-mode.md)
+  * **Exposed properties can be taken back.** The Input, Output and Widget buttons in Details and in the node menu now remove what they added; **Expose all** removes everything once all is exposed. The property keeps its value. Slots and widgets of the node type itself stay. In code: `node.unexposeSlotValue`, `node.removePropertyWidget`.
+  * **Search:** in the orders A–Z, Category, Recently inserted and Most inserted, a node named what you typed comes first, then names that contain it (`LiteGraph.Search.StrongFirst`). *button* in Category order listed JSON Parse and Gamepad before Button.
+  * **Smallest size when resizing** (`LiteGraph.Node.ResizeLimit`: any size, keep sockets visible, keep all content visible), also per node in **Appearance → Smallest size** and Details.
+  * Details stays open and empty when its node is removed, and shows the next node you select (`LiteGraph.Panel.NodeRemoved`: `close` closes it, as before).
+  * The unsaved draft bar goes away after 3 edits (`LiteGraph.Editor.DraftBarEdits`). The draft is kept, and **Restore earlier draft…** in the canvas menu brings the bar back. Before, new edits overwrote it in storage after 2 seconds.
+  * Combo, Color and Inner Slider show in Live mode.
+  * Fixed: widgets of nodes drawn whole in Live mode (`flags.live`, `static live`) were nearly transparent.
+  * **Variables are easy to switch, rename and find.** The title of a Variable is its name: renaming the node switches it, with the names in use as suggestions. The node menu has **Variable** with those names and **Rename everywhere**, which reaches subgraphs in one undo step. Search offers *Get score* and *Set score* for each variable of the document (`LiteGraph.Search.Variables`).
+    * New `type` (any, number, string…), shared by every node of the variable; it sets which wires fit.
+    * New container *graph and its parents*: a subgraph uses the variable of the graph around it. `LiteGraph.Node.VariableScope` picks the container of new nodes; the default stays *all graphs*.
+  * **Live mode shows controls.** Nodes with something to operate, such as Const Number, Const Boolean, Const String and Counter, are drawn whole and work. An open document can show more nodes in Live mode than before: `LiteGraph.Canvas.LiveShow` set to `displays` gives the former rule, `marked` shows only nodes marked by hand. **Show in Live mode** on a node always wins.
+  * **Collapsed nodes** show the title, the value, both, or an editor: for all nodes with `LiteGraph.Node.CollapsedShow`, per node in **Appearance → When collapsed, show** and Details. An editor on a collapsed node that you renamed shows that name.
+  * **29 everyday nodes.** Lists: Unique Items, Flatten List, Number Range, Sum, Average, Smallest and Largest in List, Shuffle List, Pick Random. Text: Match Pattern, Replace Pattern, Repeat, Pad, Title Case, Base64 and URL encode and decode. Math: Logarithm, Exponential, Arctangent, Math Constant. Values: Now, Format Date, Date Difference, Unique Id. Events: On Start, Sample and Hold. Canvas: Note.
+    * The runner refuses the two pattern nodes unless started with `RUNNER_ALLOW_TYPES=@patterns`: a pattern can block it for a long time.
+  * Fixed: the arrow keys stopped on separators in menus.
+  * Fixed: a node's card stayed on the canvas after the node was removed.
+  * Fixed: Number, Knob, Button, Toggle, Horizontal Slider and Progress drew over the widgets added for their properties.
+
+* **Sockets are clicked where they are drawn.** A press took a 30 × 20 box around every socket, far more than its drawing; on a small node such as Sequence the boxes met in the middle and one press could hit an input and an output. Presses, right clicks, middle clicks and hover now use the drawn shape plus 2 units.
+  * `LiteGraph.Canvas.SlotHitMargin` sets that margin (0: exactly the drawing), `LiteGraph.Canvas.SlotHitMarginTouch` (6) the one for a finger. The areas where a dragged link can be dropped are unchanged.
+  * Fixed: a socket drawn over the resize corner started a resize. The nearest socket wins where areas overlap.
+  * `node.getSlotInPosition(x, y, margin)` takes a margin, and `node.getSlotDrawBounds(isInput, slot)` gives the box a slot is drawn in.
 
 # 0.18.3-rc.5
 

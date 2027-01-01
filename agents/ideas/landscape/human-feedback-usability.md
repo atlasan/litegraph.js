@@ -56,3 +56,12 @@ Direct human feedback with editor screenshots: tooltips, link drops, group title
 | HMD-13 | Symbol-aware node search |
 | HMD-14 | Unset socket values and hover card placement (bugs) |
 | [HMD-15](../cards/HMD-15-node-class-hierarchy.md) | Node families and class hierarchy |
+
+## Feedback of 2026-12-24 (nunuStudio LiteGraph Script)
+
+Direct human feedback while testing the vendored editor in nunuStudio. The fixes are in the [record](../../executions/2026-12-24-editor-feedback-2.md); the wish below is an idea only.
+
+| Idea | Consideration |
+|---|---|
+| HMD-19 | Property choices crash, Alt + drag clone, slot type colours, socket card name (done) |
+| [HMD-20](../cards/HMD-20-copy-values-out.md) | Copy values and data packs out of a graph in view-only and Live mode |

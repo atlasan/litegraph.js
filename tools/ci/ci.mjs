@@ -12,7 +12,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   HELP, CORE_STEPS, EXTRA_STEPS, checkStep, ciPackageManager, REPORT_SCHEMA, UsageError, parseArgs, parseJest, parseNodeTest, parseBrowser, parseExecutionParity, parseBunTest,
-  parseAudit, parseComfy, parseFresh, runId, summaryLine, overallResult, renderMarkdown, commentCommand,
+  parseAudit, parseBench, parseComfy, parseNodeRed, parseFresh, runId, summaryLine, overallResult, renderMarkdown, commentCommand,
   githubCommand, githubState, shellQuote, repositoryRoot,
 } from './core.mjs';
 
@@ -187,7 +187,7 @@ export async function runOne({ ref, extras = [], keep = null, root = repositoryR
     return { exitCode, counts };
   });
 
-  for (const name of extras) await runStep(name, (log, step) => EXTRA[name]({ checkout, env, log, root, tmp, step, report, localBuild }));
+  for (const name of extras) await runStep(name, (log, step) => EXTRA[name]({ checkout, env, log, root, tmp, step, report, localBuild, runDir }));
 
   report.finishedAt = new Date().toISOString();
   report.durationMs = Date.now() - started;
@@ -258,7 +258,8 @@ const EXTRA = {
     fs.cpSync(source, target, { recursive: true, filter: (file) => !file.startsWith(path.join(source, 'node_modules')) });
     fs.symlinkSync(path.join(source, 'node_modules'), path.join(target, 'node_modules'), 'dir');
     let exitCode = 0;
-    for (const probe of ['probe_subgraphs.mjs', 'probe_subgraph_content.mjs']) {
+    for (const probe of ['probe_subgraphs.mjs', 'probe_subgraph_content.mjs', 'probe_interop_format.mjs']) {
+      if (!fs.existsSync(path.join(target, probe))) continue; // an older commit
       const code = await exec([NODE, '--experimental-strip-types', '--no-warnings', probe], { cwd: target, env, log });
       exitCode ||= code;
     }
@@ -267,16 +268,54 @@ const EXTRA = {
     return { exitCode, counts };
   },
 
+  async nodered({ checkout, env, log, root }) {
+    const packages = path.join(root, 'experiments', 'foreign-packs', 'work', 'node_modules');
+    if (!fs.existsSync(path.join(packages, 'node-red'))) {
+      fs.appendFileSync(log, `skipped: ${packages} has no node-red (git-ignored; see the README there)\n`);
+      return { skip: 'experiments/foreign-packs/work has no node-red' };
+    }
+    const folder = path.join(checkout, 'experiments', 'foreign-packs');
+    if (!fs.existsSync(path.join(folder, 'check-authored.cjs'))) return { skip: 'this commit has no Node-RED check' };
+    fs.mkdirSync(path.join(folder, 'work'));
+    fs.symlinkSync(packages, path.join(folder, 'work', 'node_modules'), 'dir');
+    let exitCode = 0;
+    for (const script of ['author-flows.mjs', 'check-authored.cjs']) exitCode ||= await exec([NODE, script], { cwd: folder, env, log });
+    const live = 'tools/tests/node-red-runner.test.mjs';
+    if (fs.existsSync(path.join(checkout, live))) exitCode ||= await exec([NODE, '--test', live], { cwd: checkout, env: { ...env, NODE_RED_DIR: path.join(packages, 'node-red') }, log });
+    const counts = parseNodeRed(fs.readFileSync(log, 'utf8'));
+    return { exitCode: exitCode || (counts ? 0 : 1), counts };
+  },
+
   async bun({ checkout, env, log, report }) {
     if (!report.versions.bun) { fs.appendFileSync(log, 'skipped: bun is not installed\n'); return { skip: 'bun not installed' }; }
-    let exitCode = await exec(['bun', 'test', '--isolate', 'tools/tests'], { cwd: checkout, env, log });
+    let exitCode = await exec(['bun', 'test', '--isolate', '--timeout', '60000', 'tools/tests'], { cwd: checkout, env, log });
     const counts = parseBunTest(fs.readFileSync(log, 'utf8')) ?? {};
     const launcher = await exec(['bun', 'tools/lg/lg.mjs', 'version'], { cwd: checkout, env, log });
     counts.launcher = launcher === 0 ? 'ok' : 'FAIL';
     exitCode ||= launcher;
     return { exitCode, counts };
   },
+
+  async perf({ checkout, env, log }) {
+    if (!hasSuite(checkout)) return { skip: 'this commit has no performance suite' };
+    const exitCode = await exec([NODE, BENCH, '--bytes', '--check'], { cwd: checkout, env, log });
+    return { exitCode, counts: parseBench(fs.readFileSync(log, 'utf8')) };
+  },
+
+  // times depend on what else the machine does, so this step informs and never fails a run
+  async bench({ checkout, env, log, runDir }) {
+    if (!hasSuite(checkout)) return { skip: 'this commit has no performance suite' };
+    const tag = spawnSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD^'], { cwd: checkout, encoding: 'utf8' });
+    if (tag.status !== 0) return { skip: 'no release tag before this commit' };
+    const ref = tag.stdout.trim(), json = path.join(runDir, 'bench.json');
+    const exitCode = await exec([NODE, BENCH, '--targets', 'node:src', '--ref', ref, '--rounds', '3', '--fail-over', '1.3', '--json', json], { cwd: checkout, env, log });
+    if (fs.existsSync(json)) await exec([NODE, BENCH, '--report', json, '--html', path.join(runDir, 'bench.html')], { cwd: checkout, env, log });
+    return { exitCode, counts: parseBench(fs.readFileSync(log, 'utf8'), ref) };
+  },
 };
+
+const BENCH = 'tools/bench/run.mjs';
+const hasSuite = (checkout) => fs.existsSync(path.join(checkout, BENCH));
 
 export function collectVersions() {
   return {

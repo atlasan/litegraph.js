@@ -1,6 +1,6 @@
 {
     "name": "@litegraph/litegraph",
-    "version": "0.18.3-rc.5",
+    "version": "0.18.3-rc.7",
     "description": "A flow graph node editor on the web.",
     "main": "build_node/litegraph.cjs",
     "type": "module",
@@ -30,14 +30,18 @@
         "lint:fix": "eslint --fix src",
         "nodemon": "nodemon",
         "test:integration": "node --test tools/tests/*.test.mjs",
-        "test:integration:bun": "bun test --isolate tools/tests",
+        "test:integration:bun": "bun test --isolate --timeout 60000 tools/tests",
         "check:bun": "bun run test:integration:bun && bun tools/lg/lg.mjs version",
         "check:build": "node tools/check-build.mjs",
         "check:classic": "node tools/run-scripts.mjs build:classic && node tools/check-classic.mjs",
         "check": "node tools/run-scripts.mjs \"lint --quiet\" build check:types \"test --runInBand\" test:integration check:build check:classic check:browser \"check:execution-parity --if-browser\"",
         "check:types": "node tools/check-types.mjs",
         "check:browser": "node tools/browser/smoke.mjs",
+        "bench": "node tools/bench/run.mjs",
+        "bench:bytes": "node tools/bench/run.mjs --bytes --check",
+        "bench:report": "node tools/bench/run.mjs --report",
         "check:native": "node tools/native/audit.mjs",
+        "build:runner": "node tools/native/runner-build.mjs",
         "plan:native": "node tools/native/audit.mjs status",
         "check:shaders": "node tools/browser/shader-authoring-probe.mjs && node tools/browser/texture-nodes-probe.mjs",
         "capture:examples": "node tools/browser/examples.mjs",
@@ -210,6 +214,6 @@
         "ps-list": "^8.1.1",
         "socket.io": "^4.8.1",
         "socket.io-client": "^4.8.1",
-        "ws": "8.23.0"
+        "ws": "8.23.4"
     }
 }

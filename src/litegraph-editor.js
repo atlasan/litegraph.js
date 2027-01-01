@@ -391,15 +391,31 @@ export class Editor {
             settings.define({ id: "LiteGraph.Editor.Autosave", name: "Keep a draft of the modified document and offer it after a reload", default: true });
             settings.define({ id: "LiteGraph.Editor.AutosaveDelay", name: "Draft autosave delay (ms)", default: 2000 });
         }
+        if (settings && !settings.has("LiteGraph.Editor.DraftBarEdits")) {
+            settings.define({ id: "LiteGraph.Editor.DraftBarEdits", name: "Hide the unsaved draft bar after this many edits", type: "number", default: 3, min: 0, max: 100, step: 1,
+                tooltip: "Working on puts the bar away; the draft stays in the canvas menu as Restore earlier draft. 0: the bar stays until you answer it." });
+        }
         if (settings && settings.get("LiteGraph.Editor.Autosave") === false) return;
         this.autosave = new DraftAutosave(this.graph, { storage, delay: settings?.get("LiteGraph.Editor.AutosaveDelay") ?? 2000 });
         const draft = this.autosave.load();
+        // new edits overwrite the draft: a copy is kept until it is restored or discarded
+        if (draft) this.autosave.keep(draft);
+        this.earlier_draft = draft ?? this.autosave.loadKept();
+        LiteGraph.menus?.register("canvas", (ctx) => (this.earlier_draft && !this.draft_bar && ctx?.canvas === this.graphcanvas ? [
+            null,
+            { content: "Restore earlier draft…", callback: () => this.offerDraftRestore(this.earlier_draft, { edits: 0 }) },
+        ] : null));
         this.autosave.start();
         if (draft) this.offerDraftRestore(draft);
     }
 
-    /** A small bar with Restore / Discard for a draft left from an earlier session. */
-    offerDraftRestore(draft) {
+    /**
+     * A small bar with Restore / Discard for a draft left from an earlier session. It goes away by
+     * itself after `edits` changes (setting `LiteGraph.Editor.DraftBarEdits`, 0: never); the draft
+     * is then in the canvas menu.
+     */
+    offerDraftRestore(draft, { edits = LiteGraph.settings?.get("LiteGraph.Editor.DraftBarEdits") ?? 3 } = {}) {
+        this._closeDraftBar?.();
         const bar = this.draft_bar = document.createElement("div");
         bar.className = "draft-restore";
         bar.style.cssText = "position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:10;background:#333;color:#ddd;border:1px solid #666;border-radius:4px;padding:6px 10px;font:13px Arial;white-space:nowrap;display:flex;align-items:center;gap:6px";
@@ -410,12 +426,21 @@ export class Editor {
             const element = document.createElement("button");
             element.className = "btn";
             element.textContent = label;
-            element.addEventListener("click", () => { onClick(); bar.remove(); this.draft_bar = null; });
+            element.addEventListener("click", () => { this._closeDraftBar(); onClick(); });
             bar.appendChild(element);
             return element;
         };
-        button("Restore", () => this.restoreDraft(draft));
-        button("Discard", () => this.autosave?.clear());
+        let made = 0;
+        const stop = edits > 0 ? this.graph.events.on("graph-changed", (event) => {
+            if (event.detail.kind !== "configure" && ++made >= edits) this._closeDraftBar();
+        }) : null;
+        this._closeDraftBar = () => { stop?.(); bar.remove(); this.draft_bar = null; this._closeDraftBar = null; };
+        const forget = () => { this.earlier_draft = null; this.autosave?.clearKept(); };
+        button("Restore", () => { this.restoreDraft(draft); forget(); });
+        button("Discard", () => {
+            forget();
+            if (!this.graph.isModified) this.autosave?.clear(); // else it holds the present work
+        });
         this.root.appendChild(bar);
         return bar;
     }
@@ -752,9 +777,9 @@ export class DraftAutosave {
     }
 
     /** @returns {{time: number, id: string, revision: number, doc: object}|null} the stored draft */
-    load() {
+    load(key = this.key) {
         try {
-            const draft = JSON.parse(this.storage?.getItem(this.key) ?? "null");
+            const draft = JSON.parse(this.storage?.getItem(key) ?? "null");
             return draft && typeof draft === "object" && draft.doc && Array.isArray(draft.doc.nodes) ? draft : null;
         } catch {
             return null;
@@ -765,6 +790,20 @@ export class DraftAutosave {
         if (this._timer) clearTimeout(this._timer);
         this._timer = null;
         try { this.storage?.removeItem(this.key); } catch { /* storage unavailable */ }
+    }
+
+    /** keeps a copy of an earlier session's draft, out of reach of save() */
+    keep(draft) {
+        try { this.storage?.setItem(this.key + ".earlier", JSON.stringify(draft)); } catch { /* storage full or unavailable: it stays in memory */ }
+    }
+
+    /** @returns {object|null} the draft keep() stored */
+    loadKept() {
+        return this.load(this.key + ".earlier");
+    }
+
+    clearKept() {
+        try { this.storage?.removeItem(this.key + ".earlier"); } catch { /* storage unavailable */ }
     }
 
     dispose() {

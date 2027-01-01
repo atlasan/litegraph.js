@@ -6,7 +6,39 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
-| 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merge, tag, push and PR wait for approval |
+| 2027-01-02 | [0.18.3-rc.7 release candidate](2027-01-02-release-rc7.md) | `43e49a2a`: replaces rc.6; version, milestone, full local CI pass; push, merge to `master` and tag wait for approval |
+| 2027-01-01 | [Always mode and default modes](2027-01-01-always-mode-and-default-modes.md) | A value that an event changes shows at once in new graphs; every built-in node starts in the mode that suits it |
+| 2027-01-01 | [Skipping what did not change, and pure nodes on request](2027-01-01-skip-unchanged-and-pure-on-request.md) | Two settings, off: a step passes by On Request nodes that nothing changed, and pure nodes run only when read while the document keeps its modes; both in the runner |
+| 2027-01-01 | [Bypassed rows, readers on the engine and steady budgets](2027-01-01-bypassed-rows-and-engine-readers.md) | Rows of bypassed nodes grow with their length; On Request nodes compile for a reader on the engine; each allocation case has its own process |
+| 2027-01-01 | [Editing around widget inputs](2027-01-01-widget-input-editing.md) | Links dropped on widgets, new nodes that take the input's value and are selected, one value editor |
+| 2027-01-01 | [Growing graphs in the performance suite](2027-01-01-growth-curves.md) | 35 curves from 100 to 10,000 nodes with a table and a chart; only a row of bypassed nodes grows with its square |
+| 2026-12-31 | [Compiling long rows](2026-12-31-compile-long-rows.md) | A row of 1000 On Request nodes froze the compiled stepper for 34 s, one of 10,000 overflowed the stack; both fixed, same nodes compiled |
+| 2026-12-31 | [Values that a loop changes and reads](2026-12-31-loop-held-values.md) | `checkExecution` reports a running value that a loop cannot refresh, with a fix; when held values should show is decision 0018 |
+| 2026-12-31 | [Jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) | Five jobs with a "times plain" column; the one-operation Math nodes compile, about 4 times faster than the engine |
+| 2026-12-31 | [Trace of a running copy](2026-12-31-trace-running-copy.md) | The trace also records the copy a host runs, such as nunuStudio's Play (`graph.isRunningCopy`) |
+| 2026-12-31 | [0.18.3-rc.6 release candidate](2026-12-31-release-rc6.md) | `9558cf83`: version, 20-file milestone, full local CI pass; never released, replaced by rc.7 |
+| 2026-12-31 | [Step rates, compile scope and runner executables](2026-12-31-step-rates-and-compile-scope.md) | Spare worker on by default, optional step rates with presets, compiling by type or pack, the runner as a Bun executable of three kinds |
+| 2026-12-31 | [WebSocket security update](2026-12-31-ws-security-update.md) | `ws` 8.23.4 throughout the tree; four advisories fixed, clean audit |
+| 2026-12-31 | [Open checks of the glTF format and the Node-RED runner](2026-12-31-interop-open-checks.md) | Repairs of invalid glTF graphs are reported; the runner refuses Bun, where Node-RED fails silently |
+| 2026-12-30 | [Performance follow-up](2026-12-30-performance-follow-up.md) | Lost nodes and deep pulls fixed, small undo entries, spare and compiled runner workers, performance in the local CI |
+| 2026-12-30 | [Performance suite and faster paths](2026-12-30-performance.md) | Suite for Node.js, Bun, compiled, Firefox and the runner; faster steps, edits, loading, undo and drawing; same results |
+| 2026-12-30 | [Tool panels and execution trace](2026-12-30-tool-panels-and-trace.md) | Selection inspector, node presets, settings profiles, Problems and Trace panels as five extensions; `ExecutionTrace` in the core (Q3, Q5, Q7) |
+| 2026-12-30 | [Node-RED runner](2026-12-30-node-red-runner.md) | Flows run with the installed Node-RED, types allowed by name; 22 of 22 comparable flows equal plain Node-RED 5.0.12 (C6) |
+| 2026-12-30 | [glTF behaviour graphs as an interop format](2026-12-30-khr-interactivity-format.md) | KHR_interactivity read, edited and written; published files come back equal; large pastes 50 times faster |
+| 2026-12-30 | [Host contract stage 2: references and packs](2026-12-30-host-stage2.md) | Properties declare what they point at in the host; packs take away all they registered (C1, B3) |
+| 2026-12-30 | [FBP graphs as an interop format](2026-12-30-fbp-format.md) | NoFlo's JSON graphs read, edited and written equal; 15 of 15 published graphs come back the same |
+| 2026-12-30 | [Lifecycle and named events, pause](2026-12-30-lifecycle-and-named-events.md) | Eight event nodes, `graph.callEvent`, `pause` and `resume` (FLW-05/06) |
+| 2026-12-30 | [Operator nodes from one table](2026-12-30-operator-nodes.md) | `OperatorFamily` and `OperatorNode` behind the four operator nodes and public for packs; behaviour compared before and after |
+| 2026-12-30 | [Decisions recorded, foreign nodes refused by the runner](2026-12-30-decisions-and-foreign-node-refusal.md) | Eight decisions answered; the example runner refuses nodes of other editors by name; rc.5 in `master`; C# port in `apps/csharp/` |
+| 2026-12-30 | [Open work closed](2026-12-30-open-work-closure.md) | Roadmap matched to git, install tag fixed, Alt + drag clone as one undo step, basic nodes first in search; every blocker in one table |
+| 2026-12-28 | [ComfyUI as an interop format](2026-12-28-comfyui-format.md) | Workflows read, edited and written equal; new ones built from the user's own `/object_info`; 165 of 165 checks with ComfyUI's schema on 41 real workflows |
+| 2026-12-28 | [Compatibility editor: reuse, more lists, safer copies](2026-12-28-compatibility-editor-reuse.md) | Nodes of every format can be kept and placed again; seven more Node-RED lists; host colours and missing-setting marks; copies checked by reading them again |
+| 2026-12-26 | [Basic nodes first in search](2026-12-26-search-basic-nodes.md) | Primitives and everyday nodes rank higher when the words match their name; one setting, one definition field |
+| 2026-12-25 | [Compatibility editor](2026-12-25-compatibility-editor.md) | Node-RED flows built here from its own node list; a real Node-RED loads and runs them. Foreign nodes still do not run in LiteGraph |
+| 2026-12-24 | [Editor feedback from nunuStudio](2026-12-24-editor-feedback-2.md) | Property choices of every shape (Properties menu crash), Alt + drag clone setting, slot colours by type, socket card name; spawn limit in nunuStudio |
+| 2026-12-24 | [Everyday nodes, variables and Live mode](2026-12-24-everyday-nodes-and-live-mode.md) | Variables with rename everywhere, types and a parents scope; 29 nodes; collapsed display choices; controls in Live mode |
+| 2026-12-24 | [Editor feedback](2026-12-24-editor-feedback.md) | Closer slot click areas, exact names first in search, removable exposed inputs and widgets, a smallest node size, removal and draft bar fixes; wider wishes planned |
+| 2026-12-23 | [0.18.3-rc.5 release candidate](2026-12-23-release-rc5.md) | `9740348b`: version, 20-file milestone, full local CI pass (ComfyUI 79/79); same bundle as nunuStudio `7a70cdc66` apart from the version; merged into `LG/dev` and, with PR #14, into `master`; tagged |
 | 2026-12-23 | [Text and number editors](2026-12-23-text-editors.md) | One value editor on the canvas and in Details; the Text node wraps, clips and has collapsed summaries; saved text keeps its look |
 | 2026-12-23 | [Mixed graphs](2026-12-23-mixed-graphs.md) | Graphs with events run their numeric parts compiled, the engine the rest; a fix for nodes activated after a bypass |
 | 2026-12-23 | [Compiled graphs: the public entry](2026-12-23-compiled-graphs.md) | `@litegraph/litegraph/compile`: plan, stepper with fallback, built-in forms, subgraphs; decision 0016 accepted |

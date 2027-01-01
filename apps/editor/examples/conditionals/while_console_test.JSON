@@ -92,7 +92,7 @@
     "sequenceCompact": true
    },
    "order": 3,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",
@@ -333,7 +333,7 @@
     "sequenceCompact": true
    },
    "order": 7,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",

@@ -43,7 +43,9 @@ export function showMissingNodesPanel(canvas, graph = canvas?.graph?.rootGraph ?
     panel.addDisposer(graph?.events?.on("configured", close));
     panel.addDisposer(() => {
         if (reportsByCanvas.get(canvas) === panel) reportsByCanvas.delete(canvas);
+        if (canvas.tool_panel === panel) canvas.tool_panel = null;
     });
+    canvas.tool_panel = panel; // one at a time with the other tool panels
     const describe = (entry) => {
         const pack = entry.pack
             ? `${escapeHtml(entry.pack.id)}${entry.pack.version ? "@" + escapeHtml(entry.pack.version) : ""} <i>(${escapeHtml(entry.pack.source === "stamp" ? "saved with the node" : entry.pack.source === "index" ? (entry.pack.installed ? "installed, not active" : "known pack, not installed") : "ComfyUI pack")})</i>`

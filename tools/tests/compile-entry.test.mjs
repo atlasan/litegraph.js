@@ -96,7 +96,7 @@ test('an edit makes the plan stale', () => {
 test('a graph that cannot be compiled is refused with every node and reason', () => {
     const reasons = (change) => { const context = small(); change(context); const plan = compileGraph(context.graph); assert.equal(plan.ok, false); return plan.issues.map(({ type, reason }) => `${type}: ${reason}`); };
     const add = (graph, type) => { const node = LiteGraph.createNode(type); graph.add(node); return node; };
-    assert.deepEqual(reasons(({ graph }) => { add(graph, 'basic/object'); add(graph, 'math/spikes'); }), ['basic/object: no compiled form', 'math/spikes: no compiled form']);
+    assert.deepEqual(reasons(({ graph }) => { add(graph, 'basic/array_append'); add(graph, 'math/spikes'); }), ['basic/array_append: no compiled form', 'math/spikes: no compiled form']);
     assert.deepEqual(reasons(({ graph }) => { add(graph, 'basic/console'); }), ['basic/console: mode On Event']);
     assert.deepEqual(reasons(({ nodes }) => { nodes[1].onHook('onExecute', () => {}); }), ['math/scale: has execution hooks']);
     assert.deepEqual(reasons(({ nodes }) => { nodes[1].onExecute = () => {}; }), ['math/scale: no compiled form']);
@@ -132,6 +132,46 @@ test('a node type declares its own form, and an override does not inherit it', (
         LiteGraph.registerNodeType('math/clamp', clamp);
         LiteGraph.packs.close('litegraph/math');
     }
+});
+
+test('data a number node cannot use is handled and reported as on the engine', () => {
+    const word = { value: 2 };
+    class Source {
+        static def = { compile: { closure: (node, io) => { const out = io.out(0); return (v) => { v[out] = word.value; }; } } };
+        constructor() { this.addOutput('out', 0); }
+        onExecute() { this.setOutputData(0, word.value); }
+    }
+    LiteGraph.registerNodeType('test/source', Source);
+    const build = (type, policy) => {
+        const graph = new LGraph(), log = [];
+        graph.catch_errors = false;
+        const [source, node, sink] = ['test/source', type, 'basic/cast'].map((name) => { const made = LiteGraph.createNode(name); graph.add(made); made.mode = LiteGraph.ALWAYS; return made; });
+        node.addOutput('valid', 'boolean');
+        node.addOutput('error', 'string');
+        node.setProperty('on_invalid', policy);
+        source.connect(0, node, 0);
+        node.connect(0, sink, 0);
+        for (const name of ['invalid-data', 'invalid-data-cleared']) graph.events.on(name, ({ slot, reason, policy: used, substituted }) => log.push([name, slot, reason, used, substituted]));
+        return { graph, node, sink, log };
+    };
+    const state = ({ node, sink, log }) => ({ outputs: [0, 1, 2].map((slot) => node.getOutputValue(slot)), sink: sink.getOutputValue(0), log, issues: [...(LiteGraph._invalid_data.issues.get(node)?.values() ?? [])] });
+    try {
+        for (const type of ['math/multiply', 'math/add', 'math/square_root', 'math/normalize', 'math/logarithm', 'math/equal']) for (const policy of ['inherit', 'recover', 'fallback', 'stop']) {
+            const engine = build(type, policy), compiled = build(type, policy), plan = compileGraph(compiled.graph);
+            assert.ok(plan.ok, JSON.stringify(plan.issues));
+            for (const [step, value] of [2, 'word', 'word', true, 3, null, -4, undefined, NaN, 5].entries()) {
+                word.value = value;
+                const label = `${type} ${policy} step ${step}`, link = compiled.graph.links[compiled.node.inputs[0].link], held = [link.data, compiled.node.outputs[0]._data];
+                const expected = attempt(() => engine.graph.step({ dt: 0.125, time: step }));
+                assert.equal(attempt(() => plan.step(step)), expected, label);
+                assert.deepEqual([link.data, compiled.node.outputs[0]._data], held, `${label}: links and outputs are left alone until flush`);
+                if (policy === 'stop' && value === 'word') assert.match(expected ?? '', /expected number, got string/, label);
+                if (expected) break; // the engine stops its graph; the caller of a plan decides
+                plan.flush();
+                assert.deepEqual(state(compiled), state(engine), label);
+            }
+        }
+    } finally { LiteGraph.unregisterNodeType('test/source'); }
 });
 
 test('the stepper gives the engine\'s values across edits, and falls back while a graph is not eligible', () => {

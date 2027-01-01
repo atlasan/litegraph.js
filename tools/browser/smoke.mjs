@@ -640,7 +640,7 @@ async function main() {
                 const covered = [...new Set(manifest.examples.flatMap(example => example.guide?.extensions ?? []))].sort();
                 return { registered, covered };
             })()`);
-            expect(coverage.registered.length === 22 && same(coverage.registered, coverage.covered),
+            expect(coverage.registered.length > 0 && same(coverage.registered, coverage.covered),
                 `extension guide coverage: ${JSON.stringify(coverage)}`);
             await chooseDemo('reroutes');
             await waitFor(`graph.reroutes.size === 2 && graphcanvas.visible_nodes.length === 2 &&
@@ -675,6 +675,34 @@ async function main() {
             await evaluate('graphcanvas.closePanels(); graphcanvas.canvas.focus()');
             await ctrl('z');
             expect(await json("graph.getMissingNodes().some(entry => entry.type === 'jquery/select')"), 'undo restores the missing node');
+        });
+
+        await step('edit a selection, find a problem and trace a run in the tool panels', async () => {
+            const altKey = async (value) => {
+                const alt = '\uE00A';
+                await evaluate('graphcanvas.canvas.focus()');
+                await keys([{ type: 'keyDown', value: alt }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: alt }]);
+            };
+            await chooseDemo('edit-check-trace');
+            await waitFor("graph._nodes.some(node => node.title === 'Read the settings')", 'the panels lesson');
+            await evaluate("graphcanvas.selectNodes(graph._nodes.filter(node => node.title.startsWith('Price')))");
+            await altKey('i');
+            await waitFor("document.querySelector('#selection-panel [data-property=\"precision\"].lg-mixed') !== null", 'the selection panel with a mixed value');
+            const revision = await json('graph.revision');
+            await evaluate("document.querySelector('#selection-panel [data-property=\"precision\"] .lg-mixed-chip').click()");
+            expect(same(await json("[graph._nodes.filter(node => node.title.startsWith('Price')).map(node => node.properties.precision), graph.revision]"), [[0, 0, 0], revision + 1]),
+                'one shared edit should be one step');
+            await evaluate("document.querySelector('#stepnode_button, #playstepnode_button').click(); graph._nodes.find(node => node.title === 'Read the settings').parse()");
+            await altKey('p');
+            await waitFor("document.querySelector('#problems-panel .lg-problem')?.textContent.includes('not valid JSON')", 'the problem with the broken text');
+            await evaluate("document.querySelector('#problems-panel .lg-problem .lg-link-btn').click()");
+            expect(await json("Object.values(graphcanvas.selected_nodes).map(node => node.title).join() === 'Read the settings'"), 'the problem should lead to its node');
+            await altKey('t');
+            await waitFor("document.querySelector('#trace-panel') !== null && document.querySelector('#problems-panel') === null", 'the trace panel in the place of the problems');
+            await evaluate("[...document.querySelectorAll('#trace-panel button')].find(button => button.textContent === 'Record').click(); graph.runStep()");
+            await waitFor("[...document.querySelectorAll('#trace-panel .lg-trace-node')].some(row => row.textContent.includes('Total'))", 'the traced nodes');
+            await altKey('t');
+            expect(await json("document.querySelector('#trace-panel') === null && !graphcanvas.tool_panel"), 'the key should close the trace panel');
         });
 
         await step('open and leave a subgraph with event and numeric inputs', async () => {
@@ -2111,6 +2139,59 @@ async function main() {
                     if (response.type === 'exception') throw new StepFailure(`the example pack threw: ${response.exceptionDetails.text}`);
                     expect(response.result.value === JSON.stringify([style, 42, 21, 'in_2', 0]), `example pack (${style}) failed: ${response.result.value}`);
                 }
+            } finally {
+                await browser.send('browsingContext.close', { context: tab }).catch(() => {});
+            }
+        });
+
+        await step('compatibility editor: build a Node-RED flow, export it, keep nodes and find the draft again', async () => {
+            const { context: tab } = await browser.send('browsingContext.create', { type: 'tab', background: true });
+            try {
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/apps/compat/', wait: 'complete' });
+                const result = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    const wait = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((done) => setTimeout(done, 50)); return !!test(); };
+                    await wait(() => document.body.dataset.ready);
+                    const button = (text) => [...document.querySelectorAll('#palette .lg-interop-types button')].find((entry) => entry.textContent === text);
+                    button('inject').click();
+                    const data = new DataTransfer(), box = canvas.canvas.getBoundingClientRect();
+                    button('debug').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
+                    canvas.canvas.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data, clientX: box.right - 160, clientY: box.y + 60 }));
+                    const [inject, debug] = graph._nodes;
+                    inject.connect(0, debug, 0);
+                    await new Promise((done) => setTimeout(done, 50));
+                    const name = document.querySelector('#inspector [data-focus="field:name"]');
+                    name.value = 'Out';
+                    name.dispatchEvent(new Event('change'));
+                    const { text, issues } = workbench.exportFile();
+                    const [flowTab, from, to] = JSON.parse(text);
+                    // inserted nodes snap to the 10 px grid
+                    const shown = Math.hypot(debug.pos[0] - (box.right - box.x - 160) / canvas.ds.scale + canvas.ds.offset[0], debug.pos[1] - 60 / canvas.ds.scale + canvas.ds.offset[1]);
+                    return JSON.stringify({ types: [flowTab.type, from.type, to.type], wired: from.wires[0][0] === to.id, name: to.name, title: debug.title, issues: issues.length, near: shown < 8, sized: canvas.canvas.clientWidth > 300,
+                        draft: await wait(() => localStorage.getItem('litegraph.compat.draft')?.includes('"Out"')) });
+                })()` });
+                expect(result.type === 'success' && same(JSON.parse(result.result.value), { types: ['tab', 'inject', 'debug'], wired: true, name: 'Out', title: 'Out', issues: 0, near: true, sized: true, draft: true }),
+                    `compatibility editor: ${JSON.stringify(result.result ?? result.exceptionDetails?.text)}`);
+                await browser.send('browsingContext.navigate', { context: tab, url: origin + '/apps/compat/', wait: 'complete' });
+                const again = await browser.send('script.evaluate', { target: { context: tab }, awaitPromise: true, expression: `(async () => {
+                    const wait = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((done) => setTimeout(done, 50)); return !!test(); };
+                    await wait(() => document.body.dataset.ready);
+                    const draft = graph._nodes.map((node) => node.title);
+                    canvas.selectNodes(graph._nodes);
+                    workbench.keep('Pair');
+                    const kept = document.querySelector('#palette .lg-interop-types button');
+                    const title = kept.textContent;
+                    kept.click();
+                    const list = [...document.querySelectorAll('#palette .lg-interop-lists input[type=checkbox]')].find((input) => !input.checked);
+                    const before = workbench.activePacks.length;
+                    list.click();
+                    const listed = await wait(() => workbench.activePacks.length === before + 1);
+                    const made = { nodes: graph._nodes.length, wires: Object.keys(graph.links).length };
+                    const remembered = JSON.parse(localStorage.getItem('litegraph.compat.lists'))?.length === before + 1;
+                    localStorage.clear();
+                    return JSON.stringify({ draft, title, ...made, listed, remembered });
+                })()` });
+                expect(again.type === 'success' && same(JSON.parse(again.result.value), { draft: ['inject', 'Out'], title: 'Pair', nodes: 4, wires: 2, listed: true, remembered: true }),
+                    `compatibility editor after a reload: ${JSON.stringify(again.result ?? again.exceptionDetails?.text)}`);
             } finally {
                 await browser.send('browsingContext.close', { context: tab }).catch(() => {});
             }

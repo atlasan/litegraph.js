@@ -33,6 +33,11 @@ const HEADLESS_WIDGETS = new Set(["button", "combo", "number", "slider", "string
 
 const isDefinitionObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
+const isNested = (object) => Object.values(object).some((value) => value !== null && typeof value === "object");
+
+/** definition -> what `build` needs of it (NodeDefinitions.plan) */
+const buildPlans = new WeakMap();
+
 export class NodeDefinitions {
 
     /** A copy of a default value, so two nodes never share an array or object. */
@@ -110,27 +115,44 @@ export class NodeDefinitions {
         return typeof type === "string" && NodeDefinitions.hasEditor(LiteGraph, type) ? type : null;
     }
 
+    /**
+     * What `build` needs of a definition, worked out once: a definition is read when its first node
+     * is built, and a graph builds thousands. Slot and property options without nested values can be
+     * handed over as they are, because `addSlot` and `addProperty` copy them.
+     * @private
+     */
+    static plan(def) {
+        let plan = buildPlans.get(def);
+        if (plan) return plan;
+        const pick = (object, metadata) => Object.fromEntries(Object.entries(object).filter(([key]) => !metadata.has(key)));
+        const infos = NodeDefinitions.normalizeProperties(def.properties) ?? {};
+        const properties = new Map(Object.entries(infos).map(([name, info]) => {
+            const options = pick(info, PROPERTY_METADATA);
+            const tooltip = info.tooltip ?? info.description;
+            const extra = tooltip === undefined ? options : { ...options, tooltip };
+            return [name, { info, options, extra, nested: isNested(extra), type: info.type ?? (info.values ? "enum" : undefined) }];
+        }));
+        const slots = (list) => (list ?? []).filter((slot) => !slot.optional).map((slot) => ({ slot, own: pick(slot, SLOT_METADATA) }));
+        plan = { properties, inputs: slots(def.inputs), outputs: slots(def.outputs) };
+        buildPlans.set(def, plan);
+        return plan;
+    }
+
     /** Adds the slots, properties and bound controls a definition declares to a node being constructed. */
     static build(LiteGraph, node, def) {
-        const properties = NodeDefinitions.normalizeProperties(def.properties) ?? {};
-        const options = {};
-        for (const [name, info] of Object.entries(properties)) {
-            const extra = Object.fromEntries(Object.entries(info).filter(([key]) => !PROPERTY_METADATA.has(key)));
-            options[name] = extra;
-            const tooltip = info.tooltip ?? info.description;
-            node.addProperty(name, NodeDefinitions.copyValue(info.default), info.type ?? (info.values ? "enum" : undefined),
-                NodeDefinitions.copyValue(tooltip === undefined ? extra : { ...extra, tooltip }));
+        const { properties, inputs, outputs } = NodeDefinitions.plan(def);
+        for (const [name, { info, extra, nested, type }] of properties) {
+            node.addProperty(name, NodeDefinitions.copyValue(info.default), type, nested ? NodeDefinitions.copyValue(extra) : extra);
         }
-        const own = (slot) => Object.fromEntries(Object.entries(slot).filter(([key]) => !SLOT_METADATA.has(key)));
-        for (const slot of def.outputs ?? []) if (!slot.optional) node.addOutput(slot.name, slot.type, own(slot));
-        for (const slot of def.inputs ?? []) {
-            if (slot.optional) continue;
-            node.addInput(slot.name, slot.type, own(slot));
-            const editor = NodeDefinitions.editorOf(LiteGraph, slot, properties[slot.property]);
+        for (const { slot, own } of outputs) node.addOutput(slot.name, slot.type, own);
+        for (const { slot, own } of inputs) {
+            node.addInput(slot.name, slot.type, own);
+            const property = properties.get(slot.property);
+            const editor = NodeDefinitions.editorOf(LiteGraph, slot, property?.info);
             if (!editor) continue;
             const widget = node.addWidget(editor, slot.label ?? slot.name, node.properties[slot.property], null,
                 // readsInput: the node reads the wire itself, so an incoming value never replaces the saved one
-                { ...NodeDefinitions.copyValue(options[slot.property]), property: slot.property, readsInput: true });
+                { ...NodeDefinitions.copyValue(property?.options), property: slot.property, readsInput: true });
             if (widget) node.attachSlotWidget(true, node.inputs.length - 1, { widget });
         }
     }

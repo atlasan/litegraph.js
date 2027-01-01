@@ -42,7 +42,9 @@ test('process-info node initializes os before exposing its output', async () => 
     try {
         const node = LiteGraph.createNode('sys/processInfo');
         assert.ok(node, 'process-info must construct');
-        graph.add(node); await graph.whenReady(); graph.runStep(1, true);
+        graph.add(node);
+        node.mode = LiteGraph.ALWAYS; // nothing reads the output here; a new node is On Request
+        await graph.whenReady(); graph.runStep(1, true);
         const info = node.getOutputData(0);
         assert.equal(info.platform, process.platform);
         assert.equal(info.arch, process.arch);
