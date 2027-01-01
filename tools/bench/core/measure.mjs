@@ -78,14 +78,29 @@ export async function measureFrames(run, { frames = 60, warm = 10, before } = {}
     return { ns, medianNs: middle, spread: middle ? (middle - ns) / ns : 0, runs: warm + frames, intervalMs: median(intervals) };
 }
 
-/** Bytes allocated per op, in V8 with `--expose-gc` and a new space large enough not to be collected. */
+/**
+ * Bytes allocated per op, in V8 with `--expose-gc` and a new space large enough not to be collected.
+ * Optimized code allocates less, and when V8 optimizes depends on the load of the machine. So it warms
+ * up and measures again until three rounds in a row found nothing lower.
+ */
 export function measureBytes(run, { ops = 1, before, memory }) {
-    // fill caches and lazy fields, and let V8 optimize: optimized code allocates less
-    for (let index = 0, start = now(); index < 30 || now() - start < 250; index++) { before?.(); run(); }
+    const used = () => memory().heapUsed;
+    let least = Infinity;
+    const began = now();
+    for (let round = 0, same = 0; round < 12 && same < 3 && !(round && now() - began > 3000); round++) { // work of milliseconds varies little
+        for (let index = 0, start = now(); (!round && index < 30) || now() - start < 200; index++) { before?.(); run(); }
+        const found = sampleBytes(run, before, used) / ops;
+        same = found < least * 0.98 ? 0 : same + 1;
+        least = Math.min(least, found);
+    }
+    return Math.max(0, least);
+}
+
+/** the least of five samples of four runs each */
+function sampleBytes(run, before, used) {
     const list = [];
     for (let sample = 0; sample < 5; sample++) {
         globalThis.gc();
-        const used = () => memory().heapUsed;
         let total = 0;
         for (let index = 0; index < 4; index++) {
             before?.();
@@ -94,7 +109,7 @@ export function measureBytes(run, { ops = 1, before, memory }) {
             run();
             total += used() - start;
         }
-        list.push(total / 4 / ops);
+        list.push(total / 4);
     }
-    return Math.max(0, Math.min(...list));
+    return Math.min(...list);
 }
