@@ -147,6 +147,8 @@ export class LiteGraphClass {
     WIDGET_OUTLINE_COLOR = "#666";
     WIDGET_TEXT_COLOR = "#DDD";
     WIDGET_SECONDARY_TEXT_COLOR = "#999";
+    WIDGET_SWITCH_ON_COLOR = "#6f9bd1"; // the accent of the panels
+    WIDGET_SWITCH_OFF_COLOR = "#4a4b4e";
 
     LINK_COLOR = "#9A9";
     EVENT_LINK_COLOR = "#A86";
@@ -1210,6 +1212,9 @@ export class LiteGraphClass {
                 tooltip: "0: all lines (wrapped titles as before). A number: lines past it are not drawn, and the title band never grows beyond it." });
             this.settings.define({ id: "LiteGraph.Node.MultilineTitle", name: "Edit node titles on several lines", default: false,
                 tooltip: "On: the node title editor is a text box where Enter adds a line and Ctrl+Enter accepts. Off: a one-line field (legacy). Node titles are still drawn on one line." });
+            this.settings.define({ id: "LiteGraph.Widget.ToggleStyle", name: "On/off widgets look like", type: "combo", default: "switch", options: [
+                { text: "A switch", value: "switch" }, { text: "A light and on/off (classic)", value: "classic" },
+            ], tooltip: "How a boolean is drawn on nodes: a switch, as in Details, or the classic light with its text. A click anywhere on the row changes it either way." });
             this.settings.define({ id: "LiteGraph.Widget.TextLines", name: "Lines shown by multi-line text widgets", type: "number", default: 1, min: 1, max: 20, step: 1,
                 tooltip: "For text widgets marked multi-line (such as the 'text' and 'code' value types) that don't set their own line count. 1: one line, as before; the full text opens in a text box when clicked. More: the label on the first row and the wrapped text below. Nodes saved with a smaller size may need resizing." });
             this.settings.define({ id: "LiteGraph.Group.TitleTooltip", name: "Show full group title on hover", default: true, tooltip: "Hovering a group title that does not fit shows it in full." });
@@ -1387,6 +1392,17 @@ export class LiteGraphClass {
             this.settings.define({ id: "LiteGraph.Canvas.MovedLinkOnDismiss", name: "Moved link dropped on empty space, menu dismissed", type: "combo", default: "restore", options: [
                 { text: "Put the link back", value: "restore" }, { text: "Remove the link", value: "remove" },
             ], tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it." });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.LinkDropOnWidget")) {
+            this.settings.define({ id: "LiteGraph.Canvas.LinkDropOnWidget", name: "Create an input when a link is dropped on a widget", default: false,
+                tooltip: "A link dropped on a widget without a socket gives the widget an input and connects it, when the types match. Off: the drop connects to a matching socket of the node." });
+            this.settings.define({ id: "LiteGraph.Canvas.NewNodeTakesValue", name: "A node added for an input takes its value", default: true,
+                tooltip: "A constant or control added from an input (middle click, a dropped link or the search) starts with the value the input had. Off: it starts with its own default." });
+            this.settings.define({ id: "LiteGraph.Canvas.SelectAddedNode", name: "Select a node when you add it", default: true,
+                tooltip: "A node added from the menu, the search, a socket or a dropped file becomes the selection. Off: the selection stays as it was. Nodes added by code are never selected." });
+            this.settings.define({ id: "LiteGraph.Canvas.ValueEditorClickOutside", name: "Click outside an open value editor", type: "combo", default: "apply", options: [
+                { text: "Apply and close", value: "apply" }, { text: "Close without applying", value: "discard" }, { text: "Stay open", value: "stay" },
+            ], tooltip: "What a click outside the popup that edits a value does with what you typed. A value that is not valid is never applied. Escape always cancels." });
         }
         if (!this.settings.has("LiteGraph.Canvas.SlotHitMargin")) {
             this.settings.define({ id: "LiteGraph.Canvas.SlotHitMargin", name: "Socket click margin", type: "number", default: 2, min: 0, max: 12, step: 1,

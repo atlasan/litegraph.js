@@ -1133,6 +1133,16 @@ export declare class LGraphNode {
     getAutoInputWidgetsVisible(): boolean;
     getAutoInputWidget(slot: INodeInputSlot): IWidget | null;
     static inputProperties?: Record<string, string>;
+    /** Properties an output gives out unchanged, as `{ property: "output name" }`: shown before the first run, and set when the node is added for an input that has a value. */
+    static outputProperties?: Record<string, string>;
+    /** the value an input has without its link: its control's or bound property's */
+    getInputLocalValue(slot: number | INodeInputSlot): unknown;
+    /** the property an output gives out unchanged (outputProperties, or bound to the output), or null */
+    getOutputProperty(index: number): string | null;
+    /** what a connected input shows in the editor; execution reads getInputData */
+    getConnectedValue(index: number): unknown;
+    /** whether addWidgetInput would give the widget an input that takes a link of this type */
+    canAddWidgetInput(widget: IWidget, type: SlotType): boolean;
     /** Resolves when initialization and declared library loading complete. */
     ready: Promise<this>;
     initialization_state: "loading" | "ready" | "error";
@@ -1930,7 +1940,8 @@ export declare class LinkConnector {
     static rerouteEnd(reroute: Reroute, graph: LGraph, options?: { wholeChain?: boolean }): { node: LGraphNode; slot: number; isOutput: boolean; parentId: number; floating?: LLink } | null;
     /** the slot a drop on the node body would connect to (a free compatible slot first), or -1 */
     findTargetSlot(target: LGraphNode): number;
-    dropOnNode(target: LGraphNode, targetSlot?: number): unknown;
+    /** `widget`: give this widget an input and connect to it */
+    dropOnNode(target: LGraphNode, targetSlot?: number, options?: { keepOriginal?: boolean; widget?: IWidget | null }): unknown;
     /** waypoint reroutes placed during this drag, in the order placed */
     waypoints: Reroute[];
     /** the fixed end's position before the first waypoint */
@@ -2474,6 +2485,10 @@ export declare class LGraphCanvas {
     selectNode(node: LGraphNode, add?: boolean): void;
     /** selects several nodes (or adds them to the current selection) */
     selectNodes(nodes?: LGraphNode[], add?: boolean): void;
+    /** selects a node the user added by hand (setting LiteGraph.Canvas.SelectAddedNode) */
+    selectAddedNode(node: LGraphNode, keep?: boolean): void;
+    /** gives a node just connected to an input the value that input had (setting LiteGraph.Canvas.NewNodeTakesValue) */
+    passInputValue(node: LGraphNode, target: LGraphNode, index: number, preset?: Record<string, unknown>): boolean;
     /** removes a node from the current selection */
     deselectNode(node: LGraphNode): void;
     /** removes all nodes from the current selection */
@@ -4208,7 +4223,13 @@ export declare class BaseWidget<TValue = any, TOptions = any> {
     static clampToOptions(value: number, options: { min?: number; max?: number }): number;
 }
 export declare class ButtonWidget extends BaseWidget {}
-export declare class ToggleWidget extends BaseWidget<boolean> {}
+export declare class ToggleWidget extends BaseWidget<boolean> {
+    /** whether booleans are drawn as a switch (setting LiteGraph.Widget.ToggleStyle) */
+    static readonly asSwitch: boolean;
+    static isToggle(widget: { type?: unknown }): boolean;
+    /** draws an on/off switch with its left top corner at x, y; returns its width */
+    static drawSwitch(ctx: CanvasRenderingContext2D, x: number, y: number, height: number, on: boolean): number;
+}
 export declare class SliderWidget extends BaseWidget<number> {}
 export declare class NumberWidget extends BaseWidget<number> {
     onWheel(direction: number, commit: (value: number) => void): void;

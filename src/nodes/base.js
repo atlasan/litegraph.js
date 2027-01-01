@@ -62,6 +62,7 @@ LiteGraph.registerNodeType("basic/empty", Empty);
 
 // Constant
 class ConstantNumber {
+    static outputProperties = { value: "value" };
 
     static title = "Const Number";
     static def = {
@@ -143,6 +144,7 @@ LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Number", { title: "Uns
 LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Integer", { title: "Unsigned Integer", properties: { precision: 0, unsigned: true } });
 
 class ConstantBoolean {
+    static outputProperties = { value: "bool" };
 
     static title = "Const Boolean";
     static def = {
@@ -195,6 +197,7 @@ LiteGraph.registerNodeType("basic/boolean", ConstantBoolean);
 
 
 class ConstantString {
+    static outputProperties = { value: "string" };
 
     static title = "Const String";
     static def = {

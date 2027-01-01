@@ -139,7 +139,6 @@ function panelTextEditor(ctx) {
         ctx.row?.classList.toggle("lg-multiline", multiline);
         input.classList.toggle("lg-textarea", multiline);
         input.rows = multiline ? 2 : 1;
-        input.title = multiline ? "Ctrl/⌘ + Enter to apply" : "Shift + Enter for a new line";
         input.style.height = "auto";
         if (multiline && input.scrollHeight) input.style.height = Math.min(input.scrollHeight + 2, 240) + "px";
     };

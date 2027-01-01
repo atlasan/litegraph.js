@@ -313,15 +313,25 @@ export class LinkConnector {
      *   vice versa), or -1 to pick the first compatible slot
      * @returns {*} the connection result (falsy when nothing connected)
      */
-    dropOnNode(target, targetSlot = -1, { keepOriginal = false } = {}) {
+    dropOnNode(target, targetSlot = -1, { keepOriginal = false, widget = null } = {}) {
         if (!this.isConnecting || !target || !this.activateMove()) return this.cancel();
         const graph = this._graph ?? target.graph ?? this.node.graph;
-        if (targetSlot === -1) targetSlot = this.findTargetSlot(target);
+        if (targetSlot === -1 && !widget) targetSlot = this.findTargetSlot(target);
         const connect = () => {
             if (this.output) {
+                let added = null;
+                if (widget) {
+                    const before = [...(target.inputs ?? [])];
+                    const input = target.addWidgetInput(widget);
+                    if (!input) return null;
+                    targetSlot = target.inputs.indexOf(input);
+                    if (!before.includes(input)) added = input;
+                }
                 const link = targetSlot !== -1
                     ? this.node.connect(this.slot, target, targetSlot)
                     : this.node.connectByType(this.slot, target, this.type);
+                // a refused link leaves no new input behind
+                if (!link && added) target.removeInput(target.inputs.indexOf(added));
                 this._keepRoute(link, (d) => d.origin_id === this.node.id && d.origin_slot === this.slot);
                 this._routeThroughReroute(graph, link);
                 // keep both: a moved input link is connected again where it was (same transaction, one undo step)
