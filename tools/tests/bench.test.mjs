@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { listCases, RUNNER_SCENARIOS, runSuite, SCENARIOS } from '../bench/core/suite.mjs';
 import { loadLibrary } from '../bench/core/library.mjs';
 import { renderHtml } from '../bench/core/html.mjs';
-import { budgetVerdicts, formatReport, merge, mismatches, ratio, slower } from '../bench/core/report.mjs';
+import { budgetVerdicts, curves, formatReport, merge, mismatches, ratio, slower } from '../bench/core/report.mjs';
 
 const root = pathToFileURL(path.join(import.meta.dirname, '../../')).href;
 
@@ -55,6 +55,34 @@ test('a job is reported as times its plain code, and another result than the pla
     assert.deepEqual(mismatches(report(results)), []);
     assert.match(mismatches(report([results[0], { ...results[1], check: '2' }])).join(), /jobs\/a-graph@1: another result than jobs\/a-plain@1/);
     assert.deepEqual([1.04, 64.6, 1234].map(ratio), ['1.0x', '65x', '1200x']);
+});
+
+test('sizes of one scenario become a curve, which says how the time grows', async () => {
+    assert.ok(!listCases().some(({ key }) => key.startsWith('growth/')), 'only on request');
+    assert.ok(!listCases({ bytes: true, filter: 'growth' }).length);
+    const entry = (line, size, ns, like) => ({ key: `growth/${line}@${size}`, unit: 'node', ns, check: `${size}`, curve: { group: 'Rows', line, size }, ...(like ? { like: `growth/${like}@${size}` } : {}) });
+    const sizes = [10, 100, 1000, 10000];
+    // time per node: the same at every size, and growing with the size after a fixed cost
+    const results = [...sizes.map((size) => entry('flat', size, 50)), ...sizes.map((size) => entry('square', size, size, 'flat'))];
+    const report = { date: '2026-01-01T00:00', commit: 'abc1234', node: 'v22', cpu: 'cpu', cpus: 8, load: 1, rounds: 1, columns: [merge({ label: 'node:src', variant: 'now', runs: [{ results }] })] };
+    const [{ group, lines }] = curves(report.columns[0]);
+    assert.deepEqual([group, ...lines.map(({ line, doubling }) => `${line} ${doubling.toFixed(2)}`)], ['Rows', 'flat 2.00', 'square 4.00']);
+    assert.match(formatReport(report, []), /square \|.*4\.0x, steep/);
+    assert.match(renderHtml(report), /square, 1000 nodes: 1\.00 µs per node/);
+    assert.deepEqual(mismatches(report), []);
+    results.at(-1).check = 'other';
+    assert.match(mismatches({ columns: [merge({ label: 'node:src', runs: [{ results }] })] })[0], /square@10000: another result than growth\/flat@10000/);
+});
+
+test('every version of a growing graph computes the same, and the compiled ones compile', async () => {
+    for (const level of ['log', 'info', 'debug', 'warn']) console[level] = () => {};
+    const results = await runSuite(await loadLibrary(root, 'src'), { filter: '/^growth\\/.*@100$/', samples: 1, maxMs: 1, warmMs: 1 });
+    assert.equal(results.length, 35);
+    for (const { key, error, ns } of results) assert.ok(!error && ns > 0, `${key}: ${error}`);
+    assert.deepEqual(mismatches({ columns: [merge({ label: 'node:src', variant: 'now', runs: [{ results }] })] }), []);
+    const compiled = (id) => results.find(({ key }) => key === `growth/${id}@100`).counters;
+    assert.deepEqual(compiled('deep-all-request-compiled'), { nodes: 100, compiled: 100 });
+    assert.deepEqual(compiled('deep-all-request-reader'), { nodes: 100, compiled: 1 });
 });
 
 test('the HTML report shows the change and the trend, and escapes what it prints', () => {

@@ -15,6 +15,7 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 | See everything there is | `bun run bench -- --list` |
 | Check a change against the last commit | `bun run bench -- --ref HEAD --filter engine,model` |
 | See what a graph costs against plain code | `bun run bench -- --targets node:src,bun:src --filter jobs` |
+| See how time grows with the graph | `bun run bench -- --targets node:src --filter growth` |
 | Compare runtimes and builds | `bun run bench -- --targets node:src,bun:src,bun-compiled:headless,node:mini` |
 | Measure drawing | `bun run bench -- --targets firefox:src --filter canvas --ref HEAD` |
 | Measure the runner | `bun run bench -- --targets runner:node,runner:bun --filter runner` |
@@ -53,6 +54,22 @@ A job is written in up to five versions, all given the same inputs:
 "Times plain" divides a version's time by the plain code's. Read it beside the time: 400 times almost nothing is still very little. The cost is per node, so it shows in jobs of many tiny nodes and disappears in nodes with real work. The plain code depends on what the JavaScript engine makes of it, so the ratios inform and never fail a run.
 
 To add a job, copy a file of `jobs/` and list it in `scenarios/jobs.mjs`. A result that is not the plain code's is a `PROBLEM`.
+
+## Growing graphs
+
+`--filter growth` runs the same work on 100, 300, 1000 and 3000 nodes, and on 10,000 with `--all`. It takes about a minute per target and is left out of a run without a filter.
+
+| Cases | What they show |
+|---|---|
+| `growth/wide-*`, `growth/deep-*` | One step in Always and On Request, by the engine and compiled, when all, a tenth or none of the inputs change, or a tenth of the rows is read. All versions must compute the same |
+| `growth/*-request-reader` | The compiled stepper when a node without a compiled form reads each row |
+| `growth/work-*` | Load, save, compute the order, compile a long row, and step a row of bypassed nodes |
+
+The result is a table for each situation, with a chart in `bun run bench:report`. **Time is per node, so a flat line is good:** twice the nodes take twice the time. "Twice the size" says how many times longer the whole work takes on a graph twice as large, from the three largest sizes: 2 follows the size, 4 its square. From 3 it is marked `steep`. Large graphs no longer fit the processor's caches, so up to about 2.5 is normal. The mark informs and never fails a run.
+
+With `--ref`, every case is also listed with its change. An older commit can be too slow for the large sizes: before `7a9b69ab`, compiling a row of 1000 took half a minute. Then name the sizes: `--filter "/^growth.*@(100|300)$/"`.
+
+To draw another scenario as a line, give it `curve: { group, line }` and at least three sizes. `like: '<scenario>'` makes another result than that scenario's a `PROBLEM`.
 
 ## Structure
 

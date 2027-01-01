@@ -31,6 +31,45 @@ export function timesPlain(column, entry) {
 /** three digits are more than a time is good for */
 export const ratio = (times) => `${times < 10 ? times.toFixed(1) : times < 100 ? times.toFixed(0) : Number(times.toPrecision(2))}x`;
 
+/**
+ * The cases of a column that belong to a curve: `[{group, sizes, lines: [{line, points, doubling}]}]`.
+ * `doubling` is how many times longer the work takes on twice the size, from the three largest sizes:
+ * 2 when the time follows the size, 4 when it follows its square.
+ */
+export function curves(column) {
+    const groups = new Map();
+    for (const entry of Object.values(column.cases)) {
+        if (!entry.curve) continue;
+        const { group, line, size } = entry.curve;
+        if (!groups.has(group)) groups.set(group, new Map());
+        const lines = groups.get(group);
+        if (!lines.has(line)) lines.set(line, []);
+        lines.get(line).push({ size, ns: entry.ns, error: entry.error });
+    }
+    return [...groups].map(([group, lines]) => ({
+        group, sizes: [...new Set([...lines.values()].flat().map(({ size }) => size))].sort((a, b) => a - b),
+        lines: [...lines].map(([line, points]) => ({ line, points, doubling: doubling(points) })),
+    }));
+}
+function doubling(points) {
+    const last = points.filter(({ ns }) => ns > 0).sort((a, b) => a.size - b.size).slice(-3).map(({ size, ns }) => [Math.log(size), Math.log(ns * size)]);
+    if (last.length < 2) return null;
+    const mean = (index) => last.reduce((sum, point) => sum + point[index], 0) / last.length, x = mean(0), y = mean(1);
+    return 2 ** (last.reduce((sum, [a, b]) => sum + (a - x) * (b - y), 0) / last.reduce((sum, [a]) => sum + (a - x) ** 2, 0));
+}
+/** from here on a curve is called steep: between 2, what the size explains, and 4, its square */
+const STEEP = 3;
+export const growth = (times) => (times === null ? '-' : `${times.toFixed(1)}x${times >= STEEP ? ', steep' : ''}`);
+
+const table = (head, rows, left) => {
+    const widths = head.map((title, index) => Math.max(title.length, ...rows.map((row) => row[index].length)));
+    const line = (row) => `| ${row.map((cell, index) => (index < left ? cell.padEnd(widths[index]) : cell.padStart(widths[index]))).join(' | ')} |`;
+    return [line(head), `|${widths.map((width, index) => (index < left ? '-'.repeat(width + 2) : `${'-'.repeat(width + 1)}:`)).join('|')}|`, ...rows.map(line)];
+};
+const curveTables = (column) => curves(column).flatMap(({ group, sizes, lines }) => ['', `${group} (${column.label}, time per node)`, '',
+    ...table(['nodes', ...sizes.map(String), 'twice the size'], lines.map(({ line, points, doubling }) => [
+        line, ...sizes.map((size) => value(points.find((point) => point.size === size))), growth(doubling)]), 1)]);
+
 /** the base column a column is compared with */
 export const baseOf = (report, column) => (column.base ? null : report.columns.find((other) => other.base && other.label === column.label));
 
@@ -43,6 +82,7 @@ export function formatReport(report, cases) {
         if (baseOf(report, column)) head.push('change');
     }
     for (const { key, scenario } of cases) {
+        if (scenario.curve && !report.ref) continue; // in the tables of curves; a comparison needs every case
         const row = [key, scenario.unit];
         for (const [index, column] of report.columns.entries()) {
             const entry = column.cases[key], base = baseOf(report, column);
@@ -55,24 +95,22 @@ export function formatReport(report, cases) {
     const loads = ['load library', 'process'];
     for (const [index, column] of report.columns.entries()) { loads.push(column.loadMs == null ? '-' : `${column.loadMs.toFixed(0)} ms`); if (jobs[index]) loads.push(''); if (baseOf(report, column)) loads.push(''); }
     rows.push(loads);
-    const widths = head.map((title, index) => Math.max(title.length, ...rows.map((row) => row[index].length)));
-    const line = (row) => `| ${row.map((cell, index) => (index < 2 ? cell.padEnd(widths[index]) : cell.padStart(widths[index]))).join(' | ')} |`;
-    const calls = report.columns.flatMap((column) => Object.values(column.cases).filter((entry) => entry.counters).map((entry) => `${entry.key} ${column.variant}: ${Object.entries(entry.counters).map(([name, count]) => `${count} ${name}`).join(', ')}`));
+    const calls = report.columns.flatMap((column) => Object.values(column.cases).filter((entry) => entry.counters && !entry.curve).map((entry) => `${entry.key} ${column.variant}: ${Object.entries(entry.counters).map(([name, count]) => `${count} ${name}`).join(', ')}`));
     return [
         `${report.commit}${report.dirty ? ' + changes' : ''} · Node ${report.node} · ${report.cpu} · load ${report.load.toFixed(1)} of ${report.cpus} · best of ${report.rounds} rounds${report.ref ? ' · change: above 1x is better' : ''}`, '',
-        line(head), `|${widths.map((width, index) => (index < 2 ? '-'.repeat(width + 2) : `${'-'.repeat(width + 1)}:`)).join('|')}|`, ...rows.map(line),
+...table(head, rows, 2), ...report.columns.filter((column) => !column.base).flatMap(curveTables),
         ...(calls.length ? ['', ...calls] : []), '',
     ].join('\n');
 }
 
-/** cases whose check value differs between columns, or from the plain code's: something else was computed */
+/** cases whose check value differs between columns, or from the case they must repeat: something else was computed */
 export function mismatches(report) {
     const seen = {};
     for (const column of report.columns) for (const entry of Object.values(column.cases)) if (entry.check !== undefined) (seen[entry.key] ??= new Set()).add(entry.check);
-    const unlike = report.columns.flatMap((column) => Object.values(column.cases).filter(({ check, plain }) => {
-        const expected = column.cases[plain]?.check;
+    const unlike = report.columns.flatMap((column) => Object.values(column.cases).filter(({ check, plain, like }) => {
+        const expected = column.cases[plain ?? like]?.check;
         return check !== undefined && expected !== undefined && check !== expected;
-    }).map(({ key, check, plain }) => `${column.label} ${key}: another result than ${plain} (${check} / ${column.cases[plain].check})`));
+    }).map(({ key, check, plain, like }) => `${column.label} ${key}: another result than ${plain ?? like} (${check} / ${column.cases[plain ?? like].check})`));
     return [...Object.entries(seen).filter(([, values]) => values.size > 1).map(([key, values]) => `${key}: results differ (${[...values].join(' / ')})`), ...unlike];
 }
 
