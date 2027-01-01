@@ -9,6 +9,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * For your own nodes: `holds` with a `publishHeld()` method.
 * **New nodes start in the mode that suits them.** Nodes that only read (Get Property, Object Keys, Object, the DOM selectors, Palette, the mesh makers) start On Request, and nodes that only react to events (Sequence, Call Event, Custom Event, the MIDI and file nodes) start On Event. Saved nodes keep their mode. [The rule](docs/guide.md#declaring-a-nodes-execution-needs)
 * Fixed: `LiteGraph.declareNodeExecution` was ignored for a class with its own `def.execution`. It adds to it now.
+* Fixed: replacing an old node type keeps its Always mode. The new type's default mode took its place.
 * Fixed: in a partly compiled graph an event could run a compiled node, such as a subgraph, a second time in one step.
 * **Widget inputs are quicker to wire.** [Guide](docs/guide.md#automatic-input-widgets) · [Record](agents/executions/2027-01-01-widget-input-editing.md)
   * Drop a link on a widget without a socket: it gets an input and is connected. Setting `LiteGraph.Canvas.LinkDropOnWidget` (off; on in the example editor).
