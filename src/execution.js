@@ -87,6 +87,8 @@ export class ExecutionEngine {
     static _depth = 0;
     /** counts property edits: a pull looks again at the nodes it settled before one */
     static _edits = 0;
+    /** counts what can change the data of a row of bypassed nodes other than its sources: changes of their modes and properties, events passed on */
+    static _wiring = 0;
     /** nesting of pulls (triggers fired while pulling are dropped as "refreshing") */
     static _pulling = 0;
 
@@ -279,7 +281,8 @@ export class ExecutionEngine {
     }
 
     static remember(node) {
-        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, bypassed: node.mode === LiteGraph.BYPASS, values: undefined };
+        const memo = { scope: this._scope, stamp: this.inputStamp(node), props: node._props_version ?? 0, graph: node.graph?._version, bypassed: node.mode === LiteGraph.BYPASS, values: undefined, wire: null };
+        if (memo.bypassed) memo.wire = this._wireOf(node);
         // a deterministic node stays valid across calls: keep its property values to compare
         // (the last run's list again when nothing changed: it is never written to)
         if (this.isDeterministic(node)) {
@@ -287,6 +290,40 @@ export class ExecutionEngine {
             memo.values = last !== undefined && this.sameValues(last, node.properties) ? last : node.properties ? Object.values(node.properties) : null;
         }
         node._exec_memo = memo;
+    }
+
+    /**
+     * Where the data of a bypassed node comes from, through the bypassed nodes before it, as of its own
+     * turn in this step: `{sources: [{link, origin}], version, frame, wiring}`. With it a pull looks at
+     * the sources only, not at the whole row again at every node of the row. Null when that is not
+     * certain: before its turn, or behind a bypassed node that has none (a cycle); then a pull walks the row.
+     */
+    static _wireOf(node) {
+        const { graph } = node;
+        if (!this._scope || !graph || (graph._step_node !== node && !this._currentWire(node))) return null;
+        let sources = null, merged = null;
+        for (const input of node.inputs ?? []) {
+            if (input.link == null || this.isEventType(input.type)) continue;
+            const link = graph.links[input.link], origin = link && graph.getNodeById(link.origin_id);
+            if (!origin) continue;
+            let found;
+            if (origin.mode === LiteGraph.BYPASS) {
+                const wire = this._currentWire(origin);
+                // pulling another input may have changed a source after this one was settled
+                if (!wire || !this._sourcesCurrent(wire)) return null;
+                found = wire.sources;
+            } else found = [{ link, origin }];
+            if (!sources) { sources = found; continue; } // a row shares one list
+            merged ??= new Set(sources);
+            for (const source of found) merged.add(source);
+        }
+        return { sources: merged ? [...merged] : sources ?? NO_ORIGINS, version: this._version, frame: graph._frame, wiring: this._wiring };
+    }
+
+    /** the wire of a bypassed node, if it is from this step and nothing but its sources can have changed since */
+    static _currentWire(node) {
+        const memo = node._exec_memo, wire = memo?.wire;
+        return wire && memo.scope === this._scope && memo.graph === node.graph._version && wire.frame === node.graph._frame && wire.wiring === this._wiring ? wire : null;
     }
 
     /** true when an object's own values are, in order, the remembered ones */
@@ -304,6 +341,7 @@ export class ExecutionEngine {
     static touch(node) {
         node._props_version = (node._props_version ?? 0) + 1;
         this._edits++;
+        if (node.mode === LiteGraph.BYPASS) this._wiring++; // an unwired input passes a property on
     }
 
     // ---- refresh input (FLW-03) --------------------------------------------------------------------
@@ -330,6 +368,7 @@ export class ExecutionEngine {
     /** runs a node again now (its memo is dropped) and restamps its outputs; consumers follow on their next pull */
     static refresh(node) {
         if (!node?.graph || node.mode === LiteGraph.NEVER) return false;
+        node.graph._compiled?.handOver(node); // src/compile/mixed.js
         node._exec_memo = null;
         this.ensureFresh(node);
         return true;
@@ -349,17 +388,21 @@ export class ExecutionEngine {
             const link = graph.links[input.link];
             const origin = link && graph.getNodeById(link.origin_id);
             if (!origin || origins.includes(origin)) continue;
-            // not a ticking node, and not one with a connected event output: run in a pull, its events
-            // would be dropped as "refreshing" (audit finding 10); both give their value at their turn
-            const firstValue = origin.mode === LiteGraph.ALWAYS && !origin._exec_memo && origin.onExecute && !this.declarationOf(origin)?.ticks
-                && !this.emitsEvents(origin);
-            // a bypassed node is a wire: pulling through it refreshes what it passes on
-            if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || firstValue) {
+            if (this._runsInPull(origin)) {
                 if (origins === NO_ORIGINS) origins = [];
                 origins.push(origin);
             }
         }
         return origins;
+    }
+
+    /** whether a pull runs this origin */
+    static _runsInPull(origin) {
+        // a bypassed node is a wire: pulling through it refreshes what it passes on
+        if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS) return true;
+        // a first value, but not of a ticking node, and not of one with a connected event output: run in a
+        // pull, its events would be dropped as "refreshing" (audit finding 10); both give their value at their turn
+        return origin.mode === LiteGraph.ALWAYS && !origin._exec_memo && !!origin.onExecute && !this.declarationOf(origin)?.ticks && !this.emitsEvents(origin);
     }
 
     /** true when a node has an event output with links (its events cannot fire inside a pull) */
@@ -385,36 +428,59 @@ export class ExecutionEngine {
      */
     static ensureFresh(node, walk = new PullWalk()) {
         if (!this._entersPull(node, walk)) return;
-        let origins = node.graph && node.inputs ? this.requestOrigins(node) : NO_ORIGINS;
-        if (origins === NO_ORIGINS) return this._settle(node, walk);
         // a loop with its own stack: a row of thousands of nodes would overflow the call stack
-        walk.nodes.set(node, true);
-        let frame = { node, origins, next: 0, outer: null };
+        let frame = this._openPull(node, walk, null);
         try {
             while (frame) {
-                if (frame.next === frame.origins.length) {
-                    const done = frame.node;
-                    frame = frame.outer;
-                    walk.nodes.delete(done); // off the path before it runs
-                    this._settle(done, walk);
+                if (frame.next < frame.origins.length) {
+                    const origin = frame.origins[frame.next++];
+                    if (this._entersPull(origin, walk)) frame = this._openPull(origin, walk, frame);
                     continue;
                 }
-                const origin = frame.origins[frame.next++];
-                if (!this._entersPull(origin, walk)) continue;
-                origins = origin.graph && origin.inputs ? this.requestOrigins(origin) : NO_ORIGINS;
-                if (origins === NO_ORIGINS) this._settle(origin, walk);
-                else {
-                    walk.nodes.set(origin, true);
-                    frame = { node: origin, origins, next: 0, outer: frame };
+                const done = frame.node;
+                if (frame.wire && !this._sourcesCurrent(frame.wire)) { // a source changed: the whole row, after all
+                    frame.wire = null;
+                    frame.origins = this.requestOrigins(done);
+                    frame.next = 0;
+                    continue;
                 }
+                frame = frame.outer;
+                walk.nodes.delete(done); // off the path before it runs
+                this._settle(done, walk);
             }
         } finally {
             for (; frame; frame = frame.outer) walk.nodes.delete(frame.node);
         }
     }
 
+    /** puts a node on the path of a pull, with what has to be current before it; one that needs nothing is settled at once */
+    static _openPull(node, walk, outer) {
+        const wire = node.mode === LiteGraph.BYPASS && node.graph ? this._currentWire(node) : null;
+        let origins = NO_ORIGINS;
+        if (wire) {
+            for (const { origin } of wire.sources) {
+                if (!this._runsInPull(origin)) continue;
+                if (origins === NO_ORIGINS) origins = [];
+                origins.push(origin);
+            }
+        } else if (node.graph && node.inputs) origins = this.requestOrigins(node);
+        if (origins === NO_ORIGINS && (!wire || this._sourcesCurrent(wire))) {
+            this._settle(node, walk);
+            return outer;
+        }
+        walk.nodes.set(node, true);
+        return { node, origins, wire, next: 0, outer };
+    }
+
+    /** true while no source of a bypassed node was set again since the node took its data */
+    static _sourcesCurrent(wire) {
+        for (const { link } of wire.sources) if (link._data_version > wire.version) return false;
+        return true;
+    }
+
     /** false for a node this pull settled already, and for one on the current path (a cycle, reported) */
     static _entersPull(node, walk) {
+        if (node.graph?._compiled?.serves(node)) return false; // compiled, and computed for this read
         const state = walk.stateOf(node, this._edits);
         if (state && !this._heldCycle(node, walk)) this.drop(node, "cycle", { message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run` });
         return state === undefined;
@@ -585,6 +651,7 @@ export class ExecutionEngine {
             node.setOutputData(index, source < 0 ? undefined : node.getInputData(source));
         }
         if (!events) return;
+        this._wiring++;
         for (let index = 0; index < outputs.length; index++) {
             if (this.isEventType(outputs[index].type) && outputs[index].links?.length) node.triggerSlot(index, param, null, { ...options });
         }

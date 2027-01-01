@@ -47,11 +47,11 @@ One step of the wide graph with 1000 nodes and 10% changing, in µs:
 |---|---|---|---|
 | R1, [done](../../executions/2026-12-31-compile-long-rows.md) | Fix both defects: take out a whole chain at once; a loop instead of recursion | `src/compile/mixed.js`, `plan.js`, tests with rows of 1000 and 10,000 | S |
 | R2, [done](../../executions/2027-01-01-growth-curves.md) | Growing sizes in the suite: an area `growth` with this trial, and a curve per version in the report | `tools/bench/scenarios/`, `core/report.mjs` | M |
-| R3 | Keep On Request nodes compiled when an engine node reads them: compute them before that node's turn, as for Always | `src/compile/mixed.js`; must keep "runs only when read" for nodes that are not pure | M |
+| R3, [done](../../executions/2027-01-01-bypassed-rows-and-engine-readers.md) | Keep On Request nodes compiled when an engine node reads them: compute them before that node's turn, as for Always | `src/compile/mixed.js`; must keep "runs only when read" for nodes that are not pure | M |
 | R4 | Skip what did not change without visiting it: a change marks what depends on it | `src/execution.js`, `src/compile/` | L, a trial first |
 | R5 | A setting that runs a graph's pure nodes on request without changing the saved modes, for the runner | `apps/runner`, `src/execution.js` | M, after R1 and R3 |
-| R6 | Pull a row of bypassed nodes once per step. In the engine each of them pulls the whole row before it: 1.6 s for 2000 in a row, 5.7 s for 4000 | `src/execution.js` | S to M |
+| R6, [done](../../executions/2027-01-01-bypassed-rows-and-engine-readers.md) | Pull a row of bypassed nodes once per step. In the engine each of them pulls the whole row before it: 1.6 s for 2000 in a row, 5.7 s for 4000 | `src/execution.js` | S to M |
 
-Recommended order: R3; then decide on R4 and R5 with the curves.
+Left: decide on R4 and R5 with the curves.
 
 **What cannot be On Request:** outputs and other nodes that act (they are what asks), nodes that send events, and nodes that need every step (Timer, Delay, smoothing). New pure nodes already start On Request under `ancestors`; graphs saved in Always keep it. For values kept in loops, On Request is also the right mode ([0018](../decisions/0018-when-held-values-show.md)).

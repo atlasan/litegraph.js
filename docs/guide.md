@@ -431,6 +431,8 @@ A mixed graph gains less than a compiled one: the engine's own nodes cost what t
 
 **What compiles.** `issues` lists every node that does not, with its reason; for `compileGraph` one is enough to refuse the graph. The Math nodes, except Formula, Noise and Spikes, the vector nodes of Math3D, the pure Logic nodes, constants, simple controls, Watch and subgraphs compile (`BUILTIN_COMPILED_FORMS` lists the types). Nodes with connected events, On Event or On Trigger nodes, nodes with execution hooks, promoted subgraph widgets, inputs bound to a property and feedback loops stay on the engine.
 
+**On Request nodes** compile when everything that reads them compiles, and also when a node on the engine reads them at its own turn: the stepper computes them just before that turn. They stay on the engine when their reader has a connected event input, or is On Request or bypassed itself, or when so many engine nodes read along one long row that computing it for each would cost more than the graph.
+
 **What differs.** Values are exactly the engine's. Until `flush()`, the links and outputs of compiled nodes keep their old data and a Watch shows its old value; what a node on the engine reads is always current. Compiled nodes do not update their execution state and call counters. In a graph compiled as a whole there is no `execution-step`, and an error in a node reaches the caller of `step` with the node as `error.node`; `config.on_error` applies only in the other modes.
 
 **Your own node types** declare their form next to `onExecute`, and it must set the same values:
