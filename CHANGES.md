@@ -7,6 +7,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
   * `graph.checkExecution()` and the Problems panel report it (`stale-in-loop`) for Data Store, Stepper and Semaphore, with a fix that sets the node to On Request in one undo step. Results of existing graphs do not change.
   * Your own node types can declare it: `execution: { holds: true }`.
   * Fixed: a running sum through an On Request node gave the right total but was reported as a cycle in every round.
+* **Fixed: compiling a long row of On Request nodes could freeze or fail.** With a node that cannot be compiled at its end, a row of 1000 took 34 seconds and now takes 0.05; a row of 10,000 overflowed the call stack. Which nodes compile, and their results, are the same. [Record](agents/executions/2026-12-31-compile-long-rows.md)
 * **More Math nodes compile:** Add, Multiply, Sine, Round, Equal and the other nodes with one operation (30 types). A step of a graph made of them takes about a quarter of the time in the compiled stepper, which left them to the engine before. [Record](agents/executions/2026-12-31-plain-code-comparison.md)
 * **Performance suite:** `bun run bench -- --filter jobs` runs five jobs as plain code and as graphs, and shows how many times the plain code's time a graph takes. [Guide](tools/bench/README.md#jobs-against-plain-code)
 * **Trace a graph that the host runs as a copy.** [Guide](docs/guide.md#tracing-a-run) · [Record](agents/executions/2026-12-31-trace-running-copy.md)

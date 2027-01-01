@@ -108,6 +108,7 @@ Questions to answer before building; none is approved work.
 | I1 | How much of a loop round is needed? Its cost is spread: `doExecute` 14%, `runStale` 11%, `ensureFresh` 7%, the rest under 5% each | Leave out one part at a time in J4 (clock, bound properties, origins, status) and measure | Whether small gains add up to 1.5 times or more |
 | I2 | Can the pure nodes in a loop's body run compiled between rounds? | A trial on J4 with the forms of G1, by hand | Whether G2 is worth more than I1 gives |
 | I3 | What changes if held values show at once? | Option C of 0018 on the examples, the tests, the compiled stepper and the user's own graphs | Decision 0018 |
+| I5 | Should graphs run On Request throughout, for the runner and for speed? | [First trial](../memories/research/2026-12-31-on-request-by-size.md) over 10 to 10,000 nodes: 1.4 to 4.5 times faster in the engine when part changes or is read; compiling long rows is [fixed](../executions/2026-12-31-compile-long-rows.md) | Its proposals R2 to R6 |
 | I4 | Can the loop check follow subgraphs, functions and named events without a false alarm? | Only if 0018 stays with A or B: collect real graphs first | Option D of 0018 |
 
 ## Risks and open questions
@@ -121,3 +122,4 @@ Questions to answer before building; none is approved work.
 - 2026-12-31: proposed, with the trial above.
 - 2026-12-31: S1, S2 and G1 (Math) done; G4's cause found.
 - 2026-12-31: G3 done; G2 profiled; investigations I1 to I4 added.
+- 2026-12-31: I5 added with a first trial over growing sizes.
