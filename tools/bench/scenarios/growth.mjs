@@ -79,9 +79,8 @@ export default [
         let stepper;
         return { run: () => { stepper = compile.createCompiledStepper(graph); stepper.step({ dt: 0.016 }); }, check: () => stepper.compiledNodes };
     }, { needs: ['compile'] }),
-    // known to grow with the square of the length, so it stops at 1000
     work('bypassed', 'Step a row of bypassed nodes', ({ graphs, LiteGraph }, size) => {
         const { graph, inputs: [input], outputs: [output] } = graphs.rows(size, { length: Infinity, mode: LiteGraph.BYPASS });
         return { run: () => { input.next++; graph.step({ dt: 0.016 }); }, check: () => output.value };
-    }, { sizes: [30, 100, 300, 1000] }),
+    }),
 ];

@@ -1267,6 +1267,7 @@ export class LGraphNode {
                 return false;
         }
         this.mode = modeTo;
+        ExecutionEngine._wiring++;
         return true;
     }
 

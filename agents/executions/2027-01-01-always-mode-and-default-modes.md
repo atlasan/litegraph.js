@@ -20,6 +20,7 @@ In Always mode an event could read a value from the step before, so a running to
 
 - Running Always nodes again on every read would count twice in a feedback ring, so nodes with a feedback input are left out.
 - A node's own turn in the step is unchanged, so a step without events does no extra work.
+- Merged with the [bypassed rows and engine readers](2027-01-01-bypassed-rows-and-engine-readers.md): what a compiled region computed for a node on the engine also looks for newer data behind calculations in Always mode. Without that a forced read gave the old value.
 - The compiled stepper leaves calculations that an event reads to the engine, as it does for On Request nodes.
 
 ## Verification

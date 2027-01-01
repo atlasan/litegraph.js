@@ -8,6 +8,12 @@ import { CompileGuard, GraphCompiler, compiledGraphHooked, compiledHost, compile
 
 const DATA_ORIGIN_MODES = (LiteGraph) => [LiteGraph.ON_REQUEST, LiteGraph.BYPASS];
 
+/**
+ * What one reader on the engine needs is computed again for the next when engine nodes feed it. Beyond
+ * this many steps and guards, for readers all along a row, the lists would outgrow the graph.
+ */
+const READ_LIMIT = 20000, READ_LIMIT_PER_NODE = 16;
+
 const LEFT_OUT = "left out by include or exclude";
 const RULE_KEYS = ["types", "packs", "nodes"];
 
@@ -83,6 +89,15 @@ class CompiledRegion {
         /** true when it pulls a node that runs once per call scope: a second run in the scope is the engine's */
         this.once = false;
         this.run = null;
+        /** a node on the engine whose turn is next, and the on-request nodes it reads, which this computes for it */
+        this.reader = null;
+        this.reads = null;
+    }
+
+    /** the engine pulls for a node when its turn comes: not for one that will not run, or has to act first */
+    readerRuns() {
+        const { reader } = this;
+        return !reader || (reader.graph === this.graph && reader.mode === this.part.LiteGraph.ALWAYS && !reader._fault && !reader._waiting_actions?.length);
     }
 
     executePendingActions() {}
@@ -106,7 +121,7 @@ class CompiledRegion {
     doExecute() {
         const { part } = this, { LiteGraph } = part, { ExecutionEngine } = LiteGraph;
         let passed = -1; // the steps already taken when the engine takes over
-        if (!part.stale && this.graph._version === part.version && this.current()
+        if (!part.stale && this.graph._version === part.version && this.readerRuns() && this.current()
             && !(this.once && this.ran && this.scope && this.scope === ExecutionEngine._scope)) {
             this.ran = true;
             this.order = ++part.runs;
@@ -116,6 +131,7 @@ class CompiledRegion {
             if (!part.stale) {
                 this.done = this.steps.length;
                 this.version = ExecutionEngine._version;
+                if (this.reader) part.serving = this;
                 return;
             }
             passed = this.done;
@@ -144,6 +160,9 @@ class MixedPart {
         this.stale = false;
         this.runs = 0;
         this.compiler = null;
+        /** the region that last computed what an engine node reads; readable: whether engine nodes may read on-request nodes */
+        this.serving = null;
+        this.readable = true;
         /** why a node stays on the engine, and those whose form said so (their properties decide) */
         this.reasons = new Map(keep);
         this.formSaid = new Set();
@@ -229,11 +248,21 @@ class MixedPart {
         return late;
     }
 
+    /** true for a node on the engine that pulls its data only when its turn in the step comes */
+    readsAtTurn(node) {
+        return node.mode === this.LiteGraph.ALWAYS && !!node.onExecute && !node._fault && !node._waiting_actions?.length
+            && !(node.inputs ?? []).some((slot) => slot.link != null && isEventSlot(slot, this.LiteGraph));
+    }
+
     /** the reason a compiled node cannot stay when one that reads it is on the engine, or null */
     readerConflict(node, target) {
         if (this.idle.has(target)) return null;
-        if (this.onRequest(node)) return "a node on the engine reads it on request";
-        return this.position.get(target) <= this.position.get(node) ? "an output is a feedback link" : null;
+        const later = this.position.get(target) > this.position.get(node);
+        if (this.onRequest(node)) {
+            if (!this.readable) return "too many nodes on the engine read it on request";
+            return later && this.readsAtTurn(target) ? null : "a node on the engine reads it on request, outside its own turn";
+        }
+        return !later ? "an output is a feedback link" : null;
     }
 
     /** the compiled ALWAYS nodes that an event refreshes before it reads them, directly or through others */
@@ -300,12 +329,18 @@ class MixedPart {
         this.spread(this.graph._nodes.filter((node) => !this.compiled.has(node)));
         for (;;) {
             const refused = this.tryRegions();
+            if (!refused) { // those nodes go to the engine, as if they could not be read
+                this.readable = false;
+                this.spread(this.graph._nodes.filter((node) => !this.compiled.has(node)));
+                continue;
+            }
             if (!refused.size) break;
             for (const [node, reason] of refused) { this.leave(node, reason); this.formSaid.add(node); }
             this.spread([...refused.keys()]);
         }
     }
 
+    /** @returns {Map<object, string>|null} the refused nodes with the reason; null: too much is computed again for engine nodes */
     tryRegions() {
         const { graph, LiteGraph } = this, { ExecutionEngine } = LiteGraph;
         const compiler = this.compiler = new GraphCompiler(LiteGraph, this.rules);
@@ -325,6 +360,13 @@ class MixedPart {
                 region.guards.add(guard);
                 if (this.onRequest(origin)) open.push(origin);
             }
+        };
+        /** the same for one node an engine node reads, itself included */
+        const relyOn = (origin) => {
+            const guard = this.guards.get(origin);
+            if (!guard || region.guards.has(guard)) return;
+            region.guards.add(guard);
+            if (this.onRequest(origin)) rely(origin);
         };
         /** adds a node, after the on-request nodes it reads; with a stack of its own, for long rows */
         const emit = (first) => {
@@ -369,16 +411,30 @@ class MixedPart {
             region.runs.push(node);
             region.guards.add(this.guards.get(node));
         };
+        const open = () => {
+            region = new CompiledRegion(this);
+            this.regions.push(region);
+            this.nodes.push(region);
+        };
+        let room = READ_LIMIT + READ_LIMIT_PER_NODE * graph._nodes.length;
         for (const node of graph._nodes_executable) {
             if (!this.compiled.has(node)) {
+                const reads = this.readsAtTurn(node) ? this.origins(node).filter((origin) => this.onRequest(origin) && this.compiled.has(origin)) : [];
+                if (reads.length) {
+                    open();
+                    region.reader = node;
+                    region.reads = new Set(reads);
+                    for (const origin of reads) {
+                        if (!region.has.has(origin) && (!steps.has(origin) || this.fed.has(origin))) emit(origin);
+                        relyOn(origin);
+                    }
+                    room -= region.steps.length + region.guards.size;
+                    if (room < 0) return null;
+                }
                 this.nodes.push(node);
                 region = null;
             } else {
-                if (!region) {
-                    region = new CompiledRegion(this);
-                    this.regions.push(region);
-                    this.nodes.push(region);
-                }
+                if (!region) open();
                 if (!this.takesTurn(node)) region.requests.push(node);
                 else if (!region.has.has(node)) emit(node);
                 region.turns.push({ node, end: region.steps.length });
@@ -408,6 +464,33 @@ class MixedPart {
             const at = region.ran ? region.runs.indexOf(node) : -1;
             return at >= 0 && at < region.done;
         });
+    }
+
+    /**
+     * True when a node the engine is about to pull was computed for that read: nothing to run. Asked
+     * again after a change in the same turn (a forced read), it looks for newer data.
+     */
+    serves(node) {
+        const { serving } = this, { ExecutionEngine } = this.LiteGraph;
+        if (this.stale || !serving?.reads.has(node) || !serving.scope || serving.scope !== ExecutionEngine._scope || this.graph._version !== this.version) return false;
+        // pulled right before the reader's turn; during it, the reader may have changed anything
+        if (serving.version === ExecutionEngine._version && this.graph._step_node !== serving.reader) return true;
+        if (!serving.current()) return false;
+        const open = [node], seen = new Set(open);
+        while (open.length) for (const input of open.pop().inputs ?? []) {
+            if (input.link == null || isEventSlot(input, this.LiteGraph)) continue;
+            const link = this.graph.links[input.link], origin = link && this.graph.getNodeById(link.origin_id);
+            if (!origin) continue;
+            // an event and a forced read also refresh calculations in ALWAYS mode
+            const pulled = this.onRequest(origin) || (ExecutionEngine._forEvent && ExecutionEngine.refreshedByEvents(origin));
+            if (this.compiled.has(origin)) {
+                if (pulled && !seen.has(origin)) { seen.add(origin); open.push(origin); }
+                continue;
+            }
+            if (pulled) ExecutionEngine.ensureFresh(origin);
+            if (link._data_version > serving.version || this.stale) return false;
+        }
+        return true;
     }
 
     /**
