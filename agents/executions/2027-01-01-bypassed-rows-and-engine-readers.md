@@ -34,6 +34,10 @@ Plain turns and pulls are within 6% in the second comparison, which is noise. Th
 | Mixed random graphs, 200 to 300 seeds of each of the nine kinds | Same values as the engine |
 | `bun run check` | Pass: 2,606 Jest tests, 367 integration tests (5 skipped), the Firefox smoke test, 5 of 5 parity cases |
 
+The local CI on a clean clone, with the widget input editing of `LG/dev` merged in:
+
+`Local-CI: pass 03168ee node22.23.4 jest 2621/2623 int 367/372 browser 55/55 execution parity 5/5 snapshot ok pack bun 11/11, node 11/11 bun 367/372 perf 38/38`
+
 ## Left open
 
 - R4 (skip what did not change without visiting it) and R5 (a runner setting that runs pure nodes on request) of the trial, both for a decision.
