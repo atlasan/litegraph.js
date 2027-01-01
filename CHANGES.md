@@ -3,6 +3,13 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Widget inputs are quicker to wire.** [Guide](docs/guide.md#automatic-input-widgets) · [Record](agents/executions/2027-01-01-widget-input-editing.md)
+  * Drop a link on a widget without a socket: it gets an input and is connected. Setting `LiteGraph.Canvas.LinkDropOnWidget` (off; on in the example editor).
+  * A constant or control added from an input starts with the value the input had. Setting `LiteGraph.Canvas.NewNodeTakesValue` (on). Node types declare it with `static outputProperties`.
+  * Fixed: a connected widget showed "undefined" until its source ran. It shows the value of a constant at once, and otherwise only its name.
+* **Booleans are switches** on nodes, in Details and in the popup, where one click applies it. Setting `LiteGraph.Widget.ToggleStyle` (`switch`; `classic` is as before). Fixed: **OK** in the boolean popup saved the text "on" instead of true or false.
+* **A node you add by hand is selected.** Setting `LiteGraph.Canvas.SelectAddedNode` (on). Nodes added by code are not.
+* **One value editor everywhere.** Every popup that edits a value has the same look, and a click outside applies and closes it (`LiteGraph.Canvas.ValueEditorClickOutside`); before, it stayed open. It also follows `LiteGraph.dialog_close_on_mouse_leave` now, as other dialogs do. Text fields no longer explain the Enter keys; the **Apply** button's tooltip names the shortcut.
 * **A loop that reads an old value is reported.** A running sum kept in a Data Store gave a wrong total without a word: in Always mode the store shows its new value only in the next step. [Guide](docs/guide.md#a-value-kept-from-round-to-round) · [Record](agents/executions/2026-12-31-loop-held-values.md)
   * `graph.checkExecution()` and the Problems panel report it (`stale-in-loop`) for Data Store, Stepper and Semaphore, with a fix that sets the node to On Request in one undo step. Results of existing graphs do not change.
   * Your own node types can declare it: `execution: { holds: true }`.

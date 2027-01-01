@@ -32,7 +32,7 @@ test('addWidget returns class instances with the same fields; plain objects stil
 test.each(['number', 'combo', 'toggle', 'text', 'slider', 'color'])('%s keeps narrow labels and values apart', (type) => {
     const node = LiteGraph.createNode('wdg/host');
     const widget = node.addWidget(type, 'A long description of this input', type === 'color' ? '#123456' : 1,
-        null, { min: 0, max: 2, values: [0, 1] });
+        null, { min: 0, max: 2, values: [0, 1], on: 'loud' }); // a switch writes only words of its own
     const runs = [];
     const ctx = new Proxy({
         measureText: text => ({ width: String(text).length * 7 }),

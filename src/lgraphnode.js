@@ -2309,6 +2309,49 @@ export class LGraphNode {
         return mapLocal ? mapLocal(local) : local;
     }
 
+    /**
+     * What an input holds without its link: the value of its control or bound property.
+     * @param {number|object} slot - an input or its index
+     * @returns {*} undefined when the input has no value of its own
+     */
+    getInputLocalValue(slot) {
+        const input = typeof slot === "number" ? this.inputs?.[slot] : slot;
+        if (!input) return undefined;
+        if (localInputProperties.has(input)) return localInputProperties.get(input);
+        const widget = this.getWidgetFromSlot(input);
+        const property = this._inputWidgetProperty(input) ?? widget?.options?.property;
+        if (property != null && Object.hasOwn(this.properties ?? {}, property)) return this.properties[property];
+        return Object.hasOwn(input, "localValue") ? input.localValue : widget?.value;
+    }
+
+    /**
+     * The property an output gives out unchanged: declared by the class
+     * (`static outputProperties = { property: "output name" }`) or bound to the output.
+     * @returns {string|null}
+     */
+    getOutputProperty(index) {
+        const output = this.outputs?.[index];
+        if (!output) return null;
+        const declared = this.constructor.outputProperties;
+        const property = output.property ?? (declared && Object.keys(declared).find((name) => declared[name] === output.name));
+        return property != null && Object.hasOwn(this.properties ?? {}, property) ? property : null;
+    }
+
+    /**
+     * What a connected input shows in the editor. A source that gives out a property shows its
+     * current value: an ON_REQUEST node puts it on the link only when something asks for it.
+     * Anything else shows what the link carries. Execution reads getInputData.
+     */
+    getConnectedValue(index) {
+        const link = this.graph?.links?.[this.inputs?.[index]?.link];
+        const source = link && this.graph.getNodeById(link.origin_id);
+        const property = source?.mode === LiteGraph.ON_REQUEST || link?.data === undefined ? source?.getOutputProperty?.(link.origin_slot) : null;
+        if (property == null) return this.getInputData(index);
+        const widget = source.widgets?.find((item) => item?.options?.property === property);
+        // driven by a link itself: what that link brings is known only when it runs
+        return widget && source.isWidgetLinked(widget) ? this.getInputData(index) : source.properties[property];
+    }
+
     isSlotWidgetVisible(widget) {
         const input = this.getSlotFromWidget(widget);
         const output = this.getOutputFromWidget(widget);
@@ -2469,6 +2512,30 @@ export class LGraphNode {
         }
     }
 
+    /** the slot type a property or widget is exposed with */
+    _exposedValueType(property, widget) {
+        const info = property ? this.getPropertyInfo(property) : null;
+        const value = property ? this.properties?.[property] : widget?.value;
+        const valueType = LiteGraph.valueTypes?.get(widget?.type ?? info?.widget ?? info?.type)?.name;
+        return valueType === "enum" || (valueType === "object" && Array.isArray(value))
+            ? (Array.isArray(value) ? "array" : typeof value)
+            : { text: "string", slider: "number", int: "number", code: "string" }[valueType] ?? info?.type ?? valueType ?? typeof value;
+    }
+
+    /**
+     * Whether addWidgetInput would give this widget an input that takes a link of `type`. False for
+     * a button, a disabled or read-only widget, and one that has its input already.
+     */
+    canAddWidgetInput(widget, type) {
+        if (!widget || widget.type === "button" || widget.disabled || widget.options?.read_only || widget.options?.socket === false) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const property = widget.options?.property;
+        const info = property ? this.getPropertyInfo(property) : null;
+        if (info?.readonly || info?.prevent_input_bind || this.isOutputWidgetReadOnly(widget) || this.getExposedSlot(true, widget.name, widget)) return false;
+        const native = property && this.inputs?.find((slot) => slot.name === this.constructor.inputProperties?.[property]);
+        return LiteGraph.isValidConnection(type, native?.type ?? this._exposedValueType(property, widget));
+    }
+
     /** Expose a property or widget through a typed input or output, reusing a matching port. */
     exposeSlotValue(input, name, widget, slotType) {
         if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return null;
@@ -2477,10 +2544,7 @@ export class LGraphNode {
         if (input ? info?.readonly || info?.prevent_input_bind : info?.prevent_output_bind) return null;
         const value = property ? this.properties?.[property] : widget?.value;
         const widgetType = widget?.type ?? info?.widget ?? info?.type;
-        const valueType = LiteGraph.valueTypes?.get(widgetType)?.name;
-        const type = valueType === "enum" || (valueType === "object" && Array.isArray(value))
-            ? (Array.isArray(value) ? "array" : typeof value)
-            : { text: "string", slider: "number", int: "number", code: "string" }[valueType] ?? info?.type ?? valueType ?? typeof value;
+        const type = this._exposedValueType(property, widget);
         const lookup = input ? this.findInputSlot.bind(this) : this.findOutputSlot.bind(this);
         const slots = input ? this.inputs : this.outputs;
         widget ??= property && this.widgets?.find((item) => item.options?.property === property);
