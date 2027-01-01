@@ -7,6 +7,10 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 | Date | Record | Status |
 |---|---|---|
 | 2027-01-01 | [Editing around widget inputs](2027-01-01-widget-input-editing.md) | Links dropped on widgets, new nodes that take the input's value and are selected, one value editor |
+| 2027-01-01 | [Growing graphs in the performance suite](2027-01-01-growth-curves.md) | 35 curves from 100 to 10,000 nodes with a table and a chart; only a row of bypassed nodes grows with its square |
+| 2026-12-31 | [Compiling long rows](2026-12-31-compile-long-rows.md) | A row of 1000 On Request nodes froze the compiled stepper for 34 s, one of 10,000 overflowed the stack; both fixed, same nodes compiled |
+| 2026-12-31 | [Values that a loop changes and reads](2026-12-31-loop-held-values.md) | `checkExecution` reports a running value that a loop cannot refresh, with a fix; when held values should show is decision 0018 |
+| 2026-12-31 | [Jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) | Five jobs with a "times plain" column; the one-operation Math nodes compile, about 4 times faster than the engine |
 | 2026-12-31 | [Trace of a running copy](2026-12-31-trace-running-copy.md) | The trace also records the copy a host runs, such as nunuStudio's Play (`graph.isRunningCopy`) |
 | 2026-12-31 | [0.18.3-rc.6 release candidate](2026-12-31-release-rc6.md) | `9558cf83`: version, 20-file milestone, full local CI pass; merge to `master` and tag wait for approval |
 | 2026-12-31 | [Step rates, compile scope and runner executables](2026-12-31-step-rates-and-compile-scope.md) | Spare worker on by default, optional step rates with presets, compiling by type or pack, the runner as a Bun executable of three kinds |

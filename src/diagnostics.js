@@ -297,7 +297,7 @@ export class GraphDiagnostics {
         const blocked = graph.getExecutionBlockReason();
         if (blocked) entries.push({ code: "execution-blocked", severity: "error", path: null, message: blocked });
         for (const issue of graph.checkExecution().issues) {
-            entries.push({ code: issue.code, severity: "warning", path: issue.path ?? null, node: issue.node ?? null, message: issue.message });
+            entries.push({ code: issue.code, severity: "warning", path: issue.path ?? null, node: issue.node ?? null, message: issue.message, ...(issue.fix ? { fix: issue.fix } : {}) });
         }
         return entries;
     }

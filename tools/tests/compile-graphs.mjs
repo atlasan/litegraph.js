@@ -45,6 +45,12 @@ function fill(graph, random, count, sources, options, depth = 0) {
         if (node.type === 'math/compare') node.addOutput(pick(['A>B', 'A<B', 'A<=B', 'A>=B']), 'boolean');
         if (node.type === 'math/trigonometry' && random() < 0.5) { node.addOutput('cos', 'number'); node.addInput('amplitude', 'number'); }
         if (node.type === 'math/lerp' && random() < 0.5) node.addInput('f', 'number');
+        if ('on_invalid' in (node.properties ?? {})) {
+            if (random() < 0.3) node.setProperty('on_invalid', pick(['recover', 'fallback', 'stop']));
+            if (random() < 0.3) { node.addOutput('valid', 'boolean'); node.addOutput('error', 'string'); }
+        }
+        if (node.type === 'math/constant') node.setProperty('constant', pick(['pi', 'e', 'degree']));
+        if (node.type === 'math/logarithm') node.setProperty('natural', random() < 0.5);
         const mode = random();
         if (mode < 0.45) node.mode = LiteGraph.ALWAYS;
         else if (mode < 0.52) node.mode = LiteGraph.BYPASS;

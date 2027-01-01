@@ -3616,12 +3616,16 @@ export interface NodeExecutionDeclaration {
     branches?: boolean;
     /** a loop: checkExecution reports it without a body */
     loop?: boolean;
+    /** its actions (all, or those of the named inputs) change a value it holds, and its outputs follow only
+     * when it runs next: checkExecution reports it when a loop changes and reads it. A data cycle through
+     * such a node is a running value, not an error */
+    holds?: boolean | readonly string[];
     /** action inputs delivered immediately even under deferred models ("break") */
     immediate_inputs?: readonly string[];
     /** the host phases the node runs in (LiteGraph.registerPhase): it implements onPhase(name, context) (A2) */
     phases?: readonly string[];
 }
-export interface ExecutionIssue { node: LGraphNode; path: string | null; code: 'invalid-model' | 'invalid-mode' | 'ticks-not-stepped' | 'on-request-emitter' | 'loop-without-body' | 'pure-always' | 'volatile-loop-input' | 'unknown-phase'; message: string }
+export interface ExecutionIssue { node: LGraphNode; path: string | null; code: 'invalid-model' | 'invalid-mode' | 'ticks-not-stepped' | 'on-request-emitter' | 'loop-without-body' | 'pure-always' | 'volatile-loop-input' | 'stale-in-loop' | 'unknown-phase'; message: string; fix?: DiagnosticFix }
 export interface ExecutionReport { model: string; issues: ExecutionIssue[] }
 
 /** A pack manifest: plain data, never code (see LiteGraph.packs). */

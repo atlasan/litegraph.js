@@ -20,6 +20,28 @@ export function registerProbePack(LiteGraph) {
         constructor() { this.addOutput('out', 'number'); }
         onExecute() { if (!this.done) { this.done = true; this.setOutputData(0, 1); } }
     });
+    /** whatever the host puts in `value` */
+    define('value', class {
+        constructor() { this.addOutput('out', 0); this.value = null; }
+        onExecute() { this.setOutputData(0, this.value); }
+    }, { compile: { closure: (node, io) => { const out = io.out(0); return (values) => { values[out] = node.value; }; } } });
+    /** whatever the host puts in `next`, sent only when it is another value: an input that changes now and then */
+    define('input', class {
+        constructor() { this.addOutput('out', 0); this.next = 0; }
+        onExecute() { if (this.next !== this.sent) this.setOutputData(0, this.sent = this.next); }
+    }, { compile: { closure: (node, io) => { const out = io.out(0); return (values) => { values[out] = node.next; }; } } });
+    /** keeps what it reads, as an output does; `reader` is the same without a compiled form */
+    const output = () => class {
+        constructor() { this.addInput('in', 0); }
+        onExecute() { this.value = this.getInputData(0); }
+    };
+    define('output', output(), { compile: { closure: (node, io) => { const a = io.in(0); return (values) => { node.value = values[a]; }; } } });
+    define('reader', output());
+    /** one function as a node */
+    define('apply', class {
+        constructor() { this.addInput('in', 0); this.addOutput('out', 0); }
+        onExecute() { this.setOutputData(0, this.compute(this.getInputData(0))); }
+    });
     const add = () => class {
         constructor() { this.addInput('a', 'number'); this.addInput('b', 'number'); this.addOutput('out', 'number'); }
         onExecute() { this.setOutputData(0, ((this.getInputData(0) ?? 0) + (this.getInputData(1) ?? 0)) % 1048573); }

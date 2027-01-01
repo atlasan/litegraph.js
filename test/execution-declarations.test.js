@@ -59,7 +59,11 @@ describe('declarations', () => {
         for (const type of DECLARED_VOLATILE) expect([type, decl(type)?.pure, decl(type)?.volatile]).toEqual([type, true, true]);
     });
     test('the other volatile and stateful types stay undeclared (ALWAYS everywhere)', () => {
-        for (const type of [...VOLATILE, ...STATEFUL]) expect([type, decl(type)]).toEqual([type, null]);
+        for (const type of [...VOLATILE, ...STATEFUL].filter((type) => type !== 'basic/data_store')) expect([type, decl(type)]).toEqual([type, null]);
+        // Data Store says only that it holds a value: no mode, and still Always
+        const { holds, pure, ticks, modes, default_mode, models } = decl('basic/data_store');
+        expect({ holds, pure, ticks, modes, default_mode, models }).toEqual({ holds: true, pure: false, ticks: false, modes: undefined, default_mode: undefined, models: {} });
+        expect(make(graph('ancestors'), 'basic/data_store').mode).toBe(LiteGraph.ALWAYS);
     });
 });
 

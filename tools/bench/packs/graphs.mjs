@@ -50,6 +50,32 @@ export function makeGraphs(lib) {
             return { graph: ready(graph), head, sink };
         },
 
+        /**
+         * Rows of Operation nodes, each with an input before and an output behind it that run in every step.
+         * About `count` nodes: many rows of `length` operations, or one row of all. Only the first `read`
+         * (a share) of the rows has an output. `mode` is the mode of the operations.
+         */
+        rows(count, { length = 4, read = 1, mode, output = 'bench/output' } = {}) {
+            const graph = empty(), inputs = [], outputs = [];
+            const operations = Math.min(length, count - 2), total = Math.max(1, Math.round(count / (operations + 2)));
+            for (let row = 0; row < total; row++) {
+                let last = add(graph, 'bench/input', { mode: LiteGraph.ALWAYS });
+                last.next = row;
+                inputs.push(last);
+                for (let index = 0; index < operations; index++) {
+                    const [OP, B] = [['*', 1.01], ['+', 3], ['-', 1], ['*', 0.5]][index % 4];
+                    const node = add(graph, 'math/operation', { mode, properties: { OP, B } });
+                    last.connect(0, node, 0);
+                    last = node;
+                }
+                if (row >= total * read) continue;
+                const end = add(graph, output, { mode: LiteGraph.ALWAYS });
+                last.connect(0, end, 0);
+                outputs.push(end);
+            }
+            return { graph: ready(graph), inputs, outputs };
+        },
+
         /** `depth` layers of two nodes, each reading both nodes of the layer before: paths split and rejoin */
         lattice(depth, type) {
             const graph = empty();

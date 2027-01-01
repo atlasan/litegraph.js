@@ -381,6 +381,7 @@ LiteGraph.getNodeDefinition("events/timer").execution;  // { ticks: true, modes:
 - `pure: true`: safe to re-run; new nodes are ON_REQUEST under `ancestors`. Declared by the math, math3d, logic and string packs, and the basic constants and conversions (`basic/const`, `boolean`, `string`, `data`, `array`, `length`, `not`).
 - `pure: "volatile"`: reads the time, randomness or outside state; new nodes are ON_REQUEST under `ancestors` and give a new value per call scope (frame, event, loop iteration, Sequence output). Declared by `math/rand`, `math/formula` (its `TIME`) and `basic/time`. A volatile node saved in ALWAYS mode keeps it: one value per frame, shared by every reader (no `pure-always` warning, and "Apply the model's node modes" leaves it).
 - `branches: true`: each event output opens a child call scope (Sequence).
+- `holds: true`, or the names of the action inputs that do it: an action changes a value the node keeps, and its outputs follow only when the node runs next. Declared by Data Store, Stepper and Semaphore (`green`, `red`). `checkExecution` uses it to find [values that a loop cannot refresh](#a-value-kept-from-round-to-round). Don't declare it on a node that sets its output in the action, as Counter does.
 - `rate`: the steps per second the type needs, or a function of the node, for the `"auto"` [step rate](#step-rate).
 - `ticks: true`: needs the step loop; a pull never re-runs it. Declared by Timer, Delay, `math/average`, `tendTo`, `spikes`, `accumulate`, `audio/adsr` and the two texture smoothers.
 - Nodes that only react to events default to ON_EVENT outside `legacy`: `events/once`, `waitAll`, `filter`, `log`, `basic/alert`.
@@ -388,7 +389,7 @@ LiteGraph.getNodeDefinition("events/timer").execution;  // { ticks: true, modes:
 - **Host calls:** `node.actionDo(action)` from your code is an event entry. Under `ancestors` it pulls the node's ON_REQUEST inputs first, as a delivered event does. Calling `node.onAction(...)` directly bypasses the engine.
 - `changeMode`, the node panel, the Mode menu and the group's "Mode for all nodes" refuse a mode the type declares invalid. The refusal (`node.mode_refusal`) names `LiteGraph.Execution.AllowAnyMode`, the setting that lifts it; a group lists the nodes it skipped. `LiteGraph.getValidNodeModes(node)`.
 - A new node of a declared type gets its model's default mode when it is added; a loaded node keeps its stored mode.
-- `graph.checkExecution()` returns `{model, issues}`: an invalid model or mode, a `ticks` node that is not stepped (also inside a non-ALWAYS subgraph node), an ON_REQUEST event emitter, a loop without a body, a pure node left ALWAYS, and a loop input that comes from a volatile ON_REQUEST node (`volatile-loop-input`: the loop reads it once, while a body that reads it again gets a new value per iteration). A root graph emits `execution-check {report}` after loading when someone listens; the setting `LiteGraph.Node.ExecutionBadge` (on in the Editor) shows the issues as node badges.
+- `graph.checkExecution()` returns `{model, issues}`: an invalid model or mode, a `ticks` node that is not stepped (also inside a non-ALWAYS subgraph node), an ON_REQUEST event emitter, a loop without a body, a pure node left ALWAYS, and a loop input that comes from a volatile ON_REQUEST node (`volatile-loop-input`: the loop reads it once, while a body that reads it again gets a new value per iteration), and a value that a loop changes and reads but cannot refresh (`stale-in-loop`, [below](#a-value-kept-from-round-to-round)). An issue may carry `fix: {label, run()}`, which the Problems panel offers; `run()` is one undo step. A root graph emits `execution-check {report}` after loading when someone listens; the setting `LiteGraph.Node.ExecutionBadge` (on in the Editor) shows the issues as node badges.
 
 ### Compiled graphs
 
@@ -428,7 +429,7 @@ A mixed graph gains less than a compiled one: the engine's own nodes cost what t
 
 `compileGraph(graph)` gives the plan of a whole graph alone: `{ok, issues, step(time), value, flush, isCurrent}`. It skips the check for edits in every step, which is several times faster; call `isCurrent()` yourself after anything may have changed.
 
-**What compiles.** `issues` lists every node that does not, with its reason; for `compileGraph` one is enough to refuse the graph. Most Math nodes, the vector nodes of Math3D, the pure Logic nodes, constants, simple controls, Watch and subgraphs compile (`BUILTIN_COMPILED_FORMS` lists the types). Nodes with connected events, On Event or On Trigger nodes, nodes with execution hooks, promoted subgraph widgets, inputs bound to a property and feedback loops stay on the engine.
+**What compiles.** `issues` lists every node that does not, with its reason; for `compileGraph` one is enough to refuse the graph. The Math nodes, except Formula, Noise and Spikes, the vector nodes of Math3D, the pure Logic nodes, constants, simple controls, Watch and subgraphs compile (`BUILTIN_COMPILED_FORMS` lists the types). Nodes with connected events, On Event or On Trigger nodes, nodes with execution hooks, promoted subgraph widgets, inputs bound to a property and feedback loops stay on the engine.
 
 **What differs.** Values are exactly the engine's. Until `flush()`, the links and outputs of compiled nodes keep their old data and a Watch shows its old value; what a node on the engine reads is always current. Compiled nodes do not update their execution state and call counters. In a graph compiled as a whole there is no `execution-step`, and an error in a node reaches the caller of `step` with the node as `error.node`; `config.on_error` applies only in the other modes.
 
@@ -470,6 +471,42 @@ loop.connect(0, store, 1);                                   // body: assign
 loop.actionDo("do");                                         // or wire a button or a Timer to "do": stores 0, 2, 4
 store.properties.data;                                       // 4; double ran once per index
 ```
+
+#### A value kept from round to round
+
+A running sum reads what the round before it stored. **Set the Data Store that keeps it to On Request.** In Always mode, the default, its output changes only when the store runs in the next step, so every round reads the old value and only the last round counts:
+
+```js
+const graph = new LGraph();                                  // ancestors
+const add = (type, props = {}) => {
+  const node = LiteGraph.createNode(type);
+  Object.assign(node.properties, props);
+  graph.add(node);
+  return node;
+};
+const start = add("basic/const", { value: 0 });
+const count = add("basic/const", { value: 4 });
+const loop = add("logic/CycleFOR");
+const sum = add("math/operation", { OP: "+" });
+const total = add("basic/data_store", { data: 0 });
+start.connect(0, loop, 0);  count.connect(0, loop, 1);
+total.connect(0, sum, 0);                                    // the total so far
+loop.connect(1, sum, 1);                                     // + index
+sum.connect(0, total, 0);
+loop.connect(0, total, 1);                                   // body: assign
+
+const [issue] = graph.checkExecution().issues;               // "stale-in-loop"; as it is, the total would be 3
+issue.fix.run();                                             // the same as total.changeMode(LiteGraph.ON_REQUEST)
+loop.actionDo("do");
+total.properties.data;                                       // 6 = 0 + 1 + 2 + 3
+```
+
+- The check covers Data Store, Stepper and Semaphore, and your own types that declare `holds`. A Stepper or Semaphore with connected event outputs cannot be On Request; keep its value in a Data Store that is.
+- A store that is only written in the loop and read in a later step is fine in any mode, and is not reported.
+- The check follows the wires of one graph. It does not see a value that is changed or read through a subgraph, a graph function or a named event. It does not report the same effect outside a loop: a Sequence that assigns and then reads in one frame also needs On Request.
+- Only the `ancestors` model runs nodes again within a loop. In the others a loop cannot keep a running value this way, and nothing is reported.
+
+Whether these nodes should show their value at once is an [open decision](../agents/memories/decisions/0018-when-held-values-show.md).
 
 A WHILE that reaches `properties.cycleLimit` with its condition still true reports it (`event-dropped`, setting `properties.cycleLimit`). WHILE is not valid under `strict`, which forbids re-running the condition in a frame.
 
@@ -755,7 +792,7 @@ Stopping a graph or removing a node closes its owned connections or aborts its p
 
 Built-in nodes have distinct result contracts. File keeps its last successful data while another valid source loads, then publishes the new result or clears on an error; a missing wired source is published as missing. Selector publishes the selected input even when it is undefined. A property reader publishes the current object's property and propagates an absent object. Image replacement clears its old frame immediately and publishes a frame after the next execution with a loaded image. These contracts do not imply one universal missing-value sentinel.
 
-For explicit held state, use `basic/data_store` and send `assign` when the value should be captured. It retains that value until another assignment; `serialize` controls whether the capture is saved. This is a deliberate graph edit when migrating an implicitly held workflow, rather than an automatic rewrite of old documents.
+For explicit held state, use `basic/data_store` and send `assign` when the value should be captured. It retains that value until another assignment; inside a loop that also reads it, use [On Request mode](#a-value-kept-from-round-to-round); `serialize` controls whether the capture is saved. This is a deliberate graph edit when migrating an implicitly held workflow, rather than an automatic rewrite of old documents.
 
 Readiness, configure, Start, Stop and removal have different jobs. A dependency becoming ready does not grant ownership of a removed node's resources. Configure restores saved configuration; transient requests, sessions and device handles are not restored from JSON. Start may rearm acquisition; execution/manual stepping may perform it. Stop cancels pending File work and closes graph-owned WebSocket/WebRTC sessions, while completed File data and WebSocket's last received values can remain inspectable. WebSocket Start permits reconnection on execution; WebRTC needs fresh signaling after closing. Removal releases resources and invalidates their callbacks. Neither Stop nor removal can revoke an already shared JavaScript object held by another node.
 
