@@ -72,7 +72,7 @@ export async function runSuite(lib, options = {}) {
     const results = [], cases = listCases(options);
     await mix(lib, cases, options);
     for (const { key, scenario, size } of cases) {
-        await new Promise((resolve) => setTimeout(resolve)); // a page that never pauses cannot be asked how far it is
+        if (!options.bytes) await new Promise((resolve) => setTimeout(resolve)); // a page that never pauses cannot be asked how far it is
         const missing = (scenario.needs ?? []).filter((need) => !has[need](lib));
         if (missing.length) { results.push({ key, skipped: `needs ${missing.join(', ')}` }); continue; }
         lib.LiteGraph.actionHistory_enabled = false;
