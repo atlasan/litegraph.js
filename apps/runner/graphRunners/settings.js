@@ -1,5 +1,8 @@
 // The settings of a graph worker, read from the environment. `warn(message)` gets what is not understood.
 
+/** whether a setting that is on or off is on; off is the default */
+export const isOn = (value) => ['1', 'true', 'on'].includes(value?.trim().toLowerCase());
+
 /**
  * Steps per second of a running graph: RUNNER_STEP_RATE ("max", "auto" or a number), else
  * RUNNER_STEP_INTERVAL (milliseconds between two steps; 0 is "max").

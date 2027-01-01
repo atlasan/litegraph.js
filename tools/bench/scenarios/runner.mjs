@@ -69,6 +69,13 @@ export default [
         },
     },
     {
+        id: 'runner/still', title: 'CPU time per step of a graph in which nothing changes', unit: 'step', sizes: [1000],
+        async run(client, graphs, size) {
+            const { steps, spent, used } = await running(client, graphs.still(size), 1500);
+            return { ns: (used * 1e6) / Math.max(steps, 1), counters: { 'steps/s': Math.round(steps / (spent / 1000)), '% CPU': Math.round((used / spent) * 100) } };
+        },
+    },
+    {
         id: 'runner/events', title: 'CPU time per step when an event runs through every node', unit: 'step', sizes: [100],
         async run(client, graphs, size) {
             const { steps, spent, used, messages } = await running(client, graphs.events(size), 1500);

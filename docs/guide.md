@@ -391,6 +391,31 @@ LiteGraph.getNodeDefinition("events/timer").execution;  // { ticks: true, modes:
 - A new node of a declared type gets its model's default mode when it is added; a loaded node keeps its stored mode.
 - `graph.checkExecution()` returns `{model, issues}`: an invalid model or mode, a `ticks` node that is not stepped (also inside a non-ALWAYS subgraph node), an ON_REQUEST event emitter, a loop without a body, a pure node left ALWAYS, and a loop input that comes from a volatile ON_REQUEST node (`volatile-loop-input`: the loop reads it once, while a body that reads it again gets a new value per iteration), and a value that a loop changes and reads but cannot refresh (`stale-in-loop`, [below](#a-value-kept-from-round-to-round)). An issue may carry `fix: {label, run()}`, which the Problems panel offers; `run()` is one undo step. A root graph emits `execution-check {report}` after loading when someone listens; the setting `LiteGraph.Node.ExecutionBadge` (on in the Editor) shows the issues as node badges.
 
+### Running only what is needed
+
+Two settings for large graphs. Both are off, and both need the `ancestors` model (the default for new graphs).
+
+**Skip what did not change:** `LiteGraph.Execution.SkipUnchanged`, or `LiteGraph.ExecutionEngine.skipUnchanged = true`. A step looks at every On Request node that is read, also when nothing changed. With the setting, a change marks the nodes that depend on it and a step looks at those only.
+
+- A number, text or boolean that is set again is no change, so work also ends at a node whose result stays the same. An object sent again always counts as changed.
+- It pays off when part of the graph changes in a step. When everything changes, a step takes about 10 to 15% longer.
+- Connections, `setProperty`, `changeMode` and widgets are noticed. **After code writes `node.properties.x` or `node.mode` directly, call `LiteGraph.ExecutionEngine.touch(node)`.** Without the setting a direct write to a property is seen by itself.
+- It applies to nodes declared [`pure`](#declaring-a-nodes-execution-needs). Any other On Request node still runs in each step that reads it, but not a second time in that step because the same value was sent twice.
+- Nodes behind a bypassed node are looked at as before, and so is a graph that a compiled stepper runs in `mixed` mode. A graph compiled as a whole does not use the setting.
+
+**Run pure nodes on request without changing the document:**
+
+```js
+const pure = LiteGraph.ExecutionEngine.runPureOnRequest(graph);
+pure.nodes;                                       // the nodes it switched, subgraphs included
+const data = pure.asSaved(() => graph.serialize()); // with the modes they had
+pure.restore();
+```
+
+Pure nodes in Always mode become On Request, so those that nothing reads do not run. These stay as they are: nodes with connected event outputs or with inputs bound to a property, nodes on a loop of data links, and nodes read in a [host phase](#hosting-a-graph-in-an-engine). Where an event changes a value in the middle of a step, a node that reads it later gets the new value at once, as with any On Request node, and not in the next step. Code that reads a link later, such as a timer of your own, gets the value of the last time it was asked for. Nodes added afterwards keep their mode.
+
+The runner has both as [`RUNNER_ON_REQUEST` and `RUNNER_SKIP_UNCHANGED`](development.md#graph-runner).
+
 ### Compiled graphs
 
 The parts of a graph that only compute can run compiled: closures with every slot resolved in advance, no engine work per node. A graph with events keeps the engine for those. `@litegraph/litegraph/compile` is a separate entry; load it beside any other one. It uses no `eval`, so it works with scripts disabled.

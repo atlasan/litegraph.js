@@ -3862,6 +3862,10 @@ export declare class ExecutionEngine {
     static isDeterministic(node: LGraphNode): boolean;
     /** a property edit: bumps the node's property version (setProperty calls it) */
     static touch(node: LGraphNode): void;
+    /** skips On Request nodes that nothing before them changed (setting LiteGraph.Execution.SkipUnchanged, off) */
+    static skipUnchanged: boolean;
+    /** runs the pure Always nodes of a graph on request while it stays as saved: save it within `asSaved` */
+    static runPureOnRequest(graph: LGraph): { readonly nodes: LGraphNode[]; asSaved<T>(fn: () => T): T; restore(): void };
     /** true for an ACTION input marked `refresh: true` */
     static isRefreshInput(input: INodeInputSlot | null | undefined): boolean;
     /** whether the Inputs menu offers a refresh input (an ON_REQUEST node without one, outside legacy) */

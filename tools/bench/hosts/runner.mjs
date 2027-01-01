@@ -33,6 +33,20 @@ function workflows(lib, folder, graphs) {
     };
     return {
         control: (size) => save(`control-${size}`, () => graphs.control(size).graph),
+        // rows of four operations from a constant to a store: nothing changes after the first step
+        still: (size) => save(`still-${size}`, () => {
+            const graph = graphs.empty('ancestors'), mode = lib.LiteGraph.ALWAYS;
+            for (let row = 0; row < Math.floor(size / 6); row++) {
+                let last = graphs.add(graph, 'basic/const', { mode, properties: { value: row } });
+                for (let index = 0; index < 4; index++) {
+                    const node = graphs.add(graph, 'math/operation', { mode, properties: { OP: '+', B: index } });
+                    last.connect(0, node, 0);
+                    last = node;
+                }
+                last.connect(0, graphs.add(graph, 'basic/data_store', { mode }), 0);
+            }
+            return graph;
+        }),
         // a timer that fires on every step, and counters that pass each event on
         events: (size) => save(`events-${size}`, () => {
             const graph = graphs.empty();
