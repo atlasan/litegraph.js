@@ -1,7 +1,20 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
-# Unreleased
+# 0.18.3-rc.7
+
+RC7 is [rc.6](#0183-rc6), which was prepared but never released, and everything on `LG/dev` since: values that an event changes show at once, new nodes start in the mode that suits them, widgets are easier to wire and edit, a trace records a graph that the host runs as a copy, and large graphs step and compile faster.
+
+**Upgrading.** Saved graphs keep their types, slots, modes, timing and results. Coming from rc.5, read the [table of rc.6](#0183-rc6) too. These defaults changed since rc.6:
+
+| Now | As before with |
+|---|---|
+| In a new graph, a value that an event changes shows at once | `LiteGraph.Execution.AlwaysValues` = `next-step` |
+| New nodes that only read start On Request, and nodes that only react to events On Event | Set the mode on the node |
+| Booleans on nodes are switches | `LiteGraph.Widget.ToggleStyle` = `classic` |
+| A click outside a value editor applies and closes it | `LiteGraph.Canvas.ValueEditorClickOutside` = `stay` |
+| A node you add by hand is selected | `LiteGraph.Canvas.SelectAddedNode` off |
+| A constant or control added from an input takes its value | `LiteGraph.Canvas.NewNodeTakesValue` off |
 
 * **Always mode gives the new value at once.** When an event changes a value in the middle of a step, every reader after that gets the new one, so a running total in a loop is right in any mode. [Guide](docs/guide.md#when-a-changed-value-shows) · [Record](agents/executions/2027-01-01-always-mode-and-default-modes.md)
   * Data Store, Stepper and Semaphore show their value in the action; calculations set to Always run again before an event reads them.

@@ -716,7 +716,7 @@ const BUILTIN_CAPABILITIES = [{
 
 class LiteGraphClass {
 
-    VERSION = "0.18.3-rc.6";
+    VERSION = "0.18.3-rc.7";
     /** numeric graph-document schema version written by LGraph.serialize (LiteGraph 0.4 layout, array links) */
     SERIALIZATION_VERSION = 0.4;
     /** size canvases for window.devicePixelRatio in LGraphCanvas.resize */
@@ -768,6 +768,8 @@ class LiteGraphClass {
     WIDGET_OUTLINE_COLOR = "#666";
     WIDGET_TEXT_COLOR = "#DDD";
     WIDGET_SECONDARY_TEXT_COLOR = "#999";
+    WIDGET_SWITCH_ON_COLOR = "#6f9bd1"; // the accent of the panels
+    WIDGET_SWITCH_OFF_COLOR = "#4a4b4e";
 
     LINK_COLOR = "#9A9";
     EVENT_LINK_COLOR = "#A86";
@@ -1119,7 +1121,10 @@ class LiteGraphClass {
             ...slot
         })) : null;
         const words = (value) => [...new Set(list(value).filter((v) => typeof v === "string").map((v) => v.trim().toLowerCase()).filter(Boolean))];
-        const execution = ExecutionEngine.normalizeDeclaration(own.execution ?? base_class.execution);
+        const execution = ExecutionEngine.normalizeDeclaration(own.execution ? {
+            ...own.execution,
+            ...(Object.hasOwn(base_class, "execution") ? base_class.execution : null)
+        } : base_class.execution);
         const packOf = this.packs?.packOf(type) ?? null;
         const packTags = packOf ? (this.packs.get(packOf.id)?.tags ?? []) : [];
         return Object.freeze({
@@ -1276,7 +1281,8 @@ class LiteGraphClass {
 
     /**
      * Declares the execution needs of registered node types without editing their classes
-     * (`static def.execution` is the in-class form). Recomputes their definitions.
+     * (`static def.execution` is the in-class form; what is declared here is added to it, and wins).
+     * Recomputes their definitions.
      * @param {string|string[]} types
      * @param {object} execution - {models, modes, default_mode, emit, ticks, pure, loop, immediate_inputs}
      */
@@ -2369,6 +2375,20 @@ class LiteGraphClass {
                 tooltip: "On: the node title editor is a text box where Enter adds a line and Ctrl+Enter accepts. Off: a one-line field (legacy). Node titles are still drawn on one line."
             });
             this.settings.define({
+                id: "LiteGraph.Widget.ToggleStyle",
+                name: "On/off widgets look like",
+                type: "combo",
+                default: "switch",
+                options: [{
+                    text: "A switch",
+                    value: "switch"
+                }, {
+                    text: "A light and on/off (classic)",
+                    value: "classic"
+                }, ],
+                tooltip: "How a boolean is drawn on nodes: a switch, as in Details, or the classic light with its text. A click anywhere on the row changes it either way."
+            });
+            this.settings.define({
                 id: "LiteGraph.Widget.TextLines",
                 name: "Lines shown by multi-line text widgets",
                 type: "number",
@@ -2522,10 +2542,37 @@ class LiteGraphClass {
                 tooltip: "Events sent inside a subgraph or function are delivered in passes; after this many passes with events still queued, the rest are dropped and reported."
             });
             this.settings.define({
+                id: "LiteGraph.Execution.AlwaysValues",
+                name: "When Always nodes show a changed value",
+                type: "combo",
+                options: [{
+                    text: "As the graph says (new graphs: at once)",
+                    value: "document"
+                }, {
+                    text: "At once, in all graphs",
+                    value: "at-once"
+                }, {
+                    text: "In the next step, in all graphs",
+                    value: "next-step"
+                }],
+                default: "document",
+                onChange: () => ExecutionEngine._unsettle(),
+                tooltip: "An event can change a value in the middle of a step: a Data Store in a loop, for example. At once: what reads it after that gets the new value. In the next step: it gets the old one until the node has its next turn. Each graph keeps its own choice (Options, Graph tab); graphs saved before this choice existed show values in the next step."
+            });
+            this.settings.define({
                 id: "LiteGraph.Execution.AllowAnyMode",
                 name: "Allow node modes their type declares invalid",
                 default: false,
                 tooltip: "Each node type declares the modes it supports under each execution model; others are refused with the reason. On: any mode is accepted, for experiments."
+            });
+            this.settings.define({
+                id: "LiteGraph.Execution.SkipUnchanged",
+                name: "Skip On Request nodes that nothing before them changed",
+                default: false,
+                onChange: (on) => {
+                    ExecutionEngine.skipUnchanged = on;
+                },
+                tooltip: "On: a step does not look at such nodes at all, so large graphs in which little changes step faster. A number, text or boolean set again is no change. For code that changes nodes with setProperty and changeMode; after a direct write to node.properties or node.mode it has to call LiteGraph.ExecutionEngine.touch(node)."
             });
             this.settings.define({
                 id: "LiteGraph.Node.PinStyle",
@@ -3121,6 +3168,43 @@ class LiteGraphClass {
                     value: "remove"
                 }, ],
                 tooltip: "A link dragged by its centre (or moved from a socket) and released on empty space opens the new-node menu. Closing it without adding a node puts the link back, or removes it."
+            });
+        }
+        if (!this.settings.has("LiteGraph.Canvas.LinkDropOnWidget")) {
+            this.settings.define({
+                id: "LiteGraph.Canvas.LinkDropOnWidget",
+                name: "Create an input when a link is dropped on a widget",
+                default: false,
+                tooltip: "A link dropped on a widget without a socket gives the widget an input and connects it, when the types match. Off: the drop connects to a matching socket of the node."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.NewNodeTakesValue",
+                name: "A node added for an input takes its value",
+                default: true,
+                tooltip: "A constant or control added from an input (middle click, a dropped link or the search) starts with the value the input had. Off: it starts with its own default."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.SelectAddedNode",
+                name: "Select a node when you add it",
+                default: true,
+                tooltip: "A node added from the menu, the search, a socket or a dropped file becomes the selection. Off: the selection stays as it was. Nodes added by code are never selected."
+            });
+            this.settings.define({
+                id: "LiteGraph.Canvas.ValueEditorClickOutside",
+                name: "Click outside an open value editor",
+                type: "combo",
+                default: "apply",
+                options: [{
+                    text: "Apply and close",
+                    value: "apply"
+                }, {
+                    text: "Close without applying",
+                    value: "discard"
+                }, {
+                    text: "Stay open",
+                    value: "stay"
+                }, ],
+                tooltip: "What a click outside the popup that edits a value does with what you typed. A value that is not valid is never applied. Escape always cancels."
             });
         }
         if (!this.settings.has("LiteGraph.Canvas.SlotHitMargin")) {
@@ -4937,7 +5021,8 @@ class StepPacer {
  * - `ancestors` (default for new graphs): events are delivered immediately; before an action, a
  *   trigger or an ALWAYS node's turn in the step, the target's ON_REQUEST data ancestors are pulled:
  *   a deterministic pure node again only when its inputs, its properties or the graph changed; any
- *   other ON_REQUEST node (declared `pure: "volatile"`, or undeclared) once per call scope;
+ *   other ON_REQUEST node (declared `pure: "volatile"`, or undeclared) once per call scope. With
+ *   values at once (`valuesAtOnce`), an event also refreshes the deterministic ALWAYS nodes it reads;
  * - `step`: deferred delivery (today's core default);
  * - `strict`: deferred delivery, each node executes at most once per frame;
  * - `event`: immediate delivery, no refresh;
@@ -5022,8 +5107,16 @@ class ExecutionEngine {
     static _depth = 0;
     /** counts property edits: a pull looks again at the nodes it settled before one */
     static _edits = 0;
+    /** counts what can change the data of a row of bypassed nodes other than its sources: changes of their modes and properties, events passed on */
+    static _wiring = 0;
+    /** skipUnchanged: which time it was switched on (0: off), and what the marks of settled nodes are good for */
+    static _regime = 0;
+    static _epoch = 0;
+    static _epochs = 0;
     /** nesting of pulls (triggers fired while pulling are dropped as "refreshing") */
     static _pulling = 0;
+    /** true while an event's data is pulled: deterministic ALWAYS nodes are then refreshed too */
+    static _forEvent = false;
 
     /**
      * Registers an execution model.
@@ -5077,6 +5170,20 @@ class ExecutionEngine {
         // asked for on every node turn: a document that names a registered model needs one lookup
         const named = this.models.get((graph?.rootGraph ?? graph)?.config?.execution);
         return named ?? this.getModel(this.modelNameFor(graph)) ?? this.LEGACY;
+    }
+
+    /**
+     * Whether ALWAYS nodes show a new value within the step that changes it (decision 0018), instead
+     * of from their next turn on. The setting LiteGraph.Execution.AlwaysValues decides when it is not
+     * "document"; else the root graph's `config.always_values`. A document saved without the field
+     * keeps the next step; a new one shows values at once. Never under `legacy`.
+     */
+    static valuesAtOnce(graph) {
+        const root = graph?.rootGraph ?? graph;
+        if (!root || this.rulesFor(root).legacy) return false;
+        const setting = this.setting("LiteGraph.Execution.AlwaysValues", "document");
+        if (setting !== "document") return setting === "at-once";
+        return root.config?.always_values ? root.config.always_values === "at-once" : !root._execution_from_document;
     }
 
     // ---- settings ------------------------------------------------------------------------------
@@ -5147,17 +5254,112 @@ class ExecutionEngine {
         const version = ++this._version;
         for (const id of links) {
             const link = graph.links[id];
-            if (link) link._data_version = version;
+            if (!link) continue;
+            link._data_version = version;
+            if (this._regime) this._newValue(link, graph, version);
         }
     }
 
-    /** the newest data version on a node's data inputs */
-    static inputStamp(node) {
+    // ---- skipping what did not change --------------------------------------------------------------
+
+    /**
+     * On: a pull does not visit On Request nodes that nothing before them changed (setting
+     * LiteGraph.Execution.SkipUnchanged, off). An output that gets another value, setProperty and
+     * changeMode mark what depends on them; a number, text or boolean set again is no change for a
+     * deterministic node. Code that writes `node.properties` or `node.mode` directly calls `touch(node)`.
+     */
+    static get skipUnchanged() {
+        return this._regime > 0;
+    }
+    static set skipUnchanged(on) {
+        if (!!on === this.skipUnchanged) return;
+        this._epoch = this._regime = on ? ++this._epochs : 0;
+    }
+
+    /** forgets which nodes are settled: after changes of modes or of what runs the graph */
+    static _unsettle() {
+        if (this._regime) this._epoch = ++this._epochs;
+    }
+
+    /** whether setting `data` on a link that holds `held` is a change; an object may have changed inside */
+    static isNewValue(held, data) {
+        return !Object.is(held, data) || (data !== null && (typeof data === "object" || typeof data === "function"));
+    }
+
+    /** a link has another value: what depends on it has to be looked at again */
+    static _newValue(link, graph, version) {
+        link._value_version = version;
+        const target = graph.getNodeById(link.target_id);
+        if (target?._settled_in) this._spread(target);
+    }
+
+    /**
+     * Takes the mark from a node and from all that depends on it. A node without one has none
+     * behind it: a node is settled only when the On Request nodes it reads are.
+     */
+    static _spread(first) {
+        first._settled_in = 0;
+        const {
+            graph
+        } = first, open = [first];
+        if (!graph) return;
+        while (open.length) {
+            for (const output of open.pop().outputs ?? []) {
+                for (const id of output.links ?? []) {
+                    const link = graph.links[id],
+                        target = link && graph.getNodeById(link.target_id);
+                    if (!target?._settled_in) continue;
+                    target._settled_in = 0;
+                    open.push(target);
+                }
+            }
+        }
+    }
+
+    /** true while nothing before a node has changed since a pull settled it */
+    static _isSettled(node) {
+        return node._settled_in === this._epoch && node._settled_version === node.graph?._version && node.mode === LiteGraph.ON_REQUEST;
+    }
+
+    /**
+     * Marks a node whose value stands until something before it changes. An event also runs the
+     * calculations in ALWAYS mode before it (`refreshedByEvents`): they get the mark too, so that a
+     * change spreads through them. It does not skip their turns.
+     */
+    static _markSettled(node) {
+        const {
+            graph
+        } = node;
+        if (node.mode !== LiteGraph.ON_REQUEST || !graph || graph._compiled || node._exec_memo?.values === undefined) return;
+        const marked = new Set([node]);
+        for (const reader of marked) { // grows while it runs
+            for (const input of reader.inputs ?? []) {
+                const link = input.link == null || this.isEventType(input.type) ? null : graph.links[input.link];
+                if (!link) continue;
+                if (link._value_version > reader._exec_memo.stamp) return; // changed while or after the node ran
+                const origin = graph.getNodeById(link.origin_id);
+                if (!origin || this._isSettled(origin)) continue;
+                if (this.refreshedByEvents(origin)) {
+                    if (origin._settled_in === this._epoch && origin._settled_version === graph._version) continue;
+                    if (!this.isFresh(origin)) return;
+                    marked.add(origin);
+                } else if (this._runsInPull(origin)) return;
+            }
+        }
+        for (const one of marked) {
+            one._settled_in = this._epoch;
+            one._settled_version = graph._version;
+        }
+    }
+
+    /** the newest data version on a node's data inputs; `values`: of the last other value, not of the same one set again */
+    static inputStamp(node, values = false) {
         let stamp = 0;
         const graph = node.graph;
         for (const input of node.inputs ?? []) {
             if (input.link == null || input.type === LiteGraph.ACTION || input.type === LiteGraph.EVENT) continue;
-            const version = graph.links[input.link]?._data_version ?? 0;
+            const link = graph.links[input.link];
+            const version = (values ? link?._value_version : link?._data_version) ?? 0;
             if (version > stamp) stamp = version;
         }
         return stamp;
@@ -5232,28 +5434,83 @@ class ExecutionEngine {
      */
     static isFresh(node) {
         const memo = node._exec_memo;
-        if (!memo || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version || memo.bypassed !== (node.mode === LiteGraph.BYPASS)) return false;
-        if (this.inputStamp(node) > memo.stamp) return false;
+        if (!memo || memo.regime !== this._regime || memo.props !== (node._props_version ?? 0) || memo.graph !== node.graph?._version || memo.bypassed !== (node.mode === LiteGraph.BYPASS)) return false;
+        if (this.inputStamp(node, memo.byValue) > memo.stamp) return false;
         if (memo.scope !== null && memo.scope === this._scope) return true;
         return memo.values !== undefined && this.sameValues(memo.values, node.properties);
     }
 
     static remember(node) {
+        const byValue = this._regime > 0 && this.isDeterministic(node);
         const memo = {
             scope: this._scope,
-            stamp: this.inputStamp(node),
+            regime: this._regime,
+            byValue,
+            stamp: this.inputStamp(node, byValue),
             props: node._props_version ?? 0,
             graph: node.graph?._version,
             bypassed: node.mode === LiteGraph.BYPASS,
-            values: undefined
+            values: undefined,
+            wire: null
         };
+        if (memo.bypassed) memo.wire = this._wireOf(node);
         // a deterministic node stays valid across calls: keep its property values to compare
         // (the last run's list again when nothing changed: it is never written to)
-        if (this.isDeterministic(node)) {
+        if (byValue || this.isDeterministic(node)) {
             const last = node._exec_memo?.values;
             memo.values = last !== undefined && this.sameValues(last, node.properties) ? last : node.properties ? Object.values(node.properties) : null;
         }
         node._exec_memo = memo;
+    }
+
+    /**
+     * Where the data of a bypassed node comes from, through the bypassed nodes before it, as of its own
+     * turn in this step: `{sources: [{link, origin}], version, frame, wiring}`. With it a pull looks at
+     * the sources only, not at the whole row again at every node of the row. Null when that is not
+     * certain: before its turn, or behind a bypassed node that has none (a cycle); then a pull walks the row.
+     */
+    static _wireOf(node) {
+        const {
+            graph
+        } = node;
+        if (!this._scope || !graph || (graph._step_node !== node && !this._currentWire(node))) return null;
+        let sources = null,
+            merged = null;
+        for (const input of node.inputs ?? []) {
+            if (input.link == null || this.isEventType(input.type)) continue;
+            const link = graph.links[input.link],
+                origin = link && graph.getNodeById(link.origin_id);
+            if (!origin) continue;
+            let found;
+            if (origin.mode === LiteGraph.BYPASS) {
+                const wire = this._currentWire(origin);
+                // pulling another input may have changed a source after this one was settled
+                if (!wire || !this._sourcesCurrent(wire)) return null;
+                found = wire.sources;
+            } else found = [{
+                link,
+                origin
+            }];
+            if (!sources) {
+                sources = found;
+                continue;
+            } // a row shares one list
+            merged ??= new Set(sources);
+            for (const source of found) merged.add(source);
+        }
+        return {
+            sources: merged ? [...merged] : sources ?? NO_ORIGINS,
+            version: this._version,
+            frame: graph._frame,
+            wiring: this._wiring
+        };
+    }
+
+    /** the wire of a bypassed node, if it is from this step and nothing but its sources can have changed since */
+    static _currentWire(node) {
+        const memo = node._exec_memo,
+            wire = memo?.wire;
+        return wire && memo.scope === this._scope && memo.graph === node.graph._version && wire.frame === node.graph._frame && wire.wiring === this._wiring ? wire : null;
     }
 
     /** true when an object's own values are, in order, the remembered ones */
@@ -5267,10 +5524,12 @@ class ExecutionEngine {
         return index === values.length;
     }
 
-    /** a property edit: the node's memo is no longer valid (setProperty calls it) */
+    /** an edit of a node: its memo is no longer valid (setProperty calls it; so does code that writes a property or the mode directly) */
     static touch(node) {
         node._props_version = (node._props_version ?? 0) + 1;
         this._edits++;
+        if (node.mode === LiteGraph.BYPASS) this._wiring++; // an unwired input passes a property on
+        if (this._regime) this._spread(node);
     }
 
     // ---- refresh input (FLW-03) --------------------------------------------------------------------
@@ -5302,7 +5561,9 @@ class ExecutionEngine {
     /** runs a node again now (its memo is dropped) and restamps its outputs; consumers follow on their next pull */
     static refresh(node) {
         if (!node?.graph || node.mode === LiteGraph.NEVER) return false;
+        node.graph._compiled?.handOver(node); // src/compile/mixed.js
         node._exec_memo = null;
+        if (this._regime) this._spread(node);
         this.ensureFresh(node);
         return true;
     }
@@ -5321,17 +5582,23 @@ class ExecutionEngine {
             const link = graph.links[input.link];
             const origin = link && graph.getNodeById(link.origin_id);
             if (!origin || origins.includes(origin)) continue;
-            // not a ticking node, and not one with a connected event output: run in a pull, its events
-            // would be dropped as "refreshing" (audit finding 10); both give their value at their turn
-            const firstValue = origin.mode === LiteGraph.ALWAYS && !origin._exec_memo && origin.onExecute && !this.declarationOf(origin)?.ticks &&
-                !this.emitsEvents(origin);
-            // a bypassed node is a wire: pulling through it refreshes what it passes on
-            if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || firstValue) {
+            if (this._runsInPull(origin) && !(this._regime && this._isSettled(origin))) {
                 if (origins === NO_ORIGINS) origins = [];
                 origins.push(origin);
             }
         }
         return origins;
+    }
+
+    /** whether a pull runs this origin */
+    static _runsInPull(origin) {
+        // a bypassed node is a wire: pulling through it refreshes what it passes on
+        if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS) return true;
+        if (this._forEvent && this.refreshedByEvents(origin)) return true;
+        // a first value, but not of a ticking node, and not of one with a connected event output: run in a
+        // pull, its events would be dropped as "refreshing" (audit finding 10); both give their value at their turn
+        return !origin._exec_memo && !!origin.onExecute && (origin.mode === LiteGraph.ALWAYS || (origin.mode === LiteGraph.ON_EVENT && this.showsHeld(origin))) &&
+            !this.declarationOf(origin)?.ticks && !this.emitsEvents(origin) && !origin.graph._compiled?.hasRun(origin);
     }
 
     /** true when a node has an event output with links (its events cannot fire inside a pull) */
@@ -5340,8 +5607,60 @@ class ExecutionEngine {
     }
 
     /**
+     * True for an ALWAYS node that an event refreshes before it reads it: a deterministic one, in a
+     * graph with values at once. A node with a feedback input counts its turns, so it only runs in them.
+     */
+    static refreshedByEvents(node) {
+        if (node.mode !== LiteGraph.ALWAYS || !node.onExecute || !this.isDeterministic(node) || !this.valuesAtOnce(node.graph)) return false;
+        const graph = node.graph;
+        for (const input of node.inputs ?? []) {
+            if (input.link == null || this.isEventType(input.type)) continue;
+            const origin = graph.getNodeById(graph.links[input.link]?.origin_id);
+            if (origin && origin.order >= node.order) return false;
+        }
+        return true;
+    }
+
+    /** pull() for an event that reaches the node: with values at once, deterministic ALWAYS ancestors are refreshed too */
+    static pullForEvent(node) {
+        const outer = this._forEvent;
+        this._forEvent = true;
+        try {
+            this.pull(node);
+        } finally {
+            this._forEvent = outer;
+        }
+    }
+
+    /** a forced read of one origin (`getInputData(slot, true)`); outside a run ALWAYS nodes are left alone */
+    static refreshOrigin(node) {
+        const outer = this._forEvent;
+        this._forEvent = true;
+        try {
+            if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || (this._scope && this.refreshedByEvents(node))) this.ensureFresh(node);
+        } finally {
+            this._forEvent = outer;
+        }
+    }
+
+    // ---- held values -----------------------------------------------------------------------------
+
+    /** true when a node's actions show what they change at once: its type declares `holds` and has `publishHeld()` */
+    static showsHeld(node) {
+        return typeof node.publishHeld === "function" && !!this.declarationOf(node)?.holds && this.valuesAtOnce(node.graph);
+    }
+
+    /** after an action: a node that holds a value sets its outputs now, not only when it runs next */
+    static publishHeld(node, action) {
+        if (typeof node.publishHeld !== "function" || !node.graph) return;
+        const holds = this.declarationOf(node)?.holds;
+        if (holds && (holds === true || holds.includes(action)) && this.valuesAtOnce(node.graph)) node.publishHeld();
+    }
+
+    /**
      * Pulls the ON_REQUEST data ancestors of a node: each runs at most once per frame or call,
-     * unless one of its inputs has a newer data version. ALWAYS ancestors are never re-run.
+     * unless one of its inputs has a newer data version. For a node's own turn, ALWAYS ancestors are
+     * never re-run; for an event see `pullForEvent`.
      */
     static pull(node, walk) {
         if (!node?.graph || !node.inputs) return;
@@ -5357,57 +5676,98 @@ class ExecutionEngine {
      */
     static ensureFresh(node, walk = new PullWalk()) {
         if (!this._entersPull(node, walk)) return;
-        let origins = node.graph && node.inputs ? this.requestOrigins(node) : NO_ORIGINS;
-        if (origins === NO_ORIGINS) return this._settle(node, walk);
         // a loop with its own stack: a row of thousands of nodes would overflow the call stack
-        walk.nodes.set(node, true);
-        let frame = {
-            node,
-            origins,
-            next: 0,
-            outer: null
-        };
+        let frame = this._openPull(node, walk, null);
         try {
             while (frame) {
-                if (frame.next === frame.origins.length) {
-                    const done = frame.node;
-                    frame = frame.outer;
-                    walk.nodes.delete(done); // off the path before it runs
-                    this._settle(done, walk);
+                if (frame.next < frame.origins.length) {
+                    const origin = frame.origins[frame.next++];
+                    if (this._entersPull(origin, walk)) frame = this._openPull(origin, walk, frame);
                     continue;
                 }
-                const origin = frame.origins[frame.next++];
-                if (!this._entersPull(origin, walk)) continue;
-                origins = origin.graph && origin.inputs ? this.requestOrigins(origin) : NO_ORIGINS;
-                if (origins === NO_ORIGINS) this._settle(origin, walk);
-                else {
-                    walk.nodes.set(origin, true);
-                    frame = {
-                        node: origin,
-                        origins,
-                        next: 0,
-                        outer: frame
-                    };
+                const done = frame.node;
+                if (frame.wire && !this._sourcesCurrent(frame.wire)) { // a source changed: the whole row, after all
+                    frame.wire = null;
+                    frame.origins = this.requestOrigins(done);
+                    frame.next = 0;
+                    continue;
                 }
+                frame = frame.outer;
+                walk.nodes.delete(done); // off the path before it runs
+                this._settle(done, walk);
             }
         } finally {
             for (; frame; frame = frame.outer) walk.nodes.delete(frame.node);
         }
     }
 
+    /** puts a node on the path of a pull, with what has to be current before it; one that needs nothing is settled at once */
+    static _openPull(node, walk, outer) {
+        const wire = node.mode === LiteGraph.BYPASS && node.graph ? this._currentWire(node) : null;
+        let origins = NO_ORIGINS;
+        if (wire) {
+            for (const {
+                    origin
+                }
+                of wire.sources) {
+                if (!this._runsInPull(origin)) continue;
+                if (origins === NO_ORIGINS) origins = [];
+                origins.push(origin);
+            }
+        } else if (node.graph && node.inputs) origins = this.requestOrigins(node);
+        if (origins === NO_ORIGINS && (!wire || this._sourcesCurrent(wire))) {
+            this._settle(node, walk);
+            return outer;
+        }
+        walk.nodes.set(node, true);
+        return {
+            node,
+            origins,
+            wire,
+            next: 0,
+            outer
+        };
+    }
+
+    /** true while no source of a bypassed node was set again since the node took its data */
+    static _sourcesCurrent(wire) {
+        for (const {
+                link
+            }
+            of wire.sources)
+            if (link._data_version > wire.version) return false;
+        return true;
+    }
+
     /** false for a node this pull settled already, and for one on the current path (a cycle, reported) */
     static _entersPull(node, walk) {
+        if (node.graph?._compiled?.serves(node)) return false; // compiled, and computed for this read
+        if (this._regime && this._isSettled(node)) return false;
         const state = walk.stateOf(node, this._edits);
-        if (state) this.drop(node, "cycle", {
+        if (state && !this._heldCycle(node, walk)) this.drop(node, "cycle", {
             message: `${node.type} ${node.id}: ON_REQUEST cycle while pulling data; the cycle is not re-run`
         });
         return state === undefined;
+    }
+
+    /**
+     * True when the cycle a pull met passes through a node that holds its value, such as a running
+     * sum: Add reads the Data Store that keeps its result. The value held from before ends it.
+     */
+    static _heldCycle(node, walk) {
+        let inside = false; // the map keeps the order of the path; the cycle begins where the node is on it
+        for (const [entry, onPath] of walk.nodes) {
+            inside ||= entry === node;
+            if (inside && onPath && this.declarationOf(entry)?.holds) return true;
+        }
+        return false;
     }
 
     /** the inputs of a node are current: runs it if it is not, and remembers that for the pull */
     static _settle(node, walk) {
         node.graph?._compiled?.handOver(node); // src/compile/mixed.js
         this.runStale(node);
+        if (this._regime) this._markSettled(node);
         // outside a call scope a node that is not deterministic runs again on every read, as before
         if (this._scope) walk.settle(node, this._edits);
     }
@@ -5478,7 +5838,7 @@ class ExecutionEngine {
             }
             if (target.mode === LiteGraph.BYPASS) {
                 // a bypassed node is a wire: the event passes through now, in every model
-                if (rules.refresh === "ancestors" || emitNow) this.pull(target);
+                if (rules.refresh === "ancestors" || emitNow) this.pullForEvent(target);
                 target.actionDo(input?.name, param, call, link.target_slot);
                 continue;
             }
@@ -5490,7 +5850,7 @@ class ExecutionEngine {
                     });
                     continue;
                 }
-                if (rules.refresh === "ancestors" || emitNow) this.pull(target);
+                if (rules.refresh === "ancestors" || emitNow) this.pullForEvent(target);
                 target.doExecute(param, call);
             } else if (target.onAction) {
                 const immediateInput = this.declarationOf(target)?.immediate_inputs?.includes(input.name);
@@ -5505,7 +5865,7 @@ class ExecutionEngine {
                     }
                     continue;
                 }
-                if (rules.refresh === "ancestors" || emitNow) this.pull(target);
+                if (rules.refresh === "ancestors" || emitNow) this.pullForEvent(target);
                 target.actionDo(input.name, param, call, link.target_slot);
             } else {
                 this.drop(target, "no-handler", {
@@ -5596,6 +5956,7 @@ class ExecutionEngine {
             node.setOutputData(index, source < 0 ? undefined : node.getInputData(source));
         }
         if (!events) return;
+        this._wiring++;
         for (let index = 0; index < outputs.length; index++) {
             if (this.isEventType(outputs[index].type) && outputs[index].links?.length) node.triggerSlot(index, param, null, {
                 ...options
@@ -5624,7 +5985,7 @@ class ExecutionEngine {
 
     /**
      * Normalizes a node type's execution declaration:
-     * `{models: {<model>: false | {default_mode, modes}}, modes, default_mode, emit: "immediate", ticks, pure (true | "volatile"), volatile, branches, loop, immediate_inputs}`.
+     * `{models: {<model>: false | {default_mode, modes}}, modes, default_mode, emit: "immediate", ticks, pure (true | "volatile"), volatile, branches, loop, holds, immediate_inputs}`.
      * @returns {Readonly<object>|null}
      */
     static normalizeDeclaration(raw) {
@@ -5650,6 +6011,8 @@ class ExecutionEngine {
             volatile: raw.pure === "volatile" || !!raw.volatile,
             branches: !!raw.branches,
             loop: !!raw.loop,
+            // its actions (all, or the named ones) change what it holds, and its outputs follow when it runs next
+            holds: Array.isArray(raw.holds) ? Object.freeze(raw.holds.filter((name) => typeof name === "string")) : raw.holds === true || undefined,
             immediate_inputs: Object.freeze(Array.isArray(raw.immediate_inputs) ? [...raw.immediate_inputs] : []),
             // the host phases the node runs in (A2, LiteGraph.registerPhase): onPhase(name, context)
             phases: Object.freeze(Array.isArray(raw.phases) ? [...new Set(raw.phases.filter((p) => typeof p === "string" && p))] : []),
@@ -5731,6 +6094,91 @@ class ExecutionEngine {
         return out;
     }
 
+    /**
+     * Runs the pure nodes of a graph and its subgraphs on request, as far as their results stay
+     * the same, and leaves the document as it is: `asSaved(fn)` runs `fn` (a save) with the modes
+     * the nodes had. Left alone are nodes in another mode than Always, with connected event outputs
+     * or inputs that write a property, nodes on a loop of data links (each round of it is a step),
+     * and nodes read in a host phase. Only under a model that pulls ("ancestors").
+     * @returns {{nodes: object[], asSaved: <T>(fn: () => T) => T, restore: () => void}}
+     */
+    static runPureOnRequest(graph) {
+        const nodes = [];
+        const visit = (g) => {
+            const candidates = g._nodes.filter((node) => node.mode === LiteGraph.ALWAYS && this.isDeterministic(node) && !!node.onExecute &&
+                this.isModeValid(node, LiteGraph.ON_REQUEST) && !this.emitsEvents(node) &&
+                !(node.inputs ?? []).some((slot) => slot.link != null && (slot.property || slot.param_bind)));
+            if (candidates.length) {
+                const looped = this._onDataLoops(g);
+                const phased = (node) => (node.outputs ?? []).some((slot) => slot.links?.some((id) => this.declarationOf(g.getNodeById(g.links[id]?.target_id))?.phases?.length));
+                for (const node of candidates)
+                    if (!looped.has(node) && !phased(node)) nodes.push(node);
+            }
+            for (const node of g._nodes)
+                if (node.subgraph && node.subgraph !== g) visit(node.subgraph);
+        };
+        if (this.rulesFor(graph).frame_pull) visit(graph);
+        const change = (from, to) => {
+            const changed = nodes.filter((node) => node.mode === from); // one changed since keeps its mode
+            for (const node of changed) node.mode = to;
+            return changed;
+        };
+        const {
+            ALWAYS,
+            ON_REQUEST
+        } = LiteGraph;
+        change(ALWAYS, ON_REQUEST);
+        this._unsettle();
+        return {
+            nodes,
+            asSaved(fn) {
+                const changed = change(ON_REQUEST, ALWAYS);
+                try {
+                    return fn();
+                } finally {
+                    for (const node of changed) node.mode = ON_REQUEST;
+                }
+            },
+            restore: () => {
+                change(ON_REQUEST, ALWAYS);
+                nodes.length = 0;
+                this._unsettle();
+            },
+        };
+    }
+
+    /** the nodes of one graph on a loop of data links, and those between two loops */
+    static _onDataLoops(graph) {
+        const left = new Set(graph._nodes);
+        // takes away what nothing that is left leads to, from the sources on, then the same from the ends
+        for (const [from, to] of [
+                ["origin_id", "target_id"],
+                ["target_id", "origin_id"]
+            ]) {
+            const degree = new Map(),
+                next = new Map();
+            for (const key in graph.links) {
+                const link = graph.links[key];
+                const a = link && graph.getNodeById(link[from]),
+                    b = link && graph.getNodeById(link[to]);
+                if (!left.has(a) || !left.has(b) || this.isEventType(graph.getNodeById(link.target_id).inputs?.[link.target_slot]?.type)) continue;
+                degree.set(b, (degree.get(b) ?? 0) + 1);
+                if (next.has(a)) next.get(a).push(b);
+                else next.set(a, [b]);
+            }
+            const open = [...left].filter((node) => !degree.has(node));
+            while (open.length) {
+                const node = open.pop();
+                left.delete(node);
+                for (const other of next.get(node) ?? []) {
+                    degree.set(other, degree.get(other) - 1);
+                    if (!degree.get(other)) open.push(other);
+                }
+            }
+        }
+        return left;
+    }
+
     // ---- diagnostics ---------------------------------------------------------------------------------
 
     /** the volatile ON_REQUEST node a data link comes from, through ON_REQUEST and BYPASS nodes, or null (FLW-14) */
@@ -5750,21 +6198,127 @@ class ExecutionEngine {
     }
 
     /**
+     * Nodes that a loop changes and reads while their outputs keep the old value (`holds` in the
+     * declaration): the loop's body sends them an action, and something the loop reaches, or its
+     * own condition, reads them. With values at once (`valuesAtOnce`) this is only a type without
+     * `publishHeld()`; otherwise only On Request nodes are run again between two rounds.
+     * Follows the events and data links of one graph; what happens inside subgraphs is not seen.
+     * @returns {Map<object, object>} the node -> the loop
+     */
+    static staleInLoops(graph) {
+        const stale = new Map();
+        const active = (node) => !!node && !this.isInactiveMode(node.mode);
+        /** adds the nodes the event outputs lead to, and what their events lead to */
+        const follow = (node, outputs, reached, visit) => {
+            for (const output of outputs ?? []) {
+                if (!this.isEventType(output.type)) continue;
+                for (const id of output.links ?? []) {
+                    const link = graph.links[id],
+                        target = link && graph.getNodeById(link.target_id);
+                    if (!active(target)) continue;
+                    visit?.(target, target.inputs?.[link.target_slot]);
+                    if (reached.has(target)) continue;
+                    reached.add(target);
+                    follow(target, target.outputs, reached, visit);
+                }
+            }
+        };
+        for (const loop of graph._nodes) {
+            if (!active(loop) || !this.declarationOf(loop)?.loop) continue;
+            const reached = new Set([loop]),
+                changed = new Set(),
+                run = new Set();
+            follow(loop, loop.outputs?.filter((output) => output.name === "do"), reached, (target, slot) => {
+                const holds = this.declarationOf(target)?.holds;
+                // an exec slot runs the node, which sets its outputs
+                if (LiteGraph.LGraphNode.isExecSlot(slot)) run.add(target);
+                else if (holds && target.mode !== LiteGraph.ON_REQUEST && !this.showsHeld(target) && (holds === true || holds.includes(slot.name))) changed.add(target);
+            });
+            for (const node of run) changed.delete(node);
+            if (!changed.size) continue;
+            follow(loop, loop.outputs, reached); // also what follows the last round
+            const seen = new Set();
+            const read = (first) => {
+                const inputs = [...first ?? []]; // a list, not calls: rows of On Request nodes can be long
+                while (inputs.length) {
+                    const input = inputs.pop();
+                    if (input.link == null || this.isEventType(input.type)) continue;
+                    const origin = graph.getNodeById(graph.links[input.link]?.origin_id);
+                    if (!origin || seen.has(origin)) continue;
+                    seen.add(origin);
+                    if (changed.has(origin)) {
+                        if (!stale.has(origin)) stale.set(origin, loop);
+                    } else if (origin.mode === LiteGraph.ON_REQUEST || origin.mode === LiteGraph.BYPASS || this.refreshedByEvents(origin)) inputs.push(...origin.inputs ?? []);
+                }
+            };
+            // a loop reads its inputs once, before the first round; only a condition is read in every round
+            for (const node of reached) read(node === loop ? loop.inputs?.filter((input) => input.name === "condition") : node.inputs);
+        }
+        return stale;
+    }
+
+    /** the issue of a node of staleInLoops, with a fix where the node can be On Request */
+    static staleInLoopIssue(node, loop) {
+        const modes = LiteGraph.NODE_MODES,
+            request = modes[LiteGraph.ON_REQUEST];
+        const what = `${node.type}: the loop ${loop.type} ${loop.id} changes it and reads it again, but in ${modes[node.mode]} mode its output keeps the old value meanwhile`;
+        if (this.emitsEvents(node) || !this.isModeValid(node, LiteGraph.ON_REQUEST)) return {
+            message: `${what}; keep the value in a Data Store in ${request} mode instead`
+        };
+        return {
+            message: `${what}; ${request} mode gives the new value in every round`,
+            fix: {
+                label: `Set to ${request}`,
+                run: () => this.changeModeInOneStep(node, LiteGraph.ON_REQUEST)
+            },
+        };
+    }
+
+    /** changes a node's mode as one undo step; false when the type or the host refuses it */
+    static changeModeInOneStep(node, mode) {
+        const root = node.graph?.rootGraph;
+        if (!root) return false;
+        let changed = false;
+        root.transact("changeMode", () => {
+            changed = node.changeMode(mode);
+            if (!changed) return;
+            if (node.graph !== root) node.graph.revision++; // the instance's definition follows when saved
+            root.onGraphChanged({
+                action: "changeMode"
+            });
+        });
+        return changed;
+    }
+
+    /**
      * Checks a graph (and its subgraphs) against the model and the node declarations.
-     * @returns {{model: string, issues: Array<{node, path, code, message}>}}
+     * @returns {{model: string, issues: Array<{node, path, code, message, fix?}>}}
      */
     static check(graph) {
         const root = graph.rootGraph ?? graph;
         const model = this.modelNameFor(root);
         const issues = [];
-        const add = (node, code, message) => issues.push({
+        const add = (node, code, message, fix) => issues.push({
             node,
             path: node.getPath?.() ?? null,
             code,
-            message
+            message,
+            ...(fix ? {
+                fix
+            } : {})
         });
+        const atOnce = this.valuesAtOnce(root);
+        const pulls = this.rulesFor(root).refresh === "ancestors"; // the other models run nothing again within a loop
         const hasEventOutput = (node) => (node.outputs ?? []).some((o) => o.type === LiteGraph.EVENT || o.type === LiteGraph.ACTION);
         const visit = (g, parentMode) => {
+            if (pulls)
+                for (const [node, loop] of this.staleInLoops(g)) {
+                    const {
+                        message,
+                        fix
+                    } = this.staleInLoopIssue(node, loop);
+                    add(node, "stale-in-loop", message, fix);
+                }
             for (const node of g._nodes) {
                 const decl = this.declarationOf(node);
                 if (!this.isInactiveMode(node.mode)) {
@@ -5780,8 +6334,9 @@ class ExecutionEngine {
                         add(node, "loop-without-body", `${node.type}: the loop body ("do" output) is not connected`);
                     }
                     // a volatile node in ALWAYS mode is a deliberate "new value every frame"
-                    if (decl?.pure && !decl.volatile && model === "ancestors" && node.mode === LiteGraph.ALWAYS) {
-                        add(node, "pure-always", `${node.type}: a pure node in ALWAYS mode runs every frame; ON_REQUEST runs it only when needed`);
+                    // with values at once the node is right in ALWAYS mode too; before, an event could read an old value
+                    if (!atOnce && decl?.pure && !decl.volatile && model === "ancestors" && node.mode === LiteGraph.ALWAYS) {
+                        add(node, "pure-always", `${node.type}: a pure node in ALWAYS mode runs every frame, and an event within the frame can read its old value; ON_REQUEST runs it only when needed`);
                     }
                     for (const phase of decl?.phases ?? []) {
                         if (!LiteGraph.phases?.has(phase)) add(node, "unknown-phase", `${node.type}: declares the phase "${phase}", which is not registered (LiteGraph.registerPhase)`);
@@ -6243,7 +6798,10 @@ class GraphDiagnostics {
                 severity: "warning",
                 path: issue.path ?? null,
                 node: issue.node ?? null,
-                message: issue.message
+                message: issue.message,
+                ...(issue.fix ? {
+                    fix: issue.fix
+                } : {})
             });
         }
         return entries;
@@ -12770,11 +13328,10 @@ class LGraph {
                 profile: this.getCompatibilityProfile()
             }
         };
-        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return config;
-        return {
-            ...config,
-            execution: ExecutionEngine.resolveDefaultModel()
-        };
+        if (this._subgraph_node || this._execution_from_document) return config;
+        config.execution ||= ExecutionEngine.resolveDefaultModel();
+        if (config.execution !== "legacy") config.always_values ??= ExecutionEngine.valuesAtOnce(this) ? "at-once" : "next-step";
+        return config;
     }
 
     // ---- execution model (Wave 6) -----------------------------------------------------------
@@ -12831,9 +13388,36 @@ class LGraph {
     }
 
     /**
+     * Chooses when ALWAYS nodes show a value that changes within a step, for this document (the root
+     * graph's `config.always_values`), as one undo step: "at-once" for new graphs, "next-step" for
+     * graphs saved before 0.18.3-rc.7. The setting LiteGraph.Execution.AlwaysValues can overrule it.
+     * @param {"at-once"|"next-step"} choice
+     * @returns {boolean} true when it changed
+     */
+    setAlwaysValues(choice) {
+        if (choice !== "at-once" && choice !== "next-step") throw new Error(`unknown choice "${choice}"; known: at-once, next-step`);
+        const root = this.rootGraph;
+        const current = root.config.always_values ?? (root._execution_from_document ? "next-step" : "at-once");
+        if (current === choice) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
+        root.transact("alwaysValues", () => {
+            root.config = {
+                ...root.config,
+                always_values: choice
+            };
+            root.onGraphChanged({
+                action: "alwaysValues"
+            });
+            ExecutionEngine._unsettle();
+        });
+        return true;
+    }
+
+    /**
      * Checks the document against its execution model and the node declarations: invalid model or
-     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body.
-     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string}>}}
+     * mode, a `ticks` node that is not stepped, an ON_REQUEST event emitter, a loop without a body, a held
+     * value that a loop changes and reads too early. Some issues have a `fix`, one undo step.
+     * @returns {{model: string, issues: Array<{node: object, path: string|null, code: string, message: string, fix?: {label: string, run: Function}}>}}
      */
     checkExecution() {
         const report = ExecutionEngine.check(this);
@@ -12921,6 +13505,7 @@ class LGraph {
                     mode
                 }
                 of changes) node.mode = mode;
+            ExecutionEngine._unsettle();
             // a changed node inside a subgraph instance edits that instance: its definition is
             // synced from it when the document is saved (registerSubgraphDefinitions)
             for (const inner of new Set(changes.map(({
@@ -15250,10 +15835,12 @@ class LGraphNode {
         if (!links?.length) return;
         // a new data version on the links: the ancestors model re-runs pure consumers only on newer data
         const version = ++ExecutionEngine._version;
-        const graphLinks = this.graph.links;
+        const graphLinks = this.graph.links,
+            skips = ExecutionEngine._regime > 0;
         for (let index = 0; index < links.length; index++) {
             const link = graphLinks[links[index]];
             if (!link) continue;
+            if (skips && ExecutionEngine.isNewValue(link.data, data)) ExecutionEngine._newValue(link, this.graph, version);
             link.data = data;
             link._data_version = version;
         }
@@ -15346,9 +15933,10 @@ class LGraphNode {
         const rules = ExecutionEngine.rulesFor(this.graph);
         if (!rules.legacy) {
             // a forced pull runs the origin once per frame or call (or again on newer input data); under
-            // the ancestors model only ON_REQUEST origins: ALWAYS nodes give this frame's value
-            // a node that ticks (Timer, Delay) is never re-run by a pull
-            if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || (rules.refresh !== "ancestors" && !ExecutionEngine.declarationOf(node)?.ticks)) ExecutionEngine.ensureFresh(node);
+            // the ancestors model only ON_REQUEST origins and the ALWAYS ones an event refreshes: the
+            // others give this frame's value; a node that ticks (Timer, Delay) is never re-run by a pull
+            if (rules.refresh === "ancestors") ExecutionEngine.refreshOrigin(node);
+            else if (node.mode === LiteGraph.ON_REQUEST || node.mode === LiteGraph.BYPASS || !ExecutionEngine.declarationOf(node)?.ticks) ExecutionEngine.ensureFresh(node);
             return link.data;
         }
 
@@ -15775,6 +16363,8 @@ class LGraphNode {
                 return false;
         }
         this.mode = modeTo;
+        ExecutionEngine._wiring++;
+        ExecutionEngine._unsettle();
         return true;
     }
 
@@ -15957,7 +16547,7 @@ class LGraphNode {
         if (!(LiteGraph._dispatch_depth > 0) && this.graph) {
             // a host call is an event entry: under refresh "ancestors" its data is pulled first, as for a delivered event
             return this._dispatchEvent(() => {
-                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pull(this);
+                if (this.mode !== LiteGraph.NEVER && ExecutionEngine.rulesFor(this.graph).refresh === "ancestors") ExecutionEngine.pullForEvent(this);
                 return this.actionDo(action, param, options, action_slot);
             });
         }
@@ -15999,6 +16589,7 @@ class LGraphNode {
                 this.processCallbackHandlers("onAction", {
                     def_cb: this.onAction
                 }, action, param, options, action_slot);
+                if (!rules.legacy) ExecutionEngine.publishHeld(this, action);
                 this.doUpdateBindedOutputProperties();
             }
             this.action_call = options.action_call;
@@ -16914,6 +17505,49 @@ class LGraphNode {
         return mapLocal ? mapLocal(local) : local;
     }
 
+    /**
+     * What an input holds without its link: the value of its control or bound property.
+     * @param {number|object} slot - an input or its index
+     * @returns {*} undefined when the input has no value of its own
+     */
+    getInputLocalValue(slot) {
+        const input = typeof slot === "number" ? this.inputs?.[slot] : slot;
+        if (!input) return undefined;
+        if (localInputProperties.has(input)) return localInputProperties.get(input);
+        const widget = this.getWidgetFromSlot(input);
+        const property = this._inputWidgetProperty(input) ?? widget?.options?.property;
+        if (property != null && Object.hasOwn(this.properties ?? {}, property)) return this.properties[property];
+        return Object.hasOwn(input, "localValue") ? input.localValue : widget?.value;
+    }
+
+    /**
+     * The property an output gives out unchanged: declared by the class
+     * (`static outputProperties = { property: "output name" }`) or bound to the output.
+     * @returns {string|null}
+     */
+    getOutputProperty(index) {
+        const output = this.outputs?.[index];
+        if (!output) return null;
+        const declared = this.constructor.outputProperties;
+        const property = output.property ?? (declared && Object.keys(declared).find((name) => declared[name] === output.name));
+        return property != null && Object.hasOwn(this.properties ?? {}, property) ? property : null;
+    }
+
+    /**
+     * What a connected input shows in the editor. A source that gives out a property shows its
+     * current value: an ON_REQUEST node puts it on the link only when something asks for it.
+     * Anything else shows what the link carries. Execution reads getInputData.
+     */
+    getConnectedValue(index) {
+        const link = this.graph?.links?.[this.inputs?.[index]?.link];
+        const source = link && this.graph.getNodeById(link.origin_id);
+        const property = source?.mode === LiteGraph.ON_REQUEST || link?.data === undefined ? source?.getOutputProperty?.(link.origin_slot) : null;
+        if (property == null) return this.getInputData(index);
+        const widget = source.widgets?.find((item) => item?.options?.property === property);
+        // driven by a link itself: what that link brings is known only when it runs
+        return widget && source.isWidgetLinked(widget) ? this.getInputData(index) : source.properties[property];
+    }
+
     isSlotWidgetVisible(widget) {
         const input = this.getSlotFromWidget(widget);
         const output = this.getOutputFromWidget(widget);
@@ -17137,6 +17771,35 @@ class LGraphNode {
         }
     }
 
+    /** the slot type a property or widget is exposed with */
+    _exposedValueType(property, widget) {
+        const info = property ? this.getPropertyInfo(property) : null;
+        const value = property ? this.properties?.[property] : widget?.value;
+        const valueType = LiteGraph.valueTypes?.get(widget?.type ?? info?.widget ?? info?.type)?.name;
+        return valueType === "enum" || (valueType === "object" && Array.isArray(value)) ?
+            (Array.isArray(value) ? "array" : typeof value) :
+            {
+                text: "string",
+                slider: "number",
+                int: "number",
+                code: "string"
+            } [valueType] ?? info?.type ?? valueType ?? typeof value;
+    }
+
+    /**
+     * Whether addWidgetInput would give this widget an input that takes a link of `type`. False for
+     * a button, a disabled or read-only widget, and one that has its input already.
+     */
+    canAddWidgetInput(widget, type) {
+        if (!widget || widget.type === "button" || widget.disabled || widget.options?.read_only || widget.options?.socket === false) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return false;
+        const property = widget.options?.property;
+        const info = property ? this.getPropertyInfo(property) : null;
+        if (info?.readonly || info?.prevent_input_bind || this.isOutputWidgetReadOnly(widget) || this.getExposedSlot(true, widget.name, widget)) return false;
+        const native = property && this.inputs?.find((slot) => slot.name === this.constructor.inputProperties?.[property]);
+        return LiteGraph.isValidConnection(type, native?.type ?? this._exposedValueType(property, widget));
+    }
+
     /** Expose a property or widget through a typed input or output, reusing a matching port. */
     exposeSlotValue(input, name, widget, slotType) {
         if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("expose", this.graph)) return null;
@@ -17145,15 +17808,7 @@ class LGraphNode {
         if (input ? info?.readonly || info?.prevent_input_bind : info?.prevent_output_bind) return null;
         const value = property ? this.properties?.[property] : widget?.value;
         const widgetType = widget?.type ?? info?.widget ?? info?.type;
-        const valueType = LiteGraph.valueTypes?.get(widgetType)?.name;
-        const type = valueType === "enum" || (valueType === "object" && Array.isArray(value)) ?
-            (Array.isArray(value) ? "array" : typeof value) :
-            {
-                text: "string",
-                slider: "number",
-                int: "number",
-                code: "string"
-            } [valueType] ?? info?.type ?? valueType ?? typeof value;
+        const type = this._exposedValueType(property, widget);
         const lookup = input ? this.findInputSlot.bind(this) : this.findOutputSlot.bind(this);
         const slots = input ? this.inputs : this.outputs;
         widget ??= property && this.widgets?.find((item) => item.options?.property === property);
@@ -27666,7 +28321,10 @@ function replaceNodeInGraph(graph, node, mapping) {
     if (customTitle !== undefined) newNode.title = customTitle;
     for (const key of ["color", "bgcolor", "boxcolor"])
         if (node[key]) newNode[key] = node[key];
-    newNode.mode = node.mode ?? newNode.mode;
+    if (node.mode != null) {
+        newNode.mode = node.mode;
+        newNode._constructed_mode = undefined; // a kept mode, also Always: graph.add sets no default
+    }
     if (node.flags) newNode.flags = {
         ...newNode.flags,
         ...LiteGraph.cloneObject(node.flags)
@@ -29437,6 +30095,9 @@ function removeTraceTap() {
  * `start` give the nesting. `ms` includes the nodes it called, `selfMs` does not. Only the last
  * `limit` entries are kept; the summary counts all of them.
  *
+ * A host that runs a copy of the document sets `graph.isRunningCopy = (other) => boolean` on it: the
+ * copy's nodes are then recorded too, under the same paths.
+ *
  * Nothing is recorded or measured until start(). While a trace records, every hook in the process is
  * timed (LiteGraph.setDispatchTap; a tap that was set before keeps working). Values are not recorded.
  */
@@ -29446,16 +30107,19 @@ class ExecutionTrace {
 
     /**
      * @param {object} graph any graph of the document; the whole document is traced
-     * @param {{limit?: number, dropped?: boolean}} [options] `dropped` (default true) also records the
-     *   events and runs that were refused, with the reason
+     * @param {{limit?: number, dropped?: boolean, copies?: boolean}} [options] `dropped` (default true)
+     *   also records the events and runs that were refused, with the reason; `copies` (default true) also
+     *   records the graphs the document's `isRunningCopy` accepts
      */
     constructor(graph, {
         limit = ExecutionTrace.DEFAULT_LIMIT,
-        dropped = true
+        dropped = true,
+        copies = true
     } = {}) {
         if (!graph?.rootGraph) throw new TypeError("ExecutionTrace: needs a graph");
         this.graph = graph.rootGraph;
         this.dropped = dropped;
+        this.copies = copies;
         /** grows with every entry and every clear(): compare it to know whether to redraw */
         this.version = 0;
         this.limit = limit;
@@ -29484,17 +30148,10 @@ class ExecutionTrace {
         if (this.recording) return this;
         ACTIVE_TRACES.add(this);
         if (ACTIVE_TRACES.size === 1) installTraceTap();
-        if (this.dropped) {
-            this._offDropped = this.graph.events.on("event-dropped", ({
-                detail
-            }) => {
-                if (detail?.node) this._push("dropped", detail.node, {
-                    ms: 0,
-                    reason: detail.reason,
-                    message: detail.message
-                });
-            });
-        }
+        /** root graph -> whether it is recorded; asked once per graph and recording */
+        this._roots = new WeakMap();
+        this._offDropped = [];
+        this._follow(this.graph);
         this.version++;
         return this;
     }
@@ -29502,8 +30159,8 @@ class ExecutionTrace {
     /** Stops recording; what was recorded stays. @returns {ExecutionTrace} this */
     stop() {
         if (!ACTIVE_TRACES.delete(this)) return this;
-        this._offDropped?.();
-        this._offDropped = null;
+        for (const off of this._offDropped) off();
+        this._offDropped = this._roots = null;
         this._open.length = 0;
         if (!ACTIVE_TRACES.size) removeTraceTap();
         this.version++;
@@ -29549,12 +30206,39 @@ class ExecutionTrace {
         };
     }
 
+    /** Records a graph from now on, its refused calls too. */
+    _follow(root) {
+        this._roots.set(root, true);
+        if (!this.dropped) return;
+        this._offDropped.push(root.events.on("event-dropped", ({
+            detail
+        }) => {
+            if (detail?.node) this._push("dropped", detail.node, {
+                ms: 0,
+                reason: detail.reason,
+                message: detail.message
+            });
+        }));
+    }
+
+    _covers(root) {
+        if (root === this.graph) return true;
+        if (!root || !this.copies || typeof this.graph.isRunningCopy !== "function") return false;
+        let covered = this._roots.get(root);
+        if (covered === undefined) {
+            covered = !!this.graph.isRunningCopy(root);
+            if (covered) this._follow(root);
+            else this._roots.set(root, false);
+        }
+        return covered;
+    }
+
     _record(kind, {
         owner,
         ms,
         error
     }) {
-        if (owner?.graph?.rootGraph === this.graph && typeof owner.getPath === "function") this._push(kind, owner, {
+        if (this._covers(owner?.graph?.rootGraph) && typeof owner.getPath === "function") this._push(kind, owner, {
             ms,
             error
         });
@@ -30326,7 +31010,7 @@ function defineDataNode(type, {
         for (let i = 0; i < count; i++) node.setOutputData(i, undefined);
     };
 
-    return LiteGraph.defineNodeType(type, {
+    const Defined = LiteGraph.defineNodeType(type, {
         execution: {
             pure: true
         },
@@ -30377,6 +31061,11 @@ function defineDataNode(type, {
         },
         ...methods,
     });
+    // for the compiled forms (src/compile/forms.js)
+    Object.defineProperty(Defined, "compute", {
+        value: compute
+    });
+    return Defined;
 }
 
 /**
@@ -30535,6 +31224,9 @@ LiteGraph.registerNodeType("basic/empty", Empty);
 
 // Constant
 class ConstantNumber {
+    static outputProperties = {
+        value: "value"
+    };
 
     static title = "Const Number";
     static def = {
@@ -30682,6 +31374,9 @@ LiteGraph.registerSearchboxExtra("basic/const", "Unsigned Integer", {
 });
 
 class ConstantBoolean {
+    static outputProperties = {
+        value: "bool"
+    };
 
     static title = "Const Boolean";
     static def = {
@@ -30761,6 +31456,9 @@ LiteGraph.registerNodeType("basic/boolean", ConstantBoolean);
 
 
 class ConstantString {
+    static outputProperties = {
+        value: "string"
+    };
 
     static title = "Const String";
     static def = {
@@ -33506,10 +34204,10 @@ LiteGraph.declareNodeExecution(["basic/const", "basic/boolean", "basic/string", 
 });
 // volatile (FLW-02, flows step 4): they read time or outside state; ON_REQUEST runs them once per call
 // scope (a step, an event, a loop iteration, a Sequence output)
-LiteGraph.declareNodeExecution(["basic/time"], {
+LiteGraph.declareNodeExecution(["basic/time", "basic/object"], {
     pure: "volatile"
 });
-// Volatile but kept undeclared and ALWAYS until checked in a browser: basic/object, basic/script, basic/file.
+// Kept ALWAYS: basic/script (its code may do anything) and basic/file (it loads when its address changes).
 // basic/variable is not pure: with its input connected it writes the variable (a setter, often ON_TRIGGER).
 // Side effects or state, kept ALWAYS (a mode change would stop them): basic/set_array, basic/array_append,
 // basic/console, basic/download, basic/jsonparse, basic/data_store, basic/watch.
@@ -34258,6 +34956,9 @@ class Stepper {
             }
         },
         examples: ["Connect a button to step: three presses fire the three outputs in order."],
+        execution: {
+            holds: true
+        },
     };
 
     constructor() {
@@ -34333,6 +35034,10 @@ class Stepper {
         }
         if (wired) this._wiredIndex = index;
         else this.properties.index = index;
+    }
+
+    publishHeld() {
+        this.setOutputData(0, this.isInputConnected(0) ? this._wiredIndex : this.properties.index);
     }
 }
 LiteGraph.registerNodeType("events/stepper", Stepper);
@@ -34846,6 +35551,9 @@ class SemaphoreEvent {
             },
         ],
         examples: ["Connect a Start button to green and a Stop button to red to turn a flow on and off."],
+        execution: {
+            holds: ["green", "red"]
+        },
     };
 
     constructor() {
@@ -34864,6 +35572,10 @@ class SemaphoreEvent {
     }
 
     onExecute() {
+        this.publishHeld();
+    }
+
+    publishHeld() {
         this.setOutputData(2, this._ready);
         this.boxcolor = this._ready ? "#9F9" : "#FA5";
     }
@@ -34932,7 +35644,7 @@ class DataStore {
     static def = {
         display_name: "Data Store",
         description: "Keep a value until an event replaces it.",
-        usage: "Connect data and send assign to keep its current value. The store button does the same. The value is saved with the graph; turn serialize off to leave it out.",
+        usage: "Connect data and send assign to keep its current value. The store button does the same. The output has the new value at once, also within a loop. The value is saved with the graph; turn serialize off to leave it out.",
         search_aliases: ["memory", "capture", "hold", "latch value"],
         properties: {
             data: {
@@ -34963,6 +35675,9 @@ class DataStore {
             tooltip: "The kept value."
         }],
         examples: ["Connect a changing number to data and a button to assign: the output stays at the number of the last press."],
+        execution: {
+            holds: true
+        },
     };
 
     constructor() {
@@ -34982,6 +35697,10 @@ class DataStore {
 
     onExecute() {
         this._last_value = this.getInputData(0);
+        this.publishHeld();
+    }
+
+    publishHeld() {
         this.setOutputData(0, this.properties.data);
     }
 
@@ -36026,12 +36745,16 @@ LiteGraph.defineNodeType("events/throttle", {
     },
 });
 
-// declaration pass (flows track): nodes that only react to events (no onExecute)
-LiteGraph.declareNodeExecution(["events/once", "events/waitAll", "events/filter", "events/log"], {
+// nodes that only react to events (no onExecute): nothing to do in a step
+LiteGraph.declareNodeExecution([
+    "events/once", "events/waitAll", "events/filter", "events/log", "events/sequence", "events/dispatcher",
+    "events/custom_event", "events/call_event", "events/bind_event", "events/on_stop", "events/on_pause", "events/on_resume",
+], {
     default_mode: LiteGraph.ON_EVENT
 });
-// Kept ALWAYS: counter, semaphore, stepper, switch and branch read data or count steps in onExecute,
-// and basic/data_store mirrors its value there; ON_EVENT would stop that.
+// Kept ALWAYS: nodes that follow a value or the clock in each step (switch, branch, change, the edges, timer,
+// delay, ...), and nodes that keep one (counter, semaphore, stepper, data_store, ...): their outputs are also
+// there for a host and for the next step.
 
 LiteGraph.packs.close("litegraph/events");
 
@@ -44237,12 +44960,12 @@ defineDataNode("objects/get_path", {
     return [value, value !== undefined];
 });
 
-// Volatile (FLW-02): they read time, randomness, outside state or the UI; kept undeclared and ALWAYS until
-// checked in a browser (declare them with { pure: "volatile" }, flows step 4):
-// objects/evaluate, objects/event_function, objects/method_widget, objects/property_widget, objects/json_editor.
-// Pure-ish, left undeclared: objects/get_property, objects/object_keys, objects/properties read an object
-// that another node may mutate in place without a new data stamp (audit §2).
-// Side effects, kept ALWAYS: objects/set_property, objects/merge_objects.
+// Volatile: they only read, but another node may change the object in place without a new data stamp.
+LiteGraph.declareNodeExecution(["objects/get_property", "objects/object_keys"], {
+    pure: "volatile"
+});
+// Kept ALWAYS: objects/set_property and objects/merge_objects write; objects/evaluate, event_function and
+// method_widget run code; property_widget and json_editor show a value on the node.
 
 LiteGraph.packs.close("litegraph/objects");
 
@@ -44257,6 +44980,9 @@ LiteGraph.packs.open({
     builtin: true
 });
 LiteGraph.registerNodeType("objects/properties", objProperties);
+LiteGraph.declareNodeExecution(["objects/properties"], {
+    pure: "volatile"
+});
 LiteGraph.registerNodeType("objects/property_widget", objPropertyWidget);
 LiteGraph.registerNodeType("objects/json_editor", ObjectEditorNode);
 LiteGraph.packs.close("litegraph/object-tools");

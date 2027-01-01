@@ -4513,6 +4513,7 @@ const TRACE_LIMIT = "LiteGraph.Trace.Limit";
 const TRACE_ROWS = "LiteGraph.Trace.Rows";
 const TRACE_SORT = "LiteGraph.Trace.Sort";
 const TRACE_REFUSED = "LiteGraph.Trace.Refused";
+const TRACE_COPIES = "LiteGraph.Trace.RunningCopies";
 const TRACE_REFRESH = "LiteGraph.Trace.Refresh";
 const TRACE_SORTS = [{
         value: "selfMs",
@@ -4551,6 +4552,7 @@ function startTrace(trace) {
     const limit = LiteGraph.settings.get(TRACE_LIMIT);
     if (trace.limit !== limit) trace.limit = limit;
     trace.dropped = LiteGraph.settings.get(TRACE_REFUSED);
+    trace.copies = LiteGraph.settings.get(TRACE_COPIES);
     return trace.start();
 }
 
@@ -4687,6 +4689,12 @@ export const executionTraceExtension = {
             name: "Trace refused calls",
             default: true,
             tooltip: "Also record events and runs the execution rules refused, with the reason: why a node did not run. Used from the next Record."
+        },
+        {
+            id: TRACE_COPIES,
+            name: "Trace the running copy",
+            default: true,
+            tooltip: "Also record a copy of the document that the application runs, such as a game engine's Play. Used from the next Record."
         },
         {
             id: TRACE_REFRESH,
