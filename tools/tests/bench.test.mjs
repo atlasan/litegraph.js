@@ -83,7 +83,7 @@ test('every version of a growing graph computes the same, and the compiled ones 
     assert.deepEqual(mismatches({ columns: [merge({ label: 'node:src', variant: 'now', runs: [{ results }] })] }), []);
     const compiled = (id) => results.find(({ key }) => key === `growth/${id}@100`).counters;
     assert.deepEqual(compiled('deep-all-request-compiled'), { nodes: 100, compiled: 100 });
-    assert.deepEqual(compiled('deep-all-request-reader'), { nodes: 100, compiled: 1 });
+    assert.deepEqual(compiled('deep-all-request-reader'), { nodes: 100, compiled: 99 }); // all but the reader
 });
 
 test('the HTML report shows the change and the trend, and escapes what it prints', () => {
