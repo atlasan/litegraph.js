@@ -13,6 +13,7 @@ function createPalette(stops) {
     let factor;
     source.onExecute = () => source.setOutputData(0, factor);
     const palette = graph.add(LiteGraph.createNode('color/palette'));
+    palette.mode = LiteGraph.ALWAYS; // nothing reads the outputs here; a new Palette is On Request
     source.connect(0, palette, 0);
     for (const [index, name] of ['colorA', 'colorB', 'colorC', 'colorD'].entries()) {
         palette.setProperty(name, stops[index] ?? null);
@@ -40,6 +41,21 @@ test('Palette keeps legacy slots, defaults and execution mode when reopening', (
     graph.runStep(1);
     expect(palette.getOutputData(0)).toEqual([68 / 255, 212.5 / 255, 212.5 / 255]);
     expect(palette.getOutputData(1)).toBe('rgba(68,213,213,1.0)');
+});
+
+test('A new Palette runs when a node reads it', () => {
+    const graph = new LGraph();
+    const palette = graph.add(LiteGraph.createNode('color/palette'));
+    palette.setProperty('colorA', '#00ff00');
+    for (const name of ['colorB', 'colorC', 'colorD']) palette.setProperty(name, null);
+    const reader = graph.add(new LGraphNode());
+    reader.addInput('color', 'color');
+    let seen;
+    reader.onExecute = () => { seen = reader.getInputData(0); };
+    palette.connect(0, reader, 0);
+    graph.runStep(1);
+    expect(palette.mode).toBe(LiteGraph.ON_REQUEST);
+    expect(seen).toEqual([0, 1, 0]);
 });
 
 test('Palette preserves interpolation, endpoints, midpoint fallback and output ownership', () => {
