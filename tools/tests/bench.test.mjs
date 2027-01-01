@@ -78,7 +78,7 @@ test('sizes of one scenario become a curve, which says how the time grows', asyn
 test('every version of a growing graph computes the same, and the compiled ones compile', async () => {
     for (const level of ['log', 'info', 'debug', 'warn']) console[level] = () => {};
     const results = await runSuite(await loadLibrary(root, 'src'), { filter: '/^growth\\/.*@100$/', samples: 1, maxMs: 1, warmMs: 1 });
-    assert.equal(results.length, 35);
+    assert.equal(results.length, 41);
     for (const { key, error, ns } of results) assert.ok(!error && ns > 0, `${key}: ${error}`);
     assert.deepEqual(mismatches({ columns: [merge({ label: 'node:src', variant: 'now', runs: [{ results }] })] }), []);
     const compiled = (id) => results.find(({ key }) => key === `growth/${id}@100`).counters;

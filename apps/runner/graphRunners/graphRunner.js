@@ -5,7 +5,7 @@ import { format } from 'node:util';
 import { assertAllowedGraph, graphPolicyNotes, scriptsAllowed, renamedType, typePolicy } from '../nodePolicy.js';
 import { requireBundle } from '../../../tools/app-root.mjs';
 import { bundlePath } from '../../../tools/local-build.mjs';
-import { compiledScope, stepRate } from './settings.js';
+import { compiledScope, isOn, stepRate } from './settings.js';
 
 const require = createRequire(import.meta.url);
 const { LiteGraph, LGraph, GraphLoader, StepPacer } = requireBundle(require, bundlePath('build_node/litegraph_nodejs.full.cjs'));
@@ -13,11 +13,20 @@ LiteGraph.logging_set_level(process.env.LOG_LEVEL === 'debug' ? 4 : 2);
 // the Node.js build enables script nodes (math/formula, basic/script, ...); a pushed workflow must
 // not run arbitrary code unless the operator opts in (RUNNER_ALLOW_SCRIPTS=1 or RUNNER_ALLOW_SYS=1)
 LiteGraph.allow_scripts = scriptsAllowed();
+LiteGraph.ExecutionEngine.skipUnchanged = isOn(process.env.RUNNER_SKIP_UNCHANGED);
 
 for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
   console[level] = (...args) => parentPort.postMessage({
     event: 'console', level: level === 'log' ? 'info' : level, message: format(...args),
   });
+}
+
+// the nodes of a graph that run on request although it says Always (RUNNER_ON_REQUEST)
+const onRequest = new WeakMap();
+/** the workflow as it is saved, with the modes its nodes have there */
+function saved(target) {
+  const save = () => target.serialize();
+  return onRequest.get(target)?.asSaved(save) ?? save();
 }
 
 async function configure(data) {
@@ -58,6 +67,12 @@ async function configure(data) {
   try {
     if (candidate.configure(data)) throw new Error('Workflow contains unsupported nodes');
     await candidate.whenReady();
+    if (isOn(process.env.RUNNER_ON_REQUEST)) {
+      const { ExecutionEngine } = LiteGraph, pure = ExecutionEngine.runPureOnRequest(candidate);
+      onRequest.set(candidate, pure);
+      if (!ExecutionEngine.rulesFor(candidate).frame_pull) console.warn(`RUNNER_ON_REQUEST changes nothing here: the workflow runs under the "${ExecutionEngine.modelNameFor(candidate)}" execution model, and only "ancestors" runs nodes on request`);
+      else if (pure.nodes.length) console.log(`${pure.nodes.length} pure node(s) run on request (RUNNER_ON_REQUEST); the workflow keeps its modes`);
+    }
     return candidate;
   } catch (error) {
     try { await candidate.clearAsync(); } catch (cleanupError) {
@@ -153,7 +168,7 @@ async function handleCommand({ requestId, action, serializedGraph, dropQueued, r
       case 'stop': await graph.stopAsync({ dropQueued: dropQueued === true }); halt(); break;
       case 'clear': halt(); await graph.clearAsync(); break;
       case 'status': break;
-      case 'sync': compiled?.stepper?.flush(); data.serializedGraph = graph.serialize(); break;
+      case 'sync': compiled?.stepper?.flush(); data.serializedGraph = saved(graph); break;
       case 'update': {
         const replacement = await configure(serializedGraph);
         const wasRunning = status() === 'running';
@@ -165,7 +180,7 @@ async function handleCommand({ requestId, action, serializedGraph, dropQueued, r
         }
         graph = replacement;
         if (wasRunning && !graph.getExecutionBlockReason()) await start();
-        data.serializedGraph = graph.serialize();
+        data.serializedGraph = saved(graph);
         break;
       }
       default: throw new Error(`Unknown command: ${action}`);

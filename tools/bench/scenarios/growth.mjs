@@ -16,6 +16,7 @@ const SITUATIONS = [
 const VERSIONS = [
     { id: 'always', line: 'Always', mode: 'ALWAYS' },
     { id: 'request', line: 'On Request', mode: 'ON_REQUEST' },
+    { id: 'request-skipping', line: 'On Request, skipping what did not change', mode: 'ON_REQUEST', skip: true },
     { id: 'always-compiled', line: 'Always, compiled', mode: 'ALWAYS', compiled: true },
     { id: 'request-compiled', line: 'On Request, compiled', mode: 'ON_REQUEST', compiled: true },
     // one node without a compiled form at the end of a row keeps the row on the engine
@@ -29,6 +30,8 @@ const stepping = SITUATIONS.flatMap(({ id, title, change, read, length }) => VER
     needs: version.compiled ? ['compile'] : [], timeOnly: true, onRequest: true,
     setup({ graphs, LiteGraph, compile }, size) {
         const { graph, inputs, outputs } = graphs.rows(size, { read, length, mode: LiteGraph[version.mode], output: version.output });
+        const { ExecutionEngine } = LiteGraph;
+        if (version.skip) ExecutionEngine.skipUnchanged = true; // a commit from before it just steps On Request
         const target = version.compiled ? compile.createCompiledStepper(graph) : graph, nodes = graph._nodes.length;
         const count = change && Math.max(1, Math.round(inputs.length * change));
         let turn = 0;
@@ -39,6 +42,7 @@ const stepping = SITUATIONS.flatMap(({ id, title, change, read, length }) => VER
         };
         return {
             run, ops: nodes,
+            teardown() { if (version.skip) ExecutionEngine.skipUnchanged = false; },
             check() { // further steps, so that a value left from the step before shows
                 let sum = 0;
                 for (let step = 0; step < 3; step++) {

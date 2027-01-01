@@ -28,6 +28,10 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * **Faster: rows of bypassed nodes, and On Request nodes beside nodes that cannot compile.** Values are the same. [Record](agents/executions/2027-01-01-bypassed-rows-and-engine-readers.md)
   * A step pulled a whole row of bypassed nodes again at each of them. It now looks only at where the row's data comes from: a row of 1000 steps about 70 to 100 times faster, and the time grows with the length, not with its square.
   * In the compiled stepper, a node without a compiled form kept every On Request node behind it on the engine. They compile now: such rows step 3 to 10 times faster. The runner's compiled option gains the same.
+* **Two settings for large graphs, both off.** [Guide](docs/guide.md#running-only-what-is-needed) · [Record](agents/executions/2027-01-01-skip-unchanged-and-pure-on-request.md)
+  * `LiteGraph.Execution.SkipUnchanged`: a step does not look at On Request nodes that nothing before them changed. Code that writes `node.properties` or `node.mode` directly then has to call `LiteGraph.ExecutionEngine.touch(node)`.
+  * `ExecutionEngine.runPureOnRequest(graph)`: pure nodes run only when something reads them, and the document keeps its modes.
+  * In the runner: `RUNNER_SKIP_UNCHANGED=1` and `RUNNER_ON_REQUEST=1`.
 * **`bun run bench:bytes` is steady.** Each case runs in a process of its own, and the same code gives the same bytes. [Guide](tools/bench/README.md#reading-the-results)
 * **Performance suite: growing graphs.** `bun run bench -- --filter growth` runs the same work on 100 to 10,000 nodes and shows how its time grows, as a table and as charts. [Guide](tools/bench/README.md#growing-graphs)
 * **Trace a graph that the host runs as a copy.** [Guide](docs/guide.md#tracing-a-run) · [Record](agents/executions/2026-12-31-trace-running-copy.md)

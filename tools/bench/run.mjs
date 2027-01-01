@@ -102,7 +102,7 @@ if (has('--profile')) {
 // ---- targets: <runtime>:<build> ------------------------------------------------------------------
 // runner:node+compiled measures the runner with a setting switched on; `+rate60` is a step rate, and any
 // other setting is written out: runner:node+RUNNER_COMPILED=math/
-const RUNNER_FLAGS = { compiled: { RUNNER_COMPILED: '1' }, graph: { RUNNER_COMPILED: 'graph' }, cold: { RUNNER_SPARE_WORKERS: '0' }, spare: { RUNNER_SPARE_WORKERS: '1' }, auto: { RUNNER_STEP_RATE: 'auto' } };
+const RUNNER_FLAGS = { compiled: { RUNNER_COMPILED: '1' }, graph: { RUNNER_COMPILED: 'graph' }, cold: { RUNNER_SPARE_WORKERS: '0' }, spare: { RUNNER_SPARE_WORKERS: '1' }, auto: { RUNNER_STEP_RATE: 'auto' }, request: { RUNNER_ON_REQUEST: '1' }, skip: { RUNNER_SKIP_UNCHANGED: '1' } };
 function runnerFlag(flag) {
     const rate = /^rate([\d.]+)$/.exec(flag), setting = /^(RUNNER_\w+)=(.*)$/.exec(flag);
     if (rate) return { RUNNER_STEP_RATE: rate[1] };

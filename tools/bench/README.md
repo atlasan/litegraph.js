@@ -27,7 +27,7 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 
 `--rounds 5` gives steadier times, `--fail-over 1.3` exits with 1 when a case is 1.3 times slower than `--ref` in its best and in its middle round, `--all` adds the large sizes.
 
-**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`, and `runner:packed`, `runner:bytecode` and `runner:aot` the [executables](../../docs/development.md#runner-executable) Bun makes of it (their CPU time is read on Linux only). A `+` adds a setting: `+compiled`, `+graph` (whole graphs only), `+rate60`, `+auto`, `+cold` (no spare worker), or any one as `+RUNNER_COMPILED=math/`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
+**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`, and `runner:packed`, `runner:bytecode` and `runner:aot` the [executables](../../docs/development.md#runner-executable) Bun makes of it (their CPU time is read on Linux only). A `+` adds a setting: `+compiled`, `+graph` (whole graphs only), `+rate60`, `+auto`, `+cold` (no spare worker), `+request` (`RUNNER_ON_REQUEST`), `+skip` (`RUNNER_SKIP_UNCHANGED`), or any one as `+RUNNER_COMPILED=math/`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
 
 ## Reading the results
 
@@ -61,7 +61,7 @@ To add a job, copy a file of `jobs/` and list it in `scenarios/jobs.mjs`. A resu
 
 | Cases | What they show |
 |---|---|
-| `growth/wide-*`, `growth/deep-*` | One step in Always and On Request, by the engine and compiled, when all, a tenth or none of the inputs change, or a tenth of the rows is read. All versions must compute the same |
+| `growth/wide-*`, `growth/deep-*` | One step in Always and On Request, by the engine (also with [`SkipUnchanged`](../../docs/guide.md#running-only-what-is-needed)) and compiled, when all, a tenth or none of the inputs change, or a tenth of the rows is read. All versions must compute the same |
 | `growth/*-request-reader` | The compiled stepper when a node without a compiled form reads each row: only that node and the input run on the engine |
 | `growth/work-*` | Load, save, compute the order, compile a long row, and step a row of bypassed nodes |
 

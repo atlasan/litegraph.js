@@ -28,6 +28,9 @@ beforeAll(async () => {
     class Sees { constructor() { this.addInput('go', LiteGraph.ACTION); this.addInput('value', 0); this.seen = []; } onAction() { this.seen.push(this.getInputData(1)); } }
     Sees.title = 'Sees';
     LiteGraph.registerNodeType('alw/sees', Sees);
+    class Reads { constructor() { this.addInput('value', 0); } onExecute() { this.getInputData(0); } }
+    Reads.title = 'Reads';
+    LiteGraph.registerNodeType('alw/reads', Reads);
     class More { static def = { execution: { pure: true } }; constructor() { this.addInput('in', 'number'); this.addOutput('out', 'number'); this.properties = { by: 1 }; } onExecute() { this.setOutputData(0, (this.getInputData(0) ?? 0) + this.properties.by); } }
     More.title = 'More';
     LiteGraph.registerNodeType('alw/more', More);
@@ -95,6 +98,24 @@ describe('calculations in Always mode', () => {
         store.actionDo('assign');
         reader.actionDo('go');
         expect(reader.seen).toEqual([3, 11]);
+    });
+
+    test('also when unchanged nodes are skipped (LiteGraph.Execution.SkipUnchanged), also after a switch of the timing', () => {
+        LiteGraph.ExecutionEngine.skipUnchanged = true;
+        try {
+            for (const values of ['at-once', 'next-step']) {
+                const { g, store, more, reader } = chain(values);
+                more.mode = ON_REQUEST; // behind a calculation that stays in Always mode
+                const turn = add(g, 'alw/reads'); // reads it in every step
+                more.connect(0, turn, 0);
+                g.setAlwaysValues('at-once');
+                g.runStep();
+                reader.actionDo('go');
+                store.actionDo('assign');
+                reader.actionDo('go');
+                expect([values, reader.seen]).toEqual([values, [3, 11]]);
+            }
+        } finally { LiteGraph.ExecutionEngine.skipUnchanged = false; }
     });
 
     test('with the earlier timing the event reads the result of the last step, and checkExecution says so', () => {
