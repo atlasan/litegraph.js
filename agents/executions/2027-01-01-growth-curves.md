@@ -40,7 +40,9 @@ Best of two rounds on a machine in use (load 2.7 of 8). Times per node for 1000 
 | `bun run check` | Pass: 2,606 Jest tests, 356 integration tests (5 skipped), the Firefox smoke test, 5 of 5 parity cases. The pause was then limited to timed runs, and the suite's 7 tests, lint and a Firefox run passed again |
 | `bun run bench:bytes` | Two of three runs pass; one had `engine/turn@100` over its budget (663 bytes, limit 534) |
 
-The local CI on a clean clone has not run; it belongs to the merge into `LG/dev`.
+The local CI on a clean clone, before the merge into `LG/dev`. A first run of the same commit was stopped from outside (SIGTERM) in the middle of Jest, with no failed test; this is the second, complete run:
+
+`Local-CI: pass fdfe22e node22.23.4 jest 2606/2608 int 356/361 browser 55/55 execution parity 5/5 snapshot ok pack bun 11/11, node 11/11 bun 356/361 perf 38/38`
 
 ## Left open
 
