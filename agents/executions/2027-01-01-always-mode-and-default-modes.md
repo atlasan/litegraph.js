@@ -30,7 +30,7 @@ In Always mode an event could read a value from the step before, so a running to
 |---|---|
 | `test/always-mode.test.js`, new | Held values, chains, feedback rings, saving, undo, the setting, and the default mode of every built-in type that loads without a browser |
 | `test/execution-models.test.js` | The five loop shapes are right with Always, On Request and On Event; with the earlier timing they are reported as before |
-| Compiled stepper, random graphs, both timings | 31 of 31 tests pass with `COMPILE_SEEDS=600`: 300 graphs of each kind, none differ from the engine |
+| Compiled stepper, random graphs, both timings | All compile, bypass and skip tests pass with `COMPILE_SEEDS=600`: 300 graphs of each kind, none differ from the engine |
 | Example editor | A running total in Always mode gives 6; the page readers and the mesh nodes give values; the choice shows in Options; no new console errors |
 | Engine benchmark, before and after | 0.95x to 1.04x over 5 rounds, within the 15% noise of the suite |
-| `bun run check` | Each step passes on the final code: Jest 2641 of 2643 (2 todo), integration 357 of 362 (5 skipped: they need a Node-RED install), browser 55 of 55, execution parity 5 of 5. Not in one run: on a loaded computer, one runner test passed its 5-second limit. It passed on repeat, and the steps after it were run on their own |
+| Local CI of the merge with `LG/dev` | `Local-CI: pass bef4b9f node22.23.4 jest 2642/2644 int 377/382 browser 55/55 execution parity 5/5 snapshot ok` |
