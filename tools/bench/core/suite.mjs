@@ -44,6 +44,24 @@ export function listCases({ filter, all = false, bytes = false } = {}, scenarios
 }
 
 /**
+ * Runs one size of every curve for a moment, untimed. The JavaScript engine compiles for the calls it has
+ * seen, so the first version measured was up to four times faster than the same one later; an application
+ * mixes them. An error here shows again, with its case, when that case is timed.
+ */
+async function mix(lib, cases, { warmMs = 30 }) {
+    const seen = new Set();
+    for (const { scenario, size } of cases) {
+        if (!scenario.curve || seen.has(scenario) || (scenario.needs ?? []).some((need) => !has[need](lib))) continue;
+        seen.add(scenario);
+        try {
+            const { run, teardown } = await scenario.setup({ ...lib, graphs: makeGraphs(lib) }, size);
+            for (const end = performance.now() + warmMs; performance.now() < end;) run();
+            teardown?.();
+        } catch { /* reported by the timed run */ }
+    }
+}
+
+/**
  * Runs the selected cases on a loaded library.
  * @param {object} lib - loadLibrary()
  * @param {{filter?: string, all?: boolean, bytes?: boolean, memory?: Function, samples?: number, maxMs?: number, warmMs?: number, mount?: Element}} options
@@ -51,8 +69,10 @@ export function listCases({ filter, all = false, bytes = false } = {}, scenarios
  */
 export async function runSuite(lib, options = {}) {
     registerProbePack(lib.LiteGraph);
-    const results = [];
-    for (const { key, scenario, size } of listCases(options)) {
+    const results = [], cases = listCases(options);
+    await mix(lib, cases, options);
+    for (const { key, scenario, size } of cases) {
+        await new Promise((resolve) => setTimeout(resolve)); // a page that never pauses cannot be asked how far it is
         const missing = (scenario.needs ?? []).filter((need) => !has[need](lib));
         if (missing.length) { results.push({ key, skipped: `needs ${missing.join(', ')}` }); continue; }
         lib.LiteGraph.actionHistory_enabled = false;
