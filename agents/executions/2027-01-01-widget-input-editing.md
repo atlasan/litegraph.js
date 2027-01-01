@@ -30,3 +30,4 @@ From trying the *Events by name* example in the editor.
 | `test/widget-input-editing.test.js`, new | 15 of 15: drop, undo, refusal, value and selection with the settings on and off, value editor modes, booleans |
 | Example editor, *Events by name*, with the mouse | A dropped link connects the widget and undoes in one step; Const String added from `name` holds `goal` and is selected; the multi-line, single-line, vector and switch popups look alike and close on a click outside; no console errors |
 | `bun run check` | Passed: Jest 2612 passed and 2 todo; integration 348 of 353 passed, none failed, 5 not run; browser smoke 55 of 55; execution parity 5 of 5 |
+| Local CI on the merge with `LG/dev` | `Local-CI: pass 1ee3c35 node22.23.4 jest 2621/2623 int 356/361 browser 55/55 execution parity 5/5 snapshot ok` |
