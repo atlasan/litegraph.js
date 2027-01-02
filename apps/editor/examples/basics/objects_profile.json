@@ -120,10 +120,7 @@
      ]
     }
    ],
-   "properties": {
-    "on_invalid": "inherit",
-    "fallback": ""
-   },
+   "properties": {},
    "color": "#2a363b",
    "bgcolor": "#3f5159"
   },
@@ -178,7 +175,7 @@
    ],
    "flags": {},
    "order": 5,
-   "mode": 5,
+   "mode": 0,
    "litegraph_compatibility": {
     "version": 1,
     "profile": "current"
@@ -219,7 +216,7 @@
    ],
    "flags": {},
    "order": 6,
-   "mode": 5,
+   "mode": 0,
    "litegraph_compatibility": {
     "version": 1,
     "profile": "current"
@@ -260,7 +257,7 @@
    ],
    "flags": {},
    "order": 7,
-   "mode": 5,
+   "mode": 0,
    "litegraph_compatibility": {
     "version": 1,
     "profile": "current"
@@ -296,8 +293,8 @@
     710
    ],
    "size": [
-    140,
-    82
+    115,
+    50
    ],
    "flags": {},
    "order": 12,
@@ -311,13 +308,7 @@
     {
      "name": "index",
      "type": "number",
-     "link": null,
-     "property": "index",
-     "widget": {
-      "name": "index",
-      "fallback": true,
-      "value": 1
-     }
+     "link": null
     }
    ],
    "outputs": [
@@ -349,7 +340,7 @@
    ],
    "flags": {},
    "order": 8,
-   "mode": 5,
+   "mode": 0,
    "inputs": [
     {
      "name": "obj",
@@ -781,14 +772,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Objects and JSON"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 16,

@@ -145,8 +145,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 1,
@@ -157,17 +157,6 @@
      "type": "number",
      "link": 1,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.4
-     }
     }
    ],
    "outputs": [
@@ -265,8 +254,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 2,
@@ -277,17 +266,6 @@
      "type": "number",
      "link": 4,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.423
-     }
     }
    ],
    "outputs": [
@@ -385,8 +363,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 3,
@@ -397,17 +375,6 @@
      "type": "number",
      "link": 7,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.446
-     }
     }
    ],
    "outputs": [
@@ -505,8 +472,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 4,
@@ -517,17 +484,6 @@
      "type": "number",
      "link": 10,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.469
-     }
     }
    ],
    "outputs": [
@@ -625,8 +581,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 5,
@@ -637,17 +593,6 @@
      "type": "number",
      "link": 13,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.492
-     }
     }
    ],
    "outputs": [
@@ -745,8 +690,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 6,
@@ -757,17 +702,6 @@
      "type": "number",
      "link": 16,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.515
-     }
     }
    ],
    "outputs": [
@@ -865,8 +799,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 7,
@@ -877,17 +811,6 @@
      "type": "number",
      "link": 19,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.538
-     }
     }
    ],
    "outputs": [
@@ -985,8 +908,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 8,
@@ -997,17 +920,6 @@
      "type": "number",
      "link": 22,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.561
-     }
     }
    ],
    "outputs": [
@@ -1105,8 +1017,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 9,
@@ -1117,17 +1029,6 @@
      "type": "number",
      "link": 25,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.584
-     }
     }
    ],
    "outputs": [
@@ -1225,8 +1126,8 @@
     194
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 10,
@@ -1237,17 +1138,6 @@
      "type": "number",
      "link": 28,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.607
-     }
     }
    ],
    "outputs": [
@@ -1345,8 +1235,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 11,
@@ -1357,17 +1247,6 @@
      "type": "number",
      "link": 31,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.63
-     }
     }
    ],
    "outputs": [
@@ -1465,8 +1344,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 12,
@@ -1477,17 +1356,6 @@
      "type": "number",
      "link": 34,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.653
-     }
     }
    ],
    "outputs": [
@@ -1585,8 +1453,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 13,
@@ -1597,17 +1465,6 @@
      "type": "number",
      "link": 37,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.676
-     }
     }
    ],
    "outputs": [
@@ -1705,8 +1562,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 14,
@@ -1717,17 +1574,6 @@
      "type": "number",
      "link": 40,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.699
-     }
     }
    ],
    "outputs": [
@@ -1825,8 +1671,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 15,
@@ -1837,17 +1683,6 @@
      "type": "number",
      "link": 43,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.722
-     }
     }
    ],
    "outputs": [
@@ -1945,8 +1780,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 16,
@@ -1957,17 +1792,6 @@
      "type": "number",
      "link": 46,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.745
-     }
     }
    ],
    "outputs": [
@@ -2065,8 +1889,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 17,
@@ -2077,17 +1901,6 @@
      "type": "number",
      "link": 49,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.768
-     }
     }
    ],
    "outputs": [
@@ -2185,8 +1998,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 18,
@@ -2197,17 +2010,6 @@
      "type": "number",
      "link": 52,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.791
-     }
     }
    ],
    "outputs": [
@@ -2305,8 +2107,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 19,
@@ -2317,17 +2119,6 @@
      "type": "number",
      "link": 55,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.814
-     }
     }
    ],
    "outputs": [
@@ -2425,8 +2216,8 @@
     344
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 20,
@@ -2437,17 +2228,6 @@
      "type": "number",
      "link": 58,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.837
-     }
     }
    ],
    "outputs": [
@@ -2545,8 +2325,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 21,
@@ -2557,17 +2337,6 @@
      "type": "number",
      "link": 61,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.86
-     }
     }
    ],
    "outputs": [
@@ -2665,8 +2434,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 22,
@@ -2677,17 +2446,6 @@
      "type": "number",
      "link": 64,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.883
-     }
     }
    ],
    "outputs": [
@@ -2785,8 +2543,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 23,
@@ -2797,17 +2555,6 @@
      "type": "number",
      "link": 67,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.906
-     }
     }
    ],
    "outputs": [
@@ -2905,8 +2652,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 24,
@@ -2917,17 +2664,6 @@
      "type": "number",
      "link": 70,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.929
-     }
     }
    ],
    "outputs": [
@@ -3025,8 +2761,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 25,
@@ -3037,17 +2773,6 @@
      "type": "number",
      "link": 73,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.952
-     }
     }
    ],
    "outputs": [
@@ -3145,8 +2870,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 26,
@@ -3157,17 +2882,6 @@
      "type": "number",
      "link": 76,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.975
-     }
     }
    ],
    "outputs": [
@@ -3265,8 +2979,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 27,
@@ -3277,17 +2991,6 @@
      "type": "number",
      "link": 79,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 0.998
-     }
     }
    ],
    "outputs": [
@@ -3385,8 +3088,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 28,
@@ -3397,17 +3100,6 @@
      "type": "number",
      "link": 82,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.021
-     }
     }
    ],
    "outputs": [
@@ -3505,8 +3197,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 29,
@@ -3517,17 +3209,6 @@
      "type": "number",
      "link": 85,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.044
-     }
     }
    ],
    "outputs": [
@@ -3625,8 +3306,8 @@
     494
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 30,
@@ -3637,17 +3318,6 @@
      "type": "number",
      "link": 88,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.067
-     }
     }
    ],
    "outputs": [
@@ -3745,8 +3415,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 31,
@@ -3757,17 +3427,6 @@
      "type": "number",
      "link": 91,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.09
-     }
     }
    ],
    "outputs": [
@@ -3865,8 +3524,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 32,
@@ -3877,17 +3536,6 @@
      "type": "number",
      "link": 94,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.113
-     }
     }
    ],
    "outputs": [
@@ -3985,8 +3633,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 33,
@@ -3997,17 +3645,6 @@
      "type": "number",
      "link": 97,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.136
-     }
     }
    ],
    "outputs": [
@@ -4105,8 +3742,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 34,
@@ -4117,17 +3754,6 @@
      "type": "number",
      "link": 100,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.159
-     }
     }
    ],
    "outputs": [
@@ -4225,8 +3851,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 35,
@@ -4237,17 +3863,6 @@
      "type": "number",
      "link": 103,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.182
-     }
     }
    ],
    "outputs": [
@@ -4345,8 +3960,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 36,
@@ -4357,17 +3972,6 @@
      "type": "number",
      "link": 106,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.205
-     }
     }
    ],
    "outputs": [
@@ -4465,8 +4069,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 37,
@@ -4477,17 +4081,6 @@
      "type": "number",
      "link": 109,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.228
-     }
     }
    ],
    "outputs": [
@@ -4585,8 +4178,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 38,
@@ -4597,17 +4190,6 @@
      "type": "number",
      "link": 112,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.251
-     }
     }
    ],
    "outputs": [
@@ -4705,8 +4287,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 39,
@@ -4717,17 +4299,6 @@
      "type": "number",
      "link": 115,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.274
-     }
     }
    ],
    "outputs": [
@@ -4825,8 +4396,8 @@
     644
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 40,
@@ -4837,17 +4408,6 @@
      "type": "number",
      "link": 118,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.297
-     }
     }
    ],
    "outputs": [
@@ -4945,8 +4505,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 41,
@@ -4957,17 +4517,6 @@
      "type": "number",
      "link": 121,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.32
-     }
     }
    ],
    "outputs": [
@@ -5065,8 +4614,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 42,
@@ -5077,17 +4626,6 @@
      "type": "number",
      "link": 124,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.343
-     }
     }
    ],
    "outputs": [
@@ -5185,8 +4723,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 43,
@@ -5197,17 +4735,6 @@
      "type": "number",
      "link": 127,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.366
-     }
     }
    ],
    "outputs": [
@@ -5305,8 +4832,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 44,
@@ -5317,17 +4844,6 @@
      "type": "number",
      "link": 130,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.389
-     }
     }
    ],
    "outputs": [
@@ -5425,8 +4941,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 45,
@@ -5437,17 +4953,6 @@
      "type": "number",
      "link": 133,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.412
-     }
     }
    ],
    "outputs": [
@@ -5545,8 +5050,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 46,
@@ -5557,17 +5062,6 @@
      "type": "number",
      "link": 136,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.435
-     }
     }
    ],
    "outputs": [
@@ -5665,8 +5159,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 47,
@@ -5677,17 +5171,6 @@
      "type": "number",
      "link": 139,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.458
-     }
     }
    ],
    "outputs": [
@@ -5785,8 +5268,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 48,
@@ -5797,17 +5280,6 @@
      "type": "number",
      "link": 142,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.481
-     }
     }
    ],
    "outputs": [
@@ -5905,8 +5377,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 49,
@@ -5917,17 +5389,6 @@
      "type": "number",
      "link": 145,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.504
-     }
     }
    ],
    "outputs": [
@@ -6025,8 +5486,8 @@
     794
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 50,
@@ -6037,17 +5498,6 @@
      "type": "number",
      "link": 148,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.527
-     }
     }
    ],
    "outputs": [
@@ -6145,8 +5595,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 51,
@@ -6157,17 +5607,6 @@
      "type": "number",
      "link": 151,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.55
-     }
     }
    ],
    "outputs": [
@@ -6265,8 +5704,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 52,
@@ -6277,17 +5716,6 @@
      "type": "number",
      "link": 154,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.573
-     }
     }
    ],
    "outputs": [
@@ -6385,8 +5813,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 53,
@@ -6397,17 +5825,6 @@
      "type": "number",
      "link": 157,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.596
-     }
     }
    ],
    "outputs": [
@@ -6505,8 +5922,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 54,
@@ -6517,17 +5934,6 @@
      "type": "number",
      "link": 160,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.619
-     }
     }
    ],
    "outputs": [
@@ -6625,8 +6031,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 55,
@@ -6637,17 +6043,6 @@
      "type": "number",
      "link": 163,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.642
-     }
     }
    ],
    "outputs": [
@@ -6745,8 +6140,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 56,
@@ -6757,17 +6152,6 @@
      "type": "number",
      "link": 166,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.665
-     }
     }
    ],
    "outputs": [
@@ -6865,8 +6249,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 57,
@@ -6877,17 +6261,6 @@
      "type": "number",
      "link": 169,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.688
-     }
     }
    ],
    "outputs": [
@@ -6985,8 +6358,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 58,
@@ -6997,17 +6370,6 @@
      "type": "number",
      "link": 172,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.711
-     }
     }
    ],
    "outputs": [
@@ -7105,8 +6467,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 59,
@@ -7117,17 +6479,6 @@
      "type": "number",
      "link": 175,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.734
-     }
     }
    ],
    "outputs": [
@@ -7225,8 +6576,8 @@
     944
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 60,
@@ -7237,17 +6588,6 @@
      "type": "number",
      "link": 178,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.757
-     }
     }
    ],
    "outputs": [
@@ -7345,8 +6685,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 61,
@@ -7357,17 +6697,6 @@
      "type": "number",
      "link": 181,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.78
-     }
     }
    ],
    "outputs": [
@@ -7465,8 +6794,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 62,
@@ -7477,17 +6806,6 @@
      "type": "number",
      "link": 184,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.803
-     }
     }
    ],
    "outputs": [
@@ -7585,8 +6903,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 63,
@@ -7597,17 +6915,6 @@
      "type": "number",
      "link": 187,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.826
-     }
     }
    ],
    "outputs": [
@@ -7705,8 +7012,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 64,
@@ -7717,17 +7024,6 @@
      "type": "number",
      "link": 190,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.849
-     }
     }
    ],
    "outputs": [
@@ -7825,8 +7121,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 65,
@@ -7837,17 +7133,6 @@
      "type": "number",
      "link": 193,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.872
-     }
     }
    ],
    "outputs": [
@@ -7945,8 +7230,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 66,
@@ -7957,17 +7242,6 @@
      "type": "number",
      "link": 196,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.895
-     }
     }
    ],
    "outputs": [
@@ -8065,8 +7339,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 67,
@@ -8077,17 +7351,6 @@
      "type": "number",
      "link": 199,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.918
-     }
     }
    ],
    "outputs": [
@@ -8185,8 +7448,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 68,
@@ -8197,17 +7460,6 @@
      "type": "number",
      "link": 202,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.941
-     }
     }
    ],
    "outputs": [
@@ -8305,8 +7557,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 69,
@@ -8317,17 +7569,6 @@
      "type": "number",
      "link": 205,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.964
-     }
     }
    ],
    "outputs": [
@@ -8425,8 +7666,8 @@
     1094
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 70,
@@ -8437,17 +7678,6 @@
      "type": "number",
      "link": 208,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.987
-     }
     }
    ],
    "outputs": [
@@ -8545,8 +7775,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 71,
@@ -8557,17 +7787,6 @@
      "type": "number",
      "link": 211,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.01
-     }
     }
    ],
    "outputs": [
@@ -8665,8 +7884,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 72,
@@ -8677,17 +7896,6 @@
      "type": "number",
      "link": 214,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.033
-     }
     }
    ],
    "outputs": [
@@ -8785,8 +7993,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 73,
@@ -8797,17 +8005,6 @@
      "type": "number",
      "link": 217,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.056
-     }
     }
    ],
    "outputs": [
@@ -8905,8 +8102,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 74,
@@ -8917,17 +8114,6 @@
      "type": "number",
      "link": 220,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.079
-     }
     }
    ],
    "outputs": [
@@ -9025,8 +8211,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 75,
@@ -9037,17 +8223,6 @@
      "type": "number",
      "link": 223,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.102
-     }
     }
    ],
    "outputs": [
@@ -9145,8 +8320,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 76,
@@ -9157,17 +8332,6 @@
      "type": "number",
      "link": 226,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.125
-     }
     }
    ],
    "outputs": [
@@ -9265,8 +8429,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 77,
@@ -9277,17 +8441,6 @@
      "type": "number",
      "link": 229,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.148
-     }
     }
    ],
    "outputs": [
@@ -9385,8 +8538,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 78,
@@ -9397,17 +8550,6 @@
      "type": "number",
      "link": 232,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.171
-     }
     }
    ],
    "outputs": [
@@ -9505,8 +8647,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 79,
@@ -9517,17 +8659,6 @@
      "type": "number",
      "link": 235,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.194
-     }
     }
    ],
    "outputs": [
@@ -9625,8 +8756,8 @@
     1244
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 80,
@@ -9637,17 +8768,6 @@
      "type": "number",
      "link": 238,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.217
-     }
     }
    ],
    "outputs": [
@@ -9745,8 +8865,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 81,
@@ -9757,17 +8877,6 @@
      "type": "number",
      "link": 241,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.24
-     }
     }
    ],
    "outputs": [
@@ -9865,8 +8974,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 82,
@@ -9877,17 +8986,6 @@
      "type": "number",
      "link": 244,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.263
-     }
     }
    ],
    "outputs": [
@@ -9985,8 +9083,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 83,
@@ -9997,17 +9095,6 @@
      "type": "number",
      "link": 247,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.286
-     }
     }
    ],
    "outputs": [
@@ -10105,8 +9192,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 84,
@@ -10117,17 +9204,6 @@
      "type": "number",
      "link": 250,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.309
-     }
     }
    ],
    "outputs": [
@@ -10225,8 +9301,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 85,
@@ -10237,17 +9313,6 @@
      "type": "number",
      "link": 253,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.332
-     }
     }
    ],
    "outputs": [
@@ -10345,8 +9410,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 86,
@@ -10357,17 +9422,6 @@
      "type": "number",
      "link": 256,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.355
-     }
     }
    ],
    "outputs": [
@@ -10465,8 +9519,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 87,
@@ -10477,17 +9531,6 @@
      "type": "number",
      "link": 259,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.378
-     }
     }
    ],
    "outputs": [
@@ -10585,8 +9628,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 88,
@@ -10597,17 +9640,6 @@
      "type": "number",
      "link": 262,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.401
-     }
     }
    ],
    "outputs": [
@@ -10705,8 +9737,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 89,
@@ -10717,17 +9749,6 @@
      "type": "number",
      "link": 265,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.424
-     }
     }
    ],
    "outputs": [
@@ -10825,8 +9846,8 @@
     1394
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 90,
@@ -10837,17 +9858,6 @@
      "type": "number",
      "link": 268,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.447
-     }
     }
    ],
    "outputs": [
@@ -10945,8 +9955,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 91,
@@ -10957,17 +9967,6 @@
      "type": "number",
      "link": 271,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.47
-     }
     }
    ],
    "outputs": [
@@ -11065,8 +10064,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 92,
@@ -11077,17 +10076,6 @@
      "type": "number",
      "link": 274,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.493
-     }
     }
    ],
    "outputs": [
@@ -11185,8 +10173,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 93,
@@ -11197,17 +10185,6 @@
      "type": "number",
      "link": 277,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.516
-     }
     }
    ],
    "outputs": [
@@ -11305,8 +10282,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 94,
@@ -11317,17 +10294,6 @@
      "type": "number",
      "link": 280,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.539
-     }
     }
    ],
    "outputs": [
@@ -11425,8 +10391,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 95,
@@ -11437,17 +10403,6 @@
      "type": "number",
      "link": 283,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.562
-     }
     }
    ],
    "outputs": [
@@ -11545,8 +10500,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 96,
@@ -11557,17 +10512,6 @@
      "type": "number",
      "link": 286,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.585
-     }
     }
    ],
    "outputs": [
@@ -11665,8 +10609,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 97,
@@ -11677,17 +10621,6 @@
      "type": "number",
      "link": 289,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.608
-     }
     }
    ],
    "outputs": [
@@ -11785,8 +10718,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 98,
@@ -11797,17 +10730,6 @@
      "type": "number",
      "link": 292,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.631
-     }
     }
    ],
    "outputs": [
@@ -11905,8 +10827,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 99,
@@ -11917,17 +10839,6 @@
      "type": "number",
      "link": 295,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.654
-     }
     }
    ],
    "outputs": [
@@ -12025,8 +10936,8 @@
     1544
    ],
    "size": [
-    140,
-    62
+    120,
+    30
    ],
    "flags": {},
    "order": 100,
@@ -12037,17 +10948,6 @@
      "type": "number",
      "link": 298,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.677
-     }
     }
    ],
    "outputs": [
@@ -14573,14 +13473,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Stress test: 300 live nodes"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 301,

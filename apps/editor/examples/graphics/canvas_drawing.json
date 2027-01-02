@@ -160,7 +160,7 @@
    "id": 5,
    "type": "math/trigonometry",
    "pos": [
-    504,
+    501,
     270
    ],
    "size": [
@@ -206,7 +206,7 @@
    "id": 6,
    "type": "math/noise",
    "pos": [
-    504,
+    501,
     430
    ],
    "size": [
@@ -254,8 +254,8 @@
     470
    ],
    "size": [
-    140,
-    82
+    85,
+    30
    ],
    "flags": {},
    "order": 8,
@@ -266,17 +266,6 @@
      "type": "number",
      "link": 5,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 2.3
-     }
     }
    ],
    "outputs": [
@@ -300,7 +289,7 @@
    "id": 8,
    "type": "math/trigonometry",
    "pos": [
-    504,
+    501,
     560
    ],
    "size": [
@@ -338,7 +327,7 @@
    "id": 9,
    "type": "graphics/canvas",
    "pos": [
-    685,
+    682,
     210
    ],
    "size": [
@@ -380,7 +369,7 @@
    "id": 10,
    "type": "graphics/drawRectangle",
    "pos": [
-    685,
+    682,
     340
    ],
    "size": [
@@ -434,7 +423,7 @@
    "id": 11,
    "type": "graphics/drawRectangle",
    "pos": [
-    685,
+    682,
     490
    ],
    "size": [
@@ -488,7 +477,7 @@
    "id": 12,
    "type": "graphics/drawRectangle",
    "pos": [
-    685,
+    682,
     640
    ],
    "size": [
@@ -542,7 +531,7 @@
    "id": 13,
    "type": "graphics/frame",
    "pos": [
-    885,
+    882,
     290
    ],
    "size": [
@@ -751,7 +740,7 @@
    "bounding": [
     40,
     40,
-    1159,
+    1156,
     66
    ],
    "color": "#3f789e",
@@ -775,7 +764,7 @@
    "bounding": [
     280,
     196,
-    349,
+    346,
     408
    ],
    "color": "#3f789e",
@@ -785,7 +774,7 @@
    "id": 4,
    "title": "Draw",
    "bounding": [
-    671,
+    668,
     136,
     158,
     628
@@ -797,7 +786,7 @@
    "id": 5,
    "title": "Show",
    "bounding": [
-    871,
+    868,
     216,
     328,
     388
@@ -813,14 +802,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Canvas drawing: bouncing blocks"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 13,

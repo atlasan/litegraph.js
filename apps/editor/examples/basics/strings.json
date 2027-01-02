@@ -213,7 +213,7 @@
    "id": 7,
    "type": "string/concatenate",
    "pos": [
-    574,
+    571,
     394
    ],
    "size": [
@@ -253,11 +253,11 @@
    "id": 8,
    "type": "string/toUpperCase",
    "pos": [
-    574,
+    571,
     234
    ],
    "size": [
-    93.2979965209961,
+    105.14199829101562,
     30
    ],
    "flags": {},
@@ -288,7 +288,7 @@
    "id": 9,
    "type": "basic/watch",
    "pos": [
-    759,
+    756,
     234
    ],
    "size": [
@@ -318,7 +318,7 @@
    "id": 10,
    "type": "widget/text",
    "pos": [
-    759,
+    756,
     364
    ],
    "size": [
@@ -332,22 +332,17 @@
     {
      "name": "",
      "type": 0,
-     "link": 9,
-     "autoInputWidget": false,
-     "showValue": false
+     "link": 9
     }
    ],
    "outputs": [],
    "title": "Greeting",
    "properties": {
     "value": "...",
-    "wrap": true,
-    "clip": true,
-    "align": "left",
-    "collapsedText": "preview",
     "font": "Arial",
     "fontsize": 20,
     "color": "#AEF",
+    "align": "left",
     "glowSize": 0,
     "decimals": 1
    },
@@ -424,8 +419,8 @@
     664
    ],
    "size": [
-    140,
-    82
+    137,
+    50
    ],
    "flags": {},
    "order": 9,
@@ -439,13 +434,7 @@
     {
      "name": "separator",
      "type": "string",
-     "link": null,
-     "property": "separator",
-     "widget": {
-      "name": "separator",
-      "fallback": true,
-      "value": ","
-     }
+     "link": null
     }
    ],
    "outputs": [
@@ -470,7 +459,7 @@
    "id": 14,
    "type": "basic/length",
    "pos": [
-    574,
+    571,
     664
    ],
    "size": [
@@ -505,7 +494,7 @@
    "id": 15,
    "type": "string/contains",
    "pos": [
-    574,
+    571,
     774
    ],
    "size": [
@@ -580,7 +569,7 @@
    "id": 17,
    "type": "basic/watch",
    "pos": [
-    759,
+    756,
     644
    ],
    "size": [
@@ -610,7 +599,7 @@
    "id": 18,
    "type": "basic/watch",
    "pos": [
-    759,
+    756,
     734
    ],
    "size": [
@@ -640,7 +629,7 @@
    "id": 19,
    "type": "basic/watch",
    "pos": [
-    759,
+    756,
     824
    ],
    "size": [
@@ -670,7 +659,7 @@
    "id": 20,
    "type": "widget/number",
    "pos": [
-    1089,
+    1086,
     664
    ],
    "size": [
@@ -704,12 +693,12 @@
    "id": 21,
    "type": "string/toFixed",
    "pos": [
-    1289,
+    1286,
     664
    ],
    "size": [
-    140,
-    82
+    122,
+    30
    ],
    "flags": {},
    "order": 10,
@@ -719,17 +708,6 @@
      "name": "a",
      "type": "number",
      "link": 18
-    },
-    {
-     "name": "precision",
-     "type": "number",
-     "link": null,
-     "property": "precision",
-     "widget": {
-      "name": "precision",
-      "fallback": true,
-      "value": 2
-     }
     }
    ],
    "outputs": [
@@ -752,7 +730,7 @@
    "id": 22,
    "type": "basic/string",
    "pos": [
-    1289,
+    1286,
     764
    ],
    "size": [
@@ -783,7 +761,7 @@
    "id": 23,
    "type": "string/concatenate",
    "pos": [
-    1499,
+    1496,
     714
    ],
    "size": [
@@ -823,7 +801,7 @@
    "id": 24,
    "type": "basic/watch",
    "pos": [
-    1699,
+    1696,
     714
    ],
    "size": [
@@ -1027,7 +1005,7 @@
    "bounding": [
     40,
     40,
-    1803,
+    1800,
     50
    ],
    "color": "#3f789e",
@@ -1039,7 +1017,7 @@
    "bounding": [
     40,
     120,
-    993,
+    990,
     448
    ],
    "color": "#3f789e",
@@ -1051,7 +1029,7 @@
    "bounding": [
     40,
     570,
-    973,
+    970,
     298
    ],
    "color": "#8AA",
@@ -1061,7 +1039,7 @@
    "id": 4,
    "title": "Format a number",
    "bounding": [
-    1075,
+    1072,
     590,
     768,
     248
@@ -1077,14 +1055,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Text toolkit"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 24,

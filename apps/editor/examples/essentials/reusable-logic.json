@@ -34,9 +34,8 @@
     "value": 12,
     "precision": 12,
     "step": 1,
-    "min": -9007199254740991,
-    "max": 9007199254740991,
-    "unsigned": false
+    "min": 0,
+    "max": 9007199254740991
    },
    "color": "#232",
    "bgcolor": "#353"
@@ -70,16 +69,15 @@
     "value": 2,
     "precision": 12,
     "step": 1,
-    "min": -9007199254740991,
-    "max": 9007199254740991,
-    "unsigned": false
+    "min": 0,
+    "max": 9007199254740991
    },
    "color": "#232",
    "bgcolor": "#353"
   },
   {
    "id": 3,
-   "type": "85eb4850-ab32-4714-9765-7da5e921e2b5",
+   "type": "c4a5a502-a343-4f74-aa71-f241bc301cd0",
    "pos": [
     304,
     226
@@ -115,14 +113,14 @@
    "title": "Own factor",
    "properties": {
     "enabled": true,
-    "subgraph_id": "85eb4850-ab32-4714-9765-7da5e921e2b5"
+    "subgraph_id": "c4a5a502-a343-4f74-aa71-f241bc301cd0"
    },
    "color": "#2a363b",
    "bgcolor": "#3f5159"
   },
   {
    "id": 4,
-   "type": "85eb4850-ab32-4714-9765-7da5e921e2b5",
+   "type": "c4a5a502-a343-4f74-aa71-f241bc301cd0",
    "pos": [
     304,
     426
@@ -166,7 +164,7 @@
    "title": "Wired factor",
    "properties": {
     "enabled": true,
-    "subgraph_id": "85eb4850-ab32-4714-9765-7da5e921e2b5"
+    "subgraph_id": "c4a5a502-a343-4f74-aa71-f241bc301cd0"
    },
    "widgets_values": [
     1,
@@ -335,14 +333,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Reusable logic: multiply and limit"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.4",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 6,
@@ -353,7 +350,7 @@
  "definitions": {
   "subgraphs": [
    {
-    "id": "85eb4850-ab32-4714-9765-7da5e921e2b5",
+    "id": "c4a5a502-a343-4f74-aa71-f241bc301cd0",
     "revision": 13,
     "groups": [],
     "config": {
@@ -367,7 +364,7 @@
     "extra": {
      "litegraph": {
       "io": {
-       "8da46f53-64f0-491e-a64b-897590f33578": {
+       "c7506022-9f9e-4c77-a0f9-858a0d921509": {
         "pos": [
          40,
          80
@@ -382,10 +379,10 @@
          "name": "value",
          "type": "number",
          "value": 0,
-         "slot_id": "8da46f53-64f0-491e-a64b-897590f33578"
+         "slot_id": "c7506022-9f9e-4c77-a0f9-858a0d921509"
         }
        },
-       "e8a84389-874b-4e65-9041-ba814812d70c": {
+       "dccdb87d-61d9-4dda-a967-fa2e33b33717": {
         "pos": [
          40,
          260
@@ -400,10 +397,10 @@
          "name": "factor",
          "type": "number",
          "value": 0,
-         "slot_id": "e8a84389-874b-4e65-9041-ba814812d70c"
+         "slot_id": "dccdb87d-61d9-4dda-a967-fa2e33b33717"
         }
        },
-       "8fa22682-ae75-434d-8322-01c27c21e804": {
+       "a4dbae07-ae9e-4db6-9edf-694192aaa482": {
         "pos": [
          800,
          120
@@ -417,7 +414,7 @@
         "properties": {
          "name": "result",
          "type": "number",
-         "slot_id": "8fa22682-ae75-434d-8322-01c27c21e804"
+         "slot_id": "a4dbae07-ae9e-4db6-9edf-694192aaa482"
         }
        }
       }
@@ -452,7 +449,7 @@
     },
     "inputs": [
      {
-      "id": "8da46f53-64f0-491e-a64b-897590f33578",
+      "id": "c7506022-9f9e-4c77-a0f9-858a0d921509",
       "name": "value",
       "type": "number",
       "linkIds": [
@@ -460,7 +457,7 @@
       ]
      },
      {
-      "id": "e8a84389-874b-4e65-9041-ba814812d70c",
+      "id": "dccdb87d-61d9-4dda-a967-fa2e33b33717",
       "name": "factor",
       "type": "number",
       "linkIds": [
@@ -470,7 +467,7 @@
     ],
     "outputs": [
      {
-      "id": "8fa22682-ae75-434d-8322-01c27c21e804",
+      "id": "a4dbae07-ae9e-4db6-9edf-694192aaa482",
       "name": "result",
       "type": "number",
       "linkIds": [

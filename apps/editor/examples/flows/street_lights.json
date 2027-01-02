@@ -738,22 +738,17 @@
     {
      "name": "",
      "type": 0,
-     "link": 18,
-     "autoInputWidget": false,
-     "showValue": false
+     "link": 18
     }
    ],
    "outputs": [],
    "title": "Street",
    "properties": {
     "value": "...",
-    "wrap": true,
-    "clip": true,
-    "align": "left",
-    "collapsedText": "preview",
     "font": "Arial",
     "fontsize": 24,
     "color": "#FE9",
+    "align": "left",
     "glowSize": 0,
     "decimals": 1
    },
@@ -1094,14 +1089,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Street lights at dusk"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 20,

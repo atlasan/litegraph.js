@@ -612,7 +612,7 @@
     210
    ],
    "size": [
-    69.61000061035156,
+    63,
     50
    ],
    "flags": {},
@@ -656,7 +656,7 @@
     310
    ],
    "size": [
-    69.61000061035156,
+    63,
     50
    ],
    "flags": {},
@@ -784,7 +784,7 @@
    "id": 21,
    "type": "basic/watch",
    "pos": [
-    1018,
+    1008,
     370
    ],
    "size": [
@@ -854,8 +854,8 @@
     580
    ],
    "size": [
-    140,
-    82
+    85,
+    30
    ],
    "flags": {},
    "order": 13,
@@ -866,17 +866,6 @@
      "type": "number",
      "link": 28,
      "label": ""
-    },
-    {
-     "name": "factor",
-     "type": "number",
-     "link": null,
-     "property": "factor",
-     "widget": {
-      "name": "factor",
-      "fallback": true,
-      "value": 1.8
-     }
     }
    ],
    "outputs": [
@@ -944,12 +933,12 @@
    "id": 25,
    "type": "string/toFixed",
    "pos": [
-    1018,
+    1008,
     580
    ],
    "size": [
-    140,
-    82
+    115,
+    30
    ],
    "flags": {},
    "order": 26,
@@ -959,17 +948,6 @@
      "name": "a",
      "type": "number",
      "link": 30
-    },
-    {
-     "name": "precision",
-     "type": "number",
-     "link": null,
-     "property": "precision",
-     "widget": {
-      "name": "precision",
-      "fallback": true,
-      "value": 1
-     }
     }
    ],
    "outputs": [
@@ -992,7 +970,7 @@
    "id": 26,
    "type": "basic/string",
    "pos": [
-    1018,
+    1008,
     680
    ],
    "size": [
@@ -1023,7 +1001,7 @@
    "id": 27,
    "type": "string/concatenate",
    "pos": [
-    1228,
+    1218,
     630
    ],
    "size": [
@@ -1063,12 +1041,12 @@
    "id": 28,
    "type": "math/range",
    "pos": [
-    1018,
+    1008,
     780
    ],
    "size": [
-    140,
-    154
+    137,
+    50
    ],
    "flags": {},
    "order": 14,
@@ -1079,50 +1057,6 @@
      "type": "number",
      "link": 33,
      "locked": true
-    },
-    {
-     "name": "in_min",
-     "type": "number",
-     "link": null,
-     "property": "in_min",
-     "widget": {
-      "name": "in_min",
-      "fallback": true,
-      "value": -20
-     }
-    },
-    {
-     "name": "in_max",
-     "type": "number",
-     "link": null,
-     "property": "in_max",
-     "widget": {
-      "name": "in_max",
-      "fallback": true,
-      "value": 45
-     }
-    },
-    {
-     "name": "out_min",
-     "type": "number",
-     "link": null,
-     "property": "out_min",
-     "widget": {
-      "name": "out_min",
-      "fallback": true,
-      "value": 0
-     }
-    },
-    {
-     "name": "out_max",
-     "type": "number",
-     "link": null,
-     "property": "out_max",
-     "widget": {
-      "name": "out_max",
-      "fallback": true,
-      "value": 1
-     }
     }
    ],
    "outputs": [
@@ -1156,7 +1090,7 @@
    "id": 29,
    "type": "widget/text",
    "pos": [
-    1403,
+    1393,
     590
    ],
    "size": [
@@ -1170,22 +1104,17 @@
     {
      "name": "",
      "type": 0,
-     "link": 34,
-     "autoInputWidget": false,
-     "showValue": false
+     "link": 34
     }
    ],
    "outputs": [],
    "title": "Fahrenheit",
    "properties": {
     "value": "...",
-    "wrap": true,
-    "clip": true,
-    "align": "left",
-    "collapsedText": "preview",
     "font": "Arial",
     "fontsize": 26,
     "color": "#FC8",
+    "align": "left",
     "glowSize": 0,
     "decimals": 1
    },
@@ -1196,7 +1125,7 @@
    "id": 30,
    "type": "widget/progress",
    "pos": [
-    1403,
+    1393,
     750
    ],
    "size": [
@@ -1514,7 +1443,7 @@
    "bounding": [
     40,
     40,
-    1577,
+    1567,
     66
    ],
    "color": "#3f789e",
@@ -1550,7 +1479,7 @@
    "bounding": [
     624,
     136,
-    530,
+    520,
     298
    ],
    "color": "#b06634",
@@ -1562,8 +1491,8 @@
    "bounding": [
     624,
     506,
-    993,
-    442
+    983,
+    338
    ],
    "color": "#b58b2a",
    "font_size": 18
@@ -1576,14 +1505,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Calculator board"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 30,

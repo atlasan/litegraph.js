@@ -80,36 +80,13 @@
     700
    ],
    "size": [
-    140,
-    86
+    108,
+    30
    ],
    "flags": {},
    "order": 2,
    "mode": 0,
-   "inputs": [
-    {
-     "name": "min",
-     "type": "number",
-     "link": null,
-     "property": "min",
-     "widget": {
-      "name": "min",
-      "fallback": true,
-      "value": 0
-     }
-    },
-    {
-     "name": "max",
-     "type": "number",
-     "link": null,
-     "property": "max",
-     "widget": {
-      "name": "max",
-      "fallback": true,
-      "value": 1
-     }
-    }
-   ],
+   "inputs": [],
    "outputs": [
     {
      "name": "value",
@@ -134,7 +111,7 @@
    "id": 4,
    "type": "math/condition",
    "pos": [
-    479,
+    447,
     700
    ],
    "size": [
@@ -260,7 +237,7 @@
    "id": 6,
    "type": "events/counter",
    "pos": [
-    479,
+    447,
     210
    ],
    "size": [
@@ -313,7 +290,7 @@
    "id": 7,
    "type": "logic/IF",
    "pos": [
-    479,
+    447,
     380
    ],
    "size": [
@@ -360,7 +337,7 @@
    "id": 8,
    "type": "events/sequence",
    "pos": [
-    723,
+    691,
     340
    ],
    "size": [
@@ -448,7 +425,7 @@
    "id": 9,
    "type": "events/counter",
    "pos": [
-    723,
+    691,
     460
    ],
    "size": [
@@ -500,7 +477,7 @@
    "id": 10,
    "type": "basic/console",
    "pos": [
-    1093,
+    1061,
     210
    ],
    "size": [
@@ -535,7 +512,7 @@
    "id": 11,
    "type": "basic/watch",
    "pos": [
-    1093,
+    1061,
     320
    ],
    "size": [
@@ -573,7 +550,7 @@
    "id": 12,
    "type": "events/counter",
    "pos": [
-    1093,
+    1061,
     420
    ],
    "size": [
@@ -626,7 +603,7 @@
    "id": 13,
    "type": "math/operation",
    "pos": [
-    1303,
+    1271,
     560
    ],
    "size": [
@@ -670,7 +647,7 @@
    "id": 14,
    "type": "basic/watch",
    "pos": [
-    1303,
+    1271,
     210
    ],
    "size": [
@@ -700,7 +677,7 @@
    "id": 15,
    "type": "basic/watch",
    "pos": [
-    1303,
+    1271,
     300
    ],
    "size": [
@@ -730,7 +707,7 @@
    "id": 16,
    "type": "basic/watch",
    "pos": [
-    1303,
+    1271,
     390
    ],
    "size": [
@@ -760,7 +737,7 @@
    "id": 17,
    "type": "widget/progress",
    "pos": [
-    1510,
+    1478,
     560
    ],
    "size": [
@@ -792,7 +769,7 @@
    "id": 18,
    "type": "graphics/plot",
    "pos": [
-    723,
+    691,
     720
    ],
    "size": [
@@ -1010,7 +987,7 @@
    "bounding": [
     40,
     40,
-    1684,
+    1652,
     66
    ],
    "color": "#3f789e",
@@ -1034,7 +1011,7 @@
    "bounding": [
     255,
     136,
-    992,
+    960,
     440
    ],
    "color": "#a1309b",
@@ -1046,7 +1023,7 @@
    "bounding": [
     255,
     626,
-    782,
+    750,
     228
    ],
    "color": "#3f789e",
@@ -1056,7 +1033,7 @@
    "id": 5,
    "title": "Score",
    "bounding": [
-    1289,
+    1257,
     136,
     435,
     488
@@ -1072,14 +1049,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Lucky draw: timer, random and branch"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 18,

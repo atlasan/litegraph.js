@@ -241,36 +241,13 @@
     670
    ],
    "size": [
-    140,
-    86
+    130,
+    30
    ],
    "flags": {},
    "order": 4,
    "mode": 5,
-   "inputs": [
-    {
-     "name": "min",
-     "type": "number",
-     "link": null,
-     "property": "min",
-     "widget": {
-      "name": "min",
-      "fallback": true,
-      "value": 0
-     }
-    },
-    {
-     "name": "max",
-     "type": "number",
-     "link": null,
-     "property": "max",
-     "widget": {
-      "name": "max",
-      "fallback": true,
-      "value": 1
-     }
-    }
-   ],
+   "inputs": [],
    "outputs": [
     {
      "name": "value",
@@ -729,7 +706,7 @@
     310,
     596,
     617,
-    174
+    138
    ],
    "color": "#3f789e",
    "font_size": 18
@@ -754,14 +731,13 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  },
-  "always_values": "at-once"
+  }
  },
  "extra": {
   "workflowName": "Generative melody (MIDI)"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.7",
+ "litegraph_version": "0.18.3-rc.3",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 14,
