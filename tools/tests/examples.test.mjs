@@ -1,5 +1,5 @@
 // Examples library (FLW-22): every non-wip example of apps/editor/examples/index.json
-// - states its execution model (`config.execution`, a registered model) and has that model's node modes applied;
+// - states its execution model (`config.execution`, a registered model) and has that model's node modes applied (except the frozen historical ones);
 // - loads without missing nodes and checks clean (`checkExecution()`) under its own model;
 // - has no node smaller than its `computeSize()`, and at least one text group (a note or a caption);
 // - runs a few steps without errors or dropped events, and its link data matches a stored snapshot.
@@ -129,7 +129,8 @@ for (const ex of runnable) {
             assert.deepEqual(graph.getMissingNodes().map((m) => m.type), [], 'missing nodes');
             assert.equal(graph.executionModel, model);
             assert.deepEqual(graph.checkExecution().issues.map((i) => `${i.path ?? i.node.id} ${i.node.type} ${i.code}`), [], 'checkExecution under its own model');
-            assert.equal(graph.applyExecutionModelModes(), 0, "the model's node modes are applied");
+            // historical examples are frozen files: they keep the modes they were saved with
+            if (ex.category !== 'historical') assert.equal(graph.applyExecutionModelModes(), 0, "the model's node modes are applied");
             const small = [];
             (function sizes(g, prefix) {
                 for (const node of g._nodes) {

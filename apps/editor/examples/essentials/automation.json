@@ -52,7 +52,7 @@
     "sequenceCompact": true
    },
    "order": 1,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",
@@ -435,7 +435,7 @@
     "sequenceCompact": true
    },
    "order": 8,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",

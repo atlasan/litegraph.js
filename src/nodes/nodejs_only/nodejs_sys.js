@@ -1630,6 +1630,12 @@ for (const ctor of [SysUtil_InfoNode, SysUtil_ProcessListNode, SysUtil_RunComman
     };
 }
 
+// nodes that only react to events (no onExecute)
+LiteGraph.declareNodeExecution([
+    "sys/fileDelete", "sys/fileExists", "sys/fileList", "sys/fileRead", "sys/fileWrite",
+    "sys/info", "sys/log", "sys/processList", "sys/runCommand", "sys/serviceList",
+], { default_mode: LiteGraph.ON_EVENT });
+
 // what these node types need from the runtime (see LiteGraph.declareCapabilities)
 LiteGraph.declareCapabilities("sys/", ["node", "sys"]);
 

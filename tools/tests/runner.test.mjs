@@ -208,6 +208,52 @@ test('RUNNER_COMPILED runs the same graph to the same values, and follows stop, 
   }
 });
 
+test('RUNNER_ON_REQUEST and RUNNER_SKIP_UNCHANGED run to the same values and leave the workflow as it is', async () => {
+  const file = 'on-request.json';
+  const node = (id, type, mode = 0) => ({ id, type, pos: [id * 200, 0], size: [180, 40], flags: {}, order: id, mode });
+  const made = (value, config = { execution: 'ancestors' }) => ({ ...workflow, config, last_node_id: 4, last_link_id: 3,
+    nodes: [
+      { ...node(1, 'basic/const'), properties: { value }, outputs: [{ name: 'value', type: 'number', links: [1, 2] }] },
+      { ...node(2, 'math/operation'), properties: { A: 1, B: 1, OP: '+' }, inputs: [{ name: 'A', type: 'number', link: 1 }, { name: 'B', type: 'number', link: 2 }], outputs: [{ name: '=', type: 'number', links: [3] }] },
+      { ...node(3, 'basic/data_store'), properties: { data: null }, inputs: [{ name: 'data', type: 0, link: 3 }, { name: 'assign', type: -1, link: null }] },
+      { ...node(4, 'basic/const', 2), properties: { value: 5 }, outputs: [{ name: 'value', type: 'number', links: null }] },
+    ],
+    links: [[1, 1, 0, 2, 0, 'number'], [2, 1, 0, 2, 1, 'number'], [3, 2, 0, 3, 0, 'number']],
+  });
+  fs.writeFileSync(path.join(process.env.WORKFLOWS_DIR, file), JSON.stringify(made(4)));
+  const said = [];
+  manager.setConsolePipeCallback((id, level, message) => { said.push(message); });
+  try {
+    for (const [request, skip, compiled] of [['0', '1', '0'], ['1', '0', '0'], ['1', '1', '0'], ['1', '1', '1']]) {
+      Object.assign(process.env, { RUNNER_ON_REQUEST: request, RUNNER_SKIP_UNCHANGED: skip, RUNNER_COMPILED: compiled, RUNNER_SPARE_WORKERS: '0' });
+      said.length = 0;
+      assert.equal((await manager.openGraph(file, logger)).status, 'stopped');
+      assert.equal((await manager.controlGraph(file, 'start', logger)).status, 'running');
+      const look = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const { serializedGraph, iteration } = await manager.requestSync(file, logger);
+        return { modes: serializedGraph.nodes.sort((a, b) => a.id - b.id).map(({ mode }) => mode), iteration };
+      };
+      const first = await look(), second = await look();
+      assert.deepEqual([first.modes, second.modes], [[0, 0, 0, 2], [0, 0, 0, 2]]);
+      assert.ok(second.iteration > first.iteration, 'it goes on after a save');
+      const updated = await manager.updateGraph(file, made(7), logger);
+      assert.equal(updated.status, 'running', updated.error);
+      assert.deepEqual(updated.serializedGraph.nodes.sort((a, b) => a.id - b.id).map(({ mode }) => mode), [0, 0, 0, 2]);
+      assert.equal(said.filter((message) => /2 pure node\(s\) run on request/.test(message)).length, request === '1' ? 2 : 0, said.join());
+      await manager.unloadGraph(file, logger);
+    }
+    // without a model the workflow runs as it always did, which the log says
+    await manager.openGraph('empty.json', logger);
+    await manager.updateGraph('empty.json', made(1, {}), logger);
+    assert.match(said.join(), /RUNNER_ON_REQUEST changes nothing here: .*"legacy"/);
+  } finally {
+    manager.setConsolePipeCallback(null);
+    for (const name of ['RUNNER_ON_REQUEST', 'RUNNER_SKIP_UNCHANGED', 'RUNNER_COMPILED', 'RUNNER_SPARE_WORKERS']) delete process.env[name];
+    await manager.unloadAllGraphs(logger);
+  }
+});
+
 test('oversized and malformed workflows are refused with a structured report (validated loader)', async () => {
   const many = Array.from({ length: 10001 }, (_, i) => ({ id: i + 1, type: 'basic/const' }));
   fs.writeFileSync(path.join(process.env.WORKFLOWS_DIR, 'oversized.json'), JSON.stringify({ ...workflow, nodes: many }));

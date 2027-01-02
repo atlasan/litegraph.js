@@ -188,7 +188,7 @@
     "sequenceCompact": true
    },
    "order": 4,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",
@@ -265,7 +265,7 @@
     "sequenceCompact": true
    },
    "order": 5,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",
@@ -342,7 +342,7 @@
     "sequenceCompact": true
    },
    "order": 6,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",
@@ -419,7 +419,7 @@
     "sequenceCompact": true
    },
    "order": 7,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",
@@ -561,7 +561,7 @@
     "sequenceCompact": true
    },
    "order": 11,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "",

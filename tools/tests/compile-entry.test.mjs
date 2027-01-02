@@ -96,7 +96,7 @@ test('an edit makes the plan stale', () => {
 test('a graph that cannot be compiled is refused with every node and reason', () => {
     const reasons = (change) => { const context = small(); change(context); const plan = compileGraph(context.graph); assert.equal(plan.ok, false); return plan.issues.map(({ type, reason }) => `${type}: ${reason}`); };
     const add = (graph, type) => { const node = LiteGraph.createNode(type); graph.add(node); return node; };
-    assert.deepEqual(reasons(({ graph }) => { add(graph, 'basic/object'); add(graph, 'math/spikes'); }), ['basic/object: no compiled form', 'math/spikes: no compiled form']);
+    assert.deepEqual(reasons(({ graph }) => { add(graph, 'basic/array_append'); add(graph, 'math/spikes'); }), ['basic/array_append: no compiled form', 'math/spikes: no compiled form']);
     assert.deepEqual(reasons(({ graph }) => { add(graph, 'basic/console'); }), ['basic/console: mode On Event']);
     assert.deepEqual(reasons(({ nodes }) => { nodes[1].onHook('onExecute', () => {}); }), ['math/scale: has execution hooks']);
     assert.deepEqual(reasons(({ nodes }) => { nodes[1].onExecute = () => {}; }), ['math/scale: no compiled form']);

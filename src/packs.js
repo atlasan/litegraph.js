@@ -743,7 +743,10 @@ function replaceNodeInGraph(graph, node, mapping) {
     newNode.pos = [node.pos[0], node.pos[1]];
     if (customTitle !== undefined) newNode.title = customTitle;
     for (const key of ["color", "bgcolor", "boxcolor"]) if (node[key]) newNode[key] = node[key];
-    newNode.mode = node.mode ?? newNode.mode;
+    if (node.mode != null) {
+        newNode.mode = node.mode;
+        newNode._constructed_mode = undefined; // a kept mode, also Always: graph.add sets no default
+    }
     if (node.flags) newNode.flags = { ...newNode.flags, ...LiteGraph.cloneObject(node.flags) };
 
     // properties: same name unless mapped; the new node's own provenance stamp wins

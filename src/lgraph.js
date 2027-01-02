@@ -3381,8 +3381,10 @@ export class LGraph {
     _serializeConfig() {
         // a copy: history snapshots must not share the live config object
         const config = { ...this.config, litegraph_compatibility: { version: 1, profile: this.getCompatibilityProfile() } };
-        if (this._subgraph_node || this._execution_from_document || this.config?.execution) return config;
-        return { ...config, execution: ExecutionEngine.resolveDefaultModel() };
+        if (this._subgraph_node || this._execution_from_document) return config;
+        config.execution ||= ExecutionEngine.resolveDefaultModel();
+        if (config.execution !== "legacy") config.always_values ??= ExecutionEngine.valuesAtOnce(this) ? "at-once" : "next-step";
+        return config;
     }
 
     // ---- execution model (Wave 6) -----------------------------------------------------------
@@ -3428,6 +3430,27 @@ export class LGraph {
             root.onGraphChanged({ action: "executionModel" });
         });
         root._emit("execution-model-changed", { model: name });
+        return true;
+    }
+
+    /**
+     * Chooses when ALWAYS nodes show a value that changes within a step, for this document (the root
+     * graph's `config.always_values`), as one undo step: "at-once" for new graphs, "next-step" for
+     * graphs saved before 0.18.3-rc.7. The setting LiteGraph.Execution.AlwaysValues can overrule it.
+     * @param {"at-once"|"next-step"} choice
+     * @returns {boolean} true when it changed
+     */
+    setAlwaysValues(choice) {
+        if (choice !== "at-once" && choice !== "next-step") throw new Error(`unknown choice "${choice}"; known: at-once, next-step`);
+        const root = this.rootGraph;
+        const current = root.config.always_values ?? (root._execution_from_document ? "next-step" : "at-once");
+        if (current === choice) return false;
+        if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("edit", this)) return false;
+        root.transact("alwaysValues", () => {
+            root.config = { ...root.config, always_values: choice };
+            root.onGraphChanged({ action: "alwaysValues" });
+            ExecutionEngine._unsettle();
+        });
         return true;
     }
 
@@ -3506,6 +3529,7 @@ export class LGraph {
         if (!changes.length) return 0;
         root.transact("executionModelModes", () => {
             for (const { node, mode } of changes) node.mode = mode;
+            ExecutionEngine._unsettle();
             // a changed node inside a subgraph instance edits that instance: its definition is
             // synced from it when the document is saved (registerSubgraphDefinitions)
             for (const inner of new Set(changes.map(({ node }) => node.graph).filter((g) => g && g !== root))) inner.revision++;

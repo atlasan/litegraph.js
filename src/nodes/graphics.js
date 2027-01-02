@@ -1125,4 +1125,5 @@ LiteGraph.packs.close("litegraph/graphics");
 // colour values need no canvas or image
 LiteGraph.packs.open({ id: "litegraph/color", version: LiteGraph.VERSION, title: "Colour", description: "Colour values without an image: mix saved colours by a number.", tags: ["color"], tier: "extended", builtin: true });
 LiteGraph.registerNodeType("color/palette", ColorPalette);
+LiteGraph.declareNodeExecution(["color/palette"], { pure: true });
 LiteGraph.packs.close("litegraph/color");

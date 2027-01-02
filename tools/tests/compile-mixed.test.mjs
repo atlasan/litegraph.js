@@ -33,7 +33,13 @@ class Thrower {
     constructor() { this.addInput('in', 'number'); this.addOutput('out', 'number'); }
     onExecute() { this.setOutputData(0, Thrower.check(this.getInputData(0))); }
 }
-const EXTRA = { 'test/meddler': Meddler, 'test/thrower': Thrower };
+/** counts its runs, compiled or not */
+class Counts {
+    static def = { compile: { closure: (node, io) => { const out = io.out(0); return (v) => { v[out] = ++node.runs; }; } } };
+    constructor() { this.addOutput('runs', 'number'); this.runs = 0; }
+    onExecute() { this.setOutputData(0, ++this.runs); }
+}
+const EXTRA = { 'test/meddler': Meddler, 'test/thrower': Thrower, 'test/counts': Counts };
 test.before(() => { LiteGraph.createNode('math/noise').onExecute(); for (const [name, type] of Object.entries(EXTRA)) LiteGraph.registerNodeType(name, type); }); // noise fills its shared random table once
 test.after(() => { for (const name of Object.keys(EXTRA)) LiteGraph.unregisterNodeType(name); });
 
@@ -46,6 +52,8 @@ function wire(graph, random, pick) {
         if (node.type === 'events/timer') node.setProperty('interval', pick([100, 125, 300]));
         if (node.type === 'graph/subgraph' && random() < 0.3) node.addInput('run', LiteGraph.ACTION);
         if (events.length && random() < 0.06) { node.mode = pick([LiteGraph.ON_TRIGGER, LiteGraph.ON_EVENT]); node.addOnTriggerInput?.(); }
+        // calculations in Always mode, which an event refreshes before it reads them
+        else if (LiteGraph.ExecutionEngine.isDeterministic(node) && random() < 0.25) node.mode = LiteGraph.ALWAYS;
         (node.inputs ?? []).forEach((slot, index) => {
             // events go forward only: a loop of them grows without bound, on the engine too
             const earlier = isEvent(slot) ? events.filter(([origin]) => origin.id < node.id) : data;
@@ -74,7 +82,7 @@ const seen = { mixed: 0, compiled: 0, engine: 0, compiledNodes: 0, nodes: 0 };
 function compare(seed, types, policy, scope) {
     const copies = [randomGraph(seed, { types, wire }), randomGraph(seed, { types, wire })];
     const [reference, actual] = copies;
-    for (const graph of copies) { graph.config.execution = 'ancestors'; graph.config.on_error = policy; }
+    for (const graph of copies) { graph.config.execution = 'ancestors'; graph.config.on_error = policy; graph.config.always_values = seed % 4 ? 'at-once' : 'next-step'; }
     let now = 0;
     for (const graph of copies) graph.setClock({ now: () => now });
     const stepper = createCompiledStepper(actual, scope);
@@ -145,6 +153,26 @@ for (const [name, scope] of [
     });
 }
 
+test('an event after a compiled step does not run an ALWAYS node again as if it never ran', () => {
+    const build = () => {
+        const graph = new LGraph(), add = (type, mode) => { const node = LiteGraph.createNode(type); graph.add(node); if (mode != null) node.mode = mode; return node; };
+        const total = add('test/counts'), reader = add('math/condition', LiteGraph.ALWAYS);
+        add('basic/variable'); // stays on the engine: a mixed graph
+        total.connect(0, reader, 0);
+        return { graph, total, reader };
+    };
+    const reference = build(), actual = build(), stepper = createCompiledStepper(actual.graph);
+    for (let step = 1; step <= 4; step++) {
+        reference.graph.step({ dt: 0.1 });
+        stepper.step({ dt: 0.1 });
+        assert.equal(stepper.mode, 'mixed');
+        if (step === 2) for (const { reader } of [reference, actual]) reader.actionDo('host');
+    }
+    stepper.flush();
+    assert.deepEqual([actual.total.runs, actual.total.getOutputValue(0)], [4, 4]);
+    assert.equal(reference.total.runs, 4);
+});
+
 test('the random graphs do run mixed', () => {
     assert.ok(seen.mixed > seen.engine * 2, JSON.stringify(seen));
     assert.ok(seen.compiledNodes > seen.nodes * 0.15, JSON.stringify(seen));
@@ -198,8 +226,11 @@ test('include and exclude choose single nodes, types, packs or whole subgraphs',
     assert.deepEqual(run({ include: ['math/'], exclude: 'math/tendTo' }).ran, ['scale', 'sum']);
     assert.deepEqual(run({ include: { packs: ['litegraph/math', 'litegraph/math-tools'] } }).ran, ['scale', 'smooth', 'sum']);
     assert.deepEqual(run({ include: [] }).ran, []);
-    // a node on request belongs to the node that reads it: alone it stays with an engine reader
-    const { graph, nodes } = mixedGraph(), alone = createCompiledStepper(graph, { include: { nodes: nodes.scale } });
+    // a node on request is compiled for a reader on the engine that takes a turn, not for one that is pulled itself
+    assert.deepEqual(run(() => ({ include: 'math/scale' })).ran, ['scale']);
+    const { graph, nodes } = mixedGraph();
+    nodes.smooth.mode = LiteGraph.ON_REQUEST;
+    const alone = createCompiledStepper(graph, { include: { nodes: nodes.scale } });
     alone.step({ dt: 0.05 });
     assert.equal(alone.runs(nodes.scale), false);
     assert.match(alone.issues.find(({ type }) => type === 'math/scale').reason, /reads it on request/);
@@ -222,7 +253,7 @@ test('include and exclude choose single nodes, types, packs or whole subgraphs',
     assert.deepEqual(nested((sub) => ({ include: { nodes: sub } })), ['compiled', true, true, true]);
     assert.deepEqual(nested(() => ({ include: ['math/', 'basic/'] })), ['compiled', true, true, true]);
     assert.deepEqual(nested((sub, scale) => ({ include: { nodes: scale.getPath() } })), ['mixed', false, false, true]);
-    assert.deepEqual(nested((sub) => ({ include: { nodes: sub }, exclude: 'math/' })), ['mixed', false, false, false]); // only the output node: scale reads time on request
+    assert.deepEqual(nested((sub) => ({ include: { nodes: sub }, exclude: 'math/' })), ['mixed', false, true, false]); // time is compiled for scale, which reads it on request
     assert.deepEqual(nested(() => ({ exclude: 'graph/subgraph' })), ['engine', false, false, false]);
 });
 
@@ -255,13 +286,13 @@ test('a graph edited in every step rests on the engine for a while', () => {
 });
 
 /** a source without a compiled form, `length` nodes that add 1 on request, and what `finish` adds */
-function longRow(length, finish) {
+function longRow(length, finish, room = 100) {
     class Source { constructor() { this.addOutput('out', 'number'); this.value = 0; } onExecute() { this.setOutputData(0, this.value); } }
     class Reader { constructor() { this.addInput('in', 'number'); } onExecute() { this.read = this.getInputData(0); } }
     LiteGraph.registerNodeType('test/row_source', Source);
     LiteGraph.registerNodeType('test/row_reader', Reader);
     const limit = LiteGraph.MAX_NUMBER_OF_NODES, graph = new LGraph();
-    LiteGraph.MAX_NUMBER_OF_NODES = length + 100;
+    LiteGraph.MAX_NUMBER_OF_NODES = length + room;
     const add = (type, mode, properties) => {
         const node = LiteGraph.createNode(type);
         Object.assign(node.properties, properties);
@@ -288,9 +319,16 @@ function longRow(length, finish) {
 // 10000 nodes overflowed the call stack
 const ROW = 10000;
 for (const [name, finish, compiled] of [
-    ['a reader on the engine takes the whole row along', (add, last) => {
+    ['a reader on the engine', (add, last) => {
         const reader = add('test/row_reader', LiteGraph.ALWAYS);
         last.connect(0, reader, 0);
+        return { values: () => [reader.read], expected: (value) => [value + ROW] };
+    }, ROW],
+    ['a reader that an event can run takes the whole row along', (add, last) => {
+        const reader = add('test/row_reader', LiteGraph.ALWAYS), button = add('widget/button', LiteGraph.ALWAYS);
+        last.connect(0, reader, 0);
+        reader.addInput('do', LiteGraph.ACTION);
+        button.connect(0, reader, 1);
         return { values: () => [reader.read], expected: (value) => [value + ROW] };
     }, 0],
     ['compiled readers with an engine node between them', (add, last) => {
@@ -332,4 +370,84 @@ test(`a row of ${ROW} on-request nodes compiles as a whole`, () => {
     stepper.step({ dt: 0.1 });
     assert.equal(stepper.mode, 'compiled');
     assert.equal(stepper.value(end), 2 * (5 + ROW));
+});
+
+/** what nodes on the engine read on request is computed for them before their turn */
+function readers({ count = 1, length = 3, read } = {}) {
+    return longRow(length, (add, last) => {
+        const ends = [];
+        for (let index = 0; index < count; index++) {
+            const reader = add('test/row_reader', LiteGraph.ALWAYS);
+            (index && length > 3 ? last.graph._nodes[1 + index % length] : last).connect(0, reader, 0);
+            if (read) reader.onExecute = read;
+            ends.push(reader);
+        }
+        return { ends };
+    }, count + 100);
+}
+
+test('a node on the engine keeps what it reads on request compiled', () => {
+    const { graph, source, last, ends: [reader] } = readers(), stepper = createCompiledStepper(graph);
+    for (const value of [1, 1, 5]) { source.value = value; stepper.step({ dt: 0.1 }); assert.equal(reader.read, value + 3); }
+    assert.deepEqual([stepper.mode, stepper.compiledNodes, stepper.runs(last)], ['mixed', 3, true]);
+    last.setProperty('B', 10); // an edit between steps
+    stepper.step({ dt: 0.1 });
+    assert.equal(reader.read, 17);
+    reader.mode = LiteGraph.NEVER; // nothing reads the row now
+    source.value = 9;
+    stepper.step({ dt: 0.1 });
+    assert.deepEqual([reader.read, stepper.runs(last)], [17, false]);
+});
+
+test('a forced read sees what its node changed a moment before', () => {
+    const changes = {
+        nothing() {},
+        source(graph) { graph._nodes[0].setOutputData(0, 50); },
+        property(graph) { graph._nodes[2].setProperty('B', 100); },
+        other() { this.graph._nodes.at(-1).setOutputData(0, 1); },
+        mode(graph) { graph._nodes[2].mode = LiteGraph.BYPASS; },
+        refresh(graph) { LiteGraph.ExecutionEngine.refresh(graph._nodes[3]); },
+    };
+    // with a calculation in ALWAYS mode in the row too: a forced read refreshes that one as well
+    for (const [name, change] of Object.entries(changes)) for (const always of [false, true]) {
+        const seen = [0, 1].map((compiled) => {
+            const list = [];
+            const { graph, source } = readers({ count: 2, read() { list.push(this.getInputData(0)); change.call(this, this.graph); list.push(this.getInputData(0, true)); } });
+            if (always) graph._nodes[1].mode = LiteGraph.ALWAYS;
+            const stepper = compiled ? createCompiledStepper(graph) : graph;
+            for (const value of [1, 2, 3]) { source.value = value; stepper.step({ dt: 0.1 }); }
+            return list;
+        });
+        assert.deepEqual(seen[1], seen[0], `${name}${always ? ', ALWAYS in the row' : ''}`);
+        if (name === 'source') assert.equal(seen[0][1], 53);
+    }
+});
+
+test('a node with state runs for a reader on the engine only when that reader runs', () => {
+    const values = [0, 1].map((compiled) => {
+        const graph = new LGraph(), list = [];
+        const add = (type, mode) => { const node = LiteGraph.createNode(type); graph.add(node); node.mode = mode; return node; };
+        const input = add('basic/const', LiteGraph.ALWAYS), smooth = add('math/tendTo', LiteGraph.ON_REQUEST), watch = add('basic/watch', LiteGraph.ALWAYS);
+        input.setProperty('value', 8);
+        input.connect(0, smooth, 0);
+        smooth.connect(0, watch, 0);
+        watch.onExecute = function () { list.push(this.getInputData(0)); };
+        const stepper = compiled ? createCompiledStepper(graph) : graph;
+        for (let step = 0; step < 9; step++) {
+            watch.mode = step >= 3 && step < 6 ? LiteGraph.NEVER : LiteGraph.ALWAYS;
+            stepper.step({ dt: 0.1 });
+        }
+        return { list, compiled: compiled ? stepper.runs(smooth) : true };
+    });
+    assert.equal(values[1].compiled, true);
+    assert.deepEqual(values[1].list, values[0].list);
+});
+
+test('readers all along a long row do not multiply it without bound', () => {
+    const { graph, source, ends } = readers({ length: 600, count: 600 }), stepper = createCompiledStepper(graph);
+    source.value = 2;
+    stepper.step({ dt: 0.1 });
+    assert.equal(stepper.compiledNodes, 0);
+    assert.ok(stepper.issues.some(({ reason }) => /too many nodes/.test(reason)));
+    assert.equal(ends[0].read, 602);
 });

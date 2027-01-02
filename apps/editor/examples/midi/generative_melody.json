@@ -441,7 +441,7 @@
    ],
    "flags": {},
    "order": 11,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "note",
@@ -533,7 +533,7 @@
    ],
    "flags": {},
    "order": 13,
-   "mode": 0,
+   "mode": 1,
    "inputs": [
     {
      "name": "on_midi",

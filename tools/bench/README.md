@@ -27,13 +27,13 @@ bun run bench -- --targets node:src --filter engine --ref v0.18.3-rc.5
 
 `--rounds 5` gives steadier times, `--fail-over 1.3` exits with 1 when a case is 1.3 times slower than `--ref` in its best and in its middle round, `--all` adds the large sizes.
 
-**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`, and `runner:packed`, `runner:bytecode` and `runner:aot` the [executables](../../docs/development.md#runner-executable) Bun makes of it (their CPU time is read on Linux only). A `+` adds a setting: `+compiled`, `+graph` (whole graphs only), `+rate60`, `+auto`, `+cold` (no spare worker), or any one as `+RUNNER_COMPILED=math/`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
+**Targets** are `<runtime>:<build>`: `node`, `bun`, `bun-compiled` and `firefox` with `src`, `headless`, `full`, `standard` or `mini`; `runner:node` and `runner:bun` start `apps/runner`, and `runner:packed`, `runner:bytecode` and `runner:aot` the [executables](../../docs/development.md#runner-executable) Bun makes of it (their CPU time is read on Linux only). A `+` adds a setting: `+compiled`, `+graph` (whole graphs only), `+rate60`, `+auto`, `+cold` (no spare worker), `+request` (`RUNNER_ON_REQUEST`), `+skip` (`RUNNER_SKIP_UNCHANGED`), or any one as `+RUNNER_COMPILED=math/`. Every build except `src` needs `bun run build` first, and so does the runner, which loads the local build.
 
 ## Reading the results
 
 - **Time** is the fastest of many short batches, over all rounds. Other work on the machine only adds time, so the fastest is the closest to the cost of the code.
 - **Differences under 15% mean nothing** in one run on a busy machine. Repeat with `--rounds 5` before believing them. The header shows the load.
-- **Allocations** are steadier than times. That is why the budgets hold bytes. V8 still varies by up to 1.4 times, so a budget fails above 1.5 times.
+- **Allocations** are steadier than times. That is why the budgets hold bytes. Each case runs in a process of its own and is measured until the number stops falling, so most cases repeat within 2%, also on a busy machine. `subgraphs/instances@20` was seen at 1.36 times, so a budget still fails only above 1.5 times.
 - **2D calls** are listed under the canvas table. They are the same on every machine.
 - **Canvas frames** are drawn one per animation frame, as an editor does. `canvas/library` draws to a context that does nothing: the library's share without the browser's.
 - **A base too slow to finish** a canvas case is reported as an error: before the lazy execution order, building the 5000-node page took over a minute.
@@ -61,8 +61,8 @@ To add a job, copy a file of `jobs/` and list it in `scenarios/jobs.mjs`. A resu
 
 | Cases | What they show |
 |---|---|
-| `growth/wide-*`, `growth/deep-*` | One step in Always and On Request, by the engine and compiled, when all, a tenth or none of the inputs change, or a tenth of the rows is read. All versions must compute the same |
-| `growth/*-request-reader` | The compiled stepper when a node without a compiled form reads each row |
+| `growth/wide-*`, `growth/deep-*` | One step in Always and On Request, by the engine (also with [`SkipUnchanged`](../../docs/guide.md#running-only-what-is-needed)) and compiled, when all, a tenth or none of the inputs change, or a tenth of the rows is read. All versions must compute the same |
+| `growth/*-request-reader` | The compiled stepper when a node without a compiled form reads each row: only that node and the input run on the engine |
 | `growth/work-*` | Load, save, compute the order, compile a long row, and step a row of bypassed nodes |
 
 The result is a table for each situation, with a chart in `bun run bench:report`. **Time is per node, so a flat line is good:** twice the nodes take twice the time. "Twice the size" says how many times longer the whole work takes on a graph twice as large, from the three largest sizes: 2 follows the size, 4 its square. From 3 it is marked `steep`. Large graphs no longer fit the processor's caches, so up to about 2.5 is normal, and in Bun up to 3 at 10,000 nodes. The mark informs and never fails a run.

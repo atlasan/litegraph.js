@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2027-01-01 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds 0.18.3-rc.6; `master` is at 0.18.3-rc.5 ([current priorities](#current-priorities))
+> **Updated** 2027-01-02 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds 0.18.3-rc.7; `master` is at 0.18.3-rc.5 ([current priorities](#current-priorities))
 
 This is the single place for the current status of planned work.
 
@@ -36,7 +36,7 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 Essentials, in order:
 
-1. **Finish 0.18.3.** rc.5 is in `master` (`a87f5564`, [PR #14](https://github.com/atlasan/litegraph.js/pull/14), 2026-12-30). [rc.6](../executions/2026-12-31-release-rc6.md) has all the work after it and passes the full local CI; its pull request to `master` waits for the user. The launcher still needs a check on Windows and macOS (M7).
+1. **Finish 0.18.3.** rc.5 is in `master` (`a87f5564`, [PR #14](https://github.com/atlasan/litegraph.js/pull/14), 2026-12-30). [rc.7](../executions/2027-01-02-release-rc7.md) has all the work after it, replaces rc.6 and passes the full local CI; its pull request to `master` ([PR #16](https://github.com/atlasan/litegraph.js/pull/16)) waits for the user. The launcher still needs a check on Windows and macOS (M7).
 2. **Accepted work:** the list decided on 2026-12-30 is done. What comes next is a choice from the lines below.
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
@@ -49,7 +49,9 @@ Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestur
 
 **Layout and organization** (2027-01-01, `LG/dev_layout_organization`) implements the first [cards](2027-01-01-layout-organization.md) for scoped arrangement, alignment, automatic placement and previews of new spatial groups. Fixed nodes stay out of snapping, movement and history. Later cards cover per-group persistent membership, recursive layout, configurable restructuring and Jump paths. [Audit](../audits/2027-01-01-layout-organization.md) · [Guide](../../docs/guide.md#layout-and-the-node-palette)
 
-**Performance** (2026-12-31, merged into `LG/dev`): a [suite](../../tools/bench/README.md) for the engine, canvas and runner on every runtime (DEV-02, M2), and faster steps, edits, loading, undo and drawing without a change in behaviour ([record](../executions/2026-12-30-performance.md), [follow-up](../executions/2026-12-30-performance-follow-up.md), [audit](../audits/2026-12-30-performance.md)). The follow-up fixed the loss of nodes past 1000 on load, shrank undo entries, and added a spare worker and compiled steps to the runner and performance steps to the local CI. A spare worker is now the default, and step rates, compile scopes and runner executables are options ([record](../executions/2026-12-31-step-rates-and-compile-scope.md)). The suite now also compares graphs with plain code, and the one-operation Math nodes compile ([record](../executions/2026-12-31-plain-code-comparison.md)). It also shows how time grows with the graph ([record](../executions/2027-01-01-growth-curves.md)). Next: the [proposals](2026-12-30-performance-next.md).
+**Always mode and default modes (2027-01-01), done:** values that an event changes show at once in new graphs, and every built-in node starts in the mode that suits it ([decision 0018](../memories/decisions/0018-when-held-values-show.md), [record](../executions/2027-01-01-always-mode-and-default-modes.md)).
+
+**Performance** (2026-12-31, merged into `LG/dev`): a [suite](../../tools/bench/README.md) for the engine, canvas and runner on every runtime (DEV-02, M2), and faster steps, edits, loading, undo and drawing without a change in behaviour ([record](../executions/2026-12-30-performance.md), [follow-up](../executions/2026-12-30-performance-follow-up.md), [audit](../audits/2026-12-30-performance.md)). The follow-up fixed the loss of nodes past 1000 on load, shrank undo entries, and added a spare worker and compiled steps to the runner and performance steps to the local CI. A spare worker is now the default, and step rates, compile scopes and runner executables are options ([record](../executions/2026-12-31-step-rates-and-compile-scope.md)). The suite now also compares graphs with plain code, and the one-operation Math nodes compile ([record](../executions/2026-12-31-plain-code-comparison.md)). It also shows how time grows with the graph ([record](../executions/2027-01-01-growth-curves.md)); the one steep curve, rows of bypassed nodes, is fixed, and On Request nodes read by an engine node compile ([record](../executions/2027-01-01-bypassed-rows-and-engine-readers.md)). Two settings, off, run less of a large graph: skip what nothing changed, and run pure nodes on request without changing the document ([record](../executions/2027-01-01-skip-unchanged-and-pure-on-request.md)). Next: the [proposals](2026-12-30-performance-next.md).
 
 **Tool panels and execution trace (2026-12-30), done:** Selection Inspector, Node Presets, Settings Profiles, Problems Panel and Execution Trace, each a bundled extension with its own settings (X-11, X-12, X-14, USE-34). [Record](../executions/2026-12-30-tool-panels-and-trace.md)
 
@@ -101,15 +103,13 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| REL-1 | Merge the rc.6 pull request into `master` and tag `v0.18.3-rc.6`? | Yes, after a look at the changed defaults in [CHANGES](../../CHANGES.md) | Finishing 0.18.3 |
-| EXE-1 | Should Data Store, Stepper and Semaphore show a new value at once, instead of when they run next? May graphs saved before change too? | Yes for new graphs, with a setting; saved graphs keep their timing ([0018](../memories/decisions/0018-when-held-values-show.md)) | Right running values without a mode to know; until then `checkExecution` reports them |
+| REL-1 | Merge the rc.7 pull request ([PR #16](https://github.com/atlasan/litegraph.js/pull/16)) into `master` and tag `v0.18.3-rc.7`? | Yes, after a look at the changed defaults in [CHANGES](../../CHANGES.md) | Finishing 0.18.3 |
 | FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
 
 **Allow a removal**
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| CL-2 | Remove the 14 worktrees and their branches that rc.5 brought into `master`? | Yes: `wt clean --allow-ignored`, dry run first | Disk space and a short worktree list |
 | CL-4 | Delete `LG/dev_priorities_refresh` and `LG/dev_nunu-status` on GitHub? Approved 2026-12-30, but agents may not delete remote branches | The user deletes both on GitHub | The same |
 
 ## 0.18.1 legacy editor restoration and editor polish

@@ -337,6 +337,8 @@ Introduced in Wave 1:
 | `RUNNER_STEP_INTERVAL` | 0 | The same as milliseconds between two steps, when no rate is set |
 | `RUNNER_SPARE_WORKERS` | 1 | Workers that wait with the library loaded: a workflow opens in about 40 ms instead of 300. Each takes about 57 MB on Node.js, 34 MB on Bun; 0 turns them off |
 | `RUNNER_COMPILED` | 0 | Runs what only computes as [compiled code](guide.md#compiled-graphs): `1` (all that can be), `graph` (a whole graph or nothing), or a list of types, prefixes and packs, with `-` to leave one out: `math/,pack:my-pack,-math/noise`. Compiled nodes do not report their status |
+| `RUNNER_ON_REQUEST` | 0 | `1` runs the pure nodes of a workflow [only when something reads them](guide.md#running-only-what-is-needed). The workflow keeps its modes when it is saved or synced. The log says how many, or that the workflow's execution model does not allow it |
+| `RUNNER_SKIP_UNCHANGED` | 0 | `1` [skips On Request nodes](guide.md#running-only-what-is-needed) that nothing before them changed. Use it with the setting above when little changes in a step |
 
 **Security:**
 - **Connections:** the WebSocket accepts only same-origin pages and the runner's own host names.

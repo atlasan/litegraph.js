@@ -1,6 +1,6 @@
 # 0018: When a held value shows on its output
 
-> **Date** 2026-12-31 · **Kind** decision · **Status** proposed
+> **Date** 2026-12-31 · **Kind** decision · **Status** accepted 2027-01-01 (option C, by document)
 
 ## Context
 
@@ -31,18 +31,19 @@ Seven graphs, each started from code and from inside a step ([record](../../exec
 
 ## Decision
 
-Open. **Recommendation: C, with a setting that brings the old timing back**, on for new graphs and off for graphs saved before, unless the user prefers one behaviour for all. It removes the cause; A and D only describe it, and B covers one node of three.
+**Option C, by document** (accepted 2027-01-01), and more widely than proposed: Always mode has to work, whatever a node's default mode is.
 
-Would settle it:
+1. **Held values:** Data Store, Stepper and Semaphore set their output in the action, through `publishHeld()`, which other packs can use.
+2. **Calculations:** an event refreshes the deterministic nodes in Always mode that it reads. The same wrong result came from them: a multiplication set to Always gave a loop the result of the last step. Nodes in a feedback ring are left out, because they count their turns.
+3. **By document:** new graphs save `config.always_values: "at-once"`. A graph without the field keeps the earlier timing. The setting `LiteGraph.Execution.AlwaysValues` can choose one timing for all graphs.
+4. **Default modes:** each built-in type starts in the mode that suits it, by [one rule](../../../docs/guide.md#declaring-a-nodes-execution-needs).
 
-1. Whether saved graphs may change (C for all), or only new ones get it (C by document, as modes and execution models do).
-2. A trial of C on the saved graphs we have: the bundled examples, and the user's own. Among the 69 bundled example files only one contains a Data Store, so they say little.
-3. The compiled stepper and the runner giving the same results with C.
-
-Until then A stands.
+Data Store keeps Always as its default: it is right in every mode now, and its output is also there for a host that reads it directly.
 
 ## Consequences
 
-- With C, `holds` loses its three built-in users and stays for other packs, and `stale-in-loop` falls silent for built-in nodes. The guide's section on running values becomes shorter.
-- C does not make loops work in the other execution models: the nodes between the store and its reader run again only under `ancestors`.
-- With A or B, D is the next step.
+- `holds` stays. It names the actions after which `publishHeld()` is called, and a data cycle through such a node is a running value. `stale-in-loop` remains for graphs with the earlier timing and for types without `publishHeld()`.
+- `pure-always` is reported only with the earlier timing, where it can give an old value.
+- Nodes in Always mode that are not declared deterministic (they write, run code, or read outside state) still run once per step.
+- The other execution models do not run the nodes between a store and its reader again, so loops with a running value need `ancestors`, as before.
+- Option D is not needed for new graphs.

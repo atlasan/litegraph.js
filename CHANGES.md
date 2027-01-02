@@ -6,6 +6,29 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * **[Layout](docs/guide.md#layout-and-the-node-palette)** arranges a selection or the contents of a frame, aligns centers, distributes gaps and previews suggested groups. A new node finds free space on overlap by default. Switch this off in Options or use Find space on demand.
 * **Fixed nodes stay put.** Pinned and locked nodes no longer initiate alignment, attract guides or create changes and undo steps when a move is blocked.
 
+# 0.18.3-rc.7
+
+RC7 is [rc.6](#0183-rc6), which was prepared but never released, and everything on `LG/dev` since: values that an event changes show at once, new nodes start in the mode that suits them, widgets are easier to wire and edit, a trace records a graph that the host runs as a copy, and large graphs step and compile faster.
+
+**Upgrading.** Saved graphs keep their types, slots, modes, timing and results. Coming from rc.5, read the [table of rc.6](#0183-rc6) too. These defaults changed since rc.6:
+
+| Now | As before with |
+|---|---|
+| In a new graph, a value that an event changes shows at once | `LiteGraph.Execution.AlwaysValues` = `next-step` |
+| New nodes that only read start On Request, and nodes that only react to events On Event | Set the mode on the node |
+| Booleans on nodes are switches | `LiteGraph.Widget.ToggleStyle` = `classic` |
+| A click outside a value editor applies and closes it | `LiteGraph.Canvas.ValueEditorClickOutside` = `stay` |
+| A node you add by hand is selected | `LiteGraph.Canvas.SelectAddedNode` off |
+| A constant or control added from an input takes its value | `LiteGraph.Canvas.NewNodeTakesValue` off |
+
+* **Always mode gives the new value at once.** When an event changes a value in the middle of a step, every reader after that gets the new one, so a running total in a loop is right in any mode. [Guide](docs/guide.md#when-a-changed-value-shows) · [Record](agents/executions/2027-01-01-always-mode-and-default-modes.md)
+  * Data Store, Stepper and Semaphore show their value in the action; calculations set to Always run again before an event reads them.
+  * **For new graphs.** Graphs saved before keep their timing and results. Choose per graph with **Values in Always mode** in Options or `graph.setAlwaysValues()`, or for all graphs with the setting `LiteGraph.Execution.AlwaysValues`.
+  * For your own nodes: `holds` with a `publishHeld()` method.
+* **New nodes start in the mode that suits them.** Nodes that only read (Get Property, Object Keys, Object, the DOM selectors, Palette, the mesh makers) start On Request, and nodes that only react to events (Sequence, Call Event, Custom Event, the MIDI and file nodes) start On Event. Saved nodes keep their mode. [The rule](docs/guide.md#declaring-a-nodes-execution-needs)
+* Fixed: `LiteGraph.declareNodeExecution` was ignored for a class with its own `def.execution`. It adds to it now.
+* Fixed: replacing an old node type keeps its Always mode. The new type's default mode took its place.
+* Fixed: in a partly compiled graph an event could run a compiled node, such as a subgraph, a second time in one step.
 * **Widget inputs are quicker to wire.** [Guide](docs/guide.md#automatic-input-widgets) · [Record](agents/executions/2027-01-01-widget-input-editing.md)
   * Drop a link on a widget without a socket: it gets an input and is connected. Setting `LiteGraph.Canvas.LinkDropOnWidget` (off; on in the example editor).
   * A constant or control added from an input starts with the value the input had. Setting `LiteGraph.Canvas.NewNodeTakesValue` (on). Node types declare it with `static outputProperties`.
@@ -13,13 +36,21 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * **Booleans are switches** on nodes, in Details and in the popup, where one click applies it. Setting `LiteGraph.Widget.ToggleStyle` (`switch`; `classic` is as before). Fixed: **OK** in the boolean popup saved the text "on" instead of true or false.
 * **A node you add by hand is selected.** Setting `LiteGraph.Canvas.SelectAddedNode` (on). Nodes added by code are not.
 * **One value editor everywhere.** Every popup that edits a value has the same look, and a click outside applies and closes it (`LiteGraph.Canvas.ValueEditorClickOutside`); before, it stayed open. It also follows `LiteGraph.dialog_close_on_mouse_leave` now, as other dialogs do. Text fields no longer explain the Enter keys; the **Apply** button's tooltip names the shortcut.
-* **A loop that reads an old value is reported.** A running sum kept in a Data Store gave a wrong total without a word: in Always mode the store shows its new value only in the next step. [Guide](docs/guide.md#a-value-kept-from-round-to-round) · [Record](agents/executions/2026-12-31-loop-held-values.md)
+* **A loop that reads an old value is reported.** A running sum kept in a Data Store gave a wrong total without a word: in Always mode the store shows its new value only in the next step, in graphs saved before this version. [Guide](docs/guide.md#a-value-kept-from-round-to-round) · [Record](agents/executions/2026-12-31-loop-held-values.md)
   * `graph.checkExecution()` and the Problems panel report it (`stale-in-loop`) for Data Store, Stepper and Semaphore, with a fix that sets the node to On Request in one undo step. Results of existing graphs do not change.
   * Your own node types can declare it: `execution: { holds: true }`.
   * Fixed: a running sum through an On Request node gave the right total but was reported as a cycle in every round.
 * **Fixed: compiling a long row of On Request nodes could freeze or fail.** With a node that cannot be compiled at its end, a row of 1000 took 34 seconds and now takes 0.05; a row of 10,000 overflowed the call stack. Which nodes compile, and their results, are the same. [Record](agents/executions/2026-12-31-compile-long-rows.md)
 * **More Math nodes compile:** Add, Multiply, Sine, Round, Equal and the other nodes with one operation (30 types). A step of a graph made of them takes about a quarter of the time in the compiled stepper, which left them to the engine before. [Record](agents/executions/2026-12-31-plain-code-comparison.md)
 * **Performance suite:** `bun run bench -- --filter jobs` runs five jobs as plain code and as graphs, and shows how many times the plain code's time a graph takes. [Guide](tools/bench/README.md#jobs-against-plain-code)
+* **Faster: rows of bypassed nodes, and On Request nodes beside nodes that cannot compile.** Values are the same. [Record](agents/executions/2027-01-01-bypassed-rows-and-engine-readers.md)
+  * A step pulled a whole row of bypassed nodes again at each of them. It now looks only at where the row's data comes from: a row of 1000 steps about 70 to 100 times faster, and the time grows with the length, not with its square.
+  * In the compiled stepper, a node without a compiled form kept every On Request node behind it on the engine. They compile now: such rows step 3 to 10 times faster. The runner's compiled option gains the same.
+* **Two settings for large graphs, both off.** [Guide](docs/guide.md#running-only-what-is-needed) · [Record](agents/executions/2027-01-01-skip-unchanged-and-pure-on-request.md)
+  * `LiteGraph.Execution.SkipUnchanged`: a step does not look at On Request nodes that nothing before them changed. Code that writes `node.properties` or `node.mode` directly then has to call `LiteGraph.ExecutionEngine.touch(node)`.
+  * `ExecutionEngine.runPureOnRequest(graph)`: pure nodes run only when something reads them, and the document keeps its modes.
+  * In the runner: `RUNNER_SKIP_UNCHANGED=1` and `RUNNER_ON_REQUEST=1`.
+* **`bun run bench:bytes` is steady.** Each case runs in a process of its own, and the same code gives the same bytes. [Guide](tools/bench/README.md#reading-the-results)
 * **Performance suite: growing graphs.** `bun run bench -- --filter growth` runs the same work on 100 to 10,000 nodes and shows how its time grows, as a table and as charts. [Guide](tools/bench/README.md#growing-graphs)
 * **Trace a graph that the host runs as a copy.** [Guide](docs/guide.md#tracing-a-run) · [Record](agents/executions/2026-12-31-trace-running-copy.md)
   * In an engine such as nunuStudio, Play runs a copy of the document, so the Trace panel stayed empty. The host sets `graph.isRunningCopy = (other) => boolean`, and `ExecutionTrace` records the copy too, under the same paths.

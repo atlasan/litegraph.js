@@ -64,6 +64,23 @@ const run = (command, argv, env) => new Promise((resolve) => execFile(command, a
 const worker = fileURLToPath(new URL('hosts/process.mjs', import.meta.url));
 const environment = (dir, build) => ({ LG_BENCH_BASE: pathToFileURL(path.join(baseOf(dir, build), '/')).href, LG_BENCH_BUILD: build, LG_BENCH_OPTIONS: JSON.stringify(suite) });
 
+/**
+ * Allocations, each case in a process of its own: after other cases in the same process V8 has other
+ * code optimized, and the same case gave between 293 and 519 bytes. Bytes do not depend on the load,
+ * so some run at the same time.
+ */
+async function runBytes(dir, build) {
+    const waiting = cases.filter(({ scenario }) => !scenario.needs?.includes('canvas')).map(({ key }) => key), answers = [];
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.cpus().length >> 1)) }, async () => {
+        for (let key = waiting.shift(); key; key = waiting.shift()) {
+            const answer = await run('node', ['--expose-gc', '--min-semi-space-size=128', '--max-semi-space-size=128', worker], { ...environment(dir, build), LG_BENCH_OPTIONS: JSON.stringify({ ...suite, filter: key }) });
+            answers.push(answer.error ? { ...answer, results: [{ key, error: answer.error }] } : answer);
+        }
+    }));
+    const results = new Map(answers.flatMap((answer) => answer.results).map((result) => [result.key, result]));
+    return { ...answers[0], results: cases.flatMap(({ key }) => results.get(key) ?? []) };
+}
+
 if (has('--serve')) {
     // /lib/ is the working tree; /ref/ the commit given with --ref
     const site = await serve({ lib: root, build: local, ...(option('--ref') ? { ref: extractRef(root, option('--ref'), path.join(out, 'refs')).dir } : {}) }, Number(option('--serve', 0)));
@@ -85,7 +102,7 @@ if (has('--profile')) {
 // ---- targets: <runtime>:<build> ------------------------------------------------------------------
 // runner:node+compiled measures the runner with a setting switched on; `+rate60` is a step rate, and any
 // other setting is written out: runner:node+RUNNER_COMPILED=math/
-const RUNNER_FLAGS = { compiled: { RUNNER_COMPILED: '1' }, graph: { RUNNER_COMPILED: 'graph' }, cold: { RUNNER_SPARE_WORKERS: '0' }, spare: { RUNNER_SPARE_WORKERS: '1' }, auto: { RUNNER_STEP_RATE: 'auto' } };
+const RUNNER_FLAGS = { compiled: { RUNNER_COMPILED: '1' }, graph: { RUNNER_COMPILED: 'graph' }, cold: { RUNNER_SPARE_WORKERS: '0' }, spare: { RUNNER_SPARE_WORKERS: '1' }, auto: { RUNNER_STEP_RATE: 'auto' }, request: { RUNNER_ON_REQUEST: '1' }, skip: { RUNNER_SKIP_UNCHANGED: '1' } };
 function runnerFlag(flag) {
     const rate = /^rate([\d.]+)$/.exec(flag), setting = /^(RUNNER_\w+)=(.*)$/.exec(flag);
     if (rate) return { RUNNER_STEP_RATE: rate[1] };
@@ -141,7 +158,8 @@ try {
             column.start = () => runRunner(variant.dir, server, runnerCases, model, env);
         }
         else if (runtime === 'firefox') column.start = () => firefox.run(`${build === 'src' ? 'v' : 'b'}${index}`, build, suite);
-        else column.start = () => run(runtime, [...(suite.bytes ? ['--expose-gc', '--min-semi-space-size=128', '--max-semi-space-size=128'] : []), worker], environment(variant.dir, build));
+        else if (suite.bytes) column.start = () => runBytes(variant.dir, build);
+        else column.start = () => run(runtime, [worker], environment(variant.dir, build));
         columns.push(column);
     }
     // interleaved, one process at a time: a slow minute of the machine hits every column alike

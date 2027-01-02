@@ -2106,8 +2106,8 @@ LiteGraph.declareNodeExecution(["basic/array_length", "basic/array[]", "basic/ta
 LiteGraph.declareNodeExecution(["basic/const", "basic/boolean", "basic/string", "basic/data", "basic/array", "basic/length", "basic/not"], { pure: true });
 // volatile (FLW-02, flows step 4): they read time or outside state; ON_REQUEST runs them once per call
 // scope (a step, an event, a loop iteration, a Sequence output)
-LiteGraph.declareNodeExecution(["basic/time"], { pure: "volatile" });
-// Volatile but kept undeclared and ALWAYS until checked in a browser: basic/object, basic/script, basic/file.
+LiteGraph.declareNodeExecution(["basic/time", "basic/object"], { pure: "volatile" });
+// Kept ALWAYS: basic/script (its code may do anything) and basic/file (it loads when its address changes).
 // basic/variable is not pure: with its input connected it writes the variable (a setter, often ON_TRIGGER).
 // Side effects or state, kept ALWAYS (a mode change would stop them): basic/set_array, basic/array_append,
 // basic/console, basic/download, basic/jsonparse, basic/data_store, basic/watch.
