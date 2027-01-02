@@ -280,8 +280,17 @@ export class Editor {
         action("Fit workflow", "Hold Space and move to pan. Scroll to zoom.", () => {
             frame([...canvas.graph._nodes, ...canvas.graph._groups]);
         });
-        const organize = action("Organize", "Arrange two or more selected nodes, or the whole graph. Pinned nodes stay put.", async () => {
+        const organize = action("Organize", "Arrange your selection or the whole graph. Fixed nodes stay put.", async () => {
             editable();
+            if (LiteGraph.commands.has("litegraph.layout.arrange")) {
+                const ctx = LiteGraph.commands.contextFor(canvas);
+                const action = LiteGraph.commands.execute("litegraph.layout.arrange", ctx);
+                if (!action.executed) throw new Error("Select movable nodes or a group to arrange.");
+                const result = await action.result;
+                if (result?.error) throw new Error(result.error);
+                if (this.starter_panel === panel && canvas.graph === graph) frame(ctx.selectedItems.length ? ctx.selectedItems : [...graph._nodes, ...graph._groups]);
+                return;
+            }
             const selected = Object.values(canvas.selected_nodes ?? {});
             const nodes = selected.length > 1 ? selected : graph._nodes;
             if (nodes.length < 2) throw new Error("Add at least two nodes to organize.");

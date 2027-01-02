@@ -27,7 +27,7 @@ const paletteOf = (canvas) => canvas.constructor.node_colors ?? {};
 const pinnedNode = (item) => !!item.flags?.pinned;
 
 function moveSelectionItem(item, axis, value) {
-    if (pinnedNode(item)) return false;
+    if (LiteGraph.isPositionLocked(item)) return false;
     if (selectionItemKind(item) !== "group") item.pos[axis] = value;
     else {
         // a group takes its contents along, as when it is dragged
@@ -109,7 +109,7 @@ const SELECTION_FIELDS = [
         info: () => ({ type: "number", min: 1, precision: 0, step: 1, tooltip: `${label} in graph units; a node keeps its own smallest size` }),
         get: (item) => item.size[axis],
         set(item, value) {
-            if (pinnedNode(item) || item.resizable === false) return false;
+            if (LiteGraph.isPositionLocked(item) || item.resizable === false) return false;
             const size = [item.size[0], item.size[1]];
             size[axis] = value;
             if (item.setSize) item.setSize(size);

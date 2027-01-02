@@ -1,6 +1,11 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
+# Unreleased
+
+* **[Layout](docs/guide.md#layout-and-the-node-palette)** arranges a selection or the contents of a frame, aligns centers, distributes gaps and previews suggested groups. A new node finds free space on overlap by default. Switch this off in Options or use Find space on demand.
+* **Fixed nodes stay put.** Pinned and locked nodes no longer initiate alignment, attract guides or create changes and undo steps when a move is blocked.
+
 # 0.18.3-rc.7
 
 RC7 is [rc.6](#0183-rc6), which was prepared but never released, and everything on `LG/dev` since: values that an event changes show at once, new nodes start in the mode that suits them, widgets are easier to wire and edit, a trace records a graph that the host runs as a copy, and large graphs step and compile faster.

@@ -157,6 +157,8 @@ lib_extensions_files = [
     "./src/extensions/subgraph_tools.js",
     "./src/extensions/node_packs.js",
     "./src/extensions/view_tools.js",
+    "./src/extensions/layout_geometry.js",
+    "./src/extensions/layout_organization.js",
     "./src/extensions/node_pin.js",
     "./src/extensions/reroutes.js",
     "./src/extensions/link_tools.js",
@@ -299,7 +301,7 @@ def make_extensions_module(path, core):
         f.write(header + data)
 
 # Shared by the modules, the node files or the extensions only: their exports stay out of the bundles' public API.
-INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js", "./src/extensions/tool_panel.js"]
+INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js", "./src/extensions/tool_panel.js", "./src/extensions/layout_geometry.js"]
 
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"

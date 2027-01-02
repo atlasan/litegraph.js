@@ -1424,6 +1424,29 @@
 .litegraph.dialog.lg-panel .lg-mixed .property_value { opacity: 0.55; }
 .litegraph.dialog.lg-panel .lg-mixed .property_value:focus-within { opacity: 1; }
 .litegraph.dialog.lg-panel .lg-mixed-chip { padding: 0 7px; border-radius: 10px; font-size: 11px; color: var(--lg-panel-modified); }
+/* The group preview leaves the canvas visible around the choices. */
+#layout-groups-panel.lg-panel {
+    width: 360px;
+    min-height: 0;
+    height: auto;
+    max-height: calc(100% - 20px);
+}
+#layout-groups-panel .lg-layout-choice { display: block; padding-block: 6px; }
+#layout-groups-panel label {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    cursor: pointer;
+    color: var(--lg-panel-fg);
+    font-weight: normal;
+}
+#layout-groups-panel label strong { flex: none; }
+#layout-groups-panel input { accent-color: var(--lg-panel-accent); margin: 0; }
+#layout-groups-panel .dialog-footer { justify-content: flex-end; }
+#layout-groups-panel .dialog-footer button:last-child {
+    background: var(--lg-panel-accent);
+    color: var(--lg-panel-accent-fg);
+}
 .litegraph.dialog.lg-panel .lg-tool-line,
 .litegraph.dialog.lg-panel .lg-row.lg-problem,
 .litegraph.dialog.lg-panel .lg-row.lg-trace-node,

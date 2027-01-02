@@ -131,6 +131,7 @@ export class LGraphGroup {
      * @param {boolean} ignore_nodes - When true, move only the group frame.
      */
     move(deltax, deltay, ignore_nodes) {
+        if (LiteGraph.isPositionLocked(this)) return;
         if(isNaN(deltax))
             console.error?.("LGraphGroup.move() deltax NaN");
         if(isNaN(deltay))
@@ -143,11 +144,13 @@ export class LGraphGroup {
             return;
         }
         this._nodes.forEach((node) => {
+            if (LiteGraph.isPositionLocked(node)) return;
             node.pos[0] += deltax;
             node.pos[1] += deltay;
         });
-        for (const reroute of this._reroutes) reroute.move(deltax, deltay);
+        for (const reroute of this._reroutes) if (!LiteGraph.isPositionLocked(reroute)) reroute.move(deltax, deltay);
         this._groups.forEach((group) => {
+            if (LiteGraph.isPositionLocked(group)) return;
             group.pos[0] += deltax;
             group.pos[1] += deltay;
         });
