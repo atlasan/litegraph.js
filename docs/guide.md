@@ -1930,6 +1930,32 @@ minimap.addLayer("bookmarks", (ctx, map) => { const [x, y] = map.toMap([0, 0]); 
 
 ## Layout and the node palette
 
+The bundled **Layout** extension (`litegraph.layout`) adds these actions to the editor. Right-click the canvas after selecting items. Quick start → Organize follows the same selection.
+
+| Selection | Action |
+|---|---|
+| One node | **Find space** moves only that node if it overlaps another. |
+| Several nodes or frames | **Arrange selection** follows the wires. A frame moves with its contents. A fixed member anchors the frame. |
+| One frame | **Arrange inside group** keeps the frame in place and treats each nested frame as one box. |
+| Nothing | **Arrange all** works around fixed items. The explicit command is also available with a selection. |
+| Two or more movable nodes | **Align** uses visible edges or centers. The node menu uses the clicked node as a reference. Three or more nodes also offer equal horizontal or vertical gaps. |
+
+**Lock group** fixes the frame and its spatial contents. Unlock it from the group menu. A pinned or locked node provides no alignment guide or reference. Trying to move it leaves the graph revision and undo history alone. Hosts can use `node.flags.locked` or `node.flags.pinned` and check `LiteGraph.isPositionLocked(item)`.
+
+**Suggest groups** draws dashed outlines around separate ungrouped branches and cycles. Review the member names, uncheck any frames you want to skip, then choose **Apply** or **Cancel**. Shared inputs, joins and existing groups stay outside. The preview creates ordinary spatial frames. Arrange and Align preserve membership and refuse conflicts. If the graph changes while an engine or preview is open, run the command again.
+
+**Options → Settings → LiteGraph → Layout** controls automatic placement, scope with no selection, spacing and the engine. A new node moves only on overlap. The editor checks the final bounds after sizing and connecting the node, including when adding on a wire. If a group has no room, choose another spot. Turn off **Find space for new nodes** to allow overlaps. Manual Find space still works. Loading, pasting and direct `graph.add` calls keep their own placement rules.
+
+Each accepted operation is one undo step. The extension uses the built-in layered engine if an optional engine library fails to load. Turn off Layout under **Extensions** to restore ordinary insertion and the View Tools command. Hosts can also register only Layout from the extensions module.
+
+```js
+const ctx = LiteGraph.commands.contextFor(canvas);
+const { executed, result } = LiteGraph.commands.execute("litegraph.layout.arrange", ctx);
+if (executed) await result;
+```
+
+The direct graph API works independently of the editor extension.
+
 ```js
 await graph.autoLayout();                                   // every node, engine from LiteGraph.Layout.Engine ("dagre")
 await graph.autoLayout({ nodes: selected, engine: "layered", direction: "TB", spacing: { node: 40, rank: 80 } });
@@ -1938,7 +1964,7 @@ LiteGraph.layout.register("elk", LiteGraph.layout.constructor.elkEngine(new ELK(
 
 - **One undo step** per layout; a selection keeps its top-left corner; pinned nodes stay; reroutes between moved nodes follow; groups made only of moved nodes are fitted.
 - **dagre** (`@dagrejs/dagre` 3.1.3) is loaded on first use through the LibraryManager (browser: pinned CDN URL; Node: `npm install @dagrejs/dagre`). When it cannot load, the error says so and names the `layered` engine, which needs nothing.
-- **Command** `litegraph.layout.auto` ("Arrange all nodes" / "Arrange selected nodes" in the canvas menu).
+- **View Tools** delegates `litegraph.layout.auto` to Layout when enabled. Otherwise it calls the direct graph API for two or more selected nodes or the full graph.
 
 The Editor's **Nodes** button opens the palette. With an empty query, browse by pack and category and see recently inserted node types. Star a node to add it to favourites, hover for a preview, and drag or double-click to insert. Use **Expand all** and **Collapse all** when sections are visible.
 

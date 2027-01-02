@@ -254,6 +254,38 @@ describe('gestures on CanvasPointer (wave 2b)', () => {
     beforeEach(() => { historyWas = LiteGraph.actionHistory_enabled; LiteGraph.actionHistory_enabled = true; });
     afterEach(() => { LiteGraph.actionHistory_enabled = historyWas; });
 
+    test.each(['pinned', 'locked'])('%s nodes cannot initiate a drag or act as snap references', flag => {
+        const { canvas, graph, src, dst } = setup();
+        src.flags[flag] = true;
+        graph.config.align_to_grid = false;
+        canvas.align_to_grid = false;
+        canvas.selectNodes([src, dst]);
+        const before = [graph.revision, history(graph)];
+        const targets = jest.spyOn(canvas, '_alignmentTargets');
+        const changed = jest.spyOn(graph, 'onGraphChanged');
+        const visualChange = jest.spyOn(graph, 'change');
+        const started = jest.spyOn(graph, 'beforeChange');
+        src.onMoved = jest.fn();
+        drag(canvas, [[150, 130], [160, 133], [200, 132]]);
+        expect(targets).not.toHaveBeenCalled();
+        expect(canvas._guides).toBeNull();
+        expect(visualChange).not.toHaveBeenCalled();
+        expect(started).not.toHaveBeenCalled();
+        expect(Array.from(dst.pos)).toEqual([400, 100]);
+        canvas.selectNodes([src]);
+        canvas.moveSelected(40, 20);
+        LGraphCanvas.alignNodes([src, dst], 'left');
+        LGraphCanvas.alignNodes([dst], 'left', src);
+        expect(changed).not.toHaveBeenCalled();
+        expect([graph.revision, history(graph)]).toEqual(before);
+        expect(canvas._alignmentTargets(new Set([dst]))).toHaveLength(0);
+        canvas.selectNodes([src, dst]);
+        drag(canvas, [[480, 130], [500, 133]]);
+        expect(Array.from(dst.pos)).toEqual([420, 103]);
+        expect(Array.from(src.pos)).toEqual([100, 100]);
+        expect(src.onMoved).not.toHaveBeenCalled();
+    });
+
     test('dragging selected nodes moves them all (not pinned ones) as one undo step', () => {
         const { canvas, graph, src, dst } = setup();
         const pinned = LiteGraph.createNode('pg/src'); pinned.pos = [100, 400]; pinned.size = [160, 60]; graph.add(pinned);

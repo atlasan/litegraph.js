@@ -11,6 +11,7 @@
  * ```
  *
  * Locations: "canvas" (ctx: {canvas, graph, selectedNodes}), "node" (ctx adds `node`) and
+ * "group" for a frame (ctx.group), "alignment" for the Align submenu (optional ctx.anchor),
  * "node-pin", the quick menu of a node's title box (same ctx; shown only when something is contributed),
  * "slot", the standard socket menu (ctx adds node and slot),
  * "link", the link menu (ctx adds `link` and `at`: `{segment, pos}` when opened on a point of the wire;
@@ -28,7 +29,7 @@
  */
 export class MenuRegistry {
 
-    static LOCATIONS = ["canvas", "node", "node-pin", "link", "link-release", "reroute", "slot"];
+    static LOCATIONS = ["canvas", "node", "node-pin", "group", "alignment", "link", "link-release", "reroute", "slot"];
 
     /** @param {import("./commands.js").CommandRegistry} commands */
     constructor(commands) {
@@ -105,7 +106,7 @@ export class MenuRegistry {
     }
 
     /**
-     * @param {"canvas"|"node"|"node-pin"|"link"|"link-release"|"reroute"|"slot"} location
+     * @param {"canvas"|"node"|"node-pin"|"group"|"alignment"|"link"|"link-release"|"reroute"|"slot"} location
      * @param {(ctx: object) => Array<object|null>|null|undefined} provider
      * @returns {() => void} disposer
      */

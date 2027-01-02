@@ -997,13 +997,8 @@ export class NodeSearchBox {
         const splice = options.splice_link;
         const graph = canvas.graph;
         const pos = this._insertPos();
-        let node = null;
-        if (!splice) {
-            graph.beforeChange();
-            graph.beginTransaction("insertNode");
-        }
-        // every exit below (failure, early return, exception) closes the change
-        try {
+        const create = () => {
+            let node;
             if (providerItem && splice) {
                 // splicing needs a node outside the graph: only providers that create one
                 node = this.search.insertItem(providerItem, { graph, canvas, pos, detached: true });
@@ -1031,19 +1026,25 @@ export class NodeSearchBox {
                     canvas.showExecutionNotice?.("Choose a node that can connect to both sides of this link.");
                     return null;
                 }
-                this.search?.usage?.record(usageKey);
-                this.close();
-                canvas.selectAddedNode?.(node);
                 return node;
             }
             this._connect(node, result);
             graph.onGraphChanged({ action: "insertNode" }); // the add itself skips history
-            this.search?.usage?.record(usageKey);
-        } finally {
-            if (!splice) {
-                graph.commitTransaction();
-                graph.afterChange();
-            }
+            return node;
+        };
+        let node;
+        if (splice) node = create();
+        else {
+            graph.beforeChange();
+            try { node = LiteGraph.LGraphCanvas._insertNode(canvas, "insertNode", create); }
+            finally { graph.afterChange(); }
+        }
+        if (!node) return null;
+        this.search?.usage?.record(usageKey);
+        if (splice) {
+            this.close();
+            canvas.selectAddedNode?.(node);
+            return node;
         }
         canvas.selectAddedNode?.(node, this.inserted.length > 0);
         if (keepOpen) {

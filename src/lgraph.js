@@ -2444,7 +2444,7 @@ export class LGraph {
         const name = engine ?? (settings?.has?.("LiteGraph.Layout.Engine") ? settings.get("LiteGraph.Layout.Engine") : null) ?? "dagre";
         const impl = LiteGraph.layout?.get(name);
         if (!impl) throw new Error(`autoLayout: unknown layout engine ${name} (registered: ${LiteGraph.layout?.list().join(", ")})`);
-        const targets = (nodes ?? this._nodes).filter((node) => node?.graph === this && !node.flags?.pinned);
+        const targets = (nodes ?? this._nodes).filter((node) => node?.graph === this && !LiteGraph.isPositionLocked(node));
         if (!targets.length) return { engine: name, moved: 0 };
         let lib = null;
         if (impl.library) {
@@ -2465,13 +2465,20 @@ export class LGraph {
             oldX = Math.min(oldX, box.x); oldY = Math.min(oldY, box.y);
             newX = Math.min(newX, p[0]); newY = Math.min(newY, p[1]);
         }
-        if (!Number.isFinite(newX)) return { engine: name, moved: 0 };
+        if (!Number.isFinite(newX) || targets.some(node => node.graph !== this || LiteGraph.isPositionLocked(node))) {
+            return { engine: name, moved: 0 };
+        }
         const dx = oldX - newX;
         const dy = oldY - newY;
         const title = LiteGraph.NODE_TITLE_HEIGHT;
         // groups wholly made of moved nodes are fitted afterwards
         const moving = new Set(targets.filter((node) => positions[node.id]));
+        if (![...moving].some(node => {
+            const p = positions[node.id];
+            return Math.round(p[0] + dx) !== node.pos[0] || Math.round(p[1] + dy + title) !== node.pos[1];
+        })) return { engine: name, moved: 0 };
         const groups = this._groups.filter((group) => {
+            if (LiteGraph.isPositionLocked(group)) return false;
             group.recomputeInsideNodes?.();
             const inside = group._nodes ?? [];
             return inside.length && inside.every((node) => moving.has(node));

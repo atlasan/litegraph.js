@@ -264,12 +264,11 @@ export class NodePalette {
         const graph = canvas?.graph;
         if (!graph) return null;
         if (this.host.profiles?.active && !this.host.profiles.permits("create", graph, { canvas, type })) return null;
-        let node = null;
-        graph.transact("paletteInsert", () => {
-            node = this.host.createNode(type);
-            if (!node) return;
-            node.pos = [Math.round(pos[0]), Math.round(pos[1])];
-            graph.add(node);
+        const node = LiteGraph.LGraphCanvas._insertNode(canvas, "paletteInsert", () => {
+            const added = this.host.createNode(type);
+            if (!added) return null;
+            added.pos = [Math.round(pos[0]), Math.round(pos[1])];
+            return graph.add(added);
         });
         if (!node) return null;
         this.recordUse(type);

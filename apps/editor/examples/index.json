@@ -1656,14 +1656,18 @@
           "Drag the group title to move its two nodes. Drag the empty body to pan the view.",
           "Select a node and press Tab to follow a connected node. Press F with a node selected to center it.",
           "Select two nodes with Ctrl+click and press Ctrl+G to group them. Use Ctrl+Z to undo.",
-          "Press Alt+M for the minimap. To arrange the graph offline, set the auto-layout engine to layered in Options → Settings, then choose Arrange all nodes from the canvas menu."
+          "Select two nodes, right-click the canvas and choose Arrange selection. Try Align → Vertical centers, then undo with Ctrl+Z.",
+          "Lock the frame from its group menu and try dragging a member. Unlock the frame to move it again.",
+          "Press Alt+M for the minimap. For offline layout, choose layered in Options → Settings, then use Arrange all from the canvas menu."
         ],
         "expected": "The viewport and node positions change while the data links stay connected.",
         "settings": [
-          "Options → Settings → search “layout engine”"
+          "Options → Settings → search “layout engine”",
+          "Options → Settings → Layout → Find space for new nodes"
         ],
         "extensions": [
           "litegraph.keyboard_helper",
+          "litegraph.layout",
           "litegraph.view_tools"
         ]
       }

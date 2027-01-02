@@ -1287,6 +1287,7 @@ export class LGraphCanvas {
         var now = LiteGraph.getTime();
         var is_primary = (e.isPrimary === undefined || e.isPrimary);
         // double click: two clicks (not drags) close in time and space
+        if (is_primary) this._fixedPress = false;
         var is_double_click = is_primary && this.pointer.down(e, now).isDoubleClick;
         this.mouse[0] = e.clientX;
         this.mouse[1] = e.clientY;
@@ -1447,7 +1448,7 @@ export class LGraphCanvas {
             // or action skipped or read_only
             if (node && (this.allow_interaction || node.flags.allow_interaction) && !skip_action && !this.read_only) {
                 LiteGraph.log_debug("lgraphcanvas", "processMouseDown", "clicking on node");
-                if (!this.live_mode && !node.flags.pinned) {
+                if (!this.live_mode && !LiteGraph.isPositionLocked(node)) {
                     this.bringToFront(node);
                 } // if it wasn't selected?
 
@@ -1457,7 +1458,7 @@ export class LGraphCanvas {
                     const slotHit = node.getSlotInPosition(e.canvasX, e.canvasY, this._slotHitMargin(e));
                     // Search for corner for resize: a slot drawn over the corner comes first
                     if ( !skip_action && !slotHit &&
-                        node.resizable !== false && !node.flags.pinned &&
+                        node.resizable !== false && !LiteGraph.isPositionLocked(node) &&
                         LiteGraph.isInsideRectangle(
                             e.canvasX,
                             e.canvasY,
@@ -1836,7 +1837,8 @@ export class LGraphCanvas {
             this.draw();
         */
 
-        this.graph.change();
+        if (this._fixedPress) this.setDirty(true, true);
+        else this.graph.change();
 
         // this is to ensure to defocus(blur) if a text input element is on focus
         if (
@@ -2113,7 +2115,7 @@ export class LGraphCanvas {
                 LiteGraph.log_verbose("lgraphcanvas", "processMouseMove", "draggin!",this.selected_nodes);
                 for (let i in this.selected_nodes) {
                     let n = this.selected_nodes[i];
-                    if (n.flags?.pinned) continue; // pinned nodes keep their position
+                    if (LiteGraph.isPositionLocked(n)) continue; // pinned nodes keep their position
                     let off = [delta[0] / this.ds.scale, delta[1] / this.ds.scale];
                     n.pos[0] += off[0];
                     n.pos[1] += off[1];
@@ -2351,6 +2353,7 @@ export class LGraphCanvas {
                 // multi nodes dragged ?
                 for (let i in this.selected_nodes) {
                     let ndrg = this.selected_nodes[i];
+                    if (LiteGraph.isPositionLocked(ndrg)) continue;
                     ndrg.processCallbackHandlers("onMoved",{
                         def_cb: ndrg.onMoved
                     }, this.node_dragged, this.selected_nodes );
@@ -2414,7 +2417,8 @@ export class LGraphCanvas {
             this.canvas.style.cursor = "grab";
         }
 
-        this.graph.change();
+        if (this._fixedPress) this.setDirty(true, true);
+        else this.graph.change();
 
         LiteGraph.log_verbose("pointerevents: processMouseUp stopPropagation");
         e.stopPropagation();
@@ -2909,7 +2913,9 @@ export class LGraphCanvas {
             }
         }
 
-        this.graph.change();
+        const fixedNudge = e.key?.startsWith("Arrow") && this.selectedItems.length &&
+            this.selectedItems.every(item => LiteGraph.isPositionLocked(item));
+        if (!fixedNudge) this.graph.change();
 
         if (block_default) {
             e.preventDefault();
@@ -3186,13 +3192,14 @@ export class LGraphCanvas {
             if (nodetype) {
                 if (LiteGraph.profiles?.active && !LiteGraph.profiles.permits("create", this.graph, { canvas: this, type: nodetype.type })) return;
                 this.graph.beforeChange();
-                var node = LiteGraph.createNode(nodetype.type);
-                node.pos = [e.canvasX, e.canvasY];
-                this.graph.add(node, false, {doProcessChange: false});
-                node.processCallbackHandlers("onDropFile",{
-                    def_cb: node.onDropFile
-                }, file);
-                this.graph.onGraphChanged({action: "fileDrop", doSave: true});
+                const node = LGraphCanvas._insertNode(this, "fileDrop", () => {
+                    const added = LiteGraph.createNode(nodetype.type);
+                    added.pos = [e.canvasX, e.canvasY];
+                    if (!this.graph.add(added, false, {doProcessChange: false})) return null;
+                    added.processCallbackHandlers("onDropFile", { def_cb: added.onDropFile }, file);
+                    this.graph.onGraphChanged({ action: "fileDrop", doSave: true });
+                    return added;
+                });
                 this.graph.afterChange();
                 this.selectAddedNode(node);
             }
@@ -3231,6 +3238,24 @@ export class LGraphCanvas {
             this.deselectAllNodes();
         } else {
             this.selectNodes([node], add_to_current_selection);
+        }
+    }
+
+    // Place a single interactive insertion after all size, position and socket edits.
+    // Only a bounded space can refuse it. Keep the existing rollback path for wire splices.
+    static _insertNode(canvas, label, create) {
+        const { graph } = canvas;
+        const rollback = !!canvas._placeNewNode && !!graph._groups?.length && !graph.isInTransaction;
+        const refused = new Error("No space for new node");
+        try {
+            return graph.transact(label, () => {
+                const node = create();
+                if (node && canvas._placeNewNode?.(node) === false && rollback) throw refused;
+                return node;
+            }, { rollback });
+        } catch (error) {
+            if (error !== refused) throw error;
+            return null;
         }
     }
 
@@ -3447,24 +3472,26 @@ export class LGraphCanvas {
      * items inside it, so those items are not moved a second time.
      */
     moveSelected(dx, dy) {
-        if (!this.graph || (!dx && !dy) || !this.selectedItems.some(item => !(item instanceof LiteGraph.LLink))) return;
-        const groups = [...this._selected_items].filter((item) => item instanceof LiteGraph.LGraphGroup);
-        const carried = new Set();
-        for (const group of groups) {
-            group.recomputeInsideNodes();
-            group._nodes.forEach((node) => carried.add(node));
-            group._groups.forEach((child) => carried.add(child));
-            group._reroutes.forEach((reroute) => carried.add(reroute));
+        if (!this.graph || this.read_only || (!dx && !dy)) return;
+        const moving = new Set();
+        for (const item of this.selectedItems) {
+            if (item instanceof LiteGraph.LLink || LiteGraph.isPositionLocked(item)) continue;
+            moving.add(item);
+            if (!(item instanceof LiteGraph.LGraphGroup)) continue;
+            item.recomputeInsideNodes();
+            for (const member of [...item._nodes, ...item._groups, ...item._reroutes]) {
+                if (!LiteGraph.isPositionLocked(member)) moving.add(member);
+            }
         }
+        if (!moving.size) return;
         this.graph.transact("moveSelected", () => {
-            for (const item of this.selectedItems) {
-                if (carried.has(item)) continue;
+            for (const item of moving) {
                 if (LGraphCanvas.isNodeItem(item)) {
                     item.pos[0] += dx;
                     item.pos[1] += dy;
                     item.processCallbackHandlers?.("onMoved", { def_cb: item.onMoved });
                 } else if (typeof item.move === "function") {
-                    item.move(dx, dy);
+                    item.move(dx, dy, true);
                 }
             }
             this.graph.onGraphChanged({ action: "moveSelected" });
@@ -4123,7 +4150,7 @@ export class LGraphCanvas {
         if (LiteGraph.settings?.get("LiteGraph.Canvas.SnapToItems") === false) return [];
         const targets = [];
         for (const item of [...this.graph._nodes, ...this.graph._groups]) {
-            if (excluded.has(item)) continue;
+            if (excluded.has(item) || LiteGraph.isPositionLocked(item)) continue;
             const box = item.getBounding();
             if (this.visible_area?.[2] && !LiteGraph.overlapBounding(this.visible_area, box)) continue;
             targets.push(Array.from(box));
@@ -4184,7 +4211,7 @@ export class LGraphCanvas {
     _alignDrag(item, targets, e, dx, dy, resize = false) {
         this._guides = null;
         const delta = [dx, dy];
-        if (!targets.length || e.shiftKey) return delta;
+        if (!targets.length || e.shiftKey || LiteGraph.isPositionLocked(item)) return delta;
         const bounds = item.getBounding();
         const tolerance = 5 / this.ds.scale;
         const guides = [];
@@ -4239,6 +4266,17 @@ export class LGraphCanvas {
         let ended = false;
         let targets;
         const last = [this.graph_mouse[0], this.graph_mouse[1]]; // from the press: no movement is lost to the drift tolerance
+        // Keep click selection and collapse, but never start a move from a fixed node,
+        // even when other, movable nodes are also selected.
+        if (LiteGraph.isPositionLocked(node)) {
+            this._fixedPress = true;
+            this._guides = null;
+            pointer.onClick = (e) => {
+                if (deferredSelect) this.processNodeSelected(node, deferredSelect);
+                if (this.isOverNodePin(node, e.canvasX, e.canvasY)) node.collapse();
+            };
+            return;
+        }
         this.node_dragged = node;
         pointer.onDragStart = () => {
             targets = this._alignmentTargets(new Set(Object.values(this.selected_nodes)));
@@ -4252,7 +4290,7 @@ export class LGraphCanvas {
             last[1] += off[1];
             if (this.live_mode) return;
             for (const n of Object.values(this.selected_nodes)) {
-                if (n.flags?.pinned) continue; // pinned nodes keep their position
+                if (LiteGraph.isPositionLocked(n)) continue; // pinned nodes keep their position
                 n.pos[0] += off[0];
                 n.pos[1] += off[1];
                 if (!n.is_selected) this.processNodeSelected(n, e);
@@ -4270,7 +4308,7 @@ export class LGraphCanvas {
         };
         pointer.onDragEnd = (e) => {
             for (const n of Object.values(this.selected_nodes)) {
-                if (n.flags?.pinned) continue;
+                if (LiteGraph.isPositionLocked(n)) continue;
                 n.pos[0] = Math.round(n.pos[0]);
                 n.pos[1] = Math.round(n.pos[1]);
                 if (graph.config.align_to_grid || this.align_to_grid) {
@@ -4287,7 +4325,7 @@ export class LGraphCanvas {
             // TAG callback graphrenderer event entrypoint
             this.processCallbackHandlers("onNodeMoved", { def_cb: this.onNodeMoved }, node, this.selected_nodes);
             for (const n of Object.values(this.selected_nodes)) {
-                n.processCallbackHandlers("onMoved", { def_cb: n.onMoved }, node, this.selected_nodes);
+                if (!LiteGraph.isPositionLocked(n)) n.processCallbackHandlers("onMoved", { def_cb: n.onMoved }, node, this.selected_nodes);
             }
             if (e && !this.live_mode) this._runHooks("nodeDragEnd", (h) => h.handler(node, e)); // in the move's undo step
             graph.onGraphChanged({ action: "nodeDrag", doSave: true });
@@ -4316,6 +4354,13 @@ export class LGraphCanvas {
         let transactionOpen = false;
         let targets;
         const last = [this.graph_mouse[0], this.graph_mouse[1]];
+        if (LiteGraph.isPositionLocked(group)) {
+            this.selected_group = null;
+            this._fixedPress = true;
+            this._guides = null;
+            pointer.onDrag = () => {}; // consume the press without starting a pan
+            return;
+        }
         this.selected_group = group;
         this.selected_group_resizing = resizing;
         if (!resizing) group.recomputeInsideNodes();
@@ -4744,7 +4789,7 @@ export class LGraphCanvas {
             const dy = e.canvasY - last[1];
             for (const item of this._movingReroutes(reroute)) item.move(dx, dy);
             for (const node of Object.values(this.selected_nodes)) {
-                if (node.flags?.pinned) continue;
+                if (LiteGraph.isPositionLocked(node)) continue;
                 node.pos[0] += dx;
                 node.pos[1] += dy;
             }
@@ -4759,7 +4804,7 @@ export class LGraphCanvas {
                 item.pos[1] = grid ? grid * Math.round(item.pos[1] / grid) : Math.round(item.pos[1]);
             }
             for (const node of Object.values(this.selected_nodes)) {
-                if (node.flags?.pinned) continue;
+                if (LiteGraph.isPositionLocked(node)) continue;
                 node.pos[0] = Math.round(node.pos[0]);
                 node.pos[1] = Math.round(node.pos[1]);
                 if (grid) node.alignToGrid();
@@ -9532,69 +9577,64 @@ export class LGraphCanvas {
         return [ ob4v[0]+(ob4v[2]/2), ob4v[1]+(ob4v[3]/2) ];
     }
 
-    /**
-     *
-     * @param {LGraphNode[]} nodes a list of nodes
-     * @param {"top"|"bottom"|"left"|"right"} direction Direction to align the nodes
-     * @param {LGraphNode?} align_to Node to align to (if null, align to the furthest node in the given direction)
-     */
-    static alignNodes(nodes, direction, align_to) {
-        if (!nodes) {
-            return;
-        }
-        const graph = Object.values(nodes).find((node) => node?.graph)?.graph;
-        if (graph?.transact && !graph.isInTransaction) {
-            return graph.transact("alignNodes", () => LGraphCanvas.alignNodes(nodes, direction, align_to));
-        }
-
-        const canvas = LGraphCanvas.active_canvas;
-        let boundaryNodes = []
-        if (align_to === undefined) {
-            boundaryNodes = LGraphCanvas.getBoundaryNodes(nodes)
-        } else {
-            boundaryNodes = {
-                "top": align_to,
-                "right": align_to,
-                "bottom": align_to,
-                "left": align_to,
-            }
-        }
-
-        for (const node of Object.values(nodes)) { // the nodes passed in, not whatever the active canvas has selected
+    /** Deltas from visible bounds. Fixed items are neither targets nor references. */
+    static _alignmentMoves(nodes, direction, anchor) {
+        const moves = new Map();
+        const items = Object.values(nodes ?? {}).filter(node => node && !LiteGraph.isPositionLocked(node));
+        const gaps = direction === "gapX" || direction === "gapY";
+        if (items.length < (gaps ? 3 : 2) || LiteGraph.isPositionLocked(anchor)) return moves;
+        const axis = ["left", "right", "centerX", "gapX"].includes(direction) ? 0 : 1;
+        const measure = node => {
+            const box = node.getBounding?.() ?? [...node.pos, ...node.size];
+            return { node, start: box[axis], length: box[axis + 2] };
+        };
+        const boxes = items.map(measure).sort((a, b) => a.start - b.start);
+        const first = boxes[0].start;
+        const last = Math.max(...boxes.map(b => b.start + b.length));
+        const gap = (boxes.at(-1).start + boxes.at(-1).length - first -
+            boxes.reduce((sum, b) => sum + b.length, 0)) / (boxes.length - 1);
+        const reference = anchor ? measure(anchor) : { start: first, length: last - first };
+        let cursor = first;
+        for (const { node, start, length } of boxes) {
+            let target;
             switch (direction) {
-                case "right":
-                    node.pos[0] = boundaryNodes["right"].pos[0] + boundaryNodes["right"].size[0] - node.size[0];
-                    break;
-                case "left":
-                    node.pos[0] = boundaryNodes["left"].pos[0];
-                    break;
-                case "top":
-                    node.pos[1] = boundaryNodes["top"].pos[1];
-                    break;
-                case "bottom":
-                    node.pos[1] = boundaryNodes["bottom"].pos[1] + boundaryNodes["bottom"].size[1] - node.size[1];
-                    break;
+                case "left": case "top": target = reference.start; break;
+                case "right": case "bottom": target = reference.start + reference.length - length; break;
+                case "centerX": case "centerY": target = reference.start + (reference.length - length) / 2; break;
+                case "gapX": case "gapY": target = cursor; cursor += length + gap; break;
+                default: return moves;
             }
+            const delta = Math.fround(node.pos[axis] + target - start) - node.pos[axis];
+            moves.set(node, axis ? [0, delta] : [delta, 0]);
         }
-
-        graph?.onGraphChanged({action: "alignNodes"});
-        graph?.setDirtyCanvas(true, true);
-        if (canvas) {
-            canvas.dirty_canvas = true;
-            canvas.dirty_bgcanvas = true;
-        }
+        return moves;
     }
 
-    static onNodeAlign(value, options, event, prev_menu, node) {
-        LiteGraph.ContextMenu(["Top", "Bottom", "Left", "Right"], {
-            event: event,
-            callback: inner_clicked,
-            parentMenu: prev_menu,
-        });
+    /** Align the supplied nodes in one undo step, optionally to another node. */
+    static alignNodes(nodes, direction, align_to) {
+        const moves = LGraphCanvas._alignmentMoves(nodes, direction, align_to);
+        if (![...moves.values()].some(([dx, dy]) => dx || dy)) return;
+        const graph = [...moves.keys()].find(node => node.graph)?.graph;
+        const apply = () => {
+            for (const [node, [dx, dy]] of moves) {
+                node.pos[0] += dx;
+                node.pos[1] += dy;
+            }
+            graph?.onGraphChanged({ action: "alignNodes" });
+            graph?.setDirtyCanvas(true, true);
+        };
+        if (graph?.transact && !graph.isInTransaction) graph.transact("alignNodes", apply);
+        else apply();
+    }
 
-        function inner_clicked(value) {
-            LGraphCanvas.alignNodes(LGraphCanvas.active_canvas.selected_nodes, value.toLowerCase(), node);
-        }
+    static onNodeAlign(value, options, event, prev_menu, node, canvas = LGraphCanvas.active_canvas) {
+        if (!canvas || canvas.read_only || LiteGraph.isPositionLocked(node)) return;
+        const ctx = LiteGraph.commands.contextFor(canvas, { anchor: node });
+        const items = LiteGraph.menus?.collect("alignment", ctx);
+        LiteGraph.ContextMenu(items?.length ? items : ["Top", "Bottom", "Left", "Right"], {
+            event, parentMenu: prev_menu,
+            callback: items?.length ? undefined : value => LGraphCanvas.alignNodes(canvas.selected_nodes, value.toLowerCase(), node),
+        });
     }
 
     /** submenu: a blueprint file, and the document's subgraph definitions (linked or as a copy) */
@@ -9658,16 +9698,8 @@ export class LGraphCanvas {
         return node;
     }
 
-    static onGroupAlign(value, options, event, prev_menu) {
-        LiteGraph.ContextMenu(["Top", "Bottom", "Left", "Right"], {
-            event: event,
-            callback: inner_clicked,
-            parentMenu: prev_menu,
-        });
-
-        function inner_clicked(value) {
-            LGraphCanvas.alignNodes(LGraphCanvas.active_canvas.selected_nodes, value.toLowerCase());
-        }
+    static onGroupAlign(value, options, event, prev_menu, canvas = LGraphCanvas.active_canvas) {
+        LGraphCanvas.onNodeAlign(value, options, event, prev_menu, null, canvas);
     }
 
     static onMenuAdd(node, options, e, prev_menu, callback) {
@@ -9744,13 +9776,14 @@ export class LGraphCanvas {
                         canvas.graph.beforeChange();
                         var node = LiteGraph.createNode(value.value);
                         LiteGraph.log_debug("onMenuAdd","inner_onMenuAdded","node entry callback",first_event,...arguments);
-                        if (node) {
-                            node.pos = canvas.convertEventToCanvasOffset(first_event);
-                            if (!canvas.graph.add(node)) node = null; // refused by the profile or the host policy
-                        }
-                        if(callback){
-                            callback(node);
-                        }
+                        node = LGraphCanvas._insertNode(canvas, "insertNode", () => {
+                            if (node) {
+                                node.pos = canvas.convertEventToCanvasOffset(first_event);
+                                if (!canvas.graph.add(node)) node = null;
+                            }
+                            callback?.(node);
+                            return node;
+                        });
                         canvas.graph.afterChange();
                         canvas.selectAddedNode(node);
                     },
@@ -10225,6 +10258,7 @@ export class LGraphCanvas {
                 for (const property of ["label", "color", "hidden"]) {
                     if (link[property] !== undefined) second[property] = link[property];
                 }
+                if (!existing && this._placeNewNode?.(node) === false) throw declined;
                 graph.onGraphChanged({ action: "insertNodeOnLink" });
                 return true;
             }, { rollback: true });
@@ -10359,7 +10393,7 @@ export class LGraphCanvas {
         // one undo step: the node, its link and the value it takes
         const graph = this.graph;
         const create = () => this._createDefaultNodeForSlot(optPass);
-        const node = (graph?.transact ? graph.transact("addNodeForSlot", create) : create()) || null;
+        const node = (graph?.transact ? LGraphCanvas._insertNode(this, "addNodeForSlot", create) : create()) || null;
         this.selectAddedNode(node);
         return !!node;
     }
@@ -11731,12 +11765,12 @@ export class LGraphCanvas {
                 });
             }
 
-            if (Object.keys(this.selected_nodes).length > 1) {
+            if (!this.read_only && Object.values(this.selected_nodes).filter(n => !LiteGraph.isPositionLocked(n)).length > 1) {
                 options.push({
                     id: "canvas.align",
                     content: "Align",
                     has_submenu: true,
-                    callback: LGraphCanvas.onGroupAlign,
+                    callback: (v, o, e, menu) => LGraphCanvas.onGroupAlign(v, o, e, menu, this),
                 })
             }
 
@@ -11941,12 +11975,12 @@ export class LGraphCanvas {
                 });
             }
         }
-        if (Object.keys(this.selected_nodes).length > 1) {
+        if (!this.read_only && !LiteGraph.isPositionLocked(node) && Object.values(this.selected_nodes).filter(n => !LiteGraph.isPositionLocked(n)).length > 1) {
             options.push({
                 id: "node.align",
                 content: "Align Selected To",
                 has_submenu: true,
-                callback: LGraphCanvas.onNodeAlign,
+                callback: (v, o, e, menu) => LGraphCanvas.onNodeAlign(v, o, e, menu, node, this),
             })
         }
 
@@ -12257,8 +12291,9 @@ export class LGraphCanvas {
             { content: "Title", callback: LGraphCanvas.onShowNodeInfoEditor },
             {
                 content: "Fit to contents",
+                disabled: LiteGraph.isPositionLocked(group),
                 callback: () => {
-                    if (!group?.graph) return;
+                    if (!group?.graph || LiteGraph.isPositionLocked(group)) return;
                     group.graph.transact("groupFit", () => {
                         group.fitToContents();
                         group.graph.onGraphChanged({ action: "groupFit" });
@@ -12300,6 +12335,7 @@ export class LGraphCanvas {
             },
         ];
 
+        LiteGraph.menus?.contribute("group", LiteGraph.commands.contextFor(this, { group }), o);
         return o;
     }
 

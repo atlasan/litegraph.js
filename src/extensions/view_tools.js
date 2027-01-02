@@ -77,11 +77,13 @@ export const viewToolsExtension = {
         },
         {
             id: "litegraph.layout.auto",
-            label: (ctx) => ((ctx.selectedNodes?.length ?? 0) > 1 ? "Arrange selected nodes" : "Arrange all nodes"),
+            label: (ctx) => LiteGraph.commands.get("litegraph.layout.arrange")?.label(ctx) ?? ((ctx.selectedNodes?.length ?? 0) > 1 ? "Arrange selected nodes" : "Arrange all nodes"),
             category: "view",
-            when: (ctx) => !!ctx.graph && ctx.graph._nodes.length > 1 && !ctx.canvas?.read_only,
+            when: (ctx) => LiteGraph.commands.get("litegraph.layout.arrange")?.when(ctx) ?? (!!ctx.graph && ctx.graph._nodes.length > 1 && !ctx.canvas?.read_only),
             /** one undo step; the engine is ctx.engine or the setting LiteGraph.Layout.Engine */
             async run(ctx) {
+                const arrange = LiteGraph.commands.get("litegraph.layout.arrange");
+                if (arrange) return arrange.run(ctx);
                 const nodes = (ctx.selectedNodes?.length ?? 0) > 1 ? ctx.selectedNodes : undefined;
                 try {
                     const result = await ctx.graph.autoLayout({ nodes, engine: ctx.engine });
@@ -110,7 +112,7 @@ export const viewToolsExtension = {
         ctx.menus.register("canvas", () => [
             null,
             { command: "litegraph.canvas.jump" },
-            { command: "litegraph.layout.auto" },
+            ...LiteGraph.commands.has("litegraph.layout.arrange") ? [] : [{ command: "litegraph.layout.auto" }],
             { command: "litegraph.canvas.toggleMinimap" },
             ...VIEW_STYLE_COMMANDS.map(([, id]) => ({ command: id })),
         ]);

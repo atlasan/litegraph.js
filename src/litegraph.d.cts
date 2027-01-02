@@ -516,6 +516,7 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     OperatorNode: typeof OperatorNode;
     LGraphCanvas: typeof LGraphCanvas;
     LGraphGroup: typeof LGraphGroup;
+    isPositionLocked(item: LGraphNode | LGraphGroup | Reroute, includeGroups?: boolean): boolean;
     Subgraph: typeof Subgraph;
     GraphInput: typeof GraphInput;
     GraphOutput: typeof GraphOutput;
@@ -1191,6 +1192,8 @@ export declare class LGraphNode {
     properties_info: any[];
 
     flags: Partial<{
+        pinned: boolean;
+        locked: boolean;
         autoInputWidgets: boolean;
         collapsed: boolean
     }>;
@@ -1732,6 +1735,7 @@ export type LGraphNodeConstructor<T extends LGraphNode = LGraphNode> = {
 };
 
 export type SerializedLGraphGroup = {
+    locked?: boolean;
     title: LGraphGroup["title"];
     bounding: LGraphGroup["_bounding"];
     color: LGraphGroup["color"];
@@ -2523,6 +2527,7 @@ export declare class LGraphCanvas {
     getGroupMenuOptions(group?: LGraphGroup): any[];
     /** true for a graph node (registered classes need not extend LGraphNode) */
     static isNodeItem(item: unknown): boolean;
+    static alignNodes(nodes: LGraphNode[] | Record<string, LGraphNode>, direction: "left" | "right" | "top" | "bottom" | "centerX" | "centerY" | "gapX" | "gapY", anchor?: LGraphNode | null): void;
 
     /** centers the camera on a given node */
     centerOnNode(node: LGraphNode): void;
@@ -4189,7 +4194,7 @@ export declare class NodePalette {
     insert(canvas: LGraphCanvas, type: string, pos: ArrayLike<number>): LGraphNode | null;
 }
 
-export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'link' | 'link-release' | 'reroute' | 'slot';
+export type MenuLocation = 'canvas' | 'node' | 'node-pin' | 'group' | 'alignment' | 'link' | 'link-release' | 'reroute' | 'slot';
 /** what LGraphCanvas.hitTest returns; press handlers also get `pos`, the graph-space press point */
 export type CanvasHit = ReturnType<LGraphCanvas["hitTest"]> & { pos?: [number, number] };
 /** A ContextMenu item, `{command: id}` (runs a registered command), or null for a separator. */
