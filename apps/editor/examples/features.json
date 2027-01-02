@@ -635,7 +635,8 @@
     "precision": 12,
     "step": 1,
     "min": -100,
-    "max": 9007199254740991
+    "max": 9007199254740991,
+    "unsigned": false
    },
    "color": "#232",
    "bgcolor": "#353"
@@ -710,16 +711,39 @@
    "type": "math/rand",
    "pos": [
     844,
-    680
+    670
    ],
    "size": [
     182,
-    30
+    86
    ],
    "flags": {},
    "order": 7,
    "mode": 2,
-   "inputs": [],
+   "inputs": [
+    {
+     "name": "min",
+     "type": "number",
+     "link": null,
+     "property": "min",
+     "widget": {
+      "name": "min",
+      "fallback": true,
+      "value": 0
+     }
+    },
+    {
+     "name": "max",
+     "type": "number",
+     "link": null,
+     "property": "max",
+     "widget": {
+      "name": "max",
+      "fallback": true,
+      "value": 1
+     }
+    }
+   ],
    "outputs": [
     {
      "name": "value",
@@ -740,7 +764,7 @@
    "type": "basic/string",
    "pos": [
     844,
-    800
+    810
    ],
    "size": [
     200,
@@ -1065,9 +1089,9 @@
    "title": "Node states",
    "bounding": [
     580,
-    606,
+    596,
     478,
-    358
+    368
    ],
    "color": "#b58b2a",
    "font_size": 18
@@ -1080,13 +1104,12 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  }
+  },
+  "always_values": "at-once"
  },
- "extra": {
-  "workflowName": "Node features gallery"
- },
+ "extra": {},
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.3",
+ "litegraph_version": "0.18.3-rc.7",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 13,

@@ -43,7 +43,7 @@ Everything that waits for a person is in one table: [Waiting for you](#waiting-f
 
 Quality of life: the mixed-selection inspector (Q5), presets and settings profiles (Q3), the Problems panel and the execution trace (Q7) are done ([record](../executions/2026-12-30-tool-panels-and-trace.md)). The flow debugger (FLW-16) is done: breakpoints, conditions, watches, pause and step ([record](../executions/2027-01-02-flow-debugger.md)).
 
-Later: breakpoints in the runner (FLW-16, phase 4), the older demos rebuilt with the default modes of decision 0018, movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
+Later: breakpoints in the runner (FLW-16, phase 4), movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
 

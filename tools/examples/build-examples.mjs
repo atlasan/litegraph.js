@@ -63,10 +63,16 @@ for (const spec of chosen) {
     });
     data.id = stableId(spec.id);
     data.revision = 0;
+    // ids of subgraphs and their slots are random when made; numbered ones keep the file as it was
+    const random = new Map();
+    const stable = JSON.parse(JSON.stringify(data).replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g, (id) => {
+        if (!random.has(id)) random.set(id, stableId(`${spec.id}/${random.size}`));
+        return random.get(id);
+    }));
     data.extra = { ...(data.extra ?? {}), workflowName: spec.title };
     const file = path.join(EXAMPLES, spec.file);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(data, null, 1) + '\n');
+    fs.writeFileSync(file, JSON.stringify(stable, null, 1) + '\n');
 
     const entry = Object.fromEntries(ENTRY_FIELDS.filter((k) => spec[k] !== undefined).map((k) => [k, spec[k]]));
     const at = manifest.examples.findIndex((ex) => ex.id === spec.id);

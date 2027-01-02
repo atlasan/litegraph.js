@@ -38,8 +38,8 @@ export default [
             b.link(value, 0, abs, 'in');
             const wAbs = b.node('basic/watch', b.at(2, 740), { title: 'Passes −3 through', role: 'output' });
             b.link(abs, 0, wAbs, 0);
-            const muted = b.node('math/rand', b.at(3, 500), { title: 'Muted (never runs)', role: 'source', mode: L.NEVER });
-            const pinned = b.node('basic/string', b.at(3, 620), {
+            const muted = b.node('math/rand', b.at(3, 490), { title: 'Muted (never runs)', role: 'source', mode: L.NEVER });
+            const pinned = b.node('basic/string', b.at(3, 630), {
                 title: 'Pinned: cannot move', props: { value: 'pinned' }, role: 'neutral', size: [200, 60], setup: (n) => {
                     n.flags.pinned = true;
                 },
@@ -78,13 +78,13 @@ export default [
             const cols = 10, rows = 10;
             for (let r = 0; r < rows; r++) {
                 for (let c = 0; c < cols; c++) {
-                    const i = r * cols + c, x = 220 + c * 290, y = r * 150;
+                    const i = r * cols + c, x = 220 + c * 310, y = r * 200;
                     const factor = +(0.4 + i * 0.023).toFixed(3);
                     const scale = b.node('math/scale', [x, y], { title: `× ${factor}`, props: { factor }, role: 'logic', size: [120, 30] });
                     b.link(time, 'in sec', scale, 0);
-                    const wave = b.node('math/trigonometry', [x, y + 80], { title: `wave ${i + 1}`, props: { amplitude: 0.5, offset: 0.5 }, role: 'logic', size: [120, 30] });
+                    const wave = b.node('math/trigonometry', [x, y + 110], { title: `wave ${i + 1}`, props: { amplitude: 0.5, offset: 0.5 }, role: 'logic', size: [120, 30] });
                     b.link(scale, 0, wave, 'v');
-                    const bar = b.node('widget/progress', [x + 140, y + 40], { title: `bar ${i + 1}`, role: 'output', size: [110, 30] });
+                    const bar = b.node('widget/progress', [x + 160, y + 55], { title: `bar ${i + 1}`, role: 'output', size: [110, 30] });
                     b.link(wave, 0, bar, 0);
                     cells.push(wave, scale, bar);
                 }

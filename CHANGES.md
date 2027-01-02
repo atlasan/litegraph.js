@@ -12,6 +12,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 * Showing a node from the Trace or Problems panel puts it beside the panel and not behind it. `canvas.revealNodes(nodes, {area})`.
 * **[Layout](docs/guide.md#layout-and-the-node-palette)** arranges a selection or the contents of a frame, aligns centers, distributes gaps and previews suggested groups. A new node finds free space on overlap by default. Switch this off in Options or use Find space on demand.
 * **Fixed nodes stay put.** Pinned and locked nodes no longer initiate alignment, attract guides or create changes and undo steps when a move is blocked.
+* **Demos** are rebuilt with today's nodes: nodes that only look something up run on request, values that an event changes show at once, and optional inputs such as min, max and factor are on the node. Nothing overlaps. *Savings plan* runs under `strict` again, as it says. `npm run examples:build` gives the same files each time. [Record](agents/executions/2027-01-02-demos-rebuilt.md)
 
 # 0.18.3-rc.7
 

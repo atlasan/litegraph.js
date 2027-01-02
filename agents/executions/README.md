@@ -6,6 +6,7 @@ What was done and how it was verified. Plans say what *will* happen; executions 
 
 | Date | Record | Status |
 |---|---|---|
+| 2027-01-02 | [Demos rebuilt](2027-01-02-demos-rebuilt.md) | 31 demos with today's node modes and inputs, compared value by value; layouts fixed; builds repeatable |
 | 2027-01-02 | [Group membership](2027-01-02-group-membership.md) | Spatial and persistent frames, conversion previews and overlap priority. |
 | 2027-01-02 | [Flow debugger](2027-01-02-flow-debugger.md) | Breakpoints, conditions, watches, pause and step, in the core and the editor; stops nunuStudio's Play |
 | 2027-01-02 | [Layout and organization](2027-01-02-layout-organization.md) | Scoped arrangement, placement, alignment, frame previews and silent fixed gestures. |

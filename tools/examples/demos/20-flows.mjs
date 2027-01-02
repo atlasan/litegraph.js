@@ -228,16 +228,16 @@ export default [
 
             const celsius = b.node('widget/knob', b.at(3, 380), { title: '°C', props: { min: -20, max: 45, value: 25, precision: 0 }, role: 'input', size: [100, 120] });
             const times = b.node('math/scale', b.at(4, 330), { title: '× 1.8', props: { factor: 1.8 }, role: 'logic' });
-            const plus = b.node('math/operation', b.at(4, 430), { title: '+ 32', props: { OP: '+', B: 32 }, role: 'logic' });
+            const plus = b.node('math/operation', b.at(4, 470), { title: '+ 32', props: { OP: '+', B: 32 }, role: 'logic' });
             b.link(celsius, 0, times, 0);
             b.link(times, 0, plus, 'A');
             const fixed = b.node('string/toFixed', b.at(5, 330), { title: '1 decimal', props: { precision: 1 }, role: 'logic' });
-            const unit = b.node('basic/string', b.at(5, 430), { title: 'unit', props: { value: ' °F' }, role: 'logic', size: [110, 60] });
+            const unit = b.node('basic/string', b.at(5, 470), { title: 'unit', props: { value: ' °F' }, role: 'logic', size: [110, 60] });
             const label = b.node('string/concatenate', b.at(6, 380), { title: 'label', role: 'logic' });
             b.link(plus, 0, fixed, 'a');
             b.link(fixed, 0, label, 'a');
             b.link(unit, 0, label, 'b');
-            const range = b.node('math/range', b.at(5, 530), { title: '−20…45 → 0…1', props: { in_min: -20, in_max: 45, out_min: 0, out_max: 1 }, role: 'logic' });
+            const range = b.node('math/range', b.at(5, 580), { title: '−20…45 → 0…1', props: { in_min: -20, in_max: 45, out_min: 0, out_max: 1 }, role: 'logic' });
             b.link(celsius, 0, range, 'in');
             const text = b.node('widget/text', b.at(7, 340), { title: 'Fahrenheit', props: { fontsize: 26, color: '#FC8' }, role: 'output', size: [200, 70] });
             const bar = b.node('widget/progress', b.at(7, 500), { title: 'Thermometer', props: { color: '#F86' }, role: 'output', size: [200, 40] });
@@ -386,7 +386,7 @@ export default [
         file: 'flows/stepped_accumulate.json',
         title: 'Savings plan, one month per step',
         description: 'Under the “strict” model each Step is one month: the deposit is added once, months and years advance, and a bar shows the way to the goal. The result after N steps is always the same.',
-        category: 'flows/stepped', profile: 'stepped', flow: 'stepped', level: 'basic',
+        category: 'flows/stepped', profile: 'stepped', flow: 'stepped', level: 'basic', execution: 'strict',
         tags: ['strict', 'step', 'deterministic', 'accumulate'],
         packs: ['interface', 'math', 'strings', 'basic'],
         guide: {
@@ -395,7 +395,7 @@ export default [
                 'Change Monthly deposit, then keep stepping: only later months use the new amount.',
                 'Press Play to fast-forward; Stop, then reload the demo and step again: the numbers repeat exactly.',
             ],
-            expected: 'After 12 steps with a deposit of 50: Saved 600, Year 1, month 12 of 12.',
+            expected: 'After 12 steps with a deposit of 50: Saved 600, Full years 1, Months into the year 0.',
         },
         build(b) {
             const deposit = b.node('widget/number', b.at(0, 40), { title: 'Monthly deposit', props: { value: 50, min: 0, max: 5000, step: 10 }, role: 'input', size: [160, 50] });

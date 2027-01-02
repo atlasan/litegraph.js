@@ -327,8 +327,8 @@ export default [
             b.link(time, 'in sec', slow, 0);
             const wave = b.node('math/trigonometry', b.at(2, 460), { title: 'Sine 0…1', props: { amplitude: 0.5, offset: 0.5 }, role: 'logic' });
             b.link(slow, 0, wave, 'v');
-            const manual = b.node('widget/hslider', b.at(1, 570), { title: 'Manual', props: { value: 0.5 }, role: 'input', size: [170, 40] });
-            const auto = b.node('widget/toggle', b.at(2, 570), { title: 'Auto', props: { value: true }, role: 'input', size: [120, 50] });
+            const manual = b.node('widget/hslider', b.at(1, 590), { title: 'Manual', props: { value: 0.5 }, role: 'input', size: [170, 40] });
+            const auto = b.node('widget/toggle', b.at(2, 590), { title: 'Auto', props: { value: true }, role: 'input', size: [120, 50] });
             const pick = b.node('math/gate', b.at(3, 510), { title: 'Fade amount', role: 'logic' });
             b.link(auto, 0, pick, 'v');
             b.link(wave, 0, pick, 'A');

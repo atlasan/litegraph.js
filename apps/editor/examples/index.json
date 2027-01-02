@@ -586,7 +586,7 @@
           "Change Monthly deposit, then keep stepping: only later months use the new amount.",
           "Press Play to fast-forward; Stop, then reload the demo and step again: the numbers repeat exactly."
         ],
-        "expected": "After 12 steps with a deposit of 50: Saved 600, Year 1, month 12 of 12."
+        "expected": "After 12 steps with a deposit of 50: Saved 600, Full years 1, Months into the year 0."
       }
     },
     {

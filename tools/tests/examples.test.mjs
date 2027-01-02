@@ -116,6 +116,7 @@ for (const ex of runnable) {
             graph.events.on('node-error', (e) => problems.push(`error: ${(e.detail ?? e).error?.message ?? 'node error'}`));
             const model = doc.config?.execution;
             assert.ok(model && LiteGraph.ExecutionEngine.getModel(model), `explicit execution model (config.execution: ${model})`);
+            if (ex.tags.includes('strict')) assert.equal(model, 'strict', 'a demo about a model is saved with it');
             assert.equal(graph.configure(doc), Boolean(ex.missingNode), 'configure');
             if (ex.missingNode) {
                 const [entry] = graph.getMissingNodes();

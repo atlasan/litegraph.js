@@ -33,7 +33,7 @@ export default [
             const score = b.node('math/operation', b.at(2, 70), { title: 'Score = clicks × factor', props: { OP: '*' }, role: 'logic' });
             const ratio = b.node('math/operation', b.at(2, 200), { title: 'Score ÷ goal', props: { OP: '/' }, role: 'logic' });
             const clamp = b.node('math/clamp', b.at(2, 320), { title: 'Keep 0…1', props: { min: 0, max: 1 }, role: 'logic' });
-            const reached = b.node('math/condition', b.at(2, 420), { title: 'Score ≥ goal?', props: { OP: '>=' }, role: 'logic' });
+            const reached = b.node('math/condition', b.at(2, 470), { title: 'Score ≥ goal?', props: { OP: '>=' }, role: 'logic' });
             b.link(counter, 'num', score, 'A');
             b.link(factor, 0, score, 'B');
             b.link(score, 0, ratio, 'A');
@@ -42,9 +42,9 @@ export default [
             b.link(score, 0, reached, 'A');
             b.link(goal, 0, reached, 'B');
 
-            const yes = b.node('basic/string', b.at(3, 380), { title: 'When reached', props: { value: 'Goal reached! 🎉' }, role: 'logic', size: [190, 60] });
-            const no = b.node('basic/string', b.at(3, 480), { title: 'Otherwise', props: { value: 'Keep clicking…' }, role: 'logic', size: [190, 60] });
-            const pick = b.node('math/gate', b.at(4, 420), { title: 'Pick message', role: 'logic' });
+            const yes = b.node('basic/string', b.at(3, 430), { title: 'When reached', props: { value: 'Goal reached! 🎉' }, role: 'logic', size: [190, 60] });
+            const no = b.node('basic/string', b.at(3, 530), { title: 'Otherwise', props: { value: 'Keep clicking…' }, role: 'logic', size: [190, 60] });
+            const pick = b.node('math/gate', b.at(4, 470), { title: 'Pick message', role: 'logic' });
             b.link(reached, 'true', pick, 'v');
             b.link(yes, 0, pick, 'A');
             b.link(no, 0, pick, 'B');
@@ -54,7 +54,7 @@ export default [
             b.link(score, 0, watch, 0);
             const bar = b.node('widget/progress', b.at(5, 180), { title: 'Progress to goal', role: 'output', size: [230, 40] });
             b.link(clamp, 0, bar, 0);
-            const message = b.node('widget/text', b.at(5, 400), { title: 'Message', props: { fontsize: 20, color: '#FDA' }, role: 'output', size: [240, 70] });
+            const message = b.node('widget/text', b.at(5, 450), { title: 'Message', props: { fontsize: 20, color: '#FDA' }, role: 'output', size: [240, 70] });
             b.link(pick, 0, message, 0);
 
             b.note('Counter panel. Buttons send events to a Counter; everything else follows its count. Press Play, click +1 a few times, then try Factor and Goal. Event links are the dashed ones; the Score Watch refreshes on each “change” event, the bar and the message on every frame.');
@@ -103,8 +103,8 @@ export default [
             b.link(branch, 'true', headsCount, 'inc');
             b.link(branch, 'false', tailsCount, 'inc');
 
-            const text = b.node('basic/string', b.at(1, 570), { title: 'Log text', props: { value: 'Coin flipped' }, role: 'logic', size: [170, 60] });
-            const log = b.node('basic/console', b.at(2, 570), { title: 'Console', role: 'io' });
+            const text = b.node('basic/string', b.at(1, 600), { title: 'Log text', props: { value: 'Coin flipped' }, role: 'logic', size: [170, 60] });
+            const log = b.node('basic/console', b.at(2, 600), { title: 'Console', role: 'io' });
             b.link(seq, 2, log, 'log');
             b.link(text, 0, log, 'msg');
 
@@ -289,7 +289,7 @@ export default [
             const has = b.node('string/contains', b.at(2, 580), { title: 'contains?', role: 'logic' });
             b.link(tags, 0, split, 'str');
             b.link(split, 0, count, 'v');
-            const asList = b.node('basic/cast', b.at(1, 580), { title: 'as a list', role: 'logic' });
+            const asList = b.node('basic/cast', b.at(1, 600), { title: 'as a list', role: 'logic' });
             b.link(split, 0, asList, 'in');
             b.link(asList, 0, has, 'a');
             b.link(search, 0, has, 'b');
@@ -302,7 +302,7 @@ export default [
 
             const price = b.node('widget/number', b.at(4, 470), { title: 'Price', props: { value: 18.5, min: 0, max: 10000, step: 0.25 }, role: 'input', size: [130, 50] });
             const fixed = b.node('string/toFixed', b.at(5, 470), { title: '2 decimals', props: { precision: 2 }, role: 'logic' });
-            const currency = b.node('basic/string', b.at(5, 570), { title: 'Currency', props: { value: '€ ' }, role: 'input', size: [120, 60] });
+            const currency = b.node('basic/string', b.at(5, 610), { title: 'Currency', props: { value: '€ ' }, role: 'input', size: [120, 60] });
             const priced = b.node('string/concatenate', b.at(6, 520), { title: 'price label', role: 'logic' });
             b.link(price, 0, fixed, 'a');
             b.link(currency, 0, priced, 'a');
