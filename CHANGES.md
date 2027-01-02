@@ -3,6 +3,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **[Group membership](docs/guide.md#layout-and-the-node-palette)** lets each frame follow its rectangle or keep explicit members. Preview conversions and transfers before applying. Persistent assignments win on overlap.
 * **Breakpoints.** Press F9 on a node: when it runs, the graph pauses and the Trace panel shows what it was given and gave. Step, continue, walk through what ran, stop only on a condition, watch a slot. [Guide](docs/guide.md#breakpoints-pause-and-step) · [Record](agents/executions/2027-01-02-flow-debugger.md)
   * It stops after the event or step the node ran in, so order and results do not change. Events that come meanwhile wait. Breakpoints stay on this computer. Each of these is a setting under `LiteGraph.Debug`.
   * In code, without a canvas: `ExecutionDebugger`. It costs nothing until there is a breakpoint or a watch.

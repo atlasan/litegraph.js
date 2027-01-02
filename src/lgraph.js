@@ -1698,6 +1698,13 @@ export class LGraph {
         return node; // to chain actions
     }
 
+    _forgetMember(kind, id) {
+        for (const group of this._groups) {
+            const ids = group._memberIds?.[kind];
+            if (ids?.includes(id)) group._memberIds[kind] = ids.filter(value => value !== id);
+        }
+    }
+
     /**
      * Removes a node from the graph
      * @method remove
@@ -1710,6 +1717,7 @@ export class LGraph {
             var index = this._groups.indexOf(node);
             if (index != -1) {
                 this._groups.splice(index, 1);
+                this._forgetMember("groups", node.id);
             }
             node.graph = null;
             this.onGraphChanged({action: "groupRemove"});
@@ -1783,6 +1791,7 @@ export class LGraph {
             var pos = this._nodes.indexOf(node);
             if (pos != -1) {
                 this._nodes.splice(pos, 1);
+                this._forgetMember("nodes", node.id);
             }
             delete this._nodes_by_id[node.id];
             cleanup(() => this._removeFloatingLinksOf(node.id));
@@ -2870,7 +2879,7 @@ export class LGraph {
         const chain = link ? this.getRerouteChain(link) : [];
         const at = segment === undefined || segment === null ? chain.length : Math.max(0, Math.min(chain.length, Math.trunc(segment) || 0));
         const parentId = at === chain.length ? link?.parentId : at > 0 ? chain[at - 1].id : undefined;
-        const reroute = new Reroute(++this.state.lastRerouteId, pos, parentId);
+        const reroute = new Reroute(++this.state.lastRerouteId, pos, parentId, this);
         this.reroutes.set(reroute.id, reroute);
         if (link && at === chain.length) link.parentId = reroute.id;
         else if (link) chain[at].parentId = reroute.id;
@@ -2905,6 +2914,7 @@ export class LGraph {
             else floating.parentId = reroute.parentId;
         }
         this.reroutes.delete(id);
+        this._forgetMember("reroutes", id);
         this._markChange("reroute");
         this.onGraphChanged({action: "rerouteRemove"});
         this._emit("reroute-removed", { reroute }, { recorded: true });
@@ -2982,7 +2992,7 @@ export class LGraph {
                 continue;
             }
             const pos = [Math.round(node.pos[0] + node.size[0] / 2), Math.round(node.pos[1] + node.size[1] / 2)];
-            const reroute = new Reroute(++this.state.lastRerouteId, pos, inLink?.parentId);
+            const reroute = new Reroute(++this.state.lastRerouteId, pos, inLink?.parentId, this);
             this.reroutes.set(reroute.id, reroute);
             made.push(reroute.id);
             const origin = inLink ? this.getNodeById(inLink.origin_id) : null;
@@ -3258,7 +3268,7 @@ export class LGraph {
         const list = Array.isArray(data.reroutes) ? data.reroutes : Array.isArray(extra.reroutes) ? extra.reroutes : [];
         for (const item of list) {
             if (!item || typeof item.id !== "number") continue;
-            this.reroutes.set(item.id, new Reroute(item.id, item.pos ?? [0, 0], item.parentId));
+            this.reroutes.set(item.id, new Reroute(item.id, item.pos ?? [0, 0], item.parentId, this));
         }
         // floating links: kept when their reroute and the node they are attached to exist
         this._floating_links_field = Array.isArray(data.floatingLinks);
@@ -4001,6 +4011,13 @@ export class LGraph {
 
         this.extra = data.extra ?? {};
         this._configureReroutes(data);
+        // Drop dangling, duplicate and cyclic assignments after all three ID spaces exist.
+        if (this._groups.some(group => group._memberIds)) {
+            const resolved = LiteGraph.LGraphGroup.resolveMembership(this);
+            for (const group of this._groups) {
+                if (group._memberIds) group._memberIds = LiteGraph.LGraphGroup._ids(resolved.direct(group));
+            }
+        }
         if (!keep_old || Number.isFinite(data.revision)) {
             this.revision = Number.isFinite(data.revision) ? data.revision : 0;
         }
@@ -4093,14 +4110,19 @@ export class LGraph {
                 result.nodes.push(node);
                 return node;
             });
+            const groupMap = new Map(), pending = new Map();
             for (const data of groupsData) {
                 const group = new LiteGraph.LGraphGroup();
                 const copy = LiteGraph.cloneObject(data);
                 delete copy.id;
                 group.configure(copy);
+                if (group._memberIds) pending.set(group, group._memberIds);
+                group._memberIds = null; // source ids must never claim objects in the destination
                 group._bounding[0] += dx;
                 group._bounding[1] += dy;
                 this.add(group);
+                if (group.graph !== this) continue;
+                groupMap.set(data.id, group);
                 result.groups.push(group);
             }
             const rerouteMap = new Map(); // reroute id in the fragment -> new reroute
@@ -4123,6 +4145,17 @@ export class LGraph {
                         rerouteMap.set(old.id, this.addReroute([old.pos[0] + dx, old.pos[1] + dy], link));
                     }
                 }
+            }
+            const nodeMap = new Map(nodesData.map((data, i) => [fragment.nodeIds?.[i] ?? data.id, created[i]]));
+            for (const group of result.groups) {
+                const ids = pending.get(group);
+                const remap = (entries, map) => entries.map(id => map.get(id)?.id).filter(id => id != null);
+                if (ids) group._memberIds = {
+                    nodes: remap(ids.nodes, nodeMap), groups: remap(ids.groups, groupMap), reroutes: remap(ids.reroutes, rerouteMap),
+                };
+                const modes = group.extra_fields?.litegraphNodeModes;
+                if (Array.isArray(modes)) group.extra_fields.litegraphNodeModes = modes
+                    .filter(row => nodeMap.get(row.id)).map(row => ({ ...row, id: nodeMap.get(row.id).id }));
             }
             this.onGraphChanged({ action: "paste", doSave: true });
         };

@@ -1951,7 +1951,7 @@ export class LGraphCanvas {
                 LiteGraph.log_verbose("lgraphcanvas", "processMouseMove", "dragging group");
                 var deltax = delta[0] / this.ds.scale;
                 var deltay = delta[1] / this.ds.scale;
-                this.selected_group.move(deltax, deltay, e.ctrlKey);
+                this.selected_group.move(deltax, deltay, e.ctrlKey, true);
                 if (this.selected_group._nodes.length) {
                     this.dirty_canvas = true;
                 }
@@ -2233,7 +2233,7 @@ export class LGraphCanvas {
                 var diffy =
                     this.selected_group.pos[1] -
                     Math.round(this.selected_group.pos[1]);
-                this.selected_group.move(diffx, diffy, e.ctrlKey);
+                this.selected_group.move(diffx, diffy, e.ctrlKey, true);
                 this.selected_group.pos[0] = Math.round(this.selected_group.pos[0]);
                 this.selected_group.pos[1] = Math.round(this.selected_group.pos[1]);
                 if (this.selected_group._nodes.length) {
@@ -2963,6 +2963,7 @@ export class LGraphCanvas {
         for (const item of this._selected_items ?? []) {
             if (item instanceof LiteGraph.LGraphGroup) fragment.groups.push(item.serialize());
         }
+        if (fragment.groups.some(group => group.litegraphMembers || group.litegraphNodeModes)) fragment.nodeIds = [...index.keys()];
         return fragment;
     }
 
@@ -4149,8 +4150,9 @@ export class LGraphCanvas {
     _alignmentTargets(excluded) {
         if (LiteGraph.settings?.get("LiteGraph.Canvas.SnapToItems") === false) return [];
         const targets = [];
+        const { isLocked } = LiteGraph.LGraphGroup.resolveMembership(this.graph);
         for (const item of [...this.graph._nodes, ...this.graph._groups]) {
-            if (excluded.has(item) || LiteGraph.isPositionLocked(item)) continue;
+            if (excluded.has(item) || isLocked(item)) continue;
             const box = item.getBounding();
             if (this.visible_area?.[2] && !LiteGraph.overlapBounding(this.visible_area, box)) continue;
             targets.push(Array.from(box));
@@ -4378,14 +4380,14 @@ export class LGraphCanvas {
                 const [dx, dy] = this._alignDrag(group, targets, e, e.canvasX - last[0], e.canvasY - last[1]);
                 last[0] += dx;
                 last[1] += dy;
-                group.move(dx, dy, e.ctrlKey);
+                group.move(dx, dy, e.ctrlKey, true);
                 if (dx || dy) this.processCallbackHandlers("onGroupMoving", { def_cb: this.onGroupMoving }, group, dx, dy);
             }
             this.dirty_canvas = true;
             this.dirty_bgcanvas = true;
         };
         pointer.onDragEnd = (e) => {
-            group.move(Math.round(group.pos[0]) - group.pos[0], Math.round(group.pos[1]) - group.pos[1], e?.ctrlKey);
+            group.move(Math.round(group.pos[0]) - group.pos[0], Math.round(group.pos[1]) - group.pos[1], e?.ctrlKey, true);
             group.pos[0] = Math.round(group.pos[0]);
             group.pos[1] = Math.round(group.pos[1]);
             group.recomputeInsideNodes();
@@ -4763,9 +4765,9 @@ export class LGraphCanvas {
     _movingReroutes(extra = null) {
         const reroutes = new Set();
         for (const item of this._selected_items ?? []) {
-            if (this.graph?.reroutes?.get?.(item.id) === item) reroutes.add(item);
+            if (this.graph?.reroutes?.get?.(item.id) === item && !LiteGraph.isPositionLocked(item)) reroutes.add(item);
         }
-        if (extra) reroutes.add(extra);
+        if (extra && !LiteGraph.isPositionLocked(extra)) reroutes.add(extra);
         return reroutes;
     }
 
@@ -4774,6 +4776,7 @@ export class LGraphCanvas {
      * on this.pointer; one undo step per drag).
      */
     _dragRerouteGesture(reroute) {
+        if (LiteGraph.isPositionLocked(reroute)) return;
         const graph = this.graph;
         const pointer = this.pointer;
         let transactionOpen = false;

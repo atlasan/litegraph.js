@@ -1735,6 +1735,8 @@ export type LGraphNodeConstructor<T extends LGraphNode = LGraphNode> = {
 };
 
 export type SerializedLGraphGroup = {
+    id?: number;
+    litegraphMembers?: { nodes: Array<string | number>; groups: number[]; reroutes: number[] };
     locked?: boolean;
     title: LGraphGroup["title"];
     bounding: LGraphGroup["_bounding"];
@@ -1751,6 +1753,9 @@ export declare class LGraphGroup {
     color: string;
     font: string;
 
+    readonly membership: "spatial" | "persistent";
+    getMembers(direct?: boolean): Array<LGraphNode | LGraphGroup | Reroute>;
+    setMembership(mode: "spatial" | "persistent", items?: Iterable<LGraphNode | LGraphGroup | Reroute>): boolean;
     configure(o: SerializedLGraphGroup): void;
     serialize(): SerializedLGraphGroup;
     move(deltaX: number, deltaY: number, ignoreNodes?: boolean): void;
@@ -1914,6 +1919,7 @@ export declare class RerouteNode {
     updateRerouteType(seen?: Set<number>): string;
 }
 export declare class Reroute {
+    readonly graph?: LGraph;
     static radius: number;
     constructor(id: number, pos?: ArrayLike<number>, parentId?: number);
     id: number;
@@ -2519,7 +2525,7 @@ export declare class LGraphCanvas {
     /** Deletes the selected nodes, groups and reroutes (one undo step); withLinks also removes the links through selected reroutes. */
     deleteSelected(options?: { withLinks?: boolean }): void;
     /** the selection as a portable fragment (nodes, links incl. incoming ones, reroute chains, groups) */
-    serializeSelection(): { litegraph_fragment: number; nodes: object[]; links: any[]; groups: object[] };
+    serializeSelection(): { litegraph_fragment: number; nodeIds?: Array<string | number>; nodes: object[]; links: any[]; groups: object[] };
     /** inserts a fragment with fresh ids at pos (graph coordinates), one undo step */
     insertFragment(fragment: { nodes: object[]; links?: any[]; groups?: object[] }, pos?: ArrayLike<number>, options?: { select?: boolean; connectUnselected?: boolean; references?: ReferenceMaps }): { nodes: LGraphNode[]; groups: LGraphGroup[]; skipped: string[] };
     /** wraps the selection in a new group, one undo step */

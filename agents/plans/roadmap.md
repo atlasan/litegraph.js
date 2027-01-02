@@ -47,7 +47,7 @@ Later: breakpoints in the runner (FLW-16, phase 4), the older demos rebuilt with
 
 ### Recent tracks
 
-**Layout and organization** (2027-01-01, `LG/dev_layout_organization`) implements the first [cards](2027-01-01-layout-organization.md) for scoped arrangement, alignment, automatic placement and previews of new spatial groups. Fixed nodes stay out of snapping, movement and history. Later cards cover per-group persistent membership, recursive layout, configurable restructuring and Jump paths. [Audit](../audits/2027-01-01-layout-organization.md) · [Guide](../../docs/guide.md#layout-and-the-node-palette)
+**Layout and organization** (2027-01-01, `LG/dev_layout_organization`) implements the first [cards](2027-01-01-layout-organization.md) for scoped arrangement, alignment, automatic placement and previews of new spatial groups. Fixed nodes stay out of snapping, movement and history. [Group membership](../executions/2027-01-02-group-membership.md) adds spatial and persistent modes per frame with previewed conversions and transfers. Later cards cover recursive layout, configurable restructuring and Jump paths. [Audit](../audits/2027-01-01-layout-organization.md) · [Guide](../../docs/guide.md#layout-and-the-node-palette)
 
 **Always mode and default modes (2027-01-01), done:** values that an event changes show at once in new graphs, and every built-in node starts in the mode that suits it ([decision 0018](../memories/decisions/0018-when-held-values-show.md), [record](../executions/2027-01-01-always-mode-and-default-modes.md)).
 

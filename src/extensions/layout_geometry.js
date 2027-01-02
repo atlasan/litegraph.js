@@ -6,16 +6,8 @@ const intersects = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] &&
     a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 const shiftedBox = (box, [dx, dy] = [0, 0]) => [box[0] + dx, box[1] + dy, box[2], box[3]];
 
-// Match LGraphGroup.recomputeInsideNodes without changing a live group's drag caches.
-function inFrame(group, item, box) {
-    if (isFrame(item)) return LiteGraph.isBoundingInsideRectangle(box, ...group);
-    if (!item.getBounding) return LiteGraph.isInsideRectangle(box[0], box[1], ...group);
-    return LiteGraph.overlapBounding(group, box, -LiteGraph.LGraphGroup.opts.inclusion_distance);
-}
-
 export function layoutMembers(graph, frame) {
-    return [...graph._nodes, ...graph._groups, ...graph.reroutes.values()].filter(item =>
-        item !== frame && inFrame(frame._bounding, item, item.getBounding?.() ?? item.pos));
+    return frame.getMembers();
 }
 
 /**
@@ -66,9 +58,11 @@ export function findLayoutSpace(canvas, node) {
     const box = node.getBounding();
     const obstacles = graph._nodes.filter(other => other !== node).map(other => other.getBounding());
     const parents = [], outside = [];
+    const resolved = LiteGraph.LGraphGroup.resolveMembership(graph);
     for (const group of graph._groups) {
-        if (LiteGraph.isPositionLocked(group)) obstacles.push(group._bounding);
-        else if (inFrame(group._bounding, node, box)) {
+        if (resolved.isLocked(group)) obstacles.push(group._bounding);
+        else if (resolved.members(group).has(node)) {
+            if (group.membership === "persistent") continue;
             const [x, y, w, h] = group._bounding;
             const title = canvas.getGroupTitleHeight(group);
             parents.push([x, y + title, w, h - title]);
@@ -92,16 +86,17 @@ export function findLayoutSpace(canvas, node) {
 /** Collapse each outermost selected frame to one engine box. Never move a member twice. */
 export function layoutUnits(graph, items) {
     const frames = items.filter(isFrame);
-    const roots = frames.filter(f => !frames.some(other => other !== f && inFrame(other._bounding, f, f._bounding)));
+    const resolved = LiteGraph.LGraphGroup.resolveMembership(graph);
+    const roots = frames.filter(f => !frames.some(other => resolved.members(other).has(f)));
     const owners = new Map();
     const units = [];
     for (const item of [...roots, ...items.filter(n => !isFrame(n))]) {
         if (owners.has(item)) continue;
-        const members = isFrame(item) ? [item, ...layoutMembers(graph, item)] : [item];
+        const members = isFrame(item) ? [item, ...resolved.members(item)] : [item];
         if (members.some(m => owners.has(m))) return null;
         const unit = { item, members, box: item.getBounding(), id: "box" + units.length };
         for (const member of members) owners.set(member, unit);
-        if (!members.some(m => LiteGraph.isPositionLocked(m))) units.push(unit);
+        if (!members.some(resolved.isLocked)) units.push(unit);
     }
     return units;
 }
@@ -130,12 +125,15 @@ export function layoutOffsets(graph, units, positions) {
     const moving = new Set(units.flatMap(u => u.members));
     const occupied = graph._nodes.filter(node => !moving.has(node)).map(node => node.getBounding());
     const frames = graph._groups.filter(group => !moving.has(group));
+    const resolved = LiteGraph.LGraphGroup.resolveMembership(graph);
     const moves = new Map();
     for (const { id, item, box, members } of units) {
         const request = [Math.round(positions[id][0] + origin[0]), Math.round(positions[id][1] + origin[1]), box[2], box[3]];
         const parents = [], obstacles = occupied.slice();
         for (const frame of frames) {
-            (inFrame(frame._bounding, item, box) ? parents : obstacles).push(frame._bounding);
+            const inside = resolved.members(frame).has(item);
+            if (inside && frame.membership === "persistent") continue;
+            (inside ? parents : obstacles).push(frame._bounding);
         }
         const next = freeBox(request, obstacles, parents);
         if (!next) return null;
@@ -164,17 +162,16 @@ export function layoutFits(graph, moves) {
         const before = item.getBounding?.() ?? item.pos;
         boxes.set(item, { before, after: shiftedBox(before, moves.get(item)) });
     }
+    const before = LiteGraph.LGraphGroup.resolveMembership(graph);
+    const after = LiteGraph.LGraphGroup.resolveMembership(graph, new Map([...boxes].map(([item, b]) => [item, b.after])));
     for (const group of graph._groups) {
-        const frame = boxes.get(group);
-        for (const [item, box] of boxes) {
-            if (group === item || (!moves.has(group) && !moves.has(item))) continue;
-            const inside = inFrame(frame.before, item, box.before);
-            if (inside !== inFrame(frame.after, item, box.after)) return false;
-            if (inside && LiteGraph.isPositionLocked(group) && moves.has(item)) return false;
-        }
+        const original = before.members(group), proposed = after.members(group);
+        if (original.size !== proposed.size) return false;
+        const locked = before.isLocked(group);
+        for (const item of original) if (!proposed.has(item) || (locked && moves.has(item))) return false;
     }
     for (const [item, delta] of moves) {
-        if (!delta.every(Number.isFinite) || LiteGraph.isPositionLocked(item)) return false;
+        if (!delta.every(Number.isFinite) || before.isLocked(item)) return false;
         if (!LiteGraph.LGraphCanvas.isNodeItem(item)) continue;
         const box = boxes.get(item);
         for (const other of graph._nodes) {
@@ -189,8 +186,9 @@ export function layoutFits(graph, moves) {
 /** Find unambiguous chains and disconnected cycles. Stop at shared sources and joins. */
 export function suggestLayoutGroups(graph, selection) {
     const nodes = selection.length ? selection : graph._nodes;
-    const eligible = new Set(nodes.filter(n => LiteGraph.LGraphCanvas.isNodeItem(n) && !LiteGraph.isPositionLocked(n) &&
-        !graph._groups.some(group => inFrame(group._bounding, n, n.getBounding()))));
+    const resolved = LiteGraph.LGraphGroup.resolveMembership(graph);
+    const eligible = new Set(nodes.filter(n => LiteGraph.LGraphCanvas.isNodeItem(n) && !resolved.isLocked(n) &&
+        !graph._groups.some(group => resolved.members(group).has(n))));
     const adjacency = new Map(graph._nodes.map(n => [n, { inputs: new Set(), outputs: new Set() }]));
     for (const link of Object.values(graph.links)) {
         const a = graph.getNodeById(link.origin_id), b = graph.getNodeById(link.target_id);
@@ -234,13 +232,13 @@ export function suggestLayoutGroups(graph, selection) {
             graph._groups.some(frame => intersects(box, frame._bounding)) ||
             suggestions.some(s => intersects(box, s.group._bounding))) continue;
         // Spatial frames also carry reroutes. Only enclose points internal to this branch.
-        const points = new Set([...graph.reroutes.values()].filter(point => inFrame(box, point, point.pos)));
+        const points = new Set([...graph.reroutes.values()].filter(point => LiteGraph.isInsideRectangle(...point.pos, ...box)));
         if (points.size) {
             let shared = false;
             for (const link of Object.values(graph.links)) {
                 if (link.parentId == null) continue;
                 for (const point of graph.getRerouteChain(link)) {
-                    if (!inFrame(box, point, point.pos)) continue;
+                    if (!LiteGraph.isInsideRectangle(...point.pos, ...box)) continue;
                     if (!members.has(graph.getNodeById(link.origin_id)) || !members.has(graph.getNodeById(link.target_id))) shared = true;
                     points.delete(point);
                 }

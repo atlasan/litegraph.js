@@ -364,3 +364,148 @@ test('canvas menu providers can use a host context without selection fields', ()
     expect(menu.find(item => item?.id === 'litegraph.layout.arrange')?.content).toBe('Find space');
     expect(errors).not.toHaveBeenCalled();
 });
+
+test('persistent membership wins over overlapping spatial frames, even outside the owner', () => {
+    const a = add(100, 100), b = add(600, 100);
+    const owner = frame(a), other = frame(a);
+    expect(owner.serialize().litegraphMembers).toBeUndefined();
+    seed();
+    const count = history();
+    expect(owner.setMembership('persistent')).toBe(true);
+    expect(owner.setMembership('persistent')).toBe(false);
+    expect(history()).toBe(count + 1);
+    expect(other.getMembers()).toEqual([]);
+    graph.actionHistoryBack();
+    expect(graph._groups.map(group => group.getMembers().length)).toEqual([1, 1]);
+    graph.actionHistoryForward();
+    const [saved, spatial] = graph._groups;
+    const node = graph.getNodeById(a.id), replacement = graph.getNodeById(b.id);
+    node.pos = [800, 200];
+    replacement.pos = [100, 100];
+    expect(saved.getMembers()).toEqual([node]);
+    expect(spatial.getMembers()).toEqual([replacement]);
+    saved.extra_fields.locked = true;
+    expect(LiteGraph.isPositionLocked(node)).toBe(true);
+    expect(LiteGraph.isPositionLocked(replacement)).toBe(false);
+    expect(spatial.setMembership('persistent', [node])).toBe(false);
+    saved.extra_fields.locked = false;
+    spatial.setNodesMode(LiteGraph.NEVER);
+    expect(node.mode).toBe(LiteGraph.ALWAYS);
+    expect(replacement.mode).toBe(LiteGraph.NEVER);
+    expect(saved.setMembership('spatial')).toBe(true);
+    expect(saved.getMembers()).toEqual([replacement]);
+    expect(saved.serialize().litegraphMembers).toBeUndefined();
+});
+
+test('persistent nested groups and points survive reload and fragment remapping without claiming originals', () => {
+    const a = add(100, 100), b = add(500, 100);
+    const point = graph.addReroute([350, 100], a.connect(0, b, 0));
+    const child = frame(a), parent = frame(child, b);
+    child.setMembership('persistent');
+    parent.setMembership('persistent');
+    expect(new Set(parent.getMembers(true))).toEqual(new Set([child, b, point]));
+    expect(child.setMembership('persistent', [parent])).toBe(false);
+    a.pos = [1200, 100];
+    const loaded = new LGraph();
+    loaded.configure(JSON.parse(JSON.stringify(graph.serialize())));
+    expect(loaded._groups[1].getMembers()).toHaveLength(4);
+    canvas.selectNodes([a, b]);
+    canvas.selectItem(child, true);
+    canvas.selectItem(parent, true);
+    const copy = graph.insertFragment(canvas.serializeSelection(), [2000, 0]);
+    expect(copy.groups[0].getMembers()).toEqual([copy.nodes[0]]);
+    const members = copy.groups[1].getMembers();
+    expect(members).toHaveLength(4);
+    expect(members.some(item => parent.getMembers().includes(item))).toBe(false);
+    graph.remove(a);
+    expect(child.serialize().litegraphMembers.nodes).toEqual([]);
+    canvas.selectItem(parent);
+    expect(graph.insertFragment(canvas.serializeSelection(), [0, 0]).groups[0].getMembers()).toEqual([]);
+});
+
+test('membership preview is silent until Apply and transfers only checked items', () => {
+    const a = add(100, 100), b = add(500, 100);
+    const source = frame(a), group = frame(b);
+    source.setMembership('persistent');
+    canvas.selectNodes([a]);
+    const before = [graph.revision, history()];
+    const open = () => {
+        cmd('membership', { group });
+        const panel = canvas.tool_panel;
+        const select = panel.querySelector('select[aria-label="Membership"]');
+        select.value = 'persistent';
+        select.onchange();
+        expect(panel.textContent).toContain('move from');
+        panel.querySelector('input[type=checkbox]:not(:checked)').click();
+        return panel.footer;
+    };
+    open().firstChild.click();
+    expect([graph.revision, history()]).toEqual(before);
+    expect(source.getMembers()).toEqual([a]);
+    open().lastChild.click();
+    expect(source.getMembers()).toEqual([]);
+    expect(new Set(group.getMembers())).toEqual(new Set([a, b]));
+    expect(history()).toBe(before[1] + 1);
+});
+
+test('persistent ancestors carry an outside member once and protect reroutes from dragging', () => {
+    const a = add(100, 100), b = add(700, 100);
+    const point = graph.addReroute([350, 100], a.connect(0, b, 0));
+    const child = frame(a, point), parent = frame(child);
+    child.setMembership('persistent');
+    a.pos = [1200, 100];
+    point.pos = [1100, 100];
+    parent.move(10, 0);
+    expect(pos(a)).toEqual([1210, 100]);
+    expect(pos(point)).toEqual([1110, 100]);
+    parent.extra_fields = { locked: true };
+    expect(LiteGraph.isPositionLocked(point)).toBe(true);
+    canvas.selectItem(point);
+    const before = [graph.revision, history()];
+    canvas.moveSelected(40, 0);
+    expect([graph.revision, history()]).toEqual(before);
+    expect(pos(point)).toEqual([1110, 100]);
+});
+
+test('load drops missing ids, duplicate owners and cycles deterministically', () => {
+    const a = add(100, 100);
+    const first = frame(a), second = frame(a);
+    const data = JSON.parse(JSON.stringify(graph.serialize()));
+    data.groups[0].litegraphMembers = { nodes: [a.id, a.id, 900], groups: [second.id] };
+    data.groups[1].litegraphMembers = { nodes: [a.id], groups: [first.id] };
+    graph.configure(data);
+    expect(graph._groups[0].getMembers()).toHaveLength(2);
+    expect(graph._groups[1].getMembers()).toEqual([]);
+    expect(graph._groups[0].serialize().litegraphMembers.nodes).toEqual([a.id]);
+});
+
+test('returning to spatial previews gains and losses and rejects stale changes', () => {
+    const inside = add(100, 100), outside = add(700, 100);
+    const group = frame(inside);
+    group.setMembership('persistent', [outside]);
+    cmd('membership', { group });
+    const panel = canvas.tool_panel;
+    const select = panel.querySelector('select[aria-label="Membership"]');
+    select.value = 'spatial';
+    select.onchange();
+    expect(panel.textContent).toContain('+ ' + inside.title);
+    expect(panel.textContent).toContain('− ' + outside.title);
+    const count = history();
+    outside.pos = [800, 200];
+    panel.footer.lastChild.click();
+    expect(group.membership).toBe('persistent');
+    expect(history()).toBe(count);
+});
+
+test('a pending mode restore protects a member against reassignment', () => {
+    const node = add(100, 100), group = frame(node);
+    group.setMembership('persistent');
+    canvas._applyGroupMode(group, LiteGraph.NEVER);
+    const count = history();
+    expect(group.setMembership('persistent', [])).toBe(false);
+    expect(history()).toBe(count);
+    canvas._applyGroupMode(group);
+    expect(node.mode).toBe(LiteGraph.ALWAYS);
+    expect(group.setMembership('persistent', [])).toBe(true);
+    expect(group.getMembers()).toEqual([]);
+});
