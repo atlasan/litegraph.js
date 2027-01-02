@@ -46,6 +46,7 @@ After the last breakpoint is removed, the time is that of the first row again.
 | Check | Result |
 |---|---|
 | `npm run check` | pass, in two runs: lint, builds, types and 2676 Jest; then 382 integration, package checks, browser smoke 55/55, execution parity 5/5. The first run stopped at a demo snapshot and a stale callbacks page, both updated |
+| Local CI, together with Layout | `Local-CI: pass bb5365f node22.23.4 jest 2702/2704 int 382/387 browser 55/55 execution parity 5/5 snapshot ok` |
 | Random graphs, 600 on the engine and compiled | The same results with breakpoints and steps as without |
 | Browser, example editor: the demo's steps, subgraph stop, reload, menus | pass |
 | Browser, nunuStudio: Play stops, Step, Resume, Live tab, Stop | pass |
