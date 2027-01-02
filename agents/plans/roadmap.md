@@ -1,6 +1,6 @@
 # Roadmap: waves
 
-> **Updated** 2027-01-02 · **Kind** roadmap · **Status** living; Waves 0–7 done; `LG/dev` holds 0.18.3-rc.7; `master` is at 0.18.3-rc.5 ([current priorities](#current-priorities))
+> **Updated** 2027-01-02 · **Kind** roadmap · **Status** living; Waves 0–7 done; 0.18.3-rc.7 is released: `LG/dev` and `master` hold it ([current priorities](#current-priorities))
 
 This is the single place for the current status of planned work.
 
@@ -36,7 +36,7 @@ Core dependency and upgrade policy: [decision 0010](../memories/decisions/0010-d
 
 Essentials, in order:
 
-1. **Finish 0.18.3.** rc.5 is in `master` (`a87f5564`, [PR #14](https://github.com/atlasan/litegraph.js/pull/14), 2026-12-30). [rc.7](../executions/2027-01-02-release-rc7.md) has all the work after it, replaces rc.6 and passes the full local CI; its pull request to `master` ([PR #16](https://github.com/atlasan/litegraph.js/pull/16)) waits for the user. The launcher still needs a check on Windows and macOS (M7).
+1. **Finish 0.18.3.** [rc.7](../executions/2027-01-02-release-rc7.md) is in `master` and tagged `v0.18.3-rc.7` ([PR #16](https://github.com/atlasan/litegraph.js/pull/16), 2027-01-02). The launcher still needs a check on Windows and macOS (M7).
 2. **Accepted work:** the list decided on 2026-12-30 is done. What comes next is a choice from the lines below.
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
@@ -103,7 +103,6 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| REL-1 | Merge the rc.7 pull request ([PR #16](https://github.com/atlasan/litegraph.js/pull/16)) into `master` and tag `v0.18.3-rc.7`? | Yes, after a look at the changed defaults in [CHANGES](../../CHANGES.md) | Finishing 0.18.3 |
 | FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
 
 **Allow a removal**

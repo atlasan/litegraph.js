@@ -7,7 +7,7 @@ This page takes you from install to a running graph, in the browser and in Node.
 Install from this fork's Git tag. The installed package name remains `@litegraph/litegraph` for imports.
 
 ```sh
-npm install --ignore-scripts 'git+https://github.com/atlasan/litegraph.js.git#v0.18.3-rc.5'
+npm install --ignore-scripts 'git+https://github.com/atlasan/litegraph.js.git#v0.18.3-rc.7'
 ```
 
 For a local release tarball, use `npm install --ignore-scripts ./litegraph-litegraph-0.18.3-rc.7.tgz`.
