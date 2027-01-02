@@ -41,7 +41,7 @@ Essentials, in order:
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
-Quality of life: the mixed-selection inspector (Q5), presets and settings profiles (Q3), the Problems panel and the execution trace (Q7) are done ([record](../executions/2026-12-30-tool-panels-and-trace.md)). Next is the flow debugger (FLW-16): breakpoints and stepping, whose implementation was deferred by the user.
+Quality of life: the mixed-selection inspector (Q5), presets and settings profiles (Q3), the Problems panel and the execution trace (Q7) are done ([record](../executions/2026-12-30-tool-panels-and-trace.md)). Next is the flow debugger (FLW-16): breakpoints and stepping ([plan](2027-01-02-flow-debugger.md), proposed).
 
 Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
@@ -101,7 +101,7 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 
 | ID | Question | Recommendation | Unblocks |
 |---|---|---|---|
-| FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
+| FLW-16 | Three choices in the [flow debugger plan](2027-01-02-flow-debugger.md): where it stops, events while paused, where breakpoints are kept | Stop after the chain with the values kept; hold events; keep breakpoints on this computer | Flow debugger |
 
 **Allow a removal**
 
