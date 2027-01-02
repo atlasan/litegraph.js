@@ -360,6 +360,7 @@ The tables are generated from the event maps in `src/litegraph.d.cts` (`LiteGrap
 | `subgraph-opened` | `{ graph: LGraph; parent: LGraph \| null }` |  |
 | `subgraph-closed` | `{ graph: LGraph; subgraph: LGraph; node: LGraphNode \| null }` |  |
 | `canvas-graph-changed` | `{ graph: LGraph \| null; previous: LGraph \| null }` | the viewport attached to, switched to, or detached from a graph |
+| `debug-paused` | `{ moment: DebugMoment }` | the flow debugger shows a stop on this canvas: a host may bring it to the front |
 | `selection-changed` | `{ nodes: LGraphNode[]; items: Array<LGraphNode \| LGraphGroup \| Reroute \| LLink>; reason: SelectionChangeReason }` |  |
 | `selection-copied` | `{ fragment: object }` | the selection was copied to LiteGraph's clipboard (serializeSelection) |
 | `graph-text-dropped` | `{ text: string; name: string; pos: [number, number] }` | a dropped .json or .txt file was read, before it is opened; preventDefault() skips opening it |

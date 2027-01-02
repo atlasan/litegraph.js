@@ -3,6 +3,12 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **Breakpoints.** Press F9 on a node: when it runs, the graph pauses and the Trace panel shows what it was given and gave. Step, continue, walk through what ran, stop only on a condition, watch a slot. [Guide](docs/guide.md#breakpoints-pause-and-step) · [Record](agents/executions/2027-01-02-flow-debugger.md)
+  * It stops after the event or step the node ran in, so order and results do not change. Events that come meanwhile wait. Breakpoints stay on this computer. Each of these is a setting under `LiteGraph.Debug`.
+  * In code, without a canvas: `ExecutionDebugger`. It costs nothing until there is a breakpoint or a watch.
+  * For hosts: breakpoints stop the copy a host runs; `graph.debugStep`, `LiteGraph.runHostFrame` and the canvas event `debug-paused`.
+  * `ExecutionTrace` can record values: `values` and `order`. Its titles are those the canvas shows, such as “A + B”.
+* Showing a node from the Trace or Problems panel puts it beside the panel and not behind it. `canvas.revealNodes(nodes, {area})`.
 * **[Layout](docs/guide.md#layout-and-the-node-palette)** arranges a selection or the contents of a frame, aligns centers, distributes gaps and previews suggested groups. A new node finds free space on overlap by default. Switch this off in Options or use Find space on demand.
 * **Fixed nodes stay put.** Pinned and locked nodes no longer initiate alignment, attract guides or create changes and undo steps when a move is blocked.
 

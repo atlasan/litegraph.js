@@ -29,6 +29,7 @@ import { OperatorFamily, OperatorNode } from "./operators.js";
 import { NodeProfiles } from "./profiles.js";
 import { ExecutionState } from "./executionstate.js";
 import { ExecutionTrace } from "./executiontrace.js";
+import { ExecutionDebugger } from "./executiondebugger.js";
 import { ExecutionEngine, FixedStepper } from "./execution.js";
 import { StepPacer } from "./steppacer.js";
 import { LinkRouterRegistry, LinkStyleRegistry, RenderLink } from "./linkrender.js";
@@ -224,6 +225,8 @@ export class LiteGraphClass {
     _legacy_flags_assigned = new Set(); // flags a project assigned: the default execution model resolves to "legacy"
     _default_execution_model = "ancestors";
     _default_execution_model_set = false;
+    _debug_gate = null; // runtime: what the engine asks while a debugger is active (src/executiondebugger.js)
+    _host_frames = 0; // runtime: nesting of runHostFrame
     _dispatch_depth = 0; // runtime: nesting of runStep and event entry points (node-error reporting)
     registered_node_types = {}; // nodetypes by string
     node_types_by_file_extension = {}; // used for dropping files in the canvas
@@ -383,6 +386,7 @@ export class LiteGraphClass {
         Object.setPrototypeOf(OperatorNode.prototype, LGraphNode.prototype);
         this.ExecutionState = ExecutionState;
         this.ExecutionTrace = ExecutionTrace;
+        this.ExecutionDebugger = ExecutionDebugger;
         this.ExecutionEngine = ExecutionEngine;
         this.FixedStepper = FixedStepper;
         this.StepPacer = StepPacer;
@@ -446,6 +450,23 @@ export class LiteGraphClass {
         const previous = ListenerList.tap;
         ListenerList.tap = typeof fn === "function" ? fn : null;
         return previous;
+    }
+
+    /**
+     * Runs what belongs to one frame of a host, such as several graphs, or `runPhase` and then `step()`.
+     * A debugger pauses after it and not between its parts, so that no part of the frame is skipped.
+     * @template T
+     * @param {() => T} run synchronous
+     * @returns {T} what `run` returns
+     */
+    runHostFrame(run) {
+        this._host_frames++;
+        try {
+            return run();
+        } finally {
+            this._host_frames--;
+            if (this._debug_gate && !this._host_frames && !this._dispatch_depth) this._debug_gate.settle();
+        }
     }
 
     /** dispatch only when someone listens (no allocation otherwise) */

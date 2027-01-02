@@ -135,7 +135,10 @@ export class CallbackHandler {
      */
     static run(owner, handler, name, opts, args, untapped) {
         if (ListenerList.tap !== null && !untapped && !ListenerList.tapping) {
-            const tap = ListenerList.tap, start = ListenerList.now();
+            const tap = ListenerList.tap;
+            const begun = tap.before ? ListenerList.begin(tap, owner, name, args) : undefined;
+            if (begun !== undefined) handler ??= owner._cb_handler ?? null; // it may have given the host its first handler
+            const start = ListenerList.now();
             let error = null;
             try {
                 return CallbackHandler.run(owner, handler, name, opts, args, true);
@@ -143,7 +146,7 @@ export class CallbackHandler {
                 error = thrown;
                 throw thrown;
             } finally {
-                ListenerList.report(tap, owner, name, "hook", start, error);
+                ListenerList.report(tap, owner, name, "hook", start, error, begun);
             }
         }
         const def_cb = typeof opts?.def_cb === "function" ? opts.def_cb : null;

@@ -41,9 +41,9 @@ Essentials, in order:
 
 Everything that waits for a person is in one table: [Waiting for you](#waiting-for-you).
 
-Quality of life: the mixed-selection inspector (Q5), presets and settings profiles (Q3), the Problems panel and the execution trace (Q7) are done ([record](../executions/2026-12-30-tool-panels-and-trace.md)). Next is the flow debugger (FLW-16): breakpoints and stepping, whose implementation was deferred by the user.
+Quality of life: the mixed-selection inspector (Q5), presets and settings profiles (Q3), the Problems panel and the execution trace (Q7) are done ([record](../executions/2026-12-30-tool-panels-and-trace.md)). The flow debugger (FLW-16) is done: breakpoints, conditions, watches, pause and step ([record](../executions/2027-01-02-flow-debugger.md)).
 
-Later: movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
+Later: breakpoints in the runner (FLW-16, phase 4), the older demos rebuilt with the default modes of decision 0018, movable panels (Q9), keyboard and screen-reader access (Q6), touch gestures (X-09), visual fixtures (Q10), full pack enable and disable (Q8), the compiled runner ([track B](2026-12-23-native-compilation.md)), Unreal write-back (needs a person with UE5). M5 stays deferred.
 
 ### Recent tracks
 
@@ -98,12 +98,6 @@ The only list of blocked work. Every row has the same four parts, and the recomm
 | I2 | Does Ctrl+V import work in Chromium? | Paste one Node-RED flow in the editor | Closes interop I2 |
 | C4 | Does Unreal Engine 5 accept a Blueprint written here? | Needs a person with UE5; stays experimental until then | Unreal write-back |
 | C8 | Does a workflow built here run in a real ComfyUI? | Load your `/object_info` in `apps/compat/`, build one workflow and queue it | Removes the untested note on ComfyUI |
-
-**Choose what comes next**
-
-| ID | Question | Recommendation | Unblocks |
-|---|---|---|---|
-| FLW-16 | Build breakpoints and stepping, which you deferred? | After the candidate; the execution trace is its base | Flow debugger phases 2 to 4 |
 
 **Allow a removal**
 
@@ -461,7 +455,7 @@ Open: [native Windows and macOS wrapper smoke checks](2026-11-27-pipeline-priori
 - **`graph_status` extension:** the execution model chip, with a menu to switch the model and to start or stop.
 - **Editor:** both are on.
 
-**D, debugger (deferred):** a research record and the FLW-16 card.
+**D, debugger (deferred):** a research record and the FLW-16 card. Built 2027-01-02 in its first form ([record](../executions/2027-01-02-flow-debugger.md)).
 
 ## Human feedback usability track
 
