@@ -1365,6 +1365,8 @@ export class LGraphNode {
      */
     _dispatchEvent(run) {
         if (this.graph?.getExecutionBlockReason()) return;
+        // a debugger that paused the graph may keep an event from outside for later
+        if (LiteGraph._debug_gate && !(LiteGraph._dispatch_depth > 0) && LiteGraph._debug_gate.holds(this, run)) return;
         // starting work by hand while the graph is stopped; the timers and events of a running graph go on
         if (LiteGraph.profiles?.active && this.graph?.rootGraph.status !== LiteGraph.LGraph.STATUS_RUNNING && !LiteGraph.profiles.permits("trigger", this.graph)) return;
         LiteGraph._dispatch_depth = (LiteGraph._dispatch_depth || 0) + 1;
@@ -1385,6 +1387,7 @@ export class LGraphNode {
         } finally {
             LiteGraph._dispatch_depth--;
             ExecutionEngine._scope = outerScope;
+            if (LiteGraph._debug_gate && !LiteGraph._dispatch_depth) LiteGraph._debug_gate.settle();
         }
     }
 

@@ -1,6 +1,6 @@
 // The Node full bundle also exports the optional browser editor and extensions.
 export * from './litegraph.full.cjs';
-import { ExecutionTrace, LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition, PanelElement, SettingDefinition, SettingsRegistry } from './litegraph.cjs';
+import { ExecutionDebugger, ExecutionTrace, LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition, PanelElement, SettingDefinition, SettingsRegistry } from './litegraph.cjs';
 export declare class Editor {
     constructor(containerId: string, options?: { skip_livemode?: boolean; skip_maximize?: boolean; miniwindow?: boolean; skip_persistence?: boolean; skip_autosave?: boolean; draft_storage?: DraftStorage; skip_palette?: boolean });
     autosave?: DraftAutosave;
@@ -77,6 +77,10 @@ export declare function registerExtension_problems(canvas?: LGraphCanvas): void;
 export declare const problemsExtension: ExtensionDefinition;
 export declare function registerExtension_executionTrace(canvas?: LGraphCanvas): void;
 export declare const executionTraceExtension: ExtensionDefinition;
+export declare function registerExtension_flowDebugger(canvas?: LGraphCanvas): void;
+export declare const flowDebuggerExtension: ExtensionDefinition;
+/** the debugger the editor uses for a document; `create: false` returns null when it has none yet */
+export declare function documentDebugger(graph: LGraph, options?: { create?: boolean }): ExecutionDebugger | null;
 /** what the panel for several selected items calls an item; null for a wire */
 export declare function selectionItemKind(item: unknown): "node" | "group" | "reroute" | null;
 /** A field of that panel (see registerSelectionField). */

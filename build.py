@@ -93,7 +93,9 @@ lib_js_files = [
     "./src/namedevents.js",
     "./src/profiles.js",
     "./src/executionstate.js",
+    "./src/tracevalues.js",
     "./src/executiontrace.js",
+    "./src/executiondebugger.js",
     "./src/linkrender.js",
     "./src/minimap.js",
     "./src/layout.js",
@@ -168,6 +170,7 @@ lib_extensions_files = [
     "./src/extensions/settings_profiles.js",
     "./src/extensions/problems.js",
     "./src/extensions/execution_trace.js",
+    "./src/extensions/flow_debugger.js",
     "./src/extensions/comfy_interop.js",
     "./src/extensions/bundled.js",
 ]
@@ -288,7 +291,7 @@ js_files_lists.append({
 })
 
 # Core exports the extension sources import from other modules.
-EXTENSION_CORE_IMPORTS = ["LiteGraph", "ExecutionTrace", "LinkConnector", "PanelBuilder", "PanelHost", "SubgraphDefs"]
+EXTENSION_CORE_IMPORTS = ["LiteGraph", "ExecutionTrace", "ExecutionDebugger", "LinkConnector", "PanelBuilder", "PanelHost", "SubgraphDefs"]
 
 
 def make_extensions_module(path, core):
@@ -296,12 +299,19 @@ def make_extensions_module(path, core):
     with open(path, "r", encoding="utf-8") as f:
         data = f.read()
     data = re.sub(r'^registerExtension_\w+\(\);\s*$', '', data, flags=re.MULTILINE)
+    # the concatenation dropped the sources' own imports: what they take from the core has to be in the list
+    for source in lib_extensions_files:
+        with open(source, "r", encoding="utf-8") as f:
+            imports = re.findall(r'^import\s+\{([^}]*)\}\s+from\s+"\.\./[^"]*";', f.read(), flags=re.MULTILINE)
+        for name in ",".join(imports).split(","):
+            if name.strip() and name.strip() not in EXTENSION_CORE_IMPORTS:
+                raise ValueError(f"{source} imports {name.strip()} from the core: add it to EXTENSION_CORE_IMPORTS and export it")
     header = f'import {{ {", ".join(EXTENSION_CORE_IMPORTS)} }} from "{core}";\n'
     with open(path, "w", encoding="utf-8") as f:
         f.write(header + data)
 
 # Shared by the modules, the node files or the extensions only: their exports stay out of the bundles' public API.
-INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js", "./src/extensions/tool_panel.js", "./src/extensions/layout_geometry.js"]
+INTERNAL_MODULES = ["./src/nodes/datanodes.js", "./src/historyshare.js", "./src/tracevalues.js", "./src/extensions/tool_panel.js", "./src/extensions/layout_geometry.js"]
 
 def concatenate_js_files(js_files, output_filename, output_folder, remove_imports=False):
     concatenated_data = "" #"// readable version\n"

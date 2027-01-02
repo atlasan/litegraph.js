@@ -28,7 +28,7 @@ import { LiteGraph } from "./litegraph.js";
 /** reasons carried by `event-dropped {node, path, reason, setting?}` */
 export const EVENT_DROP_REASONS = Object.freeze([
     "reentry", "refreshing", "no-handler", "mode", "stopped-queue", "max-passes", "max-depth", "cycle", "once-per-frame",
-    "no-event", "unbound",
+    "no-event", "unbound", "paused",
 ]);
 
 const NO_ORIGINS = Object.freeze([]);

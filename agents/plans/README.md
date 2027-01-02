@@ -4,8 +4,8 @@ What will change, and its status. What exists today is in [docs/](../../docs/) a
 
 **Start here:** the [roadmap](roadmap.md) has the current waves, the branch model and the open decisions.
 
+- 2027-01-02: [Flow debugger: breakpoints, pause and step](2027-01-02-flow-debugger.md) — built: it stops after the chain, holds events meanwhile and keeps breakpoints on this computer.
 - 2027-01-01 · [Layout and organization](2027-01-01-layout-organization.md) — placement, scoped arrangement, alignment and suggested groups, with later hierarchy cards.
-
 - 2026-12-31: [Performance suite: the same jobs as plain code and as graphs](2026-12-31-plain-code-comparison.md) — in progress; five of eleven jobs and compiled Math nodes done; a warning for loops done; more jobs, a cost curve, a cheaper check for edits and cheaper loop rounds proposed.
 - 2026-12-30: [Performance: what to do next](2026-12-30-performance-next.md) — in progress; the first fixes are done, step rates, a spare worker and compile scopes too; cached node pictures a prototype.
 - 2026-12-25: [Compatibility editor and foreign node packs](2026-12-25-compatibility-editor-and-packs.md) — C1 to C3, C8 and part of C4 done, the rest proposed; palettes made from a host's own node list, an editor page for other hosts' graphs, Unreal write-back, and Node-RED packs running in the runner.

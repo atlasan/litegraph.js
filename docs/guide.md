@@ -595,7 +595,7 @@ class Player {
     - `edges`: arrows without labels on the line between title and body, at both ends; on a vertical node (`horizontal` slots), `onTrigger` above the pin and `onExecuted` at the bottom in the same column. The other slots keep their rows.
     - Your own layout: `LiteGraph.registerExecSlotLayout(name, {normal, vertical})`, where each slot is `{x, y, dx, dy, dir}`. Anchors are `left` / `center` / `right` / `pin` and `top` / `title` / `body` / `middle` / `bottom`; offsets are in canvas units or `"N%"`. `LiteGraph.exec_slot_layout`, `node.exec_slot_layout` or a class's static `exec_slot_layout` pick one.
 - **Subgraphs:** an event entering a subgraph node sees fresh interface data, and a subgraph node in any mode but NEVER delivers its inner events (bounded by `LiteGraph.Execution.MaxEventPasses` and `LiteGraph.subgraph_max_depth`).
-- **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`, `no-event`, `unbound` ([events by name](#events-by-name)).
+- **Refused events** emit `event-dropped {node, path, reason, setting?, message}` on the root graph (when someone listens) and warn once per node: `reentry`, `refreshing`, `no-handler`, `mode` (a NEVER target), `stopped-queue`, `max-passes`, `max-depth` (`LiteGraph.Execution.MaxEventDepth`, 256), `cycle`, `once-per-frame`, `no-event`, `unbound` ([events by name](#events-by-name)). `paused` is an event refused while a debugger had paused the graph.
 - **Errors** in an event chain outside a step are reported like errors in a step (`node-error` with the path, an `error` state); outside `legacy` they are rethrown only when `LiteGraph.throw_errors`.
 
 Built-in `events/*` nodes delay, count, filter and sequence events. New Sequence nodes use a compact left-to-right layout with two inputs and two outputs. They add a spare as each side fills, trim unused trailing automatic slots and fire connected outputs in slot order. Open **Sequence options** from the node menu to switch to top-to-bottom, turn automatic slots off, or add a manual port.
@@ -637,7 +637,44 @@ trace.entries(); // the last 500 calls: { seq, kind, path, scope, depth, start, 
 - `kind` is `execute`, `action`, or `dropped` for a run the execution rules refused, with the `reason`. `dropped: false` leaves those out.
 - It costs nothing until `start()`. While it records, every hook in the process is timed, so read the times as a comparison between nodes.
 - **A host that runs a copy** of the document, as an engine's Play does, sets `graph.isRunningCopy = (other) => boolean` on the edited root graph. The trace then records the copy too, under the same paths. It asks once per graph and recording. Refused calls of a copy count from its first run or event on. `copies: false`, or the setting `LiteGraph.Trace.RunningCopies` for the panel, leaves copies out.
-- It uses the dispatch tap (`LiteGraph.setDispatchTap`) and passes on to a tap that was set before. Values are not recorded.
+- `values: 200` also keeps what each call was given and gave, as text of at most that many characters taken at that moment (`entry.values`). `order` on the trace numbers the calls in the order they began. Both are off by default.
+- It uses the dispatch tap (`LiteGraph.setDispatchTap`) and passes on to a tap that was set before.
+
+### Breakpoints, pause and step
+
+Select a node and press **F9**. When the node runs, the graph pauses, the canvas goes to the node and the [Trace panel](#panels) shows what the node was given and gave.
+
+- **It stops after the chain, not in it.** The step or event the node ran in finishes first. So order and results are those of a run without the debugger, and something a later node deleted is already gone. The values shown are those of the moment the node ran.
+- **Step** runs the event that waits longest, or else one step of the graph. **Continue** goes on. **Pause** stops without a breakpoint.
+- **Events that come meanwhile wait:** clicks, timers, messages. The setting `LiteGraph.Debug.EventsWhilePaused` can run or refuse them instead. This is only so when a debugger paused the graph; `graph.pause()` lets events through.
+- **Edit** at a breakpoint: stop every Nth time, only if an input equals, differs from, or is above or below a value, or log the values without stopping.
+- **Watch values**, in the menu of a slot, keeps the last values of that slot.
+- **Breakpoints stay on this computer,** by document, and are never in the saved file. `LiteGraph.Debug.KeepBreakpoints` can keep them in the document or only until the page closes. A document saved without an `id` gets one with its next save; until then they are lost when it is loaded again.
+- **A node that does not run does not stop.** That includes nodes a step skips because nothing changed. The Trace panel lists refused runs with the reason.
+- **Cost:** nothing without breakpoints and watches. With one, every call in the document is recorded, about 3 µs each. `LiteGraph.Debug.RecordValues` = `breakpoints` is faster.
+- The settings are `LiteGraph.Debug.*`. F5, F10 and F11 belong to the browser, so the other commands (`litegraph.debug.continue`, `.step`, `.pause`) come without a key: set your own in **Keyboard Shortcuts**.
+
+The same without a canvas:
+
+```js
+const debug = new ExecutionDebugger(graph);
+debug.addBreakpoint("3:7", { every: 10 });                                  // a node or its path, also in subgraphs
+debug.addBreakpoint(node, { when: { input: "B", is: "below", value: 1 } }); // or log: true
+debug.events.on("paused", ({ detail }) => console.log(detail.hit.path, detail.hit.inputs, detail.calls));
+debug.step();
+debug.resume();
+debug.detach(); // nothing stays installed
+```
+
+In the editor, `documentDebugger(graph)` gives the one the panel uses.
+
+**For a host that runs a copy** of the document (`graph.isRunningCopy`, above):
+- Breakpoints set in the editor stop the copy. Listen to `graph-paused` and `graph-resumed` on it to hold the rest of your scene.
+- `graph.debugStep = () => {…}` on the copy replaces the plain step, when a step of yours is more than one graph.
+- `LiteGraph.runHostFrame(() => {…})` makes several calls one frame, such as `runPhase` and then `step()`. The pause comes after the frame and never inside it.
+- The canvas that shows the stop emits `debug-paused`: bring its tab to the front there.
+
+The demo *Stop at a node and look* shows all of it.
 
 ### Essential nodes at a glance
 
@@ -1036,7 +1073,7 @@ Each edit is one undo step, and a drag (scrub, slider, colour picker) is one ste
 
 **Problems panel** (Alt+P): the errors, warnings and notes of the document, live. The → button shows the node, also inside a subgraph; some problems offer a fix. It lists `graph.diagnostics`, so what a host or pack reports there appears too. `LiteGraph.Problems.Show` sets the level, `LiteGraph.Problems.Highlight` the outlines on the canvas.
 
-**Trace panel** (Alt+T): press **Record** and run the graph to see which nodes ran, how often and how long, and the last calls in order. It stops when it closes. In an engine that runs a copy, it shows the copy if the host [says so](#tracing-a-run). See [Tracing a run](#tracing-a-run) for the same in code, and `LiteGraph.Trace.*` for its limits.
+**Trace panel** (Alt+T): press **Record** and run the graph to see which nodes ran, how often and how long, and the last calls in order. It stops when it closes. In an engine that runs a copy, it shows the copy if the host [says so](#tracing-a-run). See [Tracing a run](#tracing-a-run) for the same in code, and `LiteGraph.Trace.*` for its limits. With breakpoints it also shows the stop and its values ([guide](#breakpoints-pause-and-step)).
 
 **Options panel:** opened with "Options" in the canvas menu (`LiteGraph.showCanvasOptions`). It has three tabs:
 - **Graph:** the execution model, with help and document facts.

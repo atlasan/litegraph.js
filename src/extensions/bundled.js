@@ -16,6 +16,7 @@ import { nodePresetsExtension } from "./node_presets.js";
 import { settingsProfilesExtension } from "./settings_profiles.js";
 import { problemsExtension } from "./problems.js";
 import { executionTraceExtension } from "./execution_trace.js";
+import { flowDebuggerExtension } from "./flow_debugger.js";
 
 /**
  * The bundled editor extensions, in registration order. The `full` bundles and the source modules
@@ -40,6 +41,7 @@ export const BUNDLED_EXTENSIONS = [
     settingsProfilesExtension,
     problemsExtension,
     executionTraceExtension,
+    flowDebuggerExtension,
 ];
 
 /**

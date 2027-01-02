@@ -1,7 +1,7 @@
 // The editor extensions as an ES module over a core bundle (build/litegraph.extensions.js imports
 // build/litegraph.js; build/litegraph.extensions.mini.js imports build/litegraph.mini.js).
 // Loading it registers nothing: call registerBundledExtensions.
-import type { ExecutionTrace, LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition, PanelElement, SettingDefinition, SettingsRegistry } from "./litegraph.cjs";
+import type { ExecutionDebugger, ExecutionTrace, LGraph, LGraphNode, LGraphCanvas, ExtensionDefinition, PanelElement, SettingDefinition, SettingsRegistry } from "./litegraph.cjs";
 /** Registers the built-in extension once; a canvas argument is attached to the extension registry. */
 export declare function registerExtension_autoconnect(canvas?: LGraphCanvas): void;
 export declare function registerExtension_keyhelper(canvas?: LGraphCanvas): void;
@@ -23,6 +23,10 @@ export declare function registerExtension_problems(canvas?: LGraphCanvas): void;
 export declare const problemsExtension: ExtensionDefinition;
 export declare function registerExtension_executionTrace(canvas?: LGraphCanvas): void;
 export declare const executionTraceExtension: ExtensionDefinition;
+export declare function registerExtension_flowDebugger(canvas?: LGraphCanvas): void;
+export declare const flowDebuggerExtension: ExtensionDefinition;
+/** the debugger the editor uses for a document; `create: false` returns null when it has none yet */
+export declare function documentDebugger(graph: LGraph, options?: { create?: boolean }): ExecutionDebugger | null;
 /** what the panel for several selected items calls an item; null for a wire */
 export declare function selectionItemKind(item: unknown): "node" | "group" | "reroute" | null;
 /** A field of that panel (see registerSelectionField). */

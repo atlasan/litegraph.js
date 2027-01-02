@@ -93,7 +93,7 @@ These ideas recur across several areas, so each one also absorbs related area id
 | USE-39 | Desktop host template (WebView, Tauri or Electron) | P10 | app | M | adapt | seed |
 | USE-40 | Type rejection at connect time, with conversions | P10 | core | M | adapt | seed |
 | USE-41 | Fields: lazily evaluated per-element values | P2 | core | XL | ref | seed |
-| USE-42 | Breakpoints with value inspection (→ FLW-16) | P10 | runtime | L | ref | seed |
+| USE-42 | Breakpoints with value inspection (→ FLW-16) | P10 | runtime | L | ref | done: `ExecutionDebugger` and the flow debugger ([record](../executions/2027-01-02-flow-debugger.md)) |
 | USE-43 | Pinned test data per node | P8 | ext | M | ref | seed |
 | USE-44 | Live viewer in every node | P2 P4 | widget | L | ref | seed |
 | USE-45 | Two-way visual and text editing | P9 P10 | io | XL | ref | seed |
@@ -316,7 +316,7 @@ From the [execution flows](landscape/execution-flows.md) area and the [event flo
 | FLW-13 | Cook on demand: dirty propagation, cook only what an observed output needs, "needs cook" and "time dependent" badges | P2 P6 | core | L | ref | seed | Houdini, TouchDesigner; extends the Wave 6 memo |
 | FLW-14 | Loop pitfall lint: warn when a volatile source feeds a loop's count or collection | P9 | core | S | ref | promoted | UE ForEach pitfall; FLW-01 card; [plan](../plans/2026-11-25-call-scopes.md) |
 | FLW-15 | Functions vs macros: `graph/function` (one exec in, no latent nodes) against an inlined macro subgraph (several exec pins, latent allowed) | P3 P9 | core | M | ref | seed | Wave 3 subgraphs |
-| FLW-16 | Flow debugger: exec breakpoints, step, pin watches, animated exec wires, cook counts and times ([card](cards/FLW-16-flow-debugger.md)) | P10 P9 | ext | L | ref | investigated | USE-34, USE-42; [research](../memories/research/2026-11-23-flow-debugger.md) |
+| FLW-16 | Flow debugger: exec breakpoints, step, pin watches, animated exec wires, cook counts and times ([card](cards/FLW-16-flow-debugger.md)) | P10 P9 | ext | L | ref | part done ([record](../executions/2027-01-02-flow-debugger.md)) | USE-34, USE-42; [research](../memories/research/2026-11-23-flow-debugger.md) |
 | FLW-17 | Signature cache with a per-node fingerprint hook (NaN = always rerun) | P1 P6 | core | M | ref | seed | CFY-29; ComfyUI design, re-implemented |
 | FLW-18 | Lazy inputs: a node asks for an input only when it needs it | P1 P6 | core | M | ref | seed | ComfyUI, Blender lazy functions |
 | FLW-19 | Zones: paired frame nodes for loops, caches and per-frame state | P2 P3 | ext | L | ref | seed | Blender zones, vvvv regions |

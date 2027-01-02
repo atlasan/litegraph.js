@@ -521,6 +521,8 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     GraphInput: typeof GraphInput;
     GraphOutput: typeof GraphOutput;
     CallbackHandler: typeof CallbackHandler;
+    /** runs what belongs to one frame of a host (several graphs, or runPhase and step): a debugger pauses after it, not inside */
+    runHostFrame<T>(run: () => T): T;
     /**
      * Sets the process-wide dispatch tap (null removes it): called after every hook dispatch and
      * typed event dispatch. Dispatches made inside the tap are not reported. Returns the previous tap.
@@ -528,6 +530,7 @@ export interface LiteGraphAPI extends CallbackHost<LiteGraphHooks> {
     setDispatchTap(tap: DispatchTap | null): DispatchTap | null;
     ExecutionState: typeof ExecutionState;
     ExecutionTrace: typeof ExecutionTrace;
+    ExecutionDebugger: typeof ExecutionDebugger;
     RenderLink: typeof RenderLink;
     /** link routers by name: "spline", "linear", "straight", and registered ones */
     linkRouters: LinkRouterRegistry;
@@ -1020,6 +1023,8 @@ export declare class LGraph {
     readonly rootGraph: LGraph;
     /** set by a host that runs a copy of this document: says whether another root graph is such a copy. Execution traces then record it too. */
     isRunningCopy?: (other: LGraph) => boolean;
+    /** set by a host whose step is more than `runStep`: ExecutionDebugger.step() calls it instead, with the graph not paused */
+    debugStep?: () => void;
     /** adds the definitions of instances the root registry does not know yet; sync: also take instances edited since their last sync */
     registerSubgraphDefinitions(options?: { sync?: boolean }): void;
     /** inserts a subgraph node for a definition (or a registry id): a copy with a new id, or linked; one undo step */
@@ -1880,6 +1885,8 @@ export interface LGraphCanvasEventMap {
     "subgraph-closed": { graph: LGraph; subgraph: LGraph; node: LGraphNode | null };
     /** the viewport attached to, switched to, or detached from a graph */
     "canvas-graph-changed": { graph: LGraph | null; previous: LGraph | null };
+    /** the flow debugger shows a stop on this canvas: a host may bring it to the front */
+    "debug-paused": { moment: DebugMoment };
     "selection-changed": { nodes: LGraphNode[]; items: Array<LGraphNode | LGraphGroup | Reroute | LLink>; reason: SelectionChangeReason };
     /** the selection was copied to LiteGraph's clipboard (serializeSelection) */
     "selection-copied": { fragment: object };
@@ -2356,7 +2363,7 @@ export declare class LGraphCanvas {
     /** The highlight colours of a node, one per owner that highlights it. */
     getNodeHighlights(node: LGraphNode): string[];
     /** Frames the given nodes that are in the graph shown now; false when none is. */
-    revealNodes(nodes: Array<LGraphNode | GraphId>): boolean;
+    revealNodes(nodes: Array<LGraphNode | GraphId>, options?: { area?: [x: number, y: number, width: number, height: number] | null }): boolean;
     /** Called by `LGraphCanvas.showSearchBox` */
     onSearchBox:
         | ((
@@ -3827,7 +3834,7 @@ export declare class ExecutionState {
     static clear(graph: LGraph): void;
 }
 
-export type EventDropReason = 'reentry' | 'refreshing' | 'no-handler' | 'mode' | 'stopped-queue' | 'max-passes' | 'max-depth' | 'cycle' | 'once-per-frame' | 'no-event' | 'unbound';
+export type EventDropReason = 'paused' | 'reentry' | 'refreshing' | 'no-handler' | 'mode' | 'stopped-queue' | 'max-passes' | 'max-depth' | 'cycle' | 'once-per-frame' | 'no-event' | 'unbound';
 export interface ExecutionModelRules {
     /** "immediate": actions run when sent; "deferred": actions to nodes that execute wait for their turn */
     delivery?: 'deferred' | 'immediate';
@@ -4960,6 +4967,19 @@ export interface ExecutionTraceEntry {
     error: unknown;
     reason?: string;
     message?: string;
+    /** with `trace.order`: grows in the order the calls began (`seq`: in which they ended) */
+    order?: number;
+    /** with `trace.order`, for an event: the action it called */
+    action?: string;
+    /** with `trace.values`: what the node was given and gave, as text taken at that moment */
+    values?: { inputs: RecordedValue[]; outputs: RecordedValue[] | null; param: Omit<RecordedValue, 'name'> };
+}
+/** A value as it was when it was recorded. Values with names like passwords or keys show as dots. */
+export interface RecordedValue {
+    name: string;
+    text: string;
+    /** only for a number, a boolean, null, undefined or a text that was not cut */
+    value?: unknown;
 }
 /** What one node did since the trace was cleared. */
 export interface ExecutionTraceRow {
@@ -4970,9 +4990,14 @@ export interface ExecutionTraceRow {
 /** Records which nodes of a document run, in what order, for how long and with what error. Costs nothing until start(). */
 export declare class ExecutionTrace {
     static DEFAULT_LIMIT: number;
-    constructor(graph: LGraph, options?: { limit?: number; dropped?: boolean; copies?: boolean });
+    /** `values`: characters kept of each value the calls were given and gave; 0 (default) keeps none */
+    constructor(graph: LGraph, options?: { limit?: number; dropped?: boolean; copies?: boolean; values?: number });
     readonly graph: LGraph;
     dropped: boolean;
+    /** characters kept of a value; 0: values are not recorded */
+    values: number;
+    /** true: entries also have `order`, the order in which the calls began */
+    order: boolean;
     /** also record the graphs `graph.isRunningCopy` accepts */
     copies: boolean;
     /** the most entries kept; the summary counts all */
@@ -4990,6 +5015,143 @@ export declare class ExecutionTrace {
     /** one row per node, the highest first */
     summary(sort?: 'selfMs' | 'ms' | 'maxMs' | 'executions' | 'actions' | 'errors' | 'dropped'): ExecutionTraceRow[];
     toJSON(): { limit: number; total: number; summary: ExecutionTraceRow[]; entries: Array<Omit<ExecutionTraceEntry, 'error'> & { error: string | null }> };
+}
+/** What ExecutionDebugger.configure takes. */
+export interface ExecutionDebuggerOptions {
+    /** false keeps the breakpoints but stops nowhere */
+    enabled?: boolean;
+    /** what happens to events from outside while paused: "hold" (default), "run" or "drop" */
+    events?: 'hold' | 'run' | 'drop';
+    /** the most events that wait (1000); later ones are refused and counted in `lost` */
+    heldEvents?: number;
+    /** keep the values of "all" calls (default) or only at "breakpoints" */
+    values?: 'all' | 'breakpoints';
+    /** characters kept of a text or an object (200) */
+    valueLength?: number;
+    /** the most calls kept of what ran (1000) */
+    calls?: number;
+    /** values kept per watch (20) */
+    watchValues?: number;
+    /** also stop the copies `graph.isRunningCopy` accepts (true) */
+    copies?: boolean;
+}
+export interface BreakpointCondition {
+    /** the name of an input */
+    input: string;
+    is?: 'equals' | 'differs' | 'above' | 'below';
+    value: unknown;
+}
+export interface BreakpointOptions {
+    enabled?: boolean;
+    /** stop only every Nth time */
+    every?: number;
+    /** keep the values in `hits` and do not stop */
+    log?: boolean;
+    when?: BreakpointCondition | null;
+}
+export interface Breakpoint extends Required<BreakpointOptions> {
+    /** see LGraphNode.getPath */
+    path: string;
+    /** how often its node ran and the condition held */
+    count: number;
+}
+/** What a node had when it reached a breakpoint. */
+export interface BreakpointHit {
+    path: string; title: string; type: string;
+    kind: 'execute' | 'action';
+    action: string | null;
+    count: number;
+    log: boolean;
+    param: Omit<RecordedValue, 'name'>;
+    inputs: RecordedValue[];
+    /** null until the node has run */
+    outputs: RecordedValue[] | null;
+    properties: RecordedValue[];
+    scope: number | string | null;
+    /** the `order` of its call in `moment.calls` */
+    order: number;
+    /** the document or the copy it ran in */
+    graph: LGraph | null;
+}
+/** What a pause is about. */
+export interface DebugMoment {
+    reason: 'breakpoint' | 'step' | 'pause';
+    /** the first breakpoint reached, and all of them */
+    hit: BreakpointHit | null;
+    hits: BreakpointHit[];
+    /** what ran since it last went on, in the order the calls began */
+    calls: ExecutionTraceEntry[];
+    graph: LGraph;
+    /** false when the graph was not running, so nothing waits */
+    paused: boolean;
+}
+export interface DebugWatch {
+    path: string;
+    side: 'input' | 'output';
+    slot: string;
+    /** equal values in a row are one, with their count */
+    values: Array<{ text: string; value?: unknown; count: number }>;
+}
+/** What is stored of a debugger. */
+export interface DebuggerData {
+    breakpoints?: Array<{ path: string } & BreakpointOptions>;
+    watches?: Array<{ path: string; side: 'input' | 'output'; slot: string }>;
+}
+/**
+ * Breakpoints, pause and step for a document, also inside subgraphs and without a canvas. A breakpoint
+ * keeps the values its node had, lets the event or step finish and pauses then, so order and results
+ * stay those of a run without it. Costs nothing while there is no enabled breakpoint and no watch.
+ */
+export declare class ExecutionDebugger {
+    static readonly EVENT_MODES: readonly string[];
+    static readonly COMPARISONS: readonly string[];
+    static readonly DEFAULTS: Readonly<Required<ExecutionDebuggerOptions>>;
+    static MAX_HITS: number;
+    constructor(graph: LGraph, options?: ExecutionDebuggerOptions);
+    readonly graph: LGraph;
+    readonly options: Required<ExecutionDebuggerOptions>;
+    readonly events: LGraphEventTarget<{
+        paused: DebugMoment; resumed: { graph: LGraph }; hit: BreakpointHit; changed: Record<string, never>; held: { count: number };
+    }, ExecutionDebugger>;
+    /** what it records while it watches */
+    readonly trace: ExecutionTrace;
+    /** null while the graph runs */
+    readonly moment: DebugMoment | null;
+    /** the last hits, also of breakpoints that only log */
+    readonly hits: BreakpointHit[];
+    /** the events that wait, the oldest first */
+    readonly held: Array<{ path: string; title: string }>;
+    /** events refused because too many waited, or because their node was gone */
+    readonly lost: number;
+    readonly version: number;
+    /** true while it watches the document */
+    readonly active: boolean;
+    readonly paused: boolean;
+    configure(options?: ExecutionDebuggerOptions): this;
+    /** adds or changes a breakpoint on a node or its path */
+    addBreakpoint(target: LGraphNode | string, options?: BreakpointOptions): Breakpoint;
+    removeBreakpoint(target: LGraphNode | string): boolean;
+    getBreakpoint(target: LGraphNode | string): Breakpoint | null;
+    listBreakpoints(): Breakpoint[];
+    /** keeps the last values of a slot, taken each time its node runs */
+    addWatch(target: LGraphNode | string, side: 'input' | 'output', slot: string): string;
+    removeWatch(target: LGraphNode | string, side: 'input' | 'output', slot: string): boolean;
+    listWatches(): DebugWatch[];
+    /** pauses now, or after the next step or event when nothing runs yet */
+    pause(): boolean;
+    /** goes on for the event that waits longest, else one step (`graph.debugStep` when the host gives one), and pauses again */
+    step(): boolean;
+    /** goes on; the waiting events run first, in order, until one of them stops again */
+    resume(): boolean;
+    /** ends debugging: nothing stays installed and a paused graph goes on; the breakpoints stay listed */
+    detach(): void;
+    attach(): this;
+    /** removes all breakpoints and watches */
+    clear(): this;
+    /** the breakpoints and watches to store */
+    toJSON(): Required<DebuggerData>;
+    /** replaces them by stored ones */
+    load(data: DebuggerData | null): this;
 }
 /** A stored diagnostic. */
 export interface DiagnosticEntry extends DiagnosticInput {

@@ -46,4 +46,42 @@ export default [
             b.section('4 · Result', [total], { role: 'output' });
         },
     },
+    {
+        id: 'stop-and-look',
+        file: 'features/stop-and-look.json',
+        title: 'Stop at a node and look',
+        description: 'An average that starts as Infinity: set a breakpoint, see what the node was given, go on step by step, and stop only when the value is wrong.',
+        category: 'editor-lessons', profile: 'dataflow', flow: 'mixed', level: 'basic',
+        tags: ['debugger', 'breakpoints', 'watch', 'step'],
+        packs: ['basic', 'math', 'events'],
+        guide: {
+            steps: [
+                'Select “Average sale” and press F9: a red dot marks the breakpoint. Press Play.',
+                'The graph stops and the Trace panel shows the values of that moment: A is 120, B is 0, so the result is Infinity. ◀ and ▶ walk through what ran.',
+                'Press ⇆ in the panel to reach the buttons and click “Add a sale” twice while it is stopped. The clicks wait, each as two runs: the button itself, then its event. Step runs the next one, Continue runs them all.',
+                'Press Edit at the breakpoint and choose Only if input B, Compare is below, With 1. Press Continue: now it stops only when the count is wrong. Press “Start over” to see it.',
+                'Right-click the output of “Average sale” → Watch values keeps its last values in the panel. F9 on the node removes the breakpoint.',
+            ],
+            expected: 'The average is Infinity until the first sale, then 120, 60, 40. With the condition set, the graph runs freely once there is a sale.',
+            extensions: ['litegraph.flow_debugger', 'litegraph.execution_trace'],
+        },
+        build(b) {
+            const sale = b.node('widget/button', b.at(0, 0), { title: 'Add a sale', props: { text: 'Add a sale', font_size: 18 }, size: [150, 50], role: 'input' });
+            const again = b.node('widget/button', b.at(0, 160), { title: 'Start over', props: { text: 'Start over', font_size: 18 }, size: [150, 50], role: 'input' });
+            const count = b.node('events/counter', b.at(1, 40), { title: 'Sales', role: 'state' });
+            b.link(sale, 0, count, 'inc');
+            b.link(again, 0, count, 'reset');
+            const total = b.node('basic/const', b.at(2, 0), { title: 'Total', props: { value: 120, precision: 0 }, role: 'input' });
+            const average = b.node('math/operation', b.at(3, 40), { title: 'Average sale', props: { OP: '/' }, role: 'logic' });
+            b.link(total, 0, average, 'A');
+            b.link(count, 'num', average, 'B');
+            const shown = b.node('basic/watch', b.at(4, 40), { title: 'Average', role: 'output' });
+            b.link(average, 0, shown, 0);
+
+            b.note('Stop at a node and look. Select “Average sale”, press F9 and press Play: the graph stops there and the Trace panel shows why the average is Infinity. Step runs one step or one waiting click, Continue goes on.');
+            b.section('1 · Sales', [sale, again, count], { role: 'event' });
+            b.section('2 · Average', [total, average], { role: 'logic' });
+            b.section('3 · Result', [shown], { role: 'output' });
+        },
+    },
 ];
