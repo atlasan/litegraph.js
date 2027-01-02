@@ -22,6 +22,7 @@ The 31 demos built before decision 0018 are built again with the same scripts, s
 | *Savings plan*, 12 steps | Saved 600, Full years 1, Months into the year 0 |
 | Editor, 15 demos whose nodes, layout or results changed most | No overlap, no errors |
 | `npm run check` | pass: 2709 Jest, 382 integration, browser smoke 55/55, execution parity 5/5 |
+| Local CI | `Local-CI: pass d471a69 node22.23.4 jest 2709/2711 int 382/387 browser 55/55 execution parity 5/5 snapshot ok` |
 
 ## Left open
 
