@@ -21,7 +21,7 @@ The 31 demos built before decision 0018 are built again with the same scripts, s
 | *Objects and JSON* | Before the first Parse the object is undefined, not null: the current rule for JSON Parse. After Parse the same |
 | *Savings plan*, 12 steps | Saved 600, Full years 1, Months into the year 0 |
 | Editor, 15 demos whose nodes, layout or results changed most | No overlap, no errors |
-| `npm run check` | @@GATE@@ |
+| `npm run check` | pass: 2709 Jest, 382 integration, browser smoke 55/55, execution parity 5/5 |
 
 ## Left open
 
