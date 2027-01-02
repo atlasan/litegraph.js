@@ -2431,17 +2431,21 @@ export class LiteGraphClass {
         return p[0] >= bb[0][0] && p[1] >= bb[0][1] && p[0] <= bb[1][0] && p[1] <= bb[1][1];
     }
 
-    /** A position lock also applies to the spatial contents of a locked frame. */
+    /** A position lock also applies to the members of a locked frame. */
     isPositionLocked(item, includeGroups = true) {
         const fixed = (entry) => entry?.flags?.pinned || entry?.flags?.locked || entry?.locked === true ||
             entry?.extra_fields?.locked || entry?.extra_fields?.flags?.locked || entry?.extra_fields?.flags?.pinned;
         if (fixed(item)) return true;
-        return includeGroups && !!item?.graph?._groups?.some(group => {
+        const graph = item?.graph;
+        if (!includeGroups || !graph?._groups?.some(fixed)) return false;
+        // Keep ordinary spatial lock checks proportional to the frame count during drags.
+        if (!graph._groups.some(group => group._memberIds)) return graph._groups.some(group => {
             if (group === item || !fixed(group)) return false;
             if (item instanceof this.LGraphGroup) return this.isBoundingInsideRectangle(item._bounding, ...group._bounding);
             if (!item.getBounding) return !!item.pos && this.isInsideRectangle(...item.pos, ...group._bounding);
             return this.overlapBounding(group._bounding, item.getBounding(), -this.LGraphGroup.opts.inclusion_distance);
         });
+        return this.LGraphGroup.resolveMembership(graph).isLocked(item);
     }
 
     // bounding overlap, format: [ startx, starty, width, height ]

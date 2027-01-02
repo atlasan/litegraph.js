@@ -31,9 +31,12 @@ function layoutGuard(ctx) {
     const mount = canvas._placeNewNode;
     const items = () => [...graph._nodes, ...graph._groups, ...graph.reroutes.values(), ...(canvas.selectedItems ?? [])];
     const state = items();
-    const geometry = () => JSON.stringify([graph.revision,
-        state.map(item => [item.id, ...(item.pos ?? []), ...(item.getBounding?.() ?? []), LiteGraph.isPositionLocked(item), item.parentId]),
-        Object.values(graph.links).map(l => [l.id, l.origin_id, l.origin_slot, l.target_id, l.target_slot, l.parentId])]);
+    const geometry = () => {
+        const { isLocked } = LiteGraph.LGraphGroup.resolveMembership(graph);
+        return JSON.stringify([graph.revision,
+            state.map(item => [item.id, ...(item.pos ?? []), ...(item.getBounding?.() ?? []), isLocked(item), item.parentId, item._memberIds]),
+            Object.values(graph.links).map(l => [l.id, l.origin_id, l.origin_slot, l.target_id, l.target_slot, l.parentId])]);
+    };
     const before = geometry();
     return () => {
         if (mount !== canvas._placeNewNode || !layoutEditable(ctx)) return false;
@@ -119,6 +122,72 @@ async function arrangeLayout(ctx, all = false) {
     }
 }
 
+function editMembership(ctx) {
+    const group = layoutGroup(ctx), { canvas, graph } = ctx;
+    closeToolPanel(canvas, LAYOUT_PANEL);
+    const current = layoutGuard(ctx);
+    const resolved = LiteGraph.LGraphGroup.resolveMembership(graph);
+    const chosen = new Set(resolved.direct(group));
+    const candidates = new Set([...chosen, ...canvas.selectedItems.filter(item =>
+        item !== group && (layoutNode(item) || layoutFrame(item) || graph.reroutes.get(item.id) === item))]);
+    const name = item => (item.title || item.type || "Reroute") + " #" + item.id;
+    let mode = group.membership;
+    return openToolPanel(canvas, {
+        id: LAYOUT_PANEL, title: "Group membership",
+        setup(panel) {
+            panel.addDisposer(canvas.events.on("canvas-graph-changed", () => panel.close()));
+        },
+        render(panel) {
+            const select = toolElement(panel, "select", "lg-input");
+            select.setAttribute("aria-label", "Membership");
+            for (const value of ["spatial", "persistent"]) {
+                const option = toolElement(panel, "option", "", value === "spatial" ? "Spatial" : "Persistent");
+                option.value = value;
+                select.append(option);
+            }
+            select.value = mode;
+            select.onchange = () => { mode = select.value; panel.refresh(); };
+            addToolRow(panel, "", group.title, toolElement(panel, "strong", "property_name", group.title), select);
+            const summary = toolElement(panel, "div", "lg-tool-text");
+            const apply = toolButton(panel, "Apply", "Save membership", () => {
+                if (current()) group.setMembership(mode, chosen);
+                else layoutNotice(canvas, LAYOUT_STALE);
+                panel.close();
+            });
+            const update = () => {
+                const plan = group._membershipPlan(mode, chosen);
+                apply.disabled = !plan;
+                if (!plan) {
+                    summary.textContent = "Check locked groups, nesting and pending mode restores.";
+                    return;
+                }
+                const before = plan.before.members(group), after = plan.after.members(group);
+                const diff = (a, b, sign) => [...a].filter(item => !b.has(item)).map(item => sign + name(item));
+                summary.textContent = [after.size + " total", ...diff(after, before, "+ "), ...diff(before, after, "− ")].join(" · ");
+            };
+            panel.addNote(mode === "spatial" ? "Contents follow the frame. Persistent assignments take priority." :
+                "Checked items stay with this group. Select items on the canvas before opening to add them.");
+            if (mode === "persistent") for (const item of candidates) {
+                const label = toolElement(panel, "label", "lg-tool-text");
+                const check = toolElement(panel, "input", "");
+                check.type = "checkbox";
+                check.checked = chosen.has(item);
+                check.onchange = () => {
+                    if (check.checked) chosen.add(item);
+                    else chosen.delete(item);
+                    update();
+                };
+                const owner = resolved.owners.get(item);
+                label.append(check, name(item), owner && owner !== group ? " (move from " + name(owner) + ")" : "");
+                addToolRow(panel, "lg-layout-choice", name(item), label);
+            }
+            addToolRow(panel, "lg-layout-choice", "", summary);
+            update();
+            panel.footer.append(toolButton(panel, "Cancel", "Discard changes", () => panel.close()), apply);
+        },
+    });
+}
+
 function previewLayoutGroups(ctx) {
     const { canvas, graph } = ctx;
     closeToolPanel(canvas, LAYOUT_PANEL);
@@ -198,7 +267,11 @@ const layoutAlignments = [
     ["top", "Top"], ["centerY", "Vertical centers"], ["bottom", "Bottom"],
     ["gapX", "Equal horizontal gaps"], ["gapY", "Equal vertical gaps"],
 ];
-const layoutGroup = ctx => ctx.group ?? (ctx.selectedItems?.length === 1 && layoutFrame(ctx.selectedItems[0]) ? ctx.selectedItems[0] : null);
+function layoutGroup(ctx) {
+    if (ctx.group) return ctx.group;
+    const frames = ctx.selectedItems?.filter(layoutFrame);
+    return frames?.length === 1 ? frames[0] : null;
+}
 
 export const layoutExtension = {
     name: "litegraph.layout",
@@ -220,6 +293,9 @@ export const layoutExtension = {
             when: ctx => layoutEditable(ctx) && ctx.graph._nodes.length + ctx.graph._groups.length > 1, run: ctx => arrangeLayout(ctx, true) },
         { id: "litegraph.layout.suggest", category: "layout", label: "Suggest groups…",
             when: ctx => layoutEditable(ctx) && layoutEditable(ctx, "create") && ctx.graph._nodes.length > 1, run: previewLayoutGroups },
+        { id: "litegraph.layout.membership", category: "layout", label: "Group membership…",
+            when: ctx => layoutEditable(ctx) && layoutGroup(ctx)?.graph === ctx.graph && !LiteGraph.isPositionLocked(layoutGroup(ctx)),
+            run: editMembership },
         { id: "litegraph.layout.lock", category: "layout", label: ctx => layoutGroup(ctx)?.extra_fields?.locked ? "Unlock group" : "Lock group",
             when: ctx => layoutEditable(ctx) && layoutGroup(ctx)?.graph === ctx.graph,
             run(ctx) {
@@ -245,11 +321,11 @@ export const layoutExtension = {
             const entries = [];
             if (canArrange(ctx)) entries.push({ command: "litegraph.layout.arrange" });
             if (items.length || LiteGraph.settings.get(LAYOUT_SCOPE) === "selection") entries.push({ command: "litegraph.layout.all" });
-            if (layoutGroup(ctx)) entries.push({ command: "litegraph.layout.lock" });
+            if (layoutGroup(ctx)) entries.push({ command: "litegraph.layout.membership" }, { command: "litegraph.layout.lock" });
             if (!items.length || items.filter(layoutNode).length > 1) entries.push({ command: "litegraph.layout.suggest" });
             return entries;
         },
-        group: ctx => layoutEditable(ctx) ? [{ command: "litegraph.layout.arrange" }, { command: "litegraph.layout.lock" }] : [],
+        group: ctx => layoutEditable(ctx) ? [{ command: "litegraph.layout.arrange" }, { command: "litegraph.layout.membership" }, { command: "litegraph.layout.lock" }] : [],
         node: ctx => !LiteGraph.isPositionLocked(ctx.node) && canArrange(ctx) ? [{ command: "litegraph.layout.arrange" }] : [],
         alignment: ctx => layoutAlignments.map(([direction, content]) => ({ command: "litegraph.layout." + direction, content }))
             .filter(item => LiteGraph.commands.isEnabled(item.command, ctx)),

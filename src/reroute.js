@@ -14,7 +14,9 @@ export class Reroute {
      * @param {number[]} [pos]
      * @param {number} [parentId] - next reroute towards the origin
      */
-    constructor(id, pos = [0, 0], parentId) {
+    constructor(id, pos = [0, 0], parentId, graph) {
+        // Position locks follow group membership. Keep the graph out of clipboard data.
+        if (graph) Object.defineProperty(this, "graph", { value: graph });
         this.id = id;
         this.pos = [Number(pos[0]) || 0, Number(pos[1]) || 0];
         if (parentId !== undefined && parentId !== null) this.parentId = parentId;

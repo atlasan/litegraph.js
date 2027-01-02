@@ -3,6 +3,7 @@ This fork takes the 2011-2014 code for LiteGraph and renews it.
 
 # Unreleased
 
+* **[Group membership](docs/guide.md#layout-and-the-node-palette)** lets each frame follow its rectangle or keep explicit members. Preview conversions and transfers before applying. Persistent assignments win on overlap.
 * **[Layout](docs/guide.md#layout-and-the-node-palette)** arranges a selection or the contents of a frame, aligns centers, distributes gaps and previews suggested groups. A new node finds free space on overlap by default. Switch this off in Options or use Find space on demand.
 * **Fixed nodes stay put.** Pinned and locked nodes no longer initiate alignment, attract guides or create changes and undo steps when a move is blocked.
 

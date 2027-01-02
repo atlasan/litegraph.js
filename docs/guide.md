@@ -1397,9 +1397,9 @@ graph.transact("Add pair", () => { graph.add(a); graph.add(b); a.connect(0, b, 0
 
 **Function nodes:** `graph/function` calls a definition of the document. Pick it in the node's `function` combo; `call` (action input or button) pushes the inputs, runs it once, pulls the outputs and fires `done`. Each function node keeps its own state between calls. A function cannot call a definition it is inside of.
 
-**Groups:** `group.resizeTo(items)` and `group.fitToContents()` change a group's size; `group.setNodesMode(mode)` sets the mode of every node inside. The group menu offers "Fit to contents" and "Mode for all nodes".
+**Groups:** `group.resizeTo(items)` and `group.fitToContents()` change a group's size; `group.setNodesMode(mode)` sets the mode of each member node. See [group membership](#layout-and-the-node-palette) for spatial and persistent frames. The group menu offers "Fit to contents" and "Mode for all nodes".
 - **Dragging:**
-  - the title bar moves the group with its nodes, nested groups and reroutes whose centers were inside when the drag began. Ctrl on the title moves the group alone;
+  - the title bar moves the group with its member nodes, nested groups and reroutes as of drag start. Ctrl on the title moves the group alone;
   - the empty body pans the view, like empty canvas; Alt+drag on the body moves the group; Ctrl+drag on the body box-selects;
   - the corner handle resizes.
 
@@ -1505,7 +1505,7 @@ To keep a helper node out of Search, Add Node and the Nodes palette, give its cl
 | Empty canvas | double click | opens node search at the pointer | | core |
 | Empty canvas or a group's body | hold a key and click | places the node mapped to that key (defaults 1 number, 2 string, 3 boolean, 4 watch, 5 console) and selects it, as one undo step, where the graph accepts its type | `LiteGraph.Canvas.QuickNodes`, `LiteGraph.Canvas.QuickNodes.Enabled` | extension |
 | Group body | drag | pans, like empty canvas (Ctrl+drag box-selects) | | core |
-| Group title | drag | moves the group with what is inside it | | core |
+| Group title | drag | moves the group with its members | | core |
 | Node | Alt + drag (add Shift to keep its input links) | adds a copy of the node and drags the copy, as one undo step | `LiteGraph.Canvas.AltDragClone`, `LiteGraph.Canvas.AltDragCloneKeepInputs` | core |
 | Group body | Alt + drag | moves the group | | core |
 | Dragged nodes, reroutes or a group | hold Space | pans the view with the pointer while the dragged items stay under it; release Space to move them again | `LiteGraph.Canvas.DragPan.SpacePan` | core |
@@ -1903,7 +1903,15 @@ The bundled **Layout** extension (`litegraph.layout`) adds these actions to the 
 | Nothing | **Arrange all** works around fixed items. The explicit command is also available with a selection. |
 | Two or more movable nodes | **Align** uses visible edges or centers. The node menu uses the clicked node as a reference. Three or more nodes also offer equal horizontal or vertical gaps. |
 
-**Lock group** fixes the frame and its spatial contents. Unlock it from the group menu. A pinned or locked node provides no alignment guide or reference. Trying to move it leaves the graph revision and undo history alone. Hosts can use `node.flags.locked` or `node.flags.pinned` and check `LiteGraph.isPositionLocked(item)`.
+**Group membership…** is in the group menu. Choose a mode for this frame and review what will join (+) or leave (−). **Apply** saves one undo step. **Cancel** leaves the graph untouched.
+
+- **Spatial** is the default for new and existing frames. Membership follows the rectangle. Switching back to Spatial releases the frame’s assignments.
+- **Persistent** starts with the current direct members. Nodes, child frames and reroutes stay assigned even outside the frame. Moving a new node inside does not add it. Select the frame together with other items before opening the command to add them. Check an item to attach it or move it from the named owner. Uncheck it to detach it.
+- An explicit assignment wins when frames overlap. An enclosing parent still carries its child’s contents once. Each child keeps its own membership mode. Unlock affected frames and restore pending group modes before transferring protected members.
+
+For hosts, `group.setMembership("persistent")` captures the current contents. Pass a second argument with the complete list of direct members to replace them, including an empty list to clear them. Use `group.setMembership("spatial")` to release them. The method returns true only for an applied change. `group.getMembers()` includes descendants and `group.getMembers(true)` lists direct members. Only persistent groups save `litegraphMembers`, with separate node, group and reroute IDs. Copy the members along with the group to preserve those assignments on paste.
+
+**Lock group** fixes the frame and its members. Unlock it from the group menu. A pinned or locked node provides no alignment guide or reference. Trying to move it leaves the graph revision and undo history alone. Hosts can use `node.flags.locked` or `node.flags.pinned` and check `LiteGraph.isPositionLocked(item)`.
 
 **Suggest groups** draws dashed outlines around separate ungrouped branches and cycles. Review the member names, uncheck any frames you want to skip, then choose **Apply** or **Cancel**. Shared inputs, joins and existing groups stay outside. The preview creates ordinary spatial frames. Arrange and Align preserve membership and refuse conflicts. If the graph changes while an engine or preview is open, run the command again.
 
