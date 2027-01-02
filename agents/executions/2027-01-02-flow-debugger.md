@@ -45,14 +45,17 @@ After the last breakpoint is removed, the time is that of the first row again.
 
 | Check | Result |
 |---|---|
-| `npm run check` | @@GATE@@ |
+| `npm run check` | pass, in two runs: lint, builds, types and 2676 Jest; then 382 integration, package checks, browser smoke 55/55, execution parity 5/5. The first run stopped at a demo snapshot and a stale callbacks page, both updated |
 | Random graphs, 600 on the engine and compiled | The same results with breakpoints and steps as without |
 | Browser, example editor: the demo's steps, subgraph stop, reload, menus | pass |
 | Browser, nunuStudio: Play stops, Step, Resume, Live tab, Stop | pass |
-| nunuStudio LiteGraph end-to-end | @@NUNU@@ |
+| nunuStudio LiteGraph end-to-end | 55/55 on the final build |
+| `npm run bench -- --ref 15284bd5 --filter engine,events --rounds 7`, twice | No difference without breakpoints (0.93x to 1.08x, no case the same way beyond 7%) |
+| `npm run bench:bytes` | within budget |
 
 ## Left open
 
 - The exact stop at a node: not planned; decide from use.
 - Breakpoints in `apps/runner` (phase 4 of the plan).
+- The older demos still have the node modes from before decision 0018. Rebuilding all of them (`examples:build`) changes 32 files and one snapshot, so that is left for a change of its own; only the new demo is included here.
 - Checked in the built-in browser and Firefox only.
